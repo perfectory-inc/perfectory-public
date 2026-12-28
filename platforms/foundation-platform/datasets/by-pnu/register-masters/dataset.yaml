@@ -1,6 +1,6 @@
 # 엔진이 읽는 정의. 칸의 목록은 닫혀 있다(`dataset_stage.rs`): 모르는 칸은 거절한다.
 table: gold.parcel_register_master
-key: [pnu]
+key: [place_id]
 split: sido
 reads:
   registers:

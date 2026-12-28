@@ -826,11 +826,9 @@ fn a_version_moves_with_a_pin_the_code_or_the_edition() {
 }
 
 #[test]
-fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counted_apart(
+fn a_renumbered_place_whose_document_differs_only_in_its_reissued_fields_is_counted_apart(
 ) -> anyhow::Result<()> {
-    // 광주·전남's provider re-issued every row of a renumbered
-    // 동·리 with its new release's dates. Synthetic PNUs: 99999101 is renumbered into the served code,
-    // 99999201 is not.
+    // 광주·전남's provider re-issued every row of a renumbered 동·리 with its new release's dates.
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_ownership")
@@ -862,41 +860,69 @@ fn a_renumbered_key_whose_document_differs_only_in_its_reissued_fields_is_counte
     };
     connection.execute_batch(&format!(
         "CREATE TABLE current_rows ({columns}); \
-         CREATE TABLE appended ({columns}, version_seq BIGINT, row_state VARCHAR, change VARCHAR); \
-         CREATE TEMP TABLE renumbering AS SELECT '9999930100' AS src, '9999910100' AS dst;"
+         CREATE TABLE appended ({columns}, version_seq BIGINT, row_state VARCHAR, change VARCHAR);"
     ))?;
     let old = document("1", "202609");
-    for (pnu, total) in [
-        ("9999910100100010000", 1),
-        ("9999910100100020000", 1),
-        ("9999910100100030000", 1),
-        ("9999920100100010000", 1),
+    for (place, pnu) in [
+        ("P-DATES", "9999930100100010000"),
+        ("P-OWNER", "9999930100100020000"),
+        ("P-TOTAL", "9999930100100030000"),
+        ("P-STAYS", "9999920100100010000"),
     ] {
         connection.execute(
-            "INSERT INTO current_rows (pnu, ownership_json, owner_total, row_digest, source_snapshot_id, \
-             published_at_utc) VALUES (?, ?, ?, 'd', 's1', 't1')",
-            foundation_publisher_silver::duckdb::params![pnu, old, total],
+            "INSERT INTO current_rows (place_id, pnu, ownership_json, owner_total, row_digest, source_snapshot_id, \
+             published_at_utc) VALUES (?, ?, ?, 1, 'd', 's1', 't1')",
+            foundation_publisher_silver::duckdb::params![place, pnu, old],
         )?;
     }
-    for (pnu, json, total, change) in [
+    for (place, pnu, json, total, change) in [
         // The dates alone: re-issued.
-        ("9999910100100010000", document("1", "202610"), 1, "changed"),
+        (
+            "P-DATES",
+            "9999910100100010000",
+            document("1", "202610"),
+            1,
+            "changed",
+        ),
         // An owner too: counted.
-        ("9999910100100020000", document("2", "202610"), 1, "changed"),
+        (
+            "P-OWNER",
+            "9999910100100020000",
+            document("2", "202610"),
+            1,
+            "changed",
+        ),
         // The dates and another column: counted.
-        ("9999910100100030000", document("1", "202610"), 2, "changed"),
-        // No renumbered code: not this measure's.
-        ("9999920100100010000", document("1", "202610"), 1, "changed"),
+        (
+            "P-TOTAL",
+            "9999910100100030000",
+            document("1", "202610"),
+            2,
+            "changed",
+        ),
+        // Its number stays: not this measure's.
+        (
+            "P-STAYS",
+            "9999920100100010000",
+            document("1", "202610"),
+            1,
+            "changed",
+        ),
         // New to the table: not changed.
-        ("9999910100100040000", document("1", "202610"), 1, "added"),
+        (
+            "P-NEW",
+            "9999910100100040000",
+            document("1", "202610"),
+            1,
+            "added",
+        ),
     ] {
         connection.execute(
-            "INSERT INTO appended (pnu, ownership_json, owner_total, row_digest, source_snapshot_id, \
-             published_at_utc, version_seq, change) VALUES (?, ?, ?, 'e', 's2', 't2', 2, ?)",
-            foundation_publisher_silver::duckdb::params![pnu, json, total, change],
+            "INSERT INTO appended (place_id, pnu, ownership_json, owner_total, row_digest, source_snapshot_id, \
+             published_at_utc, version_seq, change) VALUES (?, ?, ?, ?, 'e', 's2', 't2', 2, ?)",
+            foundation_publisher_silver::duckdb::params![place, pnu, json, total, change],
         )?;
     }
-    keep_renumbered_codes(&connection)?;
     let found = renumbered(
         &connection,
         &commit,

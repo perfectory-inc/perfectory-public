@@ -277,19 +277,19 @@ impl Diff {
     }
 }
 
-/// What a diff holds of changed keys under a renumbered 동·리 code.
+/// What a diff holds of changed places that show another number than before.
 ///
 /// The provider re-issues every row of a renumbered code with its new release's dates (광주·전남 on
-/// 2026-10-25: every re-keyed ownership key changed its dates, 94-96% nothing else), so each such
-/// key's document changes though its content may not. A key whose document differs only in the
+/// 2026-10-25: every renumbered parcel's ownership changed its dates, 94-96% nothing else), so each such
+/// place's document changes though its content may not. A place whose document differs only in the
 /// fields its kind declares a renumbering re-issues ([`KindVersionsStage::renumbering_reissues`]),
 /// and in no other content column, does not count against the bound on changed keys; any other
-/// difference does, as on every other key.
+/// difference does, as on every other place.
 ///
 /// [`KindVersionsStage::renumbering_reissues`]: foundation_publisher_silver::kind_versions_stage::KindVersionsStage::renumbering_reissues
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub(crate) struct Renumbered {
-    /// Changed keys under a renumbered code.
+    /// Changed places that show another number.
     pub changed: u64,
     /// Of them, those whose document differs only in the re-issued fields.
     pub reissued: u64,
@@ -308,30 +308,13 @@ impl std::ops::AddAssign for Renumbered {
     }
 }
 
-/// The served codes the new side's renumbering translated into ([`renumbered`] reads them).
-const RENUMBERED_CODES: &str = "renumbered_codes";
-
-/// Keeps the served codes the new side's `renumbering` translated into.
-///
-/// Before a base spool replaces that table with the base's.
-///
-/// # Errors
-/// Returns an error when `DuckDB` refuses the statement: the spool left no `renumbering`.
-pub(crate) fn keep_renumbered_codes(connection: &Connection) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE {RENUMBERED_CODES} AS SELECT DISTINCT dst AS code FROM renumbering;"
-    ))?;
-    Ok(())
-}
-
-/// What the range [`diff`] last left holds of changed keys a renumbering touched: those under a
-/// renumbered code, or of a table kept per place the places that show another number than before.
+/// What the range [`diff`] last left holds of changed places that show another number than before.
 ///
 /// Read from `appended` and `current_rows`, when the kind declares the fields a renumbering
 /// re-issues of its `section` document (`reissued`); `None` when it declares none.
 ///
 /// # Errors
-/// Refuses a declaration on a table not keyed by the parcel alone and a name that is no plain
+/// Refuses a declaration on a table not keyed by the place alone and a name that is no plain
 /// identifier; returns an error when `DuckDB` refuses a statement.
 pub(crate) fn renumbered(
     connection: &Connection,
@@ -342,18 +325,11 @@ pub(crate) fn renumbered(
     if reissued.is_empty() {
         return Ok(None);
     }
-    let (key, touched) = match commit.key()? {
-        ["place_id"] => ("place_id", "a.pnu <> c.pnu".to_owned()),
-        ["pnu"] => (
-            "pnu",
-            format!("substr(a.pnu, 1, 10) IN (SELECT code FROM {RENUMBERED_CODES})"),
-        ),
-        other => anyhow::bail!(
-            "{} declares the fields a renumbering re-issues, but a renumbering moves a parcel's number and its key is \
-             {other:?}, not the parcel alone",
-            commit.table
-        ),
-    };
+    ensure!(
+        commit.key()? == ["place_id"],
+        "{} declares the fields a renumbering re-issues, but its key is not the place alone",
+        commit.table
+    );
     let plain = |name: &str| {
         !name.is_empty()
             && name
@@ -396,8 +372,8 @@ pub(crate) fn renumbered(
         "CREATE OR REPLACE TEMP TABLE renumbered_changes AS \
          SELECT CAST(c.{section} AS JSON) AS old_document, CAST(a.{section} AS JSON) AS new_document, \
                 {other_columns} AS other_columns \
-         FROM appended a JOIN current_rows c USING ({key}) \
-         WHERE a.change = 'changed' AND {touched};"
+         FROM appended a JOIN current_rows c USING (place_id) \
+         WHERE a.change = 'changed' AND a.pnu <> c.pnu;"
     ))?;
     let (changed, only_reissued): (i64, i64) = connection.query_row(
         &format!(

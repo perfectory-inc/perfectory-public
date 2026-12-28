@@ -1,6 +1,6 @@
 # 건물 에너지. 전기와 가스는 표가 다르고, 한 필지의 한 달에 여러 줄이 있다.
 table: gold.parcel_energy_use
-key: [pnu]
+key: [place_id]
 split: sido
 reads:
   electricity:

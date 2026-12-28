@@ -37,7 +37,14 @@ pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
 /// A parcel number is the place's label and changes while the place stands, so a table keyed by it moves every row of
 /// a renumbered 동. `pnu` stays the label column, and with it the partition and the order of the files.
 // shortcut: named one by one while the by-PNU tables move; the list and the PNU key go with the last of them.
-const KEYED_BY_PLACE: &[&str] = &["gold.parcel_factories"];
+const KEYED_BY_PLACE: &[&str] = &[
+    "gold.parcel_building_permits",
+    "gold.parcel_energy",
+    "gold.parcel_factories",
+    "gold.parcel_ownership",
+    "gold.parcel_panel",
+    "gold.parcel_register_masters",
+];
 /// The partition column a replaced Gold has per commit, which its versions table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
 /// The replaced Golds whose versions table has no partition: not keyed by PNU, partitioned per
@@ -422,13 +429,13 @@ mod tests {
         );
     }
 
-    /// The parcel panel's: its PNU key, the 시도 partition, its columns and the two of a version.
+    /// The key of each, the 시도 partition, its columns and the two of a version.
     #[test]
     fn the_lane_golds_have_their_versions_tables() -> Result<(), String> {
         for (name, key, replaced) in [
             (
                 "gold.parcel_profile",
-                ["pnu"].as_slice(),
+                ["place_id"].as_slice(),
                 &crate::parcel_panel::GOLD_PARCEL_PANEL,
             ),
             (
