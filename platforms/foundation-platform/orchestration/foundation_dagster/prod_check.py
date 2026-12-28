@@ -185,7 +185,7 @@ RUNS_QUERY = """query Runs($filter: RunsFilter, $limit: Int) {
 RECORDED_QUERY = """query Recorded($run: ID!) {
   runOrError(runId: $run) {
     __typename
-    ... on Run { assetMaterializations { timestamp } }
+    ... on Run { assetMaterializations { metadataEntries { label ... on TextMetadataEntry { text } } } }
     ... on RunNotFoundError { message }
     ... on PythonError { message }
   }
@@ -501,11 +501,20 @@ def runs_of(context, run_filter, limit, url=None):
     return runs["results"]
 
 
+# The outcomes of a run that built nothing, though Dagster takes its tables as materialized (alerts.settled).
+BUILT_NOTHING = (code_change.NOT_REBUILT, collect_lane.WAITING, collect_lane.HELD)
+
+
+def facts_of(event):
+    return {entry.get("label"): str(entry.get("text", "")) for entry in event.get("metadataEntries") or []}
+
+
 def recorded(context, run_id, url):
+    """Whether run `run_id` built any of its tables."""
     run = graphql(context, RECORDED_QUERY, {"run": run_id}, url).get("runOrError") or {}
     if run.get("__typename") != "Run":
         raise Unfinished(f"the Dagster webserver answered {run.get('__typename')} of run {run_id}: {run.get('message')}")
-    return bool(run["assetMaterializations"])
+    return any(facts_of(event).get("outcome") not in BUILT_NOTHING for event in run["assetMaterializations"])
 
 
 # The assets with their own stale causes (Dagster's: CODE is "has a new code version" against the latest materialization)
@@ -533,9 +542,8 @@ MOVED, FIRST = "moved", "first build"
 def told(event):
     """What a materialization says: (whether its run settled the table, the code version it was built under, whether it
     is a probe that found another result)."""
-    facts = {entry.get("label"): str(entry.get("text", "")) for entry in event.get("metadataEntries") or []}
-    settles = (facts.get("outcome") not in (code_change.NOT_REBUILT, collect_lane.WAITING, collect_lane.HELD)
-               and not any(label in facts for label in UNSETTLING_LABELS))
+    facts = facts_of(event)
+    settles = facts.get("outcome") not in BUILT_NOTHING and not any(label in facts for label in UNSETTLING_LABELS)
     built = {tag["key"]: tag["value"] for tag in event.get("tags") or []}.get("dagster/code_version")
     return settles, built, facts.get(PROBE_LABEL, "").startswith("differs")
 
@@ -987,7 +995,7 @@ def launch_run(args, context):
     if entry["scope"] == "whole" and back is None:  # a rollback follows its dry run the same day
         # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
         # job with none: every run that succeeded); those that failed, under any version, are retried, a few. One held
-        # for its new code built nothing, so the approved run after it is the day's first.
+        # for its new code, or that waited for an input, built nothing, so the run after it is the day's first.
         limit = launch["whole_per_day"] | entry.get("per_day", {})
         allowed = limit["rehearsed" if job == f"{lane}_rehearsal" else "succeeded"]  # a rehearsal commits nothing
         today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY, *one_edition],
