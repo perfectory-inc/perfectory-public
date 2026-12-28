@@ -20,7 +20,7 @@
       "photo": "사진을 올려 주세요",
       "text": "매물을 소개해 주세요",
       "open": "누구에게 보여 줄까요?",
-      "facility": "시설을 알려 주세요",
+      "facility": "입주와 시설을 알려 주세요",
       "check": "이대로 올릴까요?"
     },
     "about": {
@@ -134,6 +134,29 @@
       "coWhat": "안 골라도 올릴 수 있어요. 저희가 매수자를 데려오면 중개보수는 각자 자기 손님에게서 받아요. 내 매물에서 언제든 끌 수 있어요.",
       "coFailed": "매물은 올렸는데 공동중개를 켜지 못했어요. 내 매물에서 다시 켜 주세요"
     },
+    "terms": {
+      "unsaid": "안 적음",
+      "fee": "관리비 (한 달)",
+      "user": "지금 쓰는 사람",
+      "endsOn": "세입자의 계약이 끝나는 날",
+      "leaseback": "팔고 나서 월세로 더 쓰고 싶어요",
+      "months": "더 쓸 기간",
+      "monthsUnit": "개월",
+      "moveIn": "입주",
+      "immediate": "바로 들어올 수 있어요",
+      "date_specified": "날짜를 정할게요",
+      "availableFrom": "들어올 수 있는 날",
+      "moveInAsk": "입주 날짜를 협의할 수 있어요",
+      "equipment": "기계와 설비가 값에 들어 있어요",
+      "tenant": {
+        "deposit_krw": "세입자의 보증금",
+        "monthly_rent_krw": "세입자의 월세"
+      },
+      "stay": {
+        "deposit_krw": "맡길 보증금",
+        "monthly_rent_krw": "낼 월세"
+      }
+    },
     "facility": {
       "land": "토지",
       "building": "건물 {n}",
@@ -170,7 +193,15 @@
         "photo": "사진",
         "text": "설명",
         "open": "공개 범위",
-        "facility": "시설"
+        "facility": "입주와 시설"
+      },
+      "fee": "관리비 {price}",
+      "terms": {
+        "leaseback": "팔고 월세로 더 쓰기",
+        "now": "바로 입주",
+        "from": "{day}부터 입주",
+        "moveInAsk": "입주 날짜 협의",
+        "equipment": "기계·설비 포함"
       }
     },
     "go": {
