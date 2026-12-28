@@ -403,6 +403,14 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// The member who holds `token` opens their news with a pass, `back` the query of one who heard before.
+    pub async fn of(rig: &Rig, token: &str, back: &str) -> TestResult<Self> {
+        let (status, given) = rig.post(token, "/v1/me/stream-passes", json!({})).await?;
+        assert_eq!(status, 200, "{given}");
+        let pass = given["pass"].as_str().ok_or("no pass")?;
+        Self::open(&rig.app, pass, &format!("/v1/stream{back}")).await
+    }
+
     /// `token`'s holder opens the stream at `path`.
     pub async fn open(app: &Router, token: &str, path: &str) -> TestResult<Self> {
         let request = Request::get(path)

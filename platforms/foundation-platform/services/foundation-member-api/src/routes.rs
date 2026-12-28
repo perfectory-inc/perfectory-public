@@ -138,7 +138,6 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::alias::change))
         .route(MemberEvenSuspended, routes!(conversation::saved::mine))
         .route(Member, routes!(conversation::saved::change))
-        .route(MemberEvenSuspended, routes!(live::mine))
         .route(MemberEvenSuspended, routes!(live::pass::give))
         .route(WithPass, routes!(live::pass::open))
 }

@@ -1206,12 +1206,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         let theirs = format!("/v1/me/conversations/{id}/messages");
         let mut agents = Screen::open(&deals.rig.app, &deals.agent, "/v1/staff/stream").await?;
         // The agents answer for the office, whose members do not see it.
-        let mut office = Screen::open(
-            &deals.rig.app,
-            &deals.rig.member("sub-broker")?,
-            "/v1/me/stream",
-        )
-        .await?;
+        let mut office = Screen::of(&deals.rig, &deals.rig.member("sub-broker")?, "").await?;
         let (pool, bell) = (deals.rig.state.pool.clone(), deals.rig.state.live.clone());
         let rings = tokio::spawn(follow_the_store(pool, bell));
         for screen in [&mut agents, &mut office] {

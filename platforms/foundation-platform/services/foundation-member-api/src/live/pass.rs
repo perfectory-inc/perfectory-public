@@ -105,7 +105,13 @@ pub(crate) async fn give(
     Ok(([(CACHE_CONTROL, "no-store")], Json(StreamPass { pass })))
 }
 
-/// 입장표를 가진 회원의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 `GET /v1/me/stream` 과 같다.
+/// 입장표를 가진 회원의 대화가 바뀔 때마다 오는 신호(`text/event-stream`).
+///
+/// `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
+/// 실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `again`: 놓친 신호가 있을 수
+/// 있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
+/// 그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
+/// 화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
 #[utoipa::path(
     get,
     path = "/v1/stream",

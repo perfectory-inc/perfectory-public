@@ -1325,15 +1325,12 @@ async fn what_is_written_for_a_buyer_rings_the_owner_and_the_agents_alone() -> T
         let rig = &direct.rig;
         let request_id = direct.left().await?;
         let broker = rig.member("sub-broker")?;
-        let mut screens = Vec::new();
-        for (who, path) in [
-            (&direct.seller, "/v1/me/stream"),
-            (&direct.agent, "/v1/staff/stream"),
-            (&direct.buyer, "/v1/me/stream"),
-            (&broker, "/v1/me/stream"),
-        ] {
-            screens.push(Screen::open(&rig.app, who, path).await?);
-        }
+        let mut screens = [
+            Screen::of(rig, &direct.seller, "").await?,
+            Screen::open(&rig.app, &direct.agent, "/v1/staff/stream").await?,
+            Screen::of(rig, &direct.buyer, "").await?,
+            Screen::of(rig, &broker, "").await?,
+        ];
         let store = tokio::spawn(follow_the_store(
             rig.state.pool.clone(),
             rig.state.live.clone(),
