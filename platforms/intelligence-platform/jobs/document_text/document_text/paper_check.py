@@ -1,4 +1,4 @@
-"""Whether each paper of a sale may be opened on a screen: every page read, a scan by Tesseract, and held to `person.py` and `household.py`.
+"""Whether each paper of a sale may be opened on a screen: every page read, as written and as drawn, and held to `person.py` and `household.py`.
 
     python -m document_text.paper_check --plan plan.jsonl --out checked.jsonl --cut folder [--jobs N]
 
@@ -103,7 +103,10 @@ def check(source: Path, media_format: str, appraisal: bool, cut: Path) -> dict:
         return {"outcome": "shown", **counts, **file_shown(cut / f"{digest}.pdf", digest)} if digest else {"outcome": "withheld", **counts}
     if any(map(named, texts)):
         return {"outcome": "withheld", **counts}
-    if any(scan_named(read_scan(image)) for image in drawn(source, scans, source.with_suffix(".pgm"))):
+    # A page with a text of its own is read as it is drawn too: letters drawn as lines are not in its text.
+    pages = range(1, len(texts) + 1)
+    images = drawn(source, pages, source.with_suffix(".pgm"))
+    if any((scan_named if page in scans else named)(read_scan(image)) for page, image in zip(pages, images, strict=True)):
         return {"outcome": "withheld", **counts}
     return {"outcome": "shown", **counts}
 
