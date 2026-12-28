@@ -49,6 +49,7 @@ export const ParcelPublicAuctionByPnuSchema = z.object({
         })).nullish(),
         apsl_evl_clg_list: z.array(z.object({
           apsl_evl_org_nm: z.string().nullish(),
+          apsl_appr_nm: z.string().nullish(),
           apsl_evl_ymd: z.string().nullish(),
           apsl_evl_amt: z.string().nullish(),
           sha256: z.string().nullish(),

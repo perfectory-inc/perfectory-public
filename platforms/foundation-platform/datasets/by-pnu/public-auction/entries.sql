@@ -93,8 +93,9 @@ item_details AS (
   SELECT cltr_mng_no, {
     'apsl_evl_clg_list': coalesce(list_transform(
       from_json(CASE WHEN starts_with(trim(details.apsl_evl_clg_list_json), '{') THEN '[' || details.apsl_evl_clg_list_json || ']' ELSE details.apsl_evl_clg_list_json END,
-        '[{"apslEvlOrgNm": "VARCHAR", "apslEvlYmd": "VARCHAR", "apslEvlAmt": "VARCHAR", "sha256": "VARCHAR", "media_format": "VARCHAR", "size_bytes": "VARCHAR"}]'),
+        '[{"apslEvlOrgNm": "VARCHAR", "apslApprNm": "VARCHAR", "apslEvlYmd": "VARCHAR", "apslEvlAmt": "VARCHAR", "sha256": "VARCHAR", "media_format": "VARCHAR", "size_bytes": "VARCHAR"}]'),
       lambda entry: {
+        'apsl_appr_nm': entry."apslApprNm",
         'apsl_evl_amt': entry."apslEvlAmt",
         'apsl_evl_org_nm': entry."apslEvlOrgNm",
         'apsl_evl_ymd': entry."apslEvlYmd",

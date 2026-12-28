@@ -85,7 +85,7 @@ INSERT INTO silver_onbid_real_estate_item SELECT base.* REPLACE ('unknown' AS cl
   FROM silver_onbid_real_estate_item base, range(910, 914) more(i) WHERE pbct_cdtn_no = 904; \
 UPDATE silver_onbid_real_estate_item_photo SET media_kind = 'photo'; \
 UPDATE silver_onbid_real_estate_item_detail SET apsl_evl_clg_list_json = \
-  '[{\"apslEvlOrgNm\":\"first\",\"sha256\":\"paper-received\",\"media_format\":\"pdf\",\"size_bytes\":9},{\"apslEvlOrgNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"apslEvlOrgNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
+  '[{\"apslEvlOrgNm\":\"first\",\"apslApprNm\":\"합성 평가사\",\"sha256\":\"paper-received\",\"media_format\":\"pdf\",\"size_bytes\":9},{\"apslEvlOrgNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"apslEvlOrgNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 UPDATE silver_onbid_announcement_detail SET atch_file_list_json = \
   '[{\"btbdAtchFileNm\":\"1. 감정평가서(합성이름).pdf\",\"sha256\":\"paper-received\",\"media_format\":\"pdf\",\"size_bytes\":9},{\"btbdAtchFileNm\":\"공고문.pdf\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"btbdAtchFileNm\":\"합성이름.pdf\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 INSERT INTO silver_onbid_real_estate_item_photo SELECT base.* REPLACE (kind AS media_kind, sha AS sha256, seq AS sequence, \
@@ -515,6 +515,11 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
         }
         assert_eq!(each(list, "media_format"), ["pdf", "pdf", "pdf"]);
     }
+    let appraisers = each(
+        &document["items"][0]["detail"]["apsl_evl_clg_list"],
+        "apsl_appr_nm",
+    );
+    assert_eq!(appraisers, ["합성 평가사".into(), Value::Null, Value::Null]);
     for (change, shown) in [
         ("", true),
         (
