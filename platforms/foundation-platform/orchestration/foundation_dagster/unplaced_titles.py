@@ -2,9 +2,9 @@
 titles whose number no lot holds, the lot the land history says their land went to and the lot today's road address
 ledger gives the address they carry; whether the building stands there already, whether what stands there is older than
 the merger, and whether a closure or demolition record tells of the building. The road address is asked of the titles
-whose number a lot does hold too: how often it gives that lot is how far it can be trusted. Beside it, how many
-factories stand on lots before and after their documents by place. The door and its second look are door_comparison.py's;
-the answer is counts alone."""
+whose number a lot does hold too: how often it gives that lot is how far it can be trusted. Beside it, whether a
+renumbered lot's page under its new number holds all the former one said, and how many factories stand on lots before
+and after their documents by place. The door and its second look are door_comparison.py's; the answer is counts alone."""
 
 import json
 import tempfile
@@ -191,6 +191,30 @@ FROM (SELECT * EXCLUDE (place), place AS own_place, dong * 1000000000 + pnu % 10
   LEFT JOIN further_lots ON sigungu = dong // 100000 AND further_lots.road = t.road AND further_lots.place = own_place)
 GROUP BY ALL ORDER BY ALL"""
 
+# A document takes a renumbered lot's rows of a table keyed by the lot under one number (place_door.rs one_number_a_place),
+# which leaves nothing out only where the source wrote the lot's whole page again under the new one. Of the lots whose
+# dong's code changed since 2026, all of 인천's and one in ONE_IN of the others': the entries of the former page that the
+# new one lacks. A right is told by its serial and by its unit, for the serials may be given anew.
+ONE_IN = 20
+PAGES = [("land_transfer_history", "reason_code, moved_at"), ("land_right_registration", "right_serial_no"),
+         ("land_right_registration", "dong_name, floor_name, ho_name, room_name")]
+
+
+def pages(table, entry):
+    """One SELECT: the entries `table` holds of a renumbered lot's former number and not of its new one."""
+    asked = "TRY_CAST(pnu AS UBIGINT) IN (SELECT unnest([former, renumbered]) FROM pairs)"
+    return f"""WITH dongs AS (SELECT TRY_CAST(code AS UBIGINT) AS code, TRY_CAST(current_code AS UBIGINT) AS now
+    FROM lakehouse.silver.legal_dong_code_current WHERE status = 'current' AND hops > 0 AND last_hop_effective >= '2026'),
+  pairs AS MATERIALIZED (SELECT pnu AS former, now * 1000000000 + pnu % 1000000000 AS renumbered
+    FROM numbers JOIN dongs ON code = pnu // 1000000000 WHERE code // 100000000 = 28 OR hash(pnu % 1000000000) % {ONE_IN} = 0),
+  said AS MATERIALIZED (SELECT DISTINCT TRY_CAST(pnu AS UBIGINT) AS lot, hash({entry}) AS entry
+    FROM ({door_comparison.current_rows(f"silver.{table}", f"pnu, {entry}", asked, f"lakehouse.silver.{table}")}))
+SELECT 'pages' AS part, '{table}' AS source, '{entry}' AS told_by, former // 100000000000000000 AS sido,
+  renumbered IN (SELECT lot FROM said) AS new_page, count(DISTINCT former) AS lots, count(*) AS entries,
+  count(*) FILTER (again.lot IS NULL) AS missing, count(DISTINCT former) FILTER (again.lot IS NULL) AS lots_missing_some
+FROM pairs JOIN said ON said.lot = former LEFT JOIN said again ON again.lot = renumbered AND again.entry = said.entry
+GROUP BY ALL ORDER BY ALL"""
+
 
 def factories():
     """The factories the documents by number told of, and those the documents by place do."""
@@ -210,6 +234,6 @@ def ask(read, log):
         kept = [f"ATTACH IF NOT EXISTS '{work}/kept.duckdb' AS kept", "USE kept"]
         tell(door_comparison.answered(read, NAME, TITLES, door_comparison.script([*kept, *statements()], ANSWER)))
         # What is not counted is told, and leaves what was asked first answered.
-        for part, answer in [("placed", PLACED), ("factories", factories())]:
+        for part, answer in [("placed", PLACED), *(("pages", pages(*one)) for one in PAGES), ("factories", factories())]:
             [answer] = read([(TITLES, door_comparison.script(kept, answer), None)])
             tell(answer["rows"] or [{"part": part, "error": answer.get("error")}])
