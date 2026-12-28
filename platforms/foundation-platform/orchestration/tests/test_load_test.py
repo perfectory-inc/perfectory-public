@@ -191,10 +191,10 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         flow, signed_in = LOAD["flows"]["gongzzang_stream"], LOAD["flows"]["gongzzang_member"]
         made = PLATFORM_CONTRACT["identity"]["synthetic_members"]["load"]["count"]
         self.assertLessEqual(max(flow["members"], signed_in["members"]), made)
-        # The terms, each member's sign-in and the first look at the stream.
-        self.assertEqual(flow["setup_requests"], 1 + signed_in["setup_sign_in_requests"] * flow["members"] + 1)
-        # The stream and the four reads of a screen that hears for the first time.
-        self.assertEqual((flow["max_requests_per_iteration"], len(flow["member_reads"])), (5, 3))
+        # The terms, each member's sign-in and the first look at the stream with its pass.
+        self.assertEqual(flow["setup_requests"], 1 + signed_in["setup_sign_in_requests"] * flow["members"] + 2)
+        # The pass, the stream and the four reads of a screen that hears for the first time.
+        self.assertEqual((flow["max_requests_per_iteration"], len(flow["member_reads"])), (6, 3))
         news = (PLATFORM.parents[1] / "packages" / "ui" / "news.ts").read_text(encoding="utf-8")
         self.assertIn(f"BACK_WITHIN_MS = {flow['back_within_seconds']}_000;", news)
         self.assertIn(f"NEXT_AFTER_MS = {flow['next_after_seconds']}_000;", news)

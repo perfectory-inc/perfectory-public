@@ -4,6 +4,8 @@
 //! hears it the conversation is then read as its member reads it themselves, who they are now asked anew. Staff's reads are
 //! recorded, so theirs is told that it changed alone. A ring lost or heard too often costs a read and shows nobody anything.
 
+pub mod pass;
+
 use std::{
     collections::{HashMap, VecDeque},
     convert::Infallible,
@@ -37,6 +39,8 @@ use crate::{
 
 /// The channel `member.ring_conversation` rings.
 const CHANNEL: &str = "member_conversation";
+/// The channel that says which member signed out somewhere.
+const SIGNED_OUT: &str = "member_signed_out";
 /// How long a stream lasts: the screen opens another, through its door, as whoever it then is.
 const LASTS: Duration = Duration::from_secs(300);
 /// How often a stream nothing happens on says it is there, so that nothing between closes it.
@@ -75,6 +79,8 @@ struct Changed {
 enum Rung {
     /// Of a conversation.
     Conversation(Changed),
+    /// This member signed out somewhere: their screens open again, each as whoever it then is.
+    SignedOut(Uuid),
     /// Rings may have been lost.
     Everything,
 }
@@ -199,11 +205,21 @@ async fn follow(
     heard_to: &mut DateTime<Utc>,
 ) -> anyhow::Result<Infallible> {
     let mut store = PgListener::connect_with(pool).await?;
-    store.listen(CHANNEL).await?;
+    store.listen_all([CHANNEL, SIGNED_OUT]).await?;
     loop {
         // What changed while nobody heard: it listens again already, so none falls between.
         let from = *heard_to - HEARD_WITHIN;
         let asked = Utc::now();
+        let left: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT m.member_id FROM member.access_record a JOIN member.member m USING (zitadel_sub) \
+             WHERE a.kind = 'logout' AND a.recorded_at > $1",
+        )
+        .bind(from)
+        .fetch_all(&mut store)
+        .await?;
+        for member in left {
+            bell.ring(Rung::SignedOut(member));
+        }
         let unheard: Vec<String> = sqlx::query_scalar(
             "SELECT member.rung(c) FROM member.conversation c WHERE c.rung_at > $1 ORDER BY c.rung_at",
         )
@@ -238,6 +254,9 @@ async fn hear(
 ) -> anyhow::Result<bool> {
     // Waiting for a ring loses none when it is given up (sqlx's `recv_unchecked`).
     match timeout(QUIET, store.try_recv()).await {
+        Ok(Ok(Some(news))) if news.channel() == SIGNED_OUT => {
+            bell.ring(Rung::SignedOut(news.payload().parse()?));
+        }
         Ok(Ok(Some(news))) => {
             let changed: Changed = serde_json::from_str(news.payload())?;
             *heard_to = changed.rung_at;
@@ -265,6 +284,10 @@ enum Ear {
 }
 
 impl Ear {
+    fn is(&self, who: Uuid) -> bool {
+        matches!(self, Self::Member(member, _) if member.member_id == who)
+    }
+
     fn hears(&self, changed: &Changed) -> bool {
         match self {
             Self::Member(member, organizations) => {
@@ -380,7 +403,8 @@ fn heard(
                         let told = of_one(&state, &ear, changed.conversation_id).await?;
                         numbered(told, changed.rung_at)
                     }
-                    Ok(Rung::Conversation(_)) => continue,
+                    Ok(Rung::SignedOut(who)) if ear.is(who) => return None,
+                    Ok(Rung::Conversation(_) | Rung::SignedOut(_)) => continue,
                     Ok(Rung::Everything) | Err(broadcast::error::RecvError::Lagged(_)) => {
                         numbered(again(), Utc::now())
                     }

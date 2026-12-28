@@ -995,6 +995,7 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
         member_tokens: Some(Arc::new(verifier(&settings.oidc_audience)?)),
         staff_tokens: Some(Arc::new(verifier(&settings.staff_audience)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
+        passes: Some(Arc::new(live::pass::StoredPasses(pool.clone()))),
         services: [
             (GONGZZANG, settings.sign_in_caller.clone()),
             (LISTING, settings.listing_caller.clone()),
