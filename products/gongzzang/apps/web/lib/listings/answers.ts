@@ -30,6 +30,7 @@ export const BLANK: Answers = {
   deposit_krw: null,
   monthly_rent_krw: null,
   price_negotiable: false,
+  terms: {},
   photos: [],
   description: "",
   visibility: "public",
@@ -135,5 +136,6 @@ export const hasFacilities = ({ places }: Answers): boolean =>
 export function isSpare(step: Step, answers: Answers): boolean {
   if (step === "photo") return answers.photos.length === 0;
   if (step === "text") return answers.description.trim() === "";
-  return step === "facility" && !hasFacilities(answers);
+  const { management_fee_krw: _priced, ...terms } = answers.terms;
+  return step === "facility" && !hasFacilities(answers) && Object.keys(terms).length === 0;
 }

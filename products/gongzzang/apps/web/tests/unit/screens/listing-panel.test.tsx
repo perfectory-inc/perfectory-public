@@ -192,6 +192,15 @@ vi.mock("@/lib/api/buildings", async (original) => ({
   fetchBuildings: vi.fn(async () => ({ buildings: [], unlinked_units: [] })),
 }));
 
+it.each([
+  ["2020-01-02", "바로 들어갈 수 있어요"],
+  ["2099-01-02", "2099.01.02부터"],
+])("says %s to move in as %s", async (available_from, said) => {
+  open({ move_in_type: "immediate", available_from });
+  const deal = await part("거래 조건");
+  expect(deal.getByText("입주").nextElementSibling?.textContent).toBe(said);
+});
+
 it("says its facilities once for units alike, and its description a line a paragraph", async () => {
   const unit = (unit_id: string) => ({
     pnu: PNU,

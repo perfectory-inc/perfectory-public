@@ -4,6 +4,7 @@
 import { formatArea, formatPriceKrw } from "@perfectory/korean";
 import { List, ListRow, type ListRowProps } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
+import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { wordOf } from "@/lib/i18n/word-of";
 import { firstLacking, STEPS, type Step, stepsOf } from "@/lib/listings/answers";
@@ -12,6 +13,7 @@ import { useListingLand } from "@/lib/listings/land";
 import { useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
 import { type Answers, DEAL_AMOUNTS, keepsLand } from "@/lib/listings/schema";
+import { movesOn, termsOf } from "@/lib/listings/terms";
 import { unitOf } from "./number-field";
 
 /** 한 줄에 말하는 시설의 수. */
@@ -72,6 +74,21 @@ export function Answered({
   );
 }
 
+/** 가격 말고 적은 조건들: 짧은 말로. */
+function useTerms(answers: Answers): readonly string[] {
+  const t = useTranslations("sell.answers.terms");
+  const words = useTranslations("listings.values.OccupancyKind");
+  const { occupancy, leaseback, equipment_included: equipment, ...terms } = termsOf(answers);
+  const from = movesOn(terms);
+  return [
+    occupancy && words(occupancy.kind),
+    leaseback && t("leaseback"),
+    from && (from === "now" ? t("now") : t("from", { day: dayLabel(from) })),
+    terms.move_in_negotiable && t("moveInAsk"),
+    equipment && t("equipment"),
+  ].filter((term) => typeof term === "string");
+}
+
 /** 적은 시설들, 같은 것은 한 번만. */
 function useFacts({ places }: Answers): readonly string[] {
   const words = useTranslations("listings");
@@ -126,7 +143,8 @@ function useSaid(answers: Answers): Said {
   const [part = "", ...parts] = useOfferedParts(spaces)(spaces).map(({ name }) => name);
   const landToo = category === "land" || keepsLand(answers);
   const price = usePrice(answers);
-  const facts = useFacts(answers);
+  const facts = [...useTerms(answers), ...useFacts(answers)];
+  const fee = termsOf(answers).management_fee_krw;
   return {
     kind: {
       value: [
@@ -156,7 +174,12 @@ function useSaid(answers: Answers): Said {
     },
     price: {
       value: price,
-      note: answers.price_negotiable && price ? t("answers.negotiable") : "",
+      note: [
+        fee !== undefined && t("answers.fee", { price: formatPriceKrw(fee) }),
+        answers.price_negotiable && price && t("answers.negotiable"),
+      ]
+        .filter(Boolean)
+        .join(" · "),
     },
     photo: { value: photos.length > 0 ? t("answers.photos", { count: photos.length }) : "" },
     text: { value: description.trim() },
