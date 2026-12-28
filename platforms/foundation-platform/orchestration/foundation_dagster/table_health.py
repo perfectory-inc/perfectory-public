@@ -29,6 +29,8 @@ from foundation_dagster import acceptance_gates
 KEY = "table_key_unique"
 ROWS = "table_rows_by_sido"
 RESOLUTION = "parcel_source_resolution"
+# The gate the publisher itself judges, commit by commit and before a rebuild is served (lakehouse-rebuild-publish).
+GUARD = "gold_row_loss"
 # The group of a table with no code column, and of a row whose code is empty.
 WHOLE = "all"
 NONE = "none"
@@ -146,7 +148,7 @@ def account_verdict(now, before, account, prop):
     return not unexplained, findings
 
 
-def rows_verdict(now, previous, renumbered, account=None, prop=None, counted_at=None):
+def rows_verdict(now, previous, renumbered, account=None, prop=None, counted_at=None, guarded=False):
     """(passed, findings) of the rows per group `now` against `previous` (None at the first evaluation): a group that
     lost more rows than the gate admits fails. A 시도 the code change table renumbered (`renumbered`, moves) counts under
     its new one before, now and in the account, however many of its rows still carry the old code; one whose parts alone
@@ -155,7 +157,8 @@ def rows_verdict(now, previous, renumbered, account=None, prop=None, counted_at=
     first when the load replaced the whole table or started from an empty one (its rows before are then none).
     `counted_at` is the snapshot `previous` counted: one the account's `from_snapshots` do not name is not the rows the
     load started from (a load between them was not judged), so this evaluation is the baseline again and the lost rows
-    are still held to the gate."""
+    are still held to the gate. Not those of a table whose publisher holds each commit to the rows it had, and its rebuild
+    to the rows served once every 시도 is built (`guarded`, the gate GUARD): the first 시도 of a rebuild are no loss."""
     findings = {"rows": sum(now.values()), "groups": len(now), "rows_by_group": json.dumps(now, sort_keys=True)}
     held = True
     moved = {old: new for old, (new, whole) in renumbered.items() if whole or old not in now}
@@ -174,7 +177,7 @@ def rows_verdict(now, previous, renumbered, account=None, prop=None, counted_at=
         account = {**account, "groups": renumber(account.get("groups") or {}, moved)}
         held, found = account_verdict(now, before, account, prop)
         findings.update(found)
-    if not previous:
+    if not previous or (guarded and account and counted_at not in (account.get("from_snapshots") or [])):
         return held, findings
     share = acceptance_gates.threshold(ROWS, "group_shrink_share")
     floor = acceptance_gates.argument(ROWS, "shrink_floor_rows")

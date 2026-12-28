@@ -237,6 +237,24 @@ class TheTableChecks(unittest.TestCase):
         found, _ = self.run_checks(before, [ROWS], previous, account=rebuilt)
         self.assertTrue(found["contract_rows_by_sido"][0], "a rebuild made again empty starts from nothing")
 
+    def test_the_first_sidos_of_a_rebuild_are_no_loss_where_its_publisher_holds_it_to_the_served_rows(self):
+        served = [(f"99999{i:014d}", None, None, None, "current", "99" if i < 1000 else "98") for i in range(2000)]
+        first, _ = self.run_checks(served, [ROWS])
+        previous = {(TABLE, "contract_rows_by_sido"): (True, {**first["contract_rows_by_sido"][2], "snapshot_id": "6"})}
+
+        def built(rows, previous, started):
+            found, _ = self.run_checks(rows, [ROWS], previous, account={
+                "unit": "keys", "property": "sido_code", "whole": False, "from_empty": False, "from_snapshots": [started],
+                "groups": {"99": {"read": len(rows), "dropped": {}, "replaced": 0 if started == "5" else 1000}}})
+            return found["contract_rows_by_sido"]
+
+        self.assertFalse(built(served[:1000], previous, "5")[0], "nothing else holds this table to its rows")
+        with mock.patch.object(contract_judge.acceptance_gates, "tables", {"gold_row_loss": (TABLE,)}.get):
+            passed, _, metadata = built(served[:1000], previous, "5")
+            self.assertTrue(passed, "its branch began from no row the last evaluation counted")
+            counted = {(TABLE, "contract_rows_by_sido"): (True, {**metadata, "snapshot_id": "7"})}
+            self.assertFalse(built(served[:400], counted, "7")[0], "the next run is held to what this one left")
+
     def test_a_few_removals_pass(self):
         before = [(f"99999{i:014d}", None, None, None, "current") for i in range(10_000)]
         first, _ = self.run_checks(before, [ROWS])

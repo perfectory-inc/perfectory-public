@@ -37,7 +37,7 @@ import tempfile
 
 import yaml
 
-from foundation_dagster import table_health
+from foundation_dagster import acceptance_gates, table_health
 from foundation_dagster.contract_rules import (COLUMNS_PRESENT, KEY_UNIQUE, PNU, REGION_CODES_PAIRED, RESOLUTION,
                                                ROWS_BY_SIDO, allowed_values_check, has_region_rule, health_rules,
                                                is_allowed_values)
@@ -305,7 +305,7 @@ def previous_groups(previous, label):
     return json.loads(previous[1][label])
 
 
-def health_verdict(check, rows, previous, renumbered, account=None, prop=None):
+def health_verdict(check, rows, previous, renumbered, account=None, prop=None, guarded=False):
     """(passed, findings) of one table check's answer `rows`; `account` is what the run's commits of the table said
     became of the rows they read, which the rows check holds the table to (table_health.account_verdict)."""
     if check == KEY_UNIQUE:
@@ -314,7 +314,7 @@ def health_verdict(check, rows, previous, renumbered, account=None, prop=None):
     if check == ROWS_BY_SIDO:
         return table_health.rows_verdict({row["grp"]: int(row["n"]) for row in rows},
                                          previous_groups(previous, "rows_by_group"), renumbered, account, prop,
-                                         counted_at=previous[1].get("snapshot_id") if previous else None)
+                                         counted_at=previous[1].get("snapshot_id") if previous else None, guarded=guarded)
     return table_health.resolution_verdict(
         {row["grp"]: [int(row["n"]), int(row["resolved"]), int(row["estimated"])] for row in rows},
         previous_groups(previous, "resolution_by_group"))
@@ -405,7 +405,8 @@ def check_table_health(paths, read, latest, publish, accounts=None, accepted=Non
                                                          HELD: answer[HELD]})
                 continue
             passed, findings = health_verdict(check, answer["rows"], previous, renumbered,
-                                              accounts(physical) if accounts else None, spec.get("property"))
+                                              accounts(physical) if accounts else None, spec.get("property"),
+                                              guarded=physical in acceptance_gates.tables(table_health.GUARD))
             if check == ROWS_BY_SIDO:
                 findings["renumbering"] = renumbering
                 passed, findings = accept_rows(passed, findings, (accepted or {}).get(physical))
