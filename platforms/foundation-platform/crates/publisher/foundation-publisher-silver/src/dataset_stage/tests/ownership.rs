@@ -249,6 +249,37 @@ fn a_document_is_spark_s_bytes_with_owners_sorted_null_first() -> anyhow::Result
     Ok(())
 }
 
+/// A 시도 whose lots no owner row is written to is built beside the others: over an empty table of text the rule that
+/// counts a repeated row is refused, and the whole build with it.
+#[test]
+fn a_sido_with_no_row_of_an_input_is_built() -> anyhow::Result<()> {
+    use crate::input_source::Source;
+    use crate::kind_versions_stage::{load_region, spool};
+    let connection = Connection::open_in_memory()?;
+    load(&connection, &[row(FACTORY, None, "000001")])?;
+    let bare = FACTORY.replacen("99", "98", 1);
+    connection.execute_batch(&format!(
+        "INSERT INTO gold_place_id_registry VALUES ('parcel', '98', 'P-BARE', 'current', '{bare}', 1); \
+         INSERT INTO gold_place_number VALUES ('{bare}', 'P-BARE', '{}', 1);",
+        &bare[..10]
+    ))?;
+    let dir = tempfile::tempdir()?;
+    let spooled = spool(
+        folder()?,
+        &connection,
+        &Source::Local,
+        EDITION,
+        "",
+        dir.path(),
+    )?;
+    assert_eq!(spooled.sidos.iter().collect::<Vec<_>>(), ["98", "99"]);
+    for (sido, documents) in [("98", 0), ("99", 1)] {
+        load_region(folder()?, &connection, dir.path(), "", sido)?;
+        assert_eq!(build_all(&connection)?.len(), documents);
+    }
+    Ok(())
+}
+
 /// While a source keeps a lot under both its numbers, the owners are those under the one it shows.
 #[test]
 fn a_place_written_under_two_numbers_has_the_owners_of_the_one_it_shows() -> anyhow::Result<()> {

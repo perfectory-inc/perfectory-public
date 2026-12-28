@@ -331,8 +331,9 @@ pub(crate) fn load_region(
     };
     let born = BTreeSet::from([sido.to_owned()]);
     let rows_of = |name: &str, columns: &[&str]| {
-        read(&format!("{name}{suffix}"), &born).map_or_else(
-            || none_of(columns.iter().copied()),
+        let name = format!("{name}{suffix}");
+        read(&name, &born).map_or_else(
+            || none_of(dir, &dir_text, &name, columns),
             |rows| format!("SELECT {} FROM {rows}", columns.join(", ")),
         )
     };
@@ -372,7 +373,8 @@ pub(crate) fn load_region(
         let written_number = set.reads.contains(&"pnu").then_some("pnu");
         let columns = written_number
             .into_iter()
-            .chain(set.columns.iter().map(|(_, column)| *column));
+            .chain(set.columns.iter().map(|(_, column)| *column))
+            .collect::<Vec<_>>();
         let spooled = read(&name, &written);
         if let (true, Some(spooled)) = (one_number, &spooled) {
             connection.execute_batch(&format!(
@@ -383,17 +385,16 @@ pub(crate) fn load_region(
         }
         let body = spooled.as_ref().map_or_else(
             || {
-                none_of(
-                    ["place_id", "place_unit"]
-                        .into_iter()
-                        .chain(columns.clone()),
+                format!(
+                    "SELECT CAST(NULL AS VARCHAR) AS place_id, CAST(NULL AS VARCHAR) AS place_unit, * FROM ({})",
+                    none_of(dir, &dir_text, &name, &columns)
                 )
             },
             |spooled| {
                 let columns = ["n.place_id", "n.place_unit"]
                     .map(str::to_owned)
                     .into_iter()
-                    .chain(columns.clone().map(|column| format!("r.{column}")))
+                    .chain(columns.iter().map(|column| format!("r.{column}")))
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
@@ -503,9 +504,15 @@ fn one_number_a_place(set: &RowSet) -> anyhow::Result<bool> {
     ))
 }
 
-/// A `SELECT` of no row with `columns`.
-fn none_of<'a>(columns: impl Iterator<Item = &'a str>) -> String {
+/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have: over text, a rule that reads one
+/// as a number is refused, and the build of every 시도 with it. Text where no 시도 has a row.
+fn none_of(dir: &Path, dir_text: &str, name: &str, columns: &[&str]) -> String {
+    if holds_parquet(&dir.join(name)) {
+        let columns = columns.join(", ");
+        return format!("SELECT {columns} FROM {} LIMIT 0", spooled(dir_text, name));
+    }
     let columns = columns
+        .iter()
         .map(|column| format!("CAST(NULL AS VARCHAR) AS {column}"))
         .collect::<Vec<_>>();
     format!("SELECT {} WHERE FALSE", columns.join(", "))
