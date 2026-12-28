@@ -13,45 +13,19 @@ export const SERVICE_ORIGIN: Record<Service, string> = {
 /** The longest one call takes: a claim asks the tax office more than once. */
 const TIMEOUT_MS = 30_000;
 
-/** Whether the answer is news that comes for as long as someone listens; its service ends each after five minutes. */
-export const isNews = (answer: Response) =>
-  answer.headers.get("content-type")?.startsWith("text/event-stream") ?? false;
-
-/** What says only that the stream is there. */
-const STILL = /^event: still\ndata: \{\}\nid: \d+\n\n$/;
-
-/** `news` for as long as the browser of `cookie` is signed in: each is let by as a read of its own would be. */
-export const whileSignedIn = (cookie: string, news: ReadableStream<Uint8Array>) =>
-  news.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      async transform(piece, out) {
-        if (STILL.test(new TextDecoder().decode(piece)) || (await members.read(cookie)))
-          out.enqueue(piece);
-        else out.terminate();
-      },
-    }),
-  );
-
 type Call = Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer> | BodyInit | null };
 
-async function send(address: string, { body, ...init }: Call, token?: string): Promise<Response> {
+function send(address: string, { body, ...init }: Call, token?: string): Promise<Response> {
   const headers = new Headers(init.headers);
   if (token) headers.set("authorization", `Bearer ${token}`);
-  const cut = new AbortController();
-  const late = setTimeout(
-    () => cut.abort(new DOMException("the service took too long", "TimeoutError")),
-    TIMEOUT_MS,
-  );
-  const answer = await fetch(address, {
+  return fetch(address, {
     ...init,
     headers,
     cache: "no-store",
     redirect: "manual",
-    signal: cut.signal,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
     ...(body instanceof Uint8Array ? { body: streamOf(body), duplex: "half" } : { body }),
   } as RequestInit);
-  if (isNews(answer)) clearTimeout(late);
-  return answer;
 }
 
 /**
