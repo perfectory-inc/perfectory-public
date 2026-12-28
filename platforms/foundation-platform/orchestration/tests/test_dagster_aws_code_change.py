@@ -99,14 +99,18 @@ class ACodeChange(unittest.TestCase):
                                             raise_on_error=False)
             return result.success, len(launched), len(result.get_asset_materialization_events())
 
-        with mock.patch.object(module, "settled_code_version", lambda *a, **k: "the code before"), \
+        before = ["the code before"]
+        with mock.patch.object(module, "settled_code_version", lambda *a, **k: before[0]), \
                 mock.patch.object(collect_lane, "collect", launch), \
                 mock.patch.object(task_lane, "run", launch), fake_boto3():
             for job in jobs:
                 with self.subTest(job=job.name):
-                    self.assertEqual(run(job, collect_lane.PLAN_TAG), (True, 0, 0))
-            for name in ("zoning_tile_bake_prefixes", "silver_refresh_land_use_plan_editions", "search_name_index_sync_job"):
-                with self.subTest(approved=name):
+                    self.assertEqual(run(job, collect_lane.PLAN_TAG), (False, 0, 0), "the plan must not take it for done")
+            before[0] = None
+            for name in ("by_pnu_parcel_bake_job", "zoning_tile_bake_prefixes", "silver_refresh_land_use_plan_editions",
+                         "search_name_index_sync_job"):
+                with self.subTest(never_built=name):
+                    self.assertEqual(run(repository.get_job(name), "given-by-nobody")[1:], (0, 0))
                     self.assertEqual(run(repository.get_job(name), collect_lane.APPROVED_TAG), (False, 1, 0))
 
     def test_the_approved_plan_s_run_may_fill_a_large_table_first_and_still_waits_under_new_code(self):
@@ -127,15 +131,17 @@ class ACodeChange(unittest.TestCase):
                     mock.patch.object(module, "first_build_environment", approval), \
                     mock.patch.object(collect_lane, "asset_code_version", code), \
                     fake_boto3():
-                self.assertTrue(base.dagster.materialize([asset], instance=instance, raise_on_error=False,
-                                                         tags=tags).success)
+                return base.dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags).success
 
         plan = {collect_lane.PLAN_TAG: f"{self.JOB}@0"}
-        run()
-        run(plan)
-        self.assertEqual(asked, [False, True])
-        run(plan, code=lambda *a, **k: "new-code")
-        self.assertEqual(len(asked), 2, "its own new code still waits for its own approval")
+        self.assertFalse(run(plan), "one never built waits for its own approval")
+        self.assertEqual(asked, [])
+        self.assertTrue(run({module.APPROVED_TAG: "a first build"}))
+        self.assertTrue(run())
+        self.assertTrue(run(plan))
+        self.assertEqual(asked, [True, False, True])
+        self.assertFalse(run(plan, code=lambda *a, **k: "new-code"))
+        self.assertEqual(len(asked), 3, "its own new code still waits for its own approval")
 
     def test_an_approved_run_that_reports_unchanged_under_new_code_settles_nothing_and_the_lane_stays_held(self):
         # Coordinator 2026-12-18 (A): a command that wrote nothing under the version it was asked to rebuild for did
@@ -192,7 +198,7 @@ class ACodeChange(unittest.TestCase):
         instance = base.dagster.DagsterInstance.ephemeral()
         envs = []
         sido = platform["collect"]["probe"]["sido"]
-        other = next(code for code in platform["collect"]["sido_partitions"]["codes"] if code != sido)
+        other, never = [code for code in platform["collect"]["sido_partitions"]["codes"] if code != sido][:2]
 
         def lane_run(module, outcome, partition, summary=None, tags=None):
             asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
@@ -214,7 +220,7 @@ class ACodeChange(unittest.TestCase):
                     fake_boto3():
                 result = base.dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition,
                                                   tags=tags)
-            self.assertTrue(result.success)
+            self.assertEqual(result.success, collect_lane.PLAN_TAG not in (tags or {}))
             return result, asset, envs[-1] if len(envs) > before else None
 
         def settled(asset, partition):
@@ -226,9 +232,13 @@ class ACodeChange(unittest.TestCase):
 
         module, _ = base.load()
         partitions = f"{platform['collect']['lanes'][job_id]['env_prefix']}_PARTITIONS"
-        first, _, env = lane_run(module, "changed", sido)
+        unbuilt, _, env = lane_run(module, "changed", sido)
+        self.assertIsNone(env, "a first build is not a probe: it waits for its approval")
+        self.assertEqual(self.materialized(unbuilt), set())
+        approved = {collect_lane.APPROVED_TAG: "a first build"}
+        first, _, env = lane_run(module, "changed", sido, tags=approved)
         self.assertEqual(env[partitions], sido, "a run builds its partition's 시도")
-        lane_run(module, "changed", other)
+        lane_run(module, "changed", other, tags=approved)
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"):
             module, _ = base.load()
             held, asset, env = lane_run(module, "changed", other)
@@ -247,6 +257,8 @@ class ACodeChange(unittest.TestCase):
             self.assertEqual((env[partitions], env[collect_lane.CODE_VERSION_ENV]), (other, "built-under"))
             self.assertEqual(labels(after)[module.EFFECTIVE], "built-under")
             self.assertEqual(settled(asset, other), {after.run_id})
+            _, _, env = lane_run(module, "changed", never)
+            self.assertIsNone(env, "a 시도 never built does not build on the probe's word")
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "state-only-code"):
             # The probe's 시도 appended nothing but its state commit: a change by its outcome, the same by its diff.
             module, _ = base.load()

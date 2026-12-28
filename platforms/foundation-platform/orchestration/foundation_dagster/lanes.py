@@ -737,7 +737,9 @@ def tile_hold(job_id, lane, platform):
     `key` is held at (code_change.held), judged by what each prefix last settled, None to run."""
     def held(context, key, prefixes):
         now = collect_lane.files_version(tile_lane.PARTITION_SHAPE)
-        versions = [(now, settled_code_version(context.instance, key, prefix)) for prefix in prefixes]
+        # A prefix a map already built gains is a day's input; a map never built waits like any first build.
+        unbuilt = now if context.instance.get_latest_materialization_event(key) else None
+        versions = [(now, settled_code_version(context.instance, key, prefix) or unbuilt) for prefix in prefixes]
         approved = code_change.approval(platform, job_id, context.run.tags, versions)
         return code_change.held(lane, bool(approved), versions)
     return held
@@ -857,11 +859,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         approved = code_change.approval(platform, job_id, context.run.tags, versions)
         hold = code_change.held(lane, bool(approved), versions)
         # A run of the approved plan holds here too: a lane below an approved one, itself not approved yet, writes nothing.
-        probe = partition if hold is not None and partition == probe_sido \
+        # A 시도 with a table never built has nothing to compare: it neither probes nor builds on the probe's word.
+        built = all(before is not None for now, before in versions if now is not None)
+        probe = partition if hold is not None and built and partition == probe_sido \
             and collect_lane.PLAN_TAG not in context.run.tags else None
         # Another held 시도 builds under the code its tables were built under once the probe's 시도 changed nothing.
         probed = code_environment(context.instance, key, versions_in(probe_sido), probe_sido) \
-            if hold is not None and partition is not None and probe is None else {}
+            if hold is not None and built and partition is not None and probe is None else {}
         if hold is not None and probe is None and not probed:
             # A load under a code version it has not settled waits for the owner's approved national run
             # (held). It asks nothing, so it opens no Pipes session and materializes nothing: Dagster keeps
@@ -878,6 +882,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                  metadata=why),
                 *not_checked(why), *reached(None, why), *unstopped(True, why)], {}), context,
                 unjudged=text)
+            code_change.refuse_in_plan(context, job_id, text)
             return
         try:
             # An attended plan run's limit of the files its task takes (task_lane.MAX_TASK_FILES_TAG), an attended

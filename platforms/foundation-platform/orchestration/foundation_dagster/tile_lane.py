@@ -206,7 +206,9 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
     def waits(context, baked):
         version = held(context, partitions_key, baked)
         if version is not None:
-            context.log.warning(f"{job_id}: held: code version {version} needs the owner's approval")
+            text = f"held: code version {version} needs the owner's approval"
+            context.log.warning(f"{job_id}: {text}")
+            code_change.refuse_in_plan(context, job_id, text)
         return version is not None
 
     def run_task(context, step, **settings):
