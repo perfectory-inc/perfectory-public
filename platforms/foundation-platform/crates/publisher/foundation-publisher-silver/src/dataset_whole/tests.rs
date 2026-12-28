@@ -9,6 +9,7 @@ use crate::{
     dataset_stage::contract,
     duckdb_parquet_stage::{contract_table, create_contract_table},
     input_source::Source,
+    place_door,
     whole_table_stage::WholeTableStage,
 };
 
@@ -73,6 +74,93 @@ fn a_whole_table_names_its_key_its_reads_and_its_sql() {
         let changed = definition.replacen(from, to, 1);
         assert!(WholeDataset::of(&changed, &files).is_err(), "{to}");
     }
+}
+
+/// A number becomes its place by the one rule of every table: as written when a place has held it, else under the code
+/// the registry knows its 동 by.
+#[test]
+fn a_number_a_source_wrote_becomes_its_place_through_the_door() -> anyhow::Result<()> {
+    let definition = |columns: &str| {
+        format!(
+            "table: gold.search_name\nkey: [name_id]\nsplit: whole\nreads:\n  lots:\n    \
+             table: silver.registered_factory\n    columns: [{columns}]\n  codes:\n    \
+             table: silver.legal_dong_code_current\n    columns: [code]\nsql: document.sql"
+        )
+    };
+    let files = [(
+        "document.sql",
+        "SELECT company_name AS name_id, 'factory' AS kind, company_name AS name, company_name AS display_name, \
+         '[]' AS aliases_json, 'ㄱ' AS chosung, NULL AS sido, NULL AS sigungu, \
+         left(d.shown_pnu, 10) AS legal_dong_code, d.place_id, NULL AS complex_id, NULL AS lon, NULL AS lat, \
+         d.shown_pnu AS register_json FROM lots LEFT JOIN door d USING (pnu)",
+    )];
+    let dataset = WholeDataset::of(&definition("company_name, pnu"), &files)?;
+    assert_eq!(
+        dataset.inputs(),
+        [
+            "silver.registered_factory",
+            "silver.legal_dong_code_current",
+            "gold.place_id_registry",
+            "gold.place_number"
+        ],
+        "the door's tables are read once each"
+    );
+    assert!(
+        WholeDataset::of(&definition("company_name"), &files).is_err(),
+        "no read has a number to look up"
+    );
+    let connection = Connection::open_in_memory()?;
+    connection.execute_batch(&place_door::test_places(&[
+        ("P-STAYS", "99999101", &["9999910101100010000"]),
+        (
+            "P-MOVED",
+            "99999101",
+            &["9999920101100020000", "9999910101100020000"],
+        ),
+        ("P-HELD", "99999301", &["9999930101100030000"]),
+        ("P-SITE", "99999401", &["9999940101100030000"]),
+    ]))?;
+    // The 동 9999940101 was 9999930101 once, and 9999950101 before that; another place holds a number of the former.
+    connection.execute_batch(&place_door::test_codes(&[(
+        "9999940101",
+        &["9999930101", "9999950101"],
+    )]))?;
+    fill(
+        &connection,
+        "silver.registered_factory",
+        "SELECT *, 's' AS source_snapshot_id, TIMESTAMP '2099-01-01' AS ingested_at_utc \
+         FROM (VALUES ('가', '9999910101100010000'), ('나', '9999910101100020000'), \
+           ('다', '9999930101100030000'), ('라', '9999950101100030000'), ('마', '9999950101100990000'), \
+           ('바', NULL), ('사', '9999910101100010000')) AS t(company_name, pnu)",
+    )?;
+    assert_eq!(
+        dataset.build_from(&connection, &Source::Local, "1/2", STAMP)?,
+        7
+    );
+    let placed = connection
+        .prepare("SELECT name, place_id, register_json FROM built ORDER BY name")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<(String, Option<String>, Option<String>)>, _>>()?;
+    let at = |name: &str, place: Option<(&str, &str)>| {
+        (
+            name.to_owned(),
+            place.map(|(id, _)| id.to_owned()),
+            place.map(|(_, shown)| shown.to_owned()),
+        )
+    };
+    assert_eq!(
+        placed,
+        [
+            at("가", Some(("P-STAYS", "9999910101100010000"))),
+            at("나", Some(("P-MOVED", "9999920101100020000"))),
+            at("다", Some(("P-HELD", "9999930101100030000"))),
+            at("라", Some(("P-SITE", "9999940101100030000"))),
+            at("마", None),
+            at("바", None),
+            at("사", Some(("P-STAYS", "9999910101100010000"))),
+        ]
+    );
+    Ok(())
 }
 
 #[test]
