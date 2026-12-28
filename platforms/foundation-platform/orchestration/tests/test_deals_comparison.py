@@ -1,5 +1,5 @@
-"""The two questions of the deals (orchestration/foundation_dagster/deals_comparison.py; deleted with it): placed by the
-old rules and the new, and by a building's years as they are told and filled in. The numbers and names are synthetic."""
+"""The question of the deals (orchestration/foundation_dagster/deals_comparison.py; deleted with it): placed by the old
+rules and the new, and by a building's years as they are told and filled in. The numbers and names are synthetic."""
 
 import json
 import pathlib
@@ -139,11 +139,11 @@ class EveryDealIsPlacedBothWays(unittest.TestCase):
         self.assertNotRegex("".join(lines), r"99999\d|가리")
 
     def test_a_deal_the_filled_years_place_is_counted_and_no_deal_is_told(self):
-        lines = answered(partial(deals_comparison.ask_years, "silver.real_transaction_rejected", "99"), HOUSES)
+        lines = answered(partial(deals_comparison.ask, "silver.real_transaction_rejected", "99", 1, 60), HOUSES)
         told = [json.loads(line.removeprefix("deals_comparison: ")) for line in lines]
         self.assertEqual([(row["titles"], row["without_year"], row["still_without"]) for row in told if row["step"] == "years"],
                          [(4, 3, 2)])
-        self.assertEqual({(row["dataset_slug"], row["what"], row["was"], row["now"]): row["deals"] for row in told if "what" in row},
+        self.assertEqual({(row["dataset_slug"], row["what"], row["was"], row["now"]): row["deals"] for row in told if "was" in row},
                          {(HOUSE["dataset_slug"], "늘어남", None, "linked"): 1, (HOUSE["dataset_slug"], "같음", None, None): 1})
         self.assertNotRegex("".join(lines), r"99999\d|가리")
 
