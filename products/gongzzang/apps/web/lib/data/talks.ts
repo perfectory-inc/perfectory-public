@@ -18,6 +18,7 @@ import {
   readConversation,
   reopenConversation,
   reportMessage,
+  sayTyping,
   searchMyConversation,
   sendMessage,
   unblockConversation,
@@ -26,6 +27,7 @@ import {
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
 import { useConversationNews } from "@perfectory/ui/news";
 import type { ReadyPhoto } from "@perfectory/ui/photo";
+import { type Typed, useSaysTyping, useTyped, useTyping } from "@perfectory/ui/typing";
 import {
   type InfiniteData,
   keepPreviousData,
@@ -48,8 +50,13 @@ const TALKS_MS = 30_000;
 /** 신호를 듣는 동안의 간격. 끊긴 줄 모르는 연결이 있어서 아주 안 묻지는 않아요. */
 const HEARD_MS = 60_000;
 
-/** 대화가 바뀌었다는 신호를 지금 듣고 있는지. */
-export const TalksHeard = createContext(false);
+type Heard = {
+  /** 대화가 바뀌었다는 신호를 지금 듣고 있는지. */
+  readonly heard: boolean;
+  /** 상대가 글을 치고 있는 대화들. */
+  readonly typed: Typed;
+};
+export const TalksHeard = createContext<Heard>({ heard: false, typed: new Map() });
 
 export const TALKS_KEY = ["talks"] as const;
 export const talkKey = (id: string) => ["talk", id] as const;
@@ -123,14 +130,16 @@ async function openNews(since: string, signal: AbortSignal): Promise<Response> {
   });
 }
 
-/** 대화가 바뀌었다는 신호를 듣고 바로 고쳐요. 듣고 있는지를 답해요. */
-export function useTalkNews(): boolean {
+/** 대화가 바뀌었다는 신호를 듣고 바로 고쳐요. */
+export function useTalkNews(): Heard {
   const client = useQueryClient();
-  return useConversationNews<ConversationNow>(openNews, (id, now) => {
+  const [typed, hearTyping] = useTyped();
+  const onNews = (id?: string, now?: ConversationNow) => {
     if (id && now) return take(client, id, now);
     for (const queryKey of [TALKS_KEY, id ? saidKey(id) : ["talk"], unreadNotificationsQueryKey()])
       void client.invalidateQueries({ queryKey });
-  });
+  };
+  return { heard: useConversationNews(openNews, onNews, hearTyping), typed };
 }
 
 /** 나와 내 소속의 대화들, 마지막 글이 새것부터 한 쪽씩. `q` 를 주면 상대 이름, 매물 주소, 의뢰 번호로 찾아요. */
@@ -145,7 +154,7 @@ export const useTalks = (enabled = true, q = "") =>
     placeholderData: keepPreviousData,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_page_token,
-    refetchInterval: useContext(TalksHeard) ? HEARD_MS : TALKS_MS,
+    refetchInterval: useContext(TalksHeard).heard ? HEARD_MS : TALKS_MS,
     refetchOnWindowFocus: true,
     enabled,
   });
@@ -286,7 +295,7 @@ const withoutUnsent = (page: ConversationMessages): ConversationMessages => {
 /** 대화의 글을 읽고, 쓰고, 읽은 것을 알려요. 못 보낸 글은 다른 화면에 다녀와도 남아 있어요. */
 export function useSaid(id: string) {
   const client = useQueryClient();
-  const heard = useContext(TalksHeard);
+  const { heard, typed } = useContext(TalksHeard);
   const refetchInterval = heard ? HEARD_MS : TALK_MS;
   const read = useQuery({ ...saidQuery(id), refetchInterval });
   const earlier = useMutation({ mutationFn: () => readEarlier(client, id) });
@@ -343,10 +352,15 @@ export function useSaid(id: string) {
       .map(({ key, data: _, ...saying }) => ({ id: key, ...saying })),
   ];
   const held = read.data?.messages ?? [];
-  useRead(id, (held.findLast(({ mine }) => !mine) ?? held.at(-1))?.number, heard);
+  const theirs = held.findLast(({ mine }) => !mine)?.number;
+  useRead(id, theirs ?? held.at(-1)?.number, heard);
+  const typing = useTyping(typed.get(id), theirs);
   return {
     read,
     lines,
+    /** 상대가 글을 치고 있어요. 닫힌 대화에서는 아니에요. */
+    typing: typing && read.data?.state === "open",
+    onTyping: useSaysTyping(() => sayTyping(at(id))),
     earlier: {
       failed: earlier.isError,
       load: () => earlier.isPending || earlier.mutate(),

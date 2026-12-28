@@ -1301,6 +1301,15 @@ test("ChatBubbles 는 누가 한 말인지 읽어 주고, 못 간 글은 남아�
   expect(line?.textContent).toBe("나: 정문에서 봬요.오전 10:21");
 });
 
+test("ChatBubbles 는 상대가 치고 있는 것을 글들 밖에 보여서, 칠 때마다 읽어 주지 않는다", () => {
+  const { rerender } = render(talk(said, { typing: true }));
+  const typing = screen.getByText("느티나무 입력 중");
+  expect(typing.closest("[role], [aria-live]")).toBeNull();
+  expect(screen.queryByRole("button", { name: "새 글 보기" })).toBeNull();
+  rerender(talk(said));
+  expect(screen.queryByText("느티나무 입력 중")).toBeNull();
+});
+
 test("ChatBubbles 는 찾아온 글을 가운데에 보이고, 글이 없어도 무엇에 답했는지 보인다", () => {
   const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(noop);
   const answer = { id: "c", text: "", when: "", quote: { who: "느티나무", text: "네." } };

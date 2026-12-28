@@ -1,0 +1,38 @@
+.dots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.dots__one {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--fg-tertiary);
+  animation: dots-one var(--loop-dot) infinite;
+}
+
+.dots__one--on-fill {
+  background-color: var(--fg-inverse);
+}
+
+.dots__one--at-2 {
+  animation-delay: var(--loop-step);
+}
+
+.dots__one--at-3 {
+  animation-delay: calc(2 * var(--loop-step));
+}
+
+@keyframes dots-one {
+  0% {
+    opacity: 0.3;
+  }
+
+  40% {
+    opacity: 1;
+  }
+
+  80% {
+    opacity: 0.3;
+  }
+}

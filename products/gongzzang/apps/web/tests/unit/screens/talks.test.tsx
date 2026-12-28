@@ -188,6 +188,7 @@ beforeEach(() => {
     [/^POST .*\/messages$/, ({ text }: { text: string }) => write(text)],
     [/^POST .*\/visits/, () => visit()],
     [/^POST \/me\/conversations$/, () => Response.json({ conversation_id: "made" })],
+    [/^POST .*\/typing$/, () => new Response(null, { status: 204 })],
     [/^POST \/me\/stream-passes$/, () => Response.json({ pass: "one-use" })],
   ];
   sent = answerPlatform((call, body) =>
@@ -264,6 +265,19 @@ describe("대화", () => {
     );
     expect(sent("POST /me/conversations/c1/read").length).toBeGreaterThan(0);
     expect(((await field()) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("치면 상대에게 알리고, 되살린 글과 보낸 뒤의 빈 칸에는 알리지 않아요", async () => {
+    const TYPING = "POST /me/conversations/c1/typing";
+    sessionStorage.setItem("gongzzang:talk:c1", "합성: 적던 글");
+    open();
+    await waitFor(async () =>
+      expect(((await field()) as HTMLTextAreaElement).value).toBe("합성: 적던 글"),
+    );
+    expect(sent(TYPING)).toHaveLength(0);
+    await writes("합성: 내일 볼 수 있나요?");
+    await waitFor(() => expect(sent("POST /me/conversations/c1/messages")).toHaveLength(1));
+    expect(sent(TYPING)).toHaveLength(1);
   });
 
   it("못 보낸 글은 이유와 함께 남아요", async () => {
@@ -416,6 +430,25 @@ describe("신호", () => {
     await news.tell("conversation", changed([said(3, "", false)], 0, { unsent: [3] }));
     await waitFor(() => expect(screen.queryByText("합성: 방금 온 글")).toBeNull());
     expect([sent(LIST).length, sent(SAID).length, sent(READ).length]).toEqual([2, 0, 2]);
+  });
+
+  it("상대가 치고 있으면 보이고, 새 글이 오거나 대화가 닫히면 바로 사라져요", async () => {
+    const news = await hear();
+    const typing = () => screen.queryByText("합성 중개 입력 중");
+    await news.tell("typing", { conversation_id: "other" });
+    expect(typing()).toBeNull();
+    await news.tell("typing", { conversation_id: "c1" });
+    expect(typing()).toBeTruthy();
+    await news.tell("conversation", changed([said(3, "합성: 방금 온 글")], 1));
+    await waitFor(() => expect(screen.getAllByText("합성: 방금 온 글")).toHaveLength(2));
+    expect(typing()).toBeNull();
+    await news.tell("typing", { conversation_id: "c1" });
+    expect(typing()).toBeTruthy();
+    const closed = changed([said(3, "합성: 방금 온 글")], 0, { state: "closed" });
+    await news.tell("conversation", closed);
+    await waitFor(() => expect(typing()).toBeNull());
+    // 다시 읽지 않아요.
+    expect([sent(LIST).length, sent(SAID).length]).toEqual([2, 0]);
   });
 
   it("실려 온 글과 가진 글 사이가 비면 그 사이를 읽어요", async () => {
@@ -844,6 +877,7 @@ describe("글 말고 보내는 것", () => {
       expect(((await field()) as HTMLTextAreaElement).value).toBe("합성: 오후에 돼요"),
     );
     expect(messages()).toEqual([]);
+    expect(sent("POST /me/conversations/c1/typing")).toEqual([]);
   });
 });
 
