@@ -21,9 +21,9 @@ use lakehouse_domain::{ChangedSource, LakehouseError};
 use serde_json::{json, Map, Value};
 
 use super::{
-    branch_head, lineage, main_head, IcebergRefMetadata, IcebergRestCatalog,
-    IcebergSnapshotMetadata, IcebergTableMetadata, COMPACTION_OPERATION, EDITION_KEY,
-    EDITION_PROPERTY_PREFIX, INGEST_OBJECTS_PROPERTY_PREFIX, NO_TABLES,
+    branch_head, lineage, main_head, main_history, IcebergRefMetadata, IcebergRestCatalog,
+    IcebergSnapshotMetadata, IcebergSnapshotSummary, IcebergTableMetadata, COMPACTION_OPERATION,
+    EDITION_KEY, EDITION_PROPERTY_PREFIX, INGEST_OBJECTS_PROPERTY_PREFIX, NO_TABLES,
 };
 
 /// The variable a run's declared rebuilds arrive in: `<table>=<branch>` pairs, comma separated, or
@@ -524,6 +524,24 @@ impl IcebergRestCatalog {
             }
         }
         outcome
+    }
+
+    /// The snapshots readers of `table_name` see, newest first: `main` as the catalog holds it, where
+    /// the lane that rebuilds the table is shown its branch (`view_branch`). What a rebuild is held to
+    /// before it takes `main`'s place. Empty when the table has none.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the catalog cannot be reached.
+    pub async fn load_served_snapshot_history(
+        &self,
+        table_name: lakehouse_domain::TableName,
+    ) -> Result<Vec<IcebergSnapshotSummary>, LakehouseError> {
+        Ok(self
+            .load_table_as_stored(table_name)
+            .await?
+            .map(|payload| main_history(&payload.metadata))
+            .unwrap_or_default())
     }
 
     /// Publishes rebuild branch `branch` of `table_name` as its `main` after its audit
