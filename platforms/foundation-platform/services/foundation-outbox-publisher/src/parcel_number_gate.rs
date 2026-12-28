@@ -54,6 +54,9 @@ pub(crate) struct Bundle {
     pub(crate) numbers: SnapshotPin,
     /// The numbers the served bundle answers.
     pub(crate) before: Option<SnapshotPin>,
+    /// Some 시도 of the documents are not built yet, so only the numbers of those that are, are compared: a rehearsal's
+    /// alone, nothing is published or switched by it.
+    pub(crate) partial: bool,
 }
 
 /// A table another door of an edition is made of. Each of its rows is a parcel under the number it stands under, so the
@@ -263,6 +266,18 @@ fn by_sido(connection: &Connection, parcels: &str) -> anyhow::Result<Vec<(String
         .context("DuckDB failed to count the parcels of each sido")
 }
 
+/// The filter of the rows, by their `pnu`, that are of the 시도 `documents` holds: one with no number is of none, and stays.
+fn built(connection: &Connection) -> anyhow::Result<String> {
+    let sidos: Vec<String> = by_sido(connection, "documents")?
+        .iter()
+        .map(|(sido, _)| format!("'{sido}'"))
+        .collect();
+    Ok(format!(
+        "(pnu IS NULL OR substr(pnu, 1, 2) IN ({}))",
+        sidos.join(", ")
+    ))
+}
+
 /// The numbers of `rows` (the columns `by`) that are not of the bundle's `documents`.
 fn strangers(connection: &Connection, rows: &str, by: &str) -> anyhow::Result<Apart> {
     apart(
@@ -370,6 +385,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             )),
             None => None,
         },
+        partial: false,
     };
     let summary = setting("SUMMARY")?;
     let work = Path::new(&summary)
@@ -429,20 +445,31 @@ pub(crate) async fn check(
         documents.push("forest_ledger_json IS NULL AS unrecorded");
         before.push("place_id");
     }
-    let served = match bundle.before {
-        Some(at) => current(
+    connection.execute_batch(&format!(
+        "CREATE TABLE documents AS {};",
+        current(connection, gold, gold_at, &documents, "TRUE")?
+    ))?;
+    let within = if bundle.partial {
+        built(connection)?
+    } else {
+        "TRUE".to_owned()
+    };
+    let numbers = |at, columns: &[&str]| {
+        current(
             connection,
             GOLD_PLACE_NUMBER.table_name,
             at,
-            &before,
-            "TRUE",
-        )?,
+            columns,
+            &within,
+        )
+    };
+    let served = match bundle.before {
+        Some(at) => numbers(at, &before)?,
         None => "SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS place_id WHERE FALSE".to_owned(),
     };
     connection.execute_batch(&format!(
-        "CREATE TABLE numbers AS {}; CREATE TABLE documents AS {}; CREATE TABLE before AS {served};",
-        current(connection, GOLD_PLACE_NUMBER.table_name, bundle.numbers, &PLACED, "TRUE")?,
-        current(connection, gold, gold_at, &documents, "TRUE")?,
+        "CREATE TABLE numbers AS {}; CREATE TABLE before AS {served};",
+        numbers(bundle.numbers, &PLACED)?
     ))?;
     let mut found = compare(connection, |connection| {
         let bridge = current(
@@ -497,6 +524,7 @@ pub(crate) async fn check(
     }
     for door in doors {
         let (rows, by) = door.parcels(connection)?;
+        let rows = format!("SELECT * FROM ({rows}) WHERE {within}");
         let apart = strangers(connection, &rows, &by)
             .with_context(|| format!("failed to compare {} ({})", door.name, door.table))?;
         println!(
@@ -607,6 +635,21 @@ mod tests {
                 ("98".to_owned(), counts(1, 0, 0, 1, 1, 2)),
                 ("99".to_owned(), counts(0, 1, 1, 1, 0, 0)),
             ])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn documents_built_in_part_are_compared_in_their_own_sidos() -> anyhow::Result<()> {
+        let connection = stage(
+            "INSERT INTO numbers VALUES ('98-1', 'd', '98'), ('9999900000100030000', 'b', '9999900000'), \
+               (NULL, 'e', '98');",
+        )?;
+        let rows = format!("SELECT * FROM numbers WHERE {}", built(&connection)?);
+        let apart = strangers(&connection, &rows, "place_id, place_unit")?;
+        assert_eq!(
+            apart,
+            (2, vec!["-".to_owned(), "9999900000100030000".to_owned()])
         );
         Ok(())
     }
