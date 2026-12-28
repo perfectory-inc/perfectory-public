@@ -2,8 +2,8 @@
 read-only check of production runs as the check task, which only the launcher starts (test_aws_prod_check_stack.py).
 
 - the runner refuses a name or an argument it does not take, prints one redacted JSON line per row and a verdict, and
-  sends the webserver queries, and the mutations of two checks alone: launch-run's launch of a listed lane's run, and
-  instigators' start or stop of a schedule or a sensor that can start a run;
+  sends the webserver queries, and the mutations of two checks alone: launch-run's launch of a listed lane's run or of a
+  failed run of the approved plan again, and instigators' start or stop of a schedule or a sensor that can start a run;
 - load-test runs one execution segment of a declared scenario with k6 and prints its summary, and the
   launcher runs a scenario's instances in their own task (no task role, a public address, out to HTTPS alone);
 - r2-list counts the objects and bytes under a serving prefix with the vendor's read-only alias for the checks, which
@@ -14,6 +14,7 @@ read-only check of production runs as the check task, which only the launcher st
 """
 
 import datetime
+import importlib.util
 import io
 import json
 import os
@@ -770,14 +771,15 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertNotRegex(prod_check.lanes_unproven.QUERY.lower(), r"mutation|subscription")
 
     def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2", jobs=(), held=(), waited=(),
-               added="AddDynamicPartitionSuccess"):
+               added="AddDynamicPartitionSuccess", failed=()):
         sent = []
 
         def urlopen(request, timeout):
             payload = json.loads(request.data)
             sent.append(payload)
             if payload["query"] == prod_check.RUNS_QUERY:
-                found = today if "tags" in payload["variables"]["filter"] else going
+                asked = payload["variables"]["filter"]
+                found = failed if "runIds" in asked else today if "tags" in asked else going
                 return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(found)}}}).encode())
             if payload["query"] == prod_check.RECORDED_QUERY:
                 asked = payload["variables"]["run"]
@@ -797,7 +799,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": nodes}}}).encode())
             if payload["query"] == prod_check.ADD_PARTITION_MUTATION:
                 return Answer(json.dumps({"data": {"addDynamicPartition": {"__typename": added}}}).encode())
-            return Answer(json.dumps({"data": {"launchRun": answer or {"__typename": "LaunchRunSuccess", "run": {
+            field = "launchRunReexecution" if payload["query"] == prod_check.RELAUNCH_MUTATION else "launchRun"
+            return Answer(json.dumps({"data": {field: answer or {"__typename": "LaunchRunSuccess", "run": {
                 "runId": "r9", "jobName": "lineage_stewardship_job", "status": "QUEUED"}}}}).encode())
 
         code, lines = run(["launch-run", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, platform=platform)
@@ -829,6 +832,55 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for text in (prod_check.RUNS_QUERY, prod_check.JOBS_QUERY, prod_check.STALE_QUERY):
             self.assertNotRegex(text.lower(), r"mutation|subscription")
         self.assertEqual(prod_check.LAUNCH_MUTATION.lower().count("mutation"), 1)
+
+    def test_a_failed_run_of_the_approved_plan_runs_once_more_with_what_its_job_has_now(self):
+        # 2026-12-29: the plan asks for a lane once and nobody reaches Dagster's own screen, so a failed run ended the plan.
+        again = "0a1b2c3d-1111-4222-8333-0123456789ab"
+        plan = [{"key": prod_check.collect_lane.PLAN_TAG, "value": "a_lane@1"}, {"key": "dagster/partition", "value": "36"}]
+        failed = {"runId": again, "jobName": "lineage_stewardship_job", "status": "FAILURE",
+                  "tags": [*plan, {"key": "ecs/task_overrides", "value": "the size it failed with"}]}
+        args = {"retry": again, "reason": "its input is there now"}
+        code, lines, sent = self.launch(args, failed=[failed])
+        self.assertEqual((code, lines[0]["run"], lines[0]["retry_of"]), (0, "r9", again))
+        self.assertEqual([each["variables"].get("filter") for each in sent], [
+            {"runIds": [again]}, {"pipelineName": "lineage_stewardship_job", "statuses": prod_check.GOING},
+            {"tags": plan, "statuses": ["SUCCESS"]}, None, None])
+        self.assertEqual(sent[-1], {"query": prod_check.RELAUNCH_MUTATION, "variables": {"params": {
+            "parentRunId": again, "strategy": "ALL_STEPS", "extraTags": [
+                {"key": "dagster/retry_on_asset_or_op_failure", "value": "true"},
+                {"key": "ecs/task_overrides", "value": "role of lineage_stewardship_job"},
+                {"key": "perfectory-platform/launched-by", "value": "launch-run"},
+                {"key": "perfectory-platform/operator-reason", "value": "its input is there now"}]}}})
+        other = [{"runId": "r8", "jobName": "lineage_stewardship_job", "status": "STARTED"}]
+        for why, refused in (("it succeeded", {"failed": [failed | {"status": "SUCCESS"}]}), ("Dagster holds none", {}),
+                             ("no run of the plan", {"failed": [failed | {"tags": plan[1:]}]}),
+                             ("the lane is going", {"failed": [failed], "going": other}),
+                             ("the plan has it already", {"failed": [failed], "today": other}),
+                             ("a launch's own argument", {"failed": [failed], "args": args | {"lane": "lineage_stewardship"}}),
+                             ("no reason", {"failed": [failed], "args": {"retry": again}}),
+                             ("no run's id", {"failed": [failed], "args": args | {"retry": "r1"}})):
+            code, _, sent = self.launch(**{"args": args} | refused)
+            self.assertEqual(code, prod_check.REFUSED, why)
+            self.assertNotIn(prod_check.RELAUNCH_MUTATION, [each["query"] for each in sent], why)
+        code, _, _ = self.launch(args, failed=[failed], answer={"__typename": "PythonError", "message": "no"})
+        self.assertEqual(code, prod_check.FAILED)
+
+    @unittest.skipIf(importlib.util.find_spec("dagster_graphql") is None, "Dagster is not installed here")
+    def test_dagster_s_own_schema_takes_every_text_it_sends(self):
+        import graphql
+        from dagster_graphql.schema import create_schema
+
+        def texts(value):
+            if isinstance(value, str):
+                return [value] if value.startswith(("query ", "mutation ")) else []
+            return [text for each in value for text in texts(each)] if isinstance(value, tuple) else []
+
+        schema, sent = create_schema().graphql_schema, [
+            text for value in vars(prod_check).values() for each in (value.values() if isinstance(value, dict) else (value,))
+            for text in texts(each)]
+        self.assertIn(prod_check.RELAUNCH_MUTATION, sent)
+        for text in sent:
+            self.assertEqual(graphql.validate(schema, graphql.parse(text)), [], text)
 
     def train(self, args, going=(), answer=None, approved=True, open_=(), parent=None):
         sent = []
