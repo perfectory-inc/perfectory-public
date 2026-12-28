@@ -21,6 +21,10 @@
 //! answers the sign-up check by name and number, and a place is a signal beside it. Its 동·층·호 is
 //! `unit_key`'s, the one form a business's address is compared in.
 //!
+//! Where an office stands is an answer of the tables its address is placed through, so each load writes down their
+//! heads (`place_inputs`). A run that finds one moved places every office again and loads those that stand elsewhere
+//! now with the changed ones: an office's own row does not change when its road address gets a lot.
+//!
 //! Each run first places the addresses the member service left for it, the same way and with the same pins, each in
 //! its own row: a business claim's (`member.claim`), which the member service then decides against the roster
 //! (`x-member.broker_office`), and the one read off a title deed or a power of attorney (`member.document_reading`),
@@ -45,6 +49,7 @@ use catalog_domain::real_estate_broker::{name_key, number_key, unit_key};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb_parquet_stage::LAKEHOUSE_CATALOG;
 use foundation_publisher_silver::input_source::{InputPins, Source};
+use foundation_publisher_silver::place_follow::PlacedBy;
 use foundation_publisher_silver::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
 use foundation_publisher_silver::place_identity_stage::{self, PlacePins};
 use foundation_publisher_silver::silver_load_pass;
@@ -112,6 +117,8 @@ const MEMBER_COLUMNS: &[&str] = &[
 ];
 
 type OfficeKey = (String, String);
+/// Where a row of an office stands: its PNU, its place id, why it has none.
+type Place = (Option<String>, Option<String>, Option<String>);
 
 #[derive(Deserialize)]
 struct ChangedKey {
@@ -162,6 +169,35 @@ struct Pinned {
 impl Pinned {
     fn source(&self) -> anyhow::Result<String> {
         lakehouse_reader::source(self.contract.table_name.as_str(), Some(self.snapshot_id))
+    }
+}
+
+/// What a run places addresses by, each table at one snapshot.
+struct Places {
+    pins: PlacePins,
+    bridge: InputPins,
+    /// The snapshots and the resolver's rule, as a load writes them down.
+    inputs: String,
+}
+
+impl Places {
+    async fn pin(reader: &LakehouseReader) -> anyhow::Result<Self> {
+        let pins =
+            PlacePins::pin(reader.catalog(), served_edition(reader.catalog()).await?).await?;
+        let lines = industrial_complex_lakehouse_contract_by_table_name(BRIDGE_SOURCE.as_str())
+            .and_then(LakehouseTableContract::current_table)
+            .with_context(|| format!("{BRIDGE_SOURCE} keeps no current table"))?
+            .table_name;
+        let bridge = silver_load_pass::pinned(reader.catalog(), lines).await?;
+        Ok(Self {
+            inputs: format!(
+                "{}+place_ids={bridge}+rule={}",
+                PlacedBy::Address.inputs(&pins),
+                place_identity_stage::CODE_VERSION
+            ),
+            pins,
+            bridge: InputPins(BTreeMap::from([(lines.to_string(), bridge)])),
+        })
     }
 }
 
@@ -303,8 +339,9 @@ fn key_filters(keys: &BTreeSet<OfficeKey>, all: bool) -> Vec<String> {
 
 /// The current office rows of `keys` (every office when `all`), each placed by its addresses and
 /// given the place id of its PNU (the module's head).
-async fn placed_offices(
+fn placed_offices(
     reader: &LakehouseReader,
+    places: &Places,
     pinned: &Pinned,
     keys: &BTreeSet<OfficeKey>,
     all: bool,
@@ -337,46 +374,86 @@ async fn placed_offices(
     }
     placed_rows(
         reader,
+        places,
         "broker_offices",
         &ADDRESS_COLUMNS.map(str::to_owned),
     )
-    .await
+}
+
+/// The offices of the roster (`roster_places`) that stand elsewhere in `offices`, the same offices placed again.
+fn moved_offices(
+    offices: &[OfficeRow],
+    roster: &BTreeMap<OfficeKey, BTreeSet<Place>>,
+) -> Vec<OfficeKey> {
+    let mut placed: BTreeMap<OfficeKey, BTreeSet<Place>> = BTreeMap::new();
+    for row in offices {
+        placed
+            .entry((row.sigungu_code.clone(), row.registration_no.clone()))
+            .or_default()
+            .insert((
+                row.pnu.clone(),
+                row.place_id.clone(),
+                row.place_unresolved_reason.clone(),
+            ));
+    }
+    placed
+        .into_iter()
+        .filter(|(key, places)| roster.get(key).is_some_and(|held| held != places))
+        .map(|(key, _)| key)
+        .collect()
+}
+
+/// Where each office of the roster stands.
+async fn roster_places(
+    conn: &mut PgConnection,
+) -> anyhow::Result<BTreeMap<OfficeKey, BTreeSet<Place>>> {
+    let rows: Vec<(
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT sigungu_code, registration_no, pnu, place_id, place_unresolved_reason
+         FROM member.real_estate_broker_office WHERE retired_by_load_id IS NULL",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut places: BTreeMap<OfficeKey, BTreeSet<Place>> = BTreeMap::new();
+    for (sigungu, registration, pnu, place_id, reason) in rows {
+        places
+            .entry((sigungu, registration))
+            .or_default()
+            .insert((pnu, place_id, reason));
+    }
+    Ok(places)
 }
 
 /// The rows of the staged relation `input` (numbered `_row`), less `_row`, each placed by its address columns `cells`,
 /// the first first, through the one place-identity resolver, with the place id the bridge holds for its PNU, or the
 /// reason it has none (the module's head).
-async fn placed_rows<T: serde::de::DeserializeOwned>(
+fn placed_rows<T: serde::de::DeserializeOwned>(
     reader: &LakehouseReader,
+    places: &Places,
     input: &str,
     cells: &[String],
 ) -> anyhow::Result<Vec<T>> {
-    let pins = PlacePins::pin(reader.catalog(), served_edition(reader.catalog()).await?).await?;
-    let lines = industrial_complex_lakehouse_contract_by_table_name(BRIDGE_SOURCE.as_str())
-        .and_then(LakehouseTableContract::current_table)
-        .with_context(|| format!("{BRIDGE_SOURCE} keeps no current table"))?
-        .table_name;
-    let bridge = silver_load_pass::pinned(reader.catalog(), lines).await?;
     reader.with_stage(|stage| {
-        place_identity_stage::load_reference(stage, &pins)?;
+        place_identity_stage::load_reference(stage, &places.pins)?;
         place_identity_stage::place_addresses(
             stage,
             input,
             cells,
-            &pins,
+            &places.pins,
             &SILVER_BUILDING_REGISTER_TITLES,
         )
     })?;
-    let bridge_pins = InputPins(std::collections::BTreeMap::from([(
-        lines.to_string(),
-        bridge,
-    )]));
     let place_ids = reader.with_stage(|stage| {
         place_ids_sql(
             stage.connection(),
             &Source::Pinned {
                 catalog: LAKEHOUSE_CATALOG,
-                pins: &bridge_pins,
+                pins: &places.bridge,
             },
             "code IN (SELECT pnu FROM place_address_result WHERE pnu IS NOT NULL)",
         )
@@ -408,6 +485,7 @@ const ADDRESSES_PER_RUN: i64 = 1_000;
 /// pins, each in its own row once: how many.
 async fn place_waiting(
     reader: &LakehouseReader,
+    places: &Places,
     conn: &mut PgConnection,
     table: &str,
     key: &str,
@@ -433,7 +511,7 @@ async fn place_waiting(
          SELECT * FROM (VALUES {values}) AS t(_row, id, address)"
     ))?;
     let placed: Vec<PlacedAddress> =
-        placed_rows(reader, "waiting_addresses", &["address".to_owned()]).await?;
+        placed_rows(reader, places, "waiting_addresses", &["address".to_owned()])?;
     for place in &placed {
         sqlx::query(&format!(
             "UPDATE member.{table} SET pnu = $2, place_id = $3, unresolved_reason = $4, placed_at = now() \
@@ -480,7 +558,19 @@ async fn copy_rows(conn: &mut PgConnection, sql: &str, lines: &[String]) -> anyh
     Ok(())
 }
 
-/// Loads the roster rows of the offices that changed since the last load.
+/// The last load that completed: its id, the watermarks the next one reads from, what its offices were placed by.
+async fn last_completed(
+    conn: &mut PgConnection,
+) -> Result<Option<(i64, String, String, Option<String>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT id, office_watermark, member_watermark, place_inputs FROM member.real_estate_broker_lookup_load
+         WHERE completes_load ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// Loads the roster rows of the offices that changed since the last load, or that stand elsewhere now.
 ///
 /// # Errors
 /// Refuses missing configuration, a Silver table the catalog does not hold, failed reads, and a
@@ -504,27 +594,31 @@ pub async fn run() -> anyhow::Result<()> {
             .acquire()
             .await?
             .detach();
-    let claims_placed = place_waiting(&reader, &mut conn, "claim", "claim_id").await?;
-    let papers_placed = place_waiting(&reader, &mut conn, "document_reading", "reading_id").await?;
-    let completed = sqlx::query(
-        "SELECT id, office_watermark, member_watermark FROM member.real_estate_broker_lookup_load
-         WHERE completes_load ORDER BY id DESC LIMIT 1",
+    let places = Places::pin(&reader).await?;
+    let claims_placed = place_waiting(&reader, &places, &mut conn, "claim", "claim_id").await?;
+    let papers_placed = place_waiting(
+        &reader,
+        &places,
+        &mut conn,
+        "document_reading",
+        "reading_id",
     )
-    .fetch_optional(&mut conn)
-    .await?
-    .map(|row| -> Result<(i64, String, String), sqlx::Error> {
-        Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?))
-    })
-    .transpose()?;
+    .await?;
+    let completed = last_completed(&mut conn).await?;
     // A new code version reloads every office, as a first load does (code_change::whole).
     let whole = code_change::whole(code_change::rebuild()?.as_deref());
     let last = completed
         .as_ref()
         .filter(|_| !whole)
-        .map(|(_, office, member)| (office.clone(), member.clone()));
+        .map(|(_, office, member, _)| (office.clone(), member.clone()));
+    let first = last.is_none();
+    let placed_by = completed
+        .as_ref()
+        .and_then(|(.., inputs)| inputs.as_deref());
+    let place_all = first || placed_by != Some(places.inputs.as_str());
     // The batches a stopped run committed after the last completed load: their offices are loaded
     // already, and this run goes on with the rest.
-    let resumed = loaded_since(&mut conn, completed.as_ref().map(|(id, _, _)| *id)).await?;
+    let resumed = loaded_since(&mut conn, completed.as_ref().map(|(id, ..)| *id)).await?;
     let (office_keys, office_newest) = changed_offices(
         &reader,
         &office,
@@ -535,12 +629,12 @@ pub async fn run() -> anyhow::Result<()> {
         &member,
         last.as_ref().map(|(_, member)| member.as_str()),
     )?;
-    let changed: BTreeSet<OfficeKey> = office_keys
+    let mut changed: BTreeSet<OfficeKey> = office_keys
         .union(&member_keys)
         .filter(|key| !resumed.contains(*key))
         .cloned()
         .collect();
-    if changed.is_empty() && resumed.is_empty() {
+    if changed.is_empty() && resumed.is_empty() && !place_all {
         foundation_publisher_core::pipes::outcome(
             "unchanged",
             Some(&json!({
@@ -554,8 +648,11 @@ pub async fn run() -> anyhow::Result<()> {
         );
         return Ok(());
     }
-    let first = last.is_none();
-    let offices = placed_offices(&reader, &office, &changed, first).await?;
+    let offices = placed_offices(&reader, &places, &office, &changed, place_all)?;
+    if place_all {
+        // Those a stopped run committed too: it may have placed them by other inputs.
+        changed.extend(moved_offices(&offices, &roster_places(&mut conn).await?));
+    }
     let members: Vec<MemberRow> = current_rows(&reader, &member, MEMBER_COLUMNS, &changed, first)?;
 
     let office_watermark = office_newest
@@ -573,7 +670,8 @@ pub async fn run() -> anyhow::Result<()> {
     let keys: Vec<&OfficeKey> = changed.iter().collect();
     let mut batches: Vec<&[&OfficeKey]> = keys.chunks(OFFICES_PER_BATCH).collect();
     if batches.is_empty() {
-        // Every changed office was committed by a stopped run: this run only completes the load.
+        // Every changed office was committed by a stopped run, or none moved with the inputs: this run only completes
+        // the load.
         batches.push(&[]);
     }
     let (mut retired, mut offices_written, mut members_written, mut skipped) = (0, 0, 0, 0);
@@ -607,11 +705,12 @@ pub async fn run() -> anyhow::Result<()> {
             } else {
                 &start_member
             },
+            place_inputs: &places.inputs,
             changed: batch,
             office_lines: &office_lines,
             member_lines: &member_lines,
             completes,
-            after: completed.as_ref().map_or(0, |(id, _, _)| *id),
+            after: completed.as_ref().map_or(0, |(id, ..)| *id),
         };
         let (id, batch_retired) = write_load(&mut conn, &load).await?;
         load_id = id;
@@ -621,10 +720,15 @@ pub async fn run() -> anyhow::Result<()> {
         skipped += office_skipped + member_skipped;
     }
     foundation_publisher_core::pipes::outcome(
-        "changed",
+        if changed.is_empty() && resumed.is_empty() {
+            "unchanged"
+        } else {
+            "changed"
+        },
         Some(&json!({
             "load": load_id,
             "first": first,
+            "placed_all": place_all,
             "business_claims_placed": claims_placed,
             "papers_placed": papers_placed,
             "changed_offices": changed.len(),
@@ -822,6 +926,7 @@ struct Load<'a> {
     member: &'a Pinned,
     office_watermark: &'a str,
     member_watermark: &'a str,
+    place_inputs: &'a str,
     changed: &'a [&'a OfficeKey],
     office_lines: &'a [String],
     member_lines: &'a [String],
@@ -898,8 +1003,8 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     sqlx::query(
         "INSERT INTO member.real_estate_broker_lookup_load
              (id, office_snapshot_id, member_snapshot_id, office_watermark, member_watermark,
-              changed_offices, inserted_rows, retired_rows, completes_load)
-         OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+              changed_offices, inserted_rows, retired_rows, completes_load, place_inputs)
+         OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(load_id)
     .bind(load.office.snapshot_id)
@@ -910,6 +1015,7 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     .bind(i32::try_from(inserted)?)
     .bind(i32::try_from(retired)?)
     .bind(load.completes)
+    .bind(load.place_inputs)
     .execute(&mut *tx)
     .await?;
     if load.completes {
@@ -1008,13 +1114,24 @@ mod tests {
                 member: &read,
                 office_watermark: "2099-01-02 00:00:00",
                 member_watermark: "2099-01-02 00:00:00",
+                place_inputs: "titles=2",
                 changed: &[&("99009".to_owned(), "99001-1".to_owned())],
                 office_lines: &office_lines,
                 member_lines: &[],
                 completes: true,
                 after: 3,
             };
+            let before = last_completed(&mut conn).await?.context("the loads before")?;
+            assert_eq!((before.0, before.3), (3, None));
             assert_eq!(write_load(&mut conn, &load).await?.1, 1);
+            let after = last_completed(&mut conn).await?.context("the load")?;
+            assert_eq!((after.0, after.3.as_deref()), (4, Some("titles=2")));
+            let places = roster_places(&mut conn).await?;
+            assert_eq!(
+                places.get(&("99999".to_owned(), "99999-2026-00001".to_owned())),
+                Some(&BTreeSet::from([(None, None, Some("unresolved".to_owned()))]))
+            );
+            assert!(moved_offices(&[office("예시")], &places).is_empty());
             Ok(())
         })
         .await
@@ -1036,6 +1153,37 @@ mod tests {
             place_id: None,
             place_unresolved_reason: Some("unresolved".to_owned()),
         }
+    }
+
+    /// Of the roster's offices: a stands where it did, b moved, one of c's two rows did; the roster has no d.
+    #[test]
+    fn an_office_of_the_roster_that_stands_elsewhere_is_loaded_again() {
+        let at = |number: &str, place: &str| OfficeRow {
+            registration_no: number.to_owned(),
+            place_id: Some(place.to_owned()),
+            place_unresolved_reason: None,
+            ..office("예시")
+        };
+        let held = |places: &[&str]| {
+            places
+                .iter()
+                .map(|place| (None, Some((*place).to_owned()), None))
+                .collect::<BTreeSet<Place>>()
+        };
+        let key = |number: &str| ("99999".to_owned(), number.to_owned());
+        let roster = BTreeMap::from([
+            (key("a"), held(&["1"])),
+            (key("b"), held(&["1"])),
+            (key("c"), held(&["1", "2"])),
+        ]);
+        let offices = [
+            at("a", "1"),
+            at("b", "2"),
+            at("c", "1"),
+            at("c", "3"),
+            at("d", "1"),
+        ];
+        assert_eq!(moved_offices(&offices, &roster), [key("b"), key("c")]);
     }
 
     #[test]
