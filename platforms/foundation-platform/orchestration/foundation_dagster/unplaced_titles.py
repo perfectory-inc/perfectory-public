@@ -54,18 +54,26 @@ def statements():
     # A number and the other spellings of its dong: the history is written again under the code in force.
     yield """CREATE TABLE spelled AS SELECT pnu AS asked, pnu AS lot FROM lost
   UNION SELECT pnu, held * 1000000000 + pnu % 1000000000 FROM lost JOIN other_codes ON code = pnu // 1000000000"""
-    # Every lot's last closing entry, and the lot it names with the place that one is today.
+    # Every lot's last closing entry and the lot it names; where a lot's own page names none, the lot whose page says it
+    # took that one in (`12-3, 산 4번과 합병`, `산 5번에서 등록전환`); with the place the named one is today.
     yield f"""CREATE TABLE steps AS WITH entries AS (SELECT lot, reason_code, moved_at, {MADE} * 1000000
       + least(coalesce(transfer_history_seq, 0), 999999) AS made, {SENTENCE}
     FROM {HISTORY} WHERE contains(reason, '말소') OR contains(reason, '폐쇄')),
   closings AS (SELECT lot, max(made) // 1000000 AS day, arg_max(coalesce(TRY_CAST(reason_code AS INTEGER), 0), made) AS code,
       nullif(arg_max(CASE WHEN named.main <> '' THEN {NAMED} ELSE 0 END, made), 0) AS went
-    FROM entries WHERE lot IS NOT NULL GROUP BY lot)
-  SELECT closings.*, place FROM closings LEFT JOIN numbers ON pnu = went"""
-    yield """CREATE TABLE ends AS WITH RECURSIVE walk(asked, start, first_code, day, first_went, lot, hops, merged, place) AS (
-    SELECT asked, lot, NULL::INTEGER, NULL::BIGINT, NULL::UBIGINT, lot, 0, FALSE, NULL::UBIGINT FROM spelled
+    FROM entries WHERE lot IS NOT NULL GROUP BY lot),
+  said AS (SELECT lot, reason_code, {MADE} AS day,
+      unnest(string_split(regexp_extract(trim(reason), '^(.+?) ?번(?:과 합병|에서 등록전환)$', 1), ',')) || '번' AS reason
+    FROM {HISTORY} WHERE reason_code IN ('30', '10') AND lot IS NOT NULL),
+  taken AS (SELECT {NAMED} AS lot, max(day) AS day, if(arg_max(reason_code, day) = '30', 31, 11) AS code, arg_max(lot, day) AS went
+    FROM (SELECT *, {SENTENCE} FROM said) WHERE named.main <> '' GROUP BY ALL),
+  pages AS (SELECT lot, if(closings.went IS NULL AND taken.went IS NOT NULL, taken, closings) AS told,
+      closings.went IS NULL AND taken.went IS NOT NULL AS other_page FROM closings FULL JOIN taken USING (lot))
+  SELECT lot, told.day, told.code, told.went, other_page, place FROM pages LEFT JOIN numbers ON pnu = told.went"""
+    yield """CREATE TABLE ends AS WITH RECURSIVE walk(asked, start, first_code, day, first_went, lot, hops, merged, other_page, place) AS (
+    SELECT asked, lot, NULL::INTEGER, NULL::BIGINT, NULL::UBIGINT, lot, 0, FALSE, FALSE, NULL::UBIGINT FROM spelled
     UNION ALL SELECT asked, start, coalesce(first_code, code), coalesce(walk.day, steps.day), coalesce(first_went, went), went,
-      hops + 1, merged OR code <> 11, steps.place
+      hops + 1, merged OR code <> 11, walk.other_page OR steps.other_page, steps.place
     FROM walk JOIN steps USING (lot) WHERE walk.place IS NULL AND went IS NOT NULL AND hops < 20)
   SELECT walk.*, steps.code AS closed_by FROM walk LEFT JOIN steps ON steps.lot = walk.start
   QUALIFY row_number() OVER (PARTITION BY asked ORDER BY walk.place IS NULL, hops DESC, closed_by NULLS LAST, start) = 1"""
@@ -119,7 +127,7 @@ def statements():
       ELSE 'other' END AS dong,
     CASE WHEN hops > 0 THEN if(merged, 'merged', 'converted') WHEN closed_by IS NOT NULL THEN 'closed, names no lot'
       WHEN last_code IS NULL THEN 'no entry' WHEN erased THEN 'erased, no closing entry' ELSE 'entries, none closes it' END AS ended,
-    hops > 1 AS in_steps, coalesce(last_code IN ('50', '51', '52'), FALSE) AS renamed_last, conversions.why AS conversion,
+    hops > 1 AS in_steps, ends.other_page, coalesce(last_code IN ('50', '51', '52'), FALSE) AS renamed_last, conversions.why AS conversion,
     CASE WHEN hops = 0 THEN coalesce(lpad(closed_by::VARCHAR, 2, '0'), last_code) END AS entry,
     CASE WHEN ends.place IS NULL THEN 'no lot reached' WHEN beside.pk IS NULL THEN 'no building there' WHEN beside.same THEN 'the same building'
       WHEN coalesce(area, 0) = 0 OR approved IS NULL OR use = '' THEN 'cannot be told' WHEN alike THEN 'nearly the same'
@@ -132,9 +140,9 @@ def statements():
 
 
 COUNTS = "count(*) AS rows, count(DISTINCT pnu) AS numbers, count(DISTINCT place) AS places"
-ANSWER = f"""SELECT 'why' AS part, dong, ended, entry, renamed_last, in_steps, conversion, place IS NOT NULL AS reached, use, {COUNTS}
+ANSWER = f"""SELECT 'why' AS part, dong, ended, other_page, entry, renamed_last, in_steps, conversion, place IS NOT NULL AS reached, use, {COUNTS}
 FROM judged GROUP BY ALL
-UNION ALL BY NAME SELECT 'there' AS part, ended, there, closed, razed, use, {COUNTS} FROM judged GROUP BY ALL
+UNION ALL BY NAME SELECT 'there' AS part, ended, other_page, there, closed, razed, use, {COUNTS} FROM judged GROUP BY ALL
 UNION ALL BY NAME SELECT 'all' AS part, use, {COUNTS} FROM judged GROUP BY ALL ORDER BY ALL"""
 
 
