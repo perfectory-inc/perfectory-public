@@ -3,8 +3,8 @@
 //! A source names its parcel by the number the lot had then (a PNU, often a former one). `gold.place_number` says which
 //! standing place each number belongs to, and a 시도's load reads every row through it: after the door a row is kept,
 //! joined and written by its `place_id`, and the number a document shows is its place's current one, a label. A number
-//! under a code its 동 had before the registry's first edition, or took after its last, is looked up under the code the
-//! registry knows ([`other_codes_sql`]). One no standing place holds either way passes into no document.
+//! under a code its 동 had before the registry's first edition, or took after its last, is looked up under the codes the
+//! registry knows ([`other_codes_sql`]). One that no standing place holds either way, or two do, passes into no document.
 //!
 //! The 시도 here is the one a place was born in (the first digits of its `place_unit`, which nothing moves), so a place
 //! is built in one 시도 for good, whatever 시도 the numbers of its rows begin with.
@@ -44,8 +44,8 @@ pub const CODES_SOURCE: lakehouse_domain::TableName =
 pub(crate) const SERVED: &str = "served";
 pub(crate) const NUMBERS: &str = "numbers";
 
-/// [`other_codes_sql`] of the read, and the numbers it adds: each no place has held as written, with the place that has it
-/// under the 동's code the registry knows (the columns of [`NUMBERS`]).
+/// [`other_codes_sql`] of the read, and the numbers it adds: each no place has held as written, with the one place that has
+/// it under the 동's codes the registry knows (the columns of [`NUMBERS`]).
 const OTHER_CODES: &str = "other_codes";
 const OTHER_NUMBERS: &str = "other_numbers";
 
@@ -66,15 +66,17 @@ pub(crate) const DOOR_NAMES: [&str; 7] = [
     DOOR,
 ];
 
-/// What a step reads to follow another lot its row names: each number a standing place has held (`pnu`), its `place_id`
-/// and `shown_pnu`, the number that place shows.
+/// What a step reads to follow another lot its row names: each number a standing place has held (`pnu`), its `place_id`,
+/// the `place_unit` it was born in and `shown_pnu`, the number that place shows.
 pub(crate) const DOOR: &str = "door";
 
-/// `(code, held)`: every other code of a 동 the registry knows, and the code it knows the 동's lots by, the newest of them.
+/// `(code, held)`: every other code of a 동 the registry knows, with each code it knows the 동's lots by.
 ///
 /// `numbers` are the registry's (a `pnu` each), `codes` the rows of [`CODES_SOURCE`]. Only a 동 that each change took whole
-/// has any ([`former_codes_sql`]): its lots kept the other nine digits of their numbers, so a number under `code` no
-/// place has held names the lot that has it under `held`. Every reader that turns a number into a place asks by this.
+/// has any ([`former_codes_sql`]): its lots kept the other nine digits of their numbers, so a number under `code` no place
+/// has held names the lot that has it under `held`. The lots of a `code` the registry knows itself are looked for under
+/// the newer ones alone. Every reader that turns a number into a place asks by this, and takes the place it finds only
+/// when that is one: a lot number given again is another lot's under each code.
 #[must_use]
 pub fn other_codes_sql(codes: &str, numbers: &str) -> String {
     format!(
@@ -83,22 +85,35 @@ pub fn other_codes_sql(codes: &str, numbers: &str) -> String {
            SELECT old_code AS code, current_code, hops FROM former \
            UNION ALL SELECT DISTINCT current_code, current_code, 0 FROM former), \
          known AS (\
-           SELECT current_code, arg_min(code, hops) AS held FROM dong \
-           WHERE code IN (SELECT DISTINCT substr(pnu, 1, 10) FROM {numbers}) GROUP BY current_code) \
-         SELECT code, held FROM dong JOIN known USING (current_code) WHERE code <> held",
+           SELECT code AS held, current_code, hops AS held_hops FROM dong \
+           WHERE code IN (SELECT DISTINCT substr(pnu, 1, 10) FROM {numbers})) \
+         SELECT code, held FROM dong JOIN known USING (current_code) \
+         WHERE hops > held_hops OR code NOT IN (SELECT held FROM known)",
         former = former_codes_sql(codes)
     )
 }
 
 /// `(pnu, place_id, place_unit)`: each number under a code of [`other_codes_sql`] (`codes`) that no place has held as
-/// written, with the place that has it among `numbers` under the code the registry knows.
+/// written, with the one place that has it among `numbers` under the codes the registry knows.
 fn other_numbers_sql(numbers: &str, codes: &str) -> String {
+    let under = |held: &str| {
+        let codes = format!(
+            "(SELECT code, held FROM {codes} QUALIFY count(*) OVER (PARTITION BY code) {held} 1)"
+        );
+        format!(
+            "SELECT o.pnu, o.place_id, o.place_unit FROM (\
+               SELECT c.code || substr(n.pnu, 11, 9) AS pnu, n.place_id, n.place_unit \
+               FROM {numbers} n JOIN {codes} c ON c.held = substr(n.pnu, 1, 10)) o \
+             ANTI JOIN (SELECT pnu FROM {numbers} WHERE substr(pnu, 1, 10) IN (SELECT code FROM {codes})) own \
+             ON own.pnu = o.pnu"
+        )
+    };
+    // Only the few 동 held under several codes are grouped: the others' lots are tens of millions.
     format!(
-        "SELECT o.pnu, o.place_id, o.place_unit FROM (\
-           SELECT c.code || substr(n.pnu, 11, 9) AS pnu, n.place_id, n.place_unit \
-           FROM {numbers} n JOIN {codes} c ON c.held = substr(n.pnu, 1, 10)) o \
-         ANTI JOIN (SELECT pnu FROM {numbers} WHERE substr(pnu, 1, 10) IN (SELECT code FROM {codes})) held \
-         ON held.pnu = o.pnu"
+        "{} UNION ALL SELECT pnu, min(place_id), min(place_unit) FROM ({}) GROUP BY pnu \
+         HAVING min(place_id) = max(place_id)",
+        under("="),
+        under(">")
     )
 }
 
@@ -151,7 +166,7 @@ pub(crate) fn door_sql(
            SELECT * FROM ({numbers}) WHERE pnu IN (\
              SELECT pnu FROM {WRITTEN} UNION ALL \
              SELECT c.held || substr(w.pnu, 11, 9) FROM {WRITTEN} w JOIN {OTHER_CODES} c ON c.code = substr(w.pnu, 1, 10))) \
-         SELECT n.pnu, n.place_id, s.pnu AS shown_pnu \
+         SELECT n.pnu, n.place_id, n.place_unit, s.pnu AS shown_pnu \
          FROM (FROM {NUMBERS} UNION ALL ({others})) n JOIN ({served}) s USING (place_id) \
          WHERE n.pnu IN (SELECT pnu FROM {WRITTEN})",
         codes = other_codes_sql(
@@ -266,9 +281,8 @@ pub(crate) fn leave_door(
 ) -> anyhow::Result<()> {
     Ok(connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP VIEW {DOOR}{suffix} AS \
-         SELECT n.pnu, n.place_id, s.pnu AS shown_pnu FROM (\
-           SELECT pnu, place_id FROM {} UNION ALL SELECT pnu, place_id FROM {OTHER_NUMBERS}{suffix}) n \
-         JOIN {} s USING (place_id);",
+         SELECT n.pnu, n.place_id, n.place_unit, s.pnu AS shown_pnu \
+         FROM (FROM {} UNION ALL FROM {OTHER_NUMBERS}{suffix}) n JOIN {} s USING (place_id);",
         spooled(dir_text, &format!("{NUMBERS}{suffix}")),
         spooled(dir_text, &format!("{SERVED}{suffix}"))
     ))?)
