@@ -91,6 +91,15 @@ describe("building edge document mappings", () => {
     expect(profile).toEqual(before);
   });
 
+  it("calls a building by its own name, and by none where the register leaves it blank", () => {
+    const [building] = document().buildings;
+    const named = (dong_name: string | null) =>
+      toBuildingsResponse(
+        EdgeBuildingProfileSchema.parse({ ...document(), buildings: [{ ...building, dong_name }] }),
+      ).buildings[0]?.name;
+    expect([named("가동"), named(" "), named(null)]).toEqual(["가동", "", ""]);
+  });
+
   it("keeps an explicitly empty served document distinct from a missing object", () => {
     const profile = EdgeBuildingProfileSchema.parse({
       ...document(),
