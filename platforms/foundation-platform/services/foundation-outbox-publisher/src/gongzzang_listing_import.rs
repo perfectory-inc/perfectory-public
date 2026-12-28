@@ -377,6 +377,14 @@ impl Import {
             .context("config/gongzzang-listing-import.contract.json is not the import's shape")
     }
 
+    fn client(&self) -> anyhow::Result<reqwest::Client> {
+        reqwest::Client::builder()
+            .user_agent(self.user_agent.clone())
+            .timeout(Duration::from_secs(self.request_timeout_seconds))
+            .build()
+            .context("failed to build the listing import's HTTP client")
+    }
+
     /// `old` in the listing contract's shape; `None` for a listing that is not published.
     fn to_contract(&self, old: Map<String, Value>) -> anyhow::Result<Option<Old>> {
         if self
@@ -670,6 +678,175 @@ async fn markers(http: &reqwest::Client, import: &Import) -> anyhow::Result<Mark
     Ok(marked)
 }
 
+/// The published listings of the old database's copy, each as the old public API answers it but for the case of its names:
+/// what the listing says and its photos. No person is read, and `gz_core.sale_property`'s other columns are not asked.
+///
+/// How the options (`options`, `multi_select_options`) and the facility's kind are kept is not known: [`compared`] says
+/// where this reads otherwise than the API.
+pub const COPIED: &str = "SELECT p.id, p.active, p.review_status, p.business_member_only, p.category, p.transaction_method, \
+     p.occupancy_status, p.sale_price, p.deposit, p.monthly_rent, p.management_fee, p.is_price_negotiable, \
+     p.description_json, p.available_from, p.listing_source, p.is_move_in_date_negotiable, p.move_in_type, \
+     p.created_at, p.last_modified_at, \
+     ARRAY(SELECT f.file_key FROM gz_core.sale_property_photo f WHERE f.sale_property_id = p.id ORDER BY f.order_number) \
+         AS photos, \
+     ARRAY(SELECT t.tag FROM gz_core.sale_property_tag t WHERE t.sale_property_id = p.id ORDER BY t.order_number) AS tags, \
+     (SELECT jsonb_agg(jsonb_build_object('asset_type', a.asset_type, 'is_primary', a.is_primary, \
+          'order_number', a.order_number, 'pnu', a.pnu, 'building_register_key', a.building_register_key, \
+          'building_register_type', a.building_register_type, 'facility_type', a.category, \
+          lower(a.asset_type::text) || '_options', coalesce(a.options, '{}') || coalesce(a.multi_select_options, '{}') || \
+              coalesce((SELECT jsonb_build_object('hoist_cranes', jsonb_agg(jsonb_build_object( \
+                  'capacity_ton', c.capacity_ton, 'structure_type', c.structure_type, 'operation_type', c.operation_type, \
+                  'lifting_height_m', c.lifting_height_m, 'installation_type', c.installation_type, \
+                  'order_number', c.order_number, 'lifting_type', c.lifting_type) ORDER BY c.order_number)) \
+                  FROM gz_core.sale_property_asset_hoist_crane c WHERE c.sale_property_asset_id = a.id HAVING count(*) > 0), \
+                  '{}')) ORDER BY a.order_number) \
+      FROM gz_core.sale_property_asset a WHERE a.sale_property_id = p.id) AS assets \
+     FROM gz_core.sale_property p WHERE p.active AND p.review_status::text = 'APPROVED' AND p.deleted_at IS NULL \
+         AND p.archived_at IS NULL AND p.transaction_completed_at IS NULL ORDER BY p.id";
+
+/// `snake_case` as `camelCase`; a name without an underscore as it is.
+fn camel(name: &str) -> String {
+    let mut words = name.split('_');
+    let mut out = words.next().unwrap_or_default().to_owned();
+    for word in words {
+        let mut letters = word.chars();
+        out.extend(letters.next().map(|first| first.to_ascii_uppercase()));
+        out.push_str(letters.as_str());
+    }
+    out
+}
+
+/// `value` with every name in the API's case; what `verbatim` names is left as it is.
+fn as_answered(value: Value, verbatim: &BTreeSet<String>) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(name, value)| {
+                    let name = camel(&name);
+                    let value = if verbatim.contains(&name) {
+                        value
+                    } else {
+                        as_answered(value, verbatim)
+                    };
+                    (name, value)
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| as_answered(item, verbatim))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// Counts in `found` the names under which `here` and `there` differ: never a value.
+fn paths(at: &str, here: &Value, there: &Value, found: &mut BTreeSet<String>) {
+    match (here, there) {
+        (Value::Object(here), Value::Object(there)) => {
+            for name in here.keys().chain(there.keys()) {
+                let (one, other) = (here.get(name), there.get(name));
+                let none = Value::Null;
+                paths(
+                    &format!("{at}.{name}"),
+                    one.unwrap_or(&none),
+                    other.unwrap_or(&none),
+                    found,
+                );
+            }
+        }
+        (Value::Array(here), Value::Array(there)) if here.len() == there.len() => {
+            for (one, other) in here.iter().zip(there) {
+                paths(at, one, other, found);
+            }
+        }
+        _ if here == there => {}
+        // The same number, kept once with a fraction and once without.
+        _ if here.as_f64().is_some() && here.as_f64() == there.as_f64() => {}
+        _ => {
+            found.insert(at.trim_start_matches('.').to_owned());
+        }
+    }
+}
+
+/// How the copy's published listings (`copied`, the rows of [`COPIED`]) read beside the old API's, by name and number
+/// alone: what the business members' listings, which the API only counts, may be imported from. Writes nothing.
+///
+/// # Errors
+/// The old API cannot be read, or a row or an answer is no listing.
+pub async fn compared(copied: Vec<Map<String, Value>>) -> anyhow::Result<Value> {
+    let import = Import::declared()?;
+    let contract = Contract::load()?;
+    let http = import.client()?;
+    let marked = markers(&http, &import).await?;
+    let (answered, _) = listings(&http, &import, &marked).await?;
+    let mut copies = BTreeMap::new();
+    let (mut business_only, mut refused) = (0_u64, BTreeMap::<String, u64>::new());
+    let mut said = BTreeSet::new();
+    for row in copied {
+        for asset in row
+            .get("assets")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            for (name, kept) in asset.as_object().into_iter().flatten() {
+                if let Some(options) = kept.as_object().filter(|_| name.ends_with("_options")) {
+                    said.extend(options.keys().map(|option| format!("{name}.{option}")));
+                }
+            }
+        }
+        let Value::Object(row) = as_answered(Value::Object(row), &import.verbatim) else {
+            continue;
+        };
+        let hidden = row.get(&import.visibility.from) == Some(&Value::Bool(true));
+        // The error would name a value.
+        let old = import
+            .to_contract(row)
+            .map_err(|_| anyhow::anyhow!("a listing of the copy does not read as the API's"))?
+            .context("a listing of the copy is not published")?;
+        for wrong in contract.violations(&old.fields) {
+            *refused.entry(wrong.field).or_default() += 1;
+        }
+        if hidden {
+            business_only += 1;
+        } else {
+            copies.insert(old.listing_id, old);
+        }
+    }
+    let (mut same, mut changed_since, mut not_copied) = (0_u64, 0_u64, 0_u64);
+    let mut differing = BTreeMap::<String, u64>::new();
+    let public = copies.len();
+    for old in answered {
+        match copies.remove(&old.listing_id) {
+            None => not_copied += 1,
+            Some(copy) if copy.updated_at != old.updated_at => changed_since += 1,
+            Some(copy) => {
+                let mut found = BTreeSet::new();
+                paths(
+                    "",
+                    &Value::Object(copy.fields),
+                    &Value::Object(old.fields),
+                    &mut found,
+                );
+                same += u64::from(found.is_empty());
+                for name in found {
+                    *differing.entry(name).or_default() += 1;
+                }
+            }
+        }
+    }
+    Ok(json!({
+        "copied": {"public": public, "business_only": business_only},
+        "answered": {"public": marked.parcels.values().sum::<u64>(), "business_only": marked.business_only},
+        "read_alike": same, "differing_fields": differing, "changed_since_the_copy": changed_since,
+        "not_in_the_copy": not_copied, "out_in_the_copy_alone": copies.len(), "contract_refuses": refused,
+        "options": said,
+    }))
+}
+
 /// The listings the old site says are out against those `read` and out: as many, or the run stops before it writes.
 fn tally(marked: &Marked, out: u64) -> anyhow::Result<Value> {
     let said: u64 = marked.parcels.values().sum();
@@ -736,11 +913,7 @@ pub async fn run() -> anyhow::Result<()> {
     let pool =
         foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await?;
-    let http = reqwest::Client::builder()
-        .user_agent(import.user_agent.clone())
-        .timeout(Duration::from_secs(import.request_timeout_seconds))
-        .build()
-        .context("failed to build the listing import's HTTP client")?;
+    let http = import.client()?;
     let rehearsal = settings::one_switch(REHEARSAL_ENV)?.unwrap_or(false);
     let storage = if rehearsal {
         None
@@ -964,6 +1137,34 @@ mod tests {
             json!({"said": 199, "read": 198, "not_read": {"business_only": 1}})
         );
         assert!(tally(&marked, 197).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_row_of_the_copy_reads_as_the_answer_and_a_difference_is_said_by_name() -> anyhow::Result<()>
+    {
+        let import = Import::declared()?;
+        let row = as_answered(
+            json!({"sale_price": 1, "description_json": {"text_align": "left"},
+                "assets": [{"land_options": {"waterAvailable": true}}]}),
+            &import.verbatim,
+        );
+        assert_eq!(
+            row,
+            json!({"salePrice": 1, "descriptionJson": {"text_align": "left"},
+                "assets": [{"landOptions": {"waterAvailable": true}}]})
+        );
+        let mut found = BTreeSet::new();
+        paths(
+            "",
+            &json!({"spaces": [{"facilities": {"door_height_m": 4.0, "kind": "a"}}], "tags": ["x"]}),
+            &json!({"spaces": [{"facilities": {"door_height_m": 4, "kind": "b"}}], "tags": []}),
+            &mut found,
+        );
+        assert_eq!(
+            found,
+            BTreeSet::from(["spaces.facilities.kind".to_owned(), "tags".to_owned()])
+        );
         Ok(())
     }
 
