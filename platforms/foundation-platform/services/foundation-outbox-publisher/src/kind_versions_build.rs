@@ -320,6 +320,12 @@ async fn run_by_sido(
     let wanted = versions::data_version(&built_from);
     // What every commit records it was built from, with the current tables read beside the inputs.
     let built_with = (&built_from, &currents);
+    let at_wanted = |states: &versions::PartitionStates, sido: &str| {
+        states
+            .sidos
+            .get(sido)
+            .is_some_and(|state| state.version == wanted)
+    };
     let unchanged = if states.sidos.is_empty() {
         base.as_ref().is_some_and(|base| {
             moved.is_empty()
@@ -327,13 +333,7 @@ async fn run_by_sido(
                 && !edition_moved
         })
     } else if let Some(keys) = &requested {
-        let at = |sido: &String| {
-            states
-                .sidos
-                .get(sido)
-                .is_some_and(|state| state.version == wanted)
-        };
-        keys.iter().all(at)
+        keys.iter().all(|sido| at_wanted(&states, sido))
     } else {
         states.finished_at(&wanted)
     };
@@ -366,7 +366,14 @@ async fn run_by_sido(
     let every_pnu = rehearsal
         || !lost.is_empty()
         || base.as_ref().is_none_or(|base| {
-            code_change::moved(Some(&base.code_version), &code)
+            // No 시도 asked for is built from its changed keys: the base side, read again for the
+            // whole nation, would be compared for nothing.
+            requested.as_ref().is_some_and(|keys| {
+                !keys
+                    .iter()
+                    .any(|sido| !at_wanted(&states, sido) && base.speaks_for(&states, sido))
+            })
+            || code_change::moved(Some(&base.code_version), &code)
             // Shapes read by ranges have no spool of either side to compare.
             || (edition_moved && !ranged.is_empty())
             || moved.iter().any(|input| whole.contains(&input.as_str()))
@@ -522,24 +529,16 @@ async fn run_by_sido(
             continue;
         }
         let recorded = states.sidos.get(sido).cloned();
-        if recorded
-            .as_ref()
-            .is_some_and(|state| state.version == wanted)
-        {
+        if at_wanted(&states, sido) {
             current_sidos.push(sido.clone());
             continue;
         }
-        // A 시도 is built from its changed PNUs only when it stands where the base commit does: one
-        // a run that died left behind is built whole.
         let from = states.built_from(sido).cloned();
-        let at_base = from.as_ref().is_none_or(|from| {
-            base.as_ref().is_some_and(|base| {
-                from.pins == base.pins
-                    && from.code_version == base.code_version
-                    && Some(&from.served_edition) == base.served_edition.as_ref()
-            })
-        });
-        let whole_sido = every_pnu || !at_base || (per_sido_commits && recorded.is_none());
+        let whole_sido = every_pnu
+            || (per_sido_commits
+                && !base
+                    .as_ref()
+                    .is_some_and(|base| base.speaks_for(&states, sido)));
         // The session's connection is borrowed for the 시도's work only: a commit below awaits.
         let named = {
             let connection = duck.connection();
