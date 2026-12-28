@@ -193,7 +193,7 @@ vi.mock("@/lib/api/buildings", async (original) => ({
 }));
 
 it.each([
-  ["2020-01-02", "바로 들어갈 수 있어요"],
+  ["2020-01-02", "바로 입주할 수 있어요"],
   ["2099-01-02", "2099.01.02부터"],
 ])("says %s to move in as %s", async (available_from, said) => {
   open({ move_in_type: "immediate", available_from });

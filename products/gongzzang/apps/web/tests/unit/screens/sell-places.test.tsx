@@ -12,7 +12,6 @@ import { ADDRESS, building, LOT, landAnswer, PNU, register, unit } from "../../s
 import { answerPlatform, press, show, words } from "../../show";
 
 const T = words.sell;
-const USES = words.find.listing.deal.uses;
 const LISTINGS = words.listings;
 let answers: Answers;
 let go: (step: Step) => void;
@@ -373,7 +372,7 @@ describe("시설", () => {
 
 describe("입주와 그 밖의 조건", () => {
   const choose = async (label: string, option: string) => {
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(label) }));
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`${label}$`) }));
     fireEvent.click(await screen.findByRole("option", { name: option }));
   };
   const all = { scope: "all", places: [at()] } as const;
@@ -381,28 +380,28 @@ describe("입주와 그 밖의 조건", () => {
   it("주인이 쓰는 매매에만 팔고 더 쓸지 묻고, 세입자가 있으면 그 계약을 물어요", async () => {
     await ask("facility", factory, all);
     expect(screen.queryByRole("checkbox", { name: T.terms.leaseback })).toBeNull();
-    await choose(T.terms.user, USES.owner_occupied);
+    await choose(T.terms.user, LISTINGS.values.OccupancyKind.owner_occupied);
     fireEvent.click(box(T.terms.leaseback));
     write(T.terms.months, "12");
     expect(answers.terms).toEqual({
       occupancy: { kind: "owner_occupied" },
       leaseback: { months: 12 },
     });
-    await choose(T.terms.user, USES.tenant_occupied);
+    await choose(T.terms.user, LISTINGS.values.OccupancyKind.tenant_occupied);
     expect(screen.queryByRole("checkbox", { name: T.terms.leaseback })).toBeNull();
     write(T.terms.tenant.deposit_krw, "10000000");
     expect(answers.terms.occupancy).toEqual({ kind: "tenant_occupied", deposit_krw: 10_000_000 });
     // 세입자가 없다고 하면 세입자의 보증금은 남지 않아요.
-    await choose(T.terms.user, USES.vacant);
+    await choose(T.terms.user, LISTINGS.values.OccupancyKind.vacant);
     expect(answers.terms.occupancy).toEqual({ kind: "vacant" });
     await choose(T.terms.user, T.terms.unsaid);
     expect(answers.terms.occupancy).toBeUndefined();
   });
 
-  it("바로 들어올 수 있으면 날짜는 남지 않아요", async () => {
+  it("바로 입주할 수 있으면 날짜는 남지 않아요", async () => {
     const terms = { move_in_type: "date_specified", available_from: "2099-01-02" } as const;
     await ask("facility", factory, { ...all, terms });
-    await choose(T.terms.moveIn, T.terms.immediate);
+    await choose(T.terms.moveIn, LISTINGS.values.MoveInType.immediate);
     fireEvent.click(box(T.terms.moveInAsk));
     fireEvent.click(box(T.terms.equipment));
     expect(answers.terms).toEqual({

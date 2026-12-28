@@ -76,16 +76,17 @@ export function Answered({
 
 /** 가격 말고 적은 조건들: 짧은 말로. */
 function useTerms(answers: Answers): readonly string[] {
-  const t = useTranslations("sell.answers.terms");
-  const words = useTranslations("listings.values.OccupancyKind");
+  const t = useTranslations("sell");
+  const words = useTranslations("listings.values");
   const { occupancy, leaseback, equipment_included: equipment, ...terms } = termsOf(answers);
   const from = movesOn(terms);
   return [
-    occupancy && words(occupancy.kind),
-    leaseback && t("leaseback"),
-    from && (from === "now" ? t("now") : t("from", { day: dayLabel(from) })),
-    terms.move_in_negotiable && t("moveInAsk"),
-    equipment && t("equipment"),
+    occupancy && words(`OccupancyKind.${occupancy.kind}`),
+    leaseback && t("terms.leaseback"),
+    from &&
+      (from === "now" ? words("MoveInType.immediate") : t("answers.from", { day: dayLabel(from) })),
+    terms.move_in_negotiable && t("terms.moveInAsk"),
+    equipment && t("terms.equipment"),
   ].filter((term) => typeof term === "string");
 }
 

@@ -139,13 +139,11 @@
       "fee": "관리비 (한 달)",
       "user": "지금 쓰는 사람",
       "endsOn": "세입자의 계약이 끝나는 날",
-      "leaseback": "팔고 나서 월세로 더 쓰고 싶어요",
+      "leaseback": "팔고 월세로 더 쓰기",
       "months": "더 쓸 기간",
       "monthsUnit": "개월",
       "moveIn": "입주",
-      "immediate": "바로 들어올 수 있어요",
-      "date_specified": "날짜를 정할게요",
-      "availableFrom": "들어올 수 있는 날",
+      "availableFrom": "입주할 수 있는 날",
       "moveInAsk": "입주 날짜를 협의할 수 있어요",
       "equipment": "기계와 설비가 값에 들어 있어요",
       "tenant": {
@@ -196,13 +194,7 @@
         "facility": "입주와 시설"
       },
       "fee": "관리비 {price}",
-      "terms": {
-        "leaseback": "팔고 월세로 더 쓰기",
-        "now": "바로 입주",
-        "from": "{day}부터 입주",
-        "moveInAsk": "입주 날짜 협의",
-        "equipment": "기계·설비 포함"
-      }
+      "from": "{day}부터 입주할 수 있어요"
     },
     "go": {
       "back": "이전",
