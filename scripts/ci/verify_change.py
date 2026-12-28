@@ -168,7 +168,9 @@ def main(argv: list[str]) -> int:
     results["clippy"] = clippy([(w, c) for w in workspaces(changed) for c in changed_crates(w, env)])
     tests = named_tests(changed)
     if tests:
-        env = {**os.environ, "PYTHONPATH": os.pathsep.join(str(ROOT / path) for path in TEST_PATHS)}
+        # The caller's own path stays behind ours: the laptop's python may hold another DuckDB than production.
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join(
+            [*(str(ROOT / path) for path in TEST_PATHS), *filter(None, [os.environ.get("PYTHONPATH")])])}
         results["tests"] = run([PYTHON, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests], env=env)
     for name, ok in results.items():
         print(f"verify-change: {'ok  ' if ok else 'FAIL'} {name}")
