@@ -64,13 +64,14 @@ def placed(side, which, carry=""):
 
 
 def slice_of(which, carry=""):
-    """The step that places the deals `which` keeps by both rules, and those that differ by the sides between."""
+    """The step that places the deals `which` keeps by both rules, and those that differ by the sides between; of a masked
+    one that moved it says how far the land of either rule is what the deal says."""
     differing, unexplained, pairs = TEXT["differing"], TEXT["unexplained deals"], TEXT["pairs"]
     return "".join([
         placed("old", which, carry), placed("new", which), TEXT["met"],
         placed("day", differing), filled(TEXT["twice"], {"side": "day", "pairs": pairs}), TEXT["unexplained"],
         placed("code", unexplained), filled(TEXT["twice"], {"side": "code", "pairs": pairs}),
-        placed("full", unexplained), TEXT["told"]])
+        placed("full", unexplained), filled(TEXT["fits"], {"pairs": pairs}), TEXT["told"]])
 
 
 @contextlib.contextmanager
