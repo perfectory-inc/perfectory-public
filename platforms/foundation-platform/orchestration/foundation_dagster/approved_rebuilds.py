@@ -93,6 +93,17 @@ def edition_lanes(platform):
         if lane["command"] == collect_lane.BAKE_COMMAND or lane.get("tiles", {}).get("unit") == unit}
 
 
+def followed(platform, job_id):
+    """The bakes whose served documents the documents of bake `job_id` follow, and so waits for (the unit prices the
+    buildings': r2-connections.contract.json documents_follow_lane): those that write a prefix it reads. The lane that
+    switches the edition reads every bake's lists, for which it is asked once more (SWITCH)."""
+    lanes = platform["collect"]["lanes"]
+    if job_id == platform["collect"]["serving_edition_lane"] or lanes.get(job_id, {}).get("command") != collect_lane.BAKE_COMMAND:
+        return set()
+    return {other for other, lane in lanes.items() if other != job_id and lane["command"] == collect_lane.BAKE_COMMAND
+            and set(lane["write_prefixes"]) & set(lanes[job_id]["read_prefixes"])}
+
+
 def started(instance, plan):
     """The records of the plan's runs, retries too: one read a tick, whatever the number of lanes (the code server's
     ticks share a 60 s limit)."""
@@ -187,7 +198,7 @@ def sensors(loads, assets, platform, job_list, declaration, steps, parted):
     {job_id: its job}, `assets` the code location's (a lane's multi-asset is named for it), `steps` stages' and `parted`
     {lane of steps: how to read its partitioned stage's partitions of the instance}."""
     def above(job_id):
-        return set(collect_lane.producers(job_id, platform, job_list, declaration))
+        return set(collect_lane.producers(job_id, platform, job_list, declaration)) | followed(platform, job_id)
 
     versions = {each.node_def.name: set(each.code_versions_by_key.values()) for each in assets
                 if getattr(each, "node_def", None) and each.node_def.name in loads}
