@@ -1,5 +1,5 @@
 """The pages of a notice that print which industries the complex takes (유치업종, 입주대상업종), every section of them from its
-title to the next one, and every other page with a list of them; which part of a file is the complex's own when others hold it too; and whether a notice that prints
+title to the next one, every other page with a list of them, and the sections titled with what may not come in (입주제한); which part of a file is the complex's own when others hold it too; and whether a notice that prints
 none is silent of them.
 
 It names no industry: a list read without one of them says that one may not come, and of 30 complexes the rules were
@@ -25,6 +25,10 @@ NEXT = re.compile(
     r"(?:토지이용|토지|사업시행|개발기간|개발방법|주요기반시설|기반시설|공공시설|지원시설|재원조달|자금|수용|인구|도시[․·]?군?관리계획|지구단위|환경|교통|지형도|관리기관|보건|의료(?!.?정밀)|관련도서|용도별(?!배치)|건축|그밖)"
     r"(?=$|[^가-힣]|계획|및|의(?!하)|자(?:의|$|\()|기간|방법|용지|구역|도면|처리|배치|설치|면적)"
 )
+# What may not come in, under a numbered title of its own.
+LIMITS = re.compile(rf"^{MARKS}입주제한(?:대상)?(?:업종|업체|시설|기준|사항)?(?=$|[^가-힣]|및|에관한|계획|변경)")
+# A section of limits this many pages long has run past its end.
+LIMITS_PAGES = 3
 INDUSTRY = re.compile(
     r"제조업|서비스업|(?<![A-Za-z0-9])C\d\d(?!\d)|업[(\[][A-U]?\d\d[)\],·~∼～]|제품(?![가-힣])"
     r"|(?<![\d.,])\d{2,3}[.)]?(?![조년월일호개항])[가-힣][가-힣,·ㆍ․]*(?<![사산공])업(?![가-힣])"
@@ -164,6 +168,41 @@ def out_of_order(empty: list[Section], strays: list[tuple[int, str]]) -> list[Se
     return []
 
 
+def limit_pages(texts: list[str]) -> set[int]:
+    """The pages of every section of what may not come in, from its title to the next of its own level or of the one above:
+    its title's page alone when where it ends is not known."""
+    pages: set[int] = set()
+    outline: list[tuple[str, int]] = []  # the titles the line stands under, by their numbers
+    lines = [(page, line) for page, text in enumerate(texts, start=1) for line in map(squeezed, text.split("\n")) if line]
+    for at, (first, title) in enumerate(lines):
+        own = numbered(title)
+        if not own:
+            continue
+        level = next((level for level, (how, _) in enumerate(outline) if how == own[0]), len(outline))
+        # A list that starts over stands under the title before it; one that goes on closes those under it.
+        outline[level:] = outline[level + 1 :] + [own] if own[1] == 1 else [own]
+        if len(title) > HEADING_CHARS or not LIMITS.match(title):
+            continue
+        under: dict[int, int] = {}
+        levels = dict(outline[-2:])
+        for page, line in lines[at + 1 :]:
+            number = numbered(line)
+            goes_on = number and (number == (own[0], own[1] + 1) or number[1] > levels.get(number[0], number[1]))
+            if NEXT.match(line) or HEADING.match(line) or goes_on:
+                break
+            # A list that starts over is the section's own.
+            if number and number[1] == 1:
+                levels.pop(number[0], None)
+            under[page] = under.get(page, 0) + 1
+        else:
+            under = {first: under.get(first, 0)}
+        if not under.get(first) and (not under or title.endswith("변경없음)")):
+            continue
+        printed = {page for page, count in under.items() if count > RUNNING_HEAD}
+        pages |= {first} | (printed if len(under) <= LIMITS_PAGES else set())
+    return pages
+
+
 def names(name: str) -> re.Pattern[str] | None:
     """How a notice may call the complex: by its name less what kind of complex it is, its number, or the city before it."""
     cores = set()
@@ -213,12 +252,12 @@ def own_pages(texts: list[str], complex_: dict, others: list[dict]) -> set[int]:
 
 def industry_pages(texts: list[str], found: list[Section], own: set[int]) -> list[int]:
     """The pages of every section that prints the industries and starts on one of `own`, and every other page of `own` with a
-    list of them, in the notice's order. None when such a section runs on into what is another's: whose it is is not clear."""
+    list of them or with what may not come in, in the notice's order. None when such a section runs on into what is another's: whose it is is not clear."""
     of_sections = {page for section in found if section.stands and section.first in own for page in range(section.first, section.last + 1)}
     if not of_sections or not of_sections <= own:
         return []
     # Both ways, for counting alone loses a complex that takes one or two industries and a list that runs on without the word.
-    return sorted(of_sections | {page for page in own if CALLED.search(squeezed(texts[page - 1])) and industries_on(texts[page - 1]) >= ENOUGH})
+    return sorted(of_sections | (limit_pages(texts) & own) | {page for page in own if CALLED.search(squeezed(texts[page - 1])) and industries_on(texts[page - 1]) >= ENOUGH})
 
 
 def silent_of_industries(texts: list[str]) -> bool:
