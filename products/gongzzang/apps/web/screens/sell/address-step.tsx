@@ -14,13 +14,13 @@ import {
   TextField,
   toast,
 } from "@perfectory/ui";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect } from "react";
-import { parcelBuildingSitesQuery } from "@/features/parcel";
+import { parcelBuildingSitesQuery, parcelPlaceQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
-import { countedIn, type Land, type Lot, landOf } from "@/lib/listings/land";
+import { countedIn, type Land, type Lot, landOf, parcelKey } from "@/lib/listings/land";
 import { keepsLand, newPlace, type Place } from "@/lib/listings/schema";
 import {
   type BuildingSites,
@@ -53,10 +53,15 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
   const { places, kept, category } = answers;
   const land = category === "land";
   const keeps = keepsLand(answers);
+  const client = useQueryClient();
+  // 지도에는 예전 번호가 남아 있어서, 지금 번호로 담고 어느 번호로 골랐던 땅이든 한 번만 담아요.
   const add = useCallback(
-    (pnu: string, label?: string) =>
+    async (asked: string, label?: string) => {
+      const found = await client.fetchQuery(parcelPlaceQuery(asked)).catch(() => null);
+      const pnu = found?.current_code ?? asked;
+      const numbers = [pnu, asked, ...(found?.history ?? []).map(({ code }) => code)];
       change((now) =>
-        now.places.some((place) => place.pnu === pnu)
+        now.places.some((place) => numbers.includes(place.pnu))
           ? now
           : {
               ...now,
@@ -65,12 +70,16 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
                 { ...newPlace(pnu, now.category === "land"), ...(label && { label }) },
               ],
             },
-      ),
-    [change],
+      );
+    },
+    [change, client],
   );
   const pnus = places.map(({ pnu }) => pnu).join();
   useEffect(
-    () => useMapStore.setState({ picking: { pnus: pnus ? pnus.split(",") : [], onPick: add } }),
+    () =>
+      useMapStore.setState({
+        picking: { pnus: pnus ? pnus.split(",") : [], onPick: (pnu) => void add(pnu) },
+      }),
     [pnus, add],
   );
   useEffect(() => () => useMapStore.setState({ picking: null }), []);
@@ -79,6 +88,11 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
     queries: places.map(({ pnu }) => ({ ...parcelBuildingSitesQuery(pnu), enabled: !land })),
   });
   const sitesAt = (at: number) => (land ? undefined : sites[at]?.data);
+  const lookups = useQueries({ queries: places.map(({ pnu }) => parcelPlaceQuery(pnu)) });
+  const named = (at: number) => ({
+    pnu: places[at]?.pnu ?? "",
+    place_id: lookups[at]?.data?.place_id ?? sitesAt(at)?.place_id,
+  });
   /** 앞의 주소들이 이미 센 땅. */
   const countedBefore = (at: number) =>
     places.slice(0, at).flatMap((_, before) => countedIn(sitesAt(before), keeps ? kept : []));
@@ -89,7 +103,7 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
     const target = await targetOf(hit);
     if (!target || !("panel" in target)) return void toast(t("unavailable"), { done: false });
     search.setText("");
-    add(target.panel.id, label);
+    void add(target.panel.id, label);
   };
   return (
     <Stack gap="16">
@@ -119,9 +133,9 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
           place={place}
           main={at === 0 && places.length > 1}
           sites={land ? undefined : sites[at]}
-          within={countedBefore(at).includes(sitesAt(at)?.pnu ?? place.pnu)}
+          within={countedBefore(at).includes(parcelKey(named(at)))}
           landAt={(area_m2) =>
-            landOf([{ pnu: place.pnu, area_m2, sites: sitesAt(at) }], {
+            landOf([{ ...named(at), area_m2, sites: sitesAt(at) }], {
               counted: countedBefore(at),
               ...(keeps && { kept }),
             })

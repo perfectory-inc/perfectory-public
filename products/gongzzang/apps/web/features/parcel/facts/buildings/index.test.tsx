@@ -2,6 +2,8 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { folds, opened, PNU, parcel, renderParcel } from "@/tests/parcel-panel";
 
+const NOW = "9999900001100120003";
+
 describe("a parcel's buildings", () => {
   it.each([
     [404, "건축물대장에서 찾은 건물이 없어요", "다시 불러오기"],
@@ -9,17 +11,18 @@ describe("a parcel's buildings", () => {
   ])("tells no building in the register from a failure: %i", async (status, said, unsaid) => {
     // Only the building document fails: every other read is answered or missing.
     renderParcel(parcel(), { buildings: undefined }, async (url) => {
-      if (url.includes("/v1/places:lookup")) return Response.json({ current_code: PNU });
+      // Whichever of its numbers the parcel was opened by.
+      if (url.includes("/v1/places:lookup")) return Response.json({ current_code: NOW });
       return new Response(null, { status: url.includes("building") ? status : 404 });
     });
     expect(await screen.findByText(said)).toBeTruthy();
     expect(screen.queryByText(unsaid)).toBeNull();
   });
 
-  it("does not say a retired number has no building", async () => {
+  it("does not say a parcel that ended has no building", async () => {
     const read = vi.fn(async (url: string) =>
       url.includes("/v1/places:lookup")
-        ? Response.json({ current_code: "9999900001100120003" })
+        ? Response.json({ current_code: null })
         : new Response(null, { status: 404 }),
     );
     renderParcel(parcel(), { buildings: undefined }, read);

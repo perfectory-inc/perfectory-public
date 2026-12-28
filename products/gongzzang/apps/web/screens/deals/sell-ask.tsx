@@ -100,16 +100,15 @@ const PLACES_MAX = 100;
 /** 고른 땅의 장소 번호들과, 산업단지 안인지. 그 땅의 건물이 함께 딛고 선 필지도 들어가요. */
 async function groundOf(client: QueryClient, { places, category }: Answers) {
   const read = await Promise.all(
-    places.map(async ({ pnu }) => ({
-      pnu,
-      area_m2: undefined,
-      place: await client.fetchQuery(parcelPlaceQuery(pnu)),
-      sites:
-        category === "land" ? undefined : await client.fetchQuery(parcelBuildingSitesQuery(pnu)),
-    })),
+    places.map(async ({ pnu }) => {
+      const place = await client.fetchQuery(parcelPlaceQuery(pnu));
+      const sites =
+        category === "land" ? undefined : await client.fetchQuery(parcelBuildingSitesQuery(pnu));
+      return { pnu, place_id: place.place_id, area_m2: undefined, place, sites };
+    }),
   );
   const ids = [
-    ...read.map(({ place }) => place.place_id),
+    ...read.map(({ place_id }) => place_id),
     ...landOf(read).others.flatMap(({ place_id }) => place_id ?? []),
   ];
   return {

@@ -75,7 +75,9 @@ export function landAnswer(
   if (call.includes("/building-sites")) {
     return Response.json({ pnu: PNU, place_id: "p_0012", area_m2: 330.5, sites });
   }
-  if (call.includes("/v1/places:lookup")) return Response.json({ place_id: "p_0012" });
+  // 장소 번호는 본번에서 지어요(`p_0012`).
+  const asked = /\/v1\/places:lookup\?pnu=(\d{19})/.exec(call)?.[1];
+  if (asked) return Response.json({ place_id: `p_${asked.slice(11, 15)}`, history: [] });
   if (call.includes("/v1/search")) {
     return Response.json({
       lots: [{ pnu: PNU, place_id: "p1", label: "가상로 1", matched: "exact" }],
