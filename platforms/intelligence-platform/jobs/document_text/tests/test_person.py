@@ -33,6 +33,29 @@ class PersonTest(unittest.TestCase):
         ):
             self.assertFalse(person.named(text), text)
 
+    def test_a_persons_home_in_a_register_is_told_and_a_companys_place_is_not(self) -> None:
+        column = "순위번호 등 기 목 적 접 수 등 기 원 인 권리자 및 기타사항\n"
+        for text in (
+            "9 근저당권설정 채무자 김합성\n 서울특별시 합성구 합성로99길 9, 999호",
+            # The columns before it run into the home's line.
+            "전부및 제99호 설정계약 채무자 김합성\n김가명지분전부 경상남도 합성시 합성구 합성읍\n 99, 999동 999호",
+            "공유자\n 김합성\n 광주 합성구 합성동 99-9 합성아파트\n 999-9999",
+            "소유자 김합성 경기도 합성시 합성동 99",
+            "김합성\n 합성시 합성구 합성로 99",
+        ):
+            self.assertTrue(person.at_home(column + text), text)
+            self.assertFalse(person.at_home(text), "not in a register")
+        for text in (
+            "수탁자 합성자산신탁주식회사 110111-0999999\n 서울특별시 합성구 합성로 999, 99층",
+            "근저당권자 합성은행\n 서울특별시 합성구 합성로 99",
+            "채권자 합성보증 주식회사\n 서울 합성구 합성로 99",
+            "합성신탁주식회사 110111-0999999 단독소유 서울특별시 합성구 합성로 99",
+            "합성지원의 가압류\n 경상남도 합성군 합성면 합성로 99",
+            "권리자 합성시 9999\n[토지] 경기도 합성시 합성동 99-9 임야",
+            "채무자 김합성\n채권최고액 금99,999,999원",
+        ):
+            self.assertFalse(person.at_home(column + text), text)
+
     def test_a_days_shape_near_a_name_is_a_birth_date_whatever_it_is_called(self) -> None:
         for text in (
             "성명 합성인\n1959. 1. 1\n합성시",

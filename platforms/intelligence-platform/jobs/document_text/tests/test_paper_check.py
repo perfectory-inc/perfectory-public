@@ -41,6 +41,9 @@ class PaperCheckTest(unittest.TestCase):
         self.assertEqual(checked([PLAIN], [PLAIN + " HP. 010-9999-9999"])[0]["outcome"], "withheld")
         self.assertEqual(checked([PLAIN + " 임차인 연락처 010-0000-0000, 문의 02-999-9999"])[0]["outcome"], "shown")
 
+    def test_a_register_that_tells_a_persons_home_is_withheld(self):
+        self.assertEqual(checked([PLAIN + "\n권리자 및 기타사항\n채무자 김합성\n 경기도 합성시 합성동 99"])[0]["outcome"], "withheld")
+
     def test_a_scanned_register_is_withheld_though_its_numbers_are_misread(self):
         self.assertEqual(checked([""], [REGISTER])[0]["outcome"], "withheld")
         # A text page is read as it is written, so its words alone say nothing of a person.

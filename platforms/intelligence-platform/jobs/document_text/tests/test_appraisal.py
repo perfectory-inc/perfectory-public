@@ -48,6 +48,7 @@ class PagesTest(unittest.TestCase):
             "예금주 홍길동",
             "국민은행 : 000-000-000000",
             "송 금 처 가상은행(합성인) 000-0000-0000-00",
+            "권리자 및 기타사항\n채무자 김합성\n 경기도 합성시 합성동 99, 999동 999호",
         ):
             self.assertTrue(tells_of_a_person(said), said)
             self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)
