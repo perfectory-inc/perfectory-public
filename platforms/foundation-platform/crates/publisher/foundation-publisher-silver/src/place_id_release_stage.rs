@@ -26,6 +26,8 @@
 //!   is not where the place was born, so the place's unit stays. A number the land ledger holds after
 //!   that day was given to another lot and is not bridged, nor is one the land
 //!   transfer history shows used again, or whose lot was split or merged with the change or since.
+//!   The records are written again under the code in force, so the number is bridged under the code its
+//!   동 had before as well: the rows of that time carry it.
 //! - **Numbers**: every code a parcel place standing today has held, with that place
 //!   ([`build_numbers`]): what a document asked by an old number is found by.
 

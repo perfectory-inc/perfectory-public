@@ -25,26 +25,23 @@ pub struct Live {
     pub failures: Vec<String>,
 }
 
-/// Asks `base_url` for every key and holds each answer to the served packs.
+/// Asks `base_url` for every document, each a path with the key it is packed under, and holds the
+/// answer to the served packs.
 ///
 /// # Errors
 /// Returns an error when the manifest or a pack cannot be read.
 pub async fn hold(
     store: &ByPnuServingStore,
     base_url: &str,
-    keys: &[String],
+    asked: &[(String, String)],
 ) -> anyhow::Result<Live> {
     let prefix = &store.lane().policy()?.request_path.prefix;
     let client = reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .build()?;
     let mut live = Live::default();
-    for key in keys {
-        let url = format!(
-            "{}{prefix}{}",
-            base_url.trim_end_matches('/'),
-            crate::r2_layout::by_pnu_packs::request_path_of(key)
-        );
+    for (path, key) in asked {
+        let url = format!("{}{prefix}{path}", base_url.trim_end_matches('/'));
         let answer = read(&client, &url).await;
         let served = inspect::inspect(store, key, None).await?;
         match answer {

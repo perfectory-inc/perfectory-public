@@ -464,27 +464,6 @@ pub fn work_store_secret(
     ))
 }
 
-/// The secret `name` a stage reads the objects under `scope` alone with, by the lane's read pair.
-///
-/// `scope` is an `s3://` prefix of the lane's bucket: also one no table or own root holds that the
-/// credential vendor gives the lane read on, such as the served Basin table a by-PNU switch explains
-/// its differences by. Keys as [`object_secret`] asks them.
-///
-/// # Errors
-/// A setting is empty or holds a quote, the scope lies outside the lane's bucket, or the credential
-/// command fails.
-pub fn object_secret_under(
-    objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
-    name: &str,
-    scope: &str,
-) -> anyhow::Result<String> {
-    ensure!(
-        scope.starts_with(&format!("s3://{}/", objects.bucket_name)),
-        "a lane object secret is scoped outside the lane's bucket"
-    );
-    ObjectPair::of(objects)?.secret(name, scope)
-}
-
 /// The lane's read pair as one secret statement writes it.
 struct ObjectPair {
     keys: ObjectKeys,

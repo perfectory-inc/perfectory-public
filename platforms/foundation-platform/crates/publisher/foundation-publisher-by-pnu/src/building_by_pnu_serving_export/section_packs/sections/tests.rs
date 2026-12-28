@@ -20,6 +20,7 @@ pub fn fixture_document() -> anyhow::Result<BuildingByPnuDocument> {
 fn pack_document(document: &BuildingByPnuDocument) -> anyhow::Result<PackDocument> {
     Ok(PackDocument::whole(
         document.pnu.clone(),
+        document.pnu.clone(),
         document.to_bytes()?,
     ))
 }
@@ -34,6 +35,8 @@ fn the_contract_names_exactly_the_sections_the_bake_cuts() -> anyhow::Result<()>
 pub fn parcel_row() -> JsonMap<String, JsonValue> {
     let serde_json::Value::Object(row) = serde_json::json!({
         "pnu": "9999900000100000000",
+        "place_id": "99999999-9999-5999-9999-000000000001",
+        "place_unit": "9999900001",
         "area_m2": 512,
         "zonings_json": "[{\"zone_code\":\"UQA320\",\"zone_name\":\"synthetic zone\",\"anchor_code\":\"UQA320\",\"inclusion_code\":\"1\"}]",
         "price_json": "{\"price_per_m2\":123000,\"base_year\":2026,\"base_month\":1,\"announced_date\":\"2026-01-01\"}",
@@ -161,7 +164,12 @@ fn a_parcel_pack_holds_the_object_bytes() -> anyhow::Result<()> {
         },
         &row,
     )?;
-    assert_eq!(document.pnu, object.pnu);
+    assert_eq!(document.path, object.pnu);
+    // Packed under the dong its place was born under, whatever dong its PNU names now.
+    assert_eq!(
+        document.key,
+        "999990000199999999-9999-5999-9999-000000000001"
+    );
     assert_eq!(document.bytes, object.body);
     let bytes = fragment(&document, DOCUMENTS)?;
     join(
@@ -170,6 +178,16 @@ fn a_parcel_pack_holds_the_object_bytes() -> anyhow::Result<()> {
         &[(DOCUMENTS, bytes.as_slice())],
     )?;
     Ok(())
+}
+
+#[test]
+fn a_row_the_resolver_has_not_placed_is_refused() {
+    for column in ["pnu", "place_id", "place_unit"] {
+        let mut row = parcel_row();
+        row.insert(column.to_owned(), JsonValue::Null);
+        assert!(Renderer::Parcel.key(&row).is_err(), "{column}");
+        assert!(places_entry(&row).is_err(), "{column}");
+    }
 }
 
 /// A building document is not a parcel document, and neither is a parcel one without its PNU.

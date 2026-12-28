@@ -244,11 +244,11 @@ pub(super) async fn open(
     })
 }
 
-/// The key ranges of `parts` (시군구), as a predicate on `pnu` of literals a scan can skip by.
+/// The ranges of `parts` (시군구), as a predicate on `column` of literals a scan can skip by.
 ///
 /// # Errors
 /// Refuses a part that is not five digits, and no part at all.
-pub(crate) fn part_ranges(parts: &[String]) -> anyhow::Result<String> {
+pub(crate) fn part_ranges(column: &str, parts: &[String]) -> anyhow::Result<String> {
     ensure!(!parts.is_empty(), "no 시군구 holds a changed key");
     let ranges = parts
         .iter()
@@ -259,18 +259,18 @@ pub(crate) fn part_ranges(parts: &[String]) -> anyhow::Result<String> {
                 .filter(|_| part.len() == 5 && part.bytes().all(|byte| byte.is_ascii_digit()))
                 .with_context(|| format!("the 시군구 {part:?} is not five digits"))?;
             Ok(if number == 99_999 {
-                format!("(pnu >= '{part}')")
+                format!("({column} >= '{part}')")
             } else {
-                format!("(pnu >= '{part}' AND pnu < '{:05}')", number + 1)
+                format!("({column} >= '{part}' AND {column} < '{:05}')", number + 1)
             })
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
     Ok(ranges.join(" OR "))
 }
 
-/// The key range of one 시도 on `pnu`, a predicate that skips the files outside it.
-pub(crate) fn sido_range(sido: &str) -> anyhow::Result<String> {
-    foundation_shared_kernel::pnu::sido_range("pnu", sido)
+/// The range of one 시도 on `column`, a predicate that skips the files outside it.
+pub(crate) fn sido_range(column: &str, sido: &str) -> anyhow::Result<String> {
+    foundation_shared_kernel::pnu::sido_range(column, sido)
         .with_context(|| format!("the 시도 {sido:?} is not two digits"))
 }
 

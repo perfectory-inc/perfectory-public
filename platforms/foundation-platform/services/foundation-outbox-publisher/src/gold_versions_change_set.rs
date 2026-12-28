@@ -154,25 +154,30 @@ pub(crate) fn verdict(
     }
 }
 
-/// The SQL of a row's document key: its PNU, or its PNU followed by the column the
-/// lane that bakes `table` suffixes its keys with (the unit price lane's building id). The table's
-/// row key must be exactly that: a key the documents do not carry could not be patched.
+/// The SQL of the pack key of `table`'s row, a document's for a table a lane bakes: its place (the 동 it was born
+/// under, then its id) and the column the lane suffixes its keys with (the unit price lane's building id). A table no
+/// lane bakes documents of is the numbers of the `places` index, each its own key. The table's row key must be exactly
+/// that: a key the packs do not carry could not be patched.
 ///
 /// # Errors
-/// A key that does not start with the PNU, or whose rest is not the baking lane's key suffix.
+/// Any other row key.
 fn document_key(table: &str, key: &[&str]) -> anyhow::Result<String> {
-    let suffix = foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane::all()?
+    let lane = foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane::all()?
         .into_iter()
-        .find(|lane| lane.gold().table_name == table)
+        .find(|lane| lane.gold().table_name == table);
+    let suffix = lane
         .and_then(|lane| lane.pack_lane())
         .and_then(|lane| lane.key_suffix.as_ref())
         .map(|suffix| suffix.column);
-    match (key, suffix) {
-        (["pnu"], None) => Ok("pnu".to_owned()),
-        (["pnu", column], Some(suffix)) if *column == suffix => Ok(format!("pnu || {column}")),
+    match (lane, key, suffix) {
+        (Some(_), ["place_id"], None) => Ok("place_unit || place_id".to_owned()),
+        (Some(_), ["place_id", column], Some(suffix)) if *column == suffix => {
+            Ok(format!("place_unit || place_id || {column}"))
+        }
+        (None, ["pnu"], _) => Ok("pnu".to_owned()),
         _ => anyhow::bail!(
             "{table}'s key is {key:?} and the lane baking it suffixes its document keys with \
-             {suffix:?}: the change set names document keys"
+             {suffix:?}: the change set names pack keys"
         ),
     }
 }
@@ -514,16 +519,25 @@ mod tests {
     }
 
     #[test]
-    fn a_document_key_is_the_pnu_and_the_lane_s_key_suffix() -> anyhow::Result<()> {
-        // The unit price lane's documents are keyed by PNU and building id: its change
-        // set names those keys, as the Spark delta job did (by_pnu_panel_delta KEY_SUFFIX_COLUMNS).
-        assert_eq!(document_key("gold.parcel_profile", &["pnu"])?, "pnu");
-        assert_eq!(
-            document_key("gold.unit_official_price", &["pnu", "building_id"])?,
-            "pnu || building_id"
-        );
-        assert!(document_key("gold.unit_official_price", &["pnu"]).is_err());
-        assert!(document_key("gold.parcel_profile", &["pnu", "building_id"]).is_err());
+    fn a_change_set_names_the_keys_the_packs_carry() -> anyhow::Result<()> {
+        const PLACE: &str = "place_unit || place_id";
+        let price = format!("{PLACE} || building_id");
+        for (table, key, wanted) in [
+            ("gold.parcel_factory", &["place_id"][..], Some(PLACE)),
+            (
+                "gold.unit_official_price",
+                &["place_id", "building_id"],
+                Some(price.as_str()),
+            ),
+            // The numbers of the `places` index, which no lane bakes documents of.
+            ("gold.place_number", &["pnu"], Some("pnu")),
+            ("gold.unit_official_price", &["place_id"], None),
+            ("gold.parcel_factory", &["place_id", "building_id"], None),
+            ("gold.parcel_factory", &["pnu"], None),
+        ] {
+            let named = document_key(table, key).ok();
+            assert_eq!(named.as_deref(), wanted, "{table} {key:?}");
+        }
         Ok(())
     }
 

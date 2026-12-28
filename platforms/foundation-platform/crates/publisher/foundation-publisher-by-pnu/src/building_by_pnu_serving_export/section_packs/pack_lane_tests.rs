@@ -9,7 +9,7 @@ use serde_json::{json, Map as JsonMap, Value as JsonValue};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::bake::{self, BakeConfig};
+use super::bake::{self, BakeConfig, Pass};
 use super::publish::{self, PublishConfig};
 use super::sections::{PackProvenance, Renderer};
 use super::PackCommand;
@@ -41,10 +41,9 @@ fn row(pnu: &str, building: &str, price: u64) -> JsonMap<String, JsonValue> {
         ("row_digest".to_owned(), json!("a".repeat(64))),
         ("source_snapshot_id".to_owned(), json!("synthetic")),
         ("published_at_utc".to_owned(), json!("2099-01-01T00:00:00Z")),
-        // The resolver's columns: the PNU's own place, of its dong.
+        // The PNU's own place, of its dong.
         ("place_id".to_owned(), json!(place_of(pnu))),
         ("place_unit".to_owned(), json!(&pnu[..10])),
-        ("place_code_until".to_owned(), JsonValue::Null),
     ])
 }
 
@@ -53,13 +52,9 @@ fn place_of(pnu: &str) -> String {
     format!("99999999-9999-5999-9999-{}", &pnu[7..])
 }
 
-/// The pack key of a PNU's document of `building`: its dong, its place, then the Gold key.
+/// The pack key of a PNU's document of `building`: its dong, its place, then the building.
 fn key_of(pnu: &str, building: &str) -> String {
-    crate::r2_layout::by_pnu_packs::place_key(
-        &pnu[..10],
-        &place_of(pnu),
-        &format!("{pnu}{building}"),
-    )
+    crate::r2_layout::by_pnu_packs::place_key(&pnu[..10], &place_of(pnu), building)
 }
 
 pub(super) struct Work {
@@ -129,11 +124,12 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         row(PNU_A, BUILDING_2, 150),
         row(PNU_B, BUILDING_1, 200),
     ];
-    let keys = [
-        key_of(PNU_A, BUILDING_1),
-        key_of(PNU_A, BUILDING_2),
-        key_of(PNU_B, BUILDING_1),
-    ];
+    let asked = [
+        (PNU_A, BUILDING_1),
+        (PNU_A, BUILDING_2),
+        (PNU_B, BUILDING_1),
+    ]
+    .map(|(pnu, building)| (format!("{pnu}/{building}"), key_of(pnu, building)));
     let config = BakeConfig {
         lane,
         output: output.clone(),
@@ -154,16 +150,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         metadata_location: "s3://fixture/metadata.json".to_owned(),
         manifest_list_location: "s3://fixture/manifest.avro".to_owned(),
     };
-    let summary = bake::bake(
-        &config,
-        &store,
-        &provenance,
-        &rows,
-        &std::collections::BTreeMap::new(),
-        &Renderer::of(lane),
-        None,
-    )
-    .await?;
+    let summary = bake::bake(&config, &store, &provenance, &rows, &Renderer::of(lane)).await?;
     assert_eq!(summary.exported_row_count, 3);
     let summaries = dirs.work.join("summaries");
     std::fs::create_dir_all(&summaries)?;
@@ -202,13 +189,10 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
     // The live answers are held to the packs alone: the lane never had an object to read.
     let live_host = MockServer::start().await;
     let prefix = lane.policy()?.request_path.prefix.clone();
-    for key in &keys {
+    for (asked, key) in &asked {
         let inspected = super::inspect::inspect(&store, key, None).await?;
         Mock::given(method("GET"))
-            .and(path(format!(
-                "{prefix}{}",
-                crate::r2_layout::by_pnu_packs::request_path_of(key)
-            )))
+            .and(path(format!("{prefix}{asked}")))
             .respond_with(
                 ResponseTemplate::new(200)
                     .set_body_bytes(serde_json::to_vec(&inspected["document"])?),
@@ -216,7 +200,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
             .mount(&live_host)
             .await;
     }
-    let held = super::live::hold(&store, &live_host.uri(), &keys).await?;
+    let held = super::live::hold(&store, &live_host.uri(), &asked).await?;
     assert_eq!(held.answered, 3, "{held:?}");
     assert!(
         held.drifted.is_empty() && held.failures.is_empty(),
@@ -225,23 +209,25 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A patch list and the operator's inspect name the lane's keys: a place's, and what the lane adds to it.
 #[test]
-fn a_keyed_lane_takes_keys_and_a_pnu_lane_takes_pnus() -> anyhow::Result<()> {
-    // A patch list and the operator's inspect name the lane's keys.
+fn a_lane_takes_the_keys_of_its_own_documents() -> anyhow::Result<()> {
     use crate::r2_layout::by_pnu::check_key;
     let lane = lane()?;
-    check_key(lane, &format!("{PNU_A}{BUILDING_1}"))?;
-    assert!(check_key(lane, PNU_A).is_err(), "a bare PNU");
-    assert!(
-        check_key(lane, &format!("{PNU_A}x")).is_err(),
-        "a suffix outside the pattern"
-    );
-    assert!(
-        check_key(lane, &format!("{PNU_A}/{BUILDING_1}")).is_err(),
-        "the request path form"
-    );
-    check_key(ByPnuLane::Parcel, PNU_A)?;
-    assert!(check_key(ByPnuLane::Parcel, &format!("{PNU_A}{BUILDING_1}")).is_err());
+    let place = key_of(PNU_A, "");
+    check_key(lane, &key_of(PNU_A, BUILDING_1))?;
+    for refused in [
+        PNU_A.to_owned(),
+        format!("{PNU_A}{BUILDING_1}"),
+        format!("{PNU_A}/{BUILDING_1}"),
+        place.clone(),
+        format!("{place}x"),
+    ] {
+        assert!(check_key(lane, &refused).is_err(), "{refused}");
+    }
+    check_key(ByPnuLane::Parcel, &place)?;
+    assert!(check_key(ByPnuLane::Parcel, PNU_A).is_err());
+    assert!(check_key(ByPnuLane::Parcel, &key_of(PNU_A, BUILDING_1)).is_err());
     Ok(())
 }
 
@@ -260,11 +246,10 @@ async fn unit_price_patch_scan_keeps_the_change_set_by_key_2026_10_30() -> anyho
     const NIL: &str = "00000000-0000-0000-0000-000000000000";
     let lane = lane()?;
     let renderer = Renderer::of(lane);
-    let key = |pnu: &str, building: &str| format!("{pnu}{building}");
-    let upserts = BTreeSet::from([key(PNU_A, BUILDING_1), key(PNU_A, NIL)]);
+    let upserts = BTreeSet::from([key_of(PNU_A, BUILDING_1), key_of(PNU_A, NIL)]);
     let patch = PatchTarget {
         patch: 1,
-        deleted: BTreeSet::from([key(PNU_B, BUILDING_2)]),
+        deleted: BTreeSet::from([key_of(PNU_B, BUILDING_2)]),
     };
     let config = BakeConfig {
         lane,
@@ -290,7 +275,7 @@ async fn unit_price_patch_scan_keeps_the_change_set_by_key_2026_10_30() -> anyho
     ];
     let kept = gold
         .iter()
-        .filter(|row| bake::scan_keeps(&config, &renderer, None, row))
+        .filter(|row| bake::scan_keeps(&config, Pass::Documents, &renderer, None, row))
         .cloned()
         .collect::<Vec<_>>();
     assert_eq!(kept.len(), 2, "the scan keeps the upserts' rows, by key");
@@ -298,13 +283,19 @@ async fn unit_price_patch_scan_keeps_the_change_set_by_key_2026_10_30() -> anyho
     assert_eq!(selected.len(), 2);
 
     // A key the snapshot does not hold, and a delete it still holds: refusals, not retried.
-    let missing = BTreeSet::from([key(PNU_B, NIL)]);
+    let missing = BTreeSet::from([key_of(PNU_B, NIL)]);
     let absent = select_rows_by(&kept, Some(&missing), None, |row| renderer.key(row))
         .err()
         .context("a key absent from the snapshot is refused")?;
     assert!(is_refused(&absent));
     let held = row(PNU_B, BUILDING_2, 5);
-    assert!(bake::scan_keeps(&config, &renderer, None, &held));
+    assert!(bake::scan_keeps(
+        &config,
+        Pass::Documents,
+        &renderer,
+        None,
+        &held
+    ));
     let held_key = renderer.key(&held)?;
     let live = refuse_live_deletes(Some(&patch), [held_key.as_str()].into_iter())
         .err()

@@ -34,8 +34,9 @@ pub mod stop;
 pub mod vector_tile_manifest;
 
 pub use ids::{
-    BuildingId, ComplexId, ManufacturerId, ParcelId, PostgisProjectionRevisionId, PrincipalId,
-    StaffId, VectorTileDataRevisionId, VectorTileReleaseId, VectorTileRuntimeManifestId,
+    BuildingId, ComplexId, ManufacturerId, ParcelId, PlaceId, PostgisProjectionRevisionId,
+    PrincipalId, StaffId, VectorTileDataRevisionId, VectorTileReleaseId,
+    VectorTileRuntimeManifestId,
 };
 pub use media::{
     content_addressed_key, document_key, source_key, MediaFormat, Sha256Hex, Sha256HexError,

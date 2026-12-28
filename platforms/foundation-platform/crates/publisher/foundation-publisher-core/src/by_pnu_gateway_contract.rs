@@ -500,16 +500,6 @@ pub struct PackLane {
     gateway: ByPnuGatewayPolicy,
 }
 
-/// The settings naming the served Basin table a takeover across catalogs explains its differences
-/// by, after a prefix: the AWS run gets them under the bake
-/// lane's (`collect_lane.basin_environment`), which passes them to its full bake under the lane's own
-/// ([`ByPnuLane::env`]).
-pub const BASIN_SETTINGS: [&str; 3] = [
-    "BASIN_TABLE",
-    "BASIN_SNAPSHOT_ID",
-    "BASIN_METADATA_LOCATION",
-];
-
 /// The Gold columns a pack lane's document does not carry: its key and its lineage.
 pub const PACK_LANE_NON_CONTENT_COLUMNS: [&str; 4] = [
     "pnu",
@@ -740,7 +730,7 @@ pub struct SectionPackPolicy {
 /// Parts of a large dong.
 ///
 /// A dong of total size S is cut into `ceil(S / part_target_bytes)` parts, a key into part
-/// `fnv1a32(anchor) mod K` (its place id, or an index section's PNU: `by_pnu_packs::anchor_of`).
+/// `fnv1a32(anchor) mod K` (its place id, or an index section's PNU: `by_pnu_packs::Parts::part_of`).
 #[derive(Debug, Deserialize)]
 pub struct PackPartsPolicy {
     pub part_target_bytes: u64,

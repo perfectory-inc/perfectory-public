@@ -1,14 +1,14 @@
 //! The registered-factory kind's rules on synthetic inputs (PNUs under `99999`, editions in 2099):
-//! the newest edition only, factories by name, a repeat once, blanks null, a renumbered code on the
-//! served parcel, an unserved or unplaced row left out, the place id, the bytes Spark writes, the
-//! bound, and the partial diff.
+//! the newest edition only, factories by name, a repeat once, blanks null, a place's former number, a number no
+//! place holds and an unplaced row left out, the bytes, the bound, and the partial diff.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use crate::{
     dataset_stage::DatasetStage,
-    kind_versions_stage::{read_for_test, KindVersionsStage},
+    kind_versions_stage::{changed_for_test, read_for_test, KindVersionsStage},
+    place_door::test_places,
 };
 
 const EDITION: &str = "synthetic__parcel-209906";
@@ -36,6 +36,7 @@ fn factory(line: usize, row: Factory<'_>) -> String {
     )
 }
 
+/// The factories, and the two standing places: the site and one a reorganization renumbered.
 fn load(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()> {
     let rows = factories
         .iter()
@@ -43,43 +44,21 @@ fn load(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()
         .map(|(line, row)| factory(line + 1, *row))
         .collect::<Vec<_>>()
         .join(", ");
-    let places =
-        crate::place_id_join::test_places(&[SITE_PNU, MOVED_PNU], &["9999910100100020000"]);
     connection.execute_batch(&format!(
-        "{places} \
-         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
-           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         INSERT INTO silver_legal_dong_code_change VALUES \
-           ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
-         CREATE OR REPLACE TABLE silver_registered_factory (pnu VARCHAR, company_name VARCHAR, \
+        "CREATE OR REPLACE TABLE silver_registered_factory (pnu VARCHAR, company_name VARCHAR, \
            complex_name VARCHAR, products VARCHAR, pnu_basis VARCHAR, source_record_id VARCHAR, source_line_number INTEGER, \
            source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP); \
          INSERT INTO silver_registered_factory VALUES {rows};"
     ))?;
-    bridge(connection, &[("P-OPEN", SITE_PNU, "2099-01-01", None)])
+    stand(connection, &[SITE_PNU])
 }
 
-/// The bridge's parcel rows: (place id, code, valid from, valid to).
-fn bridge(
-    connection: &Connection,
-    periods: &[(&str, &str, &str, Option<&str>)],
-) -> anyhow::Result<()> {
-    let rows: Vec<String> = periods
-        .iter()
-        .map(|(id, code, from, to)| {
-            format!(
-                "('parcel', '99', '{id}', '{code}', '{from}', {}, 'synthetic-release', TIMESTAMP '2099-01-01', 1)",
-                to.map_or_else(|| "NULL".to_owned(), |to| format!("'{to}'"))
-            )
-        })
-        .collect();
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
-           code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, \
-           published_at_utc TIMESTAMP, version_seq BIGINT); \
-         INSERT INTO gold_place_id_bridge VALUES {};",
-        rows.join(", ")
-    ))?;
+/// The site under the numbers `site`, its current one first, beside the renumbered place.
+fn stand(connection: &Connection, site: &[&str]) -> anyhow::Result<()> {
+    connection.execute_batch(&test_places(&[
+        ("P-SITE", "9999910100", site),
+        ("P-MOVED", "9999910200", &[MOVED_PNU, "9999910200100010000"]),
+    ]))?;
     Ok(())
 }
 
@@ -114,7 +93,7 @@ fn factories() -> Vec<Factory<'static>> {
             "' 금형'",
             "'road_address'",
         ],
-        // Under the code a reorganization renumbered into the served 10300.
+        // Under the number the moved place had before a reorganization.
         [
             NEWEST,
             "2099-12-31",
@@ -124,7 +103,7 @@ fn factories() -> Vec<Factory<'static>> {
             "'x'",
             "'road_address'",
         ],
-        // A PNU the served edition does not hold, and a row the address placed nowhere.
+        // A number no standing place holds, and a row the address placed nowhere.
         [
             NEWEST,
             "2099-12-31",
@@ -148,16 +127,16 @@ fn factories() -> Vec<Factory<'static>> {
     ]
 }
 
-/// A built row: PNU, document, total, place id, digest.
-type Built = (String, String, i64, Option<String>, String);
+/// A built row: place id, the 동 it was born under, the number it shows, document, total, digest.
+type Built = (String, String, String, String, i64, String);
 
 fn built(connection: &Connection) -> anyhow::Result<Vec<Built>> {
     Ok(connection
         .prepare(
-            "SELECT pnu, factories_json, factory_total, place_id, row_digest FROM built ORDER BY pnu",
+            "SELECT place_id, place_unit, pnu, factories_json, factory_total, row_digest FROM built ORDER BY pnu",
         )?
         .query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
         })?
         .collect::<Result<Vec<_>, _>>()?)
 }
@@ -172,7 +151,7 @@ fn build(connection: &Connection, all: bool) -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> anyhow::Result<()> {
+fn a_document_is_its_place_s_factories_by_name_with_blanks_null() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &factories())?;
     let read = read_for_test(folder()?, &connection, EDITION, "")?;
@@ -180,13 +159,30 @@ fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> an
     build(&connection, true)?;
     crate::kind_versions_stage::ensure_no_commit_tables(&connection)?;
     let rows = built(&connection)?;
-    let pnus: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
-    assert_eq!(pnus, [SITE_PNU, MOVED_PNU]);
-    let (_, document, total, place_id, digest) = &rows[0];
-    let expected = "{\"records\":[{\"company_name\":\"가정밀\",\"complex_name\":null,\"products\":\"금형\",\"representative_lot\":false},\
-                    {\"company_name\":\"나공업\",\"complex_name\":\"제1단지\",\"products\":\"부품\",\"representative_lot\":true}]}";
-    assert_eq!(document, expected);
-    assert_eq!(*total, 2);
+    let site = "{\"records\":[{\"company_name\":\"가정밀\",\"complex_name\":null,\"products\":\"금형\",\"representative_lot\":false},\
+                {\"company_name\":\"나공업\",\"complex_name\":\"제1단지\",\"products\":\"부품\",\"representative_lot\":true}]}";
+    let moved = "{\"records\":[{\"company_name\":\"다산업\",\"complex_name\":null,\"products\":\"x\",\"representative_lot\":false}]}";
+    // The renumbered place keeps its id and its birth 동; the number it shows is its current one.
+    let mut expected = Vec::new();
+    for (place, unit, pnu, document, total) in [
+        ("P-SITE", "9999910100", SITE_PNU, site, 2),
+        ("P-MOVED", "9999910200", MOVED_PNU, moved, 1),
+    ] {
+        let content = format!(
+            "{{\"factories_json\":{},\"factory_total\":{total},\"place_id\":\"{place}\",\"pnu\":\"{pnu}\",\
+             \"place_unit\":\"{unit}\"}}",
+            serde_json::to_string(document)?
+        );
+        expected.push((
+            place.to_owned(),
+            unit.to_owned(),
+            pnu.to_owned(),
+            document.to_owned(),
+            total,
+            format!("{:x}", Sha256::digest(content.as_bytes())),
+        ));
+    }
+    assert_eq!(rows, expected);
     // The lane's `spark_held_test`: exactly the registered schema's fields, as
     // the deleted Spark job's test held it.
     let schema: serde_json::Value = serde_json::from_str(include_str!(
@@ -202,54 +198,22 @@ fn a_document_is_spark_s_bytes_by_name_with_blanks_null_and_the_place_id() -> an
         &mut recorded,
     );
     crate::dataset_stage::tests::json_paths(
-        &serde_json::from_str(document)?,
+        &serde_json::from_str(site)?,
         "factories",
         &mut written,
     );
     assert_eq!(written, recorded);
-    // The open period's id.
-    assert_eq!(place_id.as_deref(), Some("P-OPEN"));
-    // Spark's row_digest: to_json of the content columns, the null attached_via left out.
-    let content = format!(
-        "{{\"pnu\":\"{SITE_PNU}\",\"factories_json\":{},\"factory_total\":2,\"place_id\":\"P-OPEN\"}}",
-        serde_json::to_string(expected)?
-    );
-    assert_eq!(digest, &format!("{:x}", Sha256::digest(content.as_bytes())));
-    // A parcel the bridge does not release yet: no id, and the digest leaves it out.
-    let (_, document, total, place_id, digest) = &rows[1];
-    assert_eq!(
-        (document.as_str(), *total, place_id),
-        (
-            "{\"records\":[{\"company_name\":\"다산업\",\"complex_name\":null,\"products\":\"x\",\"representative_lot\":false}]}",
-            1,
-            &None
-        )
-    );
-    let content = format!(
-        "{{\"pnu\":\"{MOVED_PNU}\",\"factories_json\":{},\"factory_total\":1}}",
-        serde_json::to_string(document)?
-    );
-    assert_eq!(digest, &format!("{:x}", Sha256::digest(content.as_bytes())));
     Ok(())
 }
 
 #[test]
-fn the_open_period_wins_else_the_latest_closed_one() -> anyhow::Result<()> {
+fn places_whose_numbers_are_of_another_release_are_refused() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &factories())?;
-    bridge(
-        &connection,
-        &[
-            ("P-2098", SITE_PNU, "2097-01-01", Some("2098-01-01")),
-            ("P-2099", SITE_PNU, "2098-01-01", Some("2099-01-01")),
-            ("P-NOW", MOVED_PNU, "2099-01-01", None),
-            ("P-THEN", MOVED_PNU, "2098-01-01", Some("2099-01-01")),
-        ],
-    )?;
-    read_for_test(folder()?, &connection, EDITION, "")?;
-    build(&connection, true)?;
-    let ids: Vec<Option<String>> = built(&connection)?.into_iter().map(|row| row.3).collect();
-    assert_eq!(ids, [Some("P-2099".to_owned()), Some("P-NOW".to_owned())]);
+    connection.execute_batch(&format!(
+        "DELETE FROM gold_place_number WHERE pnu = '{SITE_PNU}';"
+    ))?;
+    assert!(read_for_test(folder()?, &connection, EDITION, "").is_err());
     Ok(())
 }
 
@@ -279,46 +243,46 @@ fn a_parcel_keeps_the_first_factories_by_name_up_to_the_bound_and_counts_all() -
     read_for_test(folder()?, &connection, EDITION, "")?;
     build(&connection, true)?;
     let rows = built(&connection)?;
-    let document: serde_json::Value = serde_json::from_str(&rows[0].1)?;
-    let written: Vec<String> = document["records"]
+    let document: serde_json::Value = serde_json::from_str(&rows[0].3)?;
+    let written: Vec<&str> = document["records"]
         .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .iter()
-        .map(|record| {
-            record["company_name"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        })
+        .into_iter()
+        .flatten()
+        .filter_map(|record| record["company_name"].as_str())
         .collect();
     assert_eq!(
-        (written.len(), rows[0].2),
+        (written.len(), rows[0].4),
         (RECORD_BOUND as usize, i64::from(RECORD_BOUND + 4))
     );
-    let mut sorted = written.clone();
-    sorted.sort();
-    assert_eq!(written, sorted);
+    assert!(written.is_sorted());
     assert_eq!(written[0], "공장000");
     Ok(())
 }
 
 #[test]
-fn a_partial_run_names_the_pnus_whose_factories_parcels_or_place_ids_changed() -> anyhow::Result<()>
-{
+fn a_partial_run_builds_the_places_whose_factories_or_number_changed() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &factories())?;
     read_for_test(folder()?, &connection, EDITION, "_old")?;
-    // Nothing changed: no PNU to rebuild.
+    // Nothing changed: no place to rebuild.
     read_for_test(folder()?, &connection, EDITION, "")?;
+    assert_eq!(changed_for_test(folder()?, &connection)?, 0);
+    // The site's number changed: the same place under the new one, its document as it was.
+    stand(&connection, &["9999910400100010000", SITE_PNU])?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
+    assert_eq!(changed_for_test(folder()?, &connection)?, 1);
+    build(&connection, false)?;
+    let rows = built(&connection)?;
+    assert_eq!(rows.len(), 1);
+    let (place, unit, pnu, _, total, _) = &rows[0];
     assert_eq!(
-        crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,
-        0
+        (place.as_str(), unit.as_str(), pnu.as_str(), *total),
+        ("P-SITE", "9999910100", "9999910400100010000", 2)
     );
-    // A new edition where 나공업 left the site; the place id of the renumbered parcel is released.
-    let mut newer: Vec<_> = factories()
+    // A new edition where the renumbered place's factory left.
+    let newer: Vec<_> = factories()
         .into_iter()
-        .filter(|row| row[3] != "'나공업'")
+        .filter(|row| row[0] == NEWEST && row[3] != "' 다산업 '")
         .map(|[_, _, pnu, company, complex, products, basis]| {
             [
                 "20991232",
@@ -331,31 +295,14 @@ fn a_partial_run_names_the_pnus_whose_factories_parcels_or_place_ids_changed() -
             ]
         })
         .collect();
-    newer.truncate(4);
     load(&connection, &newer)?;
-    bridge(
-        &connection,
-        &[
-            ("P-OPEN", SITE_PNU, "2099-01-01", None),
-            ("P-NEW", MOVED_PNU, "2099-06-01", None),
-        ],
-    )?;
     read_for_test(folder()?, &connection, EDITION, "")?;
-    assert_eq!(
-        crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,
-        2
-    );
+    assert_eq!(changed_for_test(folder()?, &connection)?, 1);
+    let left: String =
+        connection.query_row("SELECT place_id FROM targets", [], |row| row.get(0))?;
+    assert_eq!(left, "P-MOVED");
     build(&connection, false)?;
-    let rows = built(&connection)?;
-    assert_eq!(
-        rows.iter()
-            .map(|row| (row.2, row.3.clone()))
-            .collect::<Vec<_>>(),
-        [
-            (1, Some("P-OPEN".to_owned())),
-            (1, Some("P-NEW".to_owned()))
-        ]
-    );
+    assert!(built(&connection)?.is_empty());
     Ok(())
 }
 

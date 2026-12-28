@@ -66,7 +66,7 @@ fn sido_ranges(list: &str) -> anyhow::Result<Vec<(String, String)>> {
             ranges.iter().all(|(seen, _)| seen != sido),
             "the 시도 {sido} is named twice"
         );
-        ranges.push((sido.to_owned(), sido_range(sido)?));
+        ranges.push((sido.to_owned(), sido_range("pnu", sido)?));
     }
     Ok(ranges)
 }

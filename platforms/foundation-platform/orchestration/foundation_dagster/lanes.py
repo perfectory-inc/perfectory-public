@@ -1391,6 +1391,16 @@ def published_materialization(event, head):
     return AssetMaterialization(asset_key=load.asset_key, partition=load.partition, metadata=metadata, tags=tags)
 
 
+def rebuilt_loads(instance, load):
+    """The materializations a rebuild's publish makes what readers read: `load`'s and, of a table built a 시도 a run, the
+    newest of every 시도 whose rows stood on the branch until its last 시도 was built (alerts.CANDIDATE)."""
+    key, partition = load.asset_materialization.asset_key, load.asset_materialization.partition
+    if partition is None:
+        return [load]
+    newest = [sido_partitions.latest(instance, key, sido) for sido in sorted(instance.get_materialized_partitions(key))]
+    return [event for event in newest if alerts.CANDIDATE in (event.asset_materialization.metadata or {})]
+
+
 def row_accounts(instance, tables, root):
     """{table: what this run's commits of it said became of the rows they read}: the `row_account` the shared commit
     records on the table's materialization (foundation_publisher_core lakehouse_data_commit::row_account), {} for a
@@ -1534,14 +1544,17 @@ def contract_definitions(job_id, lane, platform, declaration):
         if refusals and rebuilt:
             context.log.warning(f"{job_id}: the rebuilds of {sorted(rebuilt)} stay on their branches: a contract refused the run")
         elif rebuilt:
+            waiting = set()
             try:
                 for record in collect_lane.publish_rebuilds(job_id, parameters):
                     context.log.info(f"{job_id}: {json.dumps(record, ensure_ascii=False)}")
+                    waiting |= {record["table"]} if "waits_for" in record else set()
             except collect_lane.RunFailed as error:
                 # A publish is a lakehouse write as a load is: its own exit is not retried in the run (W145).
                 raise collect_lane.step_failure(context, job_id, "publish", error, load=True) from None
-            for table in sorted(rebuilt.keys() & loads):
-                context.op_execution_context.log_event(published_materialization(loads[table], None))
+            for table in sorted((rebuilt.keys() & loads) - waiting):
+                for load in rebuilt_loads(context.instance, loads[table]):
+                    context.op_execution_context.log_event(published_materialization(load, None))
 
     return contract
 

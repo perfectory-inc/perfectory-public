@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{ensure, Context as _};
 use foundation_shared_kernel::settings;
 
-use super::super::super::{parse_max_concurrency, read_pnu_allowlist};
+use super::super::super::parse_max_concurrency;
 use super::{BakeConfig, DongProgress, DEFAULT_MAX_CONCURRENCY};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_patch_export as patch_export;
@@ -54,15 +54,13 @@ impl BakeConfig {
             lane.env("PACK_GENERATION")
         );
         let upserts = env("PNU_ALLOWLIST_PATH")?
-            .map(|raw| {
-                let path = std::path::Path::new(raw.as_str());
-                if patch.is_some() {
-                    patch_export::read_pnu_list(lane, path)
-                } else {
-                    read_pnu_allowlist(path)
-                }
-            })
+            .map(|raw| patch_export::read_key_list(lane, std::path::Path::new(&raw)))
             .transpose()?;
+        ensure!(
+            patch.is_some() || upserts.as_ref().is_none_or(|keys| !keys.is_empty()),
+            "{} names no document",
+            lane.env("PNU_ALLOWLIST_PATH")
+        );
         ensure!(
             patch.is_none() || (upserts.is_some() && sections == *contract),
             "a patch names its upserts as {} and writes every section",

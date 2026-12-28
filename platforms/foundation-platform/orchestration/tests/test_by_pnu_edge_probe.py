@@ -245,10 +245,11 @@ class TheContract(unittest.TestCase):
         self.assertEqual(CONTRACT["by_pnu_lanes"][MEDIA_LANE]["host"], "parcel_by_pnu_gateway")
         self.assertEqual(CONTRACT["parcel_media"]["lane"], "parcel")
 
-    def test_a_key_with_a_suffix_is_requested_as_pnu_then_suffix(self):
+    def test_a_sample_s_entry_is_requested_as_pnu_then_suffix(self):
         self.assertEqual(probe.request_path_of(PNU), PNU)
-        self.assertEqual(probe.request_path_of(PNU + "00000000-0000-0000-0000-000000000000"),
-                         f"{PNU}/00000000-0000-0000-0000-000000000000")
+        path = f"{PNU}/00000000-0000-0000-0000-000000000000"
+        self.assertEqual(probe.request_path_of(path), path)
+        self.assertEqual(probe.request_path_of(path.replace("/", "")), path)
 
     def test_the_timer_probes_every_by_pnu_worker_on_its_production_hostname(self):
         workers = dict(probe.production_workers(CONTRACT))

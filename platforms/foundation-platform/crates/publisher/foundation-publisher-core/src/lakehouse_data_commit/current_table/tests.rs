@@ -55,14 +55,17 @@ impl CurrentRows for Asked {
     }
 }
 
-/// A commit of `parent` that leaves two 시도 built by the code versions `codes`: its snapshot.
+/// A commit of `parent` that leaves two 시도 built by the code versions `codes` ("": owed, not built
+/// yet): its snapshot.
 async fn commit(
     committer: &LakehouseDataCommitter,
     parent: &LakehouseTableContract,
     codes: [&str; 2],
 ) -> anyhow::Result<i64> {
     let mut states = PartitionStates::default();
-    for (sido, code) in ["11", "28"].into_iter().zip(codes) {
+    states.owed = ["11", "28"].map(str::to_owned).into();
+    let built = ["11", "28"].into_iter().zip(codes);
+    for (sido, code) in built.filter(|(_, code)| !code.is_empty()) {
         let from = BuiltFrom {
             pins: BTreeMap::new(),
             code_version: code.to_owned(),
@@ -88,7 +91,8 @@ async fn commit(
 }
 
 /// Every versioned table's current table is built once, after the last 시도 of a run that commits a
-/// 시도 at a time, and a commit that appended nothing moves its mark without choosing a key again.
+/// 시도 at a time, and a commit that appended nothing moves its mark without choosing a key again. A
+/// table rebuilt a 시도 at a time is chosen anew once too, after its last 시도.
 #[tokio::test]
 async fn a_current_table_is_built_once_and_a_commit_of_no_row_only_marks_it() -> anyhow::Result<()>
 {
@@ -123,24 +127,32 @@ async fn a_current_table_is_built_once_and_a_commit_of_no_row_only_marks_it() ->
         committer.create_table_if_absent(current).await?;
         let asked = Asked::default();
         let file = [PathBuf::from("appended.parquet")];
-        // (the 시도's code versions, the files appended, what the keeper was asked by then)
-        let steps: [([&str; 2], &[PathBuf], Vec<Option<usize>>); 4] = [
-            (["new", "old"], &file, vec![]),
-            (["new", "new"], &file, vec![None]),
-            (["new", "new"], &[], vec![None]),
-            (["newer", "new"], &file, vec![None, Some(1)]),
+        // (the 시도's code versions, the files appended, what the keeper was asked by then, whether
+        // the current table stands at the commit)
+        let steps: [([&str; 2], &[PathBuf], Vec<Option<usize>>, bool); 6] = [
+            (["new", "old"], &file, vec![], false),
+            (["new", "new"], &file, vec![None], true),
+            (["new", "new"], &[], vec![None], true),
+            (["newer", "new"], &file, vec![None, Some(1)], true),
+            (["", "rebuilt"], &file, vec![None, Some(1)], false),
+            (["rebuilt"; 2], &file, vec![None, Some(1), None], true),
         ];
-        let mut after = None;
-        for (codes, files, expected) in steps {
+        let (mut after, mut stands_at) = (None, None);
+        for (codes, files, expected, stands) in steps {
             let head = commit(&committer, parent, codes).await?;
+            // A rebuild's commits are made on none the current table stands at.
+            let after_rows = after.filter(|_| !codes.contains(&"rebuilt"));
             committer
-                .follow(&asked, parent, current, head, after, files)
+                .follow(&asked, parent, current, head, after_rows, files)
                 .await?;
             assert_eq!(asked.so_far(), expected, "{name} at {codes:?}");
+            if stands {
+                stands_at = Some(head.to_string());
+            }
             let table = committer.load(current.table_name).await?;
             assert_eq!(
                 table.metadata().properties().get(CURRENT_OF_PROPERTY),
-                (!expected.is_empty()).then(|| head.to_string()).as_ref(),
+                stands_at.as_ref(),
                 "{name} at {codes:?}"
             );
             after = Some(head);

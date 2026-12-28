@@ -1,0 +1,273 @@
+//! The door of the place: where a number a source wrote becomes the place that holds it, once.
+//!
+//! A source names its parcel by the number the lot had then (a PNU, often a former one). `gold.place_number` says which
+//! standing place each number belongs to, and a 시도's load reads every row through it: after the door a row is kept,
+//! joined and written by its `place_id`, and the number a document shows is its place's current one, a label. A number
+//! no standing place holds passes into no document.
+//!
+//! The 시도 here is the one a place was born in (the first digits of its `place_unit`, which nothing moves), so a place
+//! is built in one 시도 for good, whatever 시도 the numbers of its rows begin with.
+
+use std::{collections::BTreeMap, path::Path, time::Instant};
+
+use anyhow::{ensure, Context};
+use duckdb::Connection;
+
+use crate::{
+    kind_versions_stage::{
+        elapsed, fill, insert_changed_keys, is_plain, spool_by, sql_dir, KindVersionsStage,
+        BASE_SUFFIX,
+    },
+    parcel_nearby_stage::Source,
+    place_id_join::{current_lines_sql, PLACES_SOURCE},
+};
+
+/// The version of the rows this module shapes: raise it in the change that changes a row here.
+pub const CODE_VERSION: &str = "1";
+
+/// Which standing place each number belongs to.
+pub const NUMBERS_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::GOLD_PLACE_NUMBER.table_name;
+
+/// The spool of the standing places, each with the number it shows, and the one of every number with its place.
+pub(crate) const SERVED: &str = "served";
+pub(crate) const NUMBERS: &str = "numbers";
+
+/// Spools [`SERVED`] and [`NUMBERS`] at `source` under `dir_text`; returns each table's read time.
+///
+/// # Errors
+/// Returns an error when `source` does not pin a table or `DuckDB` cannot read it.
+pub(crate) fn spool_places(
+    connection: &Connection,
+    source: &Source<'_>,
+    suffix: &str,
+    dir_text: &str,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    let places = current_lines_sql(
+        connection,
+        source,
+        PLACES_SOURCE,
+        &["scope", "place_id", "status", "current_code"],
+        "unit = 'parcel'",
+    )?;
+    let places = format!(
+        "SELECT place_id, current_code AS pnu, scope FROM ({places}) \
+         WHERE status = 'current' AND current_code IS NOT NULL"
+    );
+    let numbers = current_lines_sql(
+        connection,
+        source,
+        NUMBERS_SOURCE,
+        &["pnu", "place_id", "place_unit"],
+        "TRUE",
+    )?;
+    let mut read_millis = BTreeMap::new();
+    for (table, name, query, born) in [
+        (PLACES_SOURCE, SERVED, places, "scope"),
+        (NUMBERS_SOURCE, NUMBERS, numbers, "place_unit"),
+    ] {
+        let at = Instant::now();
+        spool_by(
+            connection,
+            &query,
+            born,
+            dir_text,
+            &format!("{name}{suffix}"),
+        )?;
+        read_millis.insert(table.to_string(), elapsed(at));
+    }
+    Ok(read_millis)
+}
+
+/// `load_region` (`kind_versions_stage`) of a kind kept per place: `served<suffix>(place_id, place_unit, pnu)`, the
+/// places born in `sido` with the number each shows, and each row set as `<name><suffix>`, its rows on those places by
+/// `place_id` in the column's place. `numbers<suffix>` stays for what [`KindVersionsStage::load_more`] places.
+///
+/// # Errors
+/// Returns an error when a standing place's own number is not among the numbers (the two tables are of two releases) or
+/// `DuckDB` cannot read a spool.
+pub(crate) fn load_region(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    dir: &Path,
+    suffix: &str,
+    sido: &str,
+) -> anyhow::Result<u64> {
+    let dir_text = sql_dir(dir)?;
+    // The parts of the spool `name` that hold the 시도 `of`; none for one no row was written to.
+    let read = |name: &str, of: &[String]| -> Option<String> {
+        let parts = of
+            .iter()
+            .filter(|sido| dir.join(name).join(format!("sido={sido}")).is_dir())
+            .map(|sido| format!("'{dir_text}/{name}/sido={sido}/*.parquet'"))
+            .collect::<Vec<_>>();
+        (!parts.is_empty()).then(|| {
+            format!(
+                "read_parquet([{}], hive_partitioning = false)",
+                parts.join(", ")
+            )
+        })
+    };
+    let born = [sido.to_owned()];
+    let rows_of = |name: &str, columns: &[&str]| {
+        read(&format!("{name}{suffix}"), &born).map_or_else(
+            || none_of(columns.iter().copied()),
+            |rows| format!("SELECT {} FROM {rows}", columns.join(", ")),
+        )
+    };
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP VIEW {NUMBERS}{suffix} AS {numbers}; \
+         CREATE OR REPLACE TABLE {SERVED}{suffix} AS \
+           SELECT s.place_id, n.place_unit, s.pnu FROM ({served}) s \
+           LEFT JOIN {NUMBERS}{suffix} n ON n.pnu = s.pnu AND n.place_id = s.place_id;",
+        numbers = rows_of(NUMBERS, &["pnu", "place_id", "place_unit"]),
+        served = rows_of(SERVED, &["place_id", "pnu"]),
+    ))?;
+    let apart: i64 = connection.query_row(
+        &format!("SELECT count(*) FROM {SERVED}{suffix} WHERE place_unit IS NULL"),
+        [],
+        |row| row.get(0),
+    )?;
+    ensure!(
+        apart == 0,
+        "{apart} standing places of 시도 {sido} show a number {NUMBERS_SOURCE} does not give them: it is of another \
+         release than {PLACES_SOURCE}"
+    );
+    // The 시도 the numbers of these places begin with: where their rows were spooled.
+    let written = connection
+        .prepare(&format!(
+            "SELECT DISTINCT substr(pnu, 1, 2) FROM {NUMBERS}{suffix} ORDER BY 1"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut rows = 0;
+    for set in stage.row_sets() {
+        let name = format!("{}{suffix}", set.name);
+        let columns = set.columns.iter().map(|(_, column)| *column);
+        let body = read(&name, &written).map_or_else(
+            || {
+                none_of(
+                    ["place_id", "place_unit"]
+                        .into_iter()
+                        .chain(columns.clone()),
+                )
+            },
+            |spooled| {
+                let columns = ["n.place_id", "n.place_unit"]
+                    .map(str::to_owned)
+                    .into_iter()
+                    .chain(columns.clone().map(|column| format!("r.{column}")))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "SELECT {}{columns} FROM {spooled} r JOIN {NUMBERS}{suffix} n ON n.pnu = r.pnu",
+                    if set.distinct { "DISTINCT " } else { "" }
+                )
+            },
+        );
+        connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {body};"))?;
+        let held: i64 =
+            connection.query_row(&format!("SELECT count(*) FROM {name}"), [], |row| {
+                row.get(0)
+            })?;
+        rows += u64::try_from(held)?;
+    }
+    rows += stage.load_more(connection, &|name| read(name, &written), suffix)?;
+    if suffix.is_empty() {
+        stage.create_built(connection)?;
+    }
+    Ok(rows)
+}
+
+/// A `SELECT` of no row with `columns`.
+fn none_of<'a>(columns: impl Iterator<Item = &'a str>) -> String {
+    let columns = columns
+        .map(|column| format!("CAST(NULL AS VARCHAR) AS {column}"))
+        .collect::<Vec<_>>();
+    format!("SELECT {} WHERE FALSE", columns.join(", "))
+}
+
+/// `targets_from_spools` (`kind_versions_stage`) of a kind kept per place: leaves `targets(place_id, place_unit)`, the
+/// places of either side one of whose rows, numbers or its own label changed; returns how many.
+///
+/// # Errors
+/// Returns an error when a spool cannot be listed or `DuckDB` cannot read it.
+pub(crate) fn targets_from_spools(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    dir: &Path,
+    compared: &[String],
+) -> anyhow::Result<u64> {
+    let dir_text = sql_dir(dir)?;
+    connection.execute_batch(
+        "CREATE OR REPLACE TABLE changed_numbers (pnu VARCHAR); \
+         CREATE OR REPLACE TABLE changed_places (place_id VARCHAR);",
+    )?;
+    for name in compared {
+        ensure!(is_plain(name), "{name:?} is not a plain spool name");
+        let (key, into) = if [SERVED, NUMBERS].contains(&name.as_str()) {
+            ("place_id", "changed_places")
+        } else {
+            ("pnu", "changed_numbers")
+        };
+        insert_changed_keys(connection, dir, name, key, into)?;
+    }
+    if let Some(more) = stage.changed_keys_sql() {
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO changed_numbers SELECT DISTINCT pnu FROM ({});",
+                fill(&more, &[("dir", &dir_text)])
+            ))
+            .context("the stage's own rule of changed keys")?;
+    }
+    let numbers = ["", BASE_SUFFIX]
+        .into_iter()
+        .filter(|side| dir.join(format!("{NUMBERS}{side}")).is_dir())
+        .map(|side| {
+            format!(
+                "SELECT pnu, place_id, place_unit \
+                 FROM read_parquet('{dir_text}/{NUMBERS}{side}/*/*.parquet', hive_partitioning = false)"
+            )
+        })
+        .collect::<Vec<_>>();
+    ensure!(
+        !numbers.is_empty(),
+        "no numbers were spooled under {}",
+        dir.display()
+    );
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE targets AS \
+         SELECT DISTINCT place_id, place_unit FROM ({}) \
+         WHERE pnu IN (SELECT pnu FROM changed_numbers) OR place_id IN (SELECT place_id FROM changed_places); \
+         DROP TABLE changed_numbers; DROP TABLE changed_places;",
+        numbers.join(" UNION ALL ")
+    ))?;
+    let count: i64 = connection.query_row("SELECT count(*) FROM targets", [], |row| row.get(0))?;
+    Ok(u64::try_from(count)?)
+}
+
+/// The registry and the numbers of `places`, for a test: each its place id, the 동 it was born under, and the numbers it
+/// has held, its current one first.
+#[cfg(test)]
+#[must_use]
+pub fn test_places(places: &[(&str, &str, &[&str])]) -> String {
+    let mut sql = "CREATE OR REPLACE TABLE gold_place_id_registry (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
+                     status VARCHAR, current_code VARCHAR, version_seq BIGINT); \
+                   CREATE OR REPLACE TABLE gold_place_number (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
+                     version_seq BIGINT);"
+        .to_owned();
+    for (place, unit, numbers) in places {
+        sql += &format!(
+            "INSERT INTO gold_place_id_registry VALUES \
+               ('parcel', '{}', '{place}', 'current', '{}', 1);",
+            &unit[..2],
+            numbers[0]
+        );
+        for number in *numbers {
+            sql += &format!(
+                "INSERT INTO gold_place_number VALUES ('{number}', '{place}', '{unit}', 1);"
+            );
+        }
+    }
+    sql
+}

@@ -123,7 +123,7 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
     let served = versions.current_table_rows_sql(
         &source.current(table.as_str())?,
         &COLUMNS,
-        &sido_range(&sido)?,
+        &sido_range("pnu", &sido)?,
     );
     let (rows, edition, through, silver): (i64, Option<String>, Option<i64>, Option<String>) =
         connection.query_row(

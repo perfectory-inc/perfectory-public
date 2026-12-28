@@ -35,7 +35,7 @@ use crate::by_pnu_pack::Pack;
 use crate::by_pnu_section_pack_manifest::{PackPatch, PartsRef, SectionPacksState, SectionState};
 use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest, StoredManifest};
 use crate::by_pnu_serving_manifest_publish::{self as manifest_publish, gold_table};
-use crate::by_pnu_serving_patch_export::read_pnu_list;
+use crate::by_pnu_serving_patch_export::{read_key_list, read_pnu_list};
 use crate::by_pnu_serving_pins::{self as pins, SnapshotPins};
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
@@ -210,8 +210,17 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     config.numbers = config.read_numbers(&store).await?;
     config.editions = config.read_editions().await?;
     let gateway = format!("https://{}", lane.worker_hostname()?);
+    // Read before the switch, so nothing after it can fail the command.
+    let written = match &config.summary_dir {
+        Some(dir) => read_summaries(lane, dir, &config.expected_gold_snapshot)?
+            .into_iter()
+            .flat_map(|summary| summary.packs)
+            .filter_map(|pack| pack.path)
+            .collect(),
+        None => BTreeSet::new(),
+    };
     let state = publish(&config, &store, &gateway).await?;
-    let warmed = super::warm::after_publish(lane, &store, &state).await;
+    let warmed = super::warm::after_publish(lane, &written).await;
     tracing::info!(
         heads_warmed = warmed.heads_warmed,
         heads_unwarmed = warmed.heads_unwarmed,
@@ -275,12 +284,6 @@ pub async fn publish(
         None => reflected(config, &live)?,
         Some(dir) => {
             let summaries = read_summaries(config.lane, dir, &config.expected_gold_snapshot)?;
-            // A switch compared field by field publishes only the format changes it declares.
-            super::takeover::field_verdict(
-                summaries
-                    .iter()
-                    .filter_map(|summary| summary.takeover.as_ref()),
-            )?;
             match summaries[0].patch {
                 None => {
                     let candidates = summaries
@@ -959,6 +962,7 @@ fn change_sets(
         paths,
         &current.reflected_gold_iceberg_snapshot_id,
         &config.expected_gold_snapshot,
+        read_key_list,
     )?;
     if numbers::table(config.lane)?.is_none() {
         return Ok((documents, None));
@@ -975,22 +979,25 @@ fn change_sets(
         &change.paths,
         &change.reflected_snapshot,
         &numbers.snapshot,
+        read_pnu_list,
     )?;
     Ok((documents, Some(changes)))
 }
 
 /// The change set as the publish checks it: its counts and lists agree, and it goes from the
-/// snapshot the packs reflect to the one being published.
+/// snapshot the packs reflect to the one being published. `read` reads its lists: of documents or
+/// of numbers.
 fn change_set(
     lane: ByPnuLane,
     paths: &ChangeSetPaths,
     reflected: &str,
     snapshot: &str,
+    read: impl Fn(ByPnuLane, &Path) -> anyhow::Result<BTreeSet<String>>,
 ) -> anyhow::Result<Changes> {
     let change: ChangeSetSummary = serde_json::from_slice(&std::fs::read(&paths.summary)?)
         .context("the change set summary does not parse")?;
-    let upserts = read_pnu_list(lane, &paths.upserts)?;
-    let deletes = read_pnu_list(lane, &paths.deletes)?;
+    let upserts = read(lane, &paths.upserts)?;
+    let deletes = read(lane, &paths.deletes)?;
     ensure!(
         change.input.baseline_snapshot_id == reflected
             && change.input.current_snapshot_id == snapshot,
@@ -1119,12 +1126,7 @@ async fn patched(
         let mut held = BTreeSet::new();
         let mut tombstones = 0_u64;
         for pack in packs {
-            // A panel key names its Gold row's key after its unit and place.
-            held.extend(
-                pack.pnus
-                    .iter()
-                    .map(|key| by_pnu_packs::gold_key_of(key).to_owned()),
-            );
+            held.extend(pack.keys.iter().cloned());
             tombstones += pack.tombstones;
         }
         let changed = changes

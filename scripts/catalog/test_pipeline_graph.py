@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from pipeline_graph import reconcile_inputs, TAKEOVER_VIA, CONTRACTS, ENDPOINTS, FOUNDATION, GRAPH, ROOT, load_json, migration_tables
+from pipeline_graph import reconcile_inputs, CONTRACTS, ENDPOINTS, FOUNDATION, GRAPH, ROOT, load_json, migration_tables
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -88,8 +88,8 @@ def plant_faults() -> None:
             ("rust-resolved table loses its exemption", "skips the place-identity resolver", drop_pnu_resolution),
             ("empty pnu_resolution", "empty pnu_resolution", blank_pnu_resolution),
             ("pnu_resolution off a parcel edge", "non-parcel-source edge", pnu_resolution_off_a_parcel_edge),
-            ("parcel source Gold without the bridge", "does not read gold.place_id_bridge: gold.parcel_court_auction",
-             drop_place_id_bridge_edge),
+            ("parcel source Gold without its places",
+             "from none of gold.place_number, gold.place_id_bridge: gold.parcel_court_auction", drop_place_id_bridge_edge),
             ("wrong source selector", "edge source selector", lambda g: next(e for e in g["edges"] if "source_slugs" in e).update(source_slugs=["nonexistent-source"])),
             # W101c 2026-12-02: a collector that lands only some of its group's Bronze names it, from that group.
             ("wrong scheduler selector", "edge source selector", lambda g: next(e for e in g["edges"] if e["relation"] == "schedules" and "source_slugs" in e).update(source_slugs=["nonexistent-source"])),
@@ -105,10 +105,8 @@ def plant_faults() -> None:
             ("invented contract-only lane", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(status="contract_only")),
             # A table its lane took over has no producer and no reader left.
             ("a lane into a replaced table", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(unscheduled="replaced")),
-            # §6-5: only the takeover's read may leave a replaced table; any other reader is invented.
-            ("a replaced table's reader that is no takeover", "invented lane", lambda g: next(
-                n for n in g["nodes"] if n["id"] == next(e for e in g["edges"] if e.get("via") == [TAKEOVER_VIA])["from"]
-            ).update(unscheduled="replaced") or next(e for e in g["edges"] if e.get("via") == [TAKEOVER_VIA]).update(via=["elsewhere.rs"])),
+            ("a lane from a replaced table", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == next(
+                e for e in g["edges"] if e.get("status") == "implemented")["from"]).update(unscheduled="replaced")),
             ("duplicate node ID", "node IDs", lambda g: g["nodes"].append(deepcopy(g["nodes"][0]))),
             ("old schema", "schema_version", lambda g: g.update(schema_version="foundation-platform.pipeline_graph.v1")),
         ]

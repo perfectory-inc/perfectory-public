@@ -219,6 +219,100 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
     Ok(())
 }
 
+/// A table kept per place: a parcel whose number moved is the place it was, so it is one changed row and leaves no
+/// marker under the old number. The files are laid out by the number all the same, a 시도 each.
+#[test]
+fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyhow::Result<()> {
+    let versions = industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == "gold.parcel_factory")
+        .context("the factories versions table")?;
+    let content_columns: Vec<&'static str> = versions
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .filter(|name| !["version_seq", "row_state"].contains(name))
+        .collect();
+    let columns = table_columns(versions, &content_columns);
+    let commit = Commit {
+        table: lakehouse_domain::TableName::fixture("gold.parcel_factory"),
+        versions,
+        content_columns,
+        head: None,
+        base: None,
+        version_seq: 2,
+        source_snapshot_id: "s2".to_owned(),
+        published_at_utc: "t2".to_owned(),
+        appended_columns: None,
+    };
+    assert_eq!(commit.key()?, ["place_id"]);
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let connection = stage.connection();
+    connection.execute_batch(&format!(
+        "CREATE TABLE current_rows ({columns}); CREATE TABLE built ({columns});"
+    ))?;
+    // `b` moved to another 시도 with its whole 동, `c` is as it was, `a` is new.
+    for (table, place, pnu, n) in [
+        ("current_rows", "b", "9801", 1),
+        ("current_rows", "c", "9902", 2),
+        ("built", "b", "9903", 3),
+        ("built", "c", "9902", 2),
+        ("built", "a", "9904", 4),
+    ] {
+        connection.execute(
+            &format!(
+                "INSERT INTO {table} (place_id, place_unit, pnu, factories_json, row_digest) \
+                 VALUES (?, '9801', ?, '[]', ?)"
+            ),
+            foundation_publisher_silver::duckdb::params![place, pnu, digest(n)],
+        )?;
+    }
+    connection.execute_batch(&appended_sql(&commit)?)?;
+    let read = |sql: &str| -> anyhow::Result<Vec<(String, String, String)>> {
+        Ok(connection
+            .prepare(sql)?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?)
+    };
+    let found = |rows: &[(&str, &str, &str)]| -> Vec<(String, String, String)> {
+        rows.iter()
+            .map(|(place, pnu, what)| ((*place).to_owned(), (*pnu).to_owned(), (*what).to_owned()))
+            .collect()
+    };
+    assert_eq!(
+        read("SELECT place_id, pnu, change FROM appended ORDER BY place_id")?,
+        found(&[("a", "9904", "added"), ("b", "9903", "changed")])
+    );
+    let shape = foundation_publisher_core::lakehouse_data_commit::TableShape {
+        location: "s3://bucket/gold/parcel_factory".to_owned(),
+        fields: versions
+            .columns
+            .iter()
+            .zip(1..)
+            .map(
+                |(column, id)| foundation_publisher_core::lakehouse_data_commit::TableField {
+                    id,
+                    name: column.name.to_owned(),
+                    required: false,
+                    element_id: None,
+                },
+            )
+            .collect(),
+    };
+    let files = super::stage(&stage, &shape, "run", versions)?;
+    let names: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["run-99"]);
+    let path = files[0].local_path.to_string_lossy().replace('\\', "/");
+    assert_eq!(
+        read(&format!(
+            "SELECT place_id, pnu, place_unit FROM read_parquet('{path}')"
+        ))?,
+        found(&[("b", "9903", "9801"), ("a", "9904", "9801")])
+    );
+    Ok(())
+}
+
 /// A Gold outside the by-PNU lanes (the steward queue): a key of two columns and the `row_digest`
 /// its versions table adds, which the producer computes over the content but the stamps, so a row
 /// that differs only in its stamp is not appended again.

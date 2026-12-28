@@ -70,19 +70,16 @@ fn place_of(pnu: &str) -> String {
     format!("99999999-9999-5999-9999-{}", &pnu[7..])
 }
 
-/// The pack key of a test PNU's document: its dong, its place, then the PNU.
+/// The pack key of a test PNU's document: its dong, then its place.
 fn key_of(pnu: &str) -> String {
-    by_pnu_packs::place_key(&pnu[..10], &place_of(pnu), pnu)
+    by_pnu_packs::place_key(&pnu[..10], &place_of(pnu), "")
 }
 
-/// The resolver columns a Gold row carries (`place_id`, `place_unit`, `place_code_until`).
-///
-/// The PNU's own place, of its dong, its code current.
+/// The place a Gold row carries (`place_id`, `place_unit`): the PNU's own, of its dong.
 fn placed(mut row: JsonMap<String, JsonValue>) -> JsonMap<String, JsonValue> {
     let pnu = row["pnu"].as_str().unwrap_or_default().to_owned();
     row.insert("place_id".to_owned(), json!(place_of(&pnu)));
     row.insert("place_unit".to_owned(), json!(&pnu[..10]));
-    row.insert("place_code_until".to_owned(), JsonValue::Null);
     row
 }
 
@@ -99,13 +96,6 @@ fn empty_row(pnu: &str) -> JsonMap<String, JsonValue> {
         ("buildings_json".to_owned(), json!("[]")),
         ("unlinked_units_json".to_owned(), json!("[]")),
     ]))
-}
-
-/// What a patch deleting `pnus` removes: each PNU's key under its place, as the scan finds it.
-fn removed_of(pnus: &[&str]) -> std::collections::BTreeMap<String, (String, String)> {
-    pnus.iter()
-        .map(|pnu| ((*pnu).to_owned(), (pnu[..10].to_owned(), key_of(pnu))))
-        .collect()
 }
 
 /// The Spark row with its first unit's newest price changed: one changed document.
@@ -171,6 +161,7 @@ fn as_pack(
 ) -> anyhow::Result<PackDocument> {
     Ok(PackDocument::whole(
         key_of(&document.pnu),
+        document.pnu.clone(),
         document.to_bytes()?,
     ))
 }
@@ -398,6 +389,7 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
             "{section}"
         );
     }
+    assert_eq!(base.packs[0].path.as_deref(), Some(PNU_A), "what warms it");
     // A re-run of the same snapshot is idempotent; another snapshot into the generation is not.
     let again = lane.bake(&rows, SNAPSHOT, None).await?;
     assert!(again.packs.iter().all(|pack| pack.outcome == "reused"));
@@ -464,8 +456,8 @@ async fn the_building_lane_cuts_over_to_packs_and_patches_them() -> anyhow::Resu
         &lane.work,
         (SNAPSHOT, NEXT_SNAPSHOT),
         (0, 1, 1),
-        &[PNU_A],
-        &[PNU_B],
+        &[&key_of(PNU_A)],
+        &[&key_of(PNU_B)],
     )?;
     let patch_dir = lane.summaries("patch", &[&patch])?;
     // Planted: the catalog records 2 rows for the next snapshot, but the packs would answer for
@@ -510,8 +502,8 @@ fn write_change_set(
     work: &Path,
     (baseline, current): (&str, &str),
     (new, upserts, deletes): (u64, u64, u64),
-    upsert_pnus: &[&str],
-    delete_pnus: &[&str],
+    upserted: &[&str],
+    deleted: &[&str],
 ) -> anyhow::Result<ChangeSetPaths> {
     let summary = work.join("change-set.json");
     std::fs::write(
@@ -522,9 +514,9 @@ fn write_change_set(
         }))?,
     )?;
     let upsert_path = work.join("upserts.txt");
-    std::fs::write(&upsert_path, upsert_pnus.join("\n"))?;
+    std::fs::write(&upsert_path, upserted.join("\n"))?;
     let delete_path = work.join("deletes.txt");
-    std::fs::write(&delete_path, delete_pnus.join("\n"))?;
+    std::fs::write(&delete_path, deleted.join("\n"))?;
     Ok(ChangeSetPaths {
         summary,
         upserts: upsert_path,
@@ -750,8 +742,8 @@ async fn a_patch_must_hold_exactly_its_change_set() -> anyhow::Result<()> {
         &lane.work,
         (SNAPSHOT, NEXT_SNAPSHOT),
         (0, 1, 1),
-        &[PNU_A],
-        &[PNU_B],
+        &[&key_of(PNU_A)],
+        &[&key_of(PNU_B)],
     )?;
     let before = lane.store.read_manifest().await?.0;
     assert!(lane
@@ -810,8 +802,8 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
         &lane.work,
         (SNAPSHOT, NEXT_SNAPSHOT),
         (0, 1, 1),
-        &[PNU_A],
-        &[PNU_B],
+        &[&key_of(PNU_A)],
+        &[&key_of(PNU_B)],
     )?;
     lane.publish_with(
         Some(lane.summaries("patch", &[&patch])?),
@@ -847,7 +839,7 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
         &lane.work,
         (LATER_SNAPSHOT, "999990000000000004"),
         (0, 1, 0),
-        &[PNU_A],
+        &[&key_of(PNU_A)],
         &[],
     )?;
     assert!(
@@ -884,7 +876,8 @@ async fn live_answering(
 #[tokio::test]
 async fn a_live_hostname_is_held_to_the_packs_it_serves() -> anyhow::Result<()> {
     let rows = vec![spark_row()?, empty_row(PNU_B)];
-    let keys = vec![key_of(PNU_A), key_of(PNU_B)];
+    let asked = |pnu: &str| (pnu.to_owned(), key_of(pnu));
+    let keys = vec![asked(PNU_A), asked(PNU_B)];
     let lane = Lane::serving_objects("live", &rows).await?;
     lane.cut_over(&rows).await?;
     std::fs::write(
@@ -893,7 +886,7 @@ async fn a_live_hostname_is_held_to_the_packs_it_serves() -> anyhow::Result<()> 
     )?;
 
     let faithful = live_answering(&rows, 200, |body| body).await?;
-    let absent = [keys.clone(), vec![key_of(PNU_C)]].concat();
+    let absent = [keys.clone(), vec![asked(PNU_C)]].concat();
     let held = live::hold(&lane.store, &faithful.uri(), &absent).await?;
     assert_eq!(held.answered, 2, "{held:?}");
     assert!(
@@ -903,7 +896,7 @@ async fn a_live_hostname_is_held_to_the_packs_it_serves() -> anyhow::Result<()> 
 
     let drifted = live_answering(&rows, 200, |body| body.replace("101호", "999호")).await?;
     let held = live::hold(&lane.store, &drifted.uri(), &keys).await?;
-    assert_eq!(held.drifted, vec![keys[0].clone()]);
+    assert_eq!(held.drifted, vec![key_of(PNU_A)]);
 
     let failing = live_answering(&rows, 503, |body| body).await?;
     let held = live::hold(&lane.store, &failing.uri(), &keys).await?;
@@ -915,4 +908,3 @@ mod bake_runs;
 mod document_schema_record;
 mod rollback;
 mod round_trip;
-mod takeover;

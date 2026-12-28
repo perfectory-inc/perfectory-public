@@ -37,10 +37,6 @@ pub(super) struct DongRecord {
     pub(super) paged: u64,
     pub(super) withheld: Vec<WithheldDocument>,
     pub(super) cut: Cut,
-    #[serde(default)]
-    pub(super) takeover_compared: u64,
-    #[serde(default)]
-    pub(super) takeover_explained: super::takeover::Explained,
 }
 
 /// What a record must match to stand in for rendering its dong.

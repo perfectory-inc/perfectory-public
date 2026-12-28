@@ -18,7 +18,8 @@ impl Lane {
             .await
     }
 
-    /// `bake_sections`, recording finished dongs in `progress` (or resuming them from it).
+    /// `bake_sections`, recording finished dongs in `progress` (or resuming them from it). A patch
+    /// is named by the PNUs of its documents.
     pub(super) async fn bake_with(
         &self,
         rows: &[JsonMap<String, JsonValue>],
@@ -35,10 +36,9 @@ impl Lane {
             sections: sections.to_vec(),
             patch: patch.map(|(number, _, deletes)| PatchTarget {
                 patch: number,
-                deleted: deletes.iter().map(|pnu| (*pnu).to_owned()).collect(),
+                deleted: deletes.iter().map(|pnu| key_of(pnu)).collect(),
             }),
-            upserts: patch
-                .map(|(_, upserts, _)| upserts.iter().map(|pnu| (*pnu).to_owned()).collect()),
+            upserts: patch.map(|(_, upserts, _)| upserts.iter().map(|pnu| key_of(pnu)).collect()),
             pnu_prefix: None,
             expected_gold_snapshot: None,
             max_concurrency: 4,
@@ -51,9 +51,7 @@ impl Lane {
             &self.store,
             &pack_provenance(snapshot),
             rows,
-            &removed_of(patch.map_or(&[][..], |(_, _, deletes)| deletes)),
             &Renderer::Building,
-            None,
         )
         .await
     }

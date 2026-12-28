@@ -6,7 +6,7 @@
 //! | `export-building-by-pnu-section-packs`           | Gold → packs, a base or a patch         |
 //! | `publish-building-by-pnu-section-packs`          | the manifest's `section_packs` block     |
 //! | `rollback-building-by-pnu-section-packs`         | the manifest a step back; a person's, for an incident |
-//! | `inspect-building-by-pnu-section-packs`          | one PNU's fragments and answer          |
+//! | `inspect-building-by-pnu-section-packs`          | one key's fragments and answer          |
 //! | `verify-building-served-against-gold`            | one 시도's Gold sample = packs = live host |
 //! | `retire-building-superseded-pack-generations`    | deletes generations replaced a week ago |
 //!
@@ -29,9 +29,7 @@ mod read;
 mod retire;
 mod sample;
 pub mod sections;
-mod takeover;
 mod verify;
-pub use takeover::{compare_documents, takeover_report, BasinReader};
 pub mod warm;
 
 #[cfg(test)]
@@ -128,16 +126,15 @@ impl PackCommand {
             .find_map(|(spelled, command)| (spelled == name).then_some(command))
     }
 
-    /// Runs the command; an export's takeover across catalogs reads the served Basin table's rows
-    /// with `basin`.
+    /// Runs the command.
     ///
     /// # Errors
     /// Whatever the command refuses.
-    pub async fn run(self, basin: std::sync::Arc<dyn BasinReader>) -> anyhow::Result<()> {
+    pub async fn run(self) -> anyhow::Result<()> {
         let lane = self.lane;
         match self.kind {
             PackCommandKind::PlanShards => bake::plan_shards(lane).await,
-            PackCommandKind::Export => bake::run(lane, basin).await,
+            PackCommandKind::Export => bake::run(lane).await,
             PackCommandKind::Publish => publish::run(lane).await,
             PackCommandKind::Rollback => crate::by_pnu_serving_manifest_publish::run(lane).await,
             PackCommandKind::Inspect => inspect::run(lane).await,

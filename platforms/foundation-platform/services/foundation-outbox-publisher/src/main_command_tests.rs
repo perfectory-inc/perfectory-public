@@ -527,8 +527,6 @@ fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Resu
     Ok(())
 }
 
-/// The probe's takeover step asks the publisher to compare a takeover's documents (2026-12-10
-/// addendum (a)).
 /// The scheduled by-PNU bakes ask these before scanning anything.
 #[test]
 fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
