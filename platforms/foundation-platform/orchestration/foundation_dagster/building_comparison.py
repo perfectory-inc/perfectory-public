@@ -81,7 +81,6 @@ def script(table, sido):
     def trimmed(column):
         return f"trim({column}, ' ')"
 
-    yield "CREATE TEMP MACRO is_pnu(v) AS coalesce(regexp_full_match(v, '[0-9]{10}[1289][0-9]{8}'), false)"
     yield from functions
     # The door of the 시도's places (place_door.rs): their numbers, then those under the other codes of their dongs.
     born = f"place_unit >= '{sido}' AND place_unit < '{sido}:'"  # ':' comes next after '9'
