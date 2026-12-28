@@ -529,7 +529,8 @@ HELD = collect_lane.HELD
 # against the head) is the same result: the code version the table was built under stays the lane's effective one
 # (EFFECTIVE), which the other 시도' held runs then build under (code_environment of the probe's 시도), so the build sees
 # no code change and stays incremental. Rows appended are another result: the other 시도 stay held, and the lane stays
-# on the owner's January list (prod_check code-changed-lanes reads PROBE).
+# on the owner's January list (prod_check code-changed-lanes reads PROBE). The approved rebuilds' runs (PLAN_TAG) probe
+# nothing.
 EFFECTIVE = "perfectory-platform/effective-code-version"
 PROBE = "perfectory-platform/probe"
 
@@ -844,7 +845,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         versions = versions_in(partition)
         approved = code_change.approval(platform, job_id, context.run.tags, versions)
         hold = code_change.held(lane, bool(approved), versions)
-        probe = partition if hold is not None and partition == probe_sido else None
+        # A run of the approved plan holds here too: a lane below an approved one, itself not approved yet, writes nothing.
+        probe = partition if hold is not None and partition == probe_sido \
+            and collect_lane.PLAN_TAG not in context.run.tags else None
         # Another held 시도 builds under the code its tables were built under once the probe's 시도 changed nothing.
         probed = code_environment(context.instance, key, versions_in(probe_sido), probe_sido) \
             if hold is not None and partition is not None and probe is None else {}
