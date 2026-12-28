@@ -6,16 +6,12 @@
 //! - a number the served bundle answers is gone and nothing says why: what is gone is counted by
 //!   시도 and reason (merged, split, struck from the ledger, not in the ledger), and only a number whose
 //!   last parcel no longer stands has one.
-//!
-//! A listing on sale or under review whose number the bundle does not answer refuses nothing: one listing
-//! never holds back the nation's documents. It is reported with why its number is gone. A number a
-//! renumbering replaced is still answered, so its listing is none of them.
 
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{ensure, Context as _};
 use foundation_publisher_by_pnu::by_pnu_serving_pins::pins_at;
-use foundation_publisher_core::{lakehouse_catalog::catalog_from_env, ledger_pool};
+use foundation_publisher_core::lakehouse_catalog::catalog_from_env;
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead},
@@ -30,8 +26,6 @@ use lakehouse_infrastructure::{reader_tag, SnapshotPin};
 pub(crate) const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_GATE_";
 /// The reason of a number that is gone with none.
 const UNEXPLAINED: &str = "까닭 없음";
-/// Why a listing's number is unanswered when the served bundle does not answer it either.
-const NEVER_SERVED: &str = "앞 묶음에도 없음";
 /// How many numbers a refusal names.
 const NAMED: usize = 5;
 
@@ -59,8 +53,6 @@ struct Found {
     /// 시도 -> reason -> numbers gone since the served bundle.
     gone: BTreeMap<String, BTreeMap<String, u64>>,
     unexplained: Vec<String>,
-    /// The listings whose number the bundle does not answer: listing, number, reason.
-    listings_unanswered: Vec<(String, String, String)>,
 }
 
 impl Found {
@@ -107,8 +99,7 @@ fn count(connection: &Connection, table: &str) -> anyhow::Result<u64> {
     Ok(u64::try_from(rows)?)
 }
 
-/// Compares `numbers` and `documents` (pnu, place_id, place_unit), `before` (pnu) and `listings`
-/// (listing_id, pnu).
+/// Compares `numbers` and `documents` (pnu, place_id, place_unit) and `before` (pnu).
 /// `explain` fills `holders` (pnu, status) and `sentences` (pnu, reason) of the numbers in
 /// `lost(pnu)`, and is asked only when one is lost.
 fn compare(
@@ -155,14 +146,6 @@ fn compare(
             connection,
             &format!("SELECT pnu FROM gone WHERE reason = '{UNEXPLAINED}' ORDER BY pnu"),
         )?,
-        listings_unanswered: connection
-            .prepare(&format!(
-                "SELECT listing_id, pnu, coalesce(reason, '{NEVER_SERVED}') \
-                 FROM (FROM listings ANTI JOIN numbers USING (pnu)) LEFT JOIN gone USING (pnu) \
-                 ORDER BY listing_id"
-            ))?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-            .collect::<Result<_, _>>()?,
     })
 }
 
@@ -196,17 +179,6 @@ fn contract_of(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-pub(crate) const LISTED_NUMBERS: &str = "SELECT listing_id::text, pnu FROM listing.parcel_number";
-
-/// The listings on sale or under review, each with its number.
-async fn listed_numbers() -> anyhow::Result<Vec<(String, String)>> {
-    let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
-    sqlx::query_as(LISTED_NUMBERS)
-        .fetch_all(&pool)
-        .await
-        .context("cannot read the numbers listings stand on")
-}
-
 /// Compares the bundle the environment names and writes what it found to `SUMMARY`.
 ///
 /// # Errors
@@ -228,7 +200,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         None => None,
     };
     let summary = setting("SUMMARY")?;
-    let listings = listed_numbers().await?;
     let catalog = catalog_from_env().await?;
     let history = catalog
         .load_main_snapshot_history(gold.table_name)
@@ -268,17 +239,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         None => "SELECT NULL::VARCHAR AS pnu WHERE FALSE".to_owned(),
     };
     connection.execute_batch(&format!(
-        "CREATE TABLE numbers AS {}; CREATE TABLE documents AS {}; CREATE TABLE before AS {served}; \
-         CREATE TABLE listings (listing_id VARCHAR, pnu VARCHAR);",
+        "CREATE TABLE numbers AS {}; CREATE TABLE documents AS {}; CREATE TABLE before AS {served};",
         current(connection, &GOLD_PLACE_NUMBER, baking(numbers_at), &placed, "TRUE")?,
         current(connection, gold, baking(gold_at), &placed, "TRUE")?,
     ))?;
-    for (listing, pnu) in &listings {
-        connection.execute(
-            "INSERT INTO listings VALUES (?, ?)",
-            foundation_publisher_silver::duckdb::params![listing, pnu],
-        )?;
-    }
     let found = compare(connection, |connection| {
         let bridge = current(
             connection,
@@ -319,18 +283,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     std::fs::write(&summary, serde_json::to_vec(&found)?)
         .with_context(|| format!("cannot write {summary}"))?;
     println!(
-        "{} numbers of {} documents; gone since the served bundle: {}; listings on a number it does not answer: {} {}",
+        "{} numbers of {} documents; gone since the served bundle: {}",
         found.numbers,
         found.documents,
-        serde_json::to_string(&found.gone)?,
-        found.listings_unanswered.len(),
-        serde_json::to_string(
-            &found
-                .listings_unanswered
-                .iter()
-                .take(NAMED)
-                .collect::<Vec<_>>()
-        )?
+        serde_json::to_string(&found.gone)?
     );
     found.hold()
 }
@@ -344,7 +300,7 @@ mod tests {
         connection.execute_batch(&format!(
             "CREATE TABLE numbers (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR); \
              CREATE TABLE documents (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR); \
-             CREATE TABLE before (pnu VARCHAR); CREATE TABLE listings (listing_id VARCHAR, pnu VARCHAR); \
+             CREATE TABLE before (pnu VARCHAR); \
              INSERT INTO documents VALUES ('9999900000100010000', 'a', '9999900000'); \
              INSERT INTO numbers VALUES ('9999900000100010000', 'a', '9999900000'), \
                ('9999900000100020000', 'a', '9999900000'); {sql}"
@@ -399,33 +355,6 @@ mod tests {
         let found = compare(&stage(served)?, explained("current"))?;
         assert_eq!(found.unexplained, ["9999900000100080000"]);
         assert!(found.hold().is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn a_listing_whose_number_is_gone_is_reported_and_holds_no_bundle_back() -> anyhow::Result<()> {
-        // `l1` stands on the number a one-to-one renumbering replaced, `l2` on a merged one, `l3` on one never answered.
-        let found = compare(
-            &stage(
-                "INSERT INTO before VALUES ('9999900000100020000'), ('9999900000100050000'); \
-                 INSERT INTO listings VALUES ('l1', '9999900000100020000'), \
-                   ('l2', '9999900000100050000'), ('l3', '9999900000100090000');",
-            )?,
-            |connection| {
-                connection.execute_batch(
-                    "INSERT INTO holders VALUES ('9999900000100050000', 'historic'); \
-                     INSERT INTO sentences VALUES ('9999900000100050000', '1번에 합병되어 말소');",
-                )?;
-                Ok(())
-            },
-        )?;
-        found.hold()?;
-        let reported: Vec<(&str, &str)> = found
-            .listings_unanswered
-            .iter()
-            .map(|(listing, _, reason)| (listing.as_str(), reason.as_str()))
-            .collect();
-        assert_eq!(reported, [("l2", "합쳐짐"), ("l3", NEVER_SERVED)]);
         Ok(())
     }
 }

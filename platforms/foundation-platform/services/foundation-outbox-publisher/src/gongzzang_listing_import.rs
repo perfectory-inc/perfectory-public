@@ -1329,14 +1329,6 @@ mod tests {
                 commit_in(&mut tx, &contract, Some(&before), &next, None, &write).await?;
                 assert!(written_here(&mut *tx, old.listing_id).await?);
             }
-            let stands_on: Vec<(String, String)> =
-                sqlx::query_as(crate::parcel_number_gate::LISTED_NUMBERS)
-                    .fetch_all(&login(&admin, "foundation_api").await?)
-                    .await?;
-            assert_eq!(
-                stands_on,
-                [(old.listing_id.to_string(), "9999910100100010000".to_owned())]
-            );
             Ok(())
         })
         .await
