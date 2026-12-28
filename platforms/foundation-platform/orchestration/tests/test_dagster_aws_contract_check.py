@@ -21,12 +21,16 @@ KEY = "contract_key_unique"
 
 @unittest.skipIf(dagster is None, "dagster is not installed")
 class TheVerdictsAreTheTablesOwnChecks(unittest.TestCase):
-    def judge(self, passes):
-        """(the run, its instance, what the checks were asked with)."""
+    def judge(self, passes, uncounted=None):
+        """(the run, its instance, what the checks were asked with); the table `uncounted` cannot be counted."""
+        from foundation_dagster import contract_judge
+
         asked = []
 
         def checks(job_id, tables, parameters, latest, **settings):
             asked.append((job_id, tables, settings["principal"]))
+            if tables == [uncounted]:
+                raise contract_judge.NotCounted("out of memory")
             return [(table, KEY, passes, "ERROR", {"duplicated_keys": 0 if passes else 2, "duplicated_rows": 4})
                     for table in tables]
 
@@ -55,6 +59,12 @@ class TheVerdictsAreTheTablesOwnChecks(unittest.TestCase):
         self.assertFalse(result.success)
         self.assertEqual(len(asked), 2)
         self.assertEqual([self.newest(instance, table)[0] for table in TABLES], [False, False])
+
+    def test_a_table_that_was_not_counted_fails_the_run_once_the_others_are_judged(self):
+        result, instance, asked = self.judge(True, uncounted=TABLES[0])
+        self.assertFalse(result.success)
+        self.assertEqual(len(asked), 2)
+        self.assertTrue(self.newest(instance, TABLES[1])[0])
 
 
 if __name__ == "__main__":
