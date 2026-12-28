@@ -768,7 +768,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(lines[-2], {"lanes": len(CONTRACT["collect"]["lanes"]), "unproven": [never], "stopped": [idle]})
         self.assertNotRegex(prod_check.lanes_unproven.QUERY.lower(), r"mutation|subscription")
 
-    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2", jobs=(), held=(),
+    def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2", jobs=(), held=(), waited=(),
                added="AddDynamicPartitionSuccess"):
         sent = []
 
@@ -779,7 +779,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 found = today if "tags" in payload["variables"]["filter"] else going
                 return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(found)}}}).encode())
             if payload["query"] == prod_check.RECORDED_QUERY:
-                kept = [] if payload["variables"]["run"] in held else [{"timestamp": "1"}]
+                asked = payload["variables"]["run"]
+                kept = [] if asked in held else [{"metadataEntries": [
+                    {"label": "outcome", "text": "waiting" if asked in waited else "loaded"}]}]
                 return Answer(json.dumps({"data": {"runOrError": {"__typename": "Run", "assetMaterializations": kept}}}).encode())
             if payload["query"] == prod_check.JOBS_QUERY:
                 nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
@@ -1272,11 +1274,12 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertIn("r7", lines[-1]["refused"])
         self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
         # 2026-12-26: a run launched without `approved` was held for its new code, succeeded in seconds having built
-        # nothing, and the approved run after it was refused for a day.
-        code, _, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again", "approved": True},
-                                    today=succeeded_under, held=("r7",))
-        self.assertEqual(code, 0)
-        self.assertIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
+        # nothing, and the approved run after it was refused for a day. 2026-12-29: so did one whose input held no rows.
+        for nothing_built in ({"held": ("r7",)}, {"waited": ("r7",)}):
+            code, _, sent = self.launch({"lane": "legal_dong_code_current", "reason": "again", "approved": True},
+                                        today=succeeded_under, **nothing_built)
+            self.assertEqual(code, 0, nothing_built)
+            self.assertIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
         # Coordinator 2026-12-18: the day limits a version's repeat runs, never the build of a new version; a run that
         # names no version (launched before the tag) is no run of this one.
         for earlier in ("v1", None):
