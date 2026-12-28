@@ -4,10 +4,12 @@ key: [place_id]
 split: sido
 contracts:
   building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
+  person_name_words: config/person-name-words.contract.json
 functions:
   catalog_id: datasets/functions/catalog_id.sql
   checked_register: datasets/functions/checked_register.sql
   evidenced_building: datasets/functions/evidenced_building.sql
+  names_a_person: datasets/functions/names_a_person.sql
 steps:
   buildings:
     reads:

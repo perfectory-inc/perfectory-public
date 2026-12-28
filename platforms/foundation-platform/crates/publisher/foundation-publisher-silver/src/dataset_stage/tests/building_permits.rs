@@ -367,6 +367,22 @@ fn details_json(details: &[(&str, String)]) -> String {
         .join(",")
 }
 
+/// A lot is called what its permit's file calls the building on it, and never by a person's name.
+#[test]
+fn a_permit_s_lot_names_no_person() -> anyhow::Result<()> {
+    let source = "silver.building_permit_site_location";
+    let inputs = Inputs::default()
+        .with(source, detail(source, "s1", FACTORY, "합성공장"))
+        .with(source, detail(source, "s2", WAREHOUSE, "홍길순"));
+    let rows = build_all(&Connection::open_in_memory()?, &inputs)?;
+    for (row, said) in rows.iter().zip([r#""합성공장""#, "null"]) {
+        let named = format!(r#""main_building_name":{said}"#);
+        assert!(row.1.contains(&named), "{named}: {}", row.1);
+    }
+    assert_eq!(rows.len(), 2);
+    Ok(())
+}
+
 #[test]
 fn a_parcel_s_permits_are_spark_s_bytes_newest_first_with_their_parking() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;

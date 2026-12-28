@@ -1,8 +1,10 @@
 //! The closed list of `dataset.yaml`, and each folder's rules over its own made-up inputs.
 
+use anyhow::Context;
 use serde_json::Value;
 
-use super::DatasetStage;
+use super::{contract, DatasetStage};
+use crate::dataset_folders::Dataset;
 
 mod auctions;
 mod building_permits;
@@ -18,6 +20,18 @@ mod unit_price;
 
 const DEFINITION: &str =
     include_str!("../../../../../datasets/by-pnu/register-masters/dataset.yaml");
+
+/// The files a folder names to be given a column empty where it names a person.
+const NAME_RULE: [(&str, &str); 2] = [
+    (
+        "datasets/functions/names_a_person.sql",
+        include_str!("../../../../../datasets/functions/names_a_person.sql"),
+    ),
+    (
+        "config/person-name-words.contract.json",
+        include_str!("../../../../../config/person-name-words.contract.json"),
+    ),
+];
 
 #[test]
 fn a_definition_past_the_closed_list_is_refused() {
@@ -127,6 +141,8 @@ fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name
         ("legal_dongs.sql", "SELECT 1"),
         ("road_addresses.sql", "SELECT 1"),
         ("zone_anchors.sql", "SELECT 1"),
+        NAME_RULE[0],
+        NAME_RULE[1],
     ];
     for (from, to) in [
         ("key: zone_code", "key: ucode"),
@@ -144,6 +160,47 @@ fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name
         );
     }
     assert!(DatasetStage::of(definition, &files).is_ok());
+}
+
+#[test]
+fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow::Result<()> {
+    // A column no table has would empty nothing.
+    let words: Value = serde_json::from_str(NAME_RULE[1].1)?;
+    for (table, columns) in words["columns"].as_object().context("the tables")? {
+        for column in columns.as_array().context("their columns")? {
+            let mut held = contract(table)?.columns.iter();
+            assert!(held.any(|own| column == own.name), "{table}: {column}");
+        }
+    }
+    let read = |rule: &str, split: &str, lookup: &str| {
+        let definition = format!(
+            "table: gold.parcel_register_master\nkey: [place_id]\nsplit: {split}\n{rule}reads:\n  registers:\n    \
+             table: silver.building_register_title\n    columns: [mgm_bldrgst_pk, dong_name_raw]\n{lookup}\
+             sql: document.sql"
+        );
+        let document = ("document.sql", "SELECT * FROM registers");
+        Dataset::of(&definition, &[document, NAME_RULE[0], NAME_RULE[1]])
+    };
+    let rule = "contracts:\n  person_name_words: config/person-name-words.contract.json\n\
+                functions:\n  names_a_person: datasets/functions/names_a_person.sql\n";
+    read(rule, "sido", "")?;
+    let lookup = "    lookup: {key: mgm_bldrgst_pk, sql: document.sql}\n";
+    for (rule, split, lookup) in [
+        ("", "sido", ""),
+        (rule, "whole", ""),
+        (rule, "sido", lookup),
+    ] {
+        let refused = read(rule, split, lookup)
+            .err()
+            .map(|error| error.to_string());
+        assert!(
+            refused
+                .as_ref()
+                .is_some_and(|said| said.contains("may name a person")),
+            "{rule}{split}{lookup}: {refused:?}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
