@@ -13,6 +13,9 @@
 //! version, but not one a member has written since it came: that one is theirs. Its result is the run's outcome (`changed` when it wrote a version, else `unchanged`) with the
 //! counts as its summary; a listing the store serves otherwise than it was written fails the run.
 //!
+//! The listings the old site showed business members alone it only counts: the members' import reads them in the copy of
+//! the old database it restores, and this writes them ([`from_copy`]).
+//!
 //! Its photos are the old site's public files (the declaration's `photos`): each is fetched and stored once, as
 //! received, at the customers' listing photo key of its bytes (the naming contract's form the declaration names,
 //! private, never the edge-served store), and the listing names the stored key in its place. An image no screen reads
@@ -29,7 +32,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use catalog_domain::building_unit_id_for_register_pk;
 use chrono::{DateTime, Utc};
 use foundation_listing_api::{
@@ -771,20 +774,20 @@ fn paths(at: &str, here: &Value, there: &Value, found: &mut BTreeSet<String>) {
     }
 }
 
-/// How the copy's published listings (`copied`, the rows of [`COPIED`]) read beside the old API's, by name and number
-/// alone: what the business members' listings, which the API only counts, may be imported from. Writes nothing.
+/// The copy's listings for business members alone that the contract takes, and how the copy's published listings
+/// (`copied`, the rows of [`COPIED`]) read beside those the old API `marked` and `answered`: by name and number alone.
 ///
-/// # Errors
-/// The old API cannot be read, or a row or an answer is no listing.
-pub async fn compared(copied: Vec<Map<String, Value>>) -> anyhow::Result<Value> {
-    let import = Import::declared()?;
-    let contract = Contract::load()?;
-    let http = import.client()?;
-    let marked = markers(&http, &import).await?;
-    let (answered, _) = listings(&http, &import, &marked).await?;
-    let mut copies = BTreeMap::new();
+/// They agree when every listing the API counts is read, and those both hold say the same: only then is one written.
+fn beside(
+    import: &Import,
+    contract: &Contract,
+    copied: Vec<Map<String, Value>>,
+    marked: &Marked,
+    answered: &[Old],
+) -> anyhow::Result<(Vec<Old>, Value)> {
+    let (mut copies, mut hidden) = (BTreeMap::new(), Vec::new());
     let (mut business_only, mut refused) = (0_u64, BTreeMap::<String, u64>::new());
-    let mut said = BTreeSet::new();
+    let mut options_said = BTreeSet::new();
     for row in copied {
         for asset in row
             .get("assets")
@@ -794,26 +797,28 @@ pub async fn compared(copied: Vec<Map<String, Value>>) -> anyhow::Result<Value> 
         {
             for (name, kept) in asset.as_object().into_iter().flatten() {
                 if let Some(options) = kept.as_object().filter(|_| name.ends_with("_options")) {
-                    said.extend(options.keys().map(|option| format!("{name}.{option}")));
+                    options_said.extend(options.keys().map(|option| format!("{name}.{option}")));
                 }
             }
         }
         let Value::Object(row) = as_answered(Value::Object(row), &import.verbatim) else {
             continue;
         };
-        let hidden = row.get(&import.visibility.from) == Some(&Value::Bool(true));
+        let business = row.get(&import.visibility.from) == Some(&Value::Bool(true));
         // The error would name a value.
         let old = import
             .to_contract(row)
             .map_err(|_| anyhow::anyhow!("a listing of the copy does not read as the API's"))?
             .context("a listing of the copy is not published")?;
-        for wrong in contract.violations(&old.fields) {
-            *refused.entry(wrong.field).or_default() += 1;
-        }
-        if hidden {
-            business_only += 1;
-        } else {
+        let violations = contract.violations(&old.fields);
+        business_only += u64::from(business);
+        if business && violations.is_empty() {
+            hidden.push(old);
+        } else if !business {
             copies.insert(old.listing_id, old);
+        }
+        for wrong in violations {
+            *refused.entry(wrong.field).or_default() += 1;
         }
     }
     let (mut same, mut changed_since, mut not_copied) = (0_u64, 0_u64, 0_u64);
@@ -828,7 +833,7 @@ pub async fn compared(copied: Vec<Map<String, Value>>) -> anyhow::Result<Value> 
                 paths(
                     "",
                     &Value::Object(copy.fields),
-                    &Value::Object(old.fields),
+                    &Value::Object(old.fields.clone()),
                     &mut found,
                 );
                 same += u64::from(found.is_empty());
@@ -838,13 +843,45 @@ pub async fn compared(copied: Vec<Map<String, Value>>) -> anyhow::Result<Value> 
             }
         }
     }
-    Ok(json!({
+    let said: u64 = marked.parcels.values().sum();
+    let agree = said == answered.len() as u64
+        && marked.business_only == hidden.len() as u64
+        && differing.is_empty();
+    let told = json!({
+        "agree": agree, "answered": {"public": said, "business_only": marked.business_only},
         "copied": {"public": public, "business_only": business_only},
-        "answered": {"public": marked.parcels.values().sum::<u64>(), "business_only": marked.business_only},
         "read_alike": same, "differing_fields": differing, "changed_since_the_copy": changed_since,
         "not_in_the_copy": not_copied, "out_in_the_copy_alone": copies.len(), "contract_refuses": refused,
-        "options": said,
-    }))
+        "options": options_said,
+    });
+    Ok((hidden, told))
+}
+
+/// Writes the copy's listings for business members alone, which the old API only counts, and says by name and number how
+/// the copy (`copied`, the rows of [`COPIED`]) reads beside that API ([`beside`]).
+///
+/// Where the copy goes on to the members' import (`hands_on`), the public listings are written with them, so each listing
+/// is here when its owner comes, and none is unless the two agree. Otherwise theirs alone are rehearsed.
+///
+/// # Errors
+/// The old API cannot be read, a row or an answer is no listing, the two do not agree, or a write fails.
+pub async fn from_copy(copied: Vec<Map<String, Value>>, hands_on: bool) -> anyhow::Result<Value> {
+    let import = Import::declared()?;
+    let contract = Contract::load()?;
+    let http = import.client()?;
+    let marked = markers(&http, &import).await?;
+    let (answered, _) = listings(&http, &import, &marked).await?;
+    let (mut olds, mut told) = beside(&import, &contract, copied, &marked, &answered)?;
+    if hands_on {
+        ensure!(
+            told["agree"] == true,
+            "the copy does not tell the old listings as the old API does, so none is written: {told}"
+        );
+        olds.extend(answered);
+    }
+    let done = Box::pin(carry_all(&import, &contract, &http, olds, !hands_on)).await?;
+    told[if hands_on { "imported" } else { "rehearsed" }] = json!(done);
+    Ok(told)
 }
 
 /// The listings the old site says are out against those `read` and out: as many, or the run stops before it writes.
@@ -901,20 +938,32 @@ async fn get(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
         .with_context(|| format!("GET {url} is not JSON"))
 }
 
-/// Imports the old published listings and compares what the listing service reads with what was written.
-///
-/// # Errors
-/// Refuses a declaration or contract that does not read, a failed request, listings other in number than the old site
-/// counts, one of them it cannot read (but in a rehearsal, which counts them), a listing the contract refuses, a failed
-/// write, a listing served otherwise than it was written, and a rehearsal that wrote none.
-pub async fn run() -> anyhow::Result<()> {
-    let import = Import::declared()?;
-    let contract = Contract::load()?;
+/// What a run did with the old listings it read.
+#[derive(Debug, Default, serde::Serialize)]
+struct Imported {
+    /// In a rehearsal, those a run would write.
+    written: u64,
+    unchanged: u64,
+    tried_unchanged: u64,
+    /// Left as they are: someone here has written them since they came.
+    a_members: u64,
+    photos_missing: u64,
+    differing_fields: BTreeMap<String, u64>,
+    /// The listings by what their land is now ([`land`]).
+    land: BTreeMap<String, u64>,
+}
+
+/// Writes each of `olds` and its photos into the listing store ([`carry`]); a rehearsal takes each write back.
+async fn carry_all(
+    import: &Import,
+    contract: &Contract,
+    http: &reqwest::Client,
+    olds: Vec<Old>,
+    rehearsal: bool,
+) -> anyhow::Result<Imported> {
     let pool =
         foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
             .await?;
-    let http = import.client()?;
-    let rehearsal = settings::one_switch(REHEARSAL_ENV)?.unwrap_or(false);
     let storage = if rehearsal {
         None
     } else {
@@ -926,70 +975,85 @@ pub async fn run() -> anyhow::Result<()> {
     };
     let form = import.photos.key_form()?;
     let places = place::Places::new(&import.places_url, None)?;
-    let marked = markers(&http, &import).await?;
-    let (olds, read) = listings(&http, &import, &marked).await?;
-    let skipped = read - olds.len() as u64;
-    let tally = tally(&marked, olds.len() as u64)?;
-    ensure!(
-        rehearsal || marked.business_only == 0,
-        "not every listing out can be read, so none is written: {tally}"
-    );
-    let (mut written, mut unchanged, mut photos_missing) = (0_u64, 0_u64, 0_u64);
-    let (mut held, mut tried) = (0_u64, 0_u64);
-    let mut differing: BTreeMap<String, u64> = BTreeMap::new();
-    let mut lands: BTreeMap<String, u64> = BTreeMap::new();
+    let mut done = Imported::default();
     for mut old in olds {
         let id = old.listing_id;
         for standing in land(&places, &old.fields).await {
-            *lands.entry(standing).or_default() += 1;
+            *done.land.entry(standing).or_default() += 1;
         }
         if written_here(&pool, id).await? {
-            held += 1;
+            done.a_members += 1;
             continue;
         }
         carry_photos(
-            &http,
+            http,
             &import.photos,
             &form,
             storage.as_deref(),
             &mut old.fields,
-            &mut photos_missing,
+            &mut done.photos_missing,
         )
         .await
         .with_context(|| format!("listing {id}'s photos"))?;
-        let (done, otherwise) = carry(&pool, &contract, &old, rehearsal, tried == 0).await?;
-        match done {
-            Carried::Held => held += 1,
-            Carried::Unchanged => unchanged += 1,
-            Carried::Tried => tried += 1,
-            Carried::Written => written += 1,
+        let try_same = done.tried_unchanged == 0;
+        let (carried, otherwise) = carry(&pool, contract, &old, rehearsal, try_same).await?;
+        match carried {
+            Carried::Held => done.a_members += 1,
+            Carried::Unchanged => done.unchanged += 1,
+            Carried::Tried => done.tried_unchanged += 1,
+            Carried::Written => done.written += 1,
         }
         for field in otherwise {
-            *differing.entry(field).or_default() += 1;
+            *done.differing_fields.entry(field).or_default() += 1;
         }
     }
+    ensure!(
+        done.differing_fields.is_empty(),
+        "the listing store reads back otherwise than it was written: {done:?}"
+    );
+    Ok(done)
+}
+
+/// Imports the old public listings and compares what the listing service reads with what was written.
+///
+/// # Errors
+/// Refuses a declaration or contract that does not read, a failed request, listings other in number than the old site
+/// counts, a listing the contract refuses, a failed write, a listing served otherwise than it was written, and a
+/// rehearsal that wrote none.
+pub async fn run() -> anyhow::Result<()> {
+    let import = Import::declared()?;
+    let contract = Contract::load()?;
+    let http = import.client()?;
+    let rehearsal = settings::one_switch(REHEARSAL_ENV)?.unwrap_or(false);
+    let marked = markers(&http, &import).await?;
+    let (olds, read) = listings(&http, &import, &marked).await?;
+    let skipped = read - olds.len() as u64;
+    let tally = tally(&marked, olds.len() as u64)?;
+    let done = Box::pin(carry_all(&import, &contract, &http, olds, rehearsal)).await?;
     let summary = json!({
-        "parcels": marked.parcels.len(), "tally": tally, "read": read, "not_published": skipped,
-        "written": written, "unchanged": unchanged, "a_members": held, "photos_missing": photos_missing,
-        "differing_fields": differing, "land": lands,
+        "parcels": marked.parcels.len(), "tally": tally, "read": read, "not_published": skipped, "listings": done,
         // Every run reads every listing, so one under a new code version rebuilt what it owes.
         code_change::REBUILT_UNDER: code_change::rebuild()?,
     });
-    if !differing.is_empty() {
-        bail!("the listing store reads back otherwise than it was written: {summary}");
-    }
     if rehearsal {
-        ensure!(written + tried > 0, "no listing was written: {summary}");
-        let counts = json!({"outcome": "rehearsed", "diff": {"tally": tally, "read": read, "changed": written, "tried_unchanged": tried,
-            "unchanged": unchanged, "a_members": held, "not_published": skipped, "photos_missing": photos_missing,
-            "land": lands}});
+        ensure!(
+            done.written + done.tried_unchanged > 0,
+            "no listing was written: {summary}"
+        );
         let said = std::path::Path::new(&settings::required(WORK_ENV)?).join("summary.json");
-        std::fs::write(&said, counts.to_string())
-            .with_context(|| format!("{} could not be written", said.display()))?;
+        std::fs::write(
+            &said,
+            json!({"outcome": "rehearsed", "diff": summary}).to_string(),
+        )
+        .with_context(|| format!("{} could not be written", said.display()))?;
         return Ok(());
     }
     foundation_publisher_core::pipes::outcome(
-        if written > 0 { "changed" } else { "unchanged" },
+        if done.written > 0 {
+            "changed"
+        } else {
+            "unchanged"
+        },
         Some(&summary),
     );
     Ok(())
@@ -1164,6 +1228,61 @@ mod tests {
         assert_eq!(
             found,
             BTreeSet::from(["spaces.facilities.kind".to_owned(), "tags".to_owned()])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_copys_listings_for_business_members_are_taken_once_the_public_ones_read_alike(
+    ) -> anyhow::Result<()> {
+        let (import, contract) = (Import::declared()?, Contract::load()?);
+        let row = |last: u8, business: bool, deposit: i64| {
+            let mut row = old();
+            let id = format!("019e244b-3bcb-72f3-9b1e-d7ee187fed{last:02}");
+            row.insert("id".to_owned(), json!(id));
+            row.insert("businessMemberOnly".to_owned(), json!(business));
+            row.insert("deposit".to_owned(), json!(deposit));
+            row
+        };
+        let marked = |business_only| Marked {
+            parcels: BTreeMap::from([("9999910100100010000".to_owned(), 1)]),
+            business_only,
+        };
+        let read = |copied, business_only, deposit| {
+            let answered = import.to_contract(row(1, false, deposit))?;
+            let answered = [answered.context("published")?];
+            beside(
+                &import,
+                &contract,
+                copied,
+                &marked(business_only),
+                &answered,
+            )
+        };
+        let both = || vec![row(1, false, 1000), row(2, true, 1000)];
+        let (hidden, told) = read(both(), 1, 1000)?;
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(hidden[0].fields["visibility"], "verified_business");
+        assert_eq!(
+            (&told["agree"], &told["read_alike"], &told["copied"]),
+            (
+                &json!(true),
+                &json!(1),
+                &json!({"public": 1, "business_only": 1})
+            )
+        );
+        // The API counts one more than the copy holds; a public one says otherwise; the contract refuses one.
+        assert_eq!(read(both(), 2, 1000)?.1["agree"], false);
+        let told = read(both(), 1, 2000)?.1;
+        assert_eq!(
+            (&told["agree"], &told["differing_fields"]),
+            (&json!(false), &json!({"deposit_krw": 1}))
+        );
+        let (hidden, told) = read(vec![row(1, false, 1000), row(2, true, -1)], 1, 1000)?;
+        assert!(hidden.is_empty());
+        assert_eq!(
+            (&told["agree"], &told["contract_refuses"]),
+            (&json!(false), &json!({"deposit_krw": 1}))
         );
         Ok(())
     }

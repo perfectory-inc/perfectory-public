@@ -915,8 +915,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 # deleted when the run ends, however it ends (restored_database.py).
                 rds = boto3.client("rds", region_name=platform["region"]) if restored_database.spec(lane) else None
                 with restored_database.lease(rds, platform, job_id, run_id, lane, context.log.info) as copies:
-                    for name, address in copies.items():
-                        extra[f"{lane['env_prefix']}_{name.upper()}_DATABASE_URL"] = address
+                    extra.update(restored_database.environment(platform, lane, copies))
                     result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
                                                   lambda argv, env: launch(argv, {**env, **extra}))
                     if copies and restored_database.hands_off(platform, lane):

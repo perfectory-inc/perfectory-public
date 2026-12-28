@@ -178,6 +178,15 @@ def hands_off(platform, lane):
     return "handoff" in lane and "held" not in lane["handoff"] and platform[lane["handoff"]["to"]].get("active", True)
 
 
+def environment(platform, lane, copies):
+    """What the lane's command is told of its `copies` ({name: address}): each one's address, and whether the run hands
+    them on after it, so that what is to be there first is written (gongzzang_member_import.rs) and only then."""
+    env = {f"{lane['env_prefix']}_{name.upper()}_DATABASE_URL": address for name, address in copies.items()}
+    if hands_off(platform, lane):
+        env[f"{lane['env_prefix']}_HANDS_ON"] = "1"
+    return env
+
+
 def hand_off(platform, lane, copies, log, secrets_client, sfn, sleep=time.sleep):
     """Hands the restored `copies` ({name: address}) to the task the lane's `handoff` names (its contract entry: the
     member import, infra/aws member-import.tf): writes each one's address, at the database `databases` names in it, to

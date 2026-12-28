@@ -231,6 +231,11 @@ class HandOffTest(unittest.TestCase):
         self.assertFalse(restored_database.hands_off(HANDOFF_PLATFORM, {}))
         held = {"handoff": {**HANDOFF_LANE["handoff"], "held": "The run counts alone."}}
         self.assertFalse(restored_database.hands_off(HANDOFF_PLATFORM, held))
+        # The command writes what is to be there before the task only in a run that starts it.
+        told = [restored_database.environment(HANDOFF_PLATFORM, {"env_prefix": "X", **lane}, {"source": "postgres://a"})
+                for lane in (HANDOFF_LANE, held)]
+        self.assertEqual(told, [{"X_SOURCE_DATABASE_URL": "postgres://a", "X_HANDS_ON": "1"},
+                                {"X_SOURCE_DATABASE_URL": "postgres://a"}])
 
     def test_a_failed_task_fails_the_run_and_still_empties_the_secret(self):
         secrets, _, run = self.hand_off("FAILED")
