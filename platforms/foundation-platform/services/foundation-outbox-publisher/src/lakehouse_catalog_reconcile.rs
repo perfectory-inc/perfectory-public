@@ -24,8 +24,8 @@
 //! It brings a declared table to a changed contract in the deploy that carries the contract
 //! (2026-12-10 addenda): it adds the optional columns the contract declares, each at its declared
 //! place (Iceberg schema evolution: a new schema of the same field ids and new ones for the added
-//! columns, no row rewritten); a table whose head was written under an older schema then gets the
-//! head's rows again under the current one (`reshape_start`, a snapshot of the same manifests that
+//! columns, no row rewritten); a table whose head, or whose rebuild's, was written under an older schema then gets
+//! that head's rows again under the current one (`reshape_start`, a snapshot of the same manifests that
 //! readers take for a compaction), since `DuckDB` reads a pinned snapshot under its own schema; and
 //! it starts the rebuild of a table whose declared rebuild (the environment contract's
 //! `reconciler.rebuild`) it was not made under: on a branch of the same table, `main` left as
@@ -67,7 +67,7 @@ use foundation_publisher_core::{
 };
 use foundation_shared_kernel::settings;
 use iceberg::{
-    spec::{NestedField, NestedFieldRef, Schema},
+    spec::{NestedField, NestedFieldRef, Schema, MAIN_BRANCH},
     table::Table,
     transaction::{ApplyTransactionAction, Transaction},
     Catalog, NamespaceIdent, TableIdent,
@@ -1215,15 +1215,20 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                     json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed, "renamed": renamed})
                 );
             }
-            // Every table, its current table too: a pinned read sees a schema only from a snapshot.
-            if let Some(reshape) = reshape_start(&loaded).await? {
+            // Every table, its current table and a rebuild in progress too: a pinned read sees a schema only from a
+            // snapshot.
+            let rebuilding = declaration.rebuild.get(&table).map(|id| rebuild_branch(id));
+            for branch in std::iter::once(MAIN_BRANCH).chain(rebuilding.as_deref()) {
+                let Some(reshape) = reshape_start(&loaded, branch).await? else {
+                    continue;
+                };
                 rest.reshape(contract.table_name, &reshape)
                     .await
                     .with_context(|| format!("failed to give {table}'s rows its current schema"))?;
                 loaded = catalog.load_table(loaded.identifier()).await?;
                 println!(
                     "{}",
-                    json!({"made": "snapshot", "table": table, "from": reshape.start.parent_snapshot_id,
+                    json!({"made": "snapshot", "table": table, "branch": branch, "from": reshape.start.parent_snapshot_id,
                            "snapshot": reshape.start.snapshot_id, "schema": reshape.start.schema_id,
                            "moved_current_mark": reshape.moves_current_mark})
                 );
