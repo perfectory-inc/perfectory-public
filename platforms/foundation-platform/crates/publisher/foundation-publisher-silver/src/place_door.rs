@@ -8,7 +8,11 @@
 //! The 시도 here is the one a place was born in (the first digits of its `place_unit`, which nothing moves), so a place
 //! is built in one 시도 for good, whatever 시도 the numbers of its rows begin with.
 
-use std::{collections::BTreeMap, path::Path, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Instant,
+};
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
@@ -16,8 +20,8 @@ use duckdb::Connection;
 use crate::{
     input_source::Source,
     kind_versions_stage::{
-        elapsed, fill, insert_changed_keys, is_plain, spool_by, sql_dir, KindVersionsStage,
-        BASE_SUFFIX,
+        elapsed, fill, insert_changed_keys, is_plain, sidos_of, spool_by, sql_dir,
+        KindVersionsStage, BASE_SUFFIX,
     },
     place_id_join::{current_lines_sql, PLACES_SOURCE},
 };
@@ -95,7 +99,7 @@ pub(crate) fn load_region(
 ) -> anyhow::Result<u64> {
     let dir_text = sql_dir(dir)?;
     // The parts of the spool `name` that hold the 시도 `of`; none for one no row was written to.
-    let read = |name: &str, of: &[String]| -> Option<String> {
+    let read = |name: &str, of: &BTreeSet<String>| -> Option<String> {
         let parts = of
             .iter()
             .filter(|sido| dir.join(name).join(format!("sido={sido}")).is_dir())
@@ -108,7 +112,7 @@ pub(crate) fn load_region(
             )
         })
     };
-    let born = [sido.to_owned()];
+    let born = BTreeSet::from([sido.to_owned()]);
     let rows_of = |name: &str, columns: &[&str]| {
         read(&format!("{name}{suffix}"), &born).map_or_else(
             || none_of(columns.iter().copied()),
@@ -133,13 +137,8 @@ pub(crate) fn load_region(
         "{apart} standing places of 시도 {sido} show a number {NUMBERS_SOURCE} does not give them: it is of another \
          release than {PLACES_SOURCE}"
     );
-    // The 시도 the numbers of these places begin with: where their rows were spooled.
-    let written = connection
-        .prepare(&format!(
-            "SELECT DISTINCT substr(pnu, 1, 2) FROM {NUMBERS}{suffix} ORDER BY 1"
-        ))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
+    // The rows of these places were spooled by the numbers their sources wrote.
+    let written = sidos_of(connection, &format!("{NUMBERS}{suffix}"))?;
     let mut rows = 0;
     for set in stage.row_sets() {
         let name = format!("{}{suffix}", set.name);
@@ -251,23 +250,32 @@ pub(crate) fn targets_from_spools(
 #[cfg(test)]
 #[must_use]
 pub fn test_places(places: &[(&str, &str, &[&str])]) -> String {
-    let mut sql = "CREATE OR REPLACE TABLE gold_place_id_registry (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
-                     status VARCHAR, current_code VARCHAR, version_seq BIGINT); \
-                   CREATE OR REPLACE TABLE gold_place_number (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
-                     version_seq BIGINT);"
-        .to_owned();
-    for (place, unit, numbers) in places {
-        sql += &format!(
-            "INSERT INTO gold_place_id_registry VALUES \
-               ('parcel', '{}', '{place}', 'current', '{}', 1);",
-            &unit[..2],
-            numbers[0]
-        );
-        for number in *numbers {
-            sql += &format!(
-                "INSERT INTO gold_place_number VALUES ('{number}', '{place}', '{unit}', 1);"
-            );
-        }
-    }
-    sql
+    let standing = places
+        .iter()
+        .map(|(place, unit, numbers)| {
+            format!(
+                "('parcel', '{}', '{place}', 'current', '{}', 1)",
+                &unit[..2],
+                numbers[0]
+            )
+        })
+        .collect::<Vec<_>>();
+    let held = places
+        .iter()
+        .flat_map(|(place, unit, numbers)| {
+            numbers
+                .iter()
+                .map(move |number| format!("('{number}', '{place}', '{unit}', 1)"))
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "CREATE OR REPLACE TABLE gold_place_id_registry (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
+           status VARCHAR, current_code VARCHAR, version_seq BIGINT); \
+         CREATE OR REPLACE TABLE gold_place_number (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
+           version_seq BIGINT); \
+         INSERT INTO gold_place_id_registry VALUES {}; \
+         INSERT INTO gold_place_number VALUES {};",
+        standing.join(", "),
+        held.join(", ")
+    )
 }

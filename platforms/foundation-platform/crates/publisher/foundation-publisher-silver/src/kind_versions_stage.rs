@@ -477,19 +477,15 @@ pub(crate) fn spool_by(
         .with_context(|| format!("spooling {name} by the 시도 of its {column}"))
 }
 
-/// The 시도 of the parcels spooled as `served<suffix>` under `dir_text`.
+/// The 시도 the numbers of `rows` (a table or a `read_parquet`, with a `pnu`) begin with: the parts of a spool that
+/// hold them.
 ///
 /// # Errors
-/// Returns an error when `DuckDB` cannot read the spool.
-pub fn served_sidos(
-    connection: &Connection,
-    suffix: &str,
-    dir_text: &str,
-) -> anyhow::Result<BTreeSet<String>> {
+/// Returns an error when `DuckDB` cannot read `rows`.
+pub(crate) fn sidos_of(connection: &Connection, rows: &str) -> anyhow::Result<BTreeSet<String>> {
     Ok(connection
         .prepare(&format!(
-            "SELECT DISTINCT substr(pnu, 1, 2) FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet') \
-             ORDER BY 1"
+            "SELECT DISTINCT substr(pnu, 1, 2) FROM {rows} ORDER BY 1"
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<_, _>>()?)

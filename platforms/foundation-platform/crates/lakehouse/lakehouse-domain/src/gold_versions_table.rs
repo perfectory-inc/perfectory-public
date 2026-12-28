@@ -90,7 +90,7 @@ pub fn gold_versions_table(
     }
     let by_pnu = key.first() == Some(&"pnu");
     let key = if by_pnu && KEYED_BY_PLACE.contains(&name.as_str()) {
-        leak_slice([&["place_id"], &key[1..]].concat())
+        leak_slice([&["place_id"][..], &key[1..]].concat())
     } else {
         key
     };
@@ -102,34 +102,7 @@ pub fn gold_versions_table(
             taken.name
         ));
     }
-    let mut columns = replaced.columns.to_vec();
-    // A commit appends the keys whose digest moved. A replaced table whose producer writes no
-    // digest (the served parcel boundaries, which a Spark job overwrites whole every edition) gets
-    // one here, after its own columns: the versions table's producer computes it, and the replaced
-    // table's producer and readers are untouched while it is still served.
-    let digest_added = !replaced
-        .columns
-        .iter()
-        .any(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN);
-    if digest_added {
-        columns.push(LakehouseColumn {
-            name: GOLD_VERSIONS_DIGEST_COLUMN,
-            logical_type: "string",
-            required: true,
-        });
-    }
-    columns.extend([
-        LakehouseColumn {
-            name: GOLD_VERSION_SEQ_COLUMN,
-            logical_type: "long",
-            required: true,
-        },
-        LakehouseColumn {
-            name: GOLD_VERSIONS_REMOVAL_COLUMN,
-            logical_type: "string",
-            required: false,
-        },
-    ]);
+    let (columns, digest_added) = versioned_columns(replaced);
     let partition_spec = if by_pnu {
         vec![GOLD_VERSIONS_PNU_PARTITION]
     } else {
@@ -185,6 +158,38 @@ pub fn gold_versions_table(
         quality_gates: leak_slice(quality_gates),
         load: LakehouseLoadUnit::Derived,
     })
+}
+
+/// The columns of `replaced` and those its versions table adds, and whether the digest is one of them.
+fn versioned_columns(replaced: &LakehouseTableContract) -> (Vec<LakehouseColumn>, bool) {
+    let mut columns = replaced.columns.to_vec();
+    // A commit appends the keys whose digest moved. A replaced table whose producer writes no
+    // digest (the served parcel boundaries, which a Spark job overwrites whole every edition) gets
+    // one here, after its own columns: the versions table's producer computes it, and the replaced
+    // table's producer and readers are untouched while it is still served.
+    let digest_added = !columns
+        .iter()
+        .any(|column| column.name == GOLD_VERSIONS_DIGEST_COLUMN);
+    if digest_added {
+        columns.push(LakehouseColumn {
+            name: GOLD_VERSIONS_DIGEST_COLUMN,
+            logical_type: "string",
+            required: true,
+        });
+    }
+    columns.extend([
+        LakehouseColumn {
+            name: GOLD_VERSION_SEQ_COLUMN,
+            logical_type: "long",
+            required: true,
+        },
+        LakehouseColumn {
+            name: GOLD_VERSIONS_REMOVAL_COLUMN,
+            logical_type: "string",
+            required: false,
+        },
+    ]);
+    (columns, digest_added)
 }
 
 /// The name of `replaced`'s table of appended row versions: `twin`, the name its contract states

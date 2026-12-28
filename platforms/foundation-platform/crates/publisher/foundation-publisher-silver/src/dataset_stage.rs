@@ -585,7 +585,8 @@ impl DatasetStage {
     fn returned(&self) -> Vec<&'static str> {
         content_columns(self.contract)
             .into_iter()
-            .filter(|column| !WRITTEN_HERE.contains(column) && !(self.by_place && *column == "pnu"))
+            .filter(|column| !WRITTEN_HERE.contains(column))
+            .filter(|column| !self.by_place || *column != "pnu")
             .collect()
     }
 }
