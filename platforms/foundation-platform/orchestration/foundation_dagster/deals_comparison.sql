@@ -1096,10 +1096,10 @@ UNION ALL BY NAME
 SELECT * EXCLUDE (source_pnu), NULL::VARCHAR AS pnu, NULL::VARCHAR AS attached_via
 FROM sales ANTI JOIN (SELECT DISTINCT row_id FROM servable) p USING (row_id);
 CREATE OR REPLACE TABLE kept.main.a_@side@ AS SELECT p.row_id, any_value(p.dataset_slug) AS dataset_slug, any_value(p.jibun_raw) AS jibun_raw,
-          list(CASE WHEN p.pnu IS NULL THEN 'none' WHEN p.place_tier IS NULL THEN p.pnu || ' named'
+          CASE WHEN count(p.pnu) = 0 THEN ['none'] ELSE list(CASE WHEN p.pnu IS NULL THEN 'none' WHEN p.place_tier IS NULL THEN p.pnu || ' named'
                     ELSE concat_ws(' ', p.pnu, p.place_tier, p.place_accuracy, p.place_accuracy_state, coalesce(CAST(p.place_area_as_of AS VARCHAR), '-'),
                                    coalesce(CAST(p.place_zone_as_of AS VARCHAR), '-'), p.place_candidate_count, p.place_probability) END
-               ORDER BY p.pnu NULLS LAST) AS answer,
+               ORDER BY p.pnu NULLS LAST) END AS answer,
           list(coalesce(p.pnu, 'none') || ' ' || coalesce(p.place_tier, 'named') ORDER BY p.pnu NULLS LAST) AS placed_on,
           list(p.place_lots ORDER BY p.pnu) FILTER (WHERE p.place_lots IS NOT NULL) AS lots,
           list(p.pnu ORDER BY p.pnu) FILTER (WHERE p.pnu IS NOT NULL) AS pnus,
@@ -1298,13 +1298,14 @@ WHERE contains(coalesce(jibun_raw, ''), '*') AND hash(concat_ws('|', dataset_slu
 WHERE contains(coalesce(jibun_raw, ''), '*') AND dataset_slug <> 'real_transaction_land_trade'
 
 --! differing
-SEMI JOIN kept.main.met m ON m.row_id = concat_ws('|', d.dataset_slug, d.deal_ym, d.row_key) AND m.what <> '같음'
+SEMI JOIN kept.main.met m ON m.row_id = concat_ws('|', d.dataset_slug, d.deal_ym, d.row_key) AND m.what NOT IN ('같음', '땅 없이 여러 줄이던 것')
 
 --! met
 SET search_path = 'kept.main';
 CREATE OR REPLACE TABLE met AS SELECT row_id, o.dataset_slug, contains(coalesce(o.jibun_raw, ''), '*') AS masked,
-  CASE WHEN o.answer = n.answer THEN '같음' WHEN o.answer = ['none'] THEN '늘어남' WHEN n.answer = ['none'] THEN '없어짐'
-       WHEN o.placed_on = n.placed_on THEN '수만 다름' ELSE '달라짐' END AS what,
+  CASE WHEN o.answer = n.answer THEN CASE WHEN len(o.placed_on) > len(n.placed_on) THEN '땅 없이 여러 줄이던 것' ELSE '같음' END
+       WHEN o.answer = ['none'] THEN '늘어남' WHEN n.answer = ['none'] THEN '없어짐'
+       WHEN o.placed_on = n.placed_on THEN '수만 다름' WHEN o.pnus = n.pnus THEN '등급만 다름' ELSE '달라짐' END AS what,
   o.lots IS DISTINCT FROM n.lots AS lots_differ, o.answer = ['none'] AND n.answer = ['none'] AND o.complex IS DISTINCT FROM n.complex AS complex_differs
 FROM kept.main.a_old o JOIN kept.main.a_new n USING (row_id);
 
@@ -1314,6 +1315,86 @@ CREATE OR REPLACE TABLE unexplained AS SELECT row_id FROM a_day d JOIN a_new n U
 
 --! unexplained deals
 SEMI JOIN kept.main.unexplained u ON u.row_id = concat_ws('|', d.dataset_slug, d.deal_ym, d.row_key)
+
+--! fits
+SET search_path = 'kept.main';
+CREATE OR REPLACE TABLE moved AS SELECT row_id, what FROM met WHERE masked AND what IN ('늘어남', '없어짐', '달라짐');
+SET search_path = 'kept.old,kept.main';
+CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE row_id IN (SELECT row_id FROM kept.main.moved);
+CREATE OR REPLACE TABLE kept.main.candidates_old AS @pairs@
+SELECT row_id, count(DISTINCT candidate) FILTER (WHERE coalesce(abs(area_l - area_r) < 0.05, true)) AS fitting FROM pairs GROUP BY row_id;
+SET search_path = 'kept.new,kept.main';
+CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE row_id IN (SELECT row_id FROM kept.main.moved);
+CREATE OR REPLACE TABLE kept.main.candidates_new AS @pairs@,
+owned AS (
+  SELECT row_id, candidate, any_value(lots) AS lots, any_value(coalesce(abs(area_l - area_r) < 0.05, true)) AS fits,
+         bool_and(coalesce(o.last_change < deal_date_l - 60 AND deal_date_l + 400 <= o.known_until, false)) AS unsold
+  FROM (SELECT *, unnest(lots) AS lot FROM pairs) LEFT JOIN score_owner_changed o USING (lot) GROUP BY row_id, candidate
+)
+SELECT row_id, list(DISTINCT lots) AS lots, count(*) FILTER (WHERE fits) AS fitting, count(*) FILTER (WHERE fits AND NOT unsold) AS open
+FROM owned GROUP BY row_id;
+SET search_path = 'kept.main';
+CREATE OR REPLACE TEMP MACRO marked(name, fits) AS name || CASE WHEN fits THEN '○' WHEN NOT fits THEN '×' END;
+CREATE OR REPLACE TABLE fits AS
+WITH units AS (
+  SELECT DISTINCT 'old' AS side, row_id, coalesce(place_lots, [pnu]) AS numbers FROM kept.old.placed SEMI JOIN moved USING (row_id) WHERE pnu IS NOT NULL
+  UNION ALL
+  SELECT DISTINCT 'new', p.row_id, coalesce(p.place_lots, [s.pnu]) FROM kept.new.placed p JOIN served s USING (place_id) SEMI JOIN moved m ON m.row_id = p.row_id
+),
+members AS (
+  SELECT u.side, u.row_id, u.numbers, coalesce(n.place_id, coalesce(x.current_code, substr(u.number, 1, 10)) || substr(u.number, 11)) AS lot
+  FROM (SELECT *, unnest(numbers) AS number FROM units) u LEFT JOIN kept.new.place_numbers n ON n.pnu = u.number
+  LEFT JOIN crosswalk x ON x.old_code = substr(u.number, 1, 10)
+),
+asked AS (SELECT DISTINCT m.lot, d.* FROM members m JOIN kept.new.masked_all d USING (row_id)),
+said AS (
+  SELECT a.row_id, a.lot, h.pnu, h.land_category, h.area_m2, TRY_CAST(h.moved_at AS DATE) AS since
+  FROM asked a JOIN kept.new.land_history h USING (lot)
+  WHERE TRY_CAST(h.moved_at AS DATE) <= a.deal_date AND a.deal_date < coalesce(TRY_CAST(nullif(h.erased_at, '9999-12-31') AS DATE), DATE '9999-12-31')
+  UNION ALL
+  SELECT a.row_id, a.lot, c.pnu, c.land_category, c.area_m2, DATE '0001-01-01'
+  FROM asked a JOIN kept.new.land c USING (lot) WHERE a.lot NOT IN (SELECT lot FROM kept.new.land_history SEMI JOIN asked USING (lot))
+),
+by_lot AS (
+  SELECT a.row_id, a.lot,
+         coalesce(bool_or(coalesce(x.current_code, substr(s.pnu, 1, 10)) = a.legal_dong_code AND (substr(s.pnu, 11, 1) = '2') = a.lot_mountain
+                          AND TRY_CAST(substr(s.pnu, 12, 4) AS INTEGER) BETWEEN a.lot_low AND a.lot_high), false) AS number,
+         coalesce(bool_or(abs(s.area_m2 - a.land_area_m2) < 0.05), false) AS whole_area, max_by(s.area_m2, s.since) AS area,
+         coalesce(bool_or(s.land_category = a.jimok), false) AS jimok,
+         count(DISTINCT coalesce(x.current_code, substr(s.pnu, 1, 10)) || substr(s.pnu, 11)) > 1 AS two_numbers
+  FROM asked a LEFT JOIN said s ON s.row_id = a.row_id AND s.lot = a.lot LEFT JOIN crosswalk x ON x.old_code = substr(s.pnu, 1, 10)
+  GROUP BY a.row_id, a.lot
+),
+zones AS (
+  SELECT lot, any_value(zone_name_1 ORDER BY data_reference_date DESC NULLS LAST, pnu) AS zone FROM kept.new.land SEMI JOIN asked USING (lot) GROUP BY lot
+),
+by_unit AS (
+  SELECT m.side, m.row_id, list_sort(list(m.lot)) AS lots, concat_ws(' ', marked('앞자리', bool_and(b.number)),
+      CASE WHEN any_value(d.land_area_m2) IS NOT NULL THEN marked('면적', CASE WHEN count(*) = 1 THEN bool_and(b.whole_area) ELSE coalesce(abs(sum(b.area) - any_value(d.land_area_m2)) < 0.05, false) END) END,
+      CASE WHEN any_value(d.jimok) IS NOT NULL THEN marked('지목', bool_and(b.jimok)) END,
+      CASE WHEN any_value(d.zone) IS NOT NULL THEN marked('용도', bool_and(coalesce(z.zone = d.zone OR (d.zone = '관리지역' AND z.zone IN ('계획관리지역', '생산관리지역', '보전관리지역')), false))) END,
+      marked('이전일', bool_and(len(list_filter(coalesce(o.sold_on, []), lambda x: date_diff('day', d.deal_date, x) BETWEEN 0 AND 120)) > 0)),
+      CASE WHEN any_value(d.building_year) IS NOT NULL THEN marked('건축연도', bool_or(list_contains(coalesce(t.years, []), TRY_CAST(d.building_year AS INTEGER)))) END,
+      CASE WHEN any_value(d.floor_area_m2) IS NOT NULL THEN marked('건물면적', bool_or(len(list_filter(coalesce(t.floors, []), lambda f: abs(f - TRY_CAST(d.floor_area_m2 AS DOUBLE)) < 0.05)) > 0)
+        OR coalesce(abs(sum(t.floor_sum) - any_value(TRY_CAST(d.floor_area_m2 AS DOUBLE))) < 0.05, false)) END) AS marks,
+    bool_or(b.two_numbers) AS two_numbers
+  FROM members m JOIN kept.new.masked_all d USING (row_id) JOIN by_lot b ON b.row_id = m.row_id AND b.lot = m.lot
+  LEFT JOIN zones z ON z.lot = m.lot LEFT JOIN kept.new.score_sold o ON o.lot = m.lot LEFT JOIN kept.new.score_titles t ON t.lot = m.lot
+  GROUP BY m.side, m.row_id, m.numbers
+),
+best AS (
+  SELECT u.side, u.row_id, any_value(u.marks ORDER BY len(string_split(u.marks, '○')) DESC, u.marks) AS marks, bool_or(coalesce(list_contains(c.lots, u.lots), false)) AS still, bool_or(u.two_numbers) AS two_numbers
+  FROM by_unit u LEFT JOIN candidates_new c USING (row_id) GROUP BY u.side, u.row_id
+)
+SELECT m.row_id, CASE WHEN o.pnus IS NOT NULL THEN split_part(o.placed_on[1], ' ', 2) END AS old_tier, CASE WHEN n.pnus IS NOT NULL THEN split_part(n.placed_on[1], ' ', 2) END AS new_tier,
+  CASE WHEN m.what = '달라짐' THEN list_has_any(o.pnus, n.pnus) END AS shares_a_lot,
+  CASE WHEN m.what = '없어짐' THEN CASE WHEN m.row_id IN (SELECT row_id FROM kept.new.inferred) THEN '맞는 땅이 지금은 없는 지번'
+    WHEN cn.row_id IS NULL THEN '그 지번대에 후보가 없음' WHEN cn.fitting = 0 THEN '넓이가 맞는 후보가 없음'
+    WHEN cn.open = 0 THEN '넓이가 맞는 땅은 그 무렵 주인이 그대로임' ELSE '넓이가 맞는 후보가 있으나 확률이 낮음' END END AS why,
+  CASE WHEN m.what = '없어짐' THEN least(coalesce(co.fitting, 0), 9) END AS old_candidates, CASE WHEN m.what = '없어짐' THEN least(coalesce(cn.fitting, 0), 9) END AS new_candidates,
+  bo.still AS old_land_still_a_candidate, bo.two_numbers AS old_land_under_two_numbers, bo.marks AS old_fits, bn.marks AS new_fits
+FROM moved m JOIN a_old o USING (row_id) JOIN a_new n USING (row_id) LEFT JOIN candidates_old co USING (row_id) LEFT JOIN candidates_new cn USING (row_id)
+LEFT JOIN (SELECT * FROM best WHERE side = 'old') bo USING (row_id) LEFT JOIN (SELECT * FROM best WHERE side = 'new') bn USING (row_id);
 
 --! told
 SET search_path = 'kept.main';
@@ -1341,8 +1422,8 @@ SELECT row_id, reason, CASE WHEN contains(reason, '모름') THEN concat_ws(' ', 
     CASE WHEN source_legal_dong IN (SELECT old_code FROM crosswalk) THEN 'former' END) END AS unknown
 FROM reasons;
 --=
-SELECT masked, what, reason, unknown, count(*) AS deals, count(*) FILTER (WHERE lots_differ) AS lots_differ,
-  count(*) FILTER (WHERE complex_differs) AS complex_differs FROM met LEFT JOIN told USING (row_id) GROUP BY ALL ORDER BY ALL
+SELECT masked, what, reason, unknown, fits.* EXCLUDE (row_id), count(*) AS deals, count(*) FILTER (WHERE lots_differ) AS lots_differ,
+  count(*) FILTER (WHERE complex_differs) AS complex_differs FROM met LEFT JOIN told USING (row_id) LEFT JOIN fits USING (row_id) GROUP BY ALL ORDER BY ALL
 
 --! told by years
 CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug IN ('real_transaction_commercial_trade', 'real_transaction_detached_house_trade', 'real_transaction_industrial_trade', 'real_transaction_land_trade');
