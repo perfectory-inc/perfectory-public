@@ -59,7 +59,7 @@ describe("ownership edge", () => {
       "fetch",
       vi.fn().mockResolvedValue(Response.json({ ...document(), pnu: "9999900000100000001" })),
     );
-    await expect(fetchOwnership(pnu)).rejects.toThrow(/disagrees/);
+    await expect(fetchOwnership(pnu)).rejects.toThrow("another lot");
   });
 
   it("counts owners by the source's 소유구분 and finds the newest change", async () => {

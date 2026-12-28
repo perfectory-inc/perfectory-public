@@ -85,13 +85,13 @@ describe("unit price edge", () => {
     }
     const fetcher = vi
       .fn()
-      .mockResolvedValue(Response.json({ ...document(), pnu: "9999900000200000000" }));
+      .mockResolvedValue(Response.json({ ...document(), pnu: "9999900000100000001" }));
     vi.stubGlobal("fetch", fetcher);
     await expect(fetchUnitPrices("../manifest.json", building)).rejects.toThrow();
     await expect(fetchUnitPrices(pnu, "../manifest.json")).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
-    await expect(fetchUnitPrices(pnu, building)).rejects.toThrow("PNU");
+    await expect(fetchUnitPrices(pnu, building)).rejects.toThrow("another lot");
     fetcher.mockResolvedValue(Response.json({ ...document(), building_id: noBuilding }));
-    await expect(fetchUnitPrices(pnu, building)).rejects.toThrow("building");
+    await expect(fetchUnitPrices(pnu, building)).rejects.toThrow("another building");
   });
 });

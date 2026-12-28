@@ -59,6 +59,15 @@ export class WithheldError extends Error {
 }
 
 /**
+ * Fails a document of another lot than the parcel `pnu`'s. Its 법정동, the first ten digits, may be one the parcel was
+ * in before: each kind of document is baked at its own edition of the numbers, and the edge answers for the place.
+ */
+export function assertSameLot(name: string, written: string, pnu: string): void {
+  if (written.slice(10) !== pnu.slice(10))
+    throw new Error(`${name} edge response is another lot's`);
+}
+
+/**
  * A by-PNU document as it is served: itself alone, or every page of it in order; undefined when the
  * edge has none. The pages must be one document's: a publish between two page reads fails the read,
  * and the query's retry starts again from page 1. `url` names page 1 when given no page. `through` is page 1's,
@@ -73,8 +82,9 @@ export async function edgePages(
   const answer = await edgeAnswer(name, url(), signal);
   if (answer === undefined) return undefined;
   const { body: first, through } = answer;
+  assertSameLot(name, z.object({ pnu: z.string() }).parse(first).pnu, pnu);
   if ((first as { page?: unknown } | null)?.page === undefined) return { pages: [first], through };
-  const { page, source, withheld } = PageSchema.parse(first);
+  const { pnu: written, page, source, withheld } = PageSchema.parse(first);
   if (withheld !== undefined) throw new WithheldError(name, pnu, withheld);
   const rest = await Promise.all(
     Array.from({ length: page.count - 1 }, (_, at) => edgeDocument(name, url(at + 2), signal)),
@@ -83,7 +93,7 @@ export async function edgePages(
   pages.forEach((body, at) => {
     const of = PageSchema.safeParse(body).data;
     if (
-      of?.pnu !== pnu ||
+      of?.pnu !== written ||
       of.page.index !== at + 1 ||
       of.page.count !== pages.length ||
       of.source.iceberg_snapshot_id !== source.iceberg_snapshot_id ||
@@ -113,7 +123,7 @@ function continued(value: unknown, next: unknown, depth: number): unknown {
  * content field that is a list, and each list directly in one that is an object, goes on on the next page.
  * `through` is as `edgeAnswer` reads it.
  */
-export async function parcelLaneDocument<Document extends { pnu: string }>(
+export async function parcelLaneDocument<Document extends object>(
   lane: string,
   schema: z.ZodType<Document>,
   pnu: string,
@@ -124,6 +134,5 @@ export async function parcelLaneDocument<Document extends { pnu: string }>(
   const answer = await edgePages(lane, pnu, (page) => (page ? `${url}/${page}` : url), signal);
   if (answer === undefined) return null;
   const document = schema.parse(answer.pages.reduce((whole, page) => continued(whole, page, 2)));
-  if (document.pnu !== pnu) throw new Error(`${lane} edge response PNU disagrees with request`);
   return { ...document, through: answer.through };
 }

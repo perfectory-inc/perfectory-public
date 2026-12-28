@@ -59,7 +59,7 @@ describe("fetchEnergy", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(other), { status: 200 })),
     );
-    await expect(fetchEnergy(pnu)).rejects.toThrow("disagrees");
+    await expect(fetchEnergy(pnu)).rejects.toThrow("another lot");
   });
 });
 

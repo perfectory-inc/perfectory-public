@@ -100,7 +100,7 @@ describe("real transaction edge", () => {
       "fetch",
       vi.fn().mockResolvedValue(Response.json({ ...document(), pnu: "9999900000100050001" })),
     );
-    await expect(fetchRealTransaction(pnu)).rejects.toThrow(/disagrees/);
+    await expect(fetchRealTransaction(pnu)).rejects.toThrow("another lot");
   });
 
   it("tells an inferred link apart", () => {
