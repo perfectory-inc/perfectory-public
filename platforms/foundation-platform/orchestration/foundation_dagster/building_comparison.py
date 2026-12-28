@@ -17,16 +17,18 @@ FOLDERS = {"gold.building_profile": "by-pnu/building-profile", "gold.unit_offici
 CODES = "silver.legal_dong_code_current"
 TITLES, UNITS = "silver.building_register_title", "silver.building_register_unit"
 # A 시도's documents are made and compared a slice of its places at a time: 인천's do not fit the task's memory at once.
-SLICES = 8
+SLICES = 16
 
 # {table: its documents taken apart, a row for each thing one tells of} over `{documents}`.
+# A building's key is read before its units are taken apart: beside `unnest` it is read again for each of them, whole.
 ENTRIES = {"gold.building_profile": """
   SELECT 'document' AS part, place_id, '' AS holder, '' AS pk, CAST('{}' AS JSON) AS entry FROM {documents}
   UNION ALL SELECT 'building', place_id, '', b ->> 'register_pk', json_merge_patch(b, '{"units": null}')
     FROM (SELECT place_id, unnest(CAST(buildings_json AS JSON[])) AS b FROM {documents})
   UNION ALL SELECT 'unit of a building', place_id, holder, u ->> 'register_pk', u
-    FROM (SELECT place_id, b ->> 'register_pk' AS holder, unnest(CAST(b -> 'units' AS JSON[])) AS u
-      FROM (SELECT place_id, unnest(CAST(buildings_json AS JSON[])) AS b FROM {documents}))
+    FROM (SELECT place_id, holder, unnest(units) AS u
+      FROM (SELECT place_id, b ->> 'register_pk' AS holder, CAST(b -> 'units' AS JSON[]) AS units
+        FROM (SELECT place_id, unnest(CAST(buildings_json AS JSON[])) AS b FROM {documents})))
   UNION ALL SELECT 'unit of no building', place_id, '', u ->> 'register_pk', u
     FROM (SELECT place_id, unnest(CAST(unlinked_units_json AS JSON[])) AS u FROM {documents})""",
            "gold.unit_official_price": """
@@ -119,8 +121,11 @@ def script(table, sido):
       WHERE {trimmed('pnu')} IN (SELECT pnu FROM numbers)
         OR {trimmed('building_mgm_bldrgst_pk')} IN (SELECT pk FROM titled)"""
     # And those the documents read today tell of, whose numbers may be of no place now.
-    yield f"""CREATE TEMP TABLE wanted AS SELECT pk FROM titled UNION SELECT pk FROM linked UNION SELECT title FROM linked
-      UNION SELECT pk FROM ({entries.replace('{documents}', 'today')})"""
+    yield "CREATE TEMP TABLE wanted AS SELECT pk FROM titled UNION SELECT pk FROM linked UNION SELECT title FROM linked"
+    slices = [f"hash(place_id) % {SLICES} = {at}" for at in range(SLICES)]
+    for within in slices:
+        yield f"""INSERT INTO wanted WITH kept AS (SELECT * FROM today WHERE {within})
+          SELECT pk FROM ({entries.replace('{documents}', 'kept')})"""
     reads = {}
     for step in folder["steps"].values():
         for given in step["reads"].values():
@@ -143,8 +148,9 @@ def script(table, sido):
     yield f"""CREATE TEMP TABLE written AS SELECT {pk} AS pk, {trimmed('coalesce(t.pnu, u.pnu)')} AS pnu
       FROM {units} u LEFT JOIN {titles} t ON t.mgm_bldrgst_pk = evidenced_building(u) AND {trimmed('t.pnu')} <> ''
       UNION ALL SELECT mgm_bldrgst_pk, {trimmed('pnu')} FROM {titles}"""
-    for at in range(SLICES):
-        within = f"hash(place_id) % {SLICES} = {at}"
+    # Nothing reads the registers' rows from here on, and the slices need the memory.
+    yield from (f"DROP TABLE {read}" for read in ["titled", "linked", "wanted", *(name.replace(".", "_") for name in reads)])
+    for at, within in enumerate(slices):
         for name in folder["steps"]:
             yield f"CREATE OR REPLACE TEMP VIEW {name} AS SELECT * FROM {name}_of WHERE {within}"
         yield f"""CREATE OR REPLACE TEMP TABLE now_told AS WITH made AS (SELECT * FROM (\n{sql[folder['sql']]}\n)
