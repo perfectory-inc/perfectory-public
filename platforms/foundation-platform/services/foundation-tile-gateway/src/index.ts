@@ -1,5 +1,6 @@
 import { Compression, PMTiles, ResolvedValueCache, TileType, type RangeResponse, type Source } from "pmtiles";
 import { corsHeaders, parseAllowedOrigins, preflight } from "@perfectory/edge-worker/cors";
+import { editionPolicy, servedEdition } from "@perfectory/edge-worker/edition";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
 
@@ -20,6 +21,11 @@ const emptyTileCacheHeader = "X-Foundation-Empty-Tile";
 
 interface Env {
   [binding: string]: string | Pick<R2Bucket, "get"> | VisitorRateLimit;
+}
+
+/// What this Worker reads of a runtime manifest; the rest passes through.
+interface RuntimeManifest {
+  publication_units: Record<string, { canonical_iceberg_snapshot_id: string }>;
 }
 
 interface TileAddress {
@@ -175,20 +181,63 @@ async function admit(request: Request, env: Env): Promise<Response | Admitted> {
   return { bucket, origin, allowed };
 }
 
-/// The runtime manifest as its pointer object holds it: it moves with every publication, so the client asks
-/// again each time (contract runtime_manifest.cache_control) and an unchanged one is a 304 by its ETag.
-async function fetchRuntimeManifest(request: Request, env: Env): Promise<Response> {
+/// The edition in service and, where it names a list of tiles, the parcels' unit in it. Null where no edition is said yet;
+/// it throws where the edition or its list cannot be read.
+async function editionParcels(bucket: Admitted["bucket"], env: Env, ctx: ExecutionContext) {
+  const lake = env[editionPolicy.r2_binding];
+  const edition = await servedEdition({
+    read: async () => {
+      if (typeof lake !== "object" || !("get" in lake)) throw new Error("the edition's bucket is not bound");
+      const file = await lake.get(editionPolicy.object_key);
+      return file !== null && "body" in file ? file.text() : null;
+    },
+    copyUrl: `https://${policy.worker_name}.invalid/serving-edition`,
+    ctx,
+  });
+  if (edition === null) return null;
+  const named = edition.files[editionPolicy.files.tiles];
+  if (named === undefined) return { name: edition.name, etag: "", parcels: null };
+  const list = await bucket.get(named);
+  if (list === null || !("body" in list)) throw new Error("the edition's list of tiles is gone");
+  const parcels = (await list.json<RuntimeManifest>()).publication_units[editionPolicy.tiles_unit];
+  if (parcels === undefined) throw new Error("the edition's list of tiles names no parcels");
+  return { name: edition.name, etag: list.etag, parcels };
+}
+
+/// The runtime manifest as last released, with the parcels of the edition in service (contract serving_edition): tiles
+/// baked for the next one wait for it. It moves with every publication, so the client asks again each time (contract
+/// runtime_manifest.cache_control) and an unchanged one is a 304 by its ETag.
+async function fetchRuntimeManifest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const admitted = await admit(request, env);
   if (admitted instanceof Response) return admitted;
   const { bucket, origin, allowed } = admitted;
-  const object = await bucket.get(runtimeManifest.object_key);
+  const [object, edition] = await Promise.all([
+    bucket.get(runtimeManifest.object_key),
+    // Without its header the answer says it is no edition's, which the probe outside refuses.
+    editionParcels(bucket, env, ctx).catch(() => null),
+  ]);
   if (object === null || !("body" in object)) return new Response(null, { status: 404, headers: corsHeaders(origin, allowed) });
   const headers = new Headers({
     "Content-Type": runtimeManifest.content_type,
     ETag: object.httpEtag,
     "X-Content-Type-Options": "nosniff",
   });
-  return clientResponse(new Response(object.body, { headers }), request, origin, allowed, runtimeManifest.cache_control);
+  let body: BodyInit = object.body;
+  if (edition !== null) {
+    headers.set(editionPolicy.header, edition.name);
+    // A cache that is told 304 may keep the headers it has, the edition's name among them.
+    headers.set("ETag", `"${edition.name}.${object.etag}.${edition.etag}"`);
+    if (edition.parcels !== null) {
+      const manifest = await object.json<RuntimeManifest>();
+      const units = manifest.publication_units;
+      // Baked again from the same snapshot (another address, other tiles of the same parcels): the edition's still.
+      if (units[editionPolicy.tiles_unit]?.canonical_iceberg_snapshot_id !== edition.parcels.canonical_iceberg_snapshot_id) {
+        units[editionPolicy.tiles_unit] = edition.parcels;
+      }
+      body = JSON.stringify(manifest);
+    }
+  }
+  return clientResponse(new Response(body, { headers }), request, origin, allowed, runtimeManifest.cache_control);
 }
 
 async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -250,7 +299,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     try {
       return new URL(request.url).pathname === runtimeManifest.path
-        ? await fetchRuntimeManifest(request, env)
+        ? await fetchRuntimeManifest(request, env, ctx)
         : await fetchTile(request, env, ctx);
     } catch (error) {
       return new Response(null, { status: error instanceof MissingArchive ? 404 : 500 });
