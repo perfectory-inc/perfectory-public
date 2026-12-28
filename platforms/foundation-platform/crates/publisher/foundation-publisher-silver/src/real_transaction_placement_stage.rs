@@ -122,6 +122,10 @@ pub const MASKED_SQL: &str = include_str!("real_transaction_placement_stage/mask
 /// 본번 per bin of the candidate join.
 pub const LOT_BIN: u32 = 10;
 
+/// The pairs one statement of the scoring weighs. Its windows hold some 250 bytes a pair until the last is weighed, and
+/// where a masked deal may be any of a thousand lots a 시군구's deals pass the engine's memory and its spill together.
+const SCORED_PAIRS: u64 = 20_000_000;
+
 mod scoring;
 pub use scoring::{
     pairs_sql, scoring, Scoring, CANDIDATE, LINKED, MEASURED, SCORED_GRADE, SOLE, UNMEASURED,
@@ -367,27 +371,7 @@ pub fn place_from(
 ) -> anyhow::Result<PlacementCounts> {
     let scoring = candidates_from(connection, inference, code_names, code_current)?;
     connection.execute_batch(INFERRED_SQL)?;
-    for (dataset, model) in &scoring.models {
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = {};
-             INSERT INTO inferred {};",
-            scoring::quoted(dataset),
-            scoring::scored_sql(&scoring, model, scoring::AREA_APART)
-        ))?;
-        if dataset == INDUSTRIAL {
-            let near_area_only = count(
-                connection,
-                &format!(
-                    "SELECT count(DISTINCT row_id) FROM ({}) WHERE row_id NOT IN (SELECT row_id FROM inferred)",
-                    scoring::scored_sql(&scoring, model, scoring::AREA_NEAR)
-                ),
-            )?;
-            tracing::info!(
-                near_area_only,
-                "industrial deals no parcel of their exact area takes"
-            );
-        }
-    }
+    score(connection, &scoring, SCORED_PAIRS)?;
     log_tiers(connection, scoring.max_candidates)?;
     log_taken(connection)?;
     if has_table(connection, "lineage")? {
@@ -408,6 +392,47 @@ pub fn place_from(
         lineage_candidates,
         complex_linked: count(connection, "SELECT count(*) FROM complex_links")?,
     })
+}
+
+/// Fills `inferred` with the scored rows of every masked deal, about `most_pairs` pairs a statement: a deal is scored by
+/// its own pairs alone, so deals drawn by the hash of their names are scored as all of them at once are.
+fn score(
+    connection: &duckdb::Connection,
+    scoring: &Scoring,
+    most_pairs: u64,
+) -> anyhow::Result<()> {
+    for (dataset, model) in &scoring.models {
+        let masked = format!(
+            "CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = {}",
+            scoring::quoted(dataset)
+        );
+        connection.execute_batch(&masked)?;
+        let slices = count(connection, &scoring::pairs_count_sql())? / most_pairs + 1;
+        let mut near_area_only = 0;
+        for slice in 0..slices {
+            connection.execute_batch(&format!(
+                "{masked} AND hash(row_id) % {slices} = {slice};
+                 INSERT INTO inferred {};",
+                scoring::scored_sql(scoring, model, scoring::AREA_APART)
+            ))?;
+            if dataset == INDUSTRIAL {
+                near_area_only += count(
+                    connection,
+                    &format!(
+                        "SELECT count(DISTINCT row_id) FROM ({}) WHERE row_id NOT IN (SELECT row_id FROM inferred)",
+                        scoring::scored_sql(scoring, model, scoring::AREA_NEAR)
+                    ),
+                )?;
+            }
+        }
+        if dataset == INDUSTRIAL {
+            tracing::info!(
+                near_area_only,
+                "industrial deals no parcel of their exact area takes"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Logs, of each dataset's deals with a masked lot, how many have one parcel, several candidates (and
