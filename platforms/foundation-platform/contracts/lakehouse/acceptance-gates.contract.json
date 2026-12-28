@@ -132,7 +132,6 @@
           "gold.parcel_public_auction",
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
-          "gold.parcel_regulation_zone",
           "gold.parcel_sub_parcel",
           "gold.search_name",
           "gold.unit_official_price"
@@ -192,7 +191,6 @@
           "gold.parcel_public_auction",
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
-          "gold.parcel_regulation_zone",
           "gold.parcel_sub_parcel",
           "gold.search_name",
           "gold.unit_official_price"
@@ -311,7 +309,6 @@
           "gold.parcel_profile",
           "gold.parcel_real_transaction",
           "gold.parcel_register_master",
-          "gold.parcel_regulation_zone",
           "gold.parcel_sub_parcel",
           "gold.unit_official_price"
         ],
