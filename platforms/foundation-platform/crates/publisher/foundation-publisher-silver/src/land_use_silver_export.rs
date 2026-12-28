@@ -30,8 +30,7 @@ use lakehouse_domain::{
 };
 use serde_json::json;
 
-use crate::data_go_kr_file_data_stage::literal;
-use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
+use crate::duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage};
 use crate::juso_road_address_silver_export as juso;
 use crate::provider_csv;
 use crate::silver_handoff_io::{

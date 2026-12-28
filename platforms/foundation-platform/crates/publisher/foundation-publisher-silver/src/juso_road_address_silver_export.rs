@@ -25,8 +25,7 @@ use foundation_publisher_core::lakehouse_data_commit::Reason;
 use lakehouse_domain::{LakehouseTableContract, SILVER_JUSO_RELATED_LOT, SILVER_JUSO_ROAD_ADDRESS};
 use serde_json::json;
 
-use crate::data_go_kr_file_data_stage::literal;
-use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
+use crate::duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage};
 use crate::silver_changes::{self, REMOVED};
 use crate::silver_handoff_io::{
     already_exported_in, bronze_reader, one_of_path_or_key, open_sink, open_source,

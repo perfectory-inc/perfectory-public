@@ -60,8 +60,7 @@ use std::io::Write;
 use uuid::Uuid;
 
 use crate::{
-    data_go_kr_file_data_stage::literal,
-    duckdb_parquet_stage::{sql_path, DuckDbParquetStage},
+    duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage},
     provider_csv::unicode_trim as trimmed,
     silver_handoff_io::{
         bronze_reader, open_sink, open_source, refuse_existing_outputs, HandoffSink, InputSource,
