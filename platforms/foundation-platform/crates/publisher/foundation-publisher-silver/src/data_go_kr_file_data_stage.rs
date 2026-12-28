@@ -13,9 +13,8 @@
 //! - [`changes`] keeps the keys that are new or changed and one removal marker per key the edition
 //!   no longer holds (`changes.sql`).
 //!
-//! A table whose links a 법정동 code change can move records the change table's snapshot its links
-//! were made against ([`follow_record`]); [`changed_prefixes`] and [`affected`] select the current
-//! rows a later change can reach, and they are linked again.
+//! The current rows of a table are linked again ([`relinked`]) when an input they were placed by moved
+//! ([`FileEntry::placed_by`], `crate::place_follow`).
 //!
 //! It is the one Silver part of every file the contract lists: a file is an entry, and
 //! what is its own is declared there, not written as a stage. A table that keeps the provider's columns
@@ -36,7 +35,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     duckdb_parquet_stage::{column_names, count, epoch, literal, DuckDbParquetStage},
-    place_identity_stage::{self, PlacePins, CODE_CHANGE_TABLE},
+    place_follow::PlacedBy,
+    place_identity_stage::{self, PlacePins},
     silver_changes::{self, REMOVED},
     silver_load_plan::PLAN_SCHEMA,
 };
@@ -110,15 +110,6 @@ impl PlaceLink {
     #[must_use]
     pub const fn parcel(self) -> bool {
         matches!(self, Self::AddressPnu | Self::PlaceIdentity)
-    }
-
-    /// Whether a 법정동 code change can move the link; the 행정동 ones are bridged at read time.
-    #[must_use]
-    pub const fn followed(self) -> bool {
-        matches!(
-            self,
-            Self::AddressPnu | Self::PlaceIdentity | Self::LegalDongByNames
-        )
     }
 
     /// The table's link columns, in the contract's order.
@@ -389,6 +380,23 @@ impl FileEntry {
                 other => bail!("{}: unknown place_link kind {other:?}", self.slug),
             },
         )
+    }
+
+    /// The inputs that place the file's rows, a move of which links them again; `None` for a link to no place, and for
+    /// the 행정동 ones, which are bridged at read time.
+    ///
+    /// A table of editions appends its edition whole for one row that moved, so its rows are not asked about for the
+    /// addresses, which move every day: they find those of the day the next parcel edition comes.
+    ///
+    /// # Errors
+    /// As [`Self::place_link`].
+    pub fn placed_by(&self, contract: &LakehouseTableContract) -> anyhow::Result<Option<PlacedBy>> {
+        Ok(match self.place_link()? {
+            PlaceLink::AddressPnu if !keeps_editions(contract) => Some(PlacedBy::Address),
+            PlaceLink::AddressPnu | PlaceLink::PlaceIdentity => Some(PlacedBy::Lot),
+            PlaceLink::LegalDongByNames => Some(PlacedBy::Area),
+            PlaceLink::AdmDongViaLinkage | PlaceLink::IsTheBridge | PlaceLink::Unlinked => None,
+        })
     }
 
     /// Whether an edition of the file takes the place of the one before it: it is neither one period of the table's
@@ -1028,7 +1036,7 @@ fn address_link(
 /// `file_link(_row, <the link columns>)` of the rows of `input`, by the file's `place_link`.
 ///
 /// `input` holds `_row` and `provider_fields_json`. The place-identity reference tables are on the
-/// stage (`place_identity_stage::load_reference`) for every link a code change can move. `place` is
+/// stage (`place_identity_stage::load_reference`) for every link to a place. `place` is
 /// `None` when the run pinned no place inputs, as a job whose files link no place does.
 ///
 /// # Errors
@@ -1312,147 +1320,11 @@ pub fn linked(stage: &DuckDbParquetStage, link: PlaceLink) -> anyhow::Result<u64
     count(stage, &format!("file_staged WHERE {column} IS NOT NULL"))
 }
 
-// --- following code changes ----------------------------------------------------------------------
-
-/// The record of one linking against a change-table snapshot by the resolver's present rule; the
-/// instant orders the records (snapshot ids are not ordered).
-#[must_use]
-pub fn follow_record(snapshot: i64, at: DateTime<Utc>) -> String {
-    format!(
-        "follow:{CODE_CHANGE_TABLE}@{snapshot}@{}@{}",
-        at.format("%Y%m%dT%H%M%SZ"),
-        place_identity_stage::CODE_VERSION
-    )
-}
-
-/// The change-table snapshot a table's links were last made against, from its commit records.
+/// `file_staged`: the rows of `file_current`, linked again.
 ///
-/// `None` also when another version of the resolver's rule made them: a rule that reads more places the
-/// rows already loaded too, so every row is linked again.
-#[must_use]
-pub fn last_followed<'a>(recorded: impl IntoIterator<Item = &'a str>) -> Option<i64> {
-    let prefix = format!("follow:{CODE_CHANGE_TABLE}@");
-    recorded
-        .into_iter()
-        .filter_map(|key| {
-            let (snapshot, rest) = key.strip_prefix(&prefix)?.split_once('@')?;
-            let (at, rule) = rest.split_once('@').unwrap_or((rest, ""));
-            let digits =
-                |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
-            let stamped = at.len() == 16
-                && digits(&at[..8])
-                && at.as_bytes()[8] == b'T'
-                && digits(&at[9..15])
-                && at.as_bytes()[15] == b'Z';
-            if !(digits(snapshot) && stamped) {
-                return None;
-            }
-            Some((at, snapshot.parse::<i64>().ok()?, rule))
-        })
-        .max()
-        .filter(|(_, _, rule)| *rule == place_identity_stage::CODE_VERSION)
-        .map(|(_, snapshot, _)| snapshot)
-}
-
-/// `file_prefixes(prefix)`: the PNU prefixes a change of the code change table can reach.
-///
-/// The prefix under both codes of every row that differs between the two snapshots (by kind, codes
-/// and level). Returns how many, or `None` when the earlier snapshot can no longer be read (then
-/// every row is linked again).
-///
-/// # Errors
-/// `DuckDB` fails to read the change table at `after`.
-pub fn changed_prefixes(
-    stage: &DuckDbParquetStage,
-    before: i64,
-    after: i64,
-) -> anyhow::Result<Option<u64>> {
-    let read = |name: &str, snapshot: i64| -> anyhow::Result<()> {
-        let pinned = crate::duckdb_parquet_stage::table_at(
-            CODE_CHANGE_TABLE.as_str(),
-            lakehouse_infrastructure::SnapshotPin::unkept(
-                snapshot,
-                "a link snapshot that has expired is a full re-link, never a skipped one",
-            ),
-        )?;
-        stage.connection().execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE {name} AS \
-             SELECT DISTINCT coalesce(CAST(kind AS VARCHAR), '') AS kind, coalesce(old_code, '') AS old_code, \
-                    coalesce(new_code, '') AS new_code, coalesce(CAST(level AS VARCHAR), '') AS level \
-             FROM {pinned}"
-        ))?;
-        Ok(())
-    };
-    read("file_changes_after", after).context("DuckDB failed to read the code change table")?;
-    if let Err(error) = read("file_changes_before", before) {
-        // An expired snapshot is a full re-link, never a skipped one.
-        tracing::warn!(
-            before,
-            %error,
-            "the code change table's earlier snapshot is unreadable; linking every row again"
-        );
-        return Ok(None);
-    }
-    let moved = crate::row_fold::changed_keys_sql(
-        &["kind", "old_code", "new_code", "level"],
-        "file_changes_before",
-        "file_changes_after",
-    );
-    stage.connection().execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE file_prefixes AS
-         WITH moved AS ({moved}),
-              codes AS (SELECT old_code AS code FROM moved WHERE length(old_code) = 10
-                        UNION SELECT new_code FROM moved WHERE length(new_code) = 10)
-         SELECT DISTINCT left(code, CASE WHEN substr(code, 3) = '00000000' THEN 2 WHEN substr(code, 6) = '00000' THEN 5
-                                         WHEN substr(code, 9) = '00' THEN 8 ELSE 10 END) AS prefix
-         FROM codes"
-    ))?;
-    count(stage, "file_prefixes").map(Some)
-}
-
-/// The one rule of which rows a 법정동 code change can move.
-///
-/// Read by the file loads' [`current`] and the court auction load's search tables: the rows under
-/// a changed code (`file_prefixes`) or not linked at all (a parcel link without its PNU, an area
-/// link without its code); every row when the prefixes are unknown.
-#[must_use]
-pub fn affected_filter(link: PlaceLink, prefixes_known: bool) -> String {
-    if !prefixes_known {
-        return "TRUE".to_owned();
-    }
-    let under = |column: &str| {
-        format!("EXISTS (SELECT 1 FROM file_prefixes p WHERE starts_with(c.{column}, p.prefix))")
-    };
-    if link.parcel() {
-        format!(
-            "c.pnu IS NULL OR {} OR {}",
-            under("legal_dong_code"),
-            under("pnu")
-        )
-    } else {
-        format!("c.legal_dong_code IS NULL OR {}", under("legal_dong_code"))
-    }
-}
-
-/// What [`current`] reads for a follow.
-///
-/// A code change can move the rows `affected` keeps ([`affected_filter`]): those rows of a table
-/// of versions per key, the whole newest edition of a table of editions (which a moved link appends
-/// again whole).
-#[must_use]
-pub const fn follow_read<'a>(contract: &LakehouseTableContract, affected: &'a str) -> &'a str {
-    if keeps_editions(contract) {
-        "TRUE"
-    } else {
-        affected
-    }
-}
-
-/// `file_staged`: the rows of `file_current` that `affected` keeps, linked again.
-///
-/// The rows ([`affected_filter`]) go through `file_follow_in`, then [`link`], with this run's
-/// instant. For a table of editions it is the edition once more, every row at this run's instant
-/// and the moved ones linked again, when any link moved, else nothing.
+/// The rows go through `file_follow_in`, then [`link`], with this run's instant. For a table of
+/// editions it is the edition once more, every row at this run's instant and the moved ones linked
+/// again, when any link moved, else nothing.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -1460,14 +1332,13 @@ pub fn relinked(
     stage: &DuckDbParquetStage,
     file: &FileEntry,
     contract: &LakehouseTableContract,
-    affected: &str,
     place: Option<PlaceInputs<'_>>,
     ingested_at: DateTime<Utc>,
 ) -> anyhow::Result<()> {
     let connection = stage.connection();
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE file_follow_in AS SELECT row_number() OVER () AS _row, c.* FROM file_current c WHERE {affected}",
-    ))?;
+    connection.execute_batch(
+        "CREATE OR REPLACE TEMP TABLE file_follow_in AS SELECT row_number() OVER () AS _row, c.* FROM file_current c",
+    )?;
     link(stage, file, "file_follow_in", place)?;
     // The link's columns, the instant and the removal column are this run's.
     let links = file.link_columns(contract)?;

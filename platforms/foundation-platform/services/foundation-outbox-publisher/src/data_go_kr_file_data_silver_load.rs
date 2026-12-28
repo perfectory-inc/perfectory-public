@@ -5,17 +5,16 @@
 //! edition's rows (`foundation_publisher_silver::data_go_kr_file_data_stage`) and compares them with the table's
 //! pass: its head and the rows the editions before it in the run added. The new and changed keys and the removal
 //! markers of every edition of a table are appended in one Iceberg commit per table that records each file
-//! (the head is read through, as each edition reads only its periods). A table whose links a 법정동 code
-//! change can move then records the change table's snapshot its links were made against; a table no file was loaded
-//! into, whose last such record is an earlier snapshot, has the rows under the changed codes linked again. It was
-//! the Spark job `data_go_kr_file_data.py`. The last stdout line is `data-go-kr-file-data-summary-json {json}`, the
-//! one the Spark job printed.
+//! (the head is read through, as each edition reads only its periods). A table whose rows stand on places records the
+//! inputs they were placed by; when those are not the run's, its rows are linked again
+//! (`foundation_publisher_silver::place_follow`). It was the Spark job `data_go_kr_file_data.py`. The last stdout line
+//! is `data-go-kr-file-data-summary-json {json}`, the one the Spark job printed.
 //!
 //! `run-data-go-kr-file-data-silver` is the lane's one command on AWS (config/aws-platform.contract.json
 //! collect.lanes): a plan per file of the contract (`silver_load_lane::run_passes`, each file's own
 //! window and bound), this load, the late check and the outcome line, as the AWS lane's `run-data-go-kr-file-data-silver` does on
-//! the host. The load runs even when no file is owed: it also follows the 법정동 code changes, which start the
-//! lane as a new edition does.
+//! the host. The load runs even when no file is owed: the inputs that place the rows start the lane as a new
+//! edition does.
 //!
 //! An entry of JSON lines (`format: json_lines`, the notice lanes) is one SQL over an object's lines that makes
 //! a relation per table; each table appends its new and changed keys, and the entry's own table, the read
@@ -48,13 +47,13 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::{
     data_go_kr_file_data_stage::{
-        affected_filter, changed, changed_prefixes, changed_relation, changes, current,
-        edition_filter, file_values, follow_read, follow_record, keyed, last_followed, link,
+        changed, changed_relation, changes, current, edition_filter, file_values, keyed, link,
         link_breakdown, linked, newest_period_rows, planned_files, read_file, relinked,
         snapshot_of, stage_lines, staged_edition, FileDataSource, FileEntry, PlaceInputs,
         PlaceLink, PlannedFile, SHRINK_GATE,
     },
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, PYTHON_VALUES_SQL},
+    place_follow,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
     silver_load_plan::plan_dirs,
@@ -195,7 +194,7 @@ impl Run {
                 "appended": found.appended,
                 "removed": found.removed,
             });
-            if file.place_link()?.followed() {
+            if file.placed_by(table_contract)?.is_some() {
                 let linked = linked(stage, file.place_link()?)?;
                 line["linked"] = json!(linked);
                 #[allow(clippy::cast_precision_loss)]
@@ -264,7 +263,7 @@ impl Run {
     }
 
     /// Loads each of `files` into its table's pass, or holds it with its reason; the summary line of each loaded, and
-    /// the tables whose links the run made at its pin.
+    /// the tables whose every row the run linked.
     async fn load_files(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
@@ -272,7 +271,7 @@ impl Run {
         files: &[PlannedFile],
         held: &mut Held,
     ) -> anyhow::Result<(Vec<Value>, BTreeSet<String>)> {
-        let mut followed = BTreeSet::new();
+        let mut linked_whole = BTreeSet::new();
         let mut editions = Vec::with_capacity(files.len());
         for planned in files {
             let file = self.source.file(&planned.slug)?;
@@ -295,9 +294,10 @@ impl Run {
                 }
                 continue;
             }
+            let table_contract = contract(&file.table())?;
             let pass = self.pass(passes, stage, &file.table()).await?;
             // A file whose rows are not wanted is recorded with none: the plan owes it no more.
-            if file.recorded_without_rows(contract(&file.table())?, planned) {
+            if file.recorded_without_rows(table_contract, planned) {
                 pass.add(stage, std::slice::from_ref(&planned.object_key), None)?;
                 editions.push(json!({"dataset": file.slug, "object": planned.object_key, "recorded_without_rows": true}));
                 continue;
@@ -309,7 +309,11 @@ impl Run {
                     continue;
                 }
             }
-            if file.replaces_its_rows(contract(&file.table())?) {
+            // An edition that is one period of the table's history links the rows of that period alone.
+            if file.replaces_its_rows(table_contract) || pass.head().is_none() {
+                linked_whole.insert(file.table());
+            }
+            if file.replaces_its_rows(table_contract) {
                 // The editions before it, planned first and held: their rows are not wanted any more.
                 let replaced = held
                     .iter()
@@ -322,25 +326,22 @@ impl Run {
                     pipes::drop_refusals(SHRINK_GATE, &file.table());
                 }
             }
-            if file.place_link()?.followed() {
-                followed.insert(file.table());
-            }
         }
-        Ok((editions, followed))
+        Ok((editions, linked_whole))
     }
 
-    /// Links again the rows of `file` a code change since its last record can move, every row when
-    /// another rule linked them, in its table's pass; the summary line of it, or `None` when the table
-    /// was never loaded or its links are as of the pin.
+    /// Links the rows of `file`'s table again, in its pass, when `inputs` are not what they were placed by; the
+    /// summary line of it, or `None` when they are or the table was never loaded.
     async fn follow(
         &self,
         stage: &Mutex<DuckDbParquetStage>,
         passes: &mut Passes,
         file: &FileEntry,
+        inputs: &str,
     ) -> anyhow::Result<Option<Value>> {
         let started = Instant::now();
         let table = file.table();
-        // A table no edition was ever loaded into has no links to follow.
+        // A table no edition was ever loaded into has no row to link.
         let Some(recorded) = self
             .catalog
             .load_ingested_batch_objects(
@@ -350,9 +351,8 @@ impl Run {
         else {
             return Ok(None);
         };
-        let after = self.pins()?.code_changes;
-        let before = last_followed(recorded.iter().map(String::as_str));
-        if before == Some(after) {
+        let before = place_follow::last_placed(recorded.iter().map(String::as_str));
+        if before == Some(inputs) {
             return Ok(None);
         }
         let table_contract = contract(&table)?;
@@ -362,26 +362,8 @@ impl Run {
         }
         let mut line = {
             let stage = &*locked(stage)?;
-            let prefixes = match before {
-                Some(before) => changed_prefixes(stage, before, after)?,
-                None => None,
-            };
-            let affected = affected_filter(file.place_link()?, prefixes.is_some());
-            let checked = current(
-                stage,
-                file,
-                table_contract,
-                pass.current(),
-                follow_read(table_contract, &affected),
-            )?;
-            relinked(
-                stage,
-                file,
-                table_contract,
-                &affected,
-                self.place()?,
-                self.ingested_at,
-            )?;
+            let checked = current(stage, file, table_contract, pass.current(), "TRUE")?;
+            relinked(stage, file, table_contract, self.place()?, self.ingested_at)?;
             // The same keys on both sides: only the rows whose link moved, and no marker.
             let found = changes(stage, file, table_contract, "", self.ingested_at)?;
             anyhow::ensure!(
@@ -391,16 +373,16 @@ impl Run {
             );
             json!({
                 "dataset": file.slug,
-                "from_snapshot": before,
-                "to_snapshot": after,
-                "prefixes": prefixes,
+                "from": before,
+                "to": inputs,
                 "checked": checked,
                 "appended": found.appended,
             })
         };
+        // Recorded even when no row moved, so the next load has nothing to ask.
         pass.add(
             stage,
-            &[follow_record(after, self.ingested_at)],
+            &[place_follow::record(inputs, self.ingested_at)],
             Some(CHANGES),
         )?;
         line["seconds"] = json!(seconds(started));
@@ -451,8 +433,8 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     .await
 }
 
-/// Loads every file the plans under `plan_root` fetched, follows the code changes, commits each table once, and
-/// prints the summary line; whether a commit was made, and the files no load could take: those the run `held` before,
+/// Loads every file the plans under `plan_root` fetched, links again the rows whose inputs moved, commits each table
+/// once, and prints the summary line; whether a commit was made, and the files no load could take: those the run `held` before,
 /// less the ones an edition here took the place of, and this pass's own.
 #[allow(clippy::too_many_lines)] // the run in its order: pins, files, follows, commits, report
 async fn load(plan_root: &Path, mut held: Held) -> anyhow::Result<Pass> {
@@ -494,30 +476,26 @@ async fn load(plan_root: &Path, mut held: Held) -> anyhow::Result<Pass> {
         ingested_at,
     };
     let mut passes = Passes::new();
-    let (editions, mut followed) = run
+    let (editions, linked_whole) = run
         .load_files(&stage, &mut passes, &files, &mut held)
         .await?;
-    // The links of a loaded table were made against the change table at the run's pin: the next
-    // follow starts there.
-    for table in &followed {
-        let pass = passes
-            .get_mut(table)
-            .with_context(|| format!("{table} has no pass"))?;
-        pass.add(
-            &stage,
-            &[follow_record(run.pins()?.code_changes, run.ingested_at)],
-            None,
-        )?;
-    }
     let mut follows = Vec::new();
     for file in &run.source.files {
-        // A table this run linked at the pin already, by an edition or another file's follow, records
-        // the pin in this pass: as a commit per edition made its next follow find nothing to do.
-        if !file.place_link()?.followed() || followed.contains(&file.table()) {
+        let table = file.table();
+        let Some(placed_by) = file.placed_by(contract(&table)?)? else {
             continue;
-        }
-        if let Some(line) = run.follow(&stage, &mut passes, file).await? {
-            followed.insert(file.table());
+        };
+        let inputs = placed_by.inputs(run.pins()?);
+        if linked_whole.contains(&table) {
+            let pass = passes
+                .get_mut(&table)
+                .with_context(|| format!("{table} has no pass"))?;
+            pass.add(
+                &stage,
+                &[place_follow::record(&inputs, run.ingested_at)],
+                None,
+            )?;
+        } else if let Some(line) = run.follow(&stage, &mut passes, file, &inputs).await? {
             follows.push(line);
         }
     }

@@ -12,14 +12,14 @@ use serde_json::json;
 
 use super::read::decode;
 use super::{
-    affected_filter, changes, check_edition_size, current, edition_id, file_values, follow_read,
-    follow_record, keeps_editions, keeps_events, keyed, last_followed, link, read_file,
-    snapshot_of, staged_edition, Changes, FileDataSource, FileEntry, PlaceInputs, PlaceLink,
-    PlannedFile, SHRINK_GATE,
+    changes, check_edition_size, current, edition_id, file_values, keeps_editions, keeps_events,
+    keyed, link, read_file, snapshot_of, staged_edition, Changes, FileDataSource, FileEntry,
+    PlaceInputs, PlaceLink, PlannedFile, SHRINK_GATE,
 };
 use crate::{
     dataset_stage::contract,
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
+    place_follow::PlacedBy,
     place_identity_stage::PlacePins,
 };
 
@@ -419,50 +419,21 @@ fn an_edition_appends_its_new_and_changed_keys_and_a_marker_per_vanished_key() -
 }
 
 #[test]
-fn a_follow_record_names_the_snapshot_and_the_newest_one_is_the_last_followed() -> anyhow::Result<()>
-{
-    let at = chrono::Utc
-        .with_ymd_and_hms(2026, 11, 20, 1, 2, 3)
-        .single()
-        .context("a valid instant")?;
-    let record = follow_record(42, at);
-    let rule = crate::place_identity_stage::CODE_VERSION;
-    assert_eq!(
-        record,
-        format!("follow:silver.legal_dong_code_change@42@20261120T010203Z@{rule}")
-    );
-    let recorded = [
-        "bronze/source=datagokr__port/x.csv",
-        "follow:silver.legal_dong_code_change@7@20261119T000000Z",
-        record.as_str(),
-        "follow:silver.legal_dong_code_change@9@not-a-time",
-    ];
-    assert_eq!(last_followed(recorded), Some(42));
-    assert_eq!(last_followed(["bronze/x"]), None);
-    // Links another rule made are made again, whatever snapshot they were made against.
-    let by_another_rule = [
-        record.as_str(),
-        "follow:silver.legal_dong_code_change@42@20261121T000000Z@another",
-    ];
-    assert_eq!(last_followed(by_another_rule), None);
-    assert_eq!(
-        last_followed(["follow:silver.legal_dong_code_change@42@20261121T000000Z"]),
-        None
-    );
+fn the_rows_of_a_file_are_placed_by_what_its_link_reads() -> anyhow::Result<()> {
+    let placed_by = |file: &FileEntry| file.placed_by(contract(&file.table())?);
+    let source = FileDataSource::compiled()?;
+    for (slug, expected) in [
+        ("railway_station", Some(PlacedBy::Address)),
+        ("standard_land_price", Some(PlacedBy::Lot)),
+        ("highway_access_point", Some(PlacedBy::Area)),
+        ("household_count", None),
+        ("adm_dong_code_linkage", None),
+    ] {
+        assert_eq!(placed_by(source.file(slug)?)?, expected, "{slug}");
+    }
+    // An address link of a table of editions: one row that moved appends the edition whole.
+    assert_eq!(placed_by(&factory()?)?, Some(PlacedBy::Lot));
     Ok(())
-}
-
-#[test]
-fn a_follow_reads_the_rows_under_a_changed_code_and_the_unlinked() {
-    assert_eq!(affected_filter(PlaceLink::AdmDongViaLinkage, false), "TRUE");
-    // A parcel link is unlinked without its PNU (a row placed at its 법정동 alone is followed too, as
-    // the court auction load's search tables are), an area link without its code.
-    let filter = affected_filter(PlaceLink::AddressPnu, true);
-    assert!(filter.starts_with("c.pnu IS NULL OR "), "{filter}");
-    assert!(filter.contains("starts_with(c.pnu"), "{filter}");
-    let area = affected_filter(PlaceLink::LegalDongByNames, true);
-    assert!(area.starts_with("c.legal_dong_code IS NULL OR "), "{area}");
-    assert!(!area.contains("c.pnu"), "{area}");
 }
 
 #[test]
@@ -644,7 +615,7 @@ fn a_typed_edition_with_another_header_a_longer_row_or_two_dates_is_refused() ->
 }
 
 #[test]
-fn an_edition_of_a_table_of_editions_is_appended_whole_and_a_follow_reads_it_whole(
+fn an_edition_of_a_table_of_editions_is_appended_whole_and_read_as_one_row_a_line(
 ) -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
     let file = factory()?;
@@ -672,15 +643,11 @@ fn an_edition_of_a_table_of_editions_is_appended_whole_and_a_follow_reads_it_who
             removed: 0
         }
     );
-    assert_eq!(follow_read(contract, "c.pnu IS NULL"), "TRUE");
     // A load that holds each line twice is read as one row a line.
     stage.connection().execute_batch(
         "CREATE TABLE held AS SELECT * FROM file_staged UNION ALL SELECT * FROM file_staged",
     )?;
     assert_eq!(current(&stage, &file, contract, "held", "TRUE")?, 2);
-    let stations = table("silver.railway_station")?;
-    assert!(!keeps_editions(stations));
-    assert_eq!(follow_read(stations, "c.pnu IS NULL"), "c.pnu IS NULL");
     Ok(())
 }
 
