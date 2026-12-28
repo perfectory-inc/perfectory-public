@@ -95,11 +95,13 @@
     "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. A table is named by its whole name: a Gold one, or a Silver one that holds no row (Bronze is the original, and Silver holds what was read from it; one with rows is kept and fails the run as drift). gold.parcel_nearby_facility held what is near each parcel, worked out for every parcel ahead: GET /v1/places/{place_id}/nearby answers it when asked, and nothing read the table's documents since. gold.parcel_regulation_zone was for the zone polygons over each parcel: no run ever wrote a row of it, and what applies to a parcel is in its own document (regulations). An entry stays until that deploy has run; a table that is gone is skipped.",
     "rebuild": {
       "gold.building_profile": "2026-12-28-place-in-key",
+      "gold.parcel_boundary": "2026-12-28-place-in-key",
       "gold.parcel_building_permit": "2026-12-28-place-in-key",
       "gold.parcel_court_auction": "2026-12-28-place-in-key",
       "gold.parcel_demolition": "2026-12-28-place-in-key",
       "gold.parcel_energy_use": "2026-12-28-place-in-key",
       "gold.parcel_factory": "2026-12-28-place-in-key",
+      "gold.parcel_marker": "2026-12-28-place-in-key",
       "gold.parcel_ownership": "2026-12-28-place-in-key",
       "gold.parcel_profile": "2026-12-28-place-in-key",
       "gold.parcel_public_auction": "2026-12-28-place-in-key",
