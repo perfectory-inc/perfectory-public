@@ -5,6 +5,7 @@ What failing this prevents: a check that could write what it judges, or a launch
 
 import json
 import unittest
+from unittest import mock
 
 import aws_stack
 from foundation_dagster import collect_lane, contract_check
@@ -22,6 +23,21 @@ class TheRunReadsAsTheReaderAndWritesNothing(unittest.TestCase):
                          {"ReadTheReadersCatalogClient": ["ssm:GetParameters"], "DecryptItsClientSecret": ["kms:Decrypt"]})
         writes = {lane for lane, grants in collect_lane.lakekeeper_declaration()["lanes"].items() if grants.get("write")}
         self.assertNotIn(CONTRACT["checks"]["catalog_principal"], writes)
+
+    def test_it_reads_tables_of_other_lanes_and_a_lane_only_its_own(self):
+        class Asked(Exception):
+            pass
+
+        def lists(principal):
+            with mock.patch.object(collect_lane, "run_catalog_client", return_value={}), \
+                    mock.patch.object(collect_lane.subprocess, "run", side_effect=Asked) as asked:
+                with self.assertRaises(Asked):
+                    collect_lane.contract_checks("search_name_index_sync", ["gold.search_name"], None, lambda wanted: {},
+                                                 principal=principal)
+            return asked.call_args.kwargs["env"].get(collect_lane.ALLOWED_TABLES_ENV)
+
+        self.assertIsNone(lists(CONTRACT["checks"]["catalog_principal"]))
+        self.assertIn("gold.search_name", lists(None).split(","))
 
     def test_a_launch_names_tables_a_contract_step_judges(self):
         self.assertEqual(contract_check.run_config("contract_check", {"tables": [*TABLES[::-1], TABLES[0]]}),
