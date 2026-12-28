@@ -267,10 +267,10 @@ def open_as_a_visitor(one, town: dict, turn: int, tiles: str) -> bool:
     else:
         return False
     place = json.loads(one.get(f"/v1/places/{lots[0]['place_id']}")[2] or b"{}")
-    if not place.get("document"):
-        one.fail(f"{where['legal_dong_code']}: the place of a lot the search found names no document")
+    if not place.get("current_code"):
+        one.fail(f"{where['legal_dong_code']}: the place of a lot the search found names no number")
         return True
-    for says, number in (("the search", lots[0]["pnu"]), ("the place", place["document"].rpartition("/")[2])):
+    for says, number in (("the search", lots[0]["pnu"]), ("the place", place["current_code"])):
         status = one.get(f"/v1/parcels/by-pnu/{number}")[0]
         if status != 200:
             one.fail(f"{where['legal_dong_code']}: the document under the number {says} gives answered {status}, not 200")

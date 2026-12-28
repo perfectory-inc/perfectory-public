@@ -245,8 +245,8 @@ class ARenumberedTown(unittest.TestCase):
     def answers(self, tile=None, gone=(), found_at=10):
         gateway = TileProbe.load(TileProbe.CONTRACT)["vector_tile_gateway"]
         tiles = f"{gateway['request_path']['prefix']}/parcels-1"
-        place = {"document": f"https://api.example.test/v1/parcels/by-pnu/{self.NEW}", "lat": 36.123, "lon": 127.123,
-                 "current_code": self.NEW, "history": [{"code": self.OLD}, {"code": self.NEW}]}
+        place = {"lat": 36.123, "lon": 127.123, "current_code": self.NEW,
+                 "history": [{"code": self.OLD}, {"code": self.NEW}]}
         town = {"code": "99999201", "legal_dong_code": self.TOWN, "full_name": "T"}
         said = {
             gateway["runtime_manifest"]["path"]: {"publication_units": {"parcels": {
@@ -279,7 +279,7 @@ class ARenumberedTown(unittest.TestCase):
 
     def test_a_number_without_a_document_fails_and_no_parcel_is_named(self):
         for given, why in (({"gone": (self.NEW,)}, "the search gives"), ({"gone": (self.OLD,)}, "the tile holds"),
-                           ({"tile": "another"}, "holds none"), ({"gone": ("p",)}, "names no document"),
+                           ({"tile": "another"}, "holds none"), ({"gone": ("p",)}, "names no number"),
                            ({"found_at": None}, "finds no lot"), ({"gone": ("regions",)}, "answered 404")):
             with self.subTest(given=given):
                 failures = self.failures(**given)
