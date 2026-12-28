@@ -885,3 +885,184 @@ fn the_crosswalk_reads_the_resolution_the_current_table_holds() -> anyhow::Resul
     assert!(remap_of(&connection)?.0.contains_key("9999910200"));
     Ok(())
 }
+
+const BEFORE: &str = "synthetic__parcel-209903";
+
+/// The registry of a lot that stands (`near`, `far`) and of ones that ended when `SERVED` came, and both editions' lots.
+fn ended_lots() -> anyhow::Result<(Connection, tempfile::TempDir)> {
+    let (split, gap, nothing, given_again) = (
+        "9999910100100010000",
+        "9999910100100020000",
+        "9999910100100030000",
+        "9999910100100040000",
+    );
+    let (near, far) = ("9999910100100050000", "9999910100100060000");
+    let grazing = "9999910100100070000";
+    let stood = |id, pnu| {
+        (
+            id,
+            pnu,
+            "current",
+            Some("2099-03-01"),
+            None,
+            None,
+            T1,
+            BEFORE,
+        )
+    };
+    let ended = |id, pnu| {
+        (
+            id,
+            pnu,
+            "historic",
+            None,
+            Some("2099-06-01"),
+            None,
+            T2,
+            SERVED,
+        )
+    };
+    let opened = |id, pnu| {
+        (
+            id,
+            pnu,
+            "current",
+            Some("2099-06-01"),
+            None,
+            None,
+            T2,
+            SERVED,
+        )
+    };
+    let connection = connection(
+        &[
+            stood("split", split),
+            ended("split", split),
+            stood("gap", gap),
+            ended("gap", gap),
+            stood("nothing", nothing),
+            ended("nothing", nothing),
+            stood("given_again", given_again),
+            ended("given_again", given_again),
+            opened("another", given_again),
+            opened("near", near),
+            opened("far", far),
+            opened("grazing", grazing),
+        ],
+        &[],
+    )?;
+    connection.execute_batch(
+        "INSTALL spatial; LOAD spatial; CREATE TABLE silver_parcel_boundary (pnu VARCHAR, \
+        source_snapshot_id VARCHAR, geometry_wkb BLOB, valid_to_utc TIMESTAMP);",
+    )?;
+    for (edition, pnu, west, east) in [
+        (BEFORE, split, 0.0, 10.0),
+        (BEFORE, gap, 20.0, 30.0),
+        (BEFORE, nothing, 40.0, 50.0),
+        (BEFORE, given_again, 0.0, 3.0),
+        // The point of 0 to 10 is at 5, in `near`; that of 20 to 30 is at 25, where no lot is drawn.
+        (SERVED, near, 0.0, 6.0),
+        (SERVED, far, 6.0, 22.0),
+        (SERVED, given_again, 28.0, 29.0),
+        // Over a two-hundredth of `nothing`.
+        (SERVED, grazing, 49.95, 60.0),
+    ] {
+        connection.execute_batch(&format!(
+            "INSERT INTO silver_parcel_boundary VALUES ('{pnu}', '{edition}', \
+               ST_AsWKB(ST_MakeEnvelope({west}, 0, {east}, 10))::BLOB, NULL);"
+        ))?;
+    }
+    let dir = tempfile::tempdir()?;
+    load_parcel_rows(
+        &connection,
+        &Source::Local,
+        &[BEFORE.to_owned(), SERVED.to_owned()],
+        dir.path(),
+    )?;
+    Ok((connection, dir))
+}
+
+/// Each ended place, the longitude of its point and the place standing there.
+type Spots = BTreeMap<String, (Option<f64>, Option<String>)>;
+
+fn spots(connection: &Connection) -> anyhow::Result<Spots> {
+    Ok(connection
+        .prepare("SELECT place_id, round(last_lon, 1), now_at FROM ended_places")?
+        .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
+        .collect::<Result<_, _>>()?)
+}
+
+#[test]
+fn a_parcel_that_ended_names_the_one_standing_on_its_spot() -> anyhow::Result<()> {
+    let (connection, _dir) = ended_lots()?;
+    let found = locate_ended(&connection, &Source::Local, SERVED)?;
+    assert_eq!(
+        found,
+        Located {
+            places: 4,
+            unplaced: 0,
+            unanswered: 1
+        }
+    );
+    let at = |lon: f64, id: Option<&str>| (Some(lon), id.map(str::to_owned));
+    assert_eq!(
+        spots(&connection)?,
+        BTreeMap::from([
+            ("split".to_owned(), at(5.0, Some("near"))),
+            // No lot holds its point: the one over most of it.
+            ("gap".to_owned(), at(25.0, Some("far"))),
+            ("nothing".to_owned(), at(45.0, None)),
+            // Its own last shape, not that of the lot its number was given to.
+            ("given_again".to_owned(), at(1.5, Some("near"))),
+        ])
+    );
+    load_remap_of_no_change(&connection)?;
+    create_built(&connection)?;
+    load_former_numbers(&connection, &Source::Local)?;
+    build_parcel_scope(&connection, "99")?;
+    let built: Vec<(String, Option<String>)> = connection
+        .prepare("SELECT place_id, now_at FROM built_registry WHERE last_lon IS NOT NULL ORDER BY place_id")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        built.len(),
+        4,
+        "only the ended places have a last point: {built:?}"
+    );
+    assert_eq!(built[3], ("split".to_owned(), Some("near".to_owned())));
+    Ok(())
+}
+
+fn load_remap_of_no_change(connection: &Connection) -> anyhow::Result<()> {
+    compute_code_current(
+        connection,
+        crate::legal_dong_code_change_stage::EVERY_RECORDED_DAY,
+    )?;
+    load_remap(connection, &Source::Local)
+}
+
+/// What the last release found holds in a build of its own edition and code, but for a place that stands no more; a build of
+/// another keeps the points alone.
+#[test]
+fn a_spot_found_before_is_not_looked_for_again() -> anyhow::Result<()> {
+    let (connection, _dir) = ended_lots()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE last_release AS SELECT 'parcel' AS unit, '99' AS scope, place_id, 'historic' AS status, \
+           25.0::DOUBLE AS last_lon, 5.0::DOUBLE AS last_lat, now_at, 1::BIGINT AS {}, NULL::VARCHAR AS {} \
+         FROM (VALUES ('split', 'far'), ('given_again', 'gone')) v(place_id, now_at);",
+        lakehouse_domain::GOLD_VERSION_SEQ_COLUMN,
+        lakehouse_domain::GOLD_VERSIONS_REMOVAL_COLUMN,
+    ))?;
+    let versions = lakehouse_domain::industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name)
+        .context("the registry has a contract")?;
+    load_located(&connection, versions, "last_release", true)?;
+    let kept = spots(&connection)?;
+    assert_eq!(kept["split"], (Some(25.0), Some("far".to_owned())));
+    assert_eq!(kept["given_again"], (Some(25.0), None));
+    assert_eq!(kept["gap"], (None, None));
+    load_located(&connection, versions, "last_release", false)?;
+    assert_eq!(spots(&connection)?["split"], (Some(25.0), None));
+    Ok(())
+}

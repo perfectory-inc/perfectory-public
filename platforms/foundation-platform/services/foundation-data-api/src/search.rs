@@ -125,6 +125,9 @@ pub struct LotHit {
     pub matched: LotMatch,
     /// The parcel's earlier PNU, when that is the number typed and `pnu` the one it has now.
     pub was: Option<String>,
+    /// Of a parcel that ended: the place standing on its spot today (`GET /v1/places/{place_id}` `now_at`), where to
+    /// look and not the same land; none when the map draws no parcel there now.
+    pub now_at: Option<String>,
 }
 
 /// What a lot number names: apart, so that no screen takes a lot that ended for one that stands.
@@ -640,7 +643,10 @@ pub fn lots_of(
         let mut stands = false;
         for (old, place_id) in read.earlier_in(code).filter(|(old, _)| read.is_typed(old)) {
             stands |= code_now(place_id)?.is_some();
-            gone.push(LotHit::of(old, place_id, shown, *matched));
+            gone.push(LotHit {
+                now_at: crate::places::now_at(connection, places, (*unit, *status), place_id)?,
+                ..LotHit::of(old, place_id, shown, *matched)
+            });
         }
         if !stands {
             ended.append(&mut gone);
@@ -663,6 +669,7 @@ impl LotHit {
             place_id: place_id.to_owned(),
             matched,
             was: None,
+            now_at: None,
         }
     }
 }
@@ -916,6 +923,7 @@ impl Address {
             ),
             matched,
             was: None,
+            now_at: None,
         }
     }
 }
@@ -975,7 +983,8 @@ mod tests {
              CREATE TABLE regions (code VARCHAR, name VARCHAR, full_name VARCHAR); \
              CREATE TABLE place_of_code (pnu VARCHAR, place_id VARCHAR); \
              CREATE TABLE place_current AS SELECT place_id, 'parcel' AS unit, 'current' AS status, \
-               pnu AS current_code FROM parcel_codes ORDER BY place_id;"
+               pnu AS current_code, NULL::VARCHAR AS redirect_to, NULL::VARCHAR AS now_at \
+             FROM parcel_codes ORDER BY place_id;"
         ))?;
         Ok(connection)
     }
@@ -1067,7 +1076,7 @@ mod tests {
                ('9999910300100120000', 'p1'), ('9999910100100120000', 'p1'), \
                ('9999910300100130000', 'p3'), ('9999910100100140000', 'p3'), \
                ('9999910300100150000', 'p4'); \
-             INSERT INTO place_current VALUES ('p4', 'parcel', 'retired', '9999910300100150000');",
+             INSERT INTO place_current VALUES ('p4', 'parcel', 'retired', '9999910300100150000', NULL, NULL);",
         )?;
         let dongs = vec![(
             "9999910100".to_owned(),
@@ -1097,23 +1106,25 @@ mod tests {
 
     #[test]
     fn a_number_a_lot_left_leads_to_it_and_one_that_ended_is_told_apart() -> anyhow::Result<()> {
-        // In one dong p1 went from 12 to 20, p2 (21) ended and p3 (22) took over the number p4 ended under.
+        // In one dong p1 went from 12 to 20, p2 (21) ended where p1 stands and p3 (22) took over the number p4 ended under.
         let connection = copy("('9999910100100200000', 'p1'), ('9999910100100220000', 'p3')")?;
         connection.execute_batch(
             "INSERT INTO place_of_code VALUES \
                ('9999910100100120000', 'p1'), ('9999910100100120001', 'p1'), ('9999910100100200000', 'p1'), \
                ('9999910100100210000', 'p2'), ('9999910100100210001', 'p5'), ('9999910100100220000', 'p3'); \
              INSERT INTO place_current VALUES \
-               ('p2', 'parcel', 'historic', '9999910100100210000'), \
-               ('p4', 'parcel', 'historic', '9999910100100220000'), \
-               ('p5', 'parcel', 'historic', '9999910100100210001');",
+               ('p2', 'parcel', 'historic', '9999910100100210000', NULL, 'p1'), \
+               ('p4', 'parcel', 'historic', '9999910100100220000', NULL, NULL), \
+               ('p5', 'parcel', 'historic', '9999910100100210001', NULL, NULL);",
         )?;
         let asked = |typed: &str, matched: LotMatch| -> anyhow::Result<_> {
             let typed = lot::parse(typed).ok_or_else(|| anyhow::anyhow!("not a lot"))?;
             let dongs = [("9999910100".to_owned(), "가상시 가동".to_owned(), matched)];
             let found = lots_of(&connection, &TABLES, &dongs, &typed, 10)?;
             let told = |hits: Vec<LotHit>| -> Vec<(String, Option<String>)> {
-                hits.into_iter().map(|hit| (hit.label, hit.was)).collect()
+                hits.into_iter()
+                    .map(|hit| (hit.label, hit.was.or(hit.now_at)))
+                    .collect()
             };
             Ok((told(found.standing), told(found.ended)))
         };
@@ -1127,8 +1138,8 @@ mod tests {
         );
         assert_eq!(
             asked("가동 21", LotMatch::Exact)?,
-            (vec![], vec![lot("가상시 가동 21", None)]),
-            "the number typed alone, not the 21-1 that ended too"
+            (vec![], vec![lot("가상시 가동 21", Some("p1"))]),
+            "the number typed alone, not the 21-1 that ended too, with the place standing on its spot"
         );
         assert_eq!(asked("가동 21", LotMatch::Similar)?, (vec![], vec![]));
         assert_eq!(
@@ -1282,6 +1293,7 @@ mod tests {
             label: pnu.to_owned(),
             matched,
             was: None,
+            now_at: None,
         };
         let hits = vec![
             hit("near1", LotMatch::Similar),

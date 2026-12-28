@@ -79,12 +79,17 @@ const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIO
 
 /// `built` from the registry rows of one region or unit. `release_id` is the run's (`<unit>-` and
 /// the version), a stamp neither the digest nor the verdict reads; `row_digest` (the column the
-/// versions table adds) is the SHA-256 of `to_json` of the content.
+/// versions table adds) is the SHA-256 of `to_json` of the content. A row with no last point digests as it did before
+/// those columns, so only the parcels that ended are new versions.
 const REGISTRY_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
-    SELECT unit, scope, place_id, status, current_code, redirect_to, \
+    SELECT unit, scope, place_id, status, current_code, redirect_to, last_lon, last_lat, now_at, \
       unit || '-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc, \
-      sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'status': status, \
-        'current_code': current_code, 'redirect_to': redirect_to})::VARCHAR) AS row_digest \
+      CASE WHEN last_lon IS NULL THEN \
+        sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'status': status, \
+          'current_code': current_code, 'redirect_to': redirect_to})::VARCHAR) \
+      ELSE sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'status': status, \
+          'current_code': current_code, 'redirect_to': redirect_to, 'last_lon': last_lon, \
+          'last_lat': last_lat, 'now_at': now_at})::VARCHAR) END AS row_digest \
     FROM built_registry;";
 
 /// `built` from the bridge rows of one region or unit, as [`REGISTRY_BUILT_SQL`]. A line with no
@@ -108,10 +113,11 @@ const NUMBER_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     FROM built_number;";
 
 /// The registry rows that break the replaced table's gates: a status it has not, or a redirect on an
-/// id that is not redirected.
+/// id that is not redirected, or a place standing on the spot of one that did not end.
 const GATES_SQL: &str = "SELECT count(*) FROM built_registry \
     WHERE status NOT IN ('current', 'historic', 'redirected') \
-       OR (redirect_to IS NOT NULL AND status <> 'redirected')";
+       OR (redirect_to IS NOT NULL AND status <> 'redirected') \
+       OR (coalesce(last_lon::VARCHAR, last_lat::VARCHAR, now_at) IS NOT NULL AND status <> 'historic')";
 
 /// One versions table's plan: its contract, head, base and the diff so far.
 struct Table {
@@ -495,6 +501,7 @@ async fn build() -> anyhow::Result<()> {
     let mut steps: Vec<(String, String)> = Vec::new();
     let spool = tempfile::tempdir_in(work).context("no spool directory for the registry")?;
     let mut regions = BTreeMap::new();
+    let mut located = None;
     if units.contains(PARCEL_UNIT) {
         let through = registry_stage::editions_through(
             &registry_stage::editions(connection, &source.of(BOUNDARY_TABLE.as_str())?)?,
@@ -512,6 +519,28 @@ async fn build() -> anyhow::Result<()> {
             release::load_former_numbers(connection, &source)
         })?;
         println!("gold-versions {BRIDGE} bridges {former} numbers from before the first edition");
+        // What the last release found of the ended places holds for its own edition and code.
+        if let (Some(head), Some(base)) = (tables[0].head, &tables[0].base) {
+            release::load_located(
+                connection,
+                tables[0].versions,
+                &foundation_publisher_silver::duckdb_parquet_stage::table_at(
+                    REGISTRY.as_str(),
+                    lakehouse_infrastructure::SnapshotPin::head(head),
+                )?,
+                base.served_edition.as_deref() == Some(served.as_str())
+                    && !code_change::moved(Some(&base.code_version), &code),
+            )?;
+        }
+        let ended = in_any_order(connection, || {
+            release::locate_ended(connection, &source, &served)
+        })?;
+        println!(
+            "gold-versions {REGISTRY} finds what stands on the spot of {} parcels that ended: {} have no shape, \
+             nothing stands on {}",
+            ended.places, ended.unplaced, ended.unanswered
+        );
+        located = Some(ended);
         let mut held = Vec::new();
         for table in tables
             .iter()
@@ -709,7 +738,7 @@ async fn build() -> anyhow::Result<()> {
             // The lane's newest_edition_served check (config/aws-platform.contract.json).
             "editions_waiting": chosen.passed_over.len(),
             "code_version": code, "code_pairs": remap.len(), "code_pairs_ambiguous": ambiguous.len(),
-            "regions": regions, "admin_snapshots": snapshots_read, "built": built,
+            "regions": regions, "ended_parcels": located, "admin_snapshots": snapshots_read, "built": built,
             "committed": committed, "duckdb_memory_limit_bytes": memory_limit,
             "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
             "seconds": started.elapsed().as_secs_f64(),

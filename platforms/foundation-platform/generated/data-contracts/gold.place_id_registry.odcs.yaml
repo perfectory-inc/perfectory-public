@@ -55,6 +55,18 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "last_lon"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
+      - name: "last_lat"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
+      - name: "now_at"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "release_id"
         physicalType: "string"
         logicalType: "string"
@@ -86,6 +98,8 @@ schema:
         description: "of the current rows: status is current, historic or redirected"
       - type: "text"
         description: "of the current rows: redirect_to is set only for redirected"
+      - type: "text"
+        description: "of the current rows: last_lon, last_lat and now_at are set only for a parcel that is historic"
       - type: "text"
         description: "of the current rows: row_digest contains content only"
       - type: "library"

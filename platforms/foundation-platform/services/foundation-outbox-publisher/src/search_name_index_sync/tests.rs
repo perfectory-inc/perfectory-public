@@ -118,12 +118,12 @@ fn the_registry_is_ranked_in_every_scope_it_holds() -> anyhow::Result<()> {
     connection.execute_batch(
         "CREATE TABLE copy_registry (unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, \
            current_code VARCHAR, redirect_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP, \
-           row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR); \
-         INSERT INTO copy_registry VALUES \
+           row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR, now_at VARCHAR); \
+         INSERT INTO copy_registry SELECT *, NULL FROM (VALUES \
            ('parcel', '99', 'p1', 'current', '9999910101100010000', NULL, 'r1', TIMESTAMP '2099-01-01', 'a', 1, NULL), \
            ('parcel', '99', 'p1', 'current', '9999910101100020000', NULL, 'r2', TIMESTAMP '2099-01-02', 'b', 2, NULL), \
            ('parcel', '99', 'p2', 'redirected', NULL, 'p1', 'r2', TIMESTAMP '2099-01-02', 'c', 2, NULL), \
-           ('admin', 'national', 'd1', 'current', '9999910100', NULL, 'r1', TIMESTAMP '2099-01-01', 'd', 1, NULL);",
+           ('admin', 'national', 'd1', 'current', '9999910100', NULL, 'r1', TIMESTAMP '2099-01-01', 'd', 1, NULL));",
     )?;
     rank_registry(&connection, &index_contract()?.parcels)?;
     let rows = |sql: &str| -> anyhow::Result<Vec<String>> {
@@ -617,7 +617,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
              complex_regions: complex_id VARCHAR, code VARCHAR, partial BOOLEAN, drawn BOOLEAN\n\
              parcel_codes: pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE\n\
              place_current: unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, current_code VARCHAR, \
-             redirect_to VARCHAR, version_seq BIGINT\n\
+             redirect_to VARCHAR, now_at VARCHAR, version_seq BIGINT\n\
              place_of_code: pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, place_code_until VARCHAR\n\
              place_versions: unit VARCHAR, scope VARCHAR, place_id VARCHAR, version_seq BIGINT, status VARCHAR, \
              current_code VARCHAR, redirect_to VARCHAR, release_id VARCHAR, published_at VARCHAR, removed BOOLEAN\n\
