@@ -46,7 +46,8 @@ export const EdgeSewageFacilitySchema = z.object({
   capacity_m3: z.number().positive().nullable().default(null),
 });
 const EdgeSourceSchema = z.object({
-  table: z.literal("gold.building_panel"),
+  // What it was made from, not what it says: the table's name changes with the key its rows are kept by.
+  table: z.string().min(1),
   iceberg_snapshot_id: z.string().min(1),
 });
 const EdgeBuildingSchema = z.object({

@@ -75,6 +75,10 @@ describe("building edge document mappings", () => {
     };
     expect(EdgeBuildingProfileSchema.safeParse(v3).success).toBe(true);
   });
+  it("reads a document whichever table it was made from", () => {
+    const source = { ...document().source, table: "gold.building_profile" };
+    expect(EdgeBuildingProfileSchema.safeParse({ ...document(), source }).success).toBe(true);
+  });
   it("preserves absent facts, nested floors and unlinked units without mutation", () => {
     const profile = EdgeBuildingProfileSchema.parse(document());
     const before = structuredClone(profile);
