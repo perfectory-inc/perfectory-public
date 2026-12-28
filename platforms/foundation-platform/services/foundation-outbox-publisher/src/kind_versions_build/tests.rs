@@ -1,3 +1,5 @@
+use foundation_publisher_silver::place_door::NUMBERS_SOURCE;
+
 use super::*;
 
 mod opening;
@@ -239,11 +241,13 @@ fn the_unit_prices_follow_the_building_profile_s_own_build() -> anyhow::Result<(
 }
 
 /// A table whose rows are another's is compared with it only over the 시도 the two built from the
-/// same parcels.
+/// same parcels, by the same numbers.
 #[test]
 fn only_a_sido_built_from_the_same_parcels_is_compared_with_the_other_table() {
     let from = |parcels: i64, code: &str| versions::BuiltFrom {
-        pins: BTreeMap::from([(PLACES_SOURCE.as_str().to_owned(), parcels)]),
+        pins: [PLACES_SOURCE, NUMBERS_SOURCE]
+            .map(|table| (table.as_str().to_owned(), parcels))
+            .into(),
         code_version: code.to_owned(),
         served_edition: "edition-b".to_owned(),
         editions: BTreeMap::new(),
@@ -270,9 +274,10 @@ fn only_a_sido_built_from_the_same_parcels_is_compared_with_the_other_table() {
             ("94", 1, 3, Some(30)),
             ("95", 1, 3, Some(30)),
             ("96", 1, 3, Some(30)),
+            ("97", 1, 3, Some(30)),
         ],
     );
-    let shapes = states(
+    let mut shapes = states(
         "shapes",
         &[
             ("91", 1, 3, Some(30)),
@@ -283,6 +288,10 @@ fn only_a_sido_built_from_the_same_parcels_is_compared_with_the_other_table() {
             ("95", 1, 3, None),
         ],
     );
+    // Built before a place's numbers were read: its rows may stand under others.
+    let mut by_no_number = from(1, "shapes");
+    by_no_number.pins.remove(NUMBERS_SOURCE.as_str());
+    shapes.record("97", "shapes-before", &by_no_number, 3, Some(31));
     assert_eq!(
         same_rows::compare_rows(&points, &shapes),
         (4, vec!["92".to_owned(), "93".to_owned()])
