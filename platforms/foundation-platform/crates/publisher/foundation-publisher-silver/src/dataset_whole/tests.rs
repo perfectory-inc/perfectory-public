@@ -8,7 +8,7 @@ use crate::{
     dataset_folders::{dataset, Dataset},
     dataset_stage::contract,
     duckdb_parquet_stage::{contract_table, create_contract_table},
-    parcel_nearby_stage::Source,
+    input_source::Source,
     whole_table_stage::WholeTableStage,
 };
 

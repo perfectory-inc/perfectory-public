@@ -13,8 +13,8 @@ use anyhow::{ensure, Context};
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
+    input_source::{InputPins, Source},
     parcel_boundary_served_stage::{handoff_line, GEOMETRY_SRID, UNIT},
-    parcel_nearby_stage::{NearbyPins, Source},
 };
 use serde_json::json;
 
@@ -112,7 +112,7 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         .unwrap_or_else(|| Path::new("."));
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let connection = stage.connection();
-    let pins = NearbyPins(BTreeMap::from([
+    let pins = InputPins(BTreeMap::from([
         (table.to_string(), snapshot),
         (current.table_name.to_string(), at),
     ]));

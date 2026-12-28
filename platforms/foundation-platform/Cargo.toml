@@ -142,11 +142,6 @@ geo = { version = "0.34", default-features = false }
 proj4rs = { version = "0.1.10", default-features = false }
 proj4wkt = "0.1.1"
 shapefile = { version = "0.9.0", default-features = false, features = ["encoding_rs", "geo-types"] }
-# H3 cells and rings for the parcel nearby Gold: the same H3 v4 as Sedona's ST_H3CellIDs and
-# the h3 C library. DuckDB's community h3 extension loads only with unsigned extensions allowed (the release
-# refuses that), so the publisher computes the cells. BSD-3-Clause, default features (std).
-# No `std`: its only addition is ahash for h3o's own maps, which the workspace does not need.
-h3o = { version = "0.11.1", default-features = false }
 # A received image's header size and the lossless PNG master of a raster no screen reads: decoding
 # with EXIF orientation and PNG encoding. A photo's display sizes are made at the edge when it is
 # viewed, so no AVIF or WebP encoder is built. No hand-written codec.

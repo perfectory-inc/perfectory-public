@@ -36,7 +36,7 @@
       "name": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
       "namespace_id": "1004",
       "simple": {
-        "limit": 2400,
+        "limit": 2200,
         "period": 10
       }
     }
@@ -75,7 +75,7 @@
           "name": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
           "namespace_id": "1004",
           "simple": {
-            "limit": 2400,
+            "limit": 2200,
             "period": 10
           }
         }

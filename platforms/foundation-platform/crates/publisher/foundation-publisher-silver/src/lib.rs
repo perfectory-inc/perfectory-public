@@ -112,6 +112,7 @@ pub mod dataset_object;
 pub mod dataset_stage;
 pub mod dataset_whole;
 pub mod industry_codes;
+pub mod input_source;
 pub mod intelligence_documents_stage;
 /// The build of one 시도 in parts held by their rows, for every such kind.
 pub mod kind_versions_parts;
@@ -129,8 +130,6 @@ pub mod nearby_facilities;
 pub mod parcel_boundaries_stage;
 /// The parcels' marker points in `DuckDB`.
 pub mod parcel_marker_stage;
-/// The parcel nearby kind's Gold in `DuckDB`.
-pub mod parcel_nearby_stage;
 pub mod parcel_registry_stage;
 pub mod parcel_shape;
 /// The parcel place ids every kind row carries, by one rule.

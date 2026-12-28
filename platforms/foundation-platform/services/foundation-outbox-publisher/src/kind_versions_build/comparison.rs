@@ -153,7 +153,7 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
     let input = SideInput {
         work,
         read: &read,
-        pins: &NearbyPins(pins.clone()),
+        pins: &InputPins(pins.clone()),
         parcels: &parcels_filters(stage),
         every_sido: comparison.placed.is_some(),
         served_edition: &edition,
@@ -220,7 +220,7 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
 struct SideInput<'a> {
     work: &'a Path,
     read: &'a LakehouseRead,
-    pins: &'a NearbyPins,
+    pins: &'a InputPins,
     /// [`parcels_filters`] of the serving stage.
     parcels: &'a BTreeMap<&'static str, Vec<String>>,
     /// Whether every 시도 is built, or [`SIDO`] alone.

@@ -44,7 +44,7 @@ use anyhow::{bail, Context};
 use catalog_domain::real_estate_broker::{name_key, number_key, unit_key};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb_parquet_stage::LAKEHOUSE_CATALOG;
-use foundation_publisher_silver::parcel_nearby_stage::{NearbyPins, Source};
+use foundation_publisher_silver::input_source::{InputPins, Source};
 use foundation_publisher_silver::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
 use foundation_publisher_silver::place_identity_stage::{self, PlacePins};
 use lakehouse_domain::lakehouse::LakehouseTableContract;
@@ -366,7 +366,7 @@ async fn placed_rows<T: serde::de::DeserializeOwned>(
             &SILVER_BUILDING_REGISTER_TITLES,
         )
     })?;
-    let bridge_pins = NearbyPins(std::collections::BTreeMap::from([(
+    let bridge_pins = InputPins(std::collections::BTreeMap::from([(
         lines.to_string(),
         bridge,
     )]));

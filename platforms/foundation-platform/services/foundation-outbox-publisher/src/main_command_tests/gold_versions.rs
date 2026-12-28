@@ -29,13 +29,13 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn build_parcel_nearby_versions_command_is_explicit() -> anyhow::Result<()> {
+fn a_gold_versions_build_and_its_change_set_are_commands() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
             "foundation-outbox-publisher",
-            "build-parcel-nearby-versions"
+            "build-parcel-factories-versions"
         ])?,
-        Command::KindVersions(Table(KindVersions("build-parcel-nearby-versions")))
+        Command::KindVersions(Table(KindVersions("build-parcel-factories-versions")))
     );
     assert_eq!(
         parse_command([

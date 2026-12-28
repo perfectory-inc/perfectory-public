@@ -40,12 +40,12 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{
         with_contract_columns, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
     },
+    input_source::{InputPins, Source},
     kind_versions_stage::ensure_no_commit_tables,
     lineage_review_queue_stage::{
         self as queue, load_review_lineage, load_unresolved, parcel_items, place_reference_items,
         QueueItem, LINEAGE_SOURCE, PARCEL_UNIT, PLACE_REFERENCE_UNIT,
     },
-    parcel_nearby_stage::{NearbyPins, Source},
     process_memory,
 };
 use lakehouse_domain::{
@@ -350,7 +350,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
-    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents).collect());
+    let new_pins = InputPins(pins.clone().into_iter().chain(currents).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,

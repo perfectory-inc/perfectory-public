@@ -36,10 +36,10 @@ use anyhow::{ensure, Context as _};
 use duckdb::Connection;
 use serde_json::Value;
 
+use crate::input_source::Source;
 use crate::kind_versions_stage::{
     elapsed, is_plain, KindVersionsStage, RowSet, BUILD_PART, PART_DIGITS,
 };
-use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 use crate::real_transaction_gold_stage as gold;
 use crate::real_transaction_placement_stage as placement;

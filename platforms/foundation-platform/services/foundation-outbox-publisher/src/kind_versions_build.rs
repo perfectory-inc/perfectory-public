@@ -3,7 +3,7 @@
 //! (`foundation_publisher_silver::kind_versions_stage`, one stage per kind) and the publisher appends the keys that
 //! changed (`gold_versions_commit`). A new lane is a stage, a [`KindBuild`], a kind line and a job. What a lane
 //! needs beyond its SQL is declared, never a driver of its own: inputs pinned to another Gold's build (the rebuild
-//! contract's `pins_from`) and what explains a change of any size (`change_explanation`).
+//! contract's `pins_from`).
 //!
 //! While a lane serves the Spark table its versions table replaces, the versions table is its shadow:
 //! its inputs are pinned to that table's build-tag commit (`planned_inputs`), so the takeover verdict
@@ -28,6 +28,7 @@ use foundation_publisher_silver::{
     dataset_folders::{self, Dataset},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     industrial_complex_boundary_served_stage,
+    input_source::{InputPins, Source},
     kind_versions_spool_store::{self, Exported, Manifest, SpoolStore},
     kind_versions_stage::{
         build_in_parts, ensure_no_commit_tables, load_ranged, load_region, spool, spool_base,
@@ -36,7 +37,7 @@ use foundation_publisher_silver::{
     onbid_kind_stage::PUBLIC_AUCTION,
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_marker_stage,
-    parcel_nearby_stage::{NearbyPins, Source, NEARBY, PARCEL_SOURCE},
+    parcel_shape::PARCEL_SOURCE,
     process_memory,
     real_transaction_versions_stage::REAL_TRANSACTION,
     regulation_zone_stage::REGULATION_ZONES,
@@ -72,7 +73,7 @@ mod whole;
 pub(crate) use kinds::*;
 
 pub(crate) use checks::{declared, report};
-use checks::{explaining, run_result_checks, DOCUMENTS_CHECK};
+use checks::{run_result_checks, DOCUMENTS_CHECK};
 use replaced::replaced_edition;
 use same_rows::same_rows;
 
@@ -287,13 +288,6 @@ async fn run_by_sido(
         }
     };
     let declared = declared(kind)?;
-    // An explanation is judged over every 시도's diff, so only a table committed whole has one.
-    let explanation = stage.change_explanation();
-    ensure!(
-        !per_sido_commits || explanation.is_none(),
-        "{table} commits a 시도 at a time: an explanation of a change holds only for a table \
-         committed whole"
-    );
     let shadow_build = shadow
         .as_ref()
         .map(|shadow| json!({"table": shadow.replaced, "build": shadow.build}));
@@ -437,7 +431,7 @@ async fn run_by_sido(
     let (duck, restored) = open_session(work, &read, fetched, &session_dir, &spool_dir)?;
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
-    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents.clone()).collect());
+    let new_pins = InputPins(pins.clone().into_iter().chain(currents.clone()).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,
@@ -461,7 +455,7 @@ async fn run_by_sido(
     let mut targets_millis = 0_u64;
     if !every_pnu {
         let base = base.as_ref().context("a partial run has a base")?;
-        let old_pins = NearbyPins(base_pins(base, &currents));
+        let old_pins = InputPins(base_pins(base, &currents));
         let old_edition = base
             .served_edition
             .clone()
@@ -536,12 +530,6 @@ async fn run_by_sido(
         checks.push(json!({
             "table": table, "check": DOCUMENTS_CHECK, "skipped": why, "blocking": true,
         }));
-    }
-    let explaining = explaining(explanation, &moved, base.is_some() && moved_whole.is_none());
-    if let Some(explanation) = &explaining {
-        duck.connection()
-            .execute_batch(&explanation.setup_sql)
-            .with_context(|| format!("the explanation of {table} did not set up"))?;
     }
     for sido in &sidos {
         if requested.as_ref().is_some_and(|keys| !keys.contains(sido)) {
@@ -663,11 +651,6 @@ async fn run_by_sido(
             let sido_digests = versions::digests(connection, &commit)?;
             phases.add("diff", at);
             let at = Instant::now();
-            if let Some(explanation) = &explaining {
-                connection
-                    .execute_batch(&explanation.gather_sql)
-                    .with_context(|| format!("the explanation of {table} did not gather"))?;
-            }
             let mut refused = run_result_checks(
                 &stage.result_checks(),
                 connection,
@@ -728,8 +711,8 @@ async fn run_by_sido(
             continue;
         }
         if !per_sido_commits {
-            // Counted while the 시도's rows are loaded; a run its code or the kind explains needs no count.
-            if moved_whole.is_none() && explaining.is_none() {
+            // Counted while the 시도's rows are loaded; a run its code explains needs no count.
+            if moved_whole.is_none() {
                 advanced += versions::advanced(duck.connection(), &commit)?;
             }
             diff += sido_diff;
@@ -953,25 +936,15 @@ async fn run_by_sido(
         return Ok(());
     }
     let (fingerprint, current_records) = versions::after_digests(&commit, &diff, digests)?;
-    // The kind's own explanation is judged at any size, so commits under the bound are recorded
-    // too: several in a row while the bake is behind must not sum past its bound unexplained.
+    // What explains the change is recorded at any size: several commits in a row while the bake is
+    // behind must not sum past its bound unexplained.
     let recorded_explanation = whole_table_bounds(
         table.as_str(),
         base.as_ref(),
         (current_records, diff.keys()),
         max_loss,
         renumbered.as_ref(),
-        || {
-            Ok(match (&moved_whole, &explaining) {
-                (Some(why), _) => Some(why.clone()),
-                (None, Some(explanation)) => (explanation.explain)(
-                    duck.connection(),
-                    (diff.added, diff.changed, diff.removed),
-                    max_loss,
-                )?,
-                (None, None) => None,
-            })
-        },
+        || Ok(moved_whole.clone()),
         || Ok(advanced),
     )?;
 
