@@ -7,11 +7,15 @@ principal, which selects every declared table and writes none, and records each 
 its next load finds it. It is an op's job and no run of a lane's assets: it settles nothing and starts no lane."""
 
 import json
+from functools import partial
 
-from foundation_dagster import collect_lane
+from foundation_dagster import collect_lane, door_comparison, unplaced_titles
 
 NAME = "contract_check"
 OP = f"{NAME}_judge"
+# {table: what a run that names it asks once beside its checks, as ask(read, log)}. Each goes with its module once its
+# answer is read.
+ONCE = {door_comparison.NUMBERS: door_comparison.ask, unplaced_titles.TITLES: unplaced_titles.ask}
 
 
 def writers():
@@ -62,10 +66,12 @@ def contract_check_job(platform, latest_of):
         parameters = boto3.client("ssm", region_name=platform["region"])
         writer, refused = writers(), []
         for table in context.op_config["tables"]:
+            once = ONCE.get(table)
             try:
                 found = collect_lane.contract_checks(writer[table], [table], parameters, latest_of(context.instance),
                                                      settings=collect_lane.engine_log_environment(),
-                                                     principal=platform["checks"]["catalog_principal"])
+                                                     principal=platform["checks"]["catalog_principal"],
+                                                     beside=once and partial(once, log=context.log.info))
             except contract_judge.NotCounted as error:
                 raise collect_lane.deterministic_failure(context, str(error)) from None
             if not found:
