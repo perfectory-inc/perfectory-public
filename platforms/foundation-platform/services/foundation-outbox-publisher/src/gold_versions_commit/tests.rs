@@ -761,6 +761,28 @@ fn the_head_says_what_every_sido_was_built_from() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_sido_is_built_from_what_moved_only_when_it_stands_where_the_base_commit_does() {
+    let (behind, at) = (built_from(11, "c"), built_from(12, "c"));
+    let mut states = PartitionStates::default();
+    states.record("11", &data_version(&at), &at, 5, None);
+    states.record("41", &data_version(&behind), &behind, 7, None);
+    let base = Base {
+        snapshot_id: 2,
+        version_seq: 2,
+        pins: at.pins.clone(),
+        currents: BTreeMap::new(),
+        code_version: at.code_version.clone(),
+        served_edition: Some(at.served_edition),
+        current_records: 12,
+        fingerprint: (12, 0),
+    };
+    assert!(base.speaks_for(&states, "11"));
+    // One a run that died left behind, and one no run built yet: each is built whole.
+    assert!(!base.speaks_for(&states, "41"));
+    assert!(!base.speaks_for(&states, "48"));
+}
+
+#[test]
 fn a_table_is_finished_only_when_every_sido_owed_stands_at_the_version() -> anyhow::Result<()> {
     let from = built_from(11, "c");
     let version = data_version(&from);
