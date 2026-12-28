@@ -19,6 +19,7 @@ import contextlib
 import os
 import subprocess
 import tempfile
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -128,6 +129,21 @@ def read_image(image: Path, languages: str, layout: int) -> str:
         env={**os.environ, "OMP_THREAD_LIMIT": "1"},
     )
     return done.stdout.decode("utf-8", "replace")
+
+
+def drawn(pdf: Path, pages: Iterable[int], to: Path) -> Iterator[Path]:
+    """Each of `pages` drawn into `to` by PDFium, which is what a browser shows of it."""
+    import pypdfium2  # pdfplumber's own dependency; unit tests never reach here
+
+    with pypdfium2.PdfDocument(pdf) as document:
+        for number in pages:
+            with contextlib.closing(document[number - 1]) as page:
+                draw_page(page).save(to)
+            yield to
+
+
+def read_scan(image: Path) -> str:
+    return read_image(image, "kor+eng", 6)
 
 
 def ocr_pages(src: Path, dst: Path, languages: str, jobs: int, timeout: int, downsample_above: int) -> None:
