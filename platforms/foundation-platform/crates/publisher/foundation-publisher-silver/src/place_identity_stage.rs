@@ -348,16 +348,22 @@ fn read_served_from(
         )
         .replace("{filter}", &keys);
     let official_contract = &lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS;
+    let removal = crate::silver_changes::removal_column(official_contract)
+        .context("the official road addresses mark no ended one")?;
     let official_rows = official_contract
         .current_rows_sql_template()
         .context("the official road addresses keep no versions per key")?
         .replace(
             "{columns}",
-            "pnu, road_name, underground, building_main_no, building_sub_no",
+            "pnu, road_name, underground, building_main_no, building_sub_no, ended",
         )
+        // An address the source ended keeps its last row, which its removal marker repeats.
         .replace(
             "{source}",
-            &with_contract_columns(connection, official_contract, road_addresses)?,
+            &format!(
+                "(SELECT * REPLACE (NULL AS {removal}), {removal} IS NOT NULL AS ended FROM {})",
+                with_contract_columns(connection, official_contract, road_addresses)?
+            ),
         )
         .replace(
             "{filter}",
@@ -393,7 +399,7 @@ fn read_served_from(
                FROM place_titles_read t LEFT JOIN place_lots_served l ON l.pnu = t.pnu;\n\
              CREATE OR REPLACE TEMP TABLE place_official AS \
                SELECT coalesce(l.served_pnu, t.pnu) AS pnu, l.served_pnu IS NOT NULL AS served, t.road_name, \
-                 t.building_main_no AS road_main_no, t.building_sub_no AS road_sub_no \
+                 t.building_main_no AS road_main_no, t.building_sub_no AS road_sub_no, t.ended \
                FROM place_official_read t LEFT JOIN place_lots_served l ON l.pnu = t.pnu WHERE NOT t.underground;"
         ))
         .context("DuckDB failed to read the served parcels, the register titles and the official road addresses")?;

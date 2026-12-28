@@ -91,15 +91,19 @@ JOIN place_road_titles t ON t.code = o.code AND t.road_name = o.road_name
  AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no
 GROUP BY ALL;
 
--- The one lot the official base gives it, when the served edition holds that lot.
+-- The one lot the official base gives it, when the served edition holds that lot: that of the addresses there are now,
+-- and only where there is none, the last one of those that ended.
 CREATE OR REPLACE TEMP TABLE place_road_official AS
-SELECT o.* EXCLUDE (code), min(t.code || substr(t.pnu, 11)) AS lot, min(t.pnu) AS official_pnu
-FROM place_road_asked o
-JOIN (SELECT p.*, coalesce(m.current_code, left(p.pnu, 10)) AS code
-      FROM place_official p LEFT JOIN place_remap m ON m.old_code = left(p.pnu, 10)) t
-  ON t.code = o.code AND t.road_name = o.road_name
- AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no
-GROUP BY ALL HAVING count(DISTINCT t.code || substr(t.pnu, 11)) = 1 AND bool_and(t.served);
+SELECT road_sido, road_sigungu, road_name, road_main_no, road_sub_no, min(lot) AS lot, min(pnu) AS official_pnu
+FROM (SELECT o.*, t.pnu, t.served, t.ended, t.code || substr(t.pnu, 11) AS lot,
+             bool_and(t.ended) OVER (PARTITION BY o.road_sido, o.road_sigungu, o.road_name, o.road_main_no, o.road_sub_no) AS all_ended
+      FROM place_road_asked o
+      JOIN (SELECT p.*, coalesce(m.current_code, left(p.pnu, 10)) AS code
+            FROM place_official p LEFT JOIN place_remap m ON m.old_code = left(p.pnu, 10)) t
+        ON t.code = o.code AND t.road_name = o.road_name
+       AND t.road_main_no = o.road_main_no AND t.road_sub_no = o.road_sub_no)
+WHERE ended = all_ended
+GROUP BY ALL HAVING count(DISTINCT lot) = 1 AND bool_and(served);
 
 CREATE OR REPLACE TEMP TABLE place_address_result AS
 SELECT o._row,

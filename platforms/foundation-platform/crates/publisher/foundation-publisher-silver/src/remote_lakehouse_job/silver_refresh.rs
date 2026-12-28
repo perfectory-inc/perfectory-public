@@ -510,6 +510,7 @@ async fn refresh_land(
                 changes,
                 &ingested,
                 runtime.rebuild.as_deref(),
+                export.keeps_ended,
             )?;
             releases.extend(changes_of_step(owed, step));
         }

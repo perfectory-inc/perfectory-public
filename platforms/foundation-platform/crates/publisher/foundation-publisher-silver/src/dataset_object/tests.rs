@@ -166,7 +166,7 @@ fn load_reference(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
          {reference}
          CREATE TEMP TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3', true)) \
            t(pnu, road_address_raw, served);
-         CREATE TEMP TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER);"
+         CREATE TEMP TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER, ended BOOLEAN);"
     ))?;
     Ok(())
 }

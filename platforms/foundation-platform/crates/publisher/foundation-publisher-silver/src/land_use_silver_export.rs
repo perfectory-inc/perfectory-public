@@ -596,6 +596,8 @@ pub struct ExportCommand {
     member_matches: fn(&str) -> bool,
     /// The export reads every member it converts, not the one there may be of a ZIP.
     pub reads_every_member: bool,
+    /// Its table keeps what an ended key last was, so the changes are read from the source's first day.
+    pub keeps_ended: bool,
     changes: Option<&'static land_changes::Changes>,
 }
 
@@ -607,6 +609,7 @@ impl ExportCommand {
             handoff_suffix: juso::HANDOFF_SUFFIX,
             member_matches,
             reads_every_member: true,
+            keeps_ended: table.keeps_ended,
             changes: None,
         }
     }
@@ -656,6 +659,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
                 handoff_suffix: crate::land_use_zone_area_silver_export::HANDOFF_SUFFIX,
                 member_matches: crate::land_use_zone_area_silver_export::converts_member,
                 reads_every_member: false,
+                keeps_ended: false,
                 changes: None,
             })
         }
@@ -679,6 +683,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         handoff_suffix: HANDOFF_SUFFIX,
         member_matches: lane.member_matches,
         reads_every_member: false,
+        keeps_ended: false,
         changes: lane.changes.as_ref(),
     })
 }
