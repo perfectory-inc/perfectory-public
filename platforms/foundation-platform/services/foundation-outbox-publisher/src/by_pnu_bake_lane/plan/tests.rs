@@ -293,7 +293,7 @@ fn a_lost_baseline_or_an_unexplained_large_change_publishes_nothing() {
     let explained = json!({"verdict": "explained_full", "explained_by": {"edition": "promoted"}});
     assert!(matches!(
         change_set(&explained, &served, ("800", "900")),
-        Ok(ChangeSet::ExplainedFull(_))
+        Ok(ChangeSet::ExplainedFull(why)) if why == "edition: promoted"
     ));
 }
 
