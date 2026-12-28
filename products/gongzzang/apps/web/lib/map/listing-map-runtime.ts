@@ -1,3 +1,4 @@
+import { debounce } from "es-toolkit";
 import type { Fault } from "@/lib/fault-line";
 import { DEAL_PRESS_LAYER_IDS } from "@/lib/map/deal-prices";
 import {
@@ -87,6 +88,7 @@ export async function setupMapboxRuntime(
 
   await waitForMapboxStyle(mb, isCancelled);
   if (isCancelled()) return;
+  cleanups.push(letMapRest(mb));
 
   // The runtime manifest (v2) is the one answer to what the map draws.
   const runtimeManifest = await loadFoundationPlatformVectorTileRuntimeManifest();
@@ -179,6 +181,30 @@ const drawnWithPictures = (container: HTMLElement | null) =>
 export function faultOf(error: unknown, container: HTMLElement | null): Fault {
   if (!(error instanceof LayersMissing)) return "map_failed";
   return drawnWithPictures(container) ? "map_raster_fallback" : "map_layers_missing";
+}
+
+/** How long after its last tile a map has let go of those it no longer shows, if it is going to. */
+const REST_AFTER_MS = 300;
+
+/**
+ * Lets the map come to rest. A tile it zoomed away from is held while its letters fade, and let go only as nothing fades
+ * or as the tiles are looked over: letters of Naver's own that stand in both tiles are put on and off at every frame, so
+ * the map draws without end and never says `idle`, which the list, the complexes in sight and the tags wait for. Setting
+ * what is set already has the tiles looked over.
+ */
+export function letMapRest(mb: MapboxGLLike): () => void {
+  const map = mb as {
+    on?: (event: string, handler: () => void) => void;
+    getRenderWorldCopies?: () => boolean;
+    setRenderWorldCopies?: (copies: boolean | undefined) => void;
+  };
+  const lookOver = debounce(
+    () => map.setRenderWorldCopies?.(map.getRenderWorldCopies?.()),
+    REST_AFTER_MS,
+  );
+  map.on?.("moveend", lookOver);
+  map.on?.("sourcedata", lookOver);
+  return () => lookOver.cancel();
 }
 
 async function waitForMapboxStyle(mb: MapboxGLLike, isCancelled: () => boolean): Promise<void> {
