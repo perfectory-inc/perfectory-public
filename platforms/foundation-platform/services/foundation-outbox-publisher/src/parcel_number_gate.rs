@@ -12,7 +12,7 @@
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{ensure, Context as _};
-use foundation_publisher_by_pnu::by_pnu_serving_pins::pins_at;
+use foundation_publisher_by_pnu::by_pnu_serving_pins::{past_of, pins_at};
 use foundation_publisher_core::lakehouse_catalog::catalog_from_env;
 use foundation_publisher_silver::{
     duckdb::Connection,
@@ -53,8 +53,8 @@ LEFT JOIN holders h USING (pnu) LEFT JOIN sentences s USING (pnu);";
 pub(crate) struct Bundle {
     pub(crate) gold: (TableName, SnapshotPin),
     pub(crate) numbers: SnapshotPin,
-    /// What the served bundle answers: its numbers, or its documents for one baked before them.
-    pub(crate) before: Option<(TableName, SnapshotPin)>,
+    /// The numbers the served bundle answers.
+    pub(crate) before: Option<SnapshotPin>,
 }
 
 /// A table another door of an edition is made of. Each of its rows is a parcel under the number it stands under, so the
@@ -206,14 +206,14 @@ fn compare(
 }
 
 /// 시도 -> what became of its numbers between `before` and `numbers`, and its `documents` that are not `drawn` or are
-/// `unrecorded`. A bundle served before the documents named their place says none, and its numbers count as they are.
+/// `unrecorded`.
 fn moved(connection: &Connection) -> anyhow::Result<BTreeMap<String, Moved>> {
     let mut statement = connection.prepare(
         "SELECT substr(coalesce(n.pnu, b.pnu), 1, 2) AS sido, \
            count(*) FILTER (WHERE b.pnu IS NULL), \
            count(*) FILTER (WHERE n.pnu IS NULL), \
            count(*) FILTER (WHERE n.place_id <> b.place_id), \
-           count(*) FILTER (WHERE n.pnu = b.pnu AND coalesce(n.place_id = b.place_id, TRUE)) \
+           count(*) FILTER (WHERE n.place_id = b.place_id) \
          FROM numbers n FULL JOIN before b ON n.pnu = b.pnu GROUP BY sido",
     )?;
     let rows = statement.query_map([], |row| {
@@ -364,10 +364,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let bundle = Bundle {
         gold: (table("GOLD_TABLE")?, baking(snapshot("GOLD_SNAPSHOT_ID")?)),
         numbers: baking(snapshot("NUMBERS_SNAPSHOT_ID")?),
-        before: match settings::one(&format!("{PREFIX}SERVED_TABLE"))? {
-            Some(_) => Some((
-                table("SERVED_TABLE")?,
-                SnapshotPin::tagged(snapshot("SERVED_SNAPSHOT_ID")?, reader_tag!("served-")),
+        before: match settings::one(&format!("{PREFIX}SERVED_SNAPSHOT_ID"))? {
+            Some(_) => Some(SnapshotPin::tagged(
+                snapshot("SERVED_SNAPSHOT_ID")?,
+                reader_tag!("served-"),
             )),
             None => None,
         },
@@ -397,11 +397,7 @@ pub(crate) async fn check(
     doors: &[Door],
 ) -> anyhow::Result<Found> {
     let (gold, gold_at) = bundle.gold;
-    let history = catalog
-        .load_main_snapshot_history(gold)
-        .await?
-        .with_context(|| format!("{gold} has no snapshot"))?;
-    let pins = pins_at(&history, gold_at.id())?;
+    let pins = pins_at(&past_of(catalog, gold, gold_at.id()).await?, gold_at.id())?;
     let pinned = |table: TableName| {
         pins.get(table.as_str())
             .map(|at| SnapshotPin::tagged(*at, reader_tag!("foundation-gold-input-")))
@@ -437,7 +433,13 @@ pub(crate) async fn check(
         before.push("place_id");
     }
     let served = match bundle.before {
-        Some((table, at)) => current(connection, table, at, &before, "TRUE")?,
+        Some(at) => current(
+            connection,
+            GOLD_PLACE_NUMBER.table_name,
+            at,
+            &before,
+            "TRUE",
+        )?,
         None => "SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS place_id WHERE FALSE".to_owned(),
     };
     connection.execute_batch(&format!(
@@ -586,7 +588,7 @@ mod tests {
             "INSERT INTO numbers VALUES ('98-1', 'd', '98'), ('98-2', 'e', '98'); \
              INSERT INTO documents VALUES ('98-1', 'd', '98'), ('98-2', 'e', '98'); \
              INSERT INTO before VALUES ('9999900000100010000', 'a'), ('9999900000100020000', 'b'), \
-               ('9999900000100030000', 'c'), ('98-1', NULL); \
+               ('9999900000100030000', 'c'), ('98-1', 'd'); \
              ALTER TABLE documents ADD COLUMN unrecorded BOOLEAN; \
              UPDATE documents SET unrecorded = place_unit = '98'; \
              CREATE TABLE drawn AS SELECT unnest(['9999900000100010000', '98-2', '98-9']) AS pnu;",
@@ -602,7 +604,6 @@ mod tests {
         assert_eq!(
             moved(&connection)?,
             BTreeMap::from([
-                // Served by documents that named no place yet.
                 ("98".to_owned(), counts(1, 0, 0, 1, 1, 2)),
                 ("99".to_owned(), counts(0, 1, 1, 1, 0, 0)),
             ])
