@@ -49,6 +49,9 @@ PUBLISHER = "/opt/foundation-platform/release/foundation-outbox-publisher"
 R2_ENV = "LAKEKEEPER_CANARY_R2_CREDENTIAL"
 WORK_ENV = "LAKEKEEPER_CANARY_WORK"
 ISSUER_PORT = 8080
+# Every image is in the engine before a container starts (scripts/ci/docker-pull.sh, which tries again): on 2026-12-28 the
+# first probe fetched its own, and one refused fetch failed the canary.
+NO_PULL = "--pull=never"
 # The containers of a run, by role: each one's network alias is its role.
 ROLES = ("postgres", "authz", "issuer", "catalog")
 
@@ -328,6 +331,9 @@ def up(commit: str, run: str) -> int:
     mask(list(secret_values(s).values()))
     state = {"run": run, "names": n, "secrets": s, "image": code_location_image(commit)}
     save_state(state)
+    fetched = [*(image for role, image in c["images"].items() if role != "reason"), state["image"]]
+    if subprocess.run(["bash", (ROOT / "scripts" / "ci" / "docker-pull.sh").as_posix(), *fetched], check=False).returncode != 0:
+        raise fail("the run's images could not be fetched")
     docker("network", "create", n["network"])
     r2_parts()
     stand(c, n, s, state["image"], declaration(c, run), os.environ[R2_ENV])
@@ -340,7 +346,7 @@ def stand(c: dict, n: dict, s: dict, image: str, declared_lake: dict, r2_credent
     another certificate authority (e2e/lanes/run.py, whose R2 is a stand-in's); none for the canary."""
     images = c["images"]
     network = ["--network", n["network"]]
-    docker("run", "-d", "--name", n["postgres"], *network, "--network-alias", "postgres",
+    docker("run", NO_PULL, "-d", "--name", n["postgres"], *network, "--network-alias", "postgres",
            *env_args({"POSTGRES_PASSWORD": s["master"]}), images["postgres"], env=with_env({"POSTGRES_PASSWORD": s["master"]}))
     # By its address: the server its image starts first, to initialise itself, answers on the socket alone and stops.
     wait_until("postgres", lambda: subprocess.run(["docker", "exec", n["postgres"], "pg_isready", "-U", "postgres", "-h", "127.0.0.1"],
@@ -356,23 +362,23 @@ def stand(c: dict, n: dict, s: dict, image: str, declared_lake: dict, r2_credent
            stdin=sql, env=with_env(bootstrap), quiet=True)
     print("lakekeeper-canary: the databases are made (database-bootstrap.sql)", flush=True)
 
-    docker("run", "--rm", *network, *env_args(authz_datastore(s)), images["authz"], "migrate",
+    docker("run", NO_PULL, "--rm", *network, *env_args(authz_datastore(s)), images["authz"], "migrate",
            env=with_env(authz_datastore(s)), quiet=True)
     # At prod's size: a canary on the whole runner passes what prod's task refuses.
     size = ["--cpus", str(prod_authz()["cpu"] / 1024), "--memory", f"{prod_authz()['memory']}m"]
-    docker("run", "-d", "--name", n["authz"], *network, "--network-alias", "authz", *size, *env_args(authz_settings(c, s)),
+    docker("run", NO_PULL, "-d", "--name", n["authz"], *network, "--network-alias", "authz", *size, *env_args(authz_settings(c, s)),
            images["authz"], "run", env=with_env(authz_settings(c, s)), quiet=True)
 
     issuer = {"JSON_CONFIG": json.dumps(issuer_config(c)), "SERVER_PORT": str(ISSUER_PORT)}
-    docker("run", "-d", "--name", n["issuer"], *network, "--network-alias", "issuer", "-p", f"127.0.0.1::{ISSUER_PORT}",
+    docker("run", NO_PULL, "-d", "--name", n["issuer"], *network, "--network-alias", "issuer", "-p", f"127.0.0.1::{ISSUER_PORT}",
            *env_args(issuer), images["issuer"], env=with_env(issuer))
     issuer_host = published(n["issuer"], ISSUER_PORT)
     wait_until("issuer", lambda: http_ok(f"http://{issuer_host}/{c['identity']['issuer_id']}/.well-known/openid-configuration"))
 
     settings = catalog_settings(c, s)
-    docker("run", "--rm", *network, *env_args(settings), images["catalog"], "migrate", env=with_env(settings), quiet=True)
+    docker("run", NO_PULL, "--rm", *network, *env_args(settings), images["catalog"], "migrate", env=with_env(settings), quiet=True)
     port = c["catalog"]["port"]
-    docker("run", "-d", "--name", n["catalog"], *network, *trust, "--network-alias", "catalog", "-p", f"127.0.0.1::{port}",
+    docker("run", NO_PULL, "-d", "--name", n["catalog"], *network, *trust, "--network-alias", "catalog", "-p", f"127.0.0.1::{port}",
            *env_args(settings), images["catalog"], "serve", env=with_env(settings), quiet=True)
     catalog_host = published(n["catalog"], port)
     wait_until("catalog", lambda: http_ok(f"http://{catalog_host}/health"))
@@ -388,7 +394,7 @@ def stand(c: dict, n: dict, s: dict, image: str, declared_lake: dict, r2_credent
         "LAKEHOUSE_RECONCILE_CLIENT_SECRET": s["clients"][operator],
         "LAKEHOUSE_RECONCILE_R2_CREDENTIAL": r2_credential,
     }
-    docker("run", "--rm", *network, *trust, "--entrypoint", PUBLISHER, *env_args(reconcile), image,
+    docker("run", NO_PULL, "--rm", *network, *trust, "--entrypoint", PUBLISHER, *env_args(reconcile), image,
            "reconcile-lakehouse-catalog", env=with_env(reconcile), quiet=True)
     print("lakekeeper-canary: the reconciler made the warehouse and the operator", flush=True)
 
@@ -414,12 +420,12 @@ def step(principal: str, arguments: list[str]) -> int:
             "LAKEHOUSE_CHECK_CLIENT_ID": client_id(operator),
             "LAKEHOUSE_CHECK_CLIENT_SECRET": s["clients"][operator],
         }
-        command = ["docker", "run", "--rm", *network, "--entrypoint", PUBLISHER, *env_args(values), state["image"], *arguments]
+        command = ["docker", "run", NO_PULL, "--rm", *network, "--entrypoint", PUBLISHER, *env_args(values), state["image"], *arguments]
     else:
         if principal not in c["identity"]["principals"]:
             raise fail(f"no principal {principal} in the canary contract")
         values = probe_environment(c, s, run, principal)
-        command = ["docker", "run", "--rm", *network, "-v", f"{STACK / 'probes'}:/probes:ro", "--tmpfs", "/work:exec",
+        command = ["docker", "run", NO_PULL, "--rm", *network, "-v", f"{STACK / 'probes'}:/probes:ro", "--tmpfs", "/work:exec",
                    "-w", "/probes", *env_args(values), c["images"]["probe"], "python", "/probes/probe.py", *arguments]
     return subprocess.run(command, env=with_env(values), check=False).returncode
 
