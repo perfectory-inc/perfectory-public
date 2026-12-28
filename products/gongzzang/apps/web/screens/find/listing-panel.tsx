@@ -131,7 +131,7 @@ function Sheet({
   const folded = useFolded(pnu);
   const deal = useDealRows(listing);
   const units = useOfferedUnits(listing);
-  const things = useOfferedThings(listing);
+  const things = useOfferedThings(view);
   const addresses = useListingAddresses(view);
   const { button, note, ask } = useContacting(view, office.data);
   useSeen(view);

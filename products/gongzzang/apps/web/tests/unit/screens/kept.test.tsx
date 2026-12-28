@@ -58,6 +58,7 @@ const listing = (id: string) => ({
   area: { land_m2: 1652.4, floor_m2: null, main: "land" },
   building: { built_year: null, floor: null, name: null },
   enclosing_complex_id: null,
+  industries: [],
   zone_name: null,
   organization_id: null,
   point: [127.123, 36.123],

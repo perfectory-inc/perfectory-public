@@ -97,6 +97,7 @@ function answer(path: string): Response {
       area: { floor_m2: null, land_m2: 330.5, main: "land" },
       point: null,
       unit_price: null,
+      industries: [],
       organization_id: null,
     });
   }

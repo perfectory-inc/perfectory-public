@@ -167,15 +167,17 @@ export interface OfferedThing {
 }
 
 /** 내놓은 건물·호실·땅마다 적힌 시설. 호실이 여럿이면 시설이 같은 것끼리 한 번만 말해요. */
-export function useOfferedThings({ spaces, parcels }: Listing): OfferedThing[] {
+export function useOfferedThings({ listing, industries }: ListingView): OfferedThing[] {
+  const { spaces, parcels } = listing;
   const t = useTranslations("listings");
   const words = useBuildingWords();
   const partsOf = useOfferedParts(spaces);
   const addresses = useAddresses(parcels.map(({ pnu }) => pnu));
   const built = [...new Set(spaces.map(({ pnu }) => pnu))];
   const registers = useQueries({ queries: built.map(parcelBuildingsQuery) });
+  const named = new Map(industries.map((one) => [`values.industry_codes.${one.code}`, one.name]));
   const rowsOf = (options: object) =>
-    optionRows({ ...options }, (key) => wordOf(t, key) ?? null, t("yes"));
+    optionRows({ ...options }, (key) => named.get(key) ?? wordOf(t, key) ?? null, t("yes"));
 
   const violation = useTranslations("find.listing")("violation");
   const units = spaces.filter(isUnit);
