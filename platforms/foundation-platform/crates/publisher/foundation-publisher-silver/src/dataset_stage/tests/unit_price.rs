@@ -1,12 +1,15 @@
 //! The unit price folder on the building folder's synthetic registers: what a document says of its units, a partial run
-//! builds what a whole one would, and a parcel's prices follow it to its new number.
+//! builds what a whole one would, a parcel's prices are its place's under any number it has held, and a number no place
+//! holds is in no document.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use duckdb::Connection;
 use serde_json::{json, Value};
 
-use super::building_profile::{parcel, setup, BEFORE, EDITION, PRICES, TITLES, UNITS};
+use super::building_profile::{
+    parcel, place, setup, BEFORE, EDITION, NUMBERS, PRICES, TITLES, UNITS,
+};
 use crate::{
     dataset_stage::DatasetStage,
     duckdb_parquet_stage::open_engine,
@@ -20,8 +23,8 @@ fn folder() -> anyhow::Result<&'static DatasetStage> {
     crate::dataset_folders::stage("by-pnu/unit-price")
 }
 
-/// Each built (parcel, building)'s units, place and digest.
-type Rows = BTreeMap<(String, String), (String, Option<String>, String)>;
+/// Each built (place, building)'s units, the number it shows and its digest.
+type Rows = BTreeMap<(String, String), (String, String, String)>;
 
 fn build(
     stage: &dyn KindVersionsStage,
@@ -35,7 +38,7 @@ fn build(
         "2099-01-01T00:00:00Z",
     )?;
     let rows: Vec<_> = connection
-        .prepare("SELECT pnu, building_id, units_json, place_id, row_digest FROM built")?
+        .prepare("SELECT place_id, building_id, units_json, pnu, row_digest FROM built")?
         .query_map([], |row| {
             Ok((
                 (row.get(0)?, row.get(1)?),
@@ -44,7 +47,7 @@ fn build(
         })?
         .collect::<Result<_, _>>()?;
     let keyed: Rows = rows.iter().cloned().collect();
-    assert_eq!(keyed.len(), rows.len(), "one row per parcel and building");
+    assert_eq!(keyed.len(), rows.len(), "one row per place and building");
     Ok(keyed)
 }
 
@@ -74,14 +77,14 @@ INSERT INTO silver_unit_official_price BY NAME SELECT * FROM (VALUES ('u1', '209
   ('u1', '20990101', 200), ('u2', '20990101', 300), ('u3', '20990101', 400), ('u4', '20990101', 500), \
   ('u9', '20990101', 600)) v(mgm_bldrgst_pk, base_date, price_won);";
 
-/// A document's parcel, whether it is of a building, its units' histories and their ids.
+/// A document's place, whether it is of a building, its units' histories and their ids.
 type Said = (String, bool, Value, Vec<String>);
 
-/// What the documents of [`SPELLED`] say.
-fn spelled() -> anyhow::Result<Vec<Said>> {
-    documents(folder()?, &[], SPELLED)?
+/// What the documents of [`SPELLED`] say after `change`.
+fn spelled(change: &str) -> anyhow::Result<Vec<Said>> {
+    documents(folder()?, &[], &format!("{SPELLED} {change}"))?
         .into_iter()
-        .map(|((pnu, building), (units, ..))| {
+        .map(|((place, building), (units, ..))| {
             let units: Vec<Value> = serde_json::from_str(&units)?;
             let ids = units
                 .iter()
@@ -91,18 +94,18 @@ fn spelled() -> anyhow::Result<Vec<Said>> {
                 .iter()
                 .map(|unit| unit["official_price_history"].clone())
                 .collect();
-            Ok((pnu, building != UNLINKED, histories, ids))
+            Ok((place, building != UNLINKED, histories, ids))
         })
         .collect()
 }
 
 #[test]
 fn a_document_holds_the_prices_of_its_building_s_units() -> anyhow::Result<()> {
-    let built = spelled()?;
+    let built = spelled("")?;
     let [(first, true, linked, _), (second, false, unlinked, ids)] = built.as_slice() else {
         anyhow::bail!("one building's document and one of the units of none: {built:?}");
     };
-    assert_eq!((first, second), (&parcel(1), &parcel(2)));
+    assert_eq!((first, second), (&place(1), &place(2)));
     // The newest reference date first.
     assert_eq!(
         *linked,
@@ -132,7 +135,8 @@ fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
         ("UPDATE silver_building_register_title SET mgm_bldrgst_pk = 't2' WHERE mgm_bldrgst_pk = 't1'; \
           UPDATE silver_building_register_unit SET building_mgm_bldrgst_pk = 't2';", 1),
         ("UPDATE silver_building_register_title SET pnu = '9999910100100030000' WHERE mgm_bldrgst_pk = 't1';", 1),
-        ("UPDATE gold_place_id_bridge SET place_id = 'another-' || place_id;", 0),
+        ("UPDATE gold_place_id_registry SET place_id = 'another-' || place_id; \
+          UPDATE gold_place_number SET place_id = 'another-' || place_id;", 0),
     ] {
         assert_eq!(before.intersection(&digests(change)?).count(), kept, "{change}");
     }
@@ -147,6 +151,10 @@ fn a_partial_run_builds_what_a_whole_one_would() -> anyhow::Result<()> {
         (UNITS, "UPDATE silver_building_register_unit SET building_link_reason = 'refused' WHERE mgm_bldrgst_pk = 'u12';"),
         (PRICES, "UPDATE silver_unit_official_price SET price_won = 999 WHERE mgm_bldrgst_pk IN ('u5', 'u6', 'u7');"),
         (PRICES, "DELETE FROM silver_unit_official_price WHERE mgm_bldrgst_pk IN ('u8', 'u9');"),
+        // A parcel under a new number.
+        (NUMBERS, "UPDATE gold_place_id_registry SET current_code = '9999910100100980000' WHERE current_code = '9999910100100020000'; \
+            INSERT INTO gold_place_number SELECT * REPLACE ('9999910100100980000' AS pnu) FROM gold_place_number \
+              WHERE pnu = '9999910100100020000';"),
     ] {
         let whole = documents(folder()?, &[], change)?;
         let connection = open_engine(None, None)?;
@@ -159,13 +167,13 @@ fn a_partial_run_builds_what_a_whole_one_would() -> anyhow::Result<()> {
             &|| setup(&connection, &[], change),
         )?;
         let named: BTreeSet<String> = connection
-            .prepare("SELECT pnu FROM targets")?
+            .prepare("SELECT place_id FROM targets")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         assert!(!named.is_empty() && named.len() < 8, "{change}: {named:?}");
         let part = |rows: &Rows, named_ones: bool| -> Rows {
             rows.iter()
-                .filter(|((pnu, _), _)| named.contains(pnu) == named_ones)
+                .filter(|((place, _), _)| named.contains(place) == named_ones)
                 .map(|(key, row)| (key.clone(), row.clone()))
                 .collect()
         };
@@ -175,7 +183,8 @@ fn a_partial_run_builds_what_a_whole_one_would() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The registers still name the number a parcel stood under before: its prices are under the number it stands under now.
+/// The registers still name the number a parcel stood under before: its prices are its place's, under the number it shows
+/// now.
 #[test]
 fn a_parcel_s_prices_follow_it_to_its_new_number() -> anyhow::Result<()> {
     let now = parcel(1);
@@ -185,6 +194,36 @@ fn a_parcel_s_prices_follow_it_to_its_new_number() -> anyhow::Result<()> {
     );
     let moved = documents(folder()?, &[BEFORE], &change)?;
     assert_eq!(moved, documents(folder()?, &[], "")?);
+    Ok(())
+}
+
+/// A unit on it is in no document, unless a building on a parcel of ours claims it.
+#[test]
+fn a_number_no_place_holds_is_in_no_document() -> anyhow::Result<()> {
+    let change = format!(
+        "UPDATE silver_building_register_unit SET pnu = '{BEFORE}' WHERE mgm_bldrgst_pk IN ('u1', 'u2');"
+    );
+    let said: Vec<_> = spelled(&change)?
+        .into_iter()
+        .map(|(place, of_a_building, histories, _)| (place, of_a_building, histories))
+        .collect();
+    let prices = |rows: &[(&str, i64)]| {
+        let rows = rows
+            .iter()
+            .map(|(date, won)| json!({"base_date": date, "price_won": won}));
+        json!([rows.collect::<Vec<_>>()])
+    };
+    assert_eq!(
+        said,
+        [
+            (
+                place(1),
+                true,
+                prices(&[("20990101", 200), ("20980101", 100)])
+            ),
+            (place(2), false, prices(&[("20990101", 400)])),
+        ]
+    );
     Ok(())
 }
 

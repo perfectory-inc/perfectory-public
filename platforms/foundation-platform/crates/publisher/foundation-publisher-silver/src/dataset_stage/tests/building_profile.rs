@@ -22,7 +22,7 @@ pub(super) const UNITS: &str = "silver.building_register_unit";
 const FLOORS: &str = "silver.building_register_floor";
 const AREAS: &str = "silver.building_register_unit_area";
 const SEWAGE: &str = "silver.building_register_sewage_facility";
-const NUMBERS: &str = "gold.place_number";
+pub(super) const NUMBERS: &str = "gold.place_number";
 pub(super) const PRICES: &str = "silver.unit_official_price";
 /// The number the first parcel stood under before, in the test that gives it one.
 pub(super) const BEFORE: &str = "9999910100100990000";
@@ -31,7 +31,7 @@ pub(super) fn parcel(lot: u32) -> String {
     format!("999991010010{lot:03}0000")
 }
 
-fn place(lot: u32) -> String {
+pub(super) fn place(lot: u32) -> String {
     format!("place-{}", parcel(lot))
 }
 
@@ -91,23 +91,6 @@ pub(super) fn setup(connection: &Connection, before: &[&str], change: &str) -> a
         .zip(&numbers)
         .map(|(place, held)| (place.as_str(), &held[held.len() - 1][..10], held.as_slice()))
         .collect();
-    let line = |place: &str, code: &str, until: &str| {
-        format!(
-            "('parcel', '99', '{place}', '{code}', '2098-01-01', {until}, 'synthetic-release', \
-             TIMESTAMP '2099-01-01', 1)"
-        )
-    };
-    let lines = places
-        .iter()
-        .zip(&parcels)
-        .map(|(place, pnu)| line(place, pnu, "NULL"))
-        .chain(
-            before
-                .iter()
-                .map(|code| line(&places[0], code, "'2099-01-01'")),
-        )
-        .collect::<Vec<_>>()
-        .join(", ");
     let mut tables = String::new();
     for table in [TITLES, UNITS, FLOORS, AREAS, SEWAGE, PRICES] {
         let columns = contract(table)?
@@ -129,14 +112,8 @@ pub(super) fn setup(connection: &Connection, before: &[&str], change: &str) -> a
         .collect::<Vec<_>>()
         .join(", ");
     Ok(connection.execute_batch(&format!(
-        "{places} {bridge} INSERT INTO gold_place_id_bridge VALUES {lines}; \
-         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
-           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         INSERT INTO silver_legal_dong_code_change VALUES \
-           ('pair', '9999910900', '9999910100', 'eupmyeondong', '2099-01-01', 'official:x'); \
-         {tables} {rows} {change}",
+        "{places} {tables} {rows} {change}",
         places = crate::place_door::test_places(&standing),
-        bridge = crate::place_id_join::TEST_BRIDGE,
         rows = ROWS
             .replace("@parcels@", &listed)
             .replace("@application@", APPLICATION),
