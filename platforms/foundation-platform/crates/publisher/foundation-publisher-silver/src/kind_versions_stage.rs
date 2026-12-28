@@ -580,7 +580,9 @@ fn spool_in_any_order(
         "{PLACES_SOURCE} holds no parcel that stands today"
     );
     let sidos = spool_sidos(dir, &format!("served{suffix}"))?;
-    if !stage.by_place() {
+    if stage.by_place() {
+        place_door::leave_door(connection, suffix, &dir_text)?;
+    } else {
         let at = Instant::now();
         leave_renumbering(connection, source, suffix, &served_glob)?;
         read_millis.insert(CODE_CHANGE_SOURCE.to_string(), elapsed(at));
@@ -763,11 +765,14 @@ pub fn spool_base(
         });
     }
     // The parcels and the code change table stand where the new side read them.
-    if !stage.by_place() {
-        connection.execute_batch(&format!(
+    connection.execute_batch(&if stage.by_place() {
+        let door = place_door::DOOR;
+        format!("CREATE OR REPLACE TEMP VIEW {door}{BASE_SUFFIX} AS FROM {door};")
+    } else {
+        format!(
             "CREATE OR REPLACE TEMP TABLE renumbering{BASE_SUFFIX} AS SELECT src, dst FROM renumbering;"
-        ))?;
-    }
+        )
+    })?;
     let mut base = BaseSpool::default();
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         let of_moved = |set: &&RowSet| set.inputs().iter().any(|input| moved.contains(*input));
