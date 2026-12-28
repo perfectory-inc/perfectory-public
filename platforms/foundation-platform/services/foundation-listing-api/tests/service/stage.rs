@@ -23,6 +23,7 @@ use foundation_listing_api::{
     place::Places,
     router, AppState,
 };
+use foundation_shared_kernel::industry_codes::industry_codes;
 use serde_json::{json, Value};
 use service_shell::Identities;
 use sqlx::PgPool;
@@ -125,6 +126,7 @@ impl Stage {
             &AppState {
                 pool: pool.clone(),
                 contract: Arc::new(Contract::load()?),
+                industries: Arc::new(industry_codes()?),
                 properties: Arc::new(Properties::declared(&schema()?)?),
                 members: Arc::new(MemberService::new(&others.uri(), SECRET.to_owned())?),
                 places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),

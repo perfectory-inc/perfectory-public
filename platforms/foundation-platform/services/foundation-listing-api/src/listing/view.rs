@@ -1,5 +1,7 @@
 //! What is read of a listing: the public's, and its lister's own with where it stands.
 
+use std::collections::BTreeSet;
+
 use axum::{
     extract::State as Shared,
     http::{
@@ -9,6 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use foundation_shared_kernel::industry_codes::IndustryCodes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use service_shell::{Caller, GuestOrMember, Json, Path, Query, Violation};
@@ -21,7 +24,7 @@ use super::{
     store::document,
 };
 use crate::{
-    fields::Fields,
+    fields::{lines, Fields},
     members::OrganizationKind,
     openapi, photo,
     refusal::Reason,
@@ -45,6 +48,8 @@ pub struct ListingView {
     pub area: Area,
     /// 대장에 적힌 건물. 토지 매물이면 셋 다 null.
     pub building: Building,
+    /// 내놓은 것에 적힌 업종 코드(`industry_codes`)와 그 이름, 코드 차례로 한 번씩. 적은 것이 없으면 비어 있다.
+    pub industries: Vec<Industry>,
     /// 맨 앞 필지의 주된 용도지역 이름. 모르면 null.
     #[schema(required = true)]
     pub zone_name: Option<String>,
@@ -108,6 +113,32 @@ pub struct Building {
     pub floor: Option<String>,
 }
 
+/// 한국표준산업분류의 업종 하나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Industry {
+    /// 코드, 두 자리부터 다섯 자리.
+    pub code: String,
+    /// 이름.
+    pub name: String,
+}
+
+/// The industries `fields` say by code, each once, as `codes` name them.
+fn industries(codes: &IndustryCodes, fields: &Fields) -> Vec<Industry> {
+    let said: BTreeSet<&str> = lines(fields, "spaces")
+        .filter_map(|space| space.get("facilities")?.get("industry_codes")?.as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    said.into_iter()
+        .filter_map(|code| {
+            Some(Industry {
+                code: code.to_owned(),
+                name: codes.codes.get(code)?.clone(),
+            })
+        })
+        .collect()
+}
+
 /// ㎡당 값: 매매가나 월세를 면적으로 나눈 것. ㎡당 값의 차례가 이것으로 선다.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct UnitPrice {
@@ -146,7 +177,13 @@ struct Placed {
 impl Placed {
     /// The answer of the listing that says `listing` there; `out` is whether that is the version that is out, whose price
     /// the unit price is.
-    fn view(self, listing: Value, photos: Option<photo::SignedPhotos>, out: bool) -> ListingView {
+    fn view(
+        self,
+        listing: Value,
+        industries: Vec<Industry>,
+        photos: Option<photo::SignedPhotos>,
+        out: bool,
+    ) -> ListingView {
         ListingView {
             listing,
             point: self.lon.zip(self.lat).map(Into::into),
@@ -161,6 +198,7 @@ impl Placed {
                 name: self.building_name,
                 floor: self.floor_label,
             },
+            industries,
             zone_name: self.zone_name,
             enclosing_complex_id: self.enclosing_complex_id,
             unit_price: self
@@ -331,6 +369,7 @@ impl PublicRow {
         } else {
             photo::signed(state, &self.body.0, most).await?
         };
+        let industries = industries(&state.industries, &self.body.0);
         let listing = document(
             self.listing_id,
             self.version,
@@ -338,7 +377,7 @@ impl PublicRow {
             self.updated_at,
             self.body.0,
         );
-        Ok(self.placed.view(listing, photos, true))
+        Ok(self.placed.view(listing, industries, photos, true))
     }
 }
 
@@ -414,6 +453,7 @@ impl OwnRow {
     pub async fn view(self, state: &AppState, most: usize) -> Answer<ListingView> {
         let photos = photo::signed(state, &self.body.0, most).await?;
         let missing = state.contract.missing(&self.body.0);
+        let industries = industries(&state.industries, &self.body.0);
         let listing = document(
             self.listing_id,
             self.version,
@@ -454,7 +494,7 @@ impl OwnRow {
                 co_brokerage: self.co_brokerage,
                 missing,
             }),
-            ..placed.view(listing, photos, out)
+            ..placed.view(listing, industries, photos, out)
         })
     }
 }
@@ -543,4 +583,27 @@ pub(crate) async fn one(
     }
     let row = public(&state.pool, listing_id, reader).await?;
     Ok(Json(row.view(&state, usize::MAX).await?).into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use foundation_shared_kernel::industry_codes::industry_codes;
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_industry_a_listing_says_by_code_is_named_once() -> anyhow::Result<()> {
+        let fields: Fields = serde_json::from_value(json!({ "spaces": [
+            { "facilities": { "industry_codes": ["259", "011"] } },
+            { "facilities": { "industry_codes": ["259", "no such code"] } },
+            {},
+        ] }))?;
+        let named: Vec<String> = industries(&industry_codes()?, &fields)
+            .into_iter()
+            .map(|one| format!("{} {}", one.code, one.name))
+            .collect();
+        assert_eq!(named, ["011 작물 재배업", "259 기타 금속 가공제품 제조업"]);
+        Ok(())
+    }
 }

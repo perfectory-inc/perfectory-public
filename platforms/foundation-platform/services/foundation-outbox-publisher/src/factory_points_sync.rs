@@ -15,8 +15,7 @@ use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
-use foundation_publisher_silver::industry_codes::industry_codes;
-use foundation_shared_kernel::settings;
+use foundation_shared_kernel::{industry_codes::industry_codes, settings};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use serde::{Deserialize, Serialize};
 use serde_json::json;

@@ -9,6 +9,9 @@ pub mod settings;
 /// Strongly typed identifiers shared across contexts.
 pub mod ids;
 
+/// The codes and names of 한국표준산업분류.
+pub mod industry_codes;
+
 /// Image and document media: magic-byte format detection and content-addressed object keys.
 pub mod media;
 
