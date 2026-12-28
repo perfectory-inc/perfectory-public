@@ -121,6 +121,8 @@ export function SearchSuggest({
         )}
       </Group>
       <Popover
+        // 고를 것이 아닌 곳을 눌러도 초점은 칸에 남는다. 초점이 떠나면 목록이 닫힌다.
+        onMouseDown={(event) => event.preventDefault()}
         offset={6}
         className={({ isEntering, isExiting }) =>
           `${cls("popover", { window: true }, { isEntering, isExiting })} ${cls("popover__in", { wide: true })}`
@@ -129,10 +131,7 @@ export function SearchSuggest({
         <Scroll>
           <ListBox
             aria-label={label}
-            className="search-suggest__list"
-            renderEmptyState={() => (
-              <div className="search-suggest__empty">{loading ? "찾고 있어요" : none}</div>
-            )}
+            className={cls("search-suggest__list", { empty: found.length === 0 })}
           >
             {found.map(({ title, items }) => (
               <ListBoxSection key={title} id={title}>
@@ -171,6 +170,12 @@ export function SearchSuggest({
               </ListBoxSection>
             ))}
           </ListBox>
+          {/* 목록 안에 두면 고를 수 있는 줄이 된다. */}
+          {found.length === 0 ? (
+            <div role="status" className="search-suggest__empty">
+              {loading ? "찾고 있어요" : none}
+            </div>
+          ) : null}
         </Scroll>
       </Popover>
     </ComboBox>

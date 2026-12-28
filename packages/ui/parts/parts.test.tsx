@@ -123,13 +123,19 @@ const Yearly = ({ onPick }: Pick<LineChartProps, "onPick">) => (
 const Search = ({
   onPick,
   groups = FOUND,
+  loading = false,
 }: {
   onPick: (id: string) => void;
   groups?: typeof FOUND;
+  loading?: boolean;
 }) => {
   const [value, onChange] = useState("");
   return (
-    <SearchSuggest label="지역" none="찾은 곳이 없어요" {...{ value, onChange, groups, onPick }} />
+    <SearchSuggest
+      label="지역"
+      none="찾은 곳이 없어요"
+      {...{ value, onChange, groups, onPick, loading }}
+    />
   );
 };
 
@@ -774,6 +780,25 @@ test("SearchSuggest 는 한글을 짓는 중의 Enter 로 고르지 않고, 없�
   await userEvent.type(screen.getByRole("combobox"), "가{Enter}");
   expect(screen.getByText("찾은 곳이 없어요")).toBeTruthy();
   expect(pick).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["찾고 있어요", true],
+  ["찾은 곳이 없어요", false],
+])("SearchSuggest 의 「%s」는 고르는 줄이 아니고, 눌러도 그대로 있다", async (says, loading) => {
+  const { rerender } = show(<Search onPick={noop} groups={[]} loading={loading} />);
+  await userEvent.type(screen.getByRole("combobox"), "가");
+  expect(screen.queryByRole("option")).toBeNull();
+  await userEvent.click(screen.getByText(says));
+  expect(screen.getByRole("status").textContent).toBe(says);
+  expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  rerender(
+    <main>
+      <Search onPick={noop} />
+    </main>,
+  );
+  expect(screen.getAllByRole("option")).not.toHaveLength(0);
+  expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("LineChart 는 화살표 키로 한 해씩 옮기고, 빈 해에서 선을 끊고, 손끝에 가까운 점을 고른다", () => {
