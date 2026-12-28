@@ -71,6 +71,9 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=e2e -addext keyUsage
 openssl req -newkey rsa:2048 -nodes -subj /CN=edge -keyout "$RUN/edge.key" -out "$RUN/edge.csr" 2>/dev/null
 openssl x509 -req -in "$RUN/edge.csr" -CA "$RUN/ca.pem" -CAkey "$RUN/ca.key" -CAcreateserial -days 2 \
   -extfile <(printf 'subjectAltName=%s\nauthorityKeyIdentifier=keyid' "$names") -out "$RUN/edge.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj /CN=db -keyout "$RUN/db.key" -out "$RUN/db.csr" 2>/dev/null
+openssl x509 -req -in "$RUN/db.csr" -CA "$RUN/ca.pem" -CAkey "$RUN/ca.key" -CAcreateserial -days 2 \
+  -extfile <(printf 'subjectAltName=DNS:db\nauthorityKeyIdentifier=keyid') -out "$RUN/db.pem" 2>/dev/null
 chmod 644 "$RUN"/*.pem "$RUN/edge.key"; chmod 755 "$RUN"
 
 # What the tax office says of the one business: its status code, none for a number it does not know.
@@ -132,7 +135,7 @@ LOGIN_TOKEN="$(tr -d '\n' <"$RUN/tokens/login")"; export LOGIN_TOKEN
 compose up --detach --wait zitadel
 config="$identity/config"
 export TF_VAR_zitadel_host=zitadel TF_VAR_zitadel_port=8080 TF_VAR_issuer_host="$ISSUER_HOST" \
-  PG_CONN_STR="postgres://zitadel_config:$SECRET@db:5432/zitadel_config?sslmode=require" \
+  PG_CONN_STR="postgres://zitadel_config:$SECRET@db:5432/zitadel_config?sslmode=verify-full&sslrootcert=/e2e/ca.pem" \
   TF_VAR_state_passphrase="$SECRET" TF_VAR_smtp_user=e2e TF_VAR_smtp_password=e2e TF_VAR_member_idps='{}' TF_VAR_recoveries='[]' TF_VAR_sign_outs='[]' \
   TF_VAR_staff_owner="{\"email\":\"$STAFF_LOGIN\"}" \
   TF_VAR_load_members_credentials="{\"password\":\"$PASSWORD\"}" TF_VAR_owner_trial_credentials="{\"password\":\"$PASSWORD\"}"

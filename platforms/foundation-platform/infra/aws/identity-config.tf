@@ -286,7 +286,11 @@ resource "aws_ecs_task_definition" "identity_config" {
   volume {
     name = "results"
   }
+  volume {
+    name = module.database_trust.volume
+  }
   container_definitions = jsonencode([
+    merge(module.database_trust.container, { logConfiguration = local.identity_logs }),
     {
       # The service's Zitadel, for this task alone (see the top of this file).
       name             = "zitadel"
@@ -296,6 +300,8 @@ resource "aws_ecs_task_definition" "identity_config" {
       environment      = local.zitadel_environment
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
+      dependsOn        = [module.database_trust.after]
+      mountPoints      = [module.database_trust.mount]
       healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },
@@ -307,7 +313,7 @@ resource "aws_ecs_task_definition" "identity_config" {
       command = [join(" ", [
         "set -eu; cd /work;",
         "printf '%s  main.tf\\n%s  .terraform.lock.hcl\\n' \"$CONFIG_MAIN_SHA256\" \"$CONFIG_LOCK_SHA256\" | sha256sum -c -;",
-        "export PG_CONN_STR=\"postgres://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME?sslmode=require\";",
+        "export PG_CONN_STR=\"postgres://$DATABASE_USER:$DATABASE_PASSWORD@$DATABASE_HOST:$DATABASE_PORT/$DATABASE_NAME?sslmode=verify-full&sslrootcert=${module.database_trust.file}\";",
         "tofu init -input=false -no-color -lockfile=readonly;",
         # The sign-in proof walks the public issuer, which is the service's Zitadel: it runs after the service has
         # its new definition (identity.tf identity_sign_in_proof, PROOF_ONLY=1), never before, where an old service
@@ -346,7 +352,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         { name = "TF_VAR_owner_trial_credentials", valueFrom = aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn },
       ]
       dependsOn        = [{ containerName = "zitadel", condition = "HEALTHY" }]
-      mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }]
+      mountPoints      = [{ sourceVolume = "results", containerPath = "/results" }, module.database_trust.mount]
       logConfiguration = local.identity_logs
     },
     {

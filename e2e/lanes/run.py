@@ -124,7 +124,7 @@ def main(argv: list[str]) -> int:
     names = {**canary.names("lanes"), "network": NETWORK}
     secrets = canary.run_secrets(c)
     canary.mask(list(canary.secret_values(secrets).values()))
-    canary.stand(c, names, secrets, images["code-location"], canary.declaration(c, "lanes"),
+    canary.stand(work, c, names, secrets, images["code-location"], canary.declaration(c, "lanes"),
                  f"{ACCOUNT}:{ACCOUNT}:{ACCOUNT}:{ACCOUNT}", trust)
 
     # What a lane's run reads of AWS: its catalog client and its database's login.
@@ -183,7 +183,8 @@ for path in root.rglob("*"):
     # A run refuses keys in its environment: on AWS it has its task's role.
     (work / "credentials").write_text("[default]\naws_access_key_id = e2e\naws_secret_access_key = e2e\n", encoding="utf-8")
     environment = {"AWS_REGION": region, "AWS_DEFAULT_REGION": region, "AWS_SHARED_CREDENTIALS_FILE": "/credentials",
-                   "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt"}
+                   "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt",
+                   "PGSSLROOTCERT": "/etc/ssl/certs/ca-certificates.crt"}
     failed = [lane for lane in lanes if not through(
         lane, said[lane].RUNS, images, platform, work, trust, environment, place)]
     if not failed:

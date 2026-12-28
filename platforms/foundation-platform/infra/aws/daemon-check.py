@@ -7,7 +7,7 @@ import psycopg2
 
 keys = {"host": "HOST", "port": "PORT", "dbname": "DB", "user": "USERNAME", "password": "PASSWORD"}
 at = {key: os.environ["DAGSTER_PG_" + name] for key, name in keys.items()}
-asked = psycopg2.connect(sslmode="require", connect_timeout=10, **at).cursor()
+asked = psycopg2.connect(sslmode="verify-full", connect_timeout=10, **at).cursor()
 asked.execute(
     "SELECT daemon_id, timestamp > localtimestamp - interval '30 minutes' FROM daemon_heartbeats ORDER BY timestamp DESC"
 )

@@ -96,7 +96,11 @@ resource "aws_ecs_task_definition" "member_import" {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
   }
+  volume {
+    name = module.database_trust.volume
+  }
   container_definitions = jsonencode([
+    merge(module.database_trust.container, { logConfiguration = local.identity_logs }),
     {
       # The service's Zitadel, for this task alone.
       name             = "zitadel"
@@ -106,6 +110,8 @@ resource "aws_ecs_task_definition" "member_import" {
       environment      = local.zitadel_environment
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
+      dependsOn        = [module.database_trust.after]
+      mountPoints      = [module.database_trust.mount]
       healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },
@@ -119,7 +125,7 @@ resource "aws_ecs_task_definition" "member_import" {
       environment = [
         { name = "ZITADEL_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
         { name = "ISSUER_HOST", value = local.identity_issuer.host },
-        { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL", value = "postgres://${local.foundation.member_import_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-member-import" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL", value = "postgres://${local.foundation.member_import_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=verify-full&application_name=foundation-member-import" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_PAPERS", value = local.papers_url },

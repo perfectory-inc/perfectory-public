@@ -70,10 +70,12 @@ locals {
     { name = "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", value = tostring(local.contract.database.connection_budget.clients.zitadel.per_task) },
     { name = "ZITADEL_DATABASE_POSTGRES_DATABASE", value = local.zitadel.database },
     { name = "ZITADEL_DATABASE_POSTGRES_USER_USERNAME", value = local.zitadel.username },
-    { name = "ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE", value = "require" },
+    { name = "ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE", value = "verify-full" },
+    { name = "ZITADEL_DATABASE_POSTGRES_USER_SSL_ROOTCERT", value = module.database_trust.file },
     # `init` runs as the same login on the database the bootstrap made (Zitadel's docs, Database: an existing database).
     { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME", value = local.zitadel.username },
-    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE", value = "require" },
+    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE", value = "verify-full" },
+    { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_ROOTCERT", value = module.database_trust.file },
     { name = "ZITADEL_DATABASE_POSTGRES_ADMIN_EXISTINGDATABASE", value = local.zitadel.database },
     # Login V2 (its own container, below) is the login (upstream deploy/compose/docker-compose.yml). Forced only as a new
     # instance's default: the configuration names each app's login version and then lifts it (identity-zitadel
@@ -374,12 +376,18 @@ resource "aws_ecs_task_definition" "identity_setup" {
   volume {
     name = "tokens"
   }
+  volume {
+    name = module.database_trust.volume
+  }
   container_definitions = jsonencode([
+    merge(module.database_trust.container, { logConfiguration = local.identity_logs }),
     {
       name             = "init"
       image            = local.identity_images.zitadel
       essential        = false
       command          = ["init"]
+      dependsOn        = [module.database_trust.after]
+      mountPoints      = [module.database_trust.mount]
       environment      = concat(local.zitadel_environment, local.zitadel_migrates)
       secrets          = local.zitadel_secrets
       logConfiguration = local.identity_logs
@@ -408,7 +416,7 @@ resource "aws_ecs_task_definition" "identity_setup" {
       secrets = concat(local.zitadel_secrets, [
         { name = "ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_owner.arn}:password::" },
       ])
-      mountPoints      = [{ sourceVolume = "tokens", containerPath = "/tokens" }]
+      mountPoints      = [{ sourceVolume = "tokens", containerPath = "/tokens" }, module.database_trust.mount]
       logConfiguration = local.identity_logs
     },
     {
@@ -617,7 +625,11 @@ resource "aws_ecs_task_definition" "identity" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
+  volume {
+    name = module.database_trust.volume
+  }
   container_definitions = jsonencode([
+    merge(module.database_trust.container, { logConfiguration = local.identity_logs }),
     {
       # Listens on every interface at ZITADEL_PORT: v4 has no listen address setting (`zitadel start --help`: --port
       # only), so the port is what is named.
@@ -627,6 +639,8 @@ resource "aws_ecs_task_definition" "identity" {
       command         = ["start", "--masterkeyFromEnv", "--tlsMode", "external"]
       environment     = local.zitadel_environment
       secrets         = local.zitadel_secrets
+      dependsOn       = [module.database_trust.after]
+      mountPoints     = [module.database_trust.mount]
       linuxParameters = { initProcessEnabled = true }
       # Its image holds the one program, whose only probe reads the database too (/debug/ready; v4.23.2 cmd/ready). A copy
       # is replaced only after 180 seconds of it, so a database that is away for a moment does not take the service along.

@@ -31,6 +31,11 @@ output "container" {
   }
 }
 
+output "file" {
+  description = "The roots, where a container that mounts them reads them."
+  value       = local.file
+}
+
 output "mount" {
   description = "What a container that asks the database mounts."
   value       = { sourceVolume = local.volume, containerPath = "/${local.volume}", readOnly = true }

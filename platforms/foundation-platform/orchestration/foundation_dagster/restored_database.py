@@ -140,7 +140,7 @@ def address(rds, name, log, sleep, clock):
     return (f"postgres://{urllib.parse.quote(instance['MasterUsername'], safe='')}:"
             f"{urllib.parse.quote(password, safe='')}@{instance['Endpoint']['Address']}:"
             f"{instance['Endpoint']['Port']}/{urllib.parse.quote(instance.get('DBName') or 'postgres', safe='')}"
-            "?sslmode=require")
+            "?sslmode=verify-full")
 
 
 @contextlib.contextmanager
