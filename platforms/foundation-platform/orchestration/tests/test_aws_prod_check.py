@@ -1183,7 +1183,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                      {"lane": "lineage_stewardship", "sido": "11,26", "reason": "x"},
                      {"lane": "lineage_stewardship", "sido": 36, "reason": "x"},
                      {"lane": "lineage_derive", "sido": "36", "reason": "x"},
-                     {"lane": "gold_parcel_energy_versions_build", "sido": "36", "reason": "x"},
+                     {"lane": "gold_parcel_boundary_served_versions_build", "sido": "36", "reason": "x"},
                      {"lane": "lineage_stewardship", "sido": "36", "reason": " "},
                      {"lane": "lineage_stewardship", "sido": "36", "reason": "a\nb"},
                      {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "approved": "yes"},
@@ -1361,7 +1361,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for job, entry in CHECKS["launch"]["jobs"].items():
             self.assertNotIn(job, CONTRACT["collect"]["lanes"], job)
             self.assertGreater(prod_check.collect_lane.hourly_usd(CONTRACT, job), 0, job)
-            self.assertEqual(set(entry) - {"jobs"}, {"scope", "block", "max_cost_usd", "approved"}, job)
+            self.assertEqual(set(entry) - {"jobs", "per_day"}, {"scope", "block", "max_cost_usd", "approved"}, job)
             self.assertEqual(entry["scope"], "whole", job)
             self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
             code, _, sent = self.launch({"lane": job, "reason": "count",
