@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import json
 import re
 import tempfile
 import unicodedata
@@ -18,7 +19,6 @@ from pathlib import Path
 
 from .extract import draw_page, pdf_page_words, read_image
 from .household import names_a_resident
-from .ordinary_words import ORDINARY_WORDS
 from .person import beside_a_name, named
 
 # A title stands within this many letters of the page's head.
@@ -64,9 +64,16 @@ AFFAIRS = re.compile(
     # A cover that has another title on it too, and a table with a column for owners.
     r"|이감정평가서는감정평가의뢰목적|건명(?=.*의뢰인)|의뢰인(?=.*건명)|소유자(?:비고|성명|주소)"
 )
-SURNAMES = "김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은봉사부편용예경"
+# What a name is written with and which words in its shape are none: one table with the buildings' own names.
+# The repo and the image lay the platforms out alike (platforms/ and /opt), so one path serves both.
+_WORDS = json.loads(
+    (
+        Path(__file__).resolve().parents[4] / "foundation-platform" / "config" / "person-name-words.contract.json"
+    ).read_text(encoding="utf-8")
+)
+SURNAMES = _WORDS["surnames"]
 # The letters given names are made of.
-GIVEN = "가갑강건걸결겸경곤공관광교구국권규균극근금기길나난남녀년노님다달담대덕도돈돌동두득등라란람랑래량련렬령례로록룡루류륜률름리린림립마만말명모목무묵문미민발배백번범별병보복봉부분비빈빛산삼상샘생서석선설섭성세소솔송수숙순술슬승시식신실심쌍씨아안암애양언업여연열염엽영예오옥온완요용우욱운웅원월위유육윤율은을읍의이익인일임자장재전점정제조종주준중지직진찬창채천철청초춘충치칠탁태택판팔평표필하학한함해향헌혁현협형혜호홍화환황회효후훈훤휘휴흥희히"
+GIVEN = _WORDS["given"]
 _NAME = rf"[{SURNAMES}][가-힣]{{1,2}}"
 # The table prints its label as `소 유 자` over `(대상업체명)`; the one it owes to beside it.
 OWNER = re.compile(
@@ -99,8 +106,9 @@ NO_NAME = frozenset(
 )
 # A word in the shape of a whole name. One not known for an ordinary word costs its page, whatever it is said of.
 WHOLE_NAME = re.compile(rf"(?<![가-힣])[{SURNAMES}]\s?[{GIVEN}]\s?[{GIVEN}](?![가-힣])")
-# No name ends so.
-NOT_AN_END = "의을가면읍군시역"
+# No name ends so. A name does end in 의, and in a sentence that is the particle far more often.
+NOT_AN_END = "의" + _WORDS["not_an_end"]
+ORDINARY_WORDS = frozenset(_WORDS["ordinary"])
 # 동 and 리 end names as well: a place has a number or its district beside it.
 AFTER_A_PLACE = re.compile(r"[\s,]*(?:산?\s*\d|산|일대|소재|외|주민|행정|내|지역|마을)")
 BEFORE_A_PLACE = re.compile(r"[시군구읍면도]\s*$")
