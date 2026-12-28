@@ -114,7 +114,10 @@ function OneMap({
       {children}
       {drawn && (
         <LayersOn>
-          <ErrorBoundary fallback={<LayerBroken />}>
+          <ErrorBoundary
+            fallback={<LayerBroken />}
+            onError={(error) => reportFault("page_broken", error)}
+          >
             {priced && <DealLayer {...drawn} />}
           </ErrorBoundary>
         </LayersOn>

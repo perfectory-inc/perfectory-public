@@ -8,13 +8,8 @@ import { env } from "@/lib/public-env";
 // The platform's data API, area 1: text search and places, typed from its OpenAPI document
 // (pnpm api:generate), read through the API edge like the listings.
 export type SearchResponse = components["schemas"]["SearchResponse"];
-/** What the factory register says of a factory whose place is not found. shortcut: written by hand, drop it once the API's document has `register`. */
-type FactoryRegister = {
-  address?: string | null;
-  complex_name?: string | null;
-  products?: string | null;
-};
-export type NameHit = components["schemas"]["NameHit"] & { register?: FactoryRegister | null };
+type FactoryRegister = components["schemas"]["FactoryRegister"];
+export type NameHit = components["schemas"]["NameHit"];
 export type LotHit = components["schemas"]["LotHit"];
 export type Place = components["schemas"]["Place"];
 export type BuildingSites = components["schemas"]["BuildingSites"];
