@@ -6,7 +6,12 @@ import { Stack, Text } from "@perfectory/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { parcelBuildingsQuery, useBuildingWords, useFloorArea } from "@/features/parcel";
+import {
+  parcelBuildingsQuery,
+  useBuildingWords,
+  useFloorArea,
+  useParking,
+} from "@/features/parcel";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { formatDay } from "@/lib/data/business";
@@ -47,6 +52,7 @@ export function useDealRows(listing: Listing): {
   const badges = useOfferedBadges(listing);
   const land = useLandRows(listing);
   const building = useUnsaidBuilding(listing);
+  const parking = useParkingRow(listing);
   const { leaseback, occupancy } = listing;
   const offered = said([
     landWords(listing),
@@ -75,6 +81,7 @@ export function useDealRows(listing: Listing): {
       offered !== "" && [t("offered"), offered],
       ...land.rows,
       building !== null && [t("building"), building],
+      parking,
       listing.equipment_included === true && [t("equipment"), t("equipmentIn")],
       listing.whole_company === true && [t("company"), t("companyIn")],
       uses !== undefined && [
@@ -142,6 +149,13 @@ function KeptLots({ lots }: { readonly lots: readonly Lot[] }) {
   );
 }
 
+/** 땅 전체의 주차 대수. 일부만 내놓은 매물에서도 그 매물의 것으로 읽히면 안 돼요. */
+function useParkingRow({ category, parcels }: Listing): Row | false {
+  const t = useTranslations("find.listing.deal");
+  const count = useParking(category === "land" ? [] : parcels.map(({ pnu }) => pnu));
+  return !!count && [t("parking"), t("parkingOf", { count })];
+}
+
 /** 공장이나 창고인데 건물을 적지 않은 매물: 대장에 있는 건물을 나란히 말해요. */
 function useUnsaidBuilding(listing: Listing): string | null {
   const t = useTranslations("find.listing.deal");
@@ -179,6 +193,17 @@ export function useOfferedThings({ listing, industries }: ListingView): OfferedT
   const rowsOf = (options: object) =>
     optionRows({ ...options }, (key) => named.get(key) ?? wordOf(t, key) ?? null, t("yes"));
 
+  /** 대장에서 그 건물, 또는 그 호실이 든 건물. */
+  const registerOf = ({ pnu, building_register_key, unit_id }: Listing["spaces"][number]) =>
+    registers[built.indexOf(pnu)]?.data?.buildings.find(
+      ({ register_pk, units }) =>
+        register_pk === building_register_key || units.some(({ id }) => id === unit_id),
+    );
+  const approvedOf = (space: Listing["spaces"][number]) => {
+    const building = registerOf(space);
+    return building && words(building).approved;
+  };
+
   const violation = useTranslations("find.listing")("violation");
   const units = spaces.filter(isUnit);
   const several = units.length > 1;
@@ -193,6 +218,7 @@ export function useOfferedThings({ listing, industries }: ListingView): OfferedT
         title: t("offered.units", { count: those.length }),
         note: said([
           alike.length > 1 && names.join(", "),
+          ...those.map(approvedOf),
           violatesOn({ spaces: those }) && violation,
         ]),
         rows: rowsOf(JSON.parse(same)),
@@ -201,10 +227,7 @@ export function useOfferedThings({ listing, industries }: ListingView): OfferedT
     ...spaces
       .filter((space) => !(several && isUnit(space)))
       .map((space, at) => {
-        const register = registers[built.indexOf(space.pnu)]?.data;
-        const building = register?.buildings.find(
-          ({ register_pk }) => register_pk === space.building_register_key,
-        );
+        const building = isUnit(space) ? undefined : registerOf(space);
         const [part] = partsOf([space]);
         const partial = isPart(space);
         const kind = t(`values.AssetType.${isUnit(space) ? "unit" : "building"}`);
@@ -218,6 +241,7 @@ export function useOfferedThings({ listing, industries }: ListingView): OfferedT
             ...(building && !partial ? words(building).facts : []),
             part?.name,
             ...(part?.facts ?? []),
+            part && approvedOf(space),
             partial && space.area_m2 === undefined && t("offered.areaUnsaid"),
             space.violation_on_register && violation,
           ]),

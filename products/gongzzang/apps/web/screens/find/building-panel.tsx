@@ -74,14 +74,15 @@ function Loose({ address }: { readonly address: string }) {
   );
 }
 
-function About({ of, address }: { readonly of: Building; readonly address: string }) {
+/** 대장이 적은 건물에만 있는 줄들. */
+function useMoreRows(of: Building): readonly ([string, string] | false)[] {
   const t = useTranslations("find.building");
-  const unsaid = t("unsaid");
-  const area = of.total_area_m2;
-  const year = of.built_year == null ? unsaid : t("year", { year: of.built_year });
-  const above = of.stories != null && t("above", { count: of.stories });
-  const below = !!of.below_ground_floors && t("below", { count: of.below_ground_floors });
-  const rooftop = of.floors.some(({ floor_kind }) => floor_kind === "rooftop") && t("rooftop");
+  const elevators = [
+    of.passenger_elevator_count && t("passenger", { count: of.passenger_elevator_count }),
+    of.emergency_elevator_count && t("emergency", { count: of.emergency_elevator_count }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const sewage = (one: NonNullable<Building["sewage_facilities"]>[number]) =>
     [
       one.method_name,
@@ -90,6 +91,23 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
     ]
       .filter(Boolean)
       .join(" · ");
+  return [
+    of.height_m != null && [t("height"), t("meters", { height: of.height_m })],
+    elevators !== "" && [t("elevators"), elevators],
+    !!of.sewage_facilities?.length && [t("sewage"), of.sewage_facilities.map(sewage).join("\n")],
+  ];
+}
+
+function About({ of, address }: { readonly of: Building; readonly address: string }) {
+  const t = useTranslations("find.building");
+  const more = useMoreRows(of);
+  const unsaid = t("unsaid");
+  const area = of.total_area_m2;
+  const year = of.built_year == null ? unsaid : t("year", { year: of.built_year });
+  const approved = of.approved_at ? dayLabel(of.approved_at) : year;
+  const above = of.stories != null && t("above", { count: of.stories });
+  const below = !!of.below_ground_floors && t("below", { count: of.below_ground_floors });
+  const rooftop = of.floors.some(({ floor_kind }) => floor_kind === "rooftop") && t("rooftop");
   const floors = (...said: (string | false)[]) => said.filter(Boolean).join(" · ") || unsaid;
   return (
     <>
@@ -106,7 +124,7 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
             rows={[
               [t("floorArea"), area == null ? unsaid : formatAreaM2(area)],
               [t("floors"), floors(above, below)],
-              [t("approved"), year],
+              [t("approved"), approved],
             ]}
           />
         </Stack>
@@ -115,15 +133,13 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
         <InfoList
           look="lines"
           rows={[
+            of.is_annex === true && [t("kind"), t("annex")],
             [t("purpose"), of.purpose || unsaid],
             [t("structure"), of.structure || unsaid],
             [t("floorArea"), area == null ? unsaid : formatArea(area)],
             [t("floors"), floors(above, below, rooftop)],
-            [t("approved"), year],
-            !!of.sewage_facilities?.length && [
-              t("sewage"),
-              of.sewage_facilities.map(sewage).join("\n"),
-            ],
+            [t("approved"), approved],
+            ...more,
           ]}
         />
       </PanelSection>

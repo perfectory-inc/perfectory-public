@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { NO_BUILDING } from "@/features/parcel/facts/buildings/price-query";
 import { folds, PNU, parcel, renderFound, renderParcel, unfold } from "@/tests/parcel-panel";
@@ -59,6 +59,30 @@ it("says what the register says of the building, and that no unit of it is regis
   expect(screen.getByText("일반철골구조")).toBeVisible();
   expect(screen.getByText("등록된 호실이 없어요.")).toBeVisible();
   expect(fetchUnitPrices).not.toHaveBeenCalled();
+});
+
+it("says the day, the height and the elevators where the register states them, and no line where not", () => {
+  const beside = (name: string) =>
+    screen.queryAllByText(name).map((one) => one.nextElementSibling?.textContent);
+  show(BUILDING, [
+    building([], {
+      approved_at: "2001-03-04",
+      is_annex: true,
+      height_m: 9.5,
+      passenger_elevator_count: 2,
+      emergency_elevator_count: 1,
+    }),
+  ]);
+  expect(beside("사용승인")).toEqual(["2001.03.04", "2001.03.04"]);
+  expect(["구분", "높이", "승강기"].flatMap(beside)).toEqual([
+    "부속건축물",
+    "9.5m",
+    "승용 2대 · 비상용 1대",
+  ]);
+  cleanup();
+  show(BUILDING, [building([])]);
+  expect(beside("사용승인")).toEqual(["2001년", "2001년"]);
+  expect(["구분", "높이", "승강기"].flatMap(beside)).toEqual([]);
 });
 
 it("gives each sewage facility the register states a line of its own", () => {
