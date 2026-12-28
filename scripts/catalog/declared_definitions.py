@@ -1017,6 +1017,8 @@ def silver_refresh_sources(root):
         if block["lane"] in lanes:
             raise DefinitionError(f"{path.relative_to(root).as_posix()}: silver_refresh.lane {block['lane']} is another contract's too")
         slugs = list(block["roles"].values()) if block.get("roles") else [document["source"].removeprefix("bronze/source=")]
+        # A lane that lays the days' changes over a whole edition reads them from a source of their own.
+        slugs += [block["changes_source"]] if block.get("changes_source") else []
         lanes[block["lane"]] = (slugs, [document["handoff_prefix"]] if document.get("handoff_prefix") else [])
     family = [f"hubgokr__{lane.replace('-', '_')}" for path in sorted(contracts.glob(FAMILY_GLOB)) for lane in read_json(path)["lanes"]]
     lanes[FAMILY_LANE] = (family, [f"work/{slug}" for slug in family])

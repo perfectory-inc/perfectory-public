@@ -382,12 +382,24 @@ async fn an_ended_address_says_its_last_lot_and_an_older_day_nothing_else() -> a
         report.rejected_row_reasons,
         BTreeMap::from([("duplicate_key".to_owned(), 1), (NO_LOT.to_owned(), 1)])
     );
-    let shape = export_after(
+    // A reason of its own ends nothing on an older day; every line and zip that cannot be read is told at once.
+    let told = export_after(
         &ROAD_ADDRESS,
-        1,
-        vec![day(&["99999|1\r\n".to_owned()])?],
+        3,
+        vec![
+            day(&["99999|1\r\n".to_owned(), address("99", 1, "11", "70")])?,
+            b"no zip".to_vec(),
+            day(&[address("99", 1, "11", "x")])?,
+        ],
         None,
-    );
-    assert!(shape.await.is_err());
+    )
+    .await
+    .err()
+    .context("lines that cannot be read were taken")?;
+    let told = format!("{told:#}");
+    assert!(told.starts_with("3 zips or lines cannot be read"), "{told}");
+    for part in ["0.zip: line 1,", "1.zip: ", "2.zip: line 3,"] {
+        assert!(told.contains(part), "{part} is not in: {told}");
+    }
     Ok(())
 }

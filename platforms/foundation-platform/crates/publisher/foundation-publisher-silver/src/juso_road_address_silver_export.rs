@@ -45,6 +45,8 @@ const LINES: &str =
 const NO_LOT: &str = "no_lot_number";
 /// What a day's file holds, as its one line, when the table did not change that day.
 const NOTHING: &str = "No Data";
+/// How many of the zips and lines that cannot be read a run's error names.
+const REFUSALS_TOLD: usize = 50;
 
 /// One table of the source and the Silver table its lines are the rows of.
 pub struct Table {
@@ -352,7 +354,8 @@ fn convert(
     Ok(report)
 }
 
-/// The table's lines of a month's zip or of the days, zip after zip as given, into `lines`.
+/// The table's lines of a month's zip or of the days, zip after zip as given, into `lines`. What cannot be read is told
+/// all at once: the days are read by the thousand, and a run that stopped at its first one would tell one a run.
 fn read(
     connection: &Connection,
     sources: Vec<(String, SeekableSource)>,
@@ -361,13 +364,25 @@ fn read(
     let mut report = ExportReport::default();
     let mut appender = connection.appender("lines")?;
     let mut line_no = 0_i64;
+    let mut refused: Vec<String> = Vec::new();
+    // What the log tells of the days whose lines give no row: the zips without the table's file, and the older days'
+    // changes by reason.
+    let mut without: Vec<String> = Vec::new();
+    let mut passed: BTreeMap<String, u64> = BTreeMap::new();
     for (index, (record, source)) in sources.into_iter().enumerate() {
         let before = index < config.before;
-        let mut zip = zip::ZipArchive::new(source)
-            .with_context(|| format!("failed to open the zip {record}"))?;
-        for name in members(&zip, config.table, config.changes)
-            .with_context(|| format!("the zip {record}"))?
-        {
+        let opened = zip::ZipArchive::new(source)
+            .context("failed to open the zip")
+            .and_then(|zip| Ok((members(&zip, config.table, config.changes)?, zip)));
+        let Ok((names, mut zip)) =
+            opened.map_err(|error| refused.push(format!("{record}: {error:#}")))
+        else {
+            continue;
+        };
+        if names.is_empty() {
+            without.push(record.clone());
+        }
+        for name in names {
             let mut lines = BufReader::new(zip.by_name(&name)?);
             let mut raw = Vec::new();
             while lines.read_until(b'\n', &mut raw)? > 0 {
@@ -379,11 +394,21 @@ fn read(
                 }
                 line_no += 1;
                 let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-                if before && matches!(cells.get(config.table.reason), Some(&"31" | &"34")) {
+                // An older day is read for what it ends, and its other reasons end nothing.
+                if let Some(other) = cells
+                    .get(config.table.reason)
+                    .filter(|reason| before && is_code(reason, 2) && **reason != "63")
+                {
+                    *passed.entry((*other).to_owned()).or_insert(0) += 1;
                     continue;
                 }
-                let (read, reason, removed) = state(config.table, &cells, config.changes)
-                    .with_context(|| format!("{record}: line {line_no}, in {name}"))?;
+                let Ok((read, reason, removed)) = state(config.table, &cells, config.changes)
+                    .map_err(|e| {
+                        refused.push(format!("{record}: line {line_no}, in {name}: {e:#}"))
+                    })
+                else {
+                    continue;
+                };
                 let mut reject = |why: &str| {
                     *report
                         .rejected_row_reasons
@@ -424,6 +449,13 @@ fn read(
             }
         }
     }
+    tracing::info!(zips_without_the_table = ?without, older_changes_by_reason = ?passed, "the zips were read");
+    ensure!(
+        refused.is_empty(),
+        "{} zips or lines cannot be read, the first of them:\n{}",
+        refused.len(),
+        refused[..refused.len().min(REFUSALS_TOLD)].join("\n")
+    );
     appender.flush().context("failed to append the lines")?;
     report.input_row_count = u64::try_from(line_no)?;
     Ok(report)

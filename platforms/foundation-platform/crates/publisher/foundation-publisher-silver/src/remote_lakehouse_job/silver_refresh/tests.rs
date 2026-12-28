@@ -1046,6 +1046,7 @@ fn every_aws_lane_may_read_the_bronze_of_every_source_it_reads() -> anyhow::Resu
         let mut sources = contract.roles.values().cloned().collect::<BTreeSet<_>>();
         if let Some(rule) = &contract.land {
             sources.insert(rule.source.clone());
+            sources.extend(rule.changes_source.clone());
         }
         let granted = prefixes["lanes"][id]["read_prefixes"]
             .as_array()
