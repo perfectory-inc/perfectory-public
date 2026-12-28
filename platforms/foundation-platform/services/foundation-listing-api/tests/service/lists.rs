@@ -991,6 +991,73 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
     .await
 }
 
+/// A listing's floor is what the register says of the buildings it offers: an annex is in its main building's, and the
+/// whole site's total is of a listing that offers all of it, with no lot left out.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listings_floor_counts_an_annex_once_and_is_the_sites_when_it_offers_it_all() -> TestResult
+{
+    run_in_production_database("listing_floor", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        stage.placed(PNU, "p1").await;
+        for (at, document) in [
+            (
+                "/v1/places/p1".to_owned(),
+                json!({ "status": "current", "current_code": PNU }),
+            ),
+            (
+                "/v1/places/p1/building-sites".to_owned(),
+                json!({ "sites": [{ "lots": [
+                    { "pnu": PNU, "place_id": "p1", "state": "live" },
+                    { "pnu": OTHER_PNU, "place_id": "p2", "state": "live" }] }] }),
+            ),
+            (
+                format!("/v1/buildings/by-pnu/{PNU}"),
+                json!({ "site": { "floor_area_m2": 1250.0 }, "buildings": [
+                    { "register_pk": "9", "floor_area_m2": 1000.0 },
+                    { "register_pk": "8", "floor_area_m2": 200.0 },
+                    { "register_pk": "7", "floor_area_m2": 150.0, "is_annex": true }] }),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(at))
+                .respond_with(ResponseTemplate::new(200).set_body_json(document))
+                .mount(&stage.others)
+                .await;
+        }
+        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        for (keys, left_out, floor) in [
+            (vec!["9", "8", "7"], None, 1250.0),
+            (vec!["9", "8", "7"], Some("p2"), 1200.0),
+            (vec!["9", "7"], None, 1000.0),
+            (vec!["7"], None, 150.0),
+        ] {
+            let spaces: Vec<Value> = keys
+                .iter()
+                .map(|key| json!({ "pnu": PNU, "building_register_key": key }))
+                .collect();
+            let mut fields =
+                land_but(&json!({ "category": "factory", "scope": "all", "spaces": spaces }));
+            if let Some(place) = left_out {
+                fields["excluded_place_ids"] = json!([place]);
+            }
+            let listing = stage.draft(broker, office, &fields).await?;
+            values::read(&places, &stage.pool, listing).await?;
+            let mine = stage
+                .get(
+                    As::Member(broker),
+                    &format!("/v1/listings/{listing}?view=mine"),
+                )
+                .await?;
+            assert_eq!(mine.body["area"]["floor_m2"], json!(floor), "{keys:?}");
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// What the brokerage's agent sends a member for their request opens to them alone, one by one and in no list, while it
 /// is out and the request open; and the listings that may be sent are out by this service's own rule.
 #[tokio::test]

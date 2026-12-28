@@ -34,7 +34,7 @@ const AT_ONCE: usize = 4;
 /// The most listings one round reads: about what a minute reads, so all that are out follow a new edition together.
 const MOST_A_ROUND: i64 = 1000;
 /// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
-const READING: i32 = 4;
+const READING: i32 = 5;
 /// A listing that is not over: out, or being made or changed.
 const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
 /// The one table of 지목: a category's legal name and its code.
@@ -125,6 +125,7 @@ struct Region {
 /// A parcel's buildings, or the first page of one too large for one answer; page `n` is at `<pnu>/<n>`.
 #[derive(Deserialize)]
 struct BuildingDocument {
+    site: Option<SiteTotals>,
     #[serde(default)]
     buildings: Vec<Building>,
     #[serde(default)]
@@ -145,9 +146,17 @@ struct Source {
     iceberg_snapshot_id: String,
 }
 
+/// What the register says of all that stands on the parcel together.
+#[derive(Deserialize)]
+struct SiteTotals {
+    floor_area_m2: Option<f64>,
+}
+
 #[derive(Deserialize)]
 struct Building {
     register_pk: String,
+    #[serde(default)]
+    is_annex: bool,
     floor_area_m2: Option<f64>,
     built_year: Option<i32>,
     #[serde(default)]
@@ -194,6 +203,8 @@ struct Parcel {
     price_per_m2: Option<f64>,
     last_trade_month: Option<i32>,
     has_building: bool,
+    /// The floor area of all that stands on it.
+    site_floor_area_m2: Option<f64>,
     /// What is told of each building by its register number, and of each unit by its id; read of a listing that names one.
     told: BTreeMap<String, Told>,
 }
@@ -202,8 +213,9 @@ struct Parcel {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Told {
     area_m2: Option<f64>,
-    /// A building's alone.
+    /// The two of a building's alone: its year, and whether it is an annex.
     built_year: Option<i32>,
+    is_annex: Option<bool>,
     /// The two of a unit's alone.
     building_name: Option<String>,
     floor_label: Option<String>,
@@ -214,8 +226,9 @@ struct Told {
 enum Offered<'a> {
     /// A part no register tells, of the area the lister wrote.
     Written(Option<f64>),
-    Unit(Option<&'a Told>),
-    Building(Option<&'a Told>),
+    Unit(&'a Told),
+    /// A whole one, and the parcel it stands on.
+    Building(&'a Parcel, &'a Told),
     Unknown,
 }
 
@@ -274,18 +287,25 @@ fn address(dong: &str, pnu: &str) -> Option<String> {
     Some(format!("{dong} {mountain}{main}{sub}"))
 }
 
-/// What a listing that says `fields` offers, `told` by the register.
-fn offered<'a>(fields: &Fields, told: &'a BTreeMap<String, Told>) -> Vec<Offered<'a>> {
+/// What a listing that says `fields` offers, as told of its `parcels`.
+fn offered<'a>(fields: &Fields, parcels: &'a [Parcel]) -> Vec<Offered<'a>> {
     let whole = fields.get("scope").is_none_or(|scope| scope != "part");
     lines(fields, "spaces")
         .map(|space| {
-            let named = |name: &str| told.get(space.get(name)?.as_str()?);
+            let named = |name: &str| {
+                let id = space.get(name)?.as_str()?;
+                parcels
+                    .iter()
+                    .find_map(|parcel| Some((parcel, parcel.told.get(id)?)))
+            };
             if space.contains_key("area_m2") {
                 Offered::Written(space.get("area_m2").and_then(Value::as_f64))
             } else if space.contains_key("unit_id") {
-                Offered::Unit(named("unit_id"))
+                named("unit_id").map_or(Offered::Unknown, |(_, told)| Offered::Unit(told))
             } else if whole && !space.contains_key("name") && !space.contains_key("floors") {
-                Offered::Building(named("building_register_key"))
+                named("building_register_key").map_or(Offered::Unknown, |(parcel, told)| {
+                    Offered::Building(parcel, told)
+                })
             } else {
                 Offered::Unknown
             }
@@ -293,22 +313,50 @@ fn offered<'a>(fields: &Fields, told: &'a BTreeMap<String, Told>) -> Vec<Offered
         .collect()
 }
 
-/// What `offered` is together. The floor area is a whole building's, a unit's own, and what the lister wrote of a part no
-/// register tells: none when one of them is not known. The year is the largest building's of those offered whole; the name
-/// and the floor are the units', when every one says the same.
-fn offer(offered: &[Offered<'_>]) -> Offer {
+/// The register's own total of the floor on a listing's `parcels`, when every building there is `offered` and one parcel has
+/// them all: a site over several is told whole at one of them, and the others' buildings would count twice.
+fn whole_site(offered: &[Offered<'_>], parcels: &[Parcel]) -> Option<f64> {
+    let built: Vec<&Parcel> = parcels
+        .iter()
+        .filter(|parcel| parcel.has_building)
+        .collect();
+    let [only] = built[..] else {
+        return None;
+    };
+    let is_building = |told: &&Told| told.is_annex.is_some();
+    let standing = only.told.values().filter(is_building).count();
+    let is_whole = |one: &Offered<'_>| matches!(one, Offered::Building(..));
+    let every = standing > 0 && standing == offered.len() && offered.iter().all(is_whole);
+    only.site_floor_area_m2.filter(|_| every)
+}
+
+/// What `offered` is together. The floor area is the `site`'s when that is offered whole, else a whole building's, a unit's
+/// own, and what the lister wrote of a part no register tells: none when one of them is not known. The year is the largest
+/// building's of those offered whole; the name and the floor are the units', when every one says the same.
+fn offer(offered: &[Offered<'_>], site: Option<f64>) -> Offer {
+    let main_offered_on = |parcel: &Parcel| {
+        offered.iter().any(|one| {
+            matches!(one, Offered::Building(on, told)
+                if told.is_annex == Some(false) && std::ptr::eq(*on, parcel))
+        })
+    };
     let areas: Option<Vec<f64>> = offered
         .iter()
+        // The register counts an annex in its main building's area already.
+        .filter(|one| {
+            !matches!(one, Offered::Building(parcel, told)
+                if told.is_annex == Some(true) && main_offered_on(parcel))
+        })
         .map(|one| match one {
             Offered::Written(area) => *area,
-            Offered::Unit(told) | Offered::Building(told) => told.and_then(|told| told.area_m2),
+            Offered::Unit(told) | Offered::Building(_, told) => told.area_m2,
             Offered::Unknown => None,
         })
         .collect();
     let largest = offered
         .iter()
         .filter_map(|one| match one {
-            Offered::Building(told) => *told,
+            Offered::Building(_, told) => Some(*told),
             _ => None,
         })
         .max_by(|a, b| a.area_m2.partial_cmp(&b.area_m2).unwrap_or(Ordering::Equal));
@@ -316,16 +364,17 @@ fn offer(offered: &[Offered<'_>]) -> Offer {
         let said: Option<BTreeSet<&String>> = offered
             .iter()
             .map(|one| match one {
-                Offered::Unit(told) => told.and_then(of),
+                Offered::Unit(told) => of(told),
                 _ => None,
             })
             .collect();
         said.filter(|said| said.len() == 1)?.pop_first().cloned()
     };
     Offer {
-        floor_area_m2: areas
-            .filter(|areas| !areas.is_empty())
-            .map(|areas| areas.iter().sum()),
+        floor_area_m2: site.or_else(|| {
+            let areas = areas.filter(|areas| !areas.is_empty())?;
+            Some(areas.iter().sum())
+        }),
         built_year: largest.and_then(|told| told.built_year),
         building_name: every(|told| told.building_name.as_ref()),
         floor_label: every(|told| told.floor_label.as_ref()),
@@ -474,6 +523,7 @@ impl Places {
                 let of = Told {
                     area_m2: known(building.floor_area_m2),
                     built_year: building.built_year,
+                    is_annex: Some(building.is_annex),
                     ..Told::default()
                 };
                 told.insert(building.register_pk, of);
@@ -481,9 +531,9 @@ impl Places {
             told.extend(units.into_iter().map(|unit| {
                 let of = Told {
                     area_m2: known(unit.exclusive_area_m2),
-                    built_year: None,
                     building_name: said(unit.building_name),
                     floor_label: said(unit.floor_label),
+                    ..Told::default()
                 };
                 (unit.id, of)
             }));
@@ -532,6 +582,9 @@ impl Places {
         let has_building = building
             .as_ref()
             .is_some_and(|document| !document.buildings.is_empty() || document.withheld.is_some());
+        let site_floor_area_m2 = building
+            .as_ref()
+            .and_then(|document| document.site.as_ref()?.floor_area_m2);
         let told = match building {
             Some(first) if builds => self.told(&buildings, first, edition).await?,
             _ => BTreeMap::new(),
@@ -565,6 +618,7 @@ impl Places {
                 .and_then(|trades| trades.real_transaction)
                 .and_then(|trades| last_trade_month(&trades.transactions)),
             has_building,
+            site_floor_area_m2,
             told,
         })
     }
@@ -604,12 +658,12 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         ),
         None => (None, None),
     };
-    let mut parcels: Vec<Parcel> = read.into_values().collect();
-    let told = parcels
-        .iter_mut()
-        .flat_map(|parcel| std::mem::take(&mut parcel.told))
-        .collect();
-    let offer = offer(&offered(&fields, &told));
+    let parcels: Vec<Parcel> = read.into_values().collect();
+    let offered = offered(&fields, &parcels);
+    // No parcel of it is missing, nor left out by its lister.
+    let whole = land.whole && !fields.contains_key("excluded_place_ids");
+    let site = whole_site(&offered, &parcels).filter(|_| whole);
+    let offer = offer(&offered, site);
     // One that never said is read as offering its land.
     let land_offered = fields.get("scope").is_none_or(|scope| scope == "all");
     let values = together(&parcels, land.whole, land_offered);
@@ -763,8 +817,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        address, last_trade_month, offer, offered, together, Deal, Fields, Offer, Parcel, Told,
-        Values, CATEGORY,
+        address, last_trade_month, offer, offered, together, whole_site, Deal, Fields, Offer,
+        Parcel, Told, Values, CATEGORY,
     };
 
     fn parcel(area_m2: Option<f64>, price_per_m2: Option<f64>) -> Parcel {
@@ -798,6 +852,10 @@ mod tests {
             ..Told::default()
         };
         let told = BTreeMap::from([("b".to_owned(), of(900.0)), ("u".to_owned(), of(84.5))]);
+        let parcels = [Parcel {
+            told,
+            ..parcel(None, None)
+        }];
         let building = json!({ "building_register_key": "b" });
         let unit = json!({ "unit_id": "u", "building_register_key": "b" });
         for (scope, spaces, area) in [
@@ -822,9 +880,64 @@ mod tests {
                 ("scope".to_owned(), scope.clone()),
                 ("spaces".to_owned(), spaces.clone()),
             ]);
-            let said = offer(&offered(&fields, &told));
+            let said = offer(&offered(&fields, &parcels), None);
             assert_eq!(said.floor_area_m2, area, "{scope} {spaces}");
         }
+    }
+
+    #[test]
+    fn an_annex_is_counted_once_and_a_sites_total_is_of_all_that_stands_there_alone() {
+        let built = |site, buildings: &[(&str, bool, Option<f64>)]| Parcel {
+            has_building: true,
+            site_floor_area_m2: Some(site),
+            told: buildings
+                .iter()
+                .map(|&(key, is_annex, area_m2)| {
+                    let told = Told {
+                        area_m2,
+                        is_annex: Some(is_annex),
+                        ..Told::default()
+                    };
+                    (key.to_owned(), told)
+                })
+                .collect(),
+            ..parcel(None, None)
+        };
+        let here = built(
+            1250.0,
+            &[
+                ("main", false, Some(1000.0)),
+                ("second", false, Some(200.0)),
+                ("annex", true, Some(150.0)),
+                ("shed", true, None),
+            ],
+        );
+        let there = built(
+            80.0,
+            &[("far", false, Some(70.0)), ("hut", true, Some(10.0))],
+        );
+        let alone = [here.clone(), parcel(None, None)];
+        let both = [here, there];
+        for (parcels, keys, area) in [
+            (&alone, "main second annex shed", Some(1250.0)),
+            (&alone, "main second", Some(1200.0)),
+            (&alone, "main annex shed", Some(1000.0)),
+            (&alone, "annex", Some(150.0)),
+            (&alone, "annex shed", None),
+            (&both, "main second annex shed", Some(1200.0)),
+            (&both, "main second annex shed far hut", Some(1270.0)),
+            (&both, "annex far hut", Some(220.0)),
+        ] {
+            let spaces: Vec<_> = keys
+                .split(' ')
+                .map(|key| json!({ "building_register_key": key }))
+                .collect();
+            let fields = Fields::from_iter([("spaces".to_owned(), json!(spaces))]);
+            let offered = offered(&fields, parcels);
+            let said = offer(&offered, whole_site(&offered, parcels));
+            assert_eq!(said.floor_area_m2, area, "{keys}");
+        }
+        assert_eq!(whole_site(&[], &alone), None);
     }
 
     #[test]
@@ -849,6 +962,10 @@ mod tests {
         ]
         .map(|(id, told)| (id.to_owned(), told))
         .into();
+        let parcels = [Parcel {
+            told,
+            ..parcel(None, None)
+        }];
         let offers = |name: &str, ids: &[&str]| {
             let spaces: Vec<_> = ids.iter().map(|id| json!({ name: id })).collect();
             let fields = Fields::from_iter([("spaces".to_owned(), json!(spaces))]);
@@ -857,7 +974,7 @@ mod tests {
                 building_name,
                 floor_label,
                 ..
-            } = offer(&offered(&fields, &told));
+            } = offer(&offered(&fields, &parcels), None);
             (built_year, building_name, floor_label)
         };
         let whole = |ids: &[&str]| offers("building_register_key", ids);
