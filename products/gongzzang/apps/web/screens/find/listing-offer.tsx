@@ -17,6 +17,7 @@ import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/
 import { optionRows } from "@/lib/listings/options";
 import { type Listing, type ListingView, lacksBuilding } from "@/lib/listings/platform";
 import { isPart, isUnit } from "@/lib/listings/schema";
+import { movesOn } from "@/lib/listings/terms";
 
 /** 올린 분이 적은 것: 거래 조건과, 내놓은 건물·호실·땅마다의 시설. */
 
@@ -45,14 +46,18 @@ export function useDealRows(listing: Listing): {
   const badges = useOfferedBadges(listing);
   const land = useLandRows(listing);
   const building = useUnsaidBuilding(listing);
-  const { leaseback, occupancy, move_in_type: moveIn, available_from: from } = listing;
+  const { leaseback, occupancy } = listing;
   const offered = said([
     landWords(listing),
     ...badges,
     listing.category === "land" && t("lots", { count: listing.parcels.length }),
   ]);
   const uses = occupancy && t(`uses.${occupancy.kind}`);
-  const moves = moveIn && (from ? t("from", { day: dayLabel(from) }) : t("now"));
+  const from = movesOn(listing);
+  const moves = said([
+    from && (from === "now" ? t("now") : t("from", { day: dayLabel(from) })),
+    listing.move_in_negotiable && t("moveInAsk"),
+  ]);
   const leased = ({ months, ...rests }: NonNullable<Listing["leaseback"]>) =>
     said([...rent(rests), months && t("months", { count: months })]) || t("leasebackAsk");
   const won = (name: "sale" | "deposit" | "rent" | "fee", price: number | undefined) =>
@@ -78,10 +83,7 @@ export function useDealRows(listing: Listing): {
           occupancy?.ends_on && t("until", { day: dayLabel(occupancy.ends_on) }),
         ]),
       ],
-      moves !== undefined && [
-        t("moveIn"),
-        said([moves, listing.move_in_negotiable && t("moveInAsk")]),
-      ],
+      moves !== "" && [t("moveIn"), moves],
       [t("edited"), formatDay(listing.updated_at)],
     ],
   };

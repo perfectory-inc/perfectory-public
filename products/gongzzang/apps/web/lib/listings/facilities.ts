@@ -29,6 +29,13 @@ const UNIT = {
   has_floor_load: "held",
   industry_codes: "kept",
 } as const satisfies Partial<Record<keyof Facilities, FieldKind>>;
+/** A unit that is a warehouse is asked what a warehouse is chosen by, too. */
+const WAREHOUSE_UNIT = {
+  warehouse_purposes: "many",
+  dock_count: "count",
+  vehicle_access_types: "many",
+  ...UNIT,
+} as const satisfies Partial<Record<keyof Facilities, FieldKind>>;
 /** With the unit's, every field of the contract. */
 const BUILDING: Partial<Record<keyof Facilities, FieldKind>> &
   Record<Exclude<keyof Facilities, keyof typeof UNIT>, FieldKind> = {
@@ -44,6 +51,7 @@ const BUILDING: Partial<Record<keyof Facilities, FieldKind>> &
   entrance_height_m: "number",
   floor_load_kg_m2: "number",
   has_elevator: "yes",
+  has_freight_elevator: "yes",
   dock_count: "count",
   dock_height_m: "number",
   parking_indoor: "count",
@@ -84,8 +92,11 @@ const LAND: Record<keyof Utilities, FieldKind> = {
 
 export type FieldName = keyof Facilities | keyof Utilities;
 export const FIELDS: Readonly<
-  Record<"building" | "unit" | "land", Readonly<Partial<Record<FieldName, FieldKind>>>>
-> = { building: BUILDING, unit: UNIT, land: LAND };
+  Record<
+    "building" | "unit" | "warehouseUnit" | "land",
+    Readonly<Partial<Record<FieldName, FieldKind>>>
+  >
+> = { building: BUILDING, unit: UNIT, warehouseUnit: WAREHOUSE_UNIT, land: LAND };
 
 /** The fields open at once; the rest stand behind "더 적기". */
 export const FIRST_FIELDS = 8;
