@@ -46,10 +46,16 @@ const lot = (pnu: string, role: string, area_m2: number | null, state = "live") 
   area_m2,
 });
 let sites: object[] = [];
+/** 번호로 땅을 찾은 답. 없으면 `landAnswer` 의 것이에요. */
+let numbered: object | undefined;
 
 /** 지어낸 주소를 찾아 고르고 `step` 을 물어요. `buildings` 는 그 땅의 대장이에요. */
 async function ask(step: Step, buildings: () => Response, from: Partial<Answers> = {}) {
-  answerPlatform((call) => landAnswer(call, buildings, sites));
+  answerPlatform((call) =>
+    numbered && call.includes("/v1/places:lookup")
+      ? Response.json(numbered)
+      : landAnswer(call, buildings, sites),
+  );
   show(<Question from={from} />);
   if (!from.places) {
     fireEvent.change(await screen.findByRole("textbox", { name: T.address.find }), {
@@ -81,6 +87,7 @@ const ABOVE = (floor_number: number) => ({ floor_kind: "above_ground", floor_num
 beforeEach(() => {
   sessionStorage.clear();
   sites = [];
+  numbered = undefined;
   next = 0;
 });
 afterEach(() => {
@@ -114,6 +121,22 @@ describe("주소", () => {
     expect(answers.places.map(({ pnu }) => pnu)).toEqual([LOT, PNU]);
     act(() => go("scope"));
     await waitFor(() => expect(useMapStore.getState().picking).toBeNull());
+  });
+
+  it("예전 번호로 누른 땅은 지금 번호로, 한 번만 담아요", async () => {
+    const before = `9999900102${PNU.slice(10)}`;
+    numbered = {
+      place_id: "p_0012",
+      current_code: PNU,
+      history: [{ code: before }, { code: PNU }],
+    };
+    await ask("address", factory);
+    await screen.findByText(ADDRESS);
+    await act(async () => useMapStore.getState().picking?.onPick(before));
+    expect(answers.places.map(({ pnu }) => pnu)).toEqual([PNU]);
+    press(`${ADDRESS} 빼기`);
+    await act(async () => useMapStore.getState().picking?.onPick(before));
+    await waitFor(() => expect(answers.places.map(({ pnu }) => pnu)).toEqual([PNU]));
   });
 
   it("건물이 함께 서 있는 필지를 세고, 빼고, 다시 넣어요", async () => {

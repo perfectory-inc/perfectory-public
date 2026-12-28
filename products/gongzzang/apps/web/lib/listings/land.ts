@@ -1,12 +1,13 @@
 import { useQueries } from "@tanstack/react-query";
-import { parcelBuildingSitesQuery } from "@/features/parcel";
+import { parcelBuildingSitesQuery, parcelPlaceQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import type { Listing } from "@/lib/listings/platform";
 import type { BuildingSites } from "@/lib/search/data-api";
 
-/** A parcel a listing names: its area, and the land of the buildings on it (none of an address offered as land). */
+/** A parcel a listing names: its place, its area, and the land of the buildings on it (none of an address offered as land). */
 interface Named {
   readonly pnu: string;
+  readonly place_id: string | null | undefined;
   readonly area_m2: number | null | undefined;
   readonly sites: BuildingSites | undefined;
 }
@@ -42,14 +43,18 @@ const lotsOf = (sites: BuildingSites | undefined): Lot[] =>
 const isKept = ({ place_id }: Lot, kept: readonly string[]) =>
   place_id !== null && kept.includes(place_id);
 
-/** The parcels `sites` counts, by today's numbers, but for those the seller keeps. */
+/** What a parcel is told apart by: its place, for its number changes; the number alone when the registry knows no place. */
+export const parcelKey = ({ pnu, place_id }: Pick<Named, "pnu" | "place_id">): string =>
+  place_id ?? pnu;
+
+/** The parcels `sites` counts, by `parcelKey`, but for those the seller keeps. */
 export const countedIn = (sites: BuildingSites | undefined, kept: readonly string[]): string[] =>
   sites
     ? [
-        sites.pnu,
+        parcelKey(sites),
         ...lotsOf(sites)
           .filter((lot) => !isKept(lot, kept))
-          .map(({ pnu }) => pnu),
+          .map(parcelKey),
       ]
     : [];
 
@@ -64,10 +69,12 @@ export function landOf(
   named: readonly Named[],
   { counted = [], kept = [] }: { counted?: readonly string[]; kept?: readonly string[] } = {},
 ): Land {
-  const own = new Map(named.map(({ pnu, area_m2, sites }) => [sites?.pnu ?? pnu, area_m2 ?? null]));
+  const own = new Map(named.map((one) => [parcelKey(one), one.area_m2 ?? null]));
   const lots = [
-    ...new Map(named.flatMap(({ sites }) => lotsOf(sites)).map((lot) => [lot.pnu, lot])).values(),
-  ].filter(({ pnu }) => !own.has(pnu) && !counted.includes(pnu));
+    ...new Map(
+      named.flatMap(({ sites }) => lotsOf(sites)).map((lot) => [parcelKey(lot), lot]),
+    ).values(),
+  ].filter((lot) => !own.has(parcelKey(lot)) && !counted.includes(parcelKey(lot)));
   const others = lots.filter((lot) => !isKept(lot, kept));
   const cut = named.some(({ sites }) =>
     sites?.sites.some(
@@ -101,20 +108,29 @@ export function useListingLand(
   // Land is offered as it is written: only a building or a unit brings the rest of its land.
   const built = pnus.filter((at) => listing?.spaces.some(({ pnu }) => pnu === at));
   const sites = useQueries({ queries: built.map(parcelBuildingSitesQuery) });
+  // A listing just written has no place for a few minutes.
+  const lookups = useQueries({
+    queries: (listing?.parcels ?? []).map(({ pnu, place_id }) => ({
+      ...parcelPlaceQuery(pnu),
+      enabled: !place_id,
+    })),
+  });
   const reads = [...parcels, ...sites];
   return {
     reads,
     parcels: pnus.length,
-    land: reads.some(({ isPending }) => isPending)
-      ? null
-      : landOf(
-          pnus.map((pnu, at) => ({
-            pnu,
-            area_m2: parcels[at]?.data?.characteristics?.area_m2,
-            sites: sites[built.indexOf(pnu)]?.data,
-          })),
-          { kept: listing?.excluded_place_ids },
-        ),
+    land:
+      reads.some(({ isPending }) => isPending) || lookups.some(({ isLoading }) => isLoading)
+        ? null
+        : landOf(
+            pnus.map((pnu, at) => ({
+              pnu,
+              place_id: listing?.parcels[at]?.place_id ?? lookups[at]?.data?.place_id,
+              area_m2: parcels[at]?.data?.characteristics?.area_m2,
+              sites: sites[built.indexOf(pnu)]?.data,
+            })),
+            { kept: listing?.excluded_place_ids },
+          ),
     /** Whether a building's land could not be read: there may be more of it than `land` says. */
     unread: sites.some(({ isError }) => isError),
   };

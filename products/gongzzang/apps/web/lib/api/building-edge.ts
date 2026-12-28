@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
-import { env } from "@/lib/public-env";
-import { edgePages } from "./edge-document";
+import { documentUrl, edgePages } from "./edge-document";
 
 // Published foundation-contracts building_panel / UnitResponse wire shapes.
 export const PnuSchema = z.string().regex(PNU_PATTERN);
@@ -156,8 +155,7 @@ export async function fetchBuildingProfile(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<ParcelBuildings> {
-  PnuSchema.parse(pnu);
-  const url = `${env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL}/v1/buildings/by-pnu/${pnu}`;
+  const url = documentUrl("buildings", pnu);
   const answer = await edgePages(
     "building",
     pnu,

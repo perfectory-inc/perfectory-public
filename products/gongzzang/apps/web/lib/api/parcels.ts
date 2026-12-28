@@ -8,7 +8,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { env } from "@/lib/public-env";
-import { type DataThrough, edgeAnswer, edgeDocument } from "./edge-document";
+import { type DataThrough, documentUrl, edgeAnswer, edgeDocument } from "./edge-document";
 import type { components } from "./foundation-data.generated";
 
 const text = z.string().nullish();
@@ -132,8 +132,7 @@ export async function fetchParcel(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<ParcelDocument | null> {
-  const url = `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL}/v1/parcels/by-pnu/${encodeURIComponent(pnu)}`;
-  const answer = await edgeAnswer("parcel", url, signal);
+  const answer = await edgeAnswer("parcel", documentUrl("parcels", pnu), signal);
   return answer === undefined ? null : parseParcelDocument(answer.body, answer.through);
 }
 

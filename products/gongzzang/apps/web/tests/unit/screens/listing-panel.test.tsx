@@ -74,7 +74,7 @@ function open(
     return Response.json({
       schema_version: "1",
       pnu,
-      characteristics: { area_m2: pnu === LOT ? 1000 : 330.5 },
+      characteristics: { area_m2: pnu.endsWith(LOT.slice(10)) ? 1000 : 330.5 },
     });
   });
   const shown = show(
@@ -126,8 +126,9 @@ describe("the land a listing says", () => {
 
   it("is what its building stands on, each parcel once, and what of it is not offered", async () => {
     expect((await landOf({})).land).toEqual(["토지 면적", together]);
-    // The other parcel named too is not counted twice.
-    expect((await landOf({ parcels: [{ pnu: PNU }, { pnu: LOT }] })).land[1]).toBe(together);
+    // The other parcel named too is not counted twice, by whichever of its numbers.
+    const other = { pnu: `9999900102${LOT.slice(10)}`, place_id: "p_0013" };
+    expect((await landOf({ parcels: [{ pnu: PNU }, other] })).land[1]).toBe(together);
     // Where the land is not offered its area does not read as what is.
     for (const scope of ["building_only", "part"]) {
       expect((await landOf({ scope })).land).toEqual(["건물이 선 땅", together]);

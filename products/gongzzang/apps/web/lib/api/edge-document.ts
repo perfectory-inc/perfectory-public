@@ -20,6 +20,21 @@ export function dataThroughOf(headers: Headers): DataThrough {
   );
 }
 
+const EDGES = {
+  parcels: env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL,
+  buildings: env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL,
+  "unit-prices": env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL,
+};
+
+/**
+ * Where a document of the parcel `pnu` names is read: the only address a screen makes out of a number. The edge answers
+ * for the place, whichever of its numbers is asked, so the place is not looked up first. `lane` is a parcel fact's own.
+ */
+export function documentUrl(edge: keyof typeof EDGES, pnu: string, lane?: string): string {
+  if (!PNU_PATTERN.test(pnu)) throw new Error(`${lane ?? edge}: not a PNU`);
+  return `${EDGES[edge]}/v1/${edge}${lane ? `/${lane}` : ""}/by-pnu/${pnu}`;
+}
+
 /** One JSON document off an edge; undefined when the edge has none (404). `name` names the edge in a failure. */
 export async function edgeDocument(
   name: string,
@@ -129,8 +144,7 @@ export async function parcelLaneDocument<Document extends object>(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<(Document & { through: DataThrough }) | null> {
-  if (!PNU_PATTERN.test(pnu)) throw new Error(`${lane}: not a PNU`);
-  const url = `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL}/v1/parcels/${lane}/by-pnu/${pnu}`;
+  const url = documentUrl("parcels", pnu, lane);
   const answer = await edgePages(lane, pnu, (page) => (page ? `${url}/${page}` : url), signal);
   if (answer === undefined) return null;
   const document = schema.parse(answer.pages.reduce((whole, page) => continued(whole, page, 2)));

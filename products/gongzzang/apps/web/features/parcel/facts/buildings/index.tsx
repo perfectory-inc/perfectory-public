@@ -13,9 +13,9 @@ import text from "./ko.json";
 
 const NOTHING: BuildingsResponse = { buildings: [], unlinked_units: [] };
 
-/** Answered with none, not failed, under the number the parcel has now: a retired one has none. */
-function hasNoBuilding({ pnu, place }: Parcel, answer: BuildingsResponse | undefined): boolean {
-  if (!answer || place?.current_code !== pnu) return false;
+/** Answered with none, not failed, of a parcel standing now: one that ended has none either. */
+function hasNoBuilding({ place }: Parcel, answer: BuildingsResponse | undefined): boolean {
+  if (!answer || !place?.current_code) return false;
   return answer.buildings.length + answer.unlinked_units.length === 0;
 }
 
