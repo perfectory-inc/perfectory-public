@@ -27,7 +27,7 @@ import {
   measureTags,
   tagsFrom,
 } from "@/lib/map/listing-points";
-import { useOpenedParcel, usePressInSight } from "@/lib/map/use-opened-parcel";
+import { useOpenedParcel, useOpenedRegion, usePressInSight } from "@/lib/map/use-opened-parcel";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
@@ -240,9 +240,13 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
   );
   const [lon, lat] = dot?.at ?? [];
   const depth = stack.entries.length;
+  const linked = useRef(marked);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another panel beside the listing's covers more of the map.
   useEffect(() => {
-    if (mapbox && lon !== undefined && lat !== undefined) bring({ lat, lon });
+    if (!mapbox || lon === undefined || lat === undefined) return;
+    // One a link opens is seen up close, unless the link or the visitor says where the map stands.
+    const placed = now.current.start ?? useMapStore.getState().spot;
+    bring({ lat, lon }, marked === linked.current && !placed ? FOCUS_ZOOM : undefined);
   }, [mapbox, marked, lon, lat, depth, bring]);
 
   const opened = stack.entries.findLast(({ kind }) => kind === "parcel")?.id;
@@ -251,6 +255,8 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
     mapbox,
     bring,
   );
+  // Before the press is forgotten.
+  useOpenedRegion(stack.entries[0], mapbox, bring);
   usePressInSight(stack.entries.at(-1)?.id, bring);
 
   // What the search found moves the map to it.
