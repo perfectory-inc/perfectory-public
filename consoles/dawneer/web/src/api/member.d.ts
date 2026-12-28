@@ -873,6 +873,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/stream-passes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 나의 신호를 한 번 여는 입장표를 받는다. 화면은 이것으로 `GET /v1/stream` 을 바로 연다. 1분이 지나거나 로그아웃하면 못 쓴다. */
+        post: operations["giveStreamPass"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/organizations/{organization_id}/activity-areas": {
         parameters: {
             query?: never;
@@ -1126,7 +1143,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 로그아웃을 접속 기록에 남긴다. 세션을 쥔 공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다. */
+        /**
+         * 로그아웃을 접속 기록에 남기고, 그 회원이 열어 둔 신호를 모두 끊는다. 아직 로그인해 있는 기기는 바로 다시 잇는다. 세션을 쥔
+         *     공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다.
+         */
         post: operations["recordSignOut"];
         delete?: never;
         options?: never;
@@ -1969,6 +1989,23 @@ export interface paths {
         put?: never;
         /** 직원: 열린 초안의 다음 개정. 앞 개정은 그대로 남는다. */
         post: operations["reviseTermsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 입장표를 가진 회원의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 `GET /v1/me/stream` 과 같다. */
+        get: operations["openStream"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5024,6 +5061,11 @@ export interface components {
          * @enum {string}
          */
         StillRepresents: "yes" | "no" | "no_answer" | "cannot_ask" | "not_at_head_office";
+        /** @description 신호를 한 번 여는 입장표. */
+        StreamPass: {
+            /** @description `GET /v1/stream` 의 `Authorization: Bearer` 에 담는 값. 1분 안에 한 번 쓴다. */
+            pass: string;
+        };
         /** @description 회원의 지금 정지. */
         Suspension: {
             rule: null | components["schemas"]["SuspensionRule"];
@@ -7968,6 +8010,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    giveStreamPass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 입장표. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamPass"];
+                };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
@@ -11390,6 +11461,45 @@ export interface operations {
             };
             /** @description 판의 모양이 아니다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openStream: {
+        parameters: {
+            query?: {
+                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다. */
+                last_event_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 신호들. `conversation` 의 자료. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ConversationNews"];
+                };
+            };
+            /** @description 이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
