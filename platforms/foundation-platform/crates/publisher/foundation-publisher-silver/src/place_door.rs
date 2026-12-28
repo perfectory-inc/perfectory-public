@@ -66,8 +66,8 @@ pub(crate) const DOOR_NAMES: [&str; 7] = [
     DOOR,
 ];
 
-/// What a step reads to follow another lot its row names: each number a standing place has held (`pnu`), its `place_id`
-/// and `shown_pnu`, the number that place shows.
+/// What a step reads to follow another lot its row names: each number a standing place has held (`pnu`), its `place_id`,
+/// the `place_unit` it was born in and `shown_pnu`, the number that place shows.
 pub(crate) const DOOR: &str = "door";
 
 /// `(code, held)`: every other code of a 동 the registry knows, and the code it knows the 동's lots by, the newest of them.
@@ -266,9 +266,8 @@ pub(crate) fn leave_door(
 ) -> anyhow::Result<()> {
     Ok(connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP VIEW {DOOR}{suffix} AS \
-         SELECT n.pnu, n.place_id, s.pnu AS shown_pnu FROM (\
-           SELECT pnu, place_id FROM {} UNION ALL SELECT pnu, place_id FROM {OTHER_NUMBERS}{suffix}) n \
-         JOIN {} s USING (place_id);",
+         SELECT n.pnu, n.place_id, n.place_unit, s.pnu AS shown_pnu \
+         FROM (FROM {} UNION ALL FROM {OTHER_NUMBERS}{suffix}) n JOIN {} s USING (place_id);",
         spooled(dir_text, &format!("{NUMBERS}{suffix}")),
         spooled(dir_text, &format!("{SERVED}{suffix}"))
     ))?)

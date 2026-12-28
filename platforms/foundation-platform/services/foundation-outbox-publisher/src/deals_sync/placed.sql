@@ -1,41 +1,21 @@
 -- The standing deals of the files' kinds on parcels inside an industrial complex, each once with the parcels it may be on.
 --
--- Inputs: complex_shapes (complex_id, wkb), placed_codes (code, current_code: every 법정동 code a parcel may stand
--- under and the one in force), placed_kinds (dataset_slug, kind), and the current rows of the parcels' marker points
--- (@located@), documents (@documents@) and zoning lines (@zonings@), each read for the parcels its own list names.
+-- Inputs: deal_places (place_id, the number it shows, lat, lon: the parcels whose marker point a complex takes in),
+-- placed_official (place_id: the parcels the government's record says are in 산업단지), placed_kinds (dataset_slug, kind),
+-- and the current rows of the parcels' documents (@documents@), read for these parcels alone.
 --
 -- Output: @target@, a deal a row: its fields, what a file says of each deal, `candidates` (how many places it may have been, one when its lot number is
 -- whole; null when the document does not say) and `spots` (the parcels of those places that lie in a complex: the place's
 -- number, how many parcels the place has, the parcel's point, and whether the government's record says 산업단지).
 -- Which complex, or whether every parcel is in it, is the reader's to work out from the boundary.
 
--- A parcel any of whose points was inside one: its current point is asked again below.
-CREATE OR REPLACE TEMP TABLE placed_touched AS
-SELECT DISTINCT p.pnu
-FROM @every_point@ p
-JOIN (SELECT ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s ON ST_Contains(s.shape, ST_Point(p.marker_lon, p.marker_lat));
-
-CREATE OR REPLACE TEMP TABLE placed_parcels AS
-SELECT DISTINCT p.pnu, p.at.lat AS lat, p.at.lon AS lon
-FROM (@located@) p
-JOIN (SELECT ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s ON ST_Contains(s.shape, ST_Point(p.at.lon, p.at.lat));
-
-CREATE OR REPLACE TEMP TABLE placed_held AS @held@;
-
-CREATE OR REPLACE TEMP TABLE placed_official AS
-SELECT DISTINCT h.pnu
-FROM (@zonings@) z JOIN placed_held h ON h.held = z.pnu
--- 1 포함, 2 저촉; 3 is 접함, a parcel only beside it.
-WHERE z.inclusion_code IN ('1', '2') AND (@official@);
-
 CREATE OR REPLACE TEMP TABLE placed_rows AS
-SELECT h.pnu, k.kind, unnest(d.deal)
+SELECT d.place_id, k.kind, unnest(d.deal)
 FROM (
-  SELECT pnu, unnest(from_json(json_extract(real_transaction_json, '$.transactions'),
+  SELECT place_id, unnest(from_json(json_extract(real_transaction_json, '$.transactions'),
     '[{"dataset_slug":"VARCHAR","deal_date":"DATE","deal_amount_10k_krw":"BIGINT","land_area_m2":"DOUBLE","building_area_m2":"DOUBLE","building_type":"VARCHAR","building_use":"VARCHAR","land_use":"VARCHAR","jimok":"VARCHAR","build_year":"INTEGER","floor":"VARCHAR","jibun_raw":"VARCHAR","share_dealing_type":"VARCHAR","cancelled":"BOOLEAN","place_identity_grade":"VARCHAR","place_candidate_count":"INTEGER","place_lots":["VARCHAR"]}]')) AS deal
   FROM (@documents@)
 ) d
-JOIN placed_held h ON h.held = d.pnu
 JOIN placed_kinds k ON k.dataset_slug = d.deal.dataset_slug
 WHERE d.deal.cancelled IS NOT TRUE AND d.deal.deal_date IS NOT NULL AND d.deal.deal_amount_10k_krw IS NOT NULL;
 
@@ -43,19 +23,20 @@ WHERE d.deal.cancelled IS NOT TRUE AND d.deal.deal_date IS NOT NULL AND d.deal.d
 -- parcel is another deal (parcels of one size sold on one day for one price).
 CREATE TABLE @target@ AS
 WITH alike AS (
-  SELECT *, left(pnu, 10) AS legal_dong_code, coalesce(place_lots, [pnu]) AS place,
-         row_number() OVER (PARTITION BY @fields@, legal_dong_code, pnu, place ORDER BY place_identity_grade) AS copy
-  FROM placed_rows
+  SELECT r.*, p.pnu, p.lat, p.lon, left(p.pnu, 10) AS legal_dong_code, coalesce(r.place_lots::VARCHAR, r.place_id) AS place,
+         row_number() OVER (PARTITION BY @fields@, legal_dong_code, r.place_id, place ORDER BY r.place_identity_grade) AS copy
+  FROM placed_rows r JOIN deal_places p USING (place_id)
 ),
 spotted AS (
-  SELECT a.*, p.lat, p.lon, o.pnu IS NOT NULL AS official,
+  SELECT a.*, o.place_id IS NOT NULL AS official,
          dense_rank() OVER (PARTITION BY @fields@, legal_dong_code, copy ORDER BY place) AS candidate
-  FROM alike a JOIN placed_parcels p USING (pnu) LEFT JOIN placed_official o USING (pnu)
+  FROM alike a LEFT JOIN placed_official o USING (place_id)
 )
 SELECT @fields@, legal_dong_code,
        -- A document of the rules before the count was told lists a masked lot's candidates and not how many: not known.
        any_value(coalesce(place_candidate_count, CASE WHEN NOT starts_with(place_identity_grade, 'inferred') THEN 1 END)) AS candidates,
-       list({'candidate': candidate, 'lots': len(place), 'lat': lat, 'lon': lon, 'official': official} ORDER BY candidate, pnu) AS spots,
+       list({'candidate': candidate, 'lots': coalesce(len(place_lots), 1), 'lat': lat, 'lon': lon, 'official': official}
+            ORDER BY candidate, pnu) AS spots,
        @told@
 FROM spotted
 GROUP BY @fields@, legal_dong_code, copy

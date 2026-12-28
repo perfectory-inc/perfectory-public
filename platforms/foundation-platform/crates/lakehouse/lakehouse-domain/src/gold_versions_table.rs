@@ -38,9 +38,10 @@ pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
 /// a renumbered 동. `pnu` stays the label column, and with it the partition and the order of the files.
 // shortcut: named one by one while the by-PNU tables move; the list and the PNU key go with the last of them.
 const KEYED_BY_PLACE: &[&str] = &[
-    "gold.parcel_factories",
     "gold.parcel_boundary_served",
+    "gold.parcel_factories",
     "gold.parcel_marker",
+    "gold.parcel_real_transaction",
 ];
 /// The partition column a replaced Gold has per commit, which its versions table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
