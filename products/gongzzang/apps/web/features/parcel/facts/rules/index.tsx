@@ -48,7 +48,7 @@ function RulesSection({ data }: { data: ParcelDocument }) {
             {zonings.map((zone) => (
               <ListRow
                 key={zone.zone_code}
-                title={zone.zone_name}
+                title={zone.zone_name || t("unnamed", { code: zone.zone_code })}
                 {...(zone.inclusion_code === "1" && { side: t("included") })}
                 {...(zone.inclusion_code === "2" && { side: t("conflicting") })}
               />

@@ -18,7 +18,7 @@ const number = z.number().nullish();
  * The baked edge document, as the bake shapes it (`foundation-contracts` `ParcelByPnuDocument`).
  * Sections the panel does not read stay ignored; a field the bake does not write yet is optional.
  */
-const ParcelDocumentSchema = z.object({
+export const ParcelDocumentSchema = z.object({
   schema_version: z.string(),
   pnu: z.string(),
   // The legal dong the PNU's first ten digits name, from `silver.legal_dong_code`.
@@ -40,7 +40,7 @@ const ParcelDocumentSchema = z.object({
     .array(
       z.object({
         zone_code: z.string(),
-        zone_name: z.string(),
+        zone_name: text,
         // 1 포함, 2 저촉 (토지이용계획); the source's own code, shown by the panel's words for it.
         inclusion_code: text,
       }),

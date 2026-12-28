@@ -84,7 +84,7 @@ export function firstKind(
 
 /** 필지에 적힌 용도지역의 이름. */
 export const landUseOf = (land: ParcelDocument | null | undefined): string | undefined =>
-  (land && mainZoning(land))?.zone_name;
+  (land && mainZoning(land))?.zone_name ?? undefined;
 
 type DealsProps = {
   /** 판의 위에 붙은 탭이 찾아오는 이름. */

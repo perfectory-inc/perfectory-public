@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/facts/buildings/unit-price";
 import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
 import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
@@ -18,6 +19,7 @@ import {
 import { env } from "@/lib/public-env";
 import { EdgeBuildingPageSchema, EdgeBuildingProfileSchema } from "./building-edge";
 import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
+import { ParcelDocumentSchema } from "./parcels";
 
 // The web's copies of what the foundation publishes are checked against their sources: the
 // schema registry for the pack lanes, the Rust constant for the building document.
@@ -73,7 +75,51 @@ const buildingPageVersion = buildingPanel.match(
   /pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "([^"]+)";/,
 )?.[1];
 
+/** The records of what each published by-PNU document holds, and the schema the web reads it by. */
+const RECORDS = resolve(FOUNDATION, "contracts/by-pnu-documents");
+const READ_BY = {
+  building_by_pnu_page: EdgeBuildingPageSchema,
+  building_by_pnu_profile: EdgeBuildingProfileSchema,
+  parcel_public_auction_by_pnu: PublicAuctionDocumentSchema,
+  unit_price_by_pnu: UnitPriceDocumentSchema,
+};
+/** Any other is a section of the parcel's own document, under the same names, or one the web does not read. */
+const readerOf = (file: string): z.ZodType =>
+  READ_BY[file.split(".")[1] as keyof typeof READ_BY] ?? ParcelDocumentSchema;
+
+type Shape = {
+  properties?: Record<string, Shape>;
+  items?: Shape;
+  required?: string[];
+  anyOf?: Shape[];
+};
+const only = (shape: Shape | undefined): Shape | undefined =>
+  shape?.anyOf?.find(({ properties, items }) => properties ?? items) ?? shape;
+
+/** The object `path` names a member of; undefined where the web does not read that far. */
+const holderOf = (document: Shape, path: string): Shape | undefined =>
+  path
+    .split(".")
+    .slice(0, -1)
+    .reduce<Shape | undefined>((at, step) => {
+      const member = only(at?.properties?.[step.replace("[]", "")]);
+      return step.endsWith("[]") ? only(member?.items) : member;
+    }, document);
+
 describe("the web reads what the foundation publishes", () => {
+  // 2026-12-28: five units without an area hid the 1,024 of an apartment complex, the field being required here alone.
+  it.each(readdirSync(RECORDS))("reads %s without any field it may leave out", (file) => {
+    const fields: { path: string; required: boolean }[] = JSON.parse(
+      readFileSync(resolve(RECORDS, file), "utf8"),
+    );
+    const taken = z.toJSONSchema(readerOf(file), { io: "input", unrepresentable: "any" }) as Shape;
+    const refused = fields
+      .filter(({ required }) => !required)
+      .map(({ path }) => path)
+      .filter((path) => holderOf(taken, path)?.required?.includes(path.split(".").at(-1) ?? ""));
+    expect(refused).toEqual([]);
+  });
+
   it("checks a PNU with the foundation's one pattern", () => {
     const contract = JSON.parse(
       readFileSync(resolve(FOUNDATION, "contracts/lakehouse/pnu.contract.json"), "utf8"),
