@@ -37,6 +37,8 @@ export function useOpenedParcel(
   const name = names.at(-1);
   const { place_id, lat, lon } = places.at(-1)?.data ?? {};
   useEffect(() => {
+    // The panel reads the place too, and of a link it has it before there is a map to move.
+    if (!mapbox) return;
     const on = pressed.current;
     // Until its place is known, it may be the one pressed under the number it has today.
     if (name && (name === on || !place_id)) return;
@@ -44,7 +46,7 @@ export function useOpenedParcel(
     if (place_id && seen && (standingAt(seen) ?? seen.place_id) === place_id) return;
     pressed.current = null;
     if (lat != null && lon != null) bring({ lat, lon }, PARCEL_ZOOM);
-  }, [client, name, place_id, lat, lon, bring]);
+  }, [mapbox, client, name, place_id, lat, lon, bring]);
   return pressed;
 }
 
