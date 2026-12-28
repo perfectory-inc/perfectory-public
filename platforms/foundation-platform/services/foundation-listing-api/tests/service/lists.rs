@@ -798,6 +798,69 @@ async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() 
     .await
 }
 
+/// Once every door answers from another edition of the parcels a listing is read in it, and while one still answers from
+/// the edition before, nothing is written.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_is_read_again_in_the_edition_that_came_out_and_in_one_alone() -> TestResult {
+    run_in_production_database("listing_edition", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let merged = "9999910100100030000";
+        for (pnu, place) in [(PNU, "p1"), (OTHER_PNU, "p2"), (merged, "p3")] {
+            stage.placed(pnu, place).await;
+        }
+        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let both = json!({ "parcels": [{ "pnu": PNU }, { "pnu": OTHER_PNU }] });
+        let shown = stage.shown(broker, office, &land_but(&both)).await?;
+        let stands = |pnu: &str, place: &str| {
+            json!({ "status": "current", "current_code": pnu, "document": "there", "now_at": place })
+        };
+        // In the second edition the first parcel is merged into another; the documents come to it last.
+        for (priority, edition, documents, read_in) in
+            [(3, "1", "1", "1"), (2, "2", "1", "1"), (1, "2", "2", "2")]
+        {
+            let first = if edition == "1" {
+                stands(PNU, "p1")
+            } else {
+                json!({ "status": "historic", "now_at": "p3" })
+            };
+            for (at, named, body) in [
+                ("/v1/parcels/edition", edition, json!({ "edition": edition })),
+                ("/v1/places/p1", edition, first),
+                ("/v1/places/p2", edition, stands(OTHER_PNU, "p2")),
+                ("/v1/places/p3", edition, stands(merged, "p3")),
+                (&format!("/v1/parcels/by-pnu/{OTHER_PNU}"), documents, json!({})),
+            ] {
+                let answer = ResponseTemplate::new(200)
+                    .insert_header("Foundation-Parcel-Edition", named)
+                    .set_body_json(body);
+                Mock::given(method("GET"))
+                    .and(path(at))
+                    .respond_with(answer)
+                    .with_priority(priority)
+                    .mount(&stage.others)
+                    .await;
+            }
+            values::read_again(&places, &stage.pool).await;
+            let read: Option<String> = sqlx::query_scalar(
+                "SELECT place_edition FROM listing.listing WHERE listing_id = $1",
+            )
+            .bind(shown)
+            .fetch_one(&stage.admin)
+            .await?;
+            assert_eq!(read.as_deref(), Some(read_in));
+            let there = stage
+                .get(As::Guest, &format!("/v1/listings?pnu={merged}"))
+                .await?;
+            assert_eq!(there.listed().len(), usize::from(read_in == "2"));
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// What the registry says of the place `place`, while the guard is held.
 async fn says(stage: &Stage, place: &str, answer: ResponseTemplate) -> wiremock::MockGuard {
     Mock::given(method("GET"))
