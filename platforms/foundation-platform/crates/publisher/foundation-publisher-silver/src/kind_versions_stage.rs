@@ -85,34 +85,35 @@ impl RowSet {
 
 /// The check of a kind whose documents are exactly its placed input's PNUs.
 ///
-/// Every PNU the input holds is built with a non-empty section, and no other PNU is: the auctions
+/// Every parcel the input holds is built with a non-empty section, and no other is: the auctions
 /// serve the Silver current set, so a round the source took off its list leaves by rule and no count
-/// of PNUs can tell that from a loss.
+/// of parcels can tell that from a loss.
 pub const INPUT_PNUS_CHECK: &str = "every_input_pnu_is_built_and_no_other";
 
-/// [`INPUT_PNUS_CHECK`] over the loaded input `inputs` (a `pnu` column) and `built`'s `section`.
+/// [`INPUT_PNUS_CHECK`] over the loaded input `inputs` and `built`'s `section`, by `key`: the column that tells the
+/// kind's parcels apart ([`laid_by`]).
 #[must_use]
-pub fn input_pnus_check(inputs: &str, section: &str) -> ResultCheck {
+pub fn input_pnus_check(inputs: &str, key: &str, section: &str) -> ResultCheck {
     let breaches = |select: &str, missing: &str, extra: &str| {
         format!(
             "SELECT {select} FROM ( \
-               SELECT {missing} AS breach FROM (SELECT DISTINCT pnu FROM {inputs}) i \
-               WHERE NOT EXISTS (SELECT 1 FROM built b WHERE b.pnu = i.pnu \
+               SELECT {missing} AS breach FROM (SELECT DISTINCT {key} FROM {inputs}) i \
+               WHERE NOT EXISTS (SELECT 1 FROM built b WHERE b.{key} = i.{key} \
                  AND coalesce(b.{section}, '') NOT IN ('[]', '{{}}', 'null', '')) \
                UNION ALL \
                SELECT {extra} AS breach FROM built b \
                WHERE coalesce(b.{section}, '') NOT IN ('[]', '{{}}', 'null', '') \
-                 AND NOT EXISTS (SELECT 1 FROM {inputs} i WHERE i.pnu = b.pnu))"
+                 AND NOT EXISTS (SELECT 1 FROM {inputs} i WHERE i.{key} = b.{key}))"
         )
     };
     ResultCheck {
         name: INPUT_PNUS_CHECK,
-        sql: breaches("count(*)", "i.pnu", "b.pnu"),
+        sql: breaches("count(*)", &format!("i.{key}"), &format!("b.{key}")),
         blocking: true,
         samples_sql: Some(breaches(
             "breach",
-            "'not built: ' || i.pnu",
-            "'no input: ' || b.pnu",
+            &format!("'not built: ' || i.{key}"),
+            &format!("'no input: ' || b.{key}"),
         )),
     }
 }

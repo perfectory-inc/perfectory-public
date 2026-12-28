@@ -18,7 +18,7 @@ pub const PARCEL_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &["foundation-platform.parce
 pub const LANE_DOCUMENT_SCHEMAS: &[(&str, &str)] = &[
     ("parcel", include_str!("../../../../contracts/schema-registry/parcel_by_pnu_profile/1/5.schema.json")),
     ("parcel-building-permits", include_str!("../../../../contracts/schema-registry/parcel_building_permits_by_pnu/1/4.schema.json")),
-    ("parcel-court-auction", include_str!("../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/13.schema.json")),
+    ("parcel-court-auction", include_str!("../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/14.schema.json")),
     ("parcel-demolitions", include_str!("../../../../contracts/schema-registry/parcel_demolitions_by_pnu/1/2.schema.json")),
     ("parcel-energy", include_str!("../../../../contracts/schema-registry/parcel_energy_by_pnu/1/1.schema.json")),
     ("parcel-factories", include_str!("../../../../contracts/schema-registry/parcel_factories_by_pnu/1/2.schema.json")),

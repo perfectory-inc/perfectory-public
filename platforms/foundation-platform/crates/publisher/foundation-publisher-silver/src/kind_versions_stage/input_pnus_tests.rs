@@ -12,7 +12,7 @@ fn judged(entries: &[&str], built: &[(&str, &str)]) -> anyhow::Result<(i64, Vec<
     for (pnu, doc) in built {
         connection.execute("INSERT INTO built VALUES (?, ?)", [pnu, doc])?;
     }
-    let check = input_pnus_check("entries", "doc_json");
+    let check = input_pnus_check("entries", "pnu", "doc_json");
     let count = connection.query_row(&check.sql, [], |row| row.get(0))?;
     let samples = check.samples_sql.as_deref().unwrap_or_default();
     let mut statement = connection.prepare(&format!("{samples} ORDER BY 1"))?;
@@ -52,6 +52,6 @@ fn an_input_pnu_not_built_or_a_built_pnu_with_no_input_is_named() -> anyhow::Res
         names,
         vec![format!("no input: {third}"), format!("not built: {second}")]
     );
-    assert!(input_pnus_check("entries", "doc_json").blocking);
+    assert!(input_pnus_check("entries", "pnu", "doc_json").blocking);
     Ok(())
 }
