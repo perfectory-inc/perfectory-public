@@ -27,6 +27,7 @@ mod building_register_exclusive_unit;
 mod building_register_master;
 mod building_register_sub_parcel;
 mod by_pnu_kind;
+mod changed_source;
 mod court_auction;
 mod data_go_kr_file_data;
 mod employment_insurance_workplace;
@@ -86,6 +87,7 @@ pub use building_register_exclusive_unit::SILVER_BUILDING_REGISTER_EXCLUSIVE_UNI
 pub use building_register_master::SILVER_BUILDING_REGISTER_MASTER;
 pub use building_register_sub_parcel::SILVER_BUILDING_REGISTER_SUB_PARCEL;
 pub use by_pnu_kind::{by_pnu_kind_table_error, by_pnu_kind_tables, PLACE_RESOLVER_COLUMNS};
+pub use changed_source::ChangedSource;
 pub use data_go_kr_file_data::{
     DATA_GO_KR_FILE_DATA_TABLES, SILVER_ADM_DONG_CODE_LINKAGE, SILVER_AIRPORT,
     SILVER_COMMERCIAL_DISTRICT, SILVER_DONG_POPULATION, SILVER_ELEVATOR_INSTALLATION,
