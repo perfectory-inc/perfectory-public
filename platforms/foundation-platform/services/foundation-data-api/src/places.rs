@@ -437,8 +437,10 @@ fn complex_of(
 }
 
 /// The place `pnu` names, by the one PNU-to-place rule the copy was written with
-/// (`config/search-index.contract.json`'s `places.codes_table`); a number no place ever had is its lot's
-/// under the code the registry knows its 동 by ([`registered_codes`]). None when that is no place's either.
+/// (`config/search-index.contract.json`'s `places.codes_table`).
+///
+/// A number no place ever had is its lot's under the code the registry knows its 동 by ([`registered_codes`]). None when
+/// that is no place's either.
 ///
 /// # Errors
 /// The copy cannot be read.
