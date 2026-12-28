@@ -2,7 +2,7 @@
 WITH cleaned AS (
   -- 빈칸만 있는 값은 없는 값이다. 다듬은 뒤 같은 줄은 하나로 본다.
   SELECT DISTINCT
-    pnu,
+    place_id,
     mgmt_key,
     nullif(trim(plot_area_m2, ' '), '') AS plot_area_m2,
     nullif(trim(building_area_m2, ' '), '') AS building_area_m2,
@@ -19,7 +19,7 @@ WITH cleaned AS (
 ranked AS (
   -- 날짜는 YYYYMMDD 글자라 글자 차례가 날짜 차례다. 나머지 칸은 차례가 늘 같게 한다.
   SELECT *, row_number() OVER (
-    PARTITION BY pnu
+    PARTITION BY place_id
     ORDER BY
       greatest(coalesce(use_approval_date, ''), coalesce(start_date, ''), coalesce(permit_date, '')) DESC,
       plot_area_m2 NULLS FIRST,
@@ -37,7 +37,7 @@ ranked AS (
   FROM cleaned
 )
 SELECT
-  pnu,
+  place_id,
   to_json({'records': list({
     'plot_area_m2': plot_area_m2,
     'building_area_m2': building_area_m2,
@@ -52,4 +52,4 @@ SELECT
   } ORDER BY place) FILTER (WHERE place <= 50)})::VARCHAR AS register_masters_json,
   count(*) AS register_master_total
 FROM ranked
-GROUP BY pnu
+GROUP BY place_id

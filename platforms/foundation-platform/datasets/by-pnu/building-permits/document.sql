@@ -1,6 +1,6 @@
 -- 필지마다 건축 인허가 문서 하나. 목록마다 50건까지 싣고 모두 센다. 딸린 자료가 없는 목록은 null 이다.
 WITH permit_lists AS (
-  SELECT pnu, count(*) AS total, list_slice(list({
+  SELECT place_id, count(*) AS total, list_slice(list({
     'arch_kind_name': arch_kind_name,
     'main_purpose_name': main_purpose_name,
     'plot_area_m2': plot_area_m2,
@@ -30,10 +30,10 @@ WITH permit_lists AS (
     mgmt_key NULLS FIRST
   ), 1, 50) AS records
   FROM permits
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 building_outlines_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'main_annex_name': main_annex_name,
     'main_purpose_name': main_purpose_name,
     'structure_name': structure_name,
@@ -63,7 +63,7 @@ building_outlines_lists AS (
   ), 1, 50)} AS building_outlines
   FROM (
     SELECT DISTINCT
-      pnu,
+      place_id,
       mgmt_key,
       nullif(trim(main_annex_name, ' '), '') AS main_annex_name,
       nullif(trim(main_purpose_name, ' '), '') AS main_purpose_name,
@@ -79,10 +79,10 @@ building_outlines_lists AS (
       nullif(trim(emergency_elevator_count, ' '), '') AS emergency_elevator_count
     FROM building_outlines
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 floor_overviews_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'floor_kind_name': floor_kind_name,
     'floor_no': floor_no,
     'main_purpose_name': main_purpose_name,
@@ -100,7 +100,7 @@ floor_overviews_lists AS (
   ), 1, 50)} AS floor_overviews
   FROM (
     SELECT DISTINCT
-      pnu,
+      place_id,
       mgmt_key,
       nullif(trim(floor_kind_name, ' '), '') AS floor_kind_name,
       nullif(trim(floor_no, ' '), '') AS floor_no,
@@ -110,10 +110,10 @@ floor_overviews_lists AS (
       nullif(trim(arch_kind_name, ' '), '') AS arch_kind_name
     FROM floor_overviews
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 site_locations_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'representative_flag': representative_flag,
     'main_building_name': main_building_name,
     'land_category_name': land_category_name
@@ -125,17 +125,17 @@ site_locations_lists AS (
   ), 1, 50)} AS site_locations
   FROM (
     SELECT DISTINCT
-      pnu,
+      place_id,
       mgmt_key,
       nullif(trim(representative_flag, ' '), '') AS representative_flag,
       nullif(trim(main_building_name, ' '), '') AS main_building_name,
       nullif(trim(land_category_name, ' '), '') AS land_category_name
     FROM site_locations
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 major_repairs_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'major_repair_kind_name': major_repair_kind_name,
     'major_repair_change_name': major_repair_change_name
   } ORDER BY
@@ -145,16 +145,16 @@ major_repairs_lists AS (
   ), 1, 50)} AS major_repairs
   FROM (
     SELECT DISTINCT
-      pnu,
+      place_id,
       mgmt_key,
       nullif(trim(major_repair_kind_name, ' '), '') AS major_repair_kind_name,
       nullif(trim(major_repair_change_name, ' '), '') AS major_repair_change_name
     FROM major_repairs
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 temporary_buildings_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'main_purpose_name': main_purpose_name,
     'structure_name': structure_name,
     'building_area_m2': building_area_m2,
@@ -175,7 +175,7 @@ temporary_buildings_lists AS (
   ), 1, 50)} AS temporary_buildings
   FROM (
     SELECT DISTINCT
-      pnu,
+      place_id,
       mgmt_key,
       nullif(trim(main_purpose_name, ' '), '') AS main_purpose_name,
       nullif(trim(structure_name, ' '), '') AS structure_name,
@@ -186,10 +186,10 @@ temporary_buildings_lists AS (
       nullif(trim(existence_expiry_date, ' '), '') AS existence_expiry_date
     FROM temporary_buildings
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 annex_parkings_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'land_category_name': land_category_name,
     'related_jibun_name': related_jibun_name
   } ORDER BY
@@ -199,16 +199,16 @@ annex_parkings_lists AS (
   ), 1, 50)} AS annex_parkings
   FROM (
     SELECT DISTINCT
-      pnu,
+      place_id,
       mgmt_key,
       nullif(trim(land_category_name, ' '), '') AS land_category_name,
       nullif(trim(related_jibun_name, ' '), '') AS related_jibun_name
     FROM annex_parkings
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 structures_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'facility_kind_name': facility_kind_name,
     'structure_name': structure_name,
     'length': length,
@@ -232,7 +232,7 @@ structures_lists AS (
   ), 1, 50)} AS structures
   FROM (
     SELECT DISTINCT
-      pnu,
+      place_id,
       mgmt_key,
       nullif(trim(facility_kind_name, ' '), '') AS facility_kind_name,
       nullif(trim(structure_name, ' '), '') AS structure_name,
@@ -245,10 +245,10 @@ structures_lists AS (
       nullif(trim(precinct_name, ' '), '') AS precinct_name
     FROM structures
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 housing_permits_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'purpose_name': purpose_name,
     'structure_name': structure_name,
     'main_building_count': main_building_count,
@@ -275,7 +275,7 @@ housing_permits_lists AS (
   ), 1, 50)} AS housing_permits
   FROM (
     SELECT DISTINCT
-      pnu,
+      place_id,
       mgmt_key,
       nullif(trim(purpose_name, ' '), '') AS purpose_name,
       nullif(trim(structure_name, ' '), '') AS structure_name,
@@ -289,10 +289,10 @@ housing_permits_lists AS (
       nullif(trim(use_inspection_date, ' '), '') AS use_inspection_date
     FROM housing_permits
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 regular_inspections_lists AS (
-  SELECT pnu, {'total': count(*), 'records': list_slice(list({
+  SELECT place_id, {'total': count(*), 'records': list_slice(list({
     'inspection_agency_name': inspection_agency_name,
     'inspection_start_date': inspection_start_date,
     'processed_date': processed_date
@@ -304,22 +304,22 @@ regular_inspections_lists AS (
     mgmt_key NULLS FIRST
   ), 1, 50)} AS regular_inspections
   FROM regular_inspections
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 parcels AS (
-  SELECT pnu FROM permit_lists
-  UNION SELECT pnu FROM building_outlines_lists
-  UNION SELECT pnu FROM floor_overviews_lists
-  UNION SELECT pnu FROM site_locations_lists
-  UNION SELECT pnu FROM major_repairs_lists
-  UNION SELECT pnu FROM temporary_buildings_lists
-  UNION SELECT pnu FROM annex_parkings_lists
-  UNION SELECT pnu FROM structures_lists
-  UNION SELECT pnu FROM housing_permits_lists
-  UNION SELECT pnu FROM regular_inspections_lists
+  SELECT place_id FROM permit_lists
+  UNION SELECT place_id FROM building_outlines_lists
+  UNION SELECT place_id FROM floor_overviews_lists
+  UNION SELECT place_id FROM site_locations_lists
+  UNION SELECT place_id FROM major_repairs_lists
+  UNION SELECT place_id FROM temporary_buildings_lists
+  UNION SELECT place_id FROM annex_parkings_lists
+  UNION SELECT place_id FROM structures_lists
+  UNION SELECT place_id FROM housing_permits_lists
+  UNION SELECT place_id FROM regular_inspections_lists
 )
 SELECT
-  pnu,
+  place_id,
   to_json({
     'records': coalesce(permit_lists.records, []),
     'building_outlines': building_outlines_lists.building_outlines,
@@ -334,13 +334,13 @@ SELECT
   })::VARCHAR AS building_permits_json,
   coalesce(permit_lists.total, 0) AS building_permit_total
 FROM parcels
-LEFT JOIN permit_lists USING (pnu)
-LEFT JOIN building_outlines_lists USING (pnu)
-LEFT JOIN floor_overviews_lists USING (pnu)
-LEFT JOIN site_locations_lists USING (pnu)
-LEFT JOIN major_repairs_lists USING (pnu)
-LEFT JOIN temporary_buildings_lists USING (pnu)
-LEFT JOIN annex_parkings_lists USING (pnu)
-LEFT JOIN structures_lists USING (pnu)
-LEFT JOIN housing_permits_lists USING (pnu)
-LEFT JOIN regular_inspections_lists USING (pnu)
+LEFT JOIN permit_lists USING (place_id)
+LEFT JOIN building_outlines_lists USING (place_id)
+LEFT JOIN floor_overviews_lists USING (place_id)
+LEFT JOIN site_locations_lists USING (place_id)
+LEFT JOIN major_repairs_lists USING (place_id)
+LEFT JOIN temporary_buildings_lists USING (place_id)
+LEFT JOIN annex_parkings_lists USING (place_id)
+LEFT JOIN structures_lists USING (place_id)
+LEFT JOIN housing_permits_lists USING (place_id)
+LEFT JOIN regular_inspections_lists USING (place_id)

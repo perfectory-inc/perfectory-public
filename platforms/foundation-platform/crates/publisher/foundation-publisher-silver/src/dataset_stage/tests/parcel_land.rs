@@ -1,6 +1,6 @@
 //! The parcel document's land part on synthetic inputs (PNUs under `99999`): each section's rules, the
-//! current rows chosen per 시도 (an older release and a removal marker), a renumbered code on the served
-//! parcel, an unserved PNU left out, the refusals and the partial diff.
+//! current rows chosen per 시도 (an older release and a removal marker), a former number on its place, a
+//! PNU no place holds left out, the refusals and the partial diff.
 
 use std::collections::BTreeMap;
 
@@ -14,12 +14,13 @@ use crate::{
     kind_versions_stage::{
         changed_for_test, ensure_no_commit_tables, read_for_test, KindVersionsStage,
     },
+    place_door::test_places,
 };
 
 const EDITION: &str = "synthetic__parcel-209906";
 const P1: &str = "9999910100100010000";
 const P2: &str = "9999910100100020000";
-/// The served parcel the code change table renumbers `9999910200…` into.
+/// The number of a place a code change renumbered from `9999910200…`.
 const P3: &str = "9999910300100010000";
 const OLD_CODE_PNU: &str = "9999910200100010000";
 const P4: &str = "9999910100100040000";
@@ -45,17 +46,23 @@ CREATE OR REPLACE TABLE silver_juso_road_address (pnu VARCHAR, road_address_mana
 CREATE OR REPLACE TABLE silver_juso_related_lot (pnu VARCHAR, road_address_management_no VARCHAR, \
   source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR);";
 
+/// The four places, the first under the numbers `first`, its current one first, beside `more`.
+fn standing(first: &[&str], more: &[(&str, &str, &[&str])]) -> String {
+    let places: [(&str, &str, &[&str]); 4] = [
+        ("P-1", "9999910100", first),
+        ("P-2", "9999910100", &[P2]),
+        ("P-3", "9999910200", &[P3, OLD_CODE_PNU]),
+        ("P-4", "9999910100", &[P4]),
+    ];
+    test_places(&[&places[..], more].concat())
+}
+
 /// Every input of the document, as local tables (`Source::Local`), with `extra` statements after.
 fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
-    let places = crate::place_id_join::test_places(&[P1, P2, P3, P4], &[UNSERVED]);
     connection.execute_batch(ROAD_ADDRESS_TABLES)?;
+    connection.execute_batch(&standing(&[P1], &[]))?;
     connection.execute_batch(&format!(
         r"
-{places}
-CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR,
-  level VARCHAR, effective_date VARCHAR, source VARCHAR);
-INSERT INTO silver_legal_dong_code_change VALUES
-  ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x');
 CREATE OR REPLACE TABLE silver_land_use_zone_code (ucode VARCHAR, parent_ucode VARCHAR,
   ingested_at_utc TIMESTAMP, row_state VARCHAR);
 INSERT INTO silver_land_use_zone_code VALUES ('UQA100', '000000', TIMESTAMP '2099-01-01', NULL),
@@ -128,12 +135,6 @@ INSERT INTO silver_legal_dong_code VALUES
   ('9999910100', ' 합성시 합성동 ', '존재', DATE '2099-02-01', '합성동', TIMESTAMP '2099-02-01'),
   ('9999910300', '합성시 새동', '존재', DATE '2099-02-01', NULL, TIMESTAMP '2099-02-01'),
   ('9999910200', '합성시 옛동', '폐지', DATE '2099-02-01', '옛동', TIMESTAMP '2099-02-01');
-CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR,
-  valid_from VARCHAR, valid_to VARCHAR, method VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMPTZ,
-  row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR);
--- One line no served parcel holds: the place-id spool refuses a bridge without a parcel line.
-INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '9999999999999999999',
-  '2099-01-01', NULL, NULL, 'synthetic-release', NULL, NULL, 1, NULL);
 {extra}"
     ))?;
     Ok(())
@@ -178,7 +179,7 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, "")?;
     let rows = build_all(&connection)?;
-    // The unserved PNU has no row; the renumbered code's row lands on the served P3.
+    // The PNU no place holds has no row; the former number's row is its place's.
     assert_eq!(
         rows.keys().map(String::as_str).collect::<Vec<_>>(),
         [P1, P2, P4, P3]
@@ -284,7 +285,7 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
 }
 
 /// A parcel names the addresses it is the 대표지번 of, then those it is a further lot of: one of both ways once, one
-/// whose address is gone not at all, and one written under its old number too.
+/// whose address is gone not at all, and one written under its former number too.
 #[test]
 fn a_parcel_names_every_road_address_on_it() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
@@ -326,7 +327,8 @@ fn a_parcel_names_every_road_address_on_it() -> anyhow::Result<()> {
 }
 
 /// Each year is told by its own newest edition, whenever that arrived: a year keeps its later price of two, a year's
-/// newer edition alone moves it, and a parcel renumbered by a code change keeps the years told under its old number.
+/// newer edition alone moves it, and a parcel renumbered by a code change keeps the years told under its former number;
+/// a year told under both is the shown number's.
 #[test]
 fn a_parcel_keeps_its_price_of_every_year() -> anyhow::Result<()> {
     let insert = |rows: &str| format!("INSERT INTO silver_land_individual_price VALUES {rows};");
@@ -337,6 +339,7 @@ fn a_parcel_keeps_its_price_of_every_year() -> anyhow::Result<()> {
          ('9999910200100010000', '2097', '7', '65', NULL, 's2', TIMESTAMP '2099-02-01', NULL), \
          ('9999910200100010000', '2098', '1', '70', NULL, 's1', TIMESTAMP '2099-01-01', NULL), \
          ('9999910200100010000', '2098', '1', '70', NULL, 's2', TIMESTAMP '2099-02-01', 'removed'), \
+         ('9999910200100010000', '2099', '1', '99', NULL, 's2', TIMESTAMP '2099-02-01', NULL), \
          ('9999910300100010000', '2099', '1', '90', NULL, 's2', TIMESTAMP '2099-02-01', NULL)",
     );
     let connection = Connection::open_in_memory()?;
@@ -357,13 +360,13 @@ fn a_parcel_keeps_its_price_of_every_year() -> anyhow::Result<()> {
             "('9999910300100010000', '2100', '1', '95', NULL, 's3', TIMESTAMP '2099-03-01', NULL)"
         )
     );
-    assert_eq!(moved_parcels(&before, &before)?, Vec::<String>::new());
-    assert_eq!(moved_parcels(&before, &after)?, [P3]);
+    assert_eq!(moved_places(&before, &before)?, Vec::<String>::new());
+    assert_eq!(moved_places(&before, &after)?, ["P-3"]);
     Ok(())
 }
 
 /// Between two reads, a changed row, a zone code whose anchor moved and a 법정동 whose name moved
-/// name their PNUs; the rest is not rebuilt.
+/// name their places; the rest is not rebuilt.
 #[test]
 fn a_partial_run_names_the_parcels_whose_inputs_moved() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
@@ -381,11 +384,7 @@ fn a_partial_run_names_the_parcels_whose_inputs_moved() -> anyhow::Result<()> {
     )?;
     read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(changed_for_test(folder()?, &connection)?, 3);
-    let named: Vec<String> = connection
-        .prepare("SELECT pnu FROM targets ORDER BY pnu")?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    assert_eq!(named, [P1, P4, P3]);
+    assert_eq!(named(&connection)?, ["P-1", "P-3", "P-4"]);
     folder()?.build(
         &connection,
         false,
@@ -403,44 +402,28 @@ fn a_partial_run_names_the_parcels_whose_inputs_moved() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A served PNU under a superseded code takes its place's latest official name.
-///
-/// A served PNU under a code that no longer exists takes the
-/// name of the one code its place stands under now, read from the bridge's current rows (the older
-/// open version of its line is not its line); a place with no open line, or with several, keeps its
-/// own code and finds no current name, and the gate counts it.
+/// A place has the name of the 동 its current number lies in, not of the one it was born under. Under a code no longer in
+/// force it has none, and the gate counts it.
 #[test]
-fn a_served_parcel_under_a_superseded_code_takes_its_place_s_latest_official_name(
-) -> anyhow::Result<()> {
-    const RELABELLED: &str = "9999910400100050000";
-    const RELABELLED_NOW: &str = "9999910500100050000";
-    const RETIRED: &str = "9999910400100060000";
-    const SPLIT: &str = "9999910400100070000";
+fn a_place_has_the_name_of_the_dong_its_current_number_lies_in() -> anyhow::Result<()> {
+    const RENUMBERED: &str = "9999910500100050000";
+    const LEFT_BEHIND: &str = "9999910400100060000";
     let connection = Connection::open_in_memory()?;
-    let places = crate::place_id_join::test_place_rows("current", &[RELABELLED, RETIRED, SPLIT]);
     load(
         &connection,
-        &format!(
-            r"
-{places}
-INSERT INTO silver_legal_dong_code VALUES
-  ('9999910400', '합성시 사라진동', '폐지', DATE '2099-02-01', '사라진동', TIMESTAMP '2099-02-01'),
-  ('9999910500', '합성구 이어진동', '존재', DATE '2099-02-01', '이어진동', TIMESTAMP '2099-02-01');
-INSERT INTO gold_place_id_bridge VALUES
-  ('parcel', 's', 'pl-r', '{RELABELLED}', '2099-01-01', NULL, NULL, 'r1', NULL, NULL, 1, NULL),
-  ('parcel', 's', 'pl-r', '{RELABELLED}', '2099-01-01', '2099-02-01', 'code_change_official', 'r2', NULL,
-    NULL, 2, NULL),
-  ('parcel', 's', 'pl-r', '{RELABELLED_NOW}', '2099-02-01', NULL, 'code_change_official', 'r2', NULL, NULL,
-    2, NULL),
-  ('parcel', 's', 'pl-x', '{RETIRED}', '2099-01-01', '2099-02-01', NULL, 'r2', NULL, NULL, 2, NULL),
-  ('parcel', 's', 'pl-s', '{SPLIT}', '2099-01-01', '2099-02-01', NULL, 'r2', NULL, NULL, 2, NULL),
-  ('parcel', 's', 'pl-s', '9999910500100080000', '2099-02-01', NULL, NULL, 'r2', NULL, NULL, 2, NULL),
-  ('parcel', 's', 'pl-s', '9999910500100090000', '2099-02-01', NULL, NULL, 'r2', NULL, NULL, 2, NULL);
-"
-        ),
+        "INSERT INTO silver_legal_dong_code VALUES \
+           ('9999910400', '합성시 사라진동', '폐지', DATE '2099-02-01', '사라진동', TIMESTAMP '2099-02-01'), \
+           ('9999910500', '합성구 이어진동', '존재', DATE '2099-02-01', '이어진동', TIMESTAMP '2099-02-01');",
     )?;
+    connection.execute_batch(&standing(
+        &[P1],
+        &[
+            ("P-5", "9999910400", &[RENUMBERED, "9999910400100050000"]),
+            ("P-6", "9999910400", &[LEFT_BEHIND]),
+        ],
+    ))?;
     let read = read_for_test(folder()?, &connection, EDITION, "")?;
-    assert_eq!(read.served_parcels, 7);
+    assert_eq!(read.served_parcels, 6);
     folder()?.build(
         &connection,
         true,
@@ -448,17 +431,16 @@ INSERT INTO gold_place_id_bridge VALUES
         "2099-03-01T00:00:00Z",
     )?;
     assert_eq!(
-        current_names(&connection, "legal_dongs", false)?,
-        [("99".to_owned(), 7, 1, 2)]
+        current_names(&connection, "legal_dongs", true)?,
+        [("99".to_owned(), 6, 2, 1)]
     );
     ensure_no_commit_tables(&connection)?;
     let rows = built(&connection)?;
     assert_eq!(
-        rows[RELABELLED]["legal_dong_json"],
+        rows[RENUMBERED]["legal_dong_json"],
         json!({"name": "합성구 이어진동", "lowest_name": "이어진동"})
     );
-    assert_eq!(rows[RETIRED]["legal_dong_json"], Value::Null);
-    assert_eq!(rows[SPLIT]["legal_dong_json"], Value::Null);
+    assert_eq!(rows[LEFT_BEHIND]["legal_dong_json"], Value::Null);
     assert_eq!(rows[P3]["legal_dong_json"]["name"], "합성시 새동");
     Ok(())
 }
@@ -516,19 +498,23 @@ fn a_zone_is_listed_under_the_anchor_its_code_s_walk_reaches() -> anyhow::Result
     Ok(())
 }
 
-/// The parcels a partial run builds again between two reads, the made-up inputs with `before` and with `after`.
-fn moved_parcels(before: &str, after: &str) -> anyhow::Result<Vec<String>> {
+/// The places a partial run builds again.
+fn named(connection: &Connection) -> anyhow::Result<Vec<String>> {
+    Ok(connection
+        .prepare("SELECT place_id FROM targets ORDER BY place_id")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// The places a partial run builds again between two reads, the made-up inputs with `before` and with `after`.
+fn moved_places(before: &str, after: &str) -> anyhow::Result<Vec<String>> {
     let connection = Connection::open_in_memory()?;
     load(&connection, before)?;
     read_for_test(folder()?, &connection, EDITION, "_old")?;
     load(&connection, after)?;
     read_for_test(folder()?, &connection, EDITION, "")?;
     changed_for_test(folder()?, &connection)?;
-    let named = connection
-        .prepare("SELECT pnu FROM targets ORDER BY pnu")?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok(named)
+    named(&connection)
 }
 
 #[test]
@@ -541,29 +527,30 @@ fn a_code_whose_anchor_moved_names_the_parcels_that_hold_it() -> anyhow::Result<
         let after = format!(
             "{BETWEEN} UPDATE silver_land_use_zone_code SET parent_ucode = 'UQD001' WHERE ucode = '{moved}';"
         );
-        assert_eq!(moved_parcels(BETWEEN, &after)?, [P4], "{moved}");
+        assert_eq!(moved_places(BETWEEN, &after)?, ["P-4"], "{moved}");
     }
     Ok(())
 }
 
-/// The bridge says the place of the first parcel stands under a code of another 법정동 now.
-const RENUMBERED: &str = "\
-    INSERT INTO gold_place_id_bridge VALUES \
-      ('parcel', '99', 'moved', '9999910100100010000', '2098-01-01', '2099-01-01', NULL, 'r', NULL, NULL, 1, NULL), \
-      ('parcel', '99', 'moved', '9999910300100990000', '2099-01-01', NULL, NULL, 'r', NULL, NULL, 1, NULL);";
 const RENAMED: &str = "\
     UPDATE silver_legal_dong_code SET full_name = '합성시 다른동' \
       WHERE region_cd = '9999910300' AND snapshot_date = DATE '2099-02-01';";
 
 #[test]
-fn a_moved_name_or_official_number_names_its_parcels() -> anyhow::Result<()> {
+fn a_moved_name_or_number_names_its_places() -> anyhow::Result<()> {
+    // The first place's number is one of another 동 now.
+    let renumbered = standing(&["9999910300100990000", P1], &[]);
     for (before, after, expected) in [
-        ("", RENAMED.to_owned(), vec![P3]),
-        ("", RENUMBERED.to_owned(), vec![P1]),
-        // The name moved for the parcel that stands in the 동 and for the one numbered into it.
-        (RENUMBERED, format!("{RENUMBERED}{RENAMED}"), vec![P1, P3]),
+        ("", RENAMED, vec!["P-3"]),
+        ("", &renumbered, vec!["P-1"]),
+        // The name moved for the place born in the 동's code before and for the one numbered into it.
+        (
+            &renumbered,
+            &format!("{renumbered}{RENAMED}"),
+            vec!["P-1", "P-3"],
+        ),
     ] {
-        assert_eq!(moved_parcels(before, &after)?, expected);
+        assert_eq!(moved_places(before, after)?, expected);
     }
     Ok(())
 }

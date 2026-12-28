@@ -232,8 +232,8 @@ pub trait KindVersionsStage: Sync {
     /// The column that holds the document.
     fn section_column(&self) -> &'static str;
     /// The fields of the document (a JSON object in [`Self::section_column`]) a renumbering
-    /// re-issues: the code-change fields it carries and its issuance fields. A changed key under a
-    /// renumbered 동·리 code whose document differs in these alone, and in no other content column,
+    /// re-issues: the code-change fields it carries and its issuance fields. A changed place that shows
+    /// another number and whose document differs in these alone, and in no other content column,
     /// does not count against the bound on changed keys; any other difference does. None by
     /// default.
     fn renumbering_reissues(&self) -> &[&'static str] {

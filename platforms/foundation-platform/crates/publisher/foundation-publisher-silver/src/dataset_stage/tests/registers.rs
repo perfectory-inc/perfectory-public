@@ -1,12 +1,14 @@
 //! The register kinds' rules on synthetic inputs (PNUs under `99999`): newest first, a tie once,
-//! blanks null, a renumbered code on the served parcel, an unserved PNU left out, the bytes Spark
+//! blanks null, a former number on its place, a number no place holds left out, the bytes Spark
 //! writes, the partial diff, and where the 총괄표제부 trims.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use super::{json_paths, schema_paths};
-use crate::{dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage};
+use crate::{
+    dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage, place_door::test_places,
+};
 
 const EDITION: &str = "synthetic__parcel-209906";
 const SITE_PNU: &str = "9999910100100010000";
@@ -27,17 +29,20 @@ fn site(key: &str, pnu: &str, area: &str, permit: &str, approval: &str, ingested
     )
 }
 
+/// The site's place and one a reorganization renumbered, beside `more`.
+fn stand(connection: &Connection, more: &[(&str, &str, &[&str])]) -> anyhow::Result<()> {
+    let places: [(&str, &str, &[&str]); 2] = [
+        ("P-SITE", "9999910100", &[SITE_PNU]),
+        ("P-MOVED", "9999910200", &[MOVED_PNU, "9999910200100010000"]),
+    ];
+    connection.execute_batch(&test_places(&[&places[..], more].concat()))?;
+    Ok(())
+}
+
 fn load(connection: &Connection, sites: &[String]) -> anyhow::Result<()> {
-    connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
-    let places =
-        crate::place_id_join::test_places(&[SITE_PNU, MOVED_PNU], &["9999910100100020000"]);
+    stand(connection, &[])?;
     connection.execute_batch(&format!(
-        "{places} \
-         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
-           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         INSERT INTO silver_legal_dong_code_change VALUES \
-           ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
-         CREATE OR REPLACE TABLE silver_building_register_master (mgmt_key VARCHAR, pnu VARCHAR, \
+        "CREATE OR REPLACE TABLE silver_building_register_master (mgmt_key VARCHAR, pnu VARCHAR, \
            plot_area_m2 VARCHAR, building_area_m2 VARCHAR, total_floor_area_m2 VARCHAR, \
            main_purpose_name VARCHAR, main_building_count VARCHAR, annex_building_count VARCHAR, \
            parking_count VARCHAR, permit_date VARCHAR, start_date VARCHAR, use_approval_date VARCHAR, \
@@ -56,9 +61,9 @@ fn sites() -> Vec<String> {
         // The same current row twice (a tie the contract keeps): one site.
         site("s1", SITE_PNU, " 12.5 ", "", "20200101", "2099-01-02"),
         site("s2", SITE_PNU, "30", "20210101", "", "2099-01-02"),
-        // Under the code a reorganization renumbered into the served 10300.
+        // Under the number the moved place had before a reorganization.
         site("s3", "9999910200100010000", "7", "", "", "2099-01-02"),
-        // A PNU the served edition does not hold.
+        // A PNU no standing place holds.
         site("s4", "9999910100100020000", "9", "", "", "2099-01-02"),
     ]
 }
@@ -107,7 +112,7 @@ fn a_document_is_spark_s_bytes_newest_first_with_blanks_null() -> anyhow::Result
     )?;
     crate::kind_versions_stage::ensure_no_commit_tables(&connection)?;
     let rows = built(&connection)?;
-    // s4's PNU is not served; s3 lands on the served code.
+    // No place holds s4's PNU; s3's is its place's former one.
     let pnus: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
     assert_eq!(pnus, [SITE_PNU, MOVED_PNU]);
     let (_, document, total, digest) = &rows[0];
@@ -119,9 +124,10 @@ fn a_document_is_spark_s_bytes_newest_first_with_blanks_null() -> anyhow::Result
     );
     assert_eq!(document, &expected);
     assert_eq!(*total, 2);
-    // Spark's row_digest: to_json of the content columns, the null attached_via left out.
+    // The digest is of the content columns, the null attached_via left out.
     let content = format!(
-        "{{\"pnu\":\"{SITE_PNU}\",\"register_masters_json\":{},\"register_master_total\":2}}",
+        "{{\"register_masters_json\":{},\"register_master_total\":2,\"place_id\":\"P-SITE\",\"pnu\":\"{SITE_PNU}\",\
+         \"place_unit\":\"9999910100\"}}",
         serde_json::to_string(&expected)?
     );
     assert_eq!(digest, &format!("{:x}", Sha256::digest(content.as_bytes())));
@@ -236,11 +242,11 @@ fn a_parcel_keeps_the_newest_sites_up_to_the_bound_and_counts_all() -> anyhow::R
 }
 
 #[test]
-fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Result<()> {
+fn a_partial_run_names_the_places_whose_sites_changed() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection, &sites())?;
     crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "_old")?;
-    // s2 moved from the site PNU to the renumbered one; s1 is unchanged.
+    // s2 moved from the site to the renumbered place; s1 is unchanged.
     let mut moved = sites();
     moved[3] = site(
         "s2",
@@ -265,7 +271,7 @@ fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Resu
     let rows = built(&connection)?;
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].2, rows[1].2), (1, 2));
-    // Nothing changed: no PNU to rebuild.
+    // Nothing changed: no place to rebuild.
     crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "_old")?;
     assert_eq!(
         crate::kind_versions_stage::changed_for_test(register_masters()?, &connection)?,
@@ -275,7 +281,7 @@ fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Resu
 }
 
 /// A number the ledgers held without a parcel on the map gets its place later: a partial run builds that
-/// number alone, and its row beside the base's rows is what the whole build leaves.
+/// place alone, and its row beside the base's rows is what the whole build leaves.
 #[test]
 fn a_number_placed_later_is_built_alone_and_as_the_whole_build_has_it() -> anyhow::Result<()> {
     const LATER: &str = "9999910100100020000";
@@ -294,18 +300,11 @@ fn a_number_placed_later_is_built_alone_and_as_the_whole_build_has_it() -> anyho
         built(&connection)
     };
     load(&connection, &sites())?;
-    connection.execute_batch(&format!(
-        "DELETE FROM gold_place_id_registry WHERE place_id = '{LATER}';"
-    ))?;
     read("_old")?;
     read("")?;
     let mut rows = build(true)?;
     assert!(rows.iter().all(|row| row.0 != LATER));
-    connection.execute_batch(&format!(
-        "{} INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', '{LATER}', '{LATER}', \
-           '2099-02-01', NULL, 'synthetic-release', TIMESTAMP '2099-02-01', 1);",
-        crate::place_id_join::test_place_rows("current", &[LATER])
-    ))?;
+    stand(&connection, &[("P-LATER", "9999910100", &[LATER])])?;
     read("")?;
     assert_eq!(
         crate::kind_versions_stage::changed_for_test(stage, &connection)?,

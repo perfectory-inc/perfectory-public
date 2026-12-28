@@ -60,7 +60,7 @@ fn a_whole_table_names_its_key_its_reads_and_its_sql() {
     assert!(WholeDataset::of(definition, &files).is_ok());
     for (from, to) in [
         ("split: whole", "split: sido"),
-        ("split: whole", "split: whole\npins: [gold.place_number]"),
+        ("split: whole", "split: whole\nrenumbering_reissues: [name]"),
         ("key: [complex_id]", "key: [name]"),
         (
             "columns: [code, current_code]",

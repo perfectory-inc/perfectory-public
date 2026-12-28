@@ -6,7 +6,7 @@
     {
       "id": "gold_parcel_building_permits_versions_build",
       "dagster_group": "gold",
-      "description": "건축인허가 kind Gold as a table of appended row versions (publisher build-parcel-building-permits-versions): gold.parcel_building_permit from the parcel's current 건축인허가 기본개요 rows with their parking by 관리허가대장PK and one list per other file of the permit family (동별개요, 층별개요, 대지위치, 대수선, 가설건축물, 부설주차장, 공작물관리대장, 주택인허가 기본개요 by their own PNU, and 정기점검이력 through the one 표제부 its 관리건축물대장PK names), computed by DuckDB inside the publisher one 시도 at a time and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_building_permits_rebuild and gold.parcel_building_permits's writes ended with it; takeover_equal was equal in 시도 41 on run 20261124T082400Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows (a permit with its parking, a detail row, an inspection's link) or served parcels changed. It starts no Spark; it holds two slots of the host's heavy-work pool, as the lanes' other publisher builds (the pool moves with the orchestration, not the engine). by_pnu_parcel_building_permits_bake bakes its commits.",
+      "description": "건축인허가 kind Gold as a table of appended row versions (publisher build-parcel-building-permits-versions): gold.parcel_building_permit, a row a place: a source's number becomes its place at the one door (gold.place_number), and the number a row shows is its place's current one. Computed by DuckDB inside the publisher (datasets/by-pnu/building-permits) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads every input at its head. Nothing to do when its inputs and its code are the base commit's. A change of the code rebuilds every place; otherwise only the places whose permits, inspections or numbers changed. by_pnu_parcel_building_permits_bake bakes its commits.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-building-permit-basis-outline-to-gold-parcel-building-permit",
@@ -22,8 +22,8 @@
         "silver-building-permit-temporary-building-to-gold-parcel-building-permit",
         "silver-building-register-title-to-gold-parcel-building-permit",
         "gold-place-id-registry-to-gold-parcel-building-permit",
-        "silver-legal-dong-code-change-to-gold-parcel-building-permit",
-        "gold-place-id-bridge-to-gold-parcel-building-permit"
+        "gold-place-number-to-gold-parcel-building-permit",
+        "silver-legal-dong-code-current-to-gold-parcel-building-permit"
       ],
       "commits": "as_it_goes",
       "expected_outcome": {
@@ -65,8 +65,8 @@
     {
       "id": "gold-parcel-building-permit",
       "type": "gold_table",
-      "title": "필지 건축인허가 by-PNU 표(판을 쌓는 표)",
-      "description": "건축인허가 by-PNU 표를 판을 쌓는 표로: gold.parcel_building_permits 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다(넘겨받기): 입력의 머리로 짓는다.",
+      "title": "필지 건축인허가 표(판을 쌓는 표)",
+      "description": "건축인허가 문서를 장소마다 한 줄로 쌓는 표. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 바뀐 장소의 행만 덧붙인다. 현재 행은 장소마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 장소의 문서는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다: 입력의 머리로 짓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -80,7 +80,7 @@
       "id": "parcel-building-permits-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 건축인허가 by-PNU 묶음 파일",
-      "description": "gold.parcel_building_permit 의 현재 PNU 문서를 법정동 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/building-permits/by-pnu/ 경로로 서빙한다. 첫 발행은 자동 승격이 한다.",
+      "description": "gold.parcel_building_permit 의 현재 문서를 장소가 태어난 법정동의 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/building-permits/by-pnu/ 경로로 서빙한다. 첫 발행은 자동 승격이 한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -99,7 +99,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "현재 건축인허가 기본개요 행(관리허가대장PK 마다)을 서빙 법정동 코드로 다시 매겨 지금 서 있는 필지의 PNU 에 접는다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
+      "description": "현재 건축인허가 기본개요 행(관리허가대장PK 마다)을 장소마다 접는다(DuckDB). 행이 바뀐 장소만 다시 짓는다."
     },
     {
       "from": "silver-building-permit-parking",
@@ -109,7 +109,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "주차장 대수를 같은 관리허가대장PK 의 인허가에 붙인다: 인허가의 시도 분할 안에서 전국을 한 번 조인한다. 주차장 행이 바뀐 인허가의 PNU 만 다시 짓는다."
+      "description": "주차장 대수를 같은 관리허가대장PK 의 인허가에 붙인다(전국을 한 번 조인한다). 주차장 행이 바뀐 인허가의 장소만 다시 짓는다."
     },
     {
       "from": "silver-building-maintenance-regular-inspection-history",
@@ -119,7 +119,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "정기점검이력은 PNU 가 없어 관리건축물대장PK 가 가리키는 표제부 하나의 필지에 놓인다. 연결은 전국에서 한 번 정하고(작은 표, 상한이 있다) 시도로 나눈다."
+      "description": "정기점검이력은 PNU 가 없어 관리건축물대장PK 가 가리키는 표제부 하나의 필지에 놓인다. 연결은 전국에서 한 번 정한다."
     },
     {
       "from": "silver-building-permit-annex-parking",
@@ -129,7 +129,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "부설주차장 행을 자기 PNU 의 필지에 목록으로 접는다."
+      "description": "부설주차장 행을 자기 필지의 장소에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-building-outline",
@@ -139,7 +139,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "동별개요 행을 자기 PNU 의 필지에 목록으로 접는다."
+      "description": "동별개요 행을 자기 필지의 장소에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-floor-overview",
@@ -149,7 +149,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "층별개요 행을 자기 PNU 의 필지에 목록으로 접는다."
+      "description": "층별개요 행을 자기 필지의 장소에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-major-repair",
@@ -159,7 +159,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "대수선 행을 자기 PNU 의 필지에 목록으로 접는다."
+      "description": "대수선 행을 자기 필지의 장소에 목록으로 접는다."
     },
     {
       "from": "silver-housing-permit-basis-outline",
@@ -169,7 +169,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "주택인허가 기본개요 행을 자기 PNU 의 필지에 승인일 새것부터 접는다."
+      "description": "주택인허가 기본개요 행을 자기 필지의 장소에 승인일 새것부터 접는다."
     },
     {
       "from": "silver-building-permit-site-location",
@@ -179,7 +179,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "대지위치 행을 자기 PNU 의 필지에 목록으로 접는다."
+      "description": "대지위치 행을 자기 필지의 장소에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-structure-ledger",
@@ -189,7 +189,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "공작물관리대장 행을 자기 PNU 의 필지에 목록으로 접는다."
+      "description": "공작물관리대장 행을 자기 필지의 장소에 목록으로 접는다."
     },
     {
       "from": "silver-building-permit-temporary-building",
@@ -199,7 +199,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
       ],
-      "description": "가설건축물 행을 자기 PNU 의 필지에 존치기간 새것부터 접는다."
+      "description": "가설건축물 행을 자기 필지의 장소에 존치기간 새것부터 접는다."
     },
     {
       "from": "silver-building-register-title",
@@ -217,30 +217,29 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
       ],
-      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
+      "description": "지금 있는 장소가 문서의 전체 집합이고, 그 지금 번호가 문서에 보이는 번호다. 들고 나거나 번호가 바뀐 장소만 다시 짓는다."
     },
     {
-      "from": "silver-legal-dong-code-change",
+      "from": "gold-place-number",
       "to": "gold-parcel-building-permit",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/datasets/by-pnu/building-permits/document.sql"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
       ],
-      "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
+      "description": "원천이 적은 번호가 장소가 되는 하나뿐인 문. 장소가 지금까지 가진 번호를 모두 알아서 옛 번호로 적힌 행도 제 장소에 놓이고, 어느 장소도 갖지 않은 번호의 행은 문서에 들지 않는다. 번호가 바뀐 장소만 다시 짓는다."
     },
     {
-      "from": "gold-place-id-bridge",
+      "from": "silver-legal-dong-code-current",
       "to": "gold-parcel-building-permit",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
       ],
-      "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
+      "description": "동이 통째로 코드를 바꾼 뒤의 번호와 그 전의 번호는 같은 지번이다. 등록부에 없는 코드로 적힌 행은 등록부가 아는 코드의 같은 지번으로 찾고, 합쳐지거나 갈라진 동의 행은 잇지 않는다."
     },
     {
       "from": "gold-parcel-building-permit",
