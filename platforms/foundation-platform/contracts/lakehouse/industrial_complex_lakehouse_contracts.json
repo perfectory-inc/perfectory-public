@@ -7955,7 +7955,11 @@
         "object_prefix": null,
         "object_suffix_separator": "#"
       },
-      "current_table": "silver.juso_road_address__current"
+      "current_table": "silver.juso_road_address__current",
+      "changed_source": {
+        "from": "jusogokr-electronic-map-base",
+        "to": "jusogokr-road-address-korean-full"
+      }
     },
     "silver.juso_related_lot": {
       "table_name": "silver.juso_related_lot",
