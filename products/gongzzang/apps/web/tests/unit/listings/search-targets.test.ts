@@ -16,6 +16,7 @@ const hit = (over: Partial<NameHit>): NameHit => ({
   name_id: "x:1",
   name: "n",
   display_name: "n",
+  matched: "similar",
   ...over,
 });
 
