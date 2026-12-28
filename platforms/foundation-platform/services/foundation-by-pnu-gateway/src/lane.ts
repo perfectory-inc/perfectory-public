@@ -157,10 +157,13 @@ const derived = Object.entries(connectionContract.by_pnu_lanes as Record<string,
 /// Every lane this Worker serves, its own first.
 export const LANES: readonly ServedLane[] = [OWN, ...derived];
 
-/// The lanes whose documents are being built again: this Worker refuses them (403) on every hostname, and reads nothing.
-/// A 404 would say the parcel has none, and a 503 is a fault the front door's error alarm counts. A lane leaves this set
-/// once its new documents are ready.
-export const PAUSED: ReadonlySet<string> = new Set(["parcel-court-auction", "parcel-public-auction"]);
+/// The lanes whose documents are built again, by the last pack generation this Worker refuses (403) on every hostname:
+/// the next whole bake is served as soon as its list names it, and a step back to an older one is refused again.
+/// A 404 would say the parcel has none, and a 503 is a fault the front door's error alarm counts.
+export const PAUSED: ReadonlyMap<string, number> = new Map([
+  ["parcel-court-auction", 6],
+  ["parcel-public-auction", 16],
+]);
 
 /// Where the list of `lane` is in `edition`: where it always was, when the edition names none for it.
 export function listOf(lane: ServedLane, edition: Edition | null): string {
