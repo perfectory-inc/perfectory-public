@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   EdgeFloorSchema,
   EdgeSewageFacilitySchema,
+  EdgeSiteSchema,
   fetchBuildingProfile,
   type ParcelBuildings,
 } from "./building-edge";
@@ -21,7 +22,13 @@ export const BuildingSchema = z.object({
   stories: z.number().int().nullish(),
   below_ground_floors: z.number().int().nullish(),
   built_year: z.number().int().nullish(),
-  approved_at: z.string().nullish(),
+  /** 사용승인일; the register writes only a year for one building in ten. */
+  approved_at: z.iso.date().nullish(),
+  /** 부속건축물: its area is in its 주건축물's already. */
+  is_annex: z.boolean().optional(),
+  height_m: z.number().nullish(),
+  passenger_elevator_count: z.number().int().nullish(),
+  emergency_elevator_count: z.number().int().nullish(),
   /** Absent where the register states none, and for a building that is no 공장, 창고 or 상가. */
   sewage_facilities: z.array(EdgeSewageFacilitySchema).optional(),
   /** One line for each use of a floor, so a floor may come several times. */
@@ -32,6 +39,8 @@ export const BuildingSchema = z.object({
 export type Building = z.infer<typeof BuildingSchema>;
 
 export const BuildingsResponseSchema = z.object({
+  /** What is said of all that stands on the parcel together, never of one building. */
+  site: EdgeSiteSchema.optional(),
   buildings: z.array(BuildingSchema),
   unlinked_units: z.array(BuildingUnitSchema),
 });
@@ -40,6 +49,7 @@ export type BuildingsResponse = z.infer<typeof BuildingsResponseSchema>;
 
 export function toBuildingsResponse(profile: ParcelBuildings): BuildingsResponse {
   return {
+    site: profile.site,
     buildings: profile.buildings.map((building) => ({
       id: building.id,
       register_pk: building.register_pk,
@@ -53,7 +63,11 @@ export function toBuildingsResponse(profile: ParcelBuildings): BuildingsResponse
       below_ground_floors: building.below_ground_floors,
       built_year: building.built_year,
       // A source year is not an approval date. It is not invented.
-      approved_at: null,
+      approved_at: building.approval_date ?? null,
+      is_annex: building.is_annex,
+      height_m: building.height_m,
+      passenger_elevator_count: building.passenger_elevator_count,
+      emergency_elevator_count: building.emergency_elevator_count,
       sewage_facilities: building.sewage_facilities,
       floors: building.floors,
       units: building.units,

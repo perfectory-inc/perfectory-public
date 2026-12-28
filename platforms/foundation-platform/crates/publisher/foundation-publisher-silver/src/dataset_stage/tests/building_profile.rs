@@ -23,6 +23,7 @@ pub(super) const UNITS: &str = "silver.building_register_unit";
 const FLOORS: &str = "silver.building_register_floor";
 const AREAS: &str = "silver.building_register_unit_area";
 const SEWAGE: &str = "silver.building_register_sewage_facility";
+const SITES: &str = "silver.building_register_master";
 pub(super) const NUMBERS: &str = "gold.place_number";
 pub(super) const PRICES: &str = "silver.unit_official_price";
 /// The number the first parcel stood under before, in the test that gives it one.
@@ -44,7 +45,12 @@ INSERT INTO silver_building_register_title BY NAME SELECT 't' || i AS mgm_bldrgs
   pick('t3' || i, ['공동주택', NULL, '공장']) AS purpose_name_raw, pick('t4' || i, ['11', NULL]) AS structure_code_raw, \
   pick('t5' || i, ['철근', '']) AS structure_name_raw, pick('t6' || i, [0.0, 120.5, NULL, 33.25]) AS floor_area_m2, \
   pick('t7' || i, [5, NULL, 2]) AS ground_floor_count, pick('t8' || i, [NULL, 1]) AS basement_floor_count, \
-  pick('t9' || i, [1999, NULL]) AS approval_year FROM range(40) rows(i); \
+  pick('t9' || i, [1999, NULL]) AS approval_year, pick('ta' || i, [0, 7, NULL]) AS outdoor_self_parking_count, \
+  pick('tb' || i, ['main', 'main', 'annex', 'unknown', NULL]) AS main_or_annex_kind, pick('tc' || i, [55.5, NULL]) AS building_coverage_ratio \
+  FROM range(40) rows(i); \
+INSERT INTO silver_building_register_master BY NAME SELECT 's' || i AS mgmt_key, pick('m1' || i, [@parcels@]) AS pnu, \
+  pick('m2' || i, ['12', '0', '34', NULL]) AS parking_count, pick('m3' || i, ['900.5', '0', NULL]) AS total_floor_area_m2 \
+  FROM range(12) rows(i); \
 INSERT INTO silver_building_register_floor BY NAME SELECT 't' || (i % 44) AS mgm_bldrgst_pk, \
   'f' || i AS floor_row_id, pick('f1' || i, ['ground', 'basement', 'rooftop', NULL]) AS floor_kind, \
   pick('f2' || i, [1, 2, NULL]) AS floor_number, i % 5 AS floor_index, \
@@ -93,7 +99,7 @@ pub(super) fn setup(connection: &Connection, before: &[&str], change: &str) -> a
         .map(|(place, held)| (place.as_str(), &held[held.len() - 1][..10], held.as_slice()))
         .collect();
     let mut tables = String::new();
-    for table in [TITLES, UNITS, FLOORS, AREAS, SEWAGE, PRICES] {
+    for table in [TITLES, SITES, UNITS, FLOORS, AREAS, SEWAGE, PRICES] {
         let columns = contract(table)?
             .columns
             .iter()
@@ -189,6 +195,7 @@ const SPELLED: &str = "\
 DELETE FROM silver_building_register_title; DELETE FROM silver_building_register_floor; \
 DELETE FROM silver_building_register_unit; DELETE FROM silver_building_register_unit_area; \
 DELETE FROM silver_unit_official_price; DELETE FROM silver_building_register_sewage_facility; \
+DELETE FROM silver_building_register_master; \
 INSERT INTO silver_building_register_title BY NAME SELECT * FROM (VALUES \
   ('t2', '9999910100100010000', '집합', ' 02000 ', '공동주택', '11', '철근콘크리트구조', 0.0, 5, NULL, 2001), \
   ('t1', '9999910100100010000', '', '', NULL, NULL, NULL, 120.5, 2, 1, 1999)) \
@@ -320,6 +327,197 @@ fn a_building_is_called_by_its_own_name_and_never_by_a_person_s() -> anyhow::Res
     Ok(())
 }
 
+/// A building says the day it was approved only when the register wrote a whole one.
+#[test]
+fn a_building_says_its_approval_day_only_when_the_register_wrote_one() -> anyhow::Result<()> {
+    for (written, day) in [
+        ("'19990630', approval_year = 1999", Some("1999-06-30")),
+        ("'1999', approval_year = 1999", None),
+        ("'19990600', approval_year = 1999", None),
+        ("'19990231', approval_year = 1999", None),
+        ("'99999999', approval_year = NULL", None),
+        ("NULL, approval_year = NULL", None),
+    ] {
+        let change = format!(
+            "{SPELLED} UPDATE silver_building_register_title SET approval_date_raw = {written};"
+        );
+        let built = documents(folder()?, &[], &change)?;
+        let building: Value = serde_json::from_str::<Value>(&built[&place(1)].0)?[0].take();
+        assert_eq!(building["approval_date"], json!(day), "{written}");
+    }
+    Ok(())
+}
+
+/// The register writes 0 where it states nothing, so a 0 is no number of elevators; nor is a height no building has one.
+#[test]
+fn a_building_says_its_height_and_elevators_but_never_a_0() -> anyhow::Result<()> {
+    for (written, height, passenger, emergency) in [
+        ("12.5, 2, 1", json!(12.5), json!(2), json!(1)),
+        ("0.5, 0, 0", Value::Null, Value::Null, Value::Null),
+        ("601, 101, 101", Value::Null, Value::Null, Value::Null),
+        ("NULL, NULL, NULL", Value::Null, Value::Null, Value::Null),
+    ] {
+        let change = format!(
+            "{SPELLED} UPDATE silver_building_register_title \
+             SET (height_m, passenger_elevator_count, emergency_elevator_count) = ({written});"
+        );
+        let built = documents(folder()?, &[], &change)?;
+        let building: Value = serde_json::from_str::<Value>(&built[&place(1)].0)?[0].take();
+        let expected = json!({"height_m": height, "passenger_elevator_count": passenger,
+            "emergency_elevator_count": emergency});
+        assert_eq!(named(&building, &expected), expected, "{written}");
+    }
+    Ok(())
+}
+
+/// What the first parcel's document says of its site. Of each building its kind and floor area, then its spaces, coverage
+/// and ratio; of each 총괄표제부 the same in text.
+fn site(buildings: &[(&str, &str)], cards: &[&str]) -> anyhow::Result<Value> {
+    let buildings = buildings.iter().enumerate().map(|(at, (kind, said))| {
+        format!(
+            "INSERT INTO silver_building_register_title (mgm_bldrgst_pk, pnu, main_or_annex_kind, floor_area_m2, \
+               indoor_self_parking_count, building_coverage_ratio, floor_area_ratio) \
+             VALUES ('b{at}', '9999910100100010000', '{kind}', {said});"
+        )
+    });
+    let cards = cards.iter().enumerate().map(|(at, said)| {
+        format!(
+            "INSERT INTO silver_building_register_master (mgmt_key, pnu, total_floor_area_m2, parking_count, \
+               building_coverage_ratio, floor_area_ratio) VALUES ('s{at}', ' 9999910100100010000', {said});"
+        )
+    });
+    let rows = buildings.chain(cards).collect::<Vec<_>>().concat();
+    let connection = open_engine(None, None)?;
+    let change = format!("{SPELLED} DELETE FROM silver_building_register_title; {rows}");
+    setup(&connection, &[], &change)?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
+    build(folder()?, &connection, true)?;
+    let said: Option<Option<String>> = connection
+        .prepare("SELECT site_json FROM built WHERE place_id = ?")?
+        .query_map([place(1)], |row| row.get(0))?
+        .next()
+        .transpose()?;
+    let Some(said) = said.flatten() else {
+        return Ok(Value::Null);
+    };
+    let said: Value = serde_json::from_str(&said)?;
+    Ok(json!([
+        said["floor_area_m2"],
+        said["parking_count"],
+        said["building_coverage_ratio"],
+        said["floor_area_ratio"]
+    ]))
+}
+
+/// A parcel with no 총괄표제부 is said by the cards of its 주건축물s, whose floor areas count their annexes in. Spaces and
+/// ratios are one card's word or nobody's.
+#[test]
+fn a_site_with_no_card_is_said_by_its_main_buildings() -> anyhow::Result<()> {
+    let cases: [(&str, &[(&str, &str)], Value); 6] = [
+        (
+            "one main building, whose card is the whole site's",
+            &[("main", "120.5, 7, 55.5, 80")],
+            json!([120.5, 7, 55.5, 80.0]),
+        ),
+        (
+            "its annex is not added",
+            &[
+                ("main", "120.5, 7, 55.5, 80"),
+                ("annex", "20.5, 7, 55.5, 80"),
+            ],
+            json!([120.5, 7, 55.5, 80.0]),
+        ),
+        (
+            "several main buildings: their areas add up, and whose the rest is is not known",
+            &[
+                ("main", "100, 7, 55.5, 80"),
+                ("unknown", "50.25, 7, 55.5, 80"),
+                ("annex", "9, 0, NULL, NULL"),
+            ],
+            json!([150.25, null, null, null]),
+        ),
+        (
+            "one of them states no area",
+            &[
+                ("main", "100, NULL, NULL, NULL"),
+                ("main", "NULL, NULL, NULL, NULL"),
+            ],
+            json!([null, null, null, null]),
+        ),
+        (
+            "ratios no site has",
+            &[("main", "100, 0, 100.5, 1500.5")],
+            json!([100.0, null, null, null]),
+        ),
+        (
+            "an annex whose main building stands on another parcel",
+            &[("annex", "20.5, 7, 55.5, 80")],
+            Value::Null,
+        ),
+    ];
+    for (case, buildings, expected) in cases {
+        assert_eq!(site(buildings, &[])?, expected, "{case}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_site_is_said_by_its_own_card_first() -> anyhow::Result<()> {
+    let one: &[(&str, &str)] = &[("main", "100, 7, 55.5, 80")];
+    let card = "'170.5', '12', '40.2', '90.1'";
+    let cases: [(&str, &[(&str, &str)], &[&str], Value); 5] = [
+        (
+            "the site's card says it for all of them",
+            &[("main", "100, 7, 55.5, 80"), ("main", "50, 7, 55.5, 80")],
+            &[card],
+            json!([170.5, 12, 40.2, 90.1]),
+        ),
+        (
+            "a card that wrote 0: the area is still the buildings', the rest is the site's to say",
+            one,
+            &["'0', '0', '0', '0'"],
+            json!([100.0, null, null, null]),
+        ),
+        (
+            "nor did it write anything",
+            one,
+            &["'', NULL, '', NULL"],
+            json!([100.0, null, null, null]),
+        ),
+        (
+            "two cards of one site, alike: both areas count",
+            one,
+            &[card, card],
+            json!([341.0, null, null, null]),
+        ),
+        // No building at all, so a document with no site: the parcel has none.
+        ("no building", &[], &[card], Value::Null),
+    ];
+    for (case, buildings, cards, expected) in cases {
+        assert_eq!(site(buildings, cards)?, expected, "{case}");
+    }
+    Ok(())
+}
+
+/// The areas of a parcel's buildings do not add up to its site's: which of them are annexes is said.
+#[test]
+fn a_building_says_whether_it_is_an_annex() -> anyhow::Result<()> {
+    for (kind, annex) in [
+        ("'annex'", true),
+        ("'main'", false),
+        ("'unknown'", false),
+        ("NULL", false),
+    ] {
+        let change = format!(
+            "{SPELLED} UPDATE silver_building_register_title SET main_or_annex_kind = {kind};"
+        );
+        let built = documents(folder()?, &[], &change)?;
+        let building: Value = serde_json::from_str::<Value>(&built[&place(1)].0)?[0].take();
+        assert_eq!(building["is_annex"], json!(annex), "{kind}");
+    }
+    Ok(())
+}
+
 /// A run says how many rows of each register column it was given empty.
 #[test]
 fn the_rows_that_name_a_person_are_counted() -> anyhow::Result<()> {
@@ -383,6 +581,7 @@ fn a_partial_run_builds_what_a_whole_one_would() -> anyhow::Result<()> {
     // The registers more than one step reads are read once, when the run reads those steps.
     for (moved, change, once) in [
         (TITLES, "UPDATE silver_building_register_title SET pnu = '9999910100100080000' WHERE mgm_bldrgst_pk = 't3';", true),
+        (SITES, "UPDATE silver_building_register_master SET total_floor_area_m2 = '77.5' WHERE mgmt_key IN ('s0', 's1', 's2');", false),
         (UNITS, "UPDATE silver_building_register_unit SET building_link_reason = 'refused' WHERE mgm_bldrgst_pk IN ('u3', 'u45', 'u87');", true),
         (UNITS, "DELETE FROM silver_building_register_unit WHERE mgm_bldrgst_pk IN ('u4', 'u46');", true),
         (AREAS, "UPDATE silver_building_register_unit_area SET area_m2 = 77.5 WHERE area_row_id IN ('a5', 'a6', 'a7', 'a8');", true),

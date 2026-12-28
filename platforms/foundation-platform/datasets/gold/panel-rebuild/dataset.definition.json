@@ -7,10 +7,11 @@
       "id": "gold_building_profile_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "Building panel Gold as a table of appended row versions, the building profile: gold.building_profile, a row a place, computed by DuckDB inside the publisher (the publisher's build-building-profile-versions through run-gold-versions; the folder datasets/by-pnu/building-profile) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads the titles, floors, sewage facilities, units, unit areas and unit prices once, nationally, by their contracts' current rows, and puts every unit whose link has evidence on its building's parcel (datasets/functions/evidenced_building.sql). A parcel's number becomes its place at the one door (gold.place_number), each place's buildings and unlinked units are folded together, and the number a row shows is its place's current one. A run builds the places whose rows or numbers moved, every place for a first build or a new code version, and appends the ones that changed, in one commit of the whole table. Built on AWS from its inputs' heads. by_pnu_building_bake bakes its commits.",
+      "description": "Building panel Gold as a table of appended row versions, the building profile: gold.building_profile, a row a place, computed by DuckDB inside the publisher (the publisher's build-building-profile-versions through run-gold-versions; the folder datasets/by-pnu/building-profile) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads the titles, the site cards (총괄표제부), floors, sewage facilities, units, unit areas and unit prices once, nationally, by their contracts' current rows, and puts every unit whose link has evidence on its building's parcel (datasets/functions/evidenced_building.sql). A parcel's number becomes its place at the one door (gold.place_number), each place's buildings and unlinked units are folded together, and the number a row shows is its place's current one. A run builds the places whose rows or numbers moved, every place for a first build or a new code version, and appends the ones that changed, in one commit of the whole table. Built on AWS from its inputs' heads. by_pnu_building_bake bakes its commits.",
       "pipeline_graph_edges": [
         "gold-place-id-registry-to-gold-building-profile",
         "silver-building-register-title-to-gold-building-profile",
+        "silver-building-register-master-to-gold-building-profile",
         "silver-building-register-floor-to-gold-building-profile",
         "silver-building-register-sewage-facility-to-gold-building-profile",
         "silver-building-register-unit-to-gold-building-profile",
@@ -134,6 +135,16 @@
         "platforms/foundation-platform/datasets/by-pnu/building-profile/document.sql"
       ],
       "description": "층별개요의 가장 새 판: 건물의 층과 옥탑을 단다."
+    },
+    {
+      "from": "silver-building-register-master",
+      "to": "gold-building-profile",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/datasets/by-pnu/building-profile/sites.sql"
+      ],
+      "description": "총괄표제부: 땅 전체의 연면적·주차·건폐율·용적률."
     },
     {
       "from": "silver-building-register-sewage-facility",

@@ -57,6 +57,14 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "building_coverage_ratio"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "floor_area_ratio"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "main_purpose_code"
         physicalType: "string"
         logicalType: "string"
@@ -149,6 +157,8 @@ schema:
             - "plot_area_m2"
             - "building_area_m2"
             - "total_floor_area_m2"
+            - "building_coverage_ratio"
+            - "floor_area_ratio"
             - "main_purpose_code"
             - "main_purpose_name"
             - "main_building_count"

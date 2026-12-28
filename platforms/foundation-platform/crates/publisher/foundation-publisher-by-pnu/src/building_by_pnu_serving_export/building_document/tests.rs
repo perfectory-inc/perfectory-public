@@ -207,6 +207,11 @@ fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()>
     )?;
     buildings[0]["register_division_name"] = json!("synthetic-division");
     buildings[0]["dong_name"] = json!("synthetic-dong");
+    buildings[0]["is_annex"] = json!(true);
+    buildings[0]["approval_date"] = json!("1999-06-30");
+    buildings[0]["height_m"] = json!(9.5);
+    buildings[0]["passenger_elevator_count"] = json!(2);
+    buildings[0]["emergency_elevator_count"] = json!(1);
     let sewage = json!([{"method_name": null, "capacity_persons": 50.0, "capacity_m3": 1.5}]);
     buildings[0]["sewage_facilities"] = sewage.clone();
     buildings[0]["purpose_name"] = json!("synthetic-purpose");
@@ -221,6 +226,11 @@ fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()>
     let building = &document["buildings"][0];
     assert_eq!(building["register_division_name"], "synthetic-division");
     assert_eq!(building["dong_name"], "synthetic-dong");
+    assert_eq!(building["is_annex"], true);
+    assert_eq!(building["approval_date"], "1999-06-30");
+    assert_eq!(building["height_m"], 9.5);
+    assert_eq!(building["passenger_elevator_count"], 2);
+    assert_eq!(building["emergency_elevator_count"], 1);
     assert_eq!(building["sewage_facilities"], sewage);
     assert_eq!(
         (&building["purpose_code"], &building["purpose_name"]),
@@ -233,13 +243,41 @@ fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()>
 
     // A Gold row without names (every one baked before them) keeps its document bytes.
     let document: JsonValue = serde_json::from_slice(&build(&provenance(), &plain)?)?;
-    assert!(document["buildings"][0]
-        .get("register_division_name")
-        .is_none());
-    assert!(document["buildings"][0].get("dong_name").is_none());
-    assert!(document["buildings"][0].get("sewage_facilities").is_none());
-    assert!(document["buildings"][0].get("purpose_name").is_none());
-    assert!(document["buildings"][0].get("structure_name").is_none());
+    for absent in [
+        "register_division_name",
+        "is_annex",
+        "dong_name",
+        "approval_date",
+        "height_m",
+        "passenger_elevator_count",
+        "emergency_elevator_count",
+        "sewage_facilities",
+        "purpose_name",
+        "structure_name",
+    ] {
+        assert!(document["buildings"][0].get(absent).is_none(), "{absent}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_document_says_of_the_whole_site_what_the_registers_wrote_and_nothing_of_a_silent_one(
+) -> anyhow::Result<()> {
+    let said = |site: JsonValue| -> anyhow::Result<JsonValue> {
+        let mut row = row();
+        row.insert("site_json".to_owned(), site);
+        Ok(serde_json::from_slice(&build(&provenance(), &row)?)?)
+    };
+    let site = |area: JsonValue| {
+        json!({"floor_area_m2": area, "parking_count": null,
+            "building_coverage_ratio": null, "floor_area_ratio": null})
+        .to_string()
+    };
+    let told = said(json!(site(json!(1250.5))))?;
+    assert_eq!(told["site"], json!({"floor_area_m2": 1250.5}));
+    for silent in [json!(null), json!(site(json!(null)))] {
+        assert!(said(silent)?.get("site").is_none());
+    }
     Ok(())
 }
 
@@ -323,7 +361,9 @@ fn pages_of(bytes: &[Vec<u8>]) -> anyhow::Result<Vec<BuildingByPnuPage>> {
 /// target, and joins back into the same bytes, also across a building cut between pages.
 #[test]
 fn pages_join_back_into_the_document_they_cut() -> anyhow::Result<()> {
-    let document = document(&provenance(), &large_row(PNU, 3, 40, 7, 64)?)?;
+    let mut row = large_row(PNU, 3, 40, 7, 64)?;
+    row.insert("site_json".to_owned(), json!(r#"{"parking_count": 31}"#));
+    let document = document(&provenance(), &row)?;
     let whole = document.to_bytes()?;
     let member = crate::by_pnu_pack::member_length(&whole)?;
     for target in [member / 2 + 1, member / 3, member / 7] {
@@ -335,6 +375,7 @@ fn pages_join_back_into_the_document_they_cut() -> anyhow::Result<()> {
             assert!(crate::by_pnu_pack::member_length(served)? <= target);
             assert_eq!(page.schema_version, BUILDING_PAGE_SCHEMA_VERSION);
             assert_eq!(page.page.count, u32::try_from(pages.len())?);
+            assert_eq!(page.site, document.site);
         }
         assert_eq!(join_pages(&pages)?.to_bytes()?, whole);
         // A building's floors are on its first page only.
@@ -366,6 +407,9 @@ fn pages_of_another_document_or_order_are_refused() -> anyhow::Result<()> {
     let mut other = pages.clone();
     other[1].source.iceberg_snapshot_id = "999990000000000002".to_owned();
     assert!(join_pages(&other).is_err(), "a page of another snapshot");
+    let mut other = pages.clone();
+    other[1].site = Some(BuildingPanelSite::default());
+    assert!(join_pages(&other).is_err(), "a page of another site");
     Ok(())
 }
 

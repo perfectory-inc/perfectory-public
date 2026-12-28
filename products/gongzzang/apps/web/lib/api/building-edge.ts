@@ -72,15 +72,31 @@ const EdgeBuildingSchema = z.object({
   // A list of the source's usages in a kind lane; one server-joined string in a bundle document.
   rooftop_usage: z.union([z.array(z.string()), z.string()]),
   built_year: z.number().int().nullable().default(null),
+  // From v8 on: a 부속건축물, whose area is in its 주건축물's; 사용승인일, absent where the register wrote only a
+  // year; and its height and elevators, absent where the register wrote 0 or nothing.
+  is_annex: z.boolean().optional(),
+  approval_date: z.iso.date().nullish(),
+  height_m: z.number().positive().nullish(),
+  passenger_elevator_count: z.number().int().positive().nullish(),
+  emergency_elevator_count: z.number().int().positive().nullish(),
   // A 공장, 창고 or 상가's, the most persons first; absent when the register states none. From v6 on.
   sewage_facilities: z.array(EdgeSewageFacilitySchema).optional(),
   floors: z.array(EdgeFloorSchema),
   units: z.array(EdgeUnitSchema),
 });
+// What the registers say of all that stands on the parcel together, each absent where they wrote 0 or nothing. The areas
+// of its buildings do not add up to `floor_area_m2`: an annex's is in its main building's. From v8 on.
+export const EdgeSiteSchema = z.object({
+  floor_area_m2: z.number().positive().nullish(),
+  parking_count: z.number().int().positive().nullish(),
+  building_coverage_ratio: z.number().positive().nullish(),
+  floor_area_ratio: z.number().positive().nullish(),
+});
 export const EdgeBuildingProfileSchema = z.object({
   // v3 is v2 without the unit prices; v4 is v2 with the register's names beside its
   // codes; v5 is v4 with the register's division; v6 is v5 with the sewage facilities; v7 is v6
-  // with the building's own name. All are read until v2 is no longer served.
+  // with the building's own name; v8 is v7 with what is said of the whole site and more of each
+  // building. All are read until v2 is no longer served.
   schema_version: z.enum([
     "foundation-platform.building_by_pnu_profile.v2",
     "foundation-platform.building_by_pnu_profile.v3",
@@ -88,9 +104,11 @@ export const EdgeBuildingProfileSchema = z.object({
     "foundation-platform.building_by_pnu_profile.v5",
     "foundation-platform.building_by_pnu_profile.v6",
     "foundation-platform.building_by_pnu_profile.v7",
+    "foundation-platform.building_by_pnu_profile.v8",
   ]),
   pnu: PnuSchema,
   source: EdgeSourceSchema,
+  site: EdgeSiteSchema.optional(),
   buildings: z.array(EdgeBuildingSchema),
   unlinked_units: z.array(EdgeUnitSchema),
 });
@@ -102,6 +120,7 @@ const PageSchemaVersionSchema = z.enum([
   "foundation-platform.building_by_pnu_page.v2",
   "foundation-platform.building_by_pnu_page.v3",
   "foundation-platform.building_by_pnu_page.v4",
+  "foundation-platform.building_by_pnu_page.v5",
 ]);
 
 // One page of a building document too large for one request: page 1 answers the
@@ -112,6 +131,8 @@ export const EdgeBuildingPageSchema = z.object({
   pnu: PnuSchema,
   source: EdgeSourceSchema,
   page: z.object({ index: z.number().int().positive(), count: z.number().int().positive() }),
+  // The whole document's, on every page.
+  site: EdgeSiteSchema.optional(),
   buildings: z.array(EdgeBuildingSchema),
   unlinked_units: z.array(EdgeUnitSchema),
   withheld: z.string().optional(),
@@ -120,7 +141,7 @@ export const EdgeBuildingPageSchema = z.object({
 export type EdgeBuildingPage = z.infer<typeof EdgeBuildingPageSchema>;
 
 /** What a parcel's building document says stands on it. */
-export type ParcelBuildings = Pick<EdgeBuildingProfile, "buildings" | "unlinked_units">;
+export type ParcelBuildings = Pick<EdgeBuildingProfile, "site" | "buildings" | "unlinked_units">;
 
 /**
  * The document its pages hold, joined in order: consecutive buildings of one id are one building,
@@ -146,11 +167,12 @@ function joinBuildingPages(pages: EdgeBuildingPage[]): EdgeBuildingProfile {
     }
     unlinked.push(...page.unlinked_units);
   }
-  // A page carries the v7 document's fields, cut; joined, it is that document.
+  // A page carries the v8 document's fields, cut; joined, it is that document.
   return {
-    schema_version: "foundation-platform.building_by_pnu_profile.v7",
+    schema_version: "foundation-platform.building_by_pnu_profile.v8",
     pnu: first.pnu,
     source: first.source,
+    site: first.site,
     buildings,
     unlinked_units: unlinked,
   };

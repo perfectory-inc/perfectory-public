@@ -108,6 +108,7 @@ fn a_served_document_is_held_to_the_schema_its_state_records() -> anyhow::Result
         ("foundation-platform.building_by_pnu_page.v1", true),
         ("foundation-platform.building_by_pnu_page.v2", true),
         ("foundation-platform.building_by_pnu_page.v3", true),
+        ("foundation-platform.building_by_pnu_page.v4", true),
         (building_document::BUILDING_PAGE_SCHEMA_VERSION, true),
         ("foundation-platform.building_by_pnu_page.v999", false),
     ] {
