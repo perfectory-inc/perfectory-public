@@ -26,6 +26,16 @@ async fn export(
     zips: Vec<Vec<u8>>,
     sido: Option<&str>,
 ) -> anyhow::Result<(ExportReport, Rows)> {
+    export_after(table, 0, zips, sido).await
+}
+
+/// [`export`], the first `before` of the days from before the month they are laid on.
+async fn export_after(
+    table: &'static Table,
+    before: usize,
+    zips: Vec<Vec<u8>>,
+    sido: Option<&str>,
+) -> anyhow::Result<(ExportReport, Rows)> {
     let root = std::env::temp_dir().join(format!("juso-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&root)?;
     let mut inputs = Vec::new();
@@ -39,6 +49,7 @@ async fn export(
         table,
         inputs,
         changes: sido.is_none(),
+        before,
         sido: sido.map(|codes| codes.split(',').map(str::to_owned).collect()),
         output: OutputSink::LocalPath(output.clone()),
         summary_path: Some(root.join("summary.json")),
@@ -313,6 +324,8 @@ async fn an_addresss_last_change_is_what_it_is_now() -> anyhow::Result<()> {
         report.rejected_row_reasons,
         BTreeMap::from([
             ("duplicate_key".to_owned(), 2),
+            // The ended address's line names no lot it last stood on.
+            ("invalid_lot_number".to_owned(), 1),
             ("no_lot_number".to_owned(), 1),
         ])
     );
@@ -328,5 +341,53 @@ async fn an_addresss_last_change_is_what_it_is_now() -> anyhow::Result<()> {
             .await
             .is_err());
     }
+    Ok(())
+}
+
+/// An ended address says what it last was beside its ending, and a day from before the month says that alone.
+#[tokio::test]
+async fn an_ended_address_says_its_last_lot_and_an_older_day_nothing_else() -> anyhow::Result<()> {
+    let day = |lines: &[String]| zip(&[("TH_SGCO_RNADR_MST.TXT", lines)]);
+    let (report, rows) = export_after(
+        &ROAD_ADDRESS,
+        2,
+        vec![
+            day(&[address("99", 1, "11", "63"), address("99", 2, "12", "31")])?,
+            day(&[address("99", 1, "13", "63"), address("99", 3, "0", "63")])?,
+            day(&[address("99", 4, "14", "63"), address("99", 5, "15", "34")])?,
+        ],
+        None,
+    )
+    .await?;
+    let mut now: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let number = text(row, "road_address_management_no").unwrap_or_default();
+            let pnu = text(row, "pnu").unwrap_or_default();
+            let state = text(row, "row_state").unwrap_or_default();
+            format!(
+                "{} {} {state}",
+                &number[20..21],
+                pnu.get(11..15).unwrap_or("-")
+            )
+        })
+        .collect();
+    now.sort();
+    assert_eq!(
+        now,
+        ["1 0013 ended", "4 - removed", "4 0014 ended", "5 0015 "]
+    );
+    assert_eq!((report.input_row_count, report.output_row_count), (6, 4));
+    assert_eq!(
+        report.rejected_row_reasons,
+        BTreeMap::from([("duplicate_key".to_owned(), 1), (NO_LOT.to_owned(), 1)])
+    );
+    let shape = export_after(
+        &ROAD_ADDRESS,
+        1,
+        vec![day(&["99999|1\r\n".to_owned()])?],
+        None,
+    );
+    assert!(shape.await.is_err());
     Ok(())
 }

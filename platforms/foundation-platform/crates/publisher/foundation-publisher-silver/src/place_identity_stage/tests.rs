@@ -43,7 +43,7 @@ fn the_code_comes_first_then_the_jibun_then_the_road_and_each_says_how() -> anyh
     connection.execute_batch(&format!(
         "CREATE TABLE place_parcels AS SELECT * FROM (VALUES ('9999910100100070000'), ('9999910100100080000')) t(pnu);
          CREATE TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3', true)) t(pnu, road_address_raw, served);
-         CREATE TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER);
+         CREATE TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER, ended BOOLEAN);
          {PLACE_SQL}"
     ))?;
     let mut query = connection.prepare(
@@ -360,7 +360,8 @@ fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing
            ('합성도 옛구 가나로 1'), ('합성도 첫구 가나로 1'), ('합성도 둘구 가나로 1'), ('합성도 옛구 가나로 2'),
            ('합성도 옛구 가나로 3'), ('합성도 옛구 가나로 4'), ('합성도 옛구 가나로 5'), ('합성도 옛구 가나로 6'),
            ('합성도 옛구 가나로 12번길 7'), ('합성도 옛구 남외1길 8 (가나동)'), ('가상특별자치시 사아로 9'),
-           ('합성도 가나로 1'), ('합성도 옛구 가나로 7'), ('합성도 옛구 가나로 8')) t(address);"
+           ('합성도 가나로 1'), ('합성도 옛구 가나로 7'), ('합성도 옛구 가나로 8'),
+           ('합성도 옛구 가나로 31'), ('합성도 옛구 가나로 32'), ('합성도 옛구 가나로 33'), ('합성도 옛구 가나로 34')) t(address);"
     ))?;
     offers(&stage)?;
     connection.execute_batch(&format!(
@@ -375,10 +376,15 @@ fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing
          CREATE TABLE place_titles AS SELECT pnu, road AS road_address_raw, served FROM lots;
          CREATE TABLE place_parcels (pnu VARCHAR);
          CREATE TABLE place_official AS SELECT code || '1' || lpad(lot::VARCHAR, 4, '0') || '0000' AS pnu, served,
-           '가나로' AS road_name, main_no AS road_main_no, 0 AS road_sub_no FROM (VALUES
-           ('9999920100', 20, true, 1), ('9999920100', 3, true, 3), ('9999920100', 4, true, 4),
-           ('9999920100', 21, true, 5), ('9999920100', 22, false, 6),
-           ('9999920100', 23, true, 7), ('9999920100', 24, false, 8)) t(code, lot, served, main_no);
+           '가나로' AS road_name, main_no AS road_main_no, 0 AS road_sub_no, ended FROM (VALUES
+           ('9999920100', 20, true, 1, false), ('9999920100', 3, true, 3, false), ('9999920100', 4, true, 4, false),
+           ('9999920100', 21, true, 5, false), ('9999920100', 22, false, 6, false),
+           ('9999920100', 23, true, 7, false), ('9999920100', 24, false, 8, false),
+           -- 31 ended; 32 was given to another building since; 33 and 34 ended twice, of 34 one lot is held.
+           ('9999910100', 41, true, 31, true), ('9999920100', 41, true, 31, true),
+           ('9999920100', 42, true, 32, true), ('9999920100', 43, true, 32, false),
+           ('9999920100', 44, true, 33, true), ('9999920100', 45, true, 33, true),
+           ('9999920100', 46, true, 34, true), ('9999920100', 47, false, 34, true)) t(code, lot, served, main_no, ended);
          {PLACE_SQL}"
     ))?;
     let mut query = connection.prepare(
@@ -408,6 +414,10 @@ fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing
             // A lot of the register's that no edition holds any more: the official one, when an edition holds it.
             "합성도 옛구 가나로 7|9999920100 23|road_address_official|1|14",
             "합성도 옛구 가나로 8|9999910100 15|road_address|1",
+            "합성도 옛구 가나로 31|9999910100 41|road_address_official|1",
+            "합성도 옛구 가나로 32|9999920100 43|road_address_official|1",
+            "합성도 옛구 가나로 33|-|road_not_found|0",
+            "합성도 옛구 가나로 34|-|road_not_found|0",
         ]
     );
     Ok(())
@@ -442,7 +452,9 @@ fn a_lot_under_a_superseded_code_is_the_served_edition_s_lot() -> anyhow::Result
            ('9999910100100010000', 'b1', '가나로', false, 1, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL),
            ('9999920100100020000', 'b2', '가나로', false, 2, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL),
            ('9999920100100010000', 'b3', '가나로', true, 1, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL),
-           ('9999920100100010000', 'b4', '다라로', false, 1, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL);"
+           ('9999920100100010000', 'b4', '다라로', false, 1, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL),
+           ('9999910100100010000', 'b5', '가나로', false, 3, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL),
+           ('9999910100100010000', 'b5', '가나로', false, 3, 0, 's2', TIMESTAMPTZ '2026-02-01 00:00:00+00', 'removed');"
     ))?;
     let contract =
         lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(TITLE_TABLE.as_str())
@@ -451,7 +463,7 @@ fn a_lot_under_a_superseded_code_is_the_served_edition_s_lot() -> anyhow::Result
     let found: Vec<String> = connection
         .prepare(
             "SELECT 'title ' || pnu FROM place_titles \
-             UNION ALL SELECT concat_ws(' ', road_main_no, pnu, served) FROM place_official ORDER BY 1 DESC",
+             UNION ALL SELECT concat_ws(' ', road_main_no, pnu, served, CASE WHEN ended THEN 'ended' END) FROM place_official ORDER BY 1 DESC",
         )?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
@@ -459,6 +471,7 @@ fn a_lot_under_a_superseded_code_is_the_served_edition_s_lot() -> anyhow::Result
         found,
         [
             "title 9999920100100010000",
+            "3 9999920100100010000 true ended",
             "2 9999920100100020000 false",
             "1 9999920100100010000 true",
         ]

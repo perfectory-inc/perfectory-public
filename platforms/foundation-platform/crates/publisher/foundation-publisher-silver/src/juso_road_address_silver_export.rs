@@ -27,7 +27,7 @@ use serde_json::json;
 
 use crate::data_go_kr_file_data_stage::literal;
 use crate::duckdb_parquet_stage::{sql_path, DuckDbParquetStage};
-use crate::silver_changes::{self, REMOVED};
+use crate::silver_changes::{self, ENDED, REMOVED};
 use crate::silver_handoff_io::{
     already_exported_in, bronze_reader, one_of_path_or_key, open_sink, open_source,
     refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
@@ -40,7 +40,7 @@ const SUMMARY_SCHEMA_VERSION: &str = "foundation-platform.juso_silver_handoff_ex
 /// A line of either table as its source wrote it, in reading order; what the table does not have is null.
 const LINES: &str =
     "CREATE TABLE lines (road_address_management_no VARCHAR, pnu VARCHAR, road_name VARCHAR, \
-    underground BOOLEAN, building_main_no INTEGER, building_sub_no INTEGER, removed BOOLEAN, \
+    underground BOOLEAN, building_main_no INTEGER, building_sub_no INTEGER, state VARCHAR, \
     source_record_id VARCHAR, reason VARCHAR, line_no BIGINT)";
 /// Why a line has no row: its lot's 본번 is 0.
 const NO_LOT: &str = "no_lot_number";
@@ -61,6 +61,8 @@ pub struct Table {
     read: fn(&[&str]) -> Result<Line, &'static str>,
     /// The line that ends a key.
     end: fn(&[&str]) -> Result<Line, &'static str>,
+    /// The line that ends a key says what it last was, and the table keeps that ([`ENDED`]).
+    pub keeps_ended: bool,
 }
 
 /// 도로명주소: one line an address, with its one 대표지번.
@@ -72,6 +74,7 @@ pub static ROAD_ADDRESS: Table = Table {
     reason: 20,
     read: road_address,
     end: ended_address,
+    keeps_ended: true,
 };
 
 /// 관련지번: one line for each further lot of an address.
@@ -83,6 +86,7 @@ pub static RELATED_LOT: Table = Table {
     reason: 13,
     read: related_lot,
     end: related_lot,
+    keeps_ended: false,
 };
 
 impl Table {
@@ -139,6 +143,9 @@ struct ExportConfig {
     /// A month's zip, or the daily changes' zips, oldest first.
     inputs: Vec<InputSource>,
     changes: bool,
+    /// How many of the days, the first ones, are from before the month they are laid on: only the addresses they end are
+    /// read of them.
+    before: usize,
     /// The two-digit codes of the 시도 a month's zip holds, each and no other; none for the days.
     sido: Option<BTreeSet<String>>,
     output: OutputSink,
@@ -154,6 +161,7 @@ impl ExportConfig {
                 "INPUT_PATH",
                 "INPUT_OBJECT_KEY",
                 "CHANGE_OBJECT_KEYS",
+                "CHANGES_BEFORE",
                 "OUTPUT_PATH",
                 "OUTPUT_OBJECT_KEY",
                 "SOURCE_SNAPSHOT_ID",
@@ -196,6 +204,10 @@ impl ExportConfig {
             table,
             inputs,
             changes: changes.is_some(),
+            before: given
+                .optional(&name("CHANGES_BEFORE"))
+                .map_or(Ok(0), |days| days.parse())
+                .context("the days before the month are not a count")?,
             sido,
             output,
             summary_path: given.optional(&name("SUMMARY_PATH")).map(PathBuf::from),
@@ -266,6 +278,8 @@ fn convert(
         .context("a juso table keeps the latest row of a key")?
         .key
         .join(", ");
+    // An address's ending and what it last was are two rows.
+    let of = format!("{key}, state IS NOT DISTINCT FROM '{ENDED}'");
     let removal =
         silver_changes::removal_column(contract).context("a juso table marks a vanished key")?;
     let columns: Vec<String> = contract
@@ -277,13 +291,13 @@ fn convert(
                 "road_code" => "substr(road_address_management_no, 9, 7)".to_owned(),
                 // The reason of the change that first named the key.
                 "source_record_id" => format!(
-                    "source_record_id || coalesce('#' || first_value(reason) OVER (PARTITION BY {key} ORDER BY line_no), '')"
+                    "source_record_id || coalesce('#' || first_value(reason) OVER (PARTITION BY {of} ORDER BY line_no), '')"
                 ),
                 "source_snapshot_id" => literal(&config.source_snapshot_id),
                 "ingested_at_utc" => {
                     format!("TIMESTAMP '{}'", Utc::now().format("%Y-%m-%d %H:%M:%S"))
                 }
-                name if name == removal => format!("CASE WHEN removed THEN '{REMOVED}' END"),
+                name if name == removal => "state".to_owned(),
                 name => name.to_owned(),
             };
             format!("{value} AS {}", column.name)
@@ -304,7 +318,7 @@ fn convert(
     connection
         .execute_batch(&format!(
             "COPY (SELECT {} FROM lines \
-             QUALIFY row_number() OVER (PARTITION BY {key} ORDER BY line_no DESC) = 1 \
+             QUALIFY row_number() OVER (PARTITION BY {of} ORDER BY line_no DESC) = 1 \
              ORDER BY {}) TO '{}' (FORMAT parquet, COMPRESSION zstd)",
             columns.join(", "),
             contract.sort_order.join(", "),
@@ -351,7 +365,8 @@ fn read(
     let mut report = ExportReport::default();
     let mut appender = connection.appender("lines")?;
     let mut line_no = 0_i64;
-    for (record, source) in sources {
+    for (index, (record, source)) in sources.into_iter().enumerate() {
+        let before = index < config.before;
         let mut zip = zip::ZipArchive::new(source)
             .with_context(|| format!("failed to open the zip {record}"))?;
         for name in members(&zip, config.table, config.changes)
@@ -368,31 +383,48 @@ fn read(
                 }
                 line_no += 1;
                 let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                if before && matches!(cells.get(config.table.reason), Some(&"31" | &"34")) {
+                    continue;
+                }
                 let (read, reason, removed) = state(config.table, &cells, config.changes)
                     .with_context(|| format!("{record}: line {line_no}, in {name}"))?;
-                if read.is_none() || (removed && reason != Some("63")) {
+                let mut reject = |why: &str| {
                     *report
                         .rejected_row_reasons
-                        .entry(NO_LOT.to_owned())
+                        .entry(why.to_owned())
                         .or_insert(0) += 1;
+                };
+                if read.is_none() || (removed && reason != Some("63")) {
+                    reject(NO_LOT);
                 }
-                let Some(read) = read else { continue };
+                let mut rows = Vec::with_capacity(2);
+                if let Some(read) = read.filter(|_| !before) {
+                    rows.push((read, removed.then_some(REMOVED)));
+                }
+                if config.table.keeps_ended && reason == Some("63") {
+                    match (config.table.read)(&cells) {
+                        Ok(last) => rows.push((last, Some(ENDED))),
+                        Err(why) => reject(why),
+                    }
+                }
                 let sido = &cells[1][..2];
-                if !report.sido.contains(sido) {
+                if !rows.is_empty() && !report.sido.contains(sido) {
                     report.sido.insert(sido.to_owned());
                 }
-                appender.append_row(params![
-                    read.number,
-                    read.pnu,
-                    read.road_name,
-                    read.underground,
-                    read.building_main_no,
-                    read.building_sub_no,
-                    removed,
-                    record,
-                    reason,
-                    line_no,
-                ])?;
+                for (read, state) in rows {
+                    appender.append_row(params![
+                        read.number,
+                        read.pnu,
+                        read.road_name,
+                        read.underground,
+                        read.building_main_no,
+                        read.building_sub_no,
+                        state,
+                        record,
+                        reason,
+                        line_no,
+                    ])?;
+                }
             }
         }
     }
