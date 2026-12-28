@@ -26,6 +26,7 @@ fn a_definition_past_the_closed_list_is_refused() {
         ("split: sido", "split: sigungu"),
         ("split: sido", "split: sido\nretries: 3"),
         ("key: [place_id]", "key: [mgmt_key]"),
+        ("key: [place_id]", "key: [pnu]"),
         ("key: [place_id]", "key: [place_id, mgmt_key]"),
         ("- mgmt_key", "- no_such_column"),
         ("silver.building_register_master", "silver.no_such_table"),
@@ -74,8 +75,7 @@ fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
     let taken = "SELECT * FROM sub_parcels LEFT JOIN door ON door.pnu = sub_pnu";
     assert!(of(definition, taken).is_ok());
     for refused in [
-        "SELECT * FROM sub_parcels LEFT JOIN renumbering ON src = pnu",
-        "SELECT * FROM sub_parcels LEFT JOIN relabelled USING (pnu)",
+        "SELECT * FROM sub_parcels LEFT JOIN place_ids USING (pnu)",
         "SELECT * FROM links",
         "SELECT * FROM served",
     ] {
@@ -103,7 +103,7 @@ fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
         "the document's SQL reads no lot's other number"
     );
     for (from, to) in [
-        ("  links:", "  renumbering:"),
+        ("  links:", "  door:"),
         ("      sub_parcels:", "      source:"),
         ("- sub_pnu", "- no_such_column"),
         ("sql: links.sql", "sql: other.sql"),
@@ -175,7 +175,7 @@ fn a_contract_file_is_read_under_its_name_and_refused_when_it_is_no_json_or_miss
     for (from, to) in [
         ("config/codes.json", "config/other.json"),
         ("codes:", "registers:"),
-        ("codes:", "renumbering:"),
+        ("codes:", "door:"),
     ] {
         assert!(
             of(&definition.replacen(from, to, 1), sql, "{}").is_err(),

@@ -431,7 +431,7 @@ fn a_place_has_the_name_of_the_dong_its_current_number_lies_in() -> anyhow::Resu
         "2099-03-01T00:00:00Z",
     )?;
     assert_eq!(
-        current_names(&connection, "legal_dongs", true)?,
+        current_names(&connection, "legal_dongs")?,
         [("99".to_owned(), 6, 2, 1)]
     );
     ensure_no_commit_tables(&connection)?;
