@@ -82,7 +82,9 @@ export function useOpenedRegion(
   const { kind, id = "" } = first ?? {};
   const complex = useQuery({ ...complexPointQuery(id), enabled: kind === "complex" });
   const town = useQuery({ ...dongQuery(id.padEnd(10, "0")), enabled: kind === "town" });
-  const { lat, lon } = (kind === "complex" ? complex : town).data ?? {};
+  // Not asked for is not unknown: the 읍면동 of a parcel opened by its number is read by its panel.
+  const region = kind === "town" ? town.data : undefined;
+  const { lat, lon } = (kind === "complex" ? complex.data : region) ?? {};
   const pressed = useRef(false);
   useEffect(() => {
     pressed.current = useMapStore.getState().pressed?.id === id;
