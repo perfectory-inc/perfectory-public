@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { bringToSight } from "@/lib/map/bring-to-sight";
 import { useOpenedParcel, usePressInSight } from "@/lib/map/use-opened-parcel";
+import { parcelPlaceQuery } from "@/lib/parcels/place";
 import { useMapStore } from "@/stores/map";
 
 const NOW = "9999900501107370000";
@@ -51,8 +52,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Opens `pnu` on a map at `zoom`, its place answering `answer`; `press` is a press on the map before it. */
-function open(pnu: string, answer: (url: string) => Response, { zoom = 8, press = false } = {}) {
+/**
+ * Opens `pnu` on a map at `zoom`, its place answering `answer`; `press` is a press on the map before it, and `built` says
+ * whether the map is there already.
+ */
+function open(
+  pnu: string,
+  answer: (url: string) => Response,
+  { zoom = 8, press = false, built = true } = {},
+) {
   vi.stubGlobal("fetch", async (url: string | URL) => answer(String(url)));
   const { map, told } = mapAt(zoom);
   const marked: unknown[] = [];
@@ -66,17 +74,25 @@ function open(pnu: string, answer: (url: string) => Response, { zoom = 8, press 
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
+  let there = built;
   const bring = (at: { lat: number; lon: number }, closer?: number) => {
-    bringToSight(map, container, at, closer);
+    if (there) bringToSight(map, container, at, closer);
   };
   const { result, rerender } = renderHook(
-    ({ opened }: { opened: string | undefined }) =>
-      useOpenedParcel(opened ? [opened] : [], mapbox, bring),
+    ({ opened }: { opened: string | undefined }) => {
+      // Its panel asks for the place too, and does not wait for the map.
+      useQuery({ ...parcelPlaceQuery(opened ?? ""), enabled: opened !== undefined });
+      return useOpenedParcel(opened ? [opened] : [], there ? mapbox : null, bring);
+    },
     { wrapper, initialProps: { opened: undefined as string | undefined } },
   );
+  const build = () => {
+    there = true;
+    rerender({ opened: pnu });
+  };
   if (press) result.current.current = pnu;
   rerender({ opened: pnu });
-  return { told, marked, client, rerender };
+  return { told, marked, client, rerender, build };
 }
 const place = (at: object) => () =>
   Response.json({
@@ -94,6 +110,14 @@ it("comes to a parcel opened by the number it had before, in the part no panel c
   expect(marked.at(-1)).toEqual([BEFORE]);
   await waitFor(() => expect(told).toEqual([["morph", [300 - 200 / 2 ** 10, 400], 18]]));
   expect(marked.at(-1)).toContain(NOW);
+});
+
+it("comes to one opened by a link, whose place is read before the map is there", async () => {
+  const { told, client, build } = open(NOW, place(at), { built: false });
+  await waitFor(() => expect(client.getQueryData(parcelPlaceQuery(NOW).queryKey)).toBeTruthy());
+  expect(told).toEqual([]);
+  build();
+  await waitFor(() => expect(told).toHaveLength(1));
 });
 
 it("keeps the zoom of a map that is close already, and stays where the parcel is seen", async () => {
