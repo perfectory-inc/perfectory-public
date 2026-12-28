@@ -17,6 +17,21 @@ const TIMEOUT_MS = 30_000;
 export const isNews = (answer: Response) =>
   answer.headers.get("content-type")?.startsWith("text/event-stream") ?? false;
 
+/** What says only that the stream is there. */
+const STILL = /^event: still\ndata: \{\}\nid: \d+\n\n$/;
+
+/** `news` for as long as the browser of `cookie` is signed in: each is let by as a read of its own would be. */
+export const whileSignedIn = (cookie: string, news: ReadableStream<Uint8Array>) =>
+  news.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      async transform(piece, out) {
+        if (STILL.test(new TextDecoder().decode(piece)) || (await members.read(cookie)))
+          out.enqueue(piece);
+        else out.terminate();
+      },
+    }),
+  );
+
 type Call = Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer> | BodyInit | null };
 
 async function send(address: string, { body, ...init }: Call, token?: string): Promise<Response> {
