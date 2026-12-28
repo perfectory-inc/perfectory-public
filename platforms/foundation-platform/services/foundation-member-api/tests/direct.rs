@@ -1338,17 +1338,16 @@ async fn what_is_written_for_a_buyer_rings_the_owner_and_the_agents_alone() -> T
         let (status, begun) = direct.reach(&direct.agent, request_id, "합성 안내").await?;
         assert_eq!(status, 200, "{begun}");
         let changed = json!({ "conversation_id": begun["conversation_id"] });
-        for screen in &mut screens[..2] {
-            screen.hears("conversation", &changed).await?;
-        }
+        let id = begun["conversation_id"].as_str().ok_or("no id")?;
+        screens[0].reads(rig, &direct.seller, id).await?;
+        screens[1].hears("conversation", &changed).await?;
         // The owner wants none from the brokerage, and then does again: what may be written changed.
         for refused in [true, false] {
             let contact = (Method::PUT, "/v1/me/brokerage-contact", None, None);
             let body = json!({ "refused": refused });
             assert_eq!(written(rig, &direct.seller, contact, &body).await?.0, 200);
-            for screen in &mut screens[..2] {
-                screen.hears("conversation", &changed).await?;
-            }
+            screens[0].reads(rig, &direct.seller, id).await?;
+            screens[1].hears("conversation", &changed).await?;
         }
         for screen in &mut screens {
             assert_eq!(

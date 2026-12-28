@@ -312,6 +312,8 @@ pub struct MessageRow {
     pub side: Side,
     /// Who wrote it: a member's id or a staff id, as [`name`].
     pub writer: String,
+    /// The key it was written once with.
+    pub idempotency_key: Uuid,
     /// Whose key its words are sealed with.
     pub key_member_id: Uuid,
     /// Its words, sealed; none when it was taken back and is shut to who reads, or says what was done to a visit.
@@ -362,7 +364,7 @@ const KEPT: &str = "m.unsent_at IS NULL";
 /// the message says; a member of an office is who the roster does.
 fn message_row(open: &str) -> String {
     format!(
-        "SELECT m.number, m.message_id, m.side, coalesce(m.member_id::text, m.staff_id) AS writer, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, \
+        "SELECT m.number, m.message_id, m.side, coalesce(m.member_id::text, m.staff_id) AS writer, m.idempotency_key, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, \
              CASE WHEN {open} THEN m.words END AS words, m.unsent_at IS NOT NULL AS unsent, \
              (SELECT coalesce(jsonb_agg(jsonb_build_object('photo_id', p.photo_id, 'width', p.width, 'height', p.height) \
                  ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id AND ({open})) AS photos, {visit} AS visit, \

@@ -607,12 +607,18 @@ pub async fn notifications(
     )
 )]
 pub async fn unread(State(state): State<AppState>, caller: Caller<Member>) -> Answer {
-    let count = state.queries.unread(&state.pool, caller.member_id).await?;
-    let contacts = conversation::store::waiting(&state.pool, caller.member_id).await?;
-    let leads = deal::office::unread(&state.pool, caller.member_id).await?;
-    Ok(Json(
-        json!({ "count": count, "contacts": contacts, "deal_leads": leads }),
-    ))
+    Ok(Json(badges(&state, caller.member_id).await?))
+}
+
+/// `member_id`'s three badges (`UnreadNotifications`).
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn badges(state: &AppState, member_id: Uuid) -> sqlx::Result<Value> {
+    let count = state.queries.unread(&state.pool, member_id).await?;
+    let contacts = conversation::store::waiting(&state.pool, member_id).await?;
+    let leads = deal::office::unread(&state.pool, member_id).await?;
+    Ok(json!({ "count": count, "contacts": contacts, "deal_leads": leads }))
 }
 
 /// 알림 하나를 읽음으로. 이미 읽었어도 같은 답.

@@ -25,7 +25,7 @@ use service_shell::access::StaffMember;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::{deal, refusal::Reason, vault::Vault, Answer, AppState};
+use crate::{contract, deal, inbox, refusal::Reason, vault::Vault, Answer, AppState};
 
 /// How many conversations a member may begin in a day: far past what a person looking for a place does.
 pub const BEGUN_A_DAY: i64 = 200;
@@ -33,6 +33,8 @@ pub const BEGUN_A_DAY: i64 = 200;
 const MOST_WORDS: usize = 5000;
 /// The most messages of an answer.
 const MOST_MESSAGES: i64 = 50;
+/// How many of the newest messages go with the news that a conversation changed: more than are said before one is heard.
+const NEWEST: i64 = 3;
 /// How many messages a search opens at a time: it holds no more of a long conversation than these.
 const SEARCHED_AT_ONCE: i64 = 1000;
 /// How many members' messages are opened at once.
@@ -221,6 +223,9 @@ pub struct ConversationMessage {
     pub mine: bool,
     /// 바로 내가 썼다. 같은 쪽의 동료가 쓴 글이면 false 다. 지우기는 내가 쓴 글에만 된다.
     pub by_me: bool,
+    /// 바로 내가 쓴 글이면 보낼 때의 `Idempotency-Key`. 화면은 이것으로 아직 답을 기다리는 제 글과 맞춘다. 아니면 null.
+    #[schema(required = true)]
+    pub idempotency_key: Option<Uuid>,
     /// 중개사무소의 글이면 쓴 사람. 이름을 모르면 null 이고, 화면은 사무소 이름만 적는다.
     #[schema(required = true)]
     pub author: Option<ConversationAuthor>,
@@ -291,6 +296,19 @@ pub struct ConversationMessages {
     pub mine_to_open: bool,
     /// `Conversation` 의 `read_only` 와 같다.
     pub read_only: bool,
+}
+
+/// 바뀐 대화를 지금 읽은 것. 열린 화면은 이것으로 가진 값을 고치고, 다시 읽지 않는다.
+// No `Debug`: persons' words.
+#[derive(Serialize, ToSchema)]
+pub struct ConversationNow {
+    /// 대화, 목록의 한 줄 그대로.
+    pub conversation: Conversation,
+    /// 가장 새 글 몇 개. 화면이 가진 마지막 글과 맨 앞 글 사이의 순번이 비면 화면이 그 사이를 읽는다.
+    pub messages: ConversationMessages,
+    /// 배지의 세 수. 정지된 회원이면 null.
+    #[schema(required = true, value_type = Option<contract::UnreadNotifications>)]
+    pub unread: Option<serde_json::Value>,
 }
 
 /// 어느 글들을 볼까. 둘 다 없으면 가장 새 글들.
@@ -504,6 +522,7 @@ async fn all_told(
                 number: row.number,
                 mine: row.side == side,
                 by_me: row.writer == me,
+                idempotency_key: (row.writer == me).then_some(row.idempotency_key),
                 author: row.author.map(|author| author.0),
                 // One with no words is shut to who reads, or says what was done to a visit.
                 text: if row.words.is_none() {
@@ -661,6 +680,35 @@ async fn read(
         read_only: row.read_only,
     };
     Ok((row, answer))
+}
+
+/// What the member `member_id`, who may act or not, reads of `conversation_id` now: each part as its own read answers it.
+pub(crate) async fn now(
+    state: &AppState,
+    (member_id, acts): (Uuid, bool),
+    conversation_id: Uuid,
+) -> Answer<ConversationNow> {
+    let reader = Reader::Member(member_id);
+    let newest = MessagesQuery {
+        after: None,
+        before: None,
+        limit: Some(NEWEST),
+    };
+    let (row, messages) = read(state, reader, conversation_id, newest).await?;
+    let conversation = all_shown(state.vault.as_ref(), reader, vec![row])
+        .await?
+        .pop()
+        .context("a conversation was not shown")?;
+    let unread = if acts {
+        Some(inbox::badges(state, member_id).await?)
+    } else {
+        None
+    };
+    Ok(ConversationNow {
+        conversation,
+        messages,
+        unread,
+    })
 }
 
 /// `text` written by `writer`, sealed with `key_member_id`'s key, for a message to be.

@@ -408,7 +408,8 @@ impl Screen {
             Ok(None) => Err("the stream ended".into()),
             Ok(Some(event)) => {
                 let event = String::from_utf8(event?.to_vec())?;
-                let (event, id) = event.split_once("id: ").ok_or("an event has no id")?;
+                // The last one, that it is over, has none.
+                let (event, id) = event.split_once("id: ").unwrap_or((event.trim_end(), ""));
                 id.trim().clone_into(&mut self.heard_to);
                 Ok(Some(event.to_owned()))
             }
@@ -419,6 +420,21 @@ impl Screen {
     pub async fn hears(&mut self, event: &str, data: &Value) -> TestResult {
         let rung = self.rung(Duration::from_secs(10)).await?;
         assert_eq!(rung, Some(format!("event: {event}\ndata: {data}\n")));
+        Ok(())
+    }
+
+    /// The change of `conversation` rings it next, the screen of `who`, and holds what they read of it themselves.
+    pub async fn reads(&mut self, rig: &Rig, who: &str, conversation: &str) -> TestResult {
+        let rung = self.rung(Duration::from_secs(10)).await?.ok_or("nothing")?;
+        let data = (rung.strip_prefix("event: conversation\ndata: ")).ok_or(rung.clone())?;
+        let news: Value = serde_json::from_str(data)?;
+        let of = format!("/v1/me/conversations/{conversation}");
+        let now = json!({
+            "conversation": rig.get(who, &of).await?.1,
+            "messages": rig.get(who, &format!("{of}/messages?limit=3")).await?.1,
+            "unread": rig.get(who, "/v1/me/notifications/unread").await?.1,
+        });
+        assert_eq!(news, json!({ "conversation_id": conversation, "now": now }));
         Ok(())
     }
 }
