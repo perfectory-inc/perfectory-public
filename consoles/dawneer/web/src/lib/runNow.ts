@@ -4,7 +4,7 @@
 import { ApiError } from "../api/client";
 import sido from "./sido-lanes.json";
 
-/** How many runs one request of the lane starts: one a 시도 for the lanes cut into 시도, else one. */
+/** How many runs one request of the lane starts: one a 시도 for the lanes that build each 시도 in a run of its own, else one. */
 export function runsOf(laneId: string): number {
   return sido.lanes.includes(laneId) ? sido.runs : 1;
 }

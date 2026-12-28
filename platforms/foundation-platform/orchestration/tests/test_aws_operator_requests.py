@@ -31,7 +31,7 @@ def row(request, job_id, expires_at):
 @unittest.skipIf(dagster is None, "dagster is not installed")
 class RunNowRequests(unittest.TestCase):
     def test_a_live_request_runs_its_lane_job_keyed_by_the_request_with_only_the_request_s_tags(self):
-        runs, skipped = operator_requests.decide([row("r1", "rt_molit_collect", LATER)], jobs("rt_molit_collect_job"), NOW)
+        runs, skipped = operator_requests.decide([row("r1", "rt_molit_collect", LATER)], jobs("rt_molit_collect_job"), NOW, {})
         self.assertEqual(skipped, [])
         [run] = runs
         self.assertEqual((run.run_key, run.job_name), ("r1", "rt_molit_collect_job"))
@@ -40,16 +40,17 @@ class RunNowRequests(unittest.TestCase):
 
     def test_an_expired_request_or_a_job_not_here_starts_nothing(self):
         runs, skipped = operator_requests.decide([row("r1", "rt_molit_collect", EARLIER), row("r2", "host_only", LATER)],
-                                                 jobs("rt_molit_collect_job"), NOW)
+                                                 jobs("rt_molit_collect_job"), NOW, {})
         self.assertEqual(runs, [])
         self.assertEqual(len(skipped), 2)
 
-    def test_a_job_of_tables_cut_into_sido_runs_each_sido_once(self):
-        # sido_partitions: a run is one 시도, so a run-now of such a lane asks one run a partition, each keyed once.
+    def test_a_job_of_tables_cut_into_sido_runs_them_all_in_one_run_or_each_once(self):
+        # collect_lane.in_one_run: a lane it names builds every 시도 in the one run its tags ask for.
         parts = dagster.StaticPartitionsDefinition(["11", "28"])
-        runs, _ = operator_requests.decide([row("r1", "gold_x_versions_build", LATER)],
-                                           jobs("gold_x_versions_build_job", partitions_def=parts), NOW)
-        self.assertEqual([(run.run_key, run.partition_key) for run in runs], [("r1:11", "11"), ("r1:28", "28")])
+        asked = [[(run.run_key, run.partition_key, run.tags.get("range")) for run in operator_requests.decide(
+            [row("r1", "gold_x_versions_build", LATER)], jobs("gold_x_versions_build_job", partitions_def=parts), NOW,
+            whole)[0]] for whole in ({}, {"gold_x_versions_build": {"range": "all"}})]
+        self.assertEqual(asked, [[("r1:11", "11", None), ("r1:28", "28", None)], [("r1", None, "all")]])
 
     def test_the_first_tick_starts_at_the_newest_request_and_the_next_reads_past_it(self):
         job = define_asset_job("rt_molit_collect_job", selection=["some_asset"])
@@ -72,7 +73,7 @@ class RunNowRequests(unittest.TestCase):
 
     def test_only_lane_jobs_are_targets(self):
         jobs = [define_asset_job(name, selection=["some_asset"]) for name in ("a_job", "a_files_job", "a_inputs")]
-        [sensor] = operator_requests.sensors(jobs, PLATFORM)
+        [sensor] = operator_requests.sensors(jobs, PLATFORM, {})
         self.assertEqual(sorted(target.job_name for target in sensor.targets), ["a_job"])
 
 

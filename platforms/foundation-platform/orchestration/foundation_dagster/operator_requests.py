@@ -55,9 +55,10 @@ def connect():
                             sslmode="require", connect_timeout=10, application_name=SENSOR)
 
 
-def decide(rows, jobs, now):
+def decide(rows, jobs, now, whole):
     """What each request read asks: (run requests, skipped lines). rows: (id, job_id, actor, requested_at, expires_at);
-    jobs: {name: job}. A job of a table cut into 시도 (sido_partitions) runs each 시도, one run a partition."""
+    jobs: {name: job}. A job of a table cut into 시도 (sido_partitions) runs every 시도: in one run when `whole` names its
+    lane ({lane: that run's tags}, collect_lane.in_one_run), else one run a partition."""
     runs, skipped = [], []
     for request, job_id, actor, _, expires_at in rows:
         job = job_name(job_id)
@@ -66,15 +67,16 @@ def decide(rows, jobs, now):
         elif expires_at is None or expires_at <= now:
             skipped.append(f"{request}: {job} expired at {expires_at}")
         else:
-            parts = jobs[job].partitions_def
+            parts = jobs[job].partitions_def if job_id not in whole else None
             runs.extend(RunRequest(run_key=request if partition is None else f"{request}:{partition}", job_name=job,
-                                   partition_key=partition, tags={REQUEST_TAG: request, ACTOR_TAG: actor})
+                                   partition_key=partition,
+                                   tags={REQUEST_TAG: request, ACTOR_TAG: actor, **whole.get(job_id, {})})
                         for partition in (parts.get_partition_keys() if parts is not None else [None]))
     return runs, skipped
 
 
-def run_now_sensor(jobs, platform, read=None, now=None):
-    """The sensor over the lane jobs `jobs` ({name: job}); `read` and `now` are the tests'."""
+def run_now_sensor(jobs, platform, whole=None, read=None, now=None):
+    """The sensor over the lane jobs `jobs` ({name: job}); `whole` as `decide` takes it, `read` and `now` are the tests'."""
 
     def ledger(cursor):
         with connect() as connection, connection.cursor() as rows:
@@ -99,7 +101,7 @@ def run_now_sensor(jobs, platform, read=None, now=None):
         rows, _ = read((datetime.datetime.fromisoformat(cursor[0]), cursor[1]))
         if not rows:
             return SkipReason("no new run-now request")
-        runs, skipped = decide(rows, jobs, clock())
+        runs, skipped = decide(rows, jobs, clock(), whole or {})
         for line in skipped:
             context.log.warning(f"run-now not started: {line}")
         last = rows[-1]
@@ -109,7 +111,8 @@ def run_now_sensor(jobs, platform, read=None, now=None):
     return operator_run_now
 
 
-def sensors(jobs, platform):
-    """The sensor over the lane jobs of this location (`<job>_job`, by name), none when there is no lane job."""
+def sensors(jobs, platform, whole):
+    """The sensor over the lane jobs of this location (`<job>_job`, by name), none when there is no lane job; `whole` as
+    `decide` takes it."""
     lane_jobs = {job.name: job for job in jobs if job.name.endswith("_job") and not job.name.endswith("_files_job")}
-    return [run_now_sensor(lane_jobs, platform)] if lane_jobs else []
+    return [run_now_sensor(lane_jobs, platform, whole)] if lane_jobs else []

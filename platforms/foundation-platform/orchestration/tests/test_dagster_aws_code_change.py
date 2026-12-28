@@ -200,7 +200,7 @@ class ACodeChange(unittest.TestCase):
         sido = platform["collect"]["probe"]["sido"]
         other, never = [code for code in platform["collect"]["sido_partitions"]["codes"] if code != sido][:2]
 
-        def lane_run(module, outcome, partition, summary=None, tags=None):
+        def lane_run(module, outcome, partition, summary=None, tags=None, on=None):
             asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                          and definition.node_def.name == job_id)
 
@@ -218,8 +218,8 @@ class ACodeChange(unittest.TestCase):
             with mock.patch.object(module, "pipes_launcher", launcher), \
                     mock.patch.object(collect_lane, "collect", collect), \
                     fake_boto3():
-                result = base.dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition,
-                                                  tags=tags)
+                result = base.dagster.materialize([asset], instance=on or instance, raise_on_error=False,
+                                                  partition_key=partition, tags=tags)
             self.assertEqual(result.success, collect_lane.PLAN_TAG not in (tags or {}))
             return result, asset, envs[-1] if len(envs) > before else None
 
@@ -238,6 +238,11 @@ class ACodeChange(unittest.TestCase):
         approved = {collect_lane.APPROVED_TAG: "a first build"}
         first, _, env = lane_run(module, "changed", sido, tags=approved)
         self.assertEqual(env[partitions], sido, "a run builds its partition's 시도")
+        several = dict(zip(collect_lane.PARTITION_RANGE_TAGS, ("11", "27"), strict=True))
+        _, _, env = lane_run(module, "changed", None, tags=several)
+        self.assertIsNone(env, "a run of several waits for its approval too, and none of them speaks for the others")
+        _, _, env = lane_run(module, "changed", None, tags=approved | several, on=base.dagster.DagsterInstance.ephemeral())
+        self.assertEqual(env[partitions], "11,26,27")
         lane_run(module, "changed", other, tags=approved)
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"):
             module, _ = base.load()
@@ -257,6 +262,10 @@ class ACodeChange(unittest.TestCase):
             self.assertEqual((env[partitions], env[collect_lane.CODE_VERSION_ENV]), (other, "built-under"))
             self.assertEqual(labels(after)[module.EFFECTIVE], "built-under")
             self.assertEqual(settled(asset, other), {after.run_id})
+            under = [module.code_environment(instance, min(asset.keys), [("v", "v")], parts)
+                     for parts in ([sido, other], [sido, other, never])]
+            self.assertEqual(under, [{collect_lane.CODE_VERSION_ENV: "built-under"}, {}],
+                             "a run of several builds under the version all of them were built under")
             _, _, env = lane_run(module, "changed", never)
             self.assertIsNone(env, "a 시도 never built does not build on the probe's word")
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "state-only-code"):

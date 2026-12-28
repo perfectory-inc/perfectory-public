@@ -1,17 +1,21 @@
 """The 시도 partitions of the tables a lane commits a 시도 at a time.
 
-A Gold versions build whose job commits as it goes (collect_lane.AS_IT_GOES) writes each 시도 of its
+A Gold versions build whose job commits as it goes (collect_lane.cut_into_sido) writes each 시도 of its
 tables in a commit of its own, and records what each 시도 was built from (foundation_publisher_core partition_states).
-Its tables are partitioned by 시도 (the contract's collect.sido_partitions, one list), and a run is one 시도: Dagster
-gives a run one data version for every partition it covers (dagster 1.13.27 execute_step: a single-run backfill tags
-each partition with the output's version), so only a run a partition gives each 시도 its own version, and a 시도 whose
-build changed nothing starts nothing downstream. The lane's pool holds one run at a time (collect_lane.pool), so a
-national run is its 시도 one after another; each run starts its own ECS task (about a minute of start-up a 시도).
+Its tables are partitioned by 시도 (the contract's collect.sido_partitions, one list), so a 시도 that moved is built
+alone.
 
-The run's partition reaches the build as `<env_prefix>_PARTITIONS` (kind_versions_build PARTITIONS_ENV). What a
-partition last settled and the version it stands at are read of that partition alone (latest). The build reports
-every 시도 of its inputs and head (`sidos` in its summary); one that is no partition would never be asked for, so the
-blocking check CHECK fails the run that found it.
+A run builds the 시도 Dagster names on it, one partition or a range of them (collect_lane.PARTITION_RANGE_TAGS): the
+build reads the nation once and commits each. Whoever asks for every 시도 asks for one run (collect_lane.in_one_run). A
+lane's own sensor starts a run a 시도: Dagster gives a run one data version for every partition it covers (dagster
+1.13.27 execute_step) and records its checks for none of them (AssetCheckResult.to_asset_check_evaluation), so a 시도
+whose build changed nothing would start what reads it, and the conditions that read a 시도's checks (lanes.py
+start_condition) would find none. The lane's pool holds one run at a time (collect_lane.pool).
+
+The run's 시도 reach the build as `<env_prefix>_PARTITIONS` (kind_versions_build PARTITIONS_ENV). What a partition last
+settled and the version it stands at are read of that partition alone (latest). The build reports every 시도 of its
+inputs and head (`sidos` in its summary); one that is no partition would never be asked for, so the blocking check CHECK
+fails the run that found it. A 시도 whose rows the build refused fails the run too (refuse_held).
 
 A lane built whole (no partition) that a person narrows to one 시도 takes it as its run's config (RunScope), Dagster's own
 input of a run, not a tag of it.
@@ -23,8 +27,7 @@ from pydantic import Field
 
 from foundation_dagster import collect_lane
 
-# The command whose builds commit a 시도 at a time, and the blocking check that each 시도 a build found is a partition.
-VERSIONS_COMMAND = "run-gold-versions"
+# The blocking check that each 시도 a build found is a partition.
 CHECK = "sidos_partitioned"
 # The materialization metadata of a run of one 시도 of a lane built whole: it settles nothing of the whole table
 # (alerts.settled). The text is the run tag's it replaces, so what such runs materialized before stays told apart.
@@ -50,21 +53,26 @@ def definition(platform):
     return StaticPartitionsDefinition(codes(platform))
 
 
-def partitioned(job_id, lane, job_list=None):
-    """Whether lane `job_id`'s tables are partitioned by 시도: a versions build whose job commits as it goes."""
-    return lane["command"] == VERSIONS_COMMAND and collect_lane.job(job_id, job_list).get("commits") == collect_lane.AS_IT_GOES
+def run_partitions(context):
+    """The 시도 the run builds, [] for a run of a lane that is not partitioned."""
+    return list(context.partition_keys) if context.has_partition_key or context.has_partition_key_range else []
 
 
-def run_partition(context):
-    """The run's 시도, None for a run of a lane that is not partitioned."""
-    return context.partition_key if context.has_partition_key else None
-
-
-def environment(lane, partition, sido=""):
-    """What the run's 시도 gives its command: its partition's (`<env_prefix>_PARTITIONS`, the build's), or the one its
+def environment(lane, partitions, sido=""):
+    """What the run's 시도 give its command: its partitions (`<env_prefix>_PARTITIONS`, the build's), or the one its
     config narrows a lane built whole to (`<env_prefix>_SIDO`, RunScope)."""
-    return {**({f"{lane['env_prefix']}_PARTITIONS": partition} if partition is not None else {}),
+    return {**({f"{lane['env_prefix']}_PARTITIONS": ",".join(partitions)} if partitions else {}),
             **({f"{lane['env_prefix']}_SIDO": sido} if sido else {})}
+
+
+def refuse_held(job_id, report, partitions):
+    """Fails a run whose build refused the rows of one of its 시도 (kind_versions_build `hold`) and went on with the
+    others: a run that ends well stands in Dagster for each of its partitions built. A rule's stop: the same rows are
+    refused again."""
+    held = (report.summary or {}).get("held") if partitions else None
+    if held:
+        raise collect_lane.RunFailed(f"{job_id}: " + "; ".join(each["why"] for each in held),
+                                     report._replace(outcome=collect_lane.STOPPED))
 
 
 def materializations(instance, key, partition, limit, cursor=None):
