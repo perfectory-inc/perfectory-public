@@ -349,7 +349,7 @@ pub(super) fn change_set(
         }
         "explained_full" => Ok(ChangeSet::ExplainedFull(evidence(summary))),
         "comparison_gone" => bail!(
-            "no_comparison_snapshot: Gold no longer holds the reflected snapshot {reflected} (expired, rebuilt, or never existed), so the change set is unknown — that is not 'no change'. Nothing was published. An attended run with the full-bake reason tag re-bases the lane"
+            "no_comparison_snapshot: Gold no longer holds the reflected snapshot {reflected} (expired, or never existed), so the change set is unknown — that is not 'no change'. Nothing was published. An attended run with the full-bake reason tag re-bases the lane"
         ),
         "not_a_delta" => bail!(
             "not_a_delta: the change set from {reflected} to {gold} is more than max_delta_fraction {} of the table and no record explains it ({}) — possible corruption. Nothing was published",
@@ -384,6 +384,9 @@ fn evidence(summary: &Value) -> String {
             .join("; "),
         _ => "none recorded".to_owned(),
     };
+    if counts.is_empty() {
+        return records;
+    }
     format!("{counts}; {records}")
 }
 
