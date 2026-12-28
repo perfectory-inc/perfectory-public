@@ -806,7 +806,6 @@ fn row_set(
     RowSet {
         name: kept(name),
         source,
-        pnu: "pnu",
         columns: columns
             .iter()
             .filter(|column| **column != "pnu")
@@ -816,7 +815,6 @@ fn row_set(
             })
             .collect(),
         reads: columns,
-        joins: Vec::new(),
         prepared: None,
         distinct: false,
     }
@@ -844,20 +842,8 @@ impl KindVersionsStage for DatasetStage {
         inputs
     }
 
-    fn whole_table_inputs(&self) -> Vec<&'static str> {
-        Vec::new()
-    }
-
     fn row_sets(&self) -> Vec<RowSet> {
         self.reads.clone()
-    }
-
-    fn by_place(&self) -> bool {
-        true
-    }
-
-    fn carries_place_id(&self) -> bool {
-        true
     }
 
     fn result_checks(&self) -> Vec<ResultCheck> {

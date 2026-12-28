@@ -99,14 +99,6 @@ impl KindVersionsStage for ServedBoundaries {
         "geometry_wkb"
     }
 
-    fn by_place(&self) -> bool {
-        true
-    }
-
-    fn carries_place_id(&self) -> bool {
-        true
-    }
-
     fn inputs(&self) -> Vec<&'static str> {
         parcel_shape::INPUTS
             .map(lakehouse_domain::TableName::as_str)

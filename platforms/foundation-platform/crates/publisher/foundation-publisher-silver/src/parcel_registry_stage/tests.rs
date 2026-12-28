@@ -611,7 +611,7 @@ fn the_official_predecessors_the_registry_lacks_are_counted() -> anyhow::Result<
     Ok(())
 }
 
-/// A grade ranks by its place in `lineage_carry::GRADES` (SSOT 28): `inferred` outranks
+/// A grade ranks by its place in `lineage_steward_read::GRADES` (SSOT 28): `inferred` outranks
 /// `code_derived`, so the inferred split is the successor's best link and nothing carries. Ranked
 /// as one, the tie went to the code change by relation and it carried.
 #[test]
