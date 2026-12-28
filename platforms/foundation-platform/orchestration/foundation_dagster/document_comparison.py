@@ -16,9 +16,9 @@ ASKED_WITH = REGISTRY
 SIDOS = ("36", "28")
 
 
-def of_them(table):
-    """The numbers of the 시도 compared of `table`: the land document is built for the first alone."""
-    return " OR ".join(f"pnu >= '{sido}' AND pnu < '{sido}:'" for sido in (SIDOS[:1] if table == LAND else SIDOS))
+def of_them():
+    """The numbers of the 시도 compared."""
+    return " OR ".join(f"pnu >= '{sido}' AND pnu < '{sido}:'" for sido in SIDOS)
 
 
 def told(document, entries, fields, where="TRUE"):
@@ -135,7 +135,7 @@ def question(table):
     document, rules = DOCUMENTS[table]
     kept = " || ".join(["CAST([] AS VARCHAR[])", *(
         f"CASE WHEN {rule} THEN ['{part}'] ELSE [] END" for part, rule in rules.items())])
-    columns, rows = f"pnu, place_id, CAST({document} AS JSON) AS document", of_them(table)
+    columns, rows = f"pnu, place_id, CAST({document} AS JSON) AS document", of_them()
     read_today = current_rows(table, columns, rows, "{table}").replace("PARTITION BY place_id", "PARTITION BY pnu")
     parcels = current_rows(REGISTRY, "status, current_code", "unit = 'parcel'", f"lakehouse.{REGISTRY}")
     return f"""WITH numbers AS MATERIALIZED (
@@ -177,7 +177,7 @@ FROM compared LEFT JOIN reasons USING (place_id) GROUP BY ALL ORDER BY sido, why
 
 def added():
     """One SELECT: how many places of a 시도 tell what the land document did not tell before."""
-    built = current_rows(LAND, "pnu, regulations_json, road_addresses_json, price_json", of_them(LAND), "{source}")
+    built = current_rows(LAND, "pnu, regulations_json, road_addresses_json, price_json", of_them(), "{source}")
     return f"""SELECT left(pnu, 2) AS sido, count(*) AS places, count(regulations_json) AS with_a_plan,
   count(*) FILTER (json_array_length(regulations_json) > 0) AS with_regulations,
   count(*) FILTER (json_array_length(road_addresses_json) > 0) AS with_road_addresses, count(price_json) AS with_a_price,
