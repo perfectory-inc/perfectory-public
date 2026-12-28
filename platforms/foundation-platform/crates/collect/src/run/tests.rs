@@ -55,3 +55,18 @@ fn a_run_whose_provider_s_day_is_spent_ends_well_and_any_other_failure_fails_it(
     let other = ("b 209901".to_owned(), anyhow::anyhow!("refused"));
     assert!(ended(vec![spent(), other]).is_err());
 }
+
+/// 도로명주소's loads refuse a whole file whose names inside are not read, and only the run that receives it reads them.
+#[test]
+fn a_run_measures_the_whole_files_that_are_zips() -> anyhow::Result<()> {
+    let zipped = |source: &str, slug: &str| -> anyhow::Result<BTreeSet<String>> {
+        let (spec, _) = sources::named(source)?;
+        zipped_editions(&spec, &[&spec.datasets[slug]])
+    };
+    assert_eq!(
+        zipped("juso-public-file", "road_address_korean_full")?,
+        BTreeSet::from(["jusogokr__road_address_korean_full".to_owned()])
+    );
+    assert!(zipped("juso-electronic-map-bulk", "road_address_korean")?.is_empty());
+    Ok(())
+}
