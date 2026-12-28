@@ -135,7 +135,7 @@ def export_condition():
 def definitions(job_id, lane, platform, job_list, deps, version, rebuild, started, launcher, retry_policy):
     """The editions and exports assets of lane `job_id`, their automation sensor and their jobs, in their order. `deps` are the lane's
     inputs; `version` their code version, its tables' (lanes.lane_code_version); `rebuild(context)` the environment of the code version an
-    approved run rebuilds under ({} for any other); `started` the editions' condition (definitions.start_condition);
+    approved run rebuilds under ({} for any other, None while the lane is held); `started` the editions' condition (definitions.start_condition);
     `launcher(context, key)` the Pipes launcher of a step (definitions.pipes_launcher), `retry_policy` every lane
     step's."""
     group = collect_lane.kind(job_id, lane, job_list)
@@ -157,10 +157,20 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
             # run as a collector's does, unless it would meet the same stop (collect_lane.retried_in_run, W145).
             raise collect_lane.step_failure(context, job_id, key.path[-1], error, load=False) from None
 
-    @asset(key=owed_key, group_name=group, deps=deps, code_version=version, retry_policy=retry_policy,
+    def held(context):
+        """Whether the step waits for the owner's approval of the lane's new code. It then yields nothing: a None returned
+        for an optional output materializes the asset (1.13.27), which would settle the new code."""
+        if rebuild(context) is not None:
+            return False
+        context.log.warning(f"{job_id}: held: its new code version needs the owner's approval")
+        return True
+
+    @asset(key=owed_key, group_name=group, deps=deps, code_version=version, retry_policy=retry_policy, output_required=False,
            automation_condition=started, kinds={"iceberg"},
            description=f"The editions {job_id}'s table lacks, oldest first: each a partition of its exports.")
     def editions(context):
+        if held(context):
+            return
         under = rebuild(context)
         answer = run(context, owed_key, {**step_environment(lane, EDITIONS), **under})
         owed = (answer["report"].summary or {}).get(EDITIONS)
@@ -171,13 +181,15 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
         if added:
             context.instance.add_dynamic_partitions(parts.name, added)
             context.log.info(f"{job_id}: new editions {added}")
-        return MaterializeResult(data_version=DataVersion(digest(owed)),
-                                 metadata={EDITIONS: owed, REBUILD: under, "added": added, "outcome": answer["outcome"]})
+        yield MaterializeResult(data_version=DataVersion(digest(owed)),
+                                metadata={EDITIONS: owed, REBUILD: under, "added": added, "outcome": answer["outcome"]})
 
     @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=version,
-           retry_policy=retry_policy, automation_condition=export_condition(), kinds={"parquet"},
+           retry_policy=retry_policy, automation_condition=export_condition(), kinds={"parquet"}, output_required=False,
            description=f"One edition of {job_id} exported to the work store, in its own task.")
     def exports(context):
+        if held(context):
+            return
         edition = context.partition_key
         # Which daily changes an edition holds is told by what the table lacks (silver_refresh land.rs `change_releases`),
         # so it is read under the rebuild it was listed under, whoever started this run.
@@ -188,9 +200,9 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
             raise collect_lane.deterministic_failure(context, f"{job_id}: the export of {edition} reported {summary!r}")
         reported = {ROWS: summary.get(ROWS), HANDOFFS: summary[HANDOFFS]}
         # The same handoffs and rows are the same version: a retry that found them starts no commit.
-        return MaterializeResult(data_version=DataVersion(digest({"edition": edition, **reported})),
-                                 metadata={**reported, REJECTED: summary.get(REJECTED) or {},
-                                           "outcome": answer["outcome"]})
+        yield MaterializeResult(data_version=DataVersion(digest({"edition": edition, **reported})),
+                                metadata={**reported, REJECTED: summary.get(REJECTED) or {},
+                                          "outcome": answer["outcome"]})
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(

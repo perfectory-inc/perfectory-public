@@ -100,7 +100,7 @@ class ALaneByEdition(unittest.TestCase):
         self.assertEqual(self.edition_lane.unexported(instance, JOB_ID, version), ["20990301"])
 
     def test_only_an_approved_run_lists_what_the_new_code_version_owes(self):
-        # Without the approval the step lists what is new, as every day: a held lane's editions are nobody's to export.
+        # Without the approval neither step runs its command: the commit they feed is held too.
         table, tags = self.tables[0], {collect_lane.APPROVED_TAG: "by hand"}
         instance = dagster.DagsterInstance.ephemeral()
         rebuild = self.module.edition_rebuild(JOB_ID, self.lane, CONTRACT, self.tables)
@@ -117,9 +117,9 @@ class ALaneByEdition(unittest.TestCase):
         self.assertTrue(dagster.materialize([settled], instance=instance).success)
         now = self.collect_lane.asset_code_version(self.lane, table)
         self.assertEqual(given(tags), {self.module.code_change.REBUILD_ENV: now})
-        self.assertEqual(given({}), {})
+        self.assertIsNone(given({}), "held")
         # An export reads its edition under what it was listed under: the daily changes it holds are those the table lacks.
-        for under in (given(tags), given({})):
+        for under in (given(tags), {}):
             listed, _ = self.run_step(self.edition_lane.editions_key(JOB_ID), {"editions": ["20990101"]},
                                       instance=instance, rebuild=under)
             exported, _ = self.run_step(self.edition_lane.exports_key(JOB_ID), {"edition": "20990101", "handoffs": ["k"]},
