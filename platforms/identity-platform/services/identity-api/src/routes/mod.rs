@@ -6,17 +6,32 @@ pub mod staff_accounts;
 pub mod staff_audit;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
+use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer};
 use utoipa::ToSchema;
 
 use crate::state::AppState;
 
+/// How long a request may take: the staff console waits 15 seconds (`ANSWERS_WITHIN_MS`), and this answer comes first.
+const ANSWER_WITHIN: Duration = Duration::from_secs(14);
+
+/// `routes` whose every request ends within `within`, a panic as that request's own 500.
+fn guarded(routes: Router, within: Duration) -> Router {
+    routes
+        .layer(CatchPanicLayer::new())
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::GATEWAY_TIMEOUT,
+            within,
+        ))
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
-    Router::new()
+    let routes = Router::new()
         .route(
             "/identity/v1/staff/sessions/verify",
             post(staff::verify_session),
@@ -59,7 +74,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/identity/v1/policy/decisions", post(policy::decide))
         .route("/healthz", get(live))
         .route("/readyz", get(ready))
-        .with_state(state)
+        .with_state(state);
+    guarded(routes, ANSWER_WITHIN)
 }
 
 /// Safe health response without configuration details.
@@ -131,4 +147,32 @@ pub async fn ready(
             },
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt as _;
+
+    #[tokio::test]
+    async fn a_request_that_panics_or_never_ends_is_answered() -> anyhow::Result<()> {
+        #[allow(clippy::panic)] // What this test is about.
+        async fn panics() {
+            panic!("a handler's own mistake")
+        }
+        let routes = Router::new()
+            .route("/panics", get(panics))
+            .route("/waits", get(std::future::pending::<()>));
+        let routes = guarded(routes, Duration::from_millis(20));
+        for (path, status) in [
+            ("/panics", StatusCode::INTERNAL_SERVER_ERROR),
+            ("/waits", StatusCode::GATEWAY_TIMEOUT),
+        ] {
+            let asked = Request::get(path).body(Body::empty())?;
+            let answer = routes.clone().oneshot(asked).await?;
+            assert_eq!(answer.status(), status, "{path}");
+        }
+        Ok(())
+    }
 }

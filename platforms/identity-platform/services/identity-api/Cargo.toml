@@ -35,6 +35,7 @@ staff-identity-domain = { workspace = true }
 staff-identity-infrastructure = { workspace = true }
 subtle = { workspace = true }
 tokio = { workspace = true }
+tower-http = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
