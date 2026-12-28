@@ -14,9 +14,9 @@ REGISTER = "순위번호 등기목적 접수 등기원인 권리자 및 기타�
 PDF = Path("paper.pdf")
 
 
-def checked(texts, scans=(), appraisal=False):
-    """`check` over a PDF of `texts`, whose thin pages Tesseract would read as `scans`; the verdict and how many it read."""
-    read = mock.Mock(side_effect=list(scans))
+def checked(texts, scans=None, appraisal=False):
+    """`check` over a PDF of `texts`, whose pages Tesseract reads as `scans`, or as they are; the verdict and how many it read."""
+    read = mock.Mock(side_effect=list(texts if scans is None else scans))
     with (
         mock.patch.object(paper_check, "pdf_page_words", return_value=list(texts)),
         mock.patch.object(paper_check, "drawn", side_effect=lambda _, pages, to: iter([to] * len(pages))),
@@ -27,12 +27,14 @@ def checked(texts, scans=(), appraisal=False):
 
 class PaperCheckTest(unittest.TestCase):
     def test_a_paper_that_names_no_one_is_shown(self):
-        self.assertEqual(checked([PLAIN, PLAIN]), ({"outcome": "shown", "page_count": 2, "scan_count": 0}, 0))
-        self.assertEqual(checked([PLAIN, "- 2 -"], [PLAIN]), ({"outcome": "shown", "page_count": 2, "scan_count": 1}, 1))
+        self.assertEqual(checked([PLAIN, PLAIN]), ({"outcome": "shown", "page_count": 2, "scan_count": 0}, 2))
+        self.assertEqual(checked([PLAIN, "- 2 -"], [PLAIN, PLAIN]), ({"outcome": "shown", "page_count": 2, "scan_count": 1}, 2))
 
     def test_a_page_that_names_a_person_ends_the_reading(self):
         self.assertEqual(checked([PLAIN, "", PERSON]), ({"outcome": "withheld", "page_count": 3, "scan_count": 1}, 0))
         self.assertEqual(checked(["", "", ""], [PLAIN, PERSON]), ({"outcome": "withheld", "page_count": 3, "scan_count": 3}, 2))
+        # Drawn as lines, beside a text that does not say it.
+        self.assertEqual(checked([PLAIN, PLAIN], [PLAIN, PLAIN + PERSON]), ({"outcome": "withheld", "page_count": 2, "scan_count": 0}, 2))
 
     def test_a_scanned_register_is_withheld_though_its_numbers_are_misread(self):
         self.assertEqual(checked([""], [REGISTER])[0]["outcome"], "withheld")
@@ -79,7 +81,8 @@ class PaperCheckTest(unittest.TestCase):
         with (
             mock.patch.object(paper_check, "download", side_effect=lambda _, to: to.write_bytes(b"whole")),
             mock.patch.object(paper_check, "pdf_page_words", return_value=[PLAIN]),
-            mock.patch.object(paper_check, "drawn", return_value=iter([])),
+            mock.patch.object(paper_check, "drawn", return_value=iter([Path("page.pgm")])),
+            mock.patch.object(paper_check, "read_scan", return_value=PLAIN),
         ):
             line = paper_check.check_file({"sha256": "a", "media_format": "pdf", "appraisal": False, "url": "u"}, Path())
         self.assertEqual((line["outcome"], line["shown_sha256"], line["shown_size_bytes"]), ("shown", "a", 5))
