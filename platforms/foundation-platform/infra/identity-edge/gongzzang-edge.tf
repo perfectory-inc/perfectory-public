@@ -2,8 +2,7 @@
 # task's loopback, and the token in the task's secret. The task (infra/aws gongzzang.tf) runs the connector. Anyone
 # opens the site (owner 2026-12-27; docs/scale-ledger.md S85): the web counts each address's requests itself (proxy.ts).
 #
-# The hostname's record is made only once the service is to run (gongzzang_app.service.scaling.min_tasks above 0), so until
-# launch the zone keeps whatever answers there now and this stack does not touch it.
+# The Seoul front answers the public hostname (infra/cdn) and asks the web on the tunnel's origin name.
 
 locals {
   gongzzang         = local.platform.gongzzang_app
@@ -12,8 +11,6 @@ locals {
   # first redirect URI (identity-platform config/member-applications.v1.json; infra/aws gongzzang.tf reads the same).
   gongzzang_hostname = regex("^https://([^/]+)/", one([for app in jsondecode(file("${path.module}/../../../identity-platform/config/member-applications.v1.json")).applications :
   app.redirect_uris[0] if app.name == trimsuffix(local.gongzzang.client_result, "_client_id")]))[0]
-  gongzzang_labels = split(".", local.gongzzang_hostname)
-  gongzzang_zone   = join(".", slice(local.gongzzang_labels, length(local.gongzzang_labels) - 2, length(local.gongzzang_labels)))
   # Where the Seoul front asks for the web (config/cdn-front-door.contract.json doors.gongzzang; infra/cdn).
   gongzzang_origin = local.api_edge_front.doors.gongzzang.origin_hostname
 }
@@ -41,13 +38,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "gongzzang" {
       },
       { service = "http_status:404" },
     ]
-  }
-}
-
-data "cloudflare_zone" "gongzzang" {
-  count = local.gongzzang_running ? 1 : 0
-  filter = {
-    name = local.gongzzang_zone
   }
 }
 
@@ -84,17 +74,13 @@ resource "aws_secretsmanager_secret_version" "gongzzang_load_access" {
   secret_string_wo_version = 1
 }
 
-# The exact name wins over the zone's wildcard, which serves another site (the edge apply token reaches this zone:
-# infra/cloudflare-tokens).
-resource "cloudflare_dns_record" "gongzzang" {
-  count   = local.gongzzang_running ? 1 : 0
-  zone_id = data.cloudflare_zone.gongzzang[0].zone_id
-  name    = local.gongzzang_hostname
-  type    = "CNAME"
-  content = "${cloudflare_zero_trust_tunnel_cloudflared.gongzzang.id}.cfargotunnel.com"
-  proxied = true
-  ttl     = 1
-  comment = "Gongzzang web tunnel (owner decision 8, 2026-12-19)"
+# The public hostname's record is the Seoul front's now (infra/cdn takes it as it is and points it at the front), so no
+# moment is without it. One-time: this block goes once both stacks have applied, and the tunnel's public hostname with it.
+removed {
+  from = cloudflare_dns_record.gongzzang
+  lifecycle {
+    destroy = false
+  }
 }
 
 resource "cloudflare_dns_record" "gongzzang_origin" {
