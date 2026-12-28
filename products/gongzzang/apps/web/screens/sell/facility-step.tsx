@@ -56,7 +56,7 @@ export function FacilityStep({ answers, change }: Asked): React.ReactElement {
     0,
   );
   return (
-    <Stack gap="24">
+    <Stack gap="32">
       <MoreTerms answers={answers} change={change} />
       {asked.map(({ place, utilities }, at) => {
         const fields = (
@@ -198,7 +198,7 @@ function Fields({ kind, options, write }: Line) {
   );
   const labelOf = (name: FieldName) => unitOf(words(`fields.${name}`)).name;
   const fields = (some: typeof asked) => (
-    <Stack gap="12">
+    <Stack gap="16">
       {some.map(([name, how]) => (
         <Field
           key={name}
@@ -258,7 +258,6 @@ function Field({
     const { name: called, unit } = unitOf(label);
     return (
       <NumberField
-        row
         whole={how === "count"}
         label={called}
         unit={unit}
@@ -273,25 +272,27 @@ function Field({
   const options = Object.entries(values[name as FieldName & keyof typeof values]).map(
     ([key, word]) => ({ value: key, label: word }),
   );
+  if (how === "one") {
+    return (
+      <Select
+        above
+        label={label}
+        size="m"
+        none={t("unsaid")}
+        options={options}
+        value={value as string | undefined}
+        onChange={(to) => onChange(to ?? null)}
+      />
+    );
+  }
   return (
     <Named name={label}>
-      {how === "one" ? (
-        <Select
-          label={label}
-          size="m"
-          none={t("unsaid")}
-          options={options}
-          value={value as string | undefined}
-          onChange={(to) => onChange(to ?? null)}
-        />
-      ) : (
-        <ChipGroup
-          label={label}
-          options={options}
-          value={(value ?? []) as string[]}
-          onChange={onChange}
-        />
-      )}
+      <ChipGroup
+        label={label}
+        options={options}
+        value={(value ?? []) as string[]}
+        onChange={onChange}
+      />
     </Named>
   );
 }
@@ -321,7 +322,7 @@ function Cranes({
         const { name: capacity, unit } = unitOf(t("capacity"));
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: 크레인에는 번호가 없어요. 차례가 그 크레인이에요.
-          <Stack key={at} gap="8">
+          <Stack key={at} gap="12">
             <Stack row between align="center">
               <Text typography="caption" color="tertiary">
                 {t("nth", { n })}
@@ -334,6 +335,7 @@ function Cranes({
               />
             </Stack>
             <Select
+              above
               label={t("kindOf", { n })}
               size="m"
               none={unsaid}

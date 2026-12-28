@@ -11,7 +11,7 @@ import { Icon } from "./Icon";
 const NONE = "-none";
 
 export type SelectProps<Value extends string> = FieldCheck & {
-  /** 칸 안에 흐리게 보이는 이름. */
+  /** 칸 안에 흐리게 보이는 이름. `above` 면 칸 위에 보인다. */
   label: string;
   value: Value | undefined;
   options: { value: Value; label: string }[];
@@ -19,6 +19,8 @@ export type SelectProps<Value extends string> = FieldCheck & {
   none: string;
   onChange: (value: Value | undefined) => void;
   size?: "s" | "m";
+  /** 이름은 칸 위로, 칸은 끝까지: 적는 칸들과 나란히 설 때. */
+  above?: boolean;
   disabled?: boolean;
 };
 
@@ -30,10 +32,16 @@ export function Select<Value extends string>({
   none,
   onChange,
   size = "s",
+  above = false,
   disabled = false,
   ...check
 }: SelectProps<Value>) {
   const items: { value: string; label: string }[] = [{ value: NONE, label: none }, ...options];
+  const name = (
+    <span className={above ? "text-field__label" : "field__label"} aria-hidden="true">
+      {label}
+    </span>
+  );
   return (
     <Base
       {...checked(check)}
@@ -41,18 +49,17 @@ export function Select<Value extends string>({
       isDisabled={disabled}
       value={value ?? NONE}
       onChange={(key) => onChange(options.find((option) => option.value === key)?.value)}
-      className="select"
+      className={cls("select", { above })}
     >
       {({ isInvalid }) => (
         <>
+          {above ? name : null}
           <Button
             className={(state) =>
               `${cls("pressable", { size: "wide" })} ${cls("field", { size }, { ...state, isInvalid })}`
             }
           >
-            <span className="field__label" aria-hidden="true">
-              {label}
-            </span>
+            {above ? null : name}
             <SelectValue className="select__value">
               {({ selectedText }) => selectedText}
             </SelectValue>

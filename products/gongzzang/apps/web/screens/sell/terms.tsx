@@ -19,21 +19,24 @@ const useSay = ({ answers, change }: Asked) => ({
     change((now) => ({ ...now, terms: withOption(now.terms, name, value ?? null) as Terms })),
 });
 
-/** 지금 누가 쓰는지, 언제 들어갈 수 있는지, 값에 무엇이 들었는지. 꼭 적어야 하는 것은 없어요. */
+/** 지금 누가 쓰는지, 언제 들어갈 수 있는지, 값에 무엇이 들었는지. 물음 하나가 한 덩이예요. */
 export function MoreTerms(asked: Asked): React.ReactElement {
   const t = useTranslations("sell.terms");
+  const words = useTranslations("listings.values.MoveInType");
   const { terms, say } = useSay(asked);
   const asks = termsAsked(asked.answers);
   return (
     <>
       <User {...asked} />
+      {asks.leaseback && <Leaseback {...asked} />}
       {asks.moveIn && (
-        <Stack gap="8">
+        <Stack gap="12">
           <Select
+            above
             label={t("moveIn")}
             size="m"
             none={t("unsaid")}
-            options={MOVES.map((value) => ({ value, label: t(value) }))}
+            options={MOVES.map((value) => ({ value, label: words(value) }))}
             value={terms.move_in_type}
             onChange={(to) => {
               say("move_in_type", to);
@@ -42,6 +45,7 @@ export function MoreTerms(asked: Asked): React.ReactElement {
           />
           {terms.move_in_type === "date_specified" && (
             <DatePicker
+              above
               size="m"
               label={t("availableFrom")}
               min={koreaToday()}
@@ -69,14 +73,15 @@ export function MoreTerms(asked: Asked): React.ReactElement {
 
 function User(asked: Asked) {
   const t = useTranslations("sell.terms");
-  const uses = useTranslations("find.listing.deal.uses");
+  const uses = useTranslations("listings.values.OccupancyKind");
   const { terms, say } = useSay(asked);
-  const { occupancy, leaseback } = terms;
+  const { occupancy } = terms;
   const kind = occupancy?.kind;
   const rented = occupancy && (kind === "tenant_occupied" || kind === "partly_occupied");
   return (
-    <Stack gap="8">
+    <Stack gap="12">
       <Select
+        above
         label={t("user")}
         size="m"
         none={t("unsaid")}
@@ -97,6 +102,7 @@ function User(asked: Asked) {
         <>
           <Rent whose="tenant" of={occupancy} onChange={(to) => say("occupancy", to)} />
           <DatePicker
+            above
             size="m"
             label={t("endsOn")}
             value={occupancy.ends_on}
@@ -104,14 +110,23 @@ function User(asked: Asked) {
           />
         </>
       )}
-      {termsAsked(asked.answers).leaseback && (
-        <Checkbox
-          label={t("leaseback")}
-          checked={leaseback !== undefined}
-          onChange={(on) => say("leaseback", on ? {} : null)}
-        />
-      )}
-      {termsAsked(asked.answers).leaseback && leaseback && (
+    </Stack>
+  );
+}
+
+/** 팔고 나서 월세로 더 쓸지, 쓴다면 얼마 동안 얼마에. */
+function Leaseback(asked: Asked) {
+  const t = useTranslations("sell.terms");
+  const { terms, say } = useSay(asked);
+  const { leaseback } = terms;
+  return (
+    <Stack gap="12">
+      <Checkbox
+        label={t("leaseback")}
+        checked={leaseback !== undefined}
+        onChange={(on) => say("leaseback", on ? {} : null)}
+      />
+      {leaseback && (
         <>
           <NumberField
             whole
@@ -141,6 +156,7 @@ function Rent({
   return (["deposit_krw", "monthly_rent_krw"] as const).map((field) => (
     <AmountField
       key={field}
+      size="m"
       label={t(`${whose}.${field}`)}
       value={of[field]}
       say={formatPriceKrw}

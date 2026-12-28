@@ -21,12 +21,14 @@ import { checked, type FieldCheck, FieldNote } from "./FieldNote";
 import { Icon } from "./Icon";
 
 export type DatePickerProps = FieldCheck & {
-  /** 칸 안에 흐리게 보이는 이름. */
+  /** 칸 안에 흐리게 보이는 이름. `above` 면 칸 위에 보인다. */
   label: string;
   /** `2026-12-25` */
   value: string | undefined;
   onChange: (value: string | undefined) => void;
   size?: "s" | "m";
+  /** 이름은 칸 위로, 칸은 끝까지: 적는 칸들과 나란히 설 때. */
+  above?: boolean;
   /** 달력에서 이보다 앞의 날은 고르지 못한다: `2026-12-25`. 쳐 넣은 날은 `check` 로 살핀다. */
   min?: string;
   /** 고른 날의 요일을 같이 보인다: 만날 날. */
@@ -50,6 +52,7 @@ export function DatePicker({
   value,
   onChange,
   size = "s",
+  above = false,
   min,
   weekday,
   ...check
@@ -66,6 +69,11 @@ export function DatePicker({
     const next = date?.toString();
     if (next !== value) onChange(next);
   };
+  const name = (
+    <span className={above ? "text-field__label" : "field__label"} aria-hidden="true">
+      {label}
+    </span>
+  );
   const icon = (state: object) =>
     `${cls("pressable", { size: "small" })} ${cls("date-picker__open", {}, state)}`;
   return (
@@ -73,7 +81,7 @@ export function DatePicker({
       {...checked(check)}
       isRequired={!draft && check.check !== undefined}
       aria-label={label}
-      className="select"
+      className={cls("select", { above })}
       value={draft}
       isOpen={open}
       onOpenChange={setOpen}
@@ -84,14 +92,13 @@ export function DatePicker({
       }}
       onBlur={() => take(draft)}
     >
+      {above ? name : null}
       <Group
         className={({ isHovered, isFocusWithin, isDisabled, isInvalid }) =>
           cls("field", { size }, { isHovered, isFocusWithin, isDisabled, isInvalid })
         }
       >
-        <span className="field__label" aria-hidden="true">
-          {label}
-        </span>
+        {above ? null : name}
         <DateInput className="date-picker__input">
           {(segment) => (
             <DateSegment

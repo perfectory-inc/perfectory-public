@@ -3,6 +3,7 @@
 import { type ChangeEvent, useLayoutEffect, useRef } from "react";
 import { Input } from "react-aria-components/Input";
 import { Text } from "react-aria-components/Text";
+import { cls } from "../cls";
 import type { FieldCheck } from "./FieldNote";
 import { Field, FieldBox } from "./TextField";
 import { useWritten } from "./written";
@@ -19,6 +20,8 @@ export type AmountFieldProps = FieldCheck & {
   /** 적은 값을 읽는 말: `38억 5,000만원`. 0 을 잘못 센 것을 알아챈다. */
   say: (value: number) => string;
   required?: boolean;
+  /** `m` 은 다른 칸들 사이의 금액: 그 칸들과 높이가 같다. */
+  size?: "m" | "xl";
 };
 
 /** 큰 금액을 적는 칸. 치는 대로 세 자리마다 쉼표가 들어가고, 읽는 말이 밑에 나온다. */
@@ -28,6 +31,7 @@ export function AmountField({
   onChange,
   unit = "원",
   say,
+  size = "xl",
   ...field
 }: AmountFieldProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -63,12 +67,12 @@ export function AmountField({
 
   return (
     <Field {...field} label={label} value={shown} onChange={() => undefined}>
-      <FieldBox size="xl">
+      <FieldBox size={size}>
         <Input
           ref={input}
           inputMode="numeric"
           onChange={change}
-          className="text-field__input text-field__input--amount"
+          className={cls("text-field__input", { amount: size === "xl" })}
         />
         <span className="text-field__unit">{unit}</span>
       </FieldBox>
