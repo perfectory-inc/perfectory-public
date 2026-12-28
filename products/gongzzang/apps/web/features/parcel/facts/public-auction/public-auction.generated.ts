@@ -224,6 +224,18 @@ export const ParcelPublicAuctionByPnuSchema = z.object({
         sequence: z.number().int().nullish(),
         media_format: z.string().nullish(),
       })).nullish(),
+      photos: z.array(z.object({
+        media_format: z.enum(["jpg", "png", "gif", "pdf"]),
+        media_kind: z.enum(["photo", "appraisal"]),
+        original: z.object({
+          sha256: z.string().regex(/^[0-9a-f]{64}$/),
+          media_format: z.enum(["jpg", "png", "gif", "pdf"]),
+        }).nullish(),
+        sequence: z.number().int().nullish(),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/),
+        size_bytes: z.number().int(),
+        title: z.string().nullish(),
+      })).nullish(),
     })).nullish(),
     rounds: z.array(z.object({
       appraisal_amount_krw: z.number().int().nullish(),
@@ -254,18 +266,6 @@ export const ParcelPublicAuctionByPnuSchema = z.object({
       pbct_no: z.number().int().nullish(),
       pbct_nsq: z.string().nullish(),
       pbct_stat_nm: z.string().nullish(),
-      photos: z.array(z.object({
-        media_format: z.enum(["jpg", "png", "gif", "pdf"]),
-        media_kind: z.enum(["photo", "appraisal"]),
-        original: z.object({
-          sha256: z.string().regex(/^[0-9a-f]{64}$/),
-          media_format: z.enum(["jpg", "png", "gif", "pdf"]),
-        }).nullish(),
-        sequence: z.number().int().nullish(),
-        sha256: z.string().regex(/^[0-9a-f]{64}$/),
-        size_bytes: z.number().int(),
-        title: z.string().nullish(),
-      })).nullish(),
       prpt_div_nm: z.string().nullish(),
       pvct_trgt_yn: z.string().nullish(),
       rent_mthod_nm: z.string().nullish(),

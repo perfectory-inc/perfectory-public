@@ -411,9 +411,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 14,
+        "revision": 15,
         "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-        "reason": "attached_via of a round and of a sale result is gone: each is found by its place, which one door gives every number of, so no document says by which path it was found"
+        "reason": "a 물건 and a 사건 are said once: the detail and the photos of a round are the document's items and cases, which every round of theirs names by number"
       },
       "consumers": [
         {
@@ -442,12 +442,16 @@
               "required": true
             },
             {
+              "path": "court_auction.rounds[].court_office_code",
+              "required": true
+            },
+            {
               "path": "court_auction.rounds[].case_no",
-              "required": false
+              "required": true
             },
             {
               "path": "court_auction.rounds[].property_seq",
-              "required": false
+              "required": true
             },
             {
               "path": "court_auction.rounds[].user_case_no",
@@ -498,23 +502,51 @@
               "required": false
             },
             {
-              "path": "court_auction.rounds[].photos",
+              "path": "court_auction.items",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].photos[].sha256",
+              "path": "court_auction.items[].court_office_code",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].photos[].media_kind",
+              "path": "court_auction.items[].case_no",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].photos[].media_format",
+              "path": "court_auction.items[].property_seq",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].photos[].title",
+              "path": "court_auction.cases",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].court_office_code",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].case_no",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].photos",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].photos[].sha256",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].photos[].media_kind",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].photos[].media_format",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].photos[].title",
               "required": false
             },
             {
@@ -574,371 +606,367 @@
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail",
+              "path": "court_auction.cases[].case",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.case",
+              "path": "court_auction.cases[].case.case_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.case.case_name",
+              "path": "court_auction.cases[].case.case_received_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.case.case_received_date",
+              "path": "court_auction.cases[].case.commencement_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.case.commencement_date",
+              "path": "court_auction.cases[].case.claim_amount_krw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.case.claim_amount_krw",
+              "path": "court_auction.cases[].case.dividend_demand_deadline",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.case.dividend_demand_deadline",
+              "path": "court_auction.items[].spec",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec",
+              "path": "court_auction.items[].spec.spec_written_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.spec_written_date",
+              "path": "court_auction.items[].spec.first_rank_setting",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.first_rank_setting",
+              "path": "court_auction.items[].spec.assumed_rights",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.assumed_rights",
+              "path": "court_auction.items[].spec.superficies",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.superficies",
+              "path": "court_auction.items[].spec.spec_remarks",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.spec_remarks",
+              "path": "court_auction.items[].spec.item_remarks",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.item_remarks",
+              "path": "court_auction.items[].spec.sale_decision_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.sale_decision_date",
+              "path": "court_auction.items[].spec.deposit_rate_percent",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.deposit_rate_percent",
+              "path": "court_auction.items[].spec.item_usage_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.item_usage_name",
+              "path": "court_auction.items[].spec.bid_kind_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.spec.bid_kind_name",
-              "required": false
-            },
-            {
-              "path": "court_auction.rounds[].detail.schedule",
+              "path": "court_auction.items[].schedule",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].detail.schedule[].schedule_date",
+              "path": "court_auction.items[].schedule[].schedule_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.schedule[].schedule_time_raw",
+              "path": "court_auction.items[].schedule[].schedule_time_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.schedule[].schedule_place",
+              "path": "court_auction.items[].schedule[].schedule_place",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.schedule[].minimum_bid_price_krw",
+              "path": "court_auction.items[].schedule[].minimum_bid_price_krw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.schedule[].schedule_kind_name",
+              "path": "court_auction.items[].schedule[].schedule_kind_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.schedule[].result_name",
+              "path": "court_auction.items[].schedule[].result_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.objects",
+              "path": "court_auction.items[].objects",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].detail.objects[].object_seq",
+              "path": "court_auction.items[].objects[].object_seq",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].detail.objects[].realty_kind",
+              "path": "court_auction.items[].objects[].realty_kind",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.objects[].land_category",
+              "path": "court_auction.items[].objects[].land_category",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.objects[].area_raw",
+              "path": "court_auction.items[].objects[].area_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.objects[].building_structure",
+              "path": "court_auction.items[].objects[].building_structure",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.objects[].appraisal_amount_krw",
+              "path": "court_auction.items[].objects[].appraisal_amount_krw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.objects[].list_kind_name",
+              "path": "court_auction.items[].objects[].list_kind_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.annexes",
+              "path": "court_auction.items[].annexes",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].detail.annexes[].object_seq",
+              "path": "court_auction.items[].annexes[].object_seq",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].detail.annexes[].usage_raw",
+              "path": "court_auction.items[].annexes[].usage_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.annexes[].structure_raw",
+              "path": "court_auction.items[].annexes[].structure_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.annexes[].area_raw",
+              "path": "court_auction.items[].annexes[].area_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal_points",
+              "path": "court_auction.cases[].appraisal_points",
               "required": true
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal_points[].content",
+              "path": "court_auction.cases[].appraisal_points[].content",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal_points[].item_name",
+              "path": "court_auction.cases[].appraisal_points[].item_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.objects[].closure_kind_name",
+              "path": "court_auction.items[].objects[].closure_kind_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.related_cases",
+              "path": "court_auction.cases[].related_cases",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.related_cases[].related_user_case_no",
+              "path": "court_auction.cases[].related_cases[].related_user_case_no",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.related_cases[].relation_kind_name",
+              "path": "court_auction.cases[].related_cases[].relation_kind_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.parties",
+              "path": "court_auction.cases[].parties",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.parties[].kind_name",
+              "path": "court_auction.cases[].parties[].kind_name",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.parties[].count",
+              "path": "court_auction.cases[].parties[].count",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey",
+              "path": "court_auction.cases[].survey",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.surveyed_raw",
+              "path": "court_auction.cases[].survey.surveyed_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.possession_summary",
+              "path": "court_auction.cases[].survey.possession_summary",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.lease_text",
+              "path": "court_auction.cases[].survey.lease_text",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.objects",
+              "path": "court_auction.cases[].survey.objects",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.objects[].object_seq",
+              "path": "court_auction.cases[].survey.objects[].object_seq",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.objects[].possession_text",
+              "path": "court_auction.cases[].survey.objects[].possession_text",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.objects[].lease_count",
+              "path": "court_auction.cases[].survey.objects[].lease_count",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal",
+              "path": "court_auction.cases[].appraisal",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal.price_basis_date",
+              "path": "court_auction.cases[].appraisal.price_basis_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal.written_date",
+              "path": "court_auction.cases[].appraisal.written_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal.opinion",
+              "path": "court_auction.cases[].appraisal.opinion",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal.report",
+              "path": "court_auction.cases[].appraisal.report",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal.report.sha256",
+              "path": "court_auction.cases[].appraisal.report.sha256",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.appraisal.report.media_format",
+              "path": "court_auction.cases[].appraisal.report.media_format",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.filings",
+              "path": "court_auction.cases[].filings",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.filings[].received_date",
+              "path": "court_auction.cases[].filings[].received_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.filings[].filer_role",
+              "path": "court_auction.cases[].filings[].filer_role",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.filings[].document_kind",
+              "path": "court_auction.cases[].filings[].document_kind",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.filings[].action",
+              "path": "court_auction.cases[].filings[].action",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.filings[].result",
+              "path": "court_auction.cases[].filings[].result",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.deliveries",
+              "path": "court_auction.cases[].deliveries",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.deliveries[].registered_date",
+              "path": "court_auction.cases[].deliveries[].registered_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.deliveries[].reached_date",
+              "path": "court_auction.cases[].deliveries[].reached_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.deliveries[].delivery_result",
+              "path": "court_auction.cases[].deliveries[].delivery_result",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.deliveries[].recipient_role",
+              "path": "court_auction.cases[].deliveries[].recipient_role",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.deliveries[].document_kind",
+              "path": "court_auction.cases[].deliveries[].document_kind",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.deliveries[].action",
+              "path": "court_auction.cases[].deliveries[].action",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.tenants",
+              "path": "court_auction.cases[].survey.tenants",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.tenants[].object_seq",
+              "path": "court_auction.cases[].survey.tenants[].object_seq",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.tenants[].usage_raw",
+              "path": "court_auction.cases[].survey.tenants[].usage_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.tenants[].deposit_raw",
+              "path": "court_auction.cases[].survey.tenants[].deposit_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.tenants[].monthly_rent_raw",
+              "path": "court_auction.cases[].survey.tenants[].monthly_rent_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.tenants[].move_in_raw",
+              "path": "court_auction.cases[].survey.tenants[].move_in_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.tenants[].fixed_date_raw",
+              "path": "court_auction.cases[].survey.tenants[].fixed_date_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.survey.tenants[].leased_part_raw",
+              "path": "court_auction.cases[].survey.tenants[].leased_part_raw",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.notice_changes",
+              "path": "court_auction.items[].notice_changes",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.notice_changes[].list",
+              "path": "court_auction.items[].notice_changes[].list",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.notice_changes[].change_date",
+              "path": "court_auction.items[].notice_changes[].change_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.notice_changes[].change_text",
+              "path": "court_auction.items[].notice_changes[].change_text",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.dividend_notice",
+              "path": "court_auction.cases[].dividend_notice",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.dividend_notice.commencement_date",
+              "path": "court_auction.cases[].dividend_notice.commencement_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.dividend_notice.notice_date",
+              "path": "court_auction.cases[].dividend_notice.notice_date",
               "required": false
             },
             {
-              "path": "court_auction.rounds[].detail.dividend_notice.deadline_date",
+              "path": "court_auction.cases[].dividend_notice.deadline_date",
               "required": false
             }
           ]

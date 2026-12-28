@@ -1,4 +1,4 @@
--- 진행 중인 물건마다 한 줄: 사이트가 적은 필지 번호와, 사건·물건 상세까지 담은 조각.
+-- 진행 중인 목록마다 한 줄: 사이트가 적은 필지 번호와, 문서에 실릴 조각 셋(목록, 그 물건, 그 사건).
 -- 문서의 칸은 이름 순이다. 차례를 바꾸면 내용이 같은 문서도 지문이 달라져 모두 다시 쓰인다.
 -- 코드의 이름은 사이트의 공통코드 표에서 온다. 어느 칸이 어느 묶음의 코드인지는 원천 계약이 정한다.
 WITH names AS (
@@ -40,7 +40,7 @@ case_photos AS (
   WHERE media_format <> 'pdf' OR shown IS NOT NULL
   GROUP BY ALL
 ),
-case_blocks AS (
+registered_blocks AS (
   SELECT cases.court_office_code, cases.case_no, {
     'case_name': cases.case_name,
     'case_received_date': cases.case_received_date,
@@ -265,31 +265,43 @@ dividend_blocks AS (
   } AS dividend_notice
   FROM dividend_notices
 ),
--- 물건상세를 한 번도 읽지 못한 물건의 상세는 null 이다.
-details AS (
-  SELECT court_office_code, case_no, property_seq,
-    CASE WHEN case_block IS NOT NULL OR spec IS NOT NULL THEN {
-      'annexes': coalesce(annexes, []),
-      'appraisal': appraisal,
-      'appraisal_points': coalesce(appraisal_points, []),
-      'case': case_block,
-      'deliveries': coalesce(deliveries, []),
-      'dividend_notice': dividend_notice,
-      'filings': coalesce(filings, []),
-      'notice_changes': coalesce(notice_changes, []),
-      'objects': coalesce(objects, []),
-      'parties': coalesce(parties, []),
-      'related_cases': coalesce(related_cases, []),
-      'schedule': coalesce(schedule, []),
-      'spec': spec,
-      'survey': survey
-    } END AS detail
+-- 물건과 사건은 목록마다 되풀이하지 않는다. 물건상세를 한 번도 읽지 못한 것은 spec 과 case 가 null 이다.
+item_blocks AS (
+  SELECT court_office_code, case_no, property_seq, to_json({
+    'annexes': coalesce(annexes, []),
+    'case_no': case_no,
+    'court_office_code': court_office_code,
+    'notice_changes': coalesce(notice_changes, []),
+    'objects': coalesce(objects, []),
+    'property_seq': property_seq,
+    'schedule': coalesce(schedule, []),
+    'spec': spec
+  })::VARCHAR AS item_json
   FROM (SELECT DISTINCT court_office_code, case_no, property_seq FROM placed)
-  LEFT JOIN case_blocks USING (court_office_code, case_no)
   LEFT JOIN spec_blocks USING (court_office_code, case_no, property_seq)
   LEFT JOIN schedule_blocks USING (court_office_code, case_no, property_seq)
   LEFT JOIN object_blocks USING (court_office_code, case_no, property_seq)
   LEFT JOIN annex_blocks USING (court_office_code, case_no, property_seq)
+  LEFT JOIN notice_blocks USING (court_office_code, case_no, property_seq)
+),
+case_blocks AS (
+  SELECT court_office_code, case_no, to_json({
+    'appraisal': appraisal,
+    'appraisal_points': coalesce(appraisal_points, []),
+    'case': case_block,
+    'case_no': case_no,
+    'court_office_code': court_office_code,
+    'deliveries': coalesce(deliveries, []),
+    'dividend_notice': dividend_notice,
+    'filings': coalesce(filings, []),
+    'parties': coalesce(parties, []),
+    'photos': coalesce(photos, []),
+    'related_cases': coalesce(related_cases, []),
+    'survey': survey
+  })::VARCHAR AS case_json
+  FROM (SELECT DISTINCT court_office_code, case_no FROM placed)
+  LEFT JOIN registered_blocks USING (court_office_code, case_no)
+  LEFT JOIN case_photos USING (court_office_code, case_no)
   LEFT JOIN point_blocks USING (court_office_code, case_no)
   LEFT JOIN related_blocks USING (court_office_code, case_no)
   LEFT JOIN party_blocks USING (court_office_code, case_no)
@@ -297,7 +309,6 @@ details AS (
   LEFT JOIN appraisal_blocks USING (court_office_code, case_no)
   LEFT JOIN filing_blocks USING (court_office_code, case_no)
   LEFT JOIN delivery_blocks USING (court_office_code, case_no)
-  LEFT JOIN notice_blocks USING (court_office_code, case_no, property_seq)
   LEFT JOIN dividend_blocks USING (court_office_code, case_no)
 )
 SELECT
@@ -315,13 +326,11 @@ SELECT
     'court_name': placed.court_name,
     'court_office_code': placed.court_office_code,
     'department_name': placed.department_name,
-    'detail': detail,
     'failed_bid_count': placed.failed_bid_count,
     'item_in_progress_yn': placed.item_in_progress_yn,
     'item_seq': placed.item_seq,
     'item_status_code': placed.item_status_code,
     'minimum_bid_price_krw': placed.minimum_bid_price_krw,
-    'photos': coalesce(photos, []),
     'print_address_raw': placed.print_address_raw,
     'property_seq': placed.property_seq,
     'sale_amount_krw': placed.sale_amount_krw,
@@ -333,7 +342,9 @@ SELECT
     'usage_mcls_code': placed.usage_mcls_code,
     'usage_scls_code': placed.usage_scls_code,
     'user_case_no': placed.user_case_no
-  })::VARCHAR AS entry_json
+  })::VARCHAR AS entry_json,
+  item_json,
+  case_json
 FROM placed
-LEFT JOIN case_photos USING (court_office_code, case_no)
-LEFT JOIN details USING (court_office_code, case_no, property_seq)
+LEFT JOIN item_blocks USING (court_office_code, case_no, property_seq)
+LEFT JOIN case_blocks USING (court_office_code, case_no)

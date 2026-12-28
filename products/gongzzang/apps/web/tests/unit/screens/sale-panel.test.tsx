@@ -19,7 +19,6 @@ const round = {
   user_case_no: "2099타경1",
   court_name: "합성지방법원",
   sale_date: "2099-04-15",
-  photos: [],
   detail: {
     case: {
       case_name: "부동산임의경매",
@@ -178,10 +177,17 @@ describe("what a court sells", () => {
   });
 
   it("shows an item whose detail is not read yet with what the list says", () => {
-    showCourt({ ...round, detail: null });
+    showCourt({ ...round, detail: { case: null, spec: null } });
     expect(screen.queryByRole("heading", { name: "권리" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "기록" })).toBeNull();
     expect(screen.getByText("합성지방법원 2099타경1")).toBeVisible();
+  });
+
+  it("shows the case's photos once, however many 목록 of the item are here", () => {
+    const photos = [{ sha256: sha("a"), media_kind: "photo", media_format: "jpg" }];
+    const detail = { ...round.detail, photos };
+    showCourt({ ...round, detail }, { ...round, item_seq: 2, detail });
+    expect(screen.getAllByRole("button", { name: /크게 보기/ })).toHaveLength(1);
   });
 
   it("says an item the list no longer has is gone, once it knows the land stands", async () => {
