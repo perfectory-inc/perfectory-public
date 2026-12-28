@@ -143,6 +143,29 @@ class ACodeChange(unittest.TestCase):
         self.assertFalse(run(plan, code=lambda *a, **k: "new-code"))
         self.assertEqual(len(asked), 3, "its own new code still waits for its own approval")
 
+    def test_a_run_that_built_nothing_ends_as_a_failure_in_the_approved_plan_alone(self):
+        # The plan takes a run's success for its lane rebuilt (approved_rebuilds.owed). 2026-12-29: a build whose input
+        # held no rows succeeded in a minute, as it does outside the plan, where the waiting tick asks for it again.
+        _, collect_lane = base.load()
+        self.JOB = "industrial_land_sale_notice_silver"
+        instance = base.dagster.DagsterInstance.ephemeral()
+
+        def waits(*args, **kwargs):
+            raise collect_lane.NotReady("silver.example, which holds no rows", base.ran_current(self.JOB, "waiting")["report"])
+
+        def held(*args, **kwargs):  # an input's current table is not built, or a rollback holds the lane
+            return base.ran_current(self.JOB, "held")
+
+        # The plan asks once more for the lane that switches the edition: its own run may wait for the edition's parts.
+        switches = collect_lane.contract()["collect"]["serving_edition_lane"]
+        for command, planned, succeeds in ((waits, None, True), (held, None, True), (waits, self.JOB, False), (held, self.JOB, False),
+                                           (waits, switches, True), (held, switches, False)):
+            with self.subTest(command=command.__name__, planned=planned):
+                result, _ = self.run_lane(command, instance, tags={collect_lane.PLAN_TAG: f"{planned}@0"} if planned else None)
+                self.assertEqual(result.success, succeeds)
+                tags = instance.get_run_by_id(result.run_id).tags
+                self.assertEqual(collect_lane.NO_RUN_RETRY.items() <= tags.items(), not succeeds, "nothing starts it again")
+
     def test_an_approved_run_that_reports_unchanged_under_new_code_settles_nothing_and_the_lane_stays_held(self):
         # Coordinator 2026-12-18 (A): a command that wrote nothing under the version it was asked to rebuild for did
         # not read it (code_change.outcome), so the version is not settled: no alarm, held again, on the January list.

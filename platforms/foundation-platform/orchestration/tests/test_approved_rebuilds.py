@@ -327,6 +327,40 @@ class InTheCodeLocation(unittest.TestCase):
         self.assertEqual(last[module.approved_rebuilds.SWITCH].job_name, module.lane_job_name(switches))
         self.assertEqual(set(tick(last[module.approved_rebuilds.SWITCH])), {other}, "asked for once")
 
+    def test_the_unit_prices_are_baked_after_the_buildings_their_documents_follow(self):
+        # Asked for beside it, the unit prices' bake waits for the buildings' documents and bakes nothing.
+        module, collect_lane = collectors.load()
+        real, graph = collect_lane.contract, module.defs.get_repository_def().asset_graph
+        bakes = [lane for lane, each in real()["collect"]["lanes"].items() if each["command"] == collect_lane.BAKE_COMMAND]
+        followed = {lane: module.approved_rebuilds.followed(real(), lane) for lane in bakes}
+        buildings, prices = "by_pnu_building_bake", "by_pnu_unit_price_bake"
+        self.assertEqual({lane: others for lane, others in followed.items() if others}, {prices: {buildings}})
+
+        def approving():
+            platform = real()
+            platform["checks"]["code_changed"]["approved"] = {
+                lane: {"version": graph.get(module.asset_key(lane)).code_version, "approved": "owner 2099-01", "max_cost_usd": 0.1}
+                for lane in (buildings, prices)}
+            return platform
+
+        module, _ = collectors.load(contract=approving)
+        ask, tag = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR), module.approved_rebuilds.PLAN_TAG
+        instance, ran = dagster.DagsterInstance.ephemeral(), []
+
+        def tick(request=None, status=None):
+            if request:
+                ran.append(instance.add_run(dagster.DagsterRun(
+                    job_name=request.job_name, tags={tag: request.tags[tag]}, status=status,
+                    **({"parent_run_id": ran[0].run_id, "root_run_id": ran[0].run_id} if ran else {}))))
+            found = ask.evaluate_tick(dagster.build_sensor_context(instance=instance, definitions=module.defs)).run_requests
+            return {request.run_key.split("@")[0]: request for request in found}
+
+        first = tick()
+        self.assertEqual(set(first), {buildings})
+        # A lane that failed holds what waits for it until its run is run again, which keeps the plan's tag.
+        self.assertEqual(set(tick(first[buildings], dagster.DagsterRunStatus.FAILURE)), {buildings})
+        self.assertEqual(set(tick(first[buildings], dagster.DagsterRunStatus.SUCCESS)), {prices})
+
     def test_the_plan_starts_every_step_a_lane_computes_in(self):
         # A lane's own job may hold its last step alone (2026-12-27: thirteen lanes by edition were asked to commit what
         # no approved run had exported). A step is an asset the lane's last ones stand on that no other lane makes; it

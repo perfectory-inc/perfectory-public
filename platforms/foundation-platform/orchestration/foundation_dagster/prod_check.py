@@ -501,12 +501,13 @@ def runs_of(context, run_filter, limit, url=None):
     return runs["results"]
 
 
-# The outcomes of a run that built nothing, though Dagster takes its tables as materialized (alerts.settled).
-BUILT_NOTHING = (code_change.NOT_REBUILT, collect_lane.WAITING, collect_lane.HELD)
-
-
 def facts_of(event):
     return {entry.get("label"): str(entry.get("text", "")) for entry in event.get("metadataEntries") or []}
+
+
+def has_built(event):
+    """Whether the run of a materialization built the table (code_change.BUILT_NOTHING)."""
+    return facts_of(event).get("outcome") not in code_change.BUILT_NOTHING
 
 
 def recorded(context, run_id, url):
@@ -514,7 +515,7 @@ def recorded(context, run_id, url):
     run = graphql(context, RECORDED_QUERY, {"run": run_id}, url).get("runOrError") or {}
     if run.get("__typename") != "Run":
         raise Unfinished(f"the Dagster webserver answered {run.get('__typename')} of run {run_id}: {run.get('message')}")
-    return any(facts_of(event).get("outcome") not in BUILT_NOTHING for event in run["assetMaterializations"])
+    return any(map(has_built, run["assetMaterializations"]))
 
 
 # The assets with their own stale causes (Dagster's: CODE is "has a new code version" against the latest materialization)
@@ -543,9 +544,9 @@ def told(event):
     """What a materialization says: (whether its run settled the table, the code version it was built under, whether it
     is a probe that found another result)."""
     facts = facts_of(event)
-    settles = facts.get("outcome") not in BUILT_NOTHING and not any(label in facts for label in UNSETTLING_LABELS)
-    built = {tag["key"]: tag["value"] for tag in event.get("tags") or []}.get("dagster/code_version")
-    return settles, built, facts.get(PROBE_LABEL, "").startswith("differs")
+    settles = has_built(event) and not any(label in facts for label in UNSETTLING_LABELS)
+    under = {tag["key"]: tag["value"] for tag in event.get("tags") or []}.get("dagster/code_version")
+    return settles, under, facts.get(PROBE_LABEL, "").startswith("differs")
 
 
 def unsettled(node):
@@ -1729,7 +1730,7 @@ CHECKS = {
                                 "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
-    "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),
+    "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators, has_built), ()),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "asset-checks": (asset_checks, ("table", "lane", "check", "limit")),
