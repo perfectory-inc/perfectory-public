@@ -9,8 +9,8 @@ import { fnv1a32, forgetPacks, parseSectionPacks, partsKey, partUnit } from "../
 
 // Parts of a large dong: the Worker reads a section generation's parts index once,
 // checked against the sha256 the manifest names, and looks a PNU up in the pack of its part. The
-// pack bytes are the publisher's golden packs (section-packs.test.ts): the read path never looks
-// at which unit a pack was written for, so a golden pack placed under a part's key stands for that
+// pack bytes are the publisher's golden packs (section-packs.test.ts): the read path looks
+// only at the dong a pack was written for, so a golden pack placed under a part's key stands for that
 // part. The Worker is driven in Node over an in-memory bucket and edge cache (as in
 // pack-read-path.test.ts). PNUs sit in the repository-reserved synthetic namespace.
 
@@ -250,6 +250,8 @@ describe("a parted section generation, served", () => {
     pending = [];
     // A new isolate, with an empty edge cache.
     forgetPacks();
+    // No dong here was renumbered (renumbered.test.ts): the API is not asked over the network.
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
     vi.stubGlobal("caches", {
       default: {
         match: async (at: string | Request) => edge.get(typeof at === "string" ? at : at.url)?.clone(),

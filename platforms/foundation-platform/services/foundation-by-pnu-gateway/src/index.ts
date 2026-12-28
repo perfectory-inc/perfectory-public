@@ -22,6 +22,7 @@ import {
 } from "./packs";
 import { cacheOrigin, LANE, laneOfPath, LANES, lanePacks, OWN, packPolicy, policy, type ServedLane } from "./lane";
 import originals from "./originals.json";
+import { underOtherCode } from "./renumbered";
 import { recordsReadableDocuments, subjectOfLane } from "./schemas";
 
 const patchPolicy = connectionContract.by_pnu_serving_patches;
@@ -358,6 +359,10 @@ async function packResponse(
       resolved = { kind: "document", ...cached };
     } else {
       resolved = await resolvePacks(reads, plan, pnu, page);
+      // Every page of a document is found this way, so its pages come from one number.
+      const other = resolved.kind === "document" || !plan.edgeHeads ? null : await underOtherCode(ctx, pnu);
+      const there = other === null ? resolved : await resolvePacks(reads, plan, other, page);
+      if (there.kind === "document") resolved = there;
       if (resolved.kind === "document") {
         ctx.waitUntil(caches.default.put(answerCacheUrl(plan.fingerprint, pnu, page), answerCacheResponse(resolved)));
       }

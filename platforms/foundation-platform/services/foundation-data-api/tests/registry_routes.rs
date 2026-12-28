@@ -95,7 +95,8 @@ fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
            ('9999910101100090000', 'p2', '99999', '2024-01-01')) \
            AS t(pnu, place_id, place_unit, place_code_until); \
          CREATE TABLE region_moves AS SELECT * FROM (VALUES \
-           ('9999920000', '9999910000', 'current'), ('9999930000', NULL, 'split')) \
+           ('9999920000', '9999910000', 'current'), ('9999930000', NULL, 'split'), \
+           ('9999940001', '9999910001', 'current'), ('9999940002', '9999910001', 'current')) \
            AS t(code, current_code, status); \
          CREATE TABLE regions AS SELECT * FROM (VALUES \
            ('9900000000', '가상도', '가상도', 36.1235, 127.1235), \
@@ -1142,7 +1143,15 @@ async fn a_code_answers_with_the_region_it_stands_for_today() -> Outcome {
     assert_eq!(found[0]["region"]["legal_dong_code"], "9999910000");
     assert_eq!(found[0]["region"]["full_name"], "가상도 가상시 가동");
     assert_eq!(found[0]["region"]["level"], "legal_dong");
+    assert_eq!(
+        found[0]["former_code"], "9999920000",
+        "it was renumbered whole"
+    );
     assert_eq!(found[1]["region"]["level"], "ri");
+    assert!(
+        found[1]["former_code"].is_null(),
+        "two became it: neither is the same land"
+    );
     assert!(
         found[2]["region"].is_null(),
         "it split: no one region is it"

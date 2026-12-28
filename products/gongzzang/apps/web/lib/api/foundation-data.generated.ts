@@ -555,6 +555,11 @@ export interface components {
         FoundRegion: {
             /** @description The code as asked for. */
             asked: string;
+            /**
+             * @description The one code that became the region's when the region was renumbered whole. None when it never was, or when
+             *     several codes became it.
+             */
+            former_code?: string | null;
             region?: null | components["schemas"]["Region"];
         };
         /** @description One highway access point. */

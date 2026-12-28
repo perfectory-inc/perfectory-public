@@ -76,6 +76,9 @@ pub struct FoundRegion {
     /// The region in force: the one the code was renumbered into, when it was. None when no region
     /// has the code or it split into several.
     pub region: Option<Region>,
+    /// The one code that became the region's when the region was renumbered whole. None when it never was, or when
+    /// several codes became it.
+    pub former_code: Option<String>,
 }
 
 /// How many codes one lookup takes.
@@ -375,7 +378,10 @@ pub fn in_force(
     codes: Vec<String>,
 ) -> anyhow::Result<Vec<FoundRegion>> {
     let mut statement = connection.prepare(&format!(
-        "SELECT r.code, r.name, r.full_name, r.lat, r.lon FROM {regions} r \
+        "SELECT r.code, r.name, r.full_name, r.lat, r.lon, \
+           (SELECT CASE WHEN count(*) = 1 THEN min(m.code) END \
+              FROM {moves} m WHERE m.current_code = r.code AND m.status = $2) \
+         FROM {regions} r \
          WHERE r.code = coalesce( \
            (SELECT CASE WHEN m.status = $2 THEN m.current_code ELSE '' END \
               FROM {moves} m WHERE m.code = $1), $1)",
@@ -388,11 +394,16 @@ pub fn in_force(
             let region = statement
                 .query_map([&asked, &state.regions.current_status], |row| {
                     let code: String = row.get(0)?;
-                    region(row, Level::of_code(&code))
+                    Ok((region(row, Level::of_code(&code))?, row.get(5)?))
                 })?
                 .next()
                 .transpose()?;
-            Ok(FoundRegion { asked, region })
+            let (region, former_code) = region.unzip();
+            Ok(FoundRegion {
+                asked,
+                region,
+                former_code: former_code.flatten(),
+            })
         })
         .collect()
 }

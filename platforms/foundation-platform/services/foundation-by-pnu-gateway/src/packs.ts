@@ -201,6 +201,8 @@ export interface PackHead {
   bodyLength: number;
   /// The pack's R2 `etag`, unquoted: what every later read of the same key must return.
   etag: string;
+  /// The dong, or its part, the pack was written for.
+  unit: string;
   /// The header's pages table: each paged key's page member lengths, the first
   /// the entry's own. Empty for a pack whose every document is whole.
   pages: ReadonlyMap<string, readonly number[]>;
@@ -379,6 +381,7 @@ export function parseHead(bytes: Uint8Array, etag: string): PackHead | null {
     bodyStart: headLength,
     bodyLength: header.body_length,
     etag,
+    unit: String(header.unit),
     pages: pagesOf(header.pages),
   };
 }
@@ -861,6 +864,9 @@ function pageEntry(head: PackHead, key: string, entry: Entry, page: number): Ent
   return { state: entry.state, offset, length };
 }
 
+/// The dong of a pack unit: `9999900001`, or `9999900001-0007` for a part of it.
+const dongOf = (unit: string) => unit.split("-", 1)[0];
+
 /// The document of `pnu` in one section: the newest patch naming its unit and holding it, else the
 /// base. A patch the manifest lists but R2 lacks is an outage, not an absence. The base and the
 /// patches of a parted generation share its parts, so a patch naming a parted
@@ -890,6 +896,11 @@ async function findDocument(reads: PackReads, plan: PackPlan, section: PackSecti
     const read = copies[at];
     if (read === undefined) throw new PackFormatError("a pack read went missing");
     if (read.status === "rejected") throw read.reason;
+    if (read.value !== null && dongOf(read.value.head.unit) !== dongOf(unit)) {
+      // Another dong's documents under this one's name: nobody's answer here, and told.
+      console.log(JSON.stringify({ event: "pack_of_another_dong", unit, holds: read.value.head.unit }));
+      return null;
+    }
     return read.value;
   };
   for (const [at, key] of patchKeys.entries()) {

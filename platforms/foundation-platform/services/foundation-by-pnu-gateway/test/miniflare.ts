@@ -132,6 +132,13 @@ export interface GatewayOptions {
   outbound?: (url: string) => Promise<Response>;
 }
 
+/// The API's region lookup for a dong that has had one code only: what a test that says nothing of the network has.
+async function neverRenumbered(url: string): Promise<Response> {
+  const codes = new URL(url).searchParams.get("codes");
+  if (codes === null) throw new Error(`a test did not say what answers ${url}`);
+  return Response.json({ found: [{ asked: codes, region: { legal_dong_code: codes }, former_code: null }] });
+}
+
 /// The lane's Worker, bundled as `wrangler.<lane>.jsonc` bundles it, in a Miniflare that binds
 /// every binding production declares. The one way a test starts the gateway:
 /// test/harness-parity.test.ts refuses a test file that starts Miniflare itself.
@@ -169,6 +176,6 @@ export async function startGateway(lane: string, options: GatewayOptions = {}): 
     bindings: { ...bindings, ...options.bindings } as MiniflareOptions["bindings"],
     cache: true,
     ...(options.cachePersist === undefined ? {} : { cachePersist: options.cachePersist }),
-    ...(options.outbound === undefined ? {} : { outboundService: (request: Request) => options.outbound?.(request.url) }),
+    outboundService: (request: Request) => (options.outbound ?? neverRenumbered)(request.url),
   });
 }

@@ -37,6 +37,9 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
   `pnu_prefix_length` 는 발행 명령이 새 manifest 를 쓸 때만 본다.
 - `GET /v1/buildings/by-pnu/_capabilities` 는 이 Worker 가 읽는 manifest 스키마·팩 형식·문서 판을 낸다. 발행 명령은 첫 v2
   manifest 를 쓰기 전에 이것을 확인한다 — 게이트웨이를 먼저 배포한다.
+- 번호가 통째로 바뀐 동(`src/renumbered.ts`): 물은 번호의 문서가 없으면 그 동의 다른 번호로 구운 문서를 준다. 동의 다른 번호는
+  장소 API 의 `/v1/regions:lookup` 이 공식 1:1 변경에서만 답하고 엣지가 하루 둔다. 뒤 9자리는 그대로다. 다른 동의 묶음은 이름이
+  맞아도 답이 되지 않는다(`pack_of_another_dong` 기록). 문서 묶음이 장소 번호로 담기면 이 파일을 지운다.
 - 공개된 판이 이 Worker 가 읽지 않는 묶음 형식이나 문서 판이면 바로 앞 상태(`manifest-history/before-change.json`)를 내보낸다.
   공개가 먼저, Worker 가 다음이다. 거꾸로 올리면(자료보다 Worker 가 먼저) 배포 확인이 되돌린다: 엣지 탐침이 이 Worker 의
   레인을 모두 묻고, 하나라도 manifest 를 읽지 못하면 실패한다. 한 번도 공개되지 않은 레인만 `manifest-absent` 로 지나간다.

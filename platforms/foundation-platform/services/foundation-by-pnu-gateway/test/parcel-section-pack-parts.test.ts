@@ -118,6 +118,8 @@ describe("foundation parcel gateway parts", () => {
 
   beforeEach(async () => {
     forgetPacks();
+    // No dong here was renumbered (renumbered.test.ts): the API is not asked over the network.
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
     vi.stubGlobal("caches", { default: { match: async () => undefined, put: async () => undefined } });
     documents = JSON.parse(await readFile(new URL("documents.json", fixtures), "utf8")) as typeof documents;
     const part = `${DONG}-${fnv1a32(PNU_A) % K}`;
