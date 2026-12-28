@@ -1132,17 +1132,19 @@ fn the_daily_changes_a_table_lacks_are_read_in_order_through_any_day_not_before_
             .iter()
             .map(|index| format!("{}#20991201", files[*index].object_key))
             .collect();
-        Ok(land::change_releases(vintage, &files, &ingested, None)?
-            .iter()
-            .map(|release| {
-                let day = |file: &LedgerObject| file.snapshot_date.format("%d").to_string();
-                (
-                    release.vintage.clone(),
-                    release.objects.iter().map(|(_, file)| day(file)).collect(),
-                    release.changes.iter().map(day).collect(),
-                )
-            })
-            .collect::<Vec<(String, Vec<String>, Vec<String>)>>())
+        Ok(
+            land::change_releases(vintage, &files, &ingested, None, false)?
+                .iter()
+                .map(|release| {
+                    let day = |file: &LedgerObject| file.snapshot_date.format("%d").to_string();
+                    (
+                        release.vintage.clone(),
+                        release.objects.iter().map(|(_, file)| day(file)).collect(),
+                        release.changes.iter().map(day).collect(),
+                    )
+                })
+                .collect::<Vec<(String, Vec<String>, Vec<String>)>>(),
+        )
     };
     let read = |held: &[usize]| on("20991201", held);
     let days = |days: &[&str]| days.iter().map(|day| (*day).to_owned()).collect::<Vec<_>>();
@@ -1182,6 +1184,57 @@ fn the_daily_changes_a_table_lacks_are_read_in_order_through_any_day_not_before_
     Ok(())
 }
 
+/// The days from before the month are read once, whichever month they were read under, and in one release with the first
+/// of the month's own.
+#[test]
+fn the_days_before_the_month_are_read_once() -> anyhow::Result<()> {
+    let mut days = (1..=4)
+        .map(|day| ledger("jusogokr__road_address_korean", &day.to_string(), day, None))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    days[0].snapshot_date = NaiveDate::from_ymd_opt(2098, 1, 1).context("valid day")?;
+    days[1].snapshot_date = NaiveDate::from_ymd_opt(2098, 1, 2).context("valid day")?;
+    let read = |ingested: &[String],
+                rebuild: Option<&str>|
+     -> anyhow::Result<Vec<(String, usize, usize)>> {
+        let ingested = ingested.iter().cloned().collect();
+        Ok(
+            land::change_releases("20991201", &days, &ingested, rebuild, true)?
+                .into_iter()
+                .map(|release| {
+                    (
+                        release.vintage,
+                        release.objects.len(),
+                        release.changes.len(),
+                    )
+                })
+                .collect(),
+        )
+    };
+    let named = |name: &str, lacks: usize, reads: usize| (name.to_owned(), lacks, reads);
+    assert_eq!(
+        read(&[], None)?,
+        [
+            named("20991201n20980102n00002", 2, 2),
+            named("20991201n20991203n00003", 3, 3),
+            named("20991201n20991204n00004", 4, 4),
+        ]
+    );
+    let earlier: Vec<String> = days[..2]
+        .iter()
+        .map(|day| format!("{}#20991101", day.object_key))
+        .collect();
+    assert_eq!(
+        read(&earlier, None)?[0],
+        named("20991201n20991203n00003", 1, 1)
+    );
+    // Under new code they are read again.
+    assert_eq!(
+        read(&earlier, Some("v2"))?[0],
+        named("20991201n20980102n00002", 2, 2)
+    );
+    Ok(())
+}
+
 /// A national file of every 시도 is named by its month, and its days of changes after it, however many files they are.
 #[test]
 fn the_months_national_file_and_its_days_are_named_in_order() -> anyhow::Result<()> {
@@ -1192,7 +1245,7 @@ fn the_months_national_file_and_its_days_are_named_in_order() -> anyhow::Result<
         ledger(slug, "ffff", 1, None)?,
         ledger(slug, "0000", 2, None)?,
     ];
-    let releases = land::change_releases("20991130", &days, &BTreeSet::new(), None)?;
+    let releases = land::change_releases("20991130", &days, &BTreeSet::new(), None, false)?;
     let newest = releases.last().context("a release of both days")?;
     assert_eq!(newest.objects.len(), 2);
     let named = newest.source_snapshot_id(rule)?;

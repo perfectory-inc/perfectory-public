@@ -521,6 +521,13 @@ pub(in crate::remote_lakehouse_job) fn change_files(
 /// in it (that of 2026-11-07 ends on 2026-11-04), and a change it already holds changes nothing when it is laid again.
 const CHANGES_LEAD: chrono::Days = chrono::Days::new(14);
 
+/// The first day whose changes are laid on `vintage`.
+fn changes_from(vintage: &str) -> anyhow::Result<NaiveDate> {
+    Ok(NaiveDate::parse_from_str(vintage, "%Y%m%d")
+        .with_context(|| format!("vintage {vintage:?} is not a day"))?
+        - CHANGES_LEAD)
+}
+
 /// What a day of changes is recorded as: its key and the vintage it was laid on, so a later vintage, which ends the
 /// rows that day gave when it is older than the day, is followed by the day again.
 fn laid_on(vintage: &str, file: &LedgerObject) -> String {
@@ -544,30 +551,41 @@ pub(super) fn is_changes(edition: &str) -> bool {
 ///
 /// Its files are read from the oldest one the table lacks to that last day, so a day that landed late is followed by
 /// the later days again, and no release ends before a day the table holds.
+///
+/// With `keeps_ended` the days before those are read too, each once and not again on a later vintage: the vintage is
+/// what its keys are, and of such a day only the keys it ends are read ([`export_edition`]).
 pub(in crate::remote_lakehouse_job) fn change_releases(
     vintage: &str,
     files: &[LedgerObject],
     ingested: &BTreeSet<String>,
     rebuild: Option<&str>,
+    keeps_ended: bool,
 ) -> anyhow::Result<Vec<LandRelease>> {
-    let from = NaiveDate::parse_from_str(vintage, "%Y%m%d")
-        .with_context(|| format!("vintage {vintage:?} is not a day"))?
-        - CHANGES_LEAD;
+    let from = changes_from(vintage)?;
     let mut files: Vec<&LedgerObject> = files
         .iter()
-        .filter(|file| file.snapshot_date >= from)
+        .filter(|file| keeps_ended || file.snapshot_date >= from)
         .collect();
     files.sort_by_key(|file| (file.snapshot_date, &file.object_key));
-    let held = |file: &LedgerObject| super::loaded(ingested, &laid_on(vintage, file), rebuild);
+    let held = |file: &LedgerObject| {
+        if file.snapshot_date >= from {
+            return super::loaded(ingested, &laid_on(vintage, file), rebuild);
+        }
+        let any = laid_on("", file);
+        ingested
+            .range(any.clone()..)
+            .take_while(|key| key.starts_with(&any))
+            .any(|key| rebuild.is_none_or(|version| key.ends_with(&format!("@{version}"))))
+    };
     let Some(first) = files.iter().position(|file| !held(file)) else {
         return Ok(Vec::new());
     };
     let newest_held = files.iter().rposition(|file| held(file)).unwrap_or(0);
     Ok((first.max(newest_held)..files.len())
         .filter(|last| {
-            files
-                .get(last + 1)
-                .is_none_or(|next| next.snapshot_date > files[*last].snapshot_date)
+            files.get(last + 1).is_none_or(|next| {
+                next.snapshot_date > files[*last].snapshot_date && next.snapshot_date > from
+            })
         })
         .map(|last| {
             let read = &files[first..=last];
@@ -1165,6 +1183,14 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
             input.1.replace('\n', " ")
         );
         let mut environment = export_environment(env_prefix, input, &handoff, &identity, &summary);
+        if let Some((vintage, _)) = release.vintage.split_once('n') {
+            let from = changes_from(vintage)?;
+            let days = release.changes.iter();
+            let before = days.filter(|file| file.snapshot_date < from).count();
+            if before > 0 {
+                environment.push((format!("{env_prefix}_CHANGES_BEFORE"), before.to_string()));
+            }
+        }
         // A national file without one of its day's 시도 would end every row of it: the export refuses it before it
         // writes the handoff.
         if let Some(sido) = sido.filter(|_| rule.reads_every_member && release.changes.is_empty()) {

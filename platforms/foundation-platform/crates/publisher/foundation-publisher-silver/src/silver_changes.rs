@@ -402,6 +402,10 @@ pub fn result_checks(
 /// The value of the removal column that marks a key removed: the contract's.
 pub const REMOVED: &str = REMOVED_MARKER;
 
+/// What a handoff of changes says instead on a row that tells what an ended key last was. It ends no row: the table
+/// keeps it, marked [`REMOVED`], when it never held the key.
+pub const ENDED: &str = "ended";
+
 /// Builds `out` from `staged` of a newest-per-key table that keeps removal markers.
 ///
 /// `out` holds the keys new or changed against the current rows of `table` (the table's rows the load compares with: a pass's

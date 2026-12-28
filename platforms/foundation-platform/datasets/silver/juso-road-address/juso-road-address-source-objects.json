@@ -8,7 +8,7 @@
   "handoff_suffix": ".parquet",
   "handoff_suffix_reason": "export 가 이름을 짓고 refresh 가 같은 이름을 만든다. 표의 타입 그대로 Parquet 이다.",
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_juso_road_address 의 실행 값. 도로명주소마다 한 행: 도로명관리번호, 도로명, 지하 여부, 건물 본번·부번, 대표지번으로 만든 PNU. 판은 load branch 에 통째로 올리고 compare 가 main 의 현재 행과 키(도로명관리번호)마다 비교해 바뀐 행과 사라진 키의 삭제 표시만 main 에 append 한다. 달 뒤의 변동(changes_source, 도로명주소 한글 100001 의 하루 파일들)은 아직 싣지 않은 날부터 모아 판 하나로 올리고, 그 파일이 이름을 댄 주소만 비교한다. 전체분이 이미 담은 날을 다시 얹어도 결과가 같다.",
+    "$comment": "AWS 레인 silver_refresh_juso_road_address 의 실행 값. 도로명주소마다 한 행: 도로명관리번호, 도로명, 지하 여부, 건물 본번·부번, 대표지번으로 만든 PNU. 판은 load branch 에 통째로 올리고 compare 가 main 의 현재 행과 키(도로명관리번호)마다 비교해 바뀐 행과 사라진 키의 삭제 표시만 main 에 append 한다. 달 뒤의 변동(changes_source, 도로명주소 한글 100001 의 하루 파일들)은 아직 싣지 않은 날부터 모아 판 하나로 올리고, 그 파일이 이름을 댄 주소만 비교한다. 전체분이 이미 담은 날을 다시 얹어도 결과가 같다. 전체분보다 앞선 날에서는 폐지 줄만 읽는다: 표가 한 번도 담지 않은 주소면 마지막 지번을 삭제 표시된 행으로 남겨, 폐지된 주소로도 땅을 찾는다.",
     "lane": "juso-road-address",
     "table": "silver.juso_road_address",
     "source": "jusogokr__road_address_korean_full",

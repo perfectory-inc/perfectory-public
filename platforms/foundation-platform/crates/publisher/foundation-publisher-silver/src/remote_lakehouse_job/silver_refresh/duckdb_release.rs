@@ -45,6 +45,7 @@ use crate::{
         HistoryChange, Stamp, HISTORY_GATE,
     },
     row_account_count::{release_account, rows_by_group, Replaces},
+    silver_changes,
 };
 
 /// The summary keys a release compare's commit carries (`changelog.py`, `lakehouse_ingest.py`).
@@ -416,6 +417,56 @@ fn spoken_for(
     ))
 }
 
+/// Leaves as the temp table `ended_rows` the rows of `stated` ([`silver_changes::ENDED`]) the table keeps, marked removed
+/// at the run's instant: those of keys neither `standing`, the release's own rows, nor any version of `history` holds.
+/// Returns how many.
+fn ended_rows(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    rule: &CompareRule,
+    stated: &str,
+    (standing, history): (&str, &str),
+    run_at: DateTime<Utc>,
+) -> anyhow::Result<u64> {
+    let count = |relation: &str| -> anyhow::Result<u64> {
+        let rows: i64 = stage.connection().query_row(
+            &format!("SELECT count(*) FROM {relation}"),
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(u64::try_from(rows)?)
+    };
+    // A table's every version is read only for a release that says any.
+    if count(stated)? == 0 {
+        return Ok(0);
+    }
+    let same = rule
+        .key
+        .iter()
+        .map(|key| format!("h.{key} IS NOT DISTINCT FROM s.{key}"))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    let instant = format!("{} AS ingested_at_utc", epoch(run_at));
+    let columns = contract
+        .columns
+        .iter()
+        .map(|column| match column.name {
+            "ingested_at_utc" => instant.clone(),
+            name if Some(name) == silver_changes::removal_column(contract) => {
+                format!("'{}' AS {name}", silver_changes::REMOVED)
+            }
+            name => name.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    stage.connection().execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE ended_rows AS SELECT {columns} FROM {stated} s \
+         WHERE NOT EXISTS (SELECT 1 FROM {standing} h WHERE {same}) \
+           AND NOT EXISTS (SELECT 1 FROM {history} h WHERE {same})"
+    ))?;
+    count("ended_rows")
+}
+
 /// `copied`, changes, laid on the whole release `base`: every row of `base` but those the changes speak for, and the
 /// rows the changes leave standing, all of the release `identity`. The rows of `base` they end stay in `spoken_for`.
 fn laid(
@@ -616,6 +667,16 @@ pub async fn append_release(
         "the release copy of {table} changed after it was made"
     );
 
+    let (copied, stated) = match silver_changes::removal_column(table_contract) {
+        Some(state) if release.changes => (
+            format!(
+                "(SELECT * FROM {copied} WHERE {state} IS DISTINCT FROM '{}')",
+                silver_changes::ENDED
+            ),
+            Some(within(&copied, state, silver_changes::ENDED)),
+        ),
+        _ => (copied, None),
+    };
     let copied = match release.laid_on {
         Some(base) => {
             let (copy, _) = release_copy(&stage, table_contract, base, &copies.join("base"))?;
@@ -708,6 +769,13 @@ pub async fn append_release(
         _ => main.clone(),
     };
     refuse_later_rows(&stage, table_contract, &history, run_at)?;
+    let ended = stated
+        .map(|stated| {
+            let held = (copied.as_str(), history.as_str());
+            ended_rows(&stage, table_contract, &rule, &stated, held, run_at)
+        })
+        .transpose()?
+        .unwrap_or(0);
     // Of what the release speaks for, `main` may hold a newer edition: an earlier one that arrives
     // after it changes nothing, and is recorded so it is not read again. A table whose releases
     // speak for all of it is given them in order.
@@ -919,6 +987,16 @@ pub async fn append_release(
             STAGED_FILE_BYTES,
         )?;
     }
+    if ended > 0 {
+        println!("silver-refresh {table}: {ended} keys the table never held are kept as they last were, marked removed");
+        report.removed_keys += ended;
+        files.extend(stage.write_split(
+            &shape,
+            "SELECT * FROM ended_rows",
+            &staged_name(table.as_str(), release.identity, every.len()),
+            STAGED_FILE_BYTES,
+        )?);
+    }
     let mut staged_rows = 0_u64;
     for file in &files {
         report.staged_bytes += std::fs::metadata(&file.local_path)?.len();
@@ -1089,8 +1167,8 @@ mod tests {
     use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 
     use super::{
-        fits, laid, main_copy, newer_editions, one_value, release_copy, spoken_for, staged_name,
-        within, Release, COPY_MARKER,
+        ended_rows, fits, laid, main_copy, newer_editions, one_value, release_copy, spoken_for,
+        staged_name, within, Release, COPY_MARKER,
     };
     use crate::{
         duckdb_parquet_stage::DuckDbParquetStage,
@@ -1364,6 +1442,24 @@ mod tests {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         assert_eq!(ended, ("99c".to_owned(), "p3".to_owned()));
+
+        // What an ended key last was is kept of 99x alone: 99c was held, and 99e is given again.
+        stage.connection().execute_batch(&row(
+            "d_changes",
+            "('99c', 'p8', 'ended'), ('99e', 'p8', 'ended'), ('99x', 'p7', 'ended')",
+        ))?;
+        let held = (release.as_str(), "a_base");
+        let kept = |stated: &str| ended_rows(&stage, contract, &rule, stated, held, Utc::now());
+        assert_eq!(kept("d_changes")?, 1);
+        let last: String = stage.connection().query_row(
+            &format!(
+                "SELECT concat_ws(' ', road_address_management_no, pnu, {removal}) FROM ended_rows"
+            ),
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(last, "99x p7 removed");
+        assert_eq!(kept("(SELECT * FROM d_changes WHERE false)")?, 0);
 
         // An ending that names its row by another column ends the row held under that name, not one the release gives.
         stage.connection().execute_batch(&row(
