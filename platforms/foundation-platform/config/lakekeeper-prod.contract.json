@@ -94,6 +94,7 @@
     "rebuild": {
       "gold.building_profile": "2026-12-28-place-in-key",
       "gold.parcel_building_permit": "2026-12-28-place-in-key",
+      "gold.parcel_court_auction": "2026-12-28-place-in-key",
       "gold.parcel_demolition": "2026-12-28-place-in-key",
       "gold.parcel_energy_use": "2026-12-28-place-in-key",
       "gold.parcel_factory": "2026-12-28-place-in-key",

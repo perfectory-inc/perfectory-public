@@ -10,8 +10,8 @@
 //! of its codes, its media and the path it was placed by; and once per document the blocks of the
 //! items and announcement rounds those rounds name. Rounds past the document
 //! ceiling (256 KiB less an envelope) are left out, latest-closing first; a block counts with the
-//! first round that names it. Where a round is served is `auction_placement_stage`'s (the 경매 Gold
-//! places the same way). Each row carries its parcel's place id.
+//! first round that names it. Where a round is served is `auction_placement_stage`'s. Each row carries
+//! its parcel's place id.
 //!
 //! The document's shape is the schema registry's current revision of the subject
 //! (`parcel_public_auction_by_pnu`, written from `onbid_public_auction_document.document_shape`):
@@ -183,13 +183,13 @@ pub struct PublicAuctionKind;
 /// The one 공매 kind.
 pub const PUBLIC_AUCTION: PublicAuctionKind = PublicAuctionKind;
 
-pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
+fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
 /// The logical type of `column` of `table`, if the table has it.
-pub(crate) fn column_type(table: &str, column: &str) -> anyhow::Result<Option<&'static str>> {
+fn column_type(table: &str, column: &str) -> anyhow::Result<Option<&'static str>> {
     Ok(contract(table)?
         .columns
         .iter()
@@ -199,7 +199,7 @@ pub(crate) fn column_type(table: &str, column: &str) -> anyhow::Result<Option<&'
 
 /// The SQL value of `alias.column` as the document writes it: an instant as `YYYY-MM-DDTHH:MM:SSZ`
 /// (whatever the session's time zone), every other type as `DuckDB`'s `to_json` writes it.
-pub(crate) fn value(alias: &str, column: &str, logical_type: &str) -> String {
+fn value(alias: &str, column: &str, logical_type: &str) -> String {
     if logical_type == "timestamp" {
         format!("strftime(make_timestamp(epoch_us({alias}.{column})), '%Y-%m-%dT%H:%M:%SZ')")
     } else {
@@ -379,7 +379,7 @@ fn quoted_list(values: &[&str]) -> String {
 
 /// The current rows of `table` at `source` into the temporary table `into` (the contract's one
 /// rendering): every column of its contract.
-pub(crate) fn load_current(
+fn load_current(
     connection: &Connection,
     source: &Source<'_>,
     table: &str,
@@ -413,10 +413,7 @@ pub(crate) fn load_current(
 
 /// The papers a document may open into the temporary table `shown_papers`, each with the file it is `shown` as: its own,
 /// or of an appraisal the pages that may be.
-pub(crate) fn load_shown_papers(
-    connection: &Connection,
-    source: &Source<'_>,
-) -> anyhow::Result<u64> {
+fn load_shown_papers(connection: &Connection, source: &Source<'_>) -> anyhow::Result<u64> {
     let millis = load_current(
         connection,
         source,
@@ -432,7 +429,7 @@ pub(crate) fn load_shown_papers(
 }
 
 /// The statement that makes each paper of `rows` the file it is shown as.
-pub(crate) fn name_the_shown(rows: &str) -> String {
+fn name_the_shown(rows: &str) -> String {
     format!(
         "UPDATE {rows} SET sha256 = shown.sha256, size_bytes = shown.size_bytes \
          FROM shown_papers WHERE shown_papers.sha256 = {rows}.sha256;"
@@ -723,7 +720,7 @@ impl KindVersionsStage for PublicAuctionKind {
             samples_sql: Some(repeated_block_keys(table, key, "block_key")),
         }));
         // The documents are the placed rounds.
-        checks.push(input_pnus_check(ENTRIES, self.section_column()));
+        checks.push(input_pnus_check(ENTRIES, "pnu", self.section_column()));
         checks
     }
 
