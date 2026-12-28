@@ -777,8 +777,8 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
         .filter(|column| column.ends_with("_json"))
         .collect();
     // The sections are a parcel's: a table whose key starts with neither its place nor its PNU serves no
-    // parcel a section. A table whose documents are its placed input's PNUs is held to them instead
-    // (`input_pnus_check`): the gate's list does not name it.
+    // parcel a section. A table whose documents are its input's places is held to them instead
+    // (`input_places_check`): the gate's list does not name it.
     let unit = match commit.key()?.first() {
         Some(&"place_id") => "place_unit",
         Some(&"pnu") => "pnu",
