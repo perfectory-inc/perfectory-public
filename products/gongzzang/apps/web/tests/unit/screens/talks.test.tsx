@@ -5,6 +5,8 @@ import type { Conversation, ConversationMessages } from "@perfectory/platform/me
 import { Toasts } from "@perfectory/ui";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetWritten } from "@/lib/auth/log-out";
+import { env } from "@/lib/public-env";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import { Contact } from "@/screens/talks/contact";
 import { NewTalk } from "@/screens/talks/new-talk";
@@ -28,17 +30,34 @@ vi.mock("@/screens/frame/map-board", () => ({
 }));
 
 /** 신호를 보내는 서버 대신. */
-class News extends EventTarget {
+class News {
   static opened: News[] = [];
-  constructor(readonly url: string) {
-    super();
+  private out?: ReadableStreamDefaultController<Uint8Array>;
+  readonly answer = new Response(
+    new ReadableStream<Uint8Array>({
+      start: (out) => {
+        this.out = out;
+      },
+    }),
+  );
+  constructor(
+    readonly url: string,
+    readonly asked: RequestInit,
+  ) {
     News.opened.push(this);
+    asked.signal?.addEventListener("abort", () => this.breaks());
   }
-  close() {}
+  breaks = () => this.out?.error(new TypeError("network error"));
   tell = (type: string, data: object = {}) =>
-    act(() => this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) })));
+    act(async () => {
+      const event = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+      this.out?.enqueue(new TextEncoder().encode(event));
+      // 읽는 쪽이 받아서 화면을 고칠 틈이에요.
+      for (let turn = 0; turn < 9; turn++) await Promise.resolve();
+    });
 }
 
+const STREAM = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/stream`;
 const T = words.talks;
 const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
   conversation_id: "c1",
@@ -119,7 +138,6 @@ const listing = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   News.opened = [];
-  vi.stubGlobal("EventSource", News);
   search = "";
   talk = talkOf();
   talks = [talk];
@@ -170,9 +188,14 @@ beforeEach(() => {
     [/^POST .*\/messages$/, ({ text }: { text: string }) => write(text)],
     [/^POST .*\/visits/, () => visit()],
     [/^POST \/me\/conversations$/, () => Response.json({ conversation_id: "made" })],
+    [/^POST \/me\/stream-passes$/, () => Response.json({ pass: "one-use" })],
   ];
   sent = answerPlatform((call, body) =>
     answers.find(([asked]) => asked.test(call))?.[1](body as never, call),
+  );
+  const platform = fetch;
+  vi.stubGlobal("fetch", async (address: string, init: RequestInit) =>
+    String(address).startsWith(STREAM) ? new News(address, init).answer : platform(address, init),
   );
 });
 afterEach(() => {
@@ -332,7 +355,10 @@ describe("신호", () => {
     await field();
     // 읽었다고 알린 뒤의 다시 읽기까지 끝나요.
     await waitFor(() => expect(sent(LIST)).toHaveLength(2));
-    expect(News.opened.map(({ url }) => url)).toEqual(["/api/platform/v1/me/stream"]);
+    // 입장표는 머리말로만 가요. 주소는 기록에 남아요.
+    expect(News.opened.map(({ url, asked }) => [url, asked.headers])).toEqual([
+      [STREAM, { authorization: "Bearer one-use" }],
+    ]);
     return News.opened[0] as News;
   };
   beforeEach(() => {
@@ -343,13 +369,19 @@ describe("신호", () => {
     vi.useRealTimers();
   });
 
+  it("로그아웃하면 신호를 바로 닫아요", async () => {
+    const news = await hear();
+    forgetWritten();
+    expect(news.asked.signal?.aborted).toBe(true);
+  });
+
   it("바뀐 대화의 신호가 오면 목록과 그 대화만 바로 다시 읽어요", async () => {
     const news = await hear();
     page = { ...page, messages: [said(3, "합성: 방금 온 글")] };
-    news.tell("conversation", { conversation_id: "other" });
+    await news.tell("conversation", { conversation_id: "other" });
     await waitFor(() => expect(sent(LIST)).toHaveLength(3));
     expect(sent(SAID)).toHaveLength(0);
-    news.tell("conversation", { conversation_id: "c1" });
+    await news.tell("conversation", { conversation_id: "c1" });
     expect(await screen.findByText("합성: 방금 온 글")).toBeTruthy();
     expect(sent(SAID)).toHaveLength(1);
   });
@@ -373,15 +405,15 @@ describe("신호", () => {
 
   it("신호에 실려 온 글은 다시 읽지 않고 바로 보이고, 읽었다고만 알려요", async () => {
     const news = await hear();
-    news.tell("still");
-    news.tell(
+    await news.tell("still");
+    await news.tell(
       "conversation",
       changed([said(2, "합성: 아직 있어요"), said(3, "합성: 방금 온 글")], 1),
     );
     // 목록과 대화에 하나씩이에요.
     await waitFor(() => expect(screen.getAllByText("합성: 방금 온 글")).toHaveLength(2));
     await waitFor(() => expect(sent(READ).at(-1)).toEqual({ number: 3 }));
-    news.tell("conversation", changed([said(3, "", false)], 0, { unsent: [3] }));
+    await news.tell("conversation", changed([said(3, "", false)], 0, { unsent: [3] }));
     await waitFor(() => expect(screen.queryByText("합성: 방금 온 글")).toBeNull());
     expect([sent(LIST).length, sent(SAID).length, sent(READ).length]).toEqual([2, 0, 2]);
   });
@@ -389,7 +421,7 @@ describe("신호", () => {
   it("실려 온 글과 가진 글 사이가 비면 그 사이를 읽어요", async () => {
     const news = await hear();
     page = { ...page, messages: [said(3, "합성: 빠진 글"), said(4, "합성: 새 글")] };
-    news.tell("conversation", changed([said(4, "합성: 새 글")], 2));
+    await news.tell("conversation", changed([said(4, "합성: 새 글")], 2));
     expect(await screen.findByText("합성: 빠진 글")).toBeTruthy();
     expect([sent(LIST).length, sent(SAID).length]).toEqual([2, 1]);
   });
@@ -401,13 +433,13 @@ describe("신호", () => {
         answer = done;
       });
     const news = await hear();
-    news.tell("still");
+    await news.tell("still");
     const key = "00000000-0000-4000-8000-000000000001";
     vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(key);
     await writes("합성: 내가 쓴 글");
     const mine = { ...(said(3, "합성: 내가 쓴 글", true) as object), idempotency_key: key };
     await waitFor(() => expect(sent("POST /me/conversations/c1/messages")).toHaveLength(1));
-    news.tell("conversation", changed([mine], 0));
+    await news.tell("conversation", changed([mine], 0));
     await waitFor(() => expect(screen.getAllByText(/내가 쓴 글/)).toHaveLength(2));
     await act(async () => answer(Response.json(mine)));
     expect(screen.getAllByText(/내가 쓴 글/)).toHaveLength(2);
@@ -418,13 +450,13 @@ describe("신호", () => {
     const news = await hear();
     vi.useFakeTimers();
     const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-    news.tell("again");
+    await news.tell("again");
     await pass(0);
     expect(sent(SAID)).toHaveLength(1);
     await pass(20_000);
     expect(sent(SAID)).toHaveLength(1);
     // 끊긴 화면은 곧 다시 이어지니, 그동안은 묻지 않아요.
-    news.tell("error");
+    news.breaks();
     await pass(19_000);
     expect(sent(SAID)).toHaveLength(1);
     await pass(1_000);

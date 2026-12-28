@@ -27,10 +27,5 @@ afterEach(() => {
   if (words.length > 0) throw new Error(words.join("\n"));
 });
 
-// The DOM of the tests has none. This one says nothing; a test that has news gives its own.
-globalThis.EventSource ??= class extends EventTarget {
-  close() {}
-} as unknown as typeof EventSource;
-
 // A screen that stands in for a broken one tells the server (lib/faults.ts): no server is here.
 if (typeof window !== "undefined") navigator.sendBeacon = () => true;

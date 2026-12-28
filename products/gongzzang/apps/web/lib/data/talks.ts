@@ -1,6 +1,6 @@
 "use client";
 
-import { PlatformError, RELAY_BASE } from "@perfectory/platform";
+import { PlatformError } from "@perfectory/platform";
 import {
   blockConversation,
   type Conversation,
@@ -9,6 +9,7 @@ import {
   type ConversationMessages,
   type ConversationNow,
   closeConversation,
+  giveStreamPass,
   myConversation,
   myConversationMessages,
   myConversations,
@@ -37,6 +38,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef } from "react";
+import { whenLoggedOut } from "@/lib/auth/log-out";
+import { env } from "@/lib/public-env";
 import { forgetStale, uploadPhotos } from "./talk-photos";
 
 /** 열어 둔 대화와 목록을 다시 묻는 간격. 가려진 창에서는 묻지 않아요. */
@@ -104,10 +107,26 @@ function take(
   if (unread) change(unreadNotificationsQueryKey(), () => unread);
 }
 
+/**
+ * 신호를 회원 서비스에서 바로 열어요. 우리 웹을 거치면 열어 둔 화면마다 웹의 메모리를 써요. 로그인은 웹만 알아서, 한 번 쓰는
+ * 입장표를 웹에서 받아 가요. 로그아웃하면 바로 닫아요.
+ */
+async function openNews(since: string, signal: AbortSignal): Promise<Response> {
+  const closed = new AbortController();
+  const close = () => closed.abort();
+  signal.addEventListener("abort", close);
+  whenLoggedOut(close, signal);
+  const { pass } = (await giveStreamPass({ signal: closed.signal })).data;
+  return fetch(`${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/stream${since}`, {
+    headers: { authorization: `Bearer ${pass}` },
+    signal: closed.signal,
+  });
+}
+
 /** 대화가 바뀌었다는 신호를 듣고 바로 고쳐요. 듣고 있는지를 답해요. */
 export function useTalkNews(): boolean {
   const client = useQueryClient();
-  return useConversationNews<ConversationNow>(`${RELAY_BASE}/v1/me/stream`, (id, now) => {
+  return useConversationNews<ConversationNow>(openNews, (id, now) => {
     if (id && now) return take(client, id, now);
     for (const queryKey of [TALKS_KEY, id ? saidKey(id) : ["talk"], unreadNotificationsQueryKey()])
       void client.invalidateQueries({ queryKey });
