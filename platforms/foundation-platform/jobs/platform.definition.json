@@ -352,7 +352,7 @@
           "scan_documents_reason": "the probe reads a lane's gate sample (written on the host at the cut-over, so no PNU enters the repository) in order and holds the first entry the edge does not answer 404: a public auction ends and its PNU's document goes, so the first entry alone would alert on a lane that serves. At most this many single reads before the lane is a failure",
           "media": {
             "documents_lane": "parcel-public-auction",
-            "reason": "the blobs the parcel edge serves (parcel_media) are named by the served public auction documents (rounds[].photos[], sha256 and media_format); the probe takes the first one the lane's sample documents name, read from the edge within scan_documents, so no hash enters the repository. A sample that names none has no blob a user can reach, and the media read is skipped and said so"
+            "reason": "the blobs the parcel edge serves (parcel_media) are named by the served public auction documents (every object with a sha256 and a media_format); the probe takes the first one the lane's sample documents name, read from the edge within scan_documents, so no hash enters the repository. A sample that names none has no blob a user can reach, and the media read is skipped and said so"
           }
         },
         "superseded_generation_keep_days": 7,

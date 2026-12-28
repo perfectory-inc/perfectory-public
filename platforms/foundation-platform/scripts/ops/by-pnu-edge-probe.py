@@ -102,8 +102,7 @@ def sample_variable(lane: str) -> str:
 
 
 def media_keys(document: Any, prefix: str) -> Iterator[str]:
-    """The content-addressed keys a served document names (rounds[].photos[]):
-    every object in it with a sha256 and a media_format."""
+    """The content-addressed keys a served document names: every object in it with a sha256 and a media_format."""
 
     if isinstance(document, dict):
         sha, extension = document.get("sha256"), document.get("media_format")

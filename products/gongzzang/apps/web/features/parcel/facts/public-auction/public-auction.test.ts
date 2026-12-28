@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import { stopsWith } from "@/tests/stops";
-import { DocumentSchema, fetchPublicAuction, joinBlocks } from "./public-auction";
+import {
+  DocumentSchema,
+  fetchPublicAuction,
+  joinBlocks,
+  type PublicAuctionRound,
+} from "./public-auction";
 
 vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
@@ -32,7 +37,6 @@ const document = () => ({
         usg_scls_ctgr_name: null,
         usg_mcls_ctgr_name: null,
         usg_lcls_ctgr_name: null,
-        photos: [],
       },
     ],
   },
@@ -55,7 +59,9 @@ describe("public auction edge", () => {
     vi.stubGlobal("fetch", fetcher);
     const caller = new AbortController();
     const { rounds } = await fetchPublicAuction(pnu, caller.signal);
-    expect(rounds).toEqual(document().public_auction.rounds);
+    expect(rounds).toEqual(
+      document().public_auction.rounds.map((round) => ({ ...round, photos: [] })),
+    );
     expect(fetcher).toHaveBeenCalledWith(
       `https://catalog.example.test/v1/parcels/public-auction/by-pnu/${pnu}`,
       { signal: stopsWith(caller), headers: { accept: "application/json" } },
@@ -170,26 +176,35 @@ describe("public auction media", () => {
     media_format: "pdf",
     size_bytes: 9999,
   };
-  // The schema takes raw JSON: build rounds and let it validate and apply the photos default.
-  const parse = (rounds: unknown[]) =>
-    DocumentSchema.parse({ ...document(), public_auction: { rounds } });
+  const auction = (public_auction: Record<string, unknown[]>) =>
+    joinBlocks(DocumentSchema.parse({ ...document(), public_auction }).public_auction);
+  const kinds = (rounds: PublicAuctionRound[]) =>
+    rounds.map(({ photos }) => photos.map(({ media_kind }) => media_kind));
 
-  it("parses a round's photos in source order and defaults a round with no photos field to []", () => {
-    const bid_ends_at = "2026-01-05T08:00:00.000Z";
-    const parsed = parse([
-      {
-        cltr_mng_no: "X-0001",
-        item_name: "테스트 물건 1",
-        bid_ends_at,
-        photos: [photo, appraisal],
-      },
-      // A revision-1 round: no `photos`, read as [].
-      { cltr_mng_no: "X-0002", item_name: "테스트 물건 2", bid_ends_at },
-    ]);
-    expect(parsed.public_auction.rounds.map((r) => r.photos.map((p) => p.media_kind))).toEqual([
-      ["photo", "appraisal"],
-      [],
-    ]);
+  it("gives each round of an item the photos it carries once, in the source's order", () => {
+    const { rounds } = document().public_auction;
+    const items = [
+      { cltr_mng_no: "X-0001", photos: [photo, appraisal] },
+      { cltr_mng_no: "X-0002" },
+    ];
+    expect(
+      kinds(
+        auction({
+          rounds: [...rounds, ...rounds, { ...rounds[0], cltr_mng_no: "X-0002" }],
+          items,
+        }),
+      ),
+    ).toEqual([["photo", "appraisal"], ["photo", "appraisal"], []]);
+  });
+
+  it("reads a document that still says an item's photos in every round", async () => {
+    const rounds = [{ ...document().public_auction.rounds[0], photos: [photo, appraisal] }];
+    const public_auction = { rounds, items: [{ cltr_mng_no: "X-0001" }] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ ...document(), public_auction })),
+    );
+    expect(kinds((await fetchPublicAuction(pnu)).rounds)).toEqual([["photo", "appraisal"]]);
   });
 
   // Major 1's strings, `.v1` (which every later revision of the major carries) and
@@ -213,14 +228,10 @@ describe("public auction media", () => {
 
   it("rejects a malformed content address so it can never reach an img/href", () => {
     expect(() =>
-      parse([
-        {
-          cltr_mng_no: "X-0001",
-          item_name: "테스트 물건",
-          bid_ends_at: "2026-01-05T08:00:00.000Z",
-          photos: [{ ...photo, sha256: "../../etc/passwd" }],
-        },
-      ]),
+      auction({
+        rounds: [],
+        items: [{ cltr_mng_no: "X-0001", photos: [{ ...photo, sha256: "../../etc/passwd" }] }],
+      }),
     ).toThrow();
   });
 

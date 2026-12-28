@@ -191,7 +191,8 @@ class Compatibility(unittest.TestCase):
 
     def test_a_value_added_to_a_closed_enum_fails_and_to_an_open_one_passes(self):
         schema = revision_three(self.v2)
-        photo = round_of(schema)["properties"]["photos"]["items"]["properties"]
+        item = schema["properties"]["public_auction"]["properties"]["items"]["items"]
+        photo = item["properties"]["photos"]["items"]["properties"]
         photo["media_format"]["enum"].append("webp")
         self.fixture.register(schema)
         self.assertRefused(self.fixture.check(self.base), "media_format", "closed enum")

@@ -45,7 +45,7 @@ detail_papers AS (
   ) JOIN shown_papers USING (sha256)
   GROUP BY cltr_mng_no
 ),
-round_photos AS (
+item_photos AS (
   SELECT
     cltr_mng_no,
     list({
@@ -315,13 +315,15 @@ item_blocks AS (
     'detail': detail,
     'bid_info': bid_info,
     'history': coalesce(history, []),
-    'media': coalesce(media, [])
+    'media': coalesce(media, []),
+    'photos': coalesce(photos, [])
   })::VARCHAR AS item_json
   FROM (SELECT DISTINCT cltr_mng_no FROM rounds)
   LEFT JOIN item_details USING (cltr_mng_no)
   LEFT JOIN item_bid_infos USING (cltr_mng_no)
   LEFT JOIN item_history USING (cltr_mng_no)
   LEFT JOIN item_media USING (cltr_mng_no)
+  LEFT JOIN item_photos USING (cltr_mng_no)
 ),
 -- 공고를 고칠 때마다 상세가 한 줄씩 는다. 목록이 가리키는 판을, 없으면 가장 늦게 받은 판을 쓴다.
 announcement_detail AS (
@@ -449,7 +451,6 @@ SELECT
     'pbct_nsq': rounds.pbct_nsq,
     'pbct_stat_cd': rounds.pbct_stat_cd,
     'pbct_stat_nm': rounds.pbct_stat_nm,
-    'photos': coalesce(round_photos.photos, []),
     'provider_modified_at': strftime(make_timestamp(epoch_us(rounds.provider_modified_at)), '%Y-%m-%dT%H:%M:%SZ'),
     'prpt_div_cd': rounds.prpt_div_cd,
     'prpt_div_nm': rounds.prpt_div_nm,
@@ -473,6 +474,5 @@ SELECT
   item_json,
   announcement_json
 FROM rounds
-LEFT JOIN round_photos USING (cltr_mng_no)
 LEFT JOIN item_blocks USING (cltr_mng_no)
 LEFT JOIN announcement_blocks USING (onbid_pbanc_no, pbct_no)
