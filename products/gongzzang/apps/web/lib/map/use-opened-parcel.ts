@@ -4,6 +4,7 @@ import { markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 import { parcelPlaceQuery } from "@/lib/parcels/place";
 import { type Place, standingAt } from "@/lib/search/data-api";
+import { useMapStore } from "@/stores/map";
 
 /** Close enough to see a parcel's shape: a 1,000㎡ one is some 70 pixels wide. */
 const PARCEL_ZOOM = 18;
@@ -11,7 +12,7 @@ const PARCEL_ZOOM = 18;
 /**
  * Marks the parcels that are open and brings the map to the last of them, however it was opened: found, linked or from
  * another panel. One pressed on the map is where the visitor looks already: its number written in the returned ref, it is
- * only marked, by whatever name it opens.
+ * only marked, by whatever name it opens, and `usePressInSight` keeps it in sight.
  */
 export function useOpenedParcel(
   names: readonly string[],
@@ -45,4 +46,16 @@ export function useOpenedParcel(
     if (lat != null && lon != null) bring({ lat, lon }, PARCEL_ZOOM);
   }, [client, name, place_id, lat, lon, bring]);
   return pressed;
+}
+
+/** Moves the map once when `opened`, the panel a press on it opened, stands over where it was pressed. */
+export function usePressInSight(
+  opened: string | undefined,
+  bring: (at: { lat: number; lon: number }) => void,
+): void {
+  useEffect(() => {
+    const { pressed } = useMapStore.getState();
+    useMapStore.setState({ pressed: null });
+    if (pressed && pressed.id === opened) bring(pressed.at);
+  }, [opened, bring]);
 }

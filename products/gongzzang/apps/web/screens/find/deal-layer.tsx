@@ -146,7 +146,10 @@ export default function DealLayer({ map, mapbox }: DrawnMap): React.ReactElement
       if (level === "parcel" && picking) picking.onPick(id);
       else if (level === "parcel") open({ kind: "parcel", id, view: "summary" });
       else if (level === "sigungu") closer(at, DONG_ZOOM);
-      else open({ kind: "town", id, view: "summary" });
+      else {
+        useMapStore.setState({ pressed: { id, at: { lon: at[0], lat: at[1] } } });
+        open({ kind: "town", id, view: "summary" });
+      }
     };
     const pressed = ({ point }: { point?: unknown }) => {
       const hit = dealAt(mapbox, point);
