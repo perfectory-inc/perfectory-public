@@ -48,8 +48,6 @@ pub struct Place {
     /// one the map draws there now, which is where to look and not the same land (no price, area or history of the one
     /// is the other's). None when the map draws no parcel there now, and for a place that is no parcel.
     pub now_at: Option<String>,
-    /// The baked document of a current parcel, on the parcel edge.
-    pub document: Option<String>,
     /// A current parcel's latitude (WGS 84): the point inside it a map marker stands on; none when it has none.
     pub lat: Option<f64>,
     /// The longitude of that point.
@@ -333,7 +331,6 @@ pub fn place_of(
     let parcel = current_code
         .as_deref()
         .filter(|_| stands(state, &unit, &status));
-    let document = parcel.map(|pnu| format!("{}{pnu}", state.document_base));
     let (lat, lon) = match parcel {
         Some(pnu) => point_of(connection, state, pnu)?,
         None => (None, None),
@@ -356,7 +353,6 @@ pub fn place_of(
         status,
         current_code,
         redirect_to,
-        document,
         lat,
         lon,
         enclosing_complex_id,
