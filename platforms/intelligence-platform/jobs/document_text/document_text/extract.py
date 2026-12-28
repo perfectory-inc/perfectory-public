@@ -158,6 +158,13 @@ def ocr_pages(src: Path, dst: Path, languages: str, jobs: int, timeout: int, dow
 
 def convert_to_pdf(src: Path, workdir: Path, timeout: int) -> Path:
     profile = workdir / "lo-profile"
+    own = {
+        # The HWP filter keeps its files here; one another conversion takes away makes it fail, and the bytes are
+        # then printed as text.
+        "XDG_CACHE_HOME": str(workdir / "cache"),
+        # Java's finalizer still runs while LibreOffice goes down, and crashes in what is already gone.
+        "JAVA_TOOL_OPTIONS": "--finalization=disabled",
+    }
     subprocess.run(
         [
             "soffice",
@@ -173,6 +180,7 @@ def convert_to_pdf(src: Path, workdir: Path, timeout: int) -> Path:
         check=True,
         timeout=timeout,
         capture_output=True,
+        env={**os.environ, **own},
     )
     out = workdir / (src.stem + ".pdf")
     if not out.is_file():
