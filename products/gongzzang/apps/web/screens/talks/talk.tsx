@@ -84,7 +84,9 @@ function Open({
 }) {
   const t = useTranslations("talks.talk");
   const { name } = useOther()(talk);
-  const { read, lines, earlier, reach, say, again } = useSaid(talk.conversation_id);
+  const { read, lines, typing, onTyping, earlier, reach, say, again } = useSaid(
+    talk.conversation_id,
+  );
   const now = read.data ?? talk;
   const { state, mine_to_open: mine } = now;
   const suspended = useMembership()?.state === "suspended";
@@ -125,6 +127,7 @@ function Open({
               say(text, photos, { reply: reply.to });
               reply.stop();
             }}
+            onTyping={onTyping}
             more={[...visits.more, ...more.more]}
             quote={reply.quote}
           />
@@ -138,6 +141,7 @@ function Open({
         items={bubbles}
         onResend={again}
         found={find.found}
+        typing={typing}
         about={<Top of={talk}>{visits.coming}</Top>}
         none={t(talk.listing ? "helloHint" : "ask")}
         {...(read.data.more && {

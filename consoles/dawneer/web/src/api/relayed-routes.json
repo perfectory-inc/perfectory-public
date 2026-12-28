@@ -52,6 +52,7 @@
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/photos" },
 		{ "method": "GET", "api": "member", "path": "staff/conversations/{uuid}/photos/{uuid}" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/read" },
+		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/typing" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/visits" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/visits/{number}/agree" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/visits/{number}/cancel" },

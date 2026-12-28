@@ -24,6 +24,7 @@ type Quote = { readonly who: string; readonly text: string; readonly onRemove: (
 export function Write({
   name,
   onSay,
+  onTyping,
   more = [],
   quote,
   ref,
@@ -31,6 +32,8 @@ export function Write({
   /** 적던 글이 이 창에 남는 이름. */
   readonly name: `gongzzang:${string}`;
   readonly onSay: (text: string, photos: readonly ReadyPhoto[]) => void;
+  /** 사람이 칠 때마다 그 글로 불러요. 되살린 글이나 넣은 말에는 부르지 않아요. */
+  readonly onTyping?: (text: string) => void;
   readonly more?: NonNullable<MenuProps["items"]>;
   readonly quote?: Quote | undefined;
   readonly ref?: Ref<Writing>;
@@ -70,7 +73,10 @@ export function Write({
     <MultilineTextField
       label={t("talk.write")}
       value={text}
-      onChange={setText}
+      onChange={(text) => {
+        setText(text);
+        onTyping?.(text);
+      }}
       maxLength={TEXT_MAX}
       onSend={send}
       more={more}

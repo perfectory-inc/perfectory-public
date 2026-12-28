@@ -23,6 +23,13 @@
   padding: 16px 20px;
 }
 
+/* 받은 글 바로 아래에 이어지는 자리: 글 사이의 간격만 둔다. */
+.chat__typing {
+  display: flex;
+  margin-top: -8px;
+  padding: 0 20px 16px;
+}
+
 .chat__day,
 .chat__none {
   margin: 0;
