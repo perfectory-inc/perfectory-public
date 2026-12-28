@@ -832,30 +832,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 나의 대화가 바뀔 때마다 오는 신호(`text/event-stream`).
-         * @description `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
-         *     실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `again`: 놓친 신호가 있을 수
-         *     있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
-         *     그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
-         *     화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
-         */
-        get: operations["myStream"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/me/stream-passes": {
         parameters: {
             query?: never;
@@ -1914,7 +1890,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/me/stream`)과 같다.
+         * 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/stream`)과 같다.
          *     다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다.
          */
         get: operations["staffStream"];
@@ -1985,7 +1961,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 입장표를 가진 회원의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 `GET /v1/me/stream` 과 같다. */
+        /**
+         * 입장표를 가진 회원의 대화가 바뀔 때마다 오는 신호(`text/event-stream`).
+         * @description `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
+         *     실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `again`: 놓친 신호가 있을 수
+         *     있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
+         *     그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
+         *     화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
+         */
         get: operations["openStream"];
         put?: never;
         post?: never;
@@ -7904,45 +7887,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MyStanding"];
                 };
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    myStream: {
-        parameters: {
-            query?: {
-                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다. */
-                last_event_id?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 신호들. `conversation` 의 자료. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["ConversationNews"];
-                };
-            };
-            /** @description 이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
