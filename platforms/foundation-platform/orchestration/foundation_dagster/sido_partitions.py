@@ -6,16 +6,15 @@ Its tables are partitioned by 시도 (the contract's collect.sido_partitions, on
 alone.
 
 A run builds the 시도 Dagster names on it, one partition or a range of them (collect_lane.PARTITION_RANGE_TAGS): the
-build reads the nation once and commits each. Whoever asks for every 시도 asks for one run (collect_lane.in_one_run). A
-lane's own sensor starts a run a 시도: Dagster gives a run one data version for every partition it covers (dagster
-1.13.27 execute_step) and records its checks for none of them (AssetCheckResult.to_asset_check_evaluation), so a 시도
-whose build changed nothing would start what reads it, and the conditions that read a 시도's checks (lanes.py
-start_condition) would find none. The lane's pool holds one run at a time (collect_lane.pool).
+build reads the nation once and commits each. Whoever asks for every 시도 asks for one run (collect_lane.in_one_run), a
+lane's own sensor too, once a day at most (contract collect.sido_partitions.starts), and what the run says is recorded
+for each of them (lanes.py of_each_sido). The lane's pool holds one run at a time (collect_lane.pool).
 
 The run's 시도 reach the build as `<env_prefix>_PARTITIONS` (kind_versions_build PARTITIONS_ENV). What a partition last
 settled and the version it stands at are read of that partition alone (latest). The build reports every 시도 of its
 inputs and head (`sidos` in its summary); one that is no partition would never be asked for, so the blocking check CHECK
-fails the run that found it. A 시도 whose rows the build refused fails the run too (refuse_held).
+fails the run that found it. A 시도 whose rows the build refused is not built, it alone, and fails the run too once the
+others are published (refused, findings.LOAD_CLEAN).
 
 A lane built whole (no partition) that a person narrows to one 시도 takes it as its run's config (RunScope), Dagster's own
 input of a run, not a tag of it.
@@ -65,14 +64,14 @@ def environment(lane, partitions, sido=""):
             **({f"{lane['env_prefix']}_SIDO": sido} if sido else {})}
 
 
-def refuse_held(job_id, report, partitions):
-    """Fails a run whose build refused the rows of one of its 시도 (kind_versions_build `hold`) and went on with the
-    others: a run that ends well stands in Dagster for each of its partitions built. A rule's stop: the same rows are
-    refused again."""
-    held = (report.summary or {}).get("held") if partitions else None
-    if held:
-        raise collect_lane.RunFailed(f"{job_id}: " + "; ".join(each["why"] for each in held),
-                                     report._replace(outcome=collect_lane.STOPPED))
+def refused(job_id, report, partitions):
+    """The 시도 of the run whose rows its build refused (kind_versions_build `hold`), going on with the others. A run of
+    refused ones alone has nothing its contract step would publish and name them after: it ends here, by a rule, for the
+    same rows are refused again."""
+    held = {each["sido"]: each["why"] for each in (report.summary or {}).get("held") or []} if partitions else {}
+    if held and held.keys() >= set(partitions):
+        raise collect_lane.RunFailed(f"{job_id}: " + "; ".join(held.values()), report._replace(outcome=collect_lane.STOPPED))
+    return set(held)
 
 
 def materializations(instance, key, partition, limit, cursor=None):

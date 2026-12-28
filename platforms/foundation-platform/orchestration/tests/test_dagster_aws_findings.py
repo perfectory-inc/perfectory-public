@@ -114,6 +114,8 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
                              [(findings.LOAD_CLEAN, True)] + [(findings.LOAD_ON_TIME, False)] * (
                                  command in findings.LOAD_COMMANDS))
             self.assertEqual(findings.specs(key, command), [], "the contract step's, so the tables are published first")
+        self.assertEqual([[spec.name for spec in findings.load_specs(key, findings.VERSIONS_COMMAND, cut)] for cut in (False, True)],
+                         [[], [findings.LOAD_CLEAN]])
 
         @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.load_specs(key, findings.LOAD_COMMANDS[0]))
         def load():
@@ -131,6 +133,10 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertEqual(clean.metadata[findings.NAMES].value, "port, railway_station")
         self.assertTrue(on_time.passed)
         self.assertEqual(findings.load_results(key, None), [])
+        # A 시도 whose rows a versions build refused is left out as a file is.
+        [whole], [clean] = (findings.load_results(key, {"held": held}) for held in ([], [{"sido": "99", "why": "a rule"}]))
+        self.assertTrue(whole.passed)
+        self.assertEqual((clean.passed, clean.metadata[findings.NAMES].value), (False, "시도 99"))
 
     def test_a_load_that_only_came_late_warns_and_its_run_succeeds(self):
         # Coordinator 2026-12-26: the first run after a pause loaded everything, passed its contract and ended failed.
