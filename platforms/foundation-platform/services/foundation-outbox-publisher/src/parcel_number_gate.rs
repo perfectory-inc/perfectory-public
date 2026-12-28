@@ -12,7 +12,6 @@
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{ensure, Context as _};
-use foundation_publisher_by_pnu::by_pnu_serving_pins::{past_of, pins_at};
 use foundation_publisher_core::lakehouse_catalog::catalog_from_env;
 use foundation_publisher_silver::{
     duckdb::Connection,
@@ -81,28 +80,31 @@ struct Moved {
     unrecorded: u64,
 }
 
+/// How many numbers are apart, and the first [`NAMED`] of them.
+type Apart = (u64, Vec<String>);
+
 /// What the comparison found.
 #[derive(Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub(crate) struct Found {
     numbers: u64,
     documents: u64,
-    numbers_without_document: Vec<String>,
-    documents_without_number: Vec<String>,
+    numbers_without_document: Apart,
+    documents_without_number: Apart,
     /// 시도 -> what became of its numbers, which a switch of the edition says.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     moved: BTreeMap<String, Moved>,
     /// 시도 -> reason -> numbers gone since the served bundle.
     gone: BTreeMap<String, BTreeMap<String, u64>>,
-    unexplained: Vec<String>,
-    /// Door -> the numbers it shows that are not of the bundle's documents, and the first of them.
+    unexplained: Apart,
+    /// Door -> the numbers it shows that are not of the bundle's documents.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    doors: BTreeMap<String, (u64, Vec<String>)>,
+    doors: BTreeMap<String, Apart>,
 }
 
 impl Found {
     /// Refuses a bundle that would leave a number unanswered, or another door with a parcel it does not have.
     pub(crate) fn hold(&self) -> anyhow::Result<()> {
-        for (what, keys) in [
+        for (what, (numbers, first)) in [
             ("numbers have no document", &self.numbers_without_document),
             (
                 "documents are not found by their own number",
@@ -114,14 +116,9 @@ impl Found {
             ),
         ] {
             ensure!(
-                keys.is_empty(),
-                "{} {what} ({}); the served bundle stays",
-                keys.len(),
-                keys.iter()
-                    .take(NAMED)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                *numbers == 0,
+                "{numbers} {what} ({}); the served bundle stays",
+                first.join(", ")
             );
         }
         let apart: Vec<String> = self
@@ -139,19 +136,22 @@ impl Found {
     }
 }
 
-fn keys(connection: &Connection, sql: &str) -> anyhow::Result<Vec<String>> {
-    connection
-        .prepare(sql)?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()
-        .context("DuckDB failed to read the compared keys")
-}
-
 fn count(connection: &Connection, table: &str) -> anyhow::Result<u64> {
     let rows: i64 = connection.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
         row.get(0)
     })?;
     Ok(u64::try_from(rows)?)
+}
+
+/// The numbers (`pnu`) the query `sql` finds: a table wholly apart is counted, not carried here.
+fn apart(connection: &Connection, sql: &str) -> anyhow::Result<Apart> {
+    connection.execute_batch(&format!("CREATE OR REPLACE TABLE apart AS {sql};"))?;
+    let first = connection
+        .prepare(&format!("SELECT pnu FROM apart ORDER BY pnu LIMIT {NAMED}"))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()
+        .context("DuckDB failed to read the compared numbers")?;
+    Ok((count(connection, "apart")?, first))
 }
 
 /// Compares `numbers` and `documents` (pnu, place_id, place_unit) and `before` (pnu).
@@ -188,18 +188,18 @@ fn compare(
     Ok(Found {
         numbers: count(connection, "numbers")?,
         documents: count(connection, "documents")?,
-        numbers_without_document: keys(
+        numbers_without_document: apart(
             connection,
-            "SELECT pnu FROM numbers ANTI JOIN documents USING (place_id, place_unit) ORDER BY pnu",
+            "SELECT pnu FROM numbers ANTI JOIN documents USING (place_id, place_unit)",
         )?,
-        documents_without_number: keys(
+        documents_without_number: apart(
             connection,
-            "SELECT pnu FROM documents ANTI JOIN numbers USING (pnu, place_id, place_unit) ORDER BY pnu",
+            "SELECT pnu FROM documents ANTI JOIN numbers USING (pnu, place_id, place_unit)",
         )?,
         gone,
-        unexplained: keys(
+        unexplained: apart(
             connection,
-            &format!("SELECT pnu FROM gone WHERE reason = '{UNEXPLAINED}' ORDER BY pnu"),
+            &format!("SELECT pnu FROM gone WHERE reason = '{UNEXPLAINED}'"),
         )?,
         ..Found::default()
     })
@@ -259,19 +259,14 @@ fn by_sido(connection: &Connection, parcels: &str) -> anyhow::Result<Vec<(String
         .context("DuckDB failed to count the parcels of each sido")
 }
 
-/// How many numbers of `rows` (the columns `by`) are not of the bundle's `documents`, and the first [`NAMED`].
-fn strangers(connection: &Connection, rows: &str, by: &str) -> anyhow::Result<(u64, Vec<String>)> {
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE strangers AS \
-         SELECT DISTINCT coalesce(pnu, '-') AS pnu FROM ({rows}) ANTI JOIN documents USING ({by});"
-    ))?;
-    Ok((
-        count(connection, "strangers")?,
-        keys(
-            connection,
-            &format!("SELECT pnu FROM strangers ORDER BY pnu LIMIT {NAMED}"),
-        )?,
-    ))
+/// The numbers of `rows` (the columns `by`) that are not of the bundle's `documents`.
+fn strangers(connection: &Connection, rows: &str, by: &str) -> anyhow::Result<Apart> {
+    apart(
+        connection,
+        &format!(
+            "SELECT DISTINCT coalesce(pnu, '-') AS pnu FROM ({rows}) ANTI JOIN documents USING ({by})"
+        ),
+    )
 }
 
 impl Door {
@@ -397,32 +392,30 @@ pub(crate) async fn check(
     doors: &[Door],
 ) -> anyhow::Result<Found> {
     let (gold, gold_at) = bundle.gold;
-    let pins = pins_at(&past_of(catalog, gold, gold_at.id()).await?, gold_at.id())?;
-    let pinned = |table: TableName| {
-        pins.get(table.as_str())
-            .map(|at| SnapshotPin::tagged(*at, reader_tag!("foundation-gold-input-")))
-            .with_context(|| format!("the parcel Gold pins no {table}"))
-    };
-    let (registry, bridge) = (
-        GOLD_PLACE_ID_REGISTRY.table_name,
-        GOLD_PLACE_ID_BRIDGE.table_name,
-    );
-    let (registry_at, bridge_at) = (pinned(registry)?, pinned(bridge)?);
-    let head = async |table: TableName| -> anyhow::Result<Option<i64>> {
+    let head = async |table: TableName| -> anyhow::Result<SnapshotPin> {
         let commits = catalog.load_main_snapshot_history(table).await?;
-        Ok(commits.and_then(|commits| commits.first().map(|commit| commit.snapshot_id)))
+        commits
+            .and_then(|commits| commits.first().map(|commit| commit.snapshot_id))
+            .map(SnapshotPin::head)
+            .with_context(|| format!("{table} has no snapshot"))
     };
-    let moves = SILVER_LAND_TRANSFER_HISTORY.table_name;
-    let moves_at = head(moves).await?;
+    // They only say who held a number last, whether that place stands and why the number went: as they stand now.
+    let (bridge, registry, moves) = (
+        GOLD_PLACE_ID_BRIDGE.table_name,
+        GOLD_PLACE_ID_REGISTRY.table_name,
+        SILVER_LAND_TRANSFER_HISTORY.table_name,
+    );
+    let (bridge_at, registry_at, moves_at) = (
+        head(bridge).await?,
+        head(registry).await?,
+        head(moves).await?,
+    );
     // What the switch alone says is read for it alone: the parcels its edition draws, and the served places.
     let drawn = if doors.is_empty() {
         None
     } else {
-        let parcels = SILVER_PARCEL_BOUNDARIES.table_name;
-        let at = head(parcels)
-            .await?
-            .with_context(|| format!("{parcels} has no snapshot"))?;
-        Some((served_edition(catalog).await?, SnapshotPin::head(at)))
+        let at = head(SILVER_PARCEL_BOUNDARIES.table_name).await?;
+        Some((served_edition(catalog).await?, at))
     };
 
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
@@ -468,20 +461,18 @@ pub(crate) async fn check(
              QUALIFY row_number() OVER (PARTITION BY code \
                ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) = 1;"
         ))?;
-        if let Some(at) = moves_at {
-            let moves = current(
-                connection,
-                moves,
-                SnapshotPin::head(at),
-                &["pnu", "transfer_history_seq", "moved_at", "reason"],
-                "pnu IN (SELECT pnu FROM lost)",
-            )?;
-            connection.execute_batch(&format!(
-                "INSERT INTO sentences SELECT pnu, reason FROM ({moves}) \
-                 QUALIFY row_number() OVER (PARTITION BY pnu \
-                   ORDER BY moved_at DESC NULLS LAST, transfer_history_seq DESC) = 1;"
-            ))?;
-        }
+        let moves = current(
+            connection,
+            moves,
+            moves_at,
+            &["pnu", "transfer_history_seq", "moved_at", "reason"],
+            "pnu IN (SELECT pnu FROM lost)",
+        )?;
+        connection.execute_batch(&format!(
+            "INSERT INTO sentences SELECT pnu, reason FROM ({moves}) \
+             QUALIFY row_number() OVER (PARTITION BY pnu \
+               ORDER BY moved_at DESC NULLS LAST, transfer_history_seq DESC) = 1;"
+        ))?;
         Ok(())
     })?;
     println!(
@@ -543,8 +534,9 @@ mod tests {
             )?,
             |_| Ok(()),
         )?;
-        assert_eq!(found.numbers_without_document, ["9999900000100030000"]);
-        assert_eq!(found.documents_without_number, ["9999900000100040000"]);
+        let one = |number: &str| (1, vec![number.to_owned()]);
+        assert_eq!(found.numbers_without_document, one("9999900000100030000"));
+        assert_eq!(found.documents_without_number, one("9999900000100040000"));
         assert!(found.hold().is_err());
         Ok(())
     }
@@ -576,7 +568,10 @@ mod tests {
         );
         // Its last parcel stands: the number was lost, not retired.
         let found = compare(&stage(served)?, explained("current"))?;
-        assert_eq!(found.unexplained, ["9999900000100080000"]);
+        assert_eq!(
+            found.unexplained,
+            (1, vec!["9999900000100080000".to_owned()])
+        );
         assert!(found.hold().is_err());
         Ok(())
     }
