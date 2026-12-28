@@ -85,13 +85,19 @@ resource "cloudflare_zone_setting" "photo_transformation_sources" {
 resource "cloudflare_ruleset" "photo_widths" {
   zone_id     = data.cloudflare_zone.front.zone_id
   name        = "photo transformation widths"
-  description = "Only the contract's photo widths and formats pass /cdn-cgi/image/; the load test's login skip while it runs."
+  description = "Only the contract's photo widths and formats pass /cdn-cgi/image/; the web's origin answers its front; the load test's login skip while it runs."
   kind        = "zone"
   phase       = "http_request_firewall_custom"
   rules = concat(local.identity_load_test_rules, [{
     ref         = "photo_widths"
     description = "A transformation that is not one of parcel_media.display's option prefixes on a photo host."
     expression  = local.photo_width_rule
+    action      = "block"
+    enabled     = true
+    }, {
+    ref         = "gongzzang_origin"
+    description = "The product web's origin answers its front."
+    expression  = "(http.host eq \"${local.doors.gongzzang.origin_hostname}\" and ip.src.asnum ne ${local.r2.visitor_rate_limit.viewer_address_asn})"
     action      = "block"
     enabled     = true
   }])

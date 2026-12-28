@@ -90,11 +90,18 @@ locals {
   # The budget tells the platform's alarm topic, which AWS Chatbot carries to Slack;
   # the topic lets budgets.amazonaws.com publish for this account (infra/aws).
   alarm_topic = "arn:aws:sns:${local.platform.region}:${local.platform.account.id}:${local.platform.alarms.topic}"
-  # Each front: one distribution on its public hostname, in its zone (the contract's unless it names its own).
+  # The members' applications' public hostnames: the host of each one's first redirect URI, as infra/identity-edge and
+  # infra/aws read the product's.
+  application_hostnames = {
+    for app in jsondecode(file("${path.module}/../../../identity-platform/config/member-applications.v1.json")).applications :
+    app.name => regex("^https://([^/]+)/", app.redirect_uris[0])[0]
+  }
+  # Each front: one distribution on its public hostname, in its zone (the contract's, or for a
+  # product's front its hostname's).
   fronts = {
     for name, front in local.contract.fronts : name => {
-      public_hostname = front.public_hostname
-      zone            = try(front.zone, local.contract.zone)
+      public_hostname = try(front.public_hostname, local.application_hostnames[front.application])
+      zone            = try(regex("[^.]+\\.[^.]+$", local.application_hostnames[front.application]), local.contract.zone)
       default_door    = front.default_door
     }
   }
@@ -102,6 +109,7 @@ locals {
     for name, door in local.contract.doors : name => {
       front           = door.front
       origin_hostname = door.origin_hostname
+      read_timeout    = try(door.read_timeout_seconds, local.contract.origin.read_timeout_seconds)
       caching         = door.caching
       paths           = door.paths
     }
@@ -308,7 +316,7 @@ resource "aws_cloudfront_distribution" "front" {
         origin_protocol_policy   = local.contract.origin.protocol
         origin_ssl_protocols     = [local.contract.origin.tls]
         origin_keepalive_timeout = local.contract.origin.keepalive_timeout_seconds
-        origin_read_timeout      = local.contract.origin.read_timeout_seconds
+        origin_read_timeout      = origin.value.read_timeout
       }
     }
   }
@@ -331,7 +339,7 @@ resource "aws_cloudfront_distribution" "front" {
         origin_protocol_policy   = local.contract.origin.protocol
         origin_ssl_protocols     = [local.contract.origin.tls]
         origin_keepalive_timeout = local.contract.origin.keepalive_timeout_seconds
-        origin_read_timeout      = local.contract.origin.read_timeout_seconds
+        origin_read_timeout      = origin.value.read_timeout
       }
     }
   }
@@ -399,8 +407,10 @@ resource "aws_cloudfront_distribution" "front" {
   }
 }
 
+# Gongzzang's record is still its tunnel's (infra/identity-edge): the next landing brings it here, once its front has been
+# seen to work on the distribution's own name.
 resource "cloudflare_dns_record" "front" {
-  for_each = local.fronts
+  for_each = { for name, front in local.fronts : name => front if name != "gongzzang" }
   zone_id  = data.cloudflare_zone.served[each.value.zone].zone_id
   name     = each.value.public_hostname
   type     = "CNAME"

@@ -14,6 +14,8 @@ locals {
   app.redirect_uris[0] if app.name == trimsuffix(local.gongzzang.client_result, "_client_id")]))[0]
   gongzzang_labels = split(".", local.gongzzang_hostname)
   gongzzang_zone   = join(".", slice(local.gongzzang_labels, length(local.gongzzang_labels) - 2, length(local.gongzzang_labels)))
+  # Where the Seoul front asks for the web (config/cdn-front-door.contract.json doors.gongzzang; infra/cdn).
+  gongzzang_origin = local.api_edge_front.doors.gongzzang.origin_hostname
 }
 
 resource "cloudflare_zero_trust_tunnel_cloudflared" "gongzzang" {
@@ -30,6 +32,12 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "gongzzang" {
       {
         hostname = local.gongzzang_hostname
         service  = "http://127.0.0.1:${local.gongzzang.service.web_port}"
+      },
+      {
+        hostname = local.gongzzang_origin
+        service  = "http://127.0.0.1:${local.gongzzang.service.web_port}"
+        # The web answers as its public hostname, whichever name it was asked on.
+        origin_request = { http_host_header = local.gongzzang_hostname }
       },
       { service = "http_status:404" },
     ]
@@ -87,6 +95,17 @@ resource "cloudflare_dns_record" "gongzzang" {
   proxied = true
   ttl     = 1
   comment = "Gongzzang web tunnel (owner decision 8, 2026-12-19)"
+}
+
+resource "cloudflare_dns_record" "gongzzang_origin" {
+  count   = local.gongzzang_running ? 1 : 0
+  zone_id = data.cloudflare_zone.issuer.zone_id
+  name    = local.gongzzang_origin
+  type    = "CNAME"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.gongzzang.id}.cfargotunnel.com"
+  proxied = true
+  ttl     = 1
+  comment = "Gongzzang web tunnel, asked by the Seoul front"
 }
 
 # The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).

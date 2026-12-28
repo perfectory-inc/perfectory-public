@@ -167,7 +167,14 @@ class TheConsoleEdgeIsAdoptedByImport(unittest.TestCase):
         self.assertNotIn("gongzzang", aws_stack.stack(EDGE)["resource"]["cloudflare_zero_trust_access_application"])
         ingress = body("cloudflare_zero_trust_tunnel_cloudflared_config.gongzzang", EDGE)["config"]["ingress"]
         self.assertEqual((ingress[0]["hostname"], "origin_request" in ingress[0]), ("${local.gongzzang_hostname}", False))
-        self.assertEqual(ingress[1:], [{"service": "http_status:404"}])
+        self.assertEqual(ingress[2:], [{"service": "http_status:404"}])
+
+    def test_gongzzang_s_origin_answers_the_front_as_the_public_hostname(self) -> None:
+        origin = body("cloudflare_zero_trust_tunnel_cloudflared_config.gongzzang", EDGE)["config"]["ingress"][1]
+        self.assertEqual((origin["hostname"], origin["origin_request"]), ("${local.gongzzang_origin}", {"http_host_header": "${local.gongzzang_hostname}"}))
+        # Nothing but the front reaches the web on it: the zone's custom rules refuse whoever is not Amazon's network.
+        rules = body("cloudflare_ruleset.photo_widths", PLATFORM / "infra" / "cdn")["rules"]
+        self.assertIn("ip.src.asnum ne ${local.r2.visitor_rate_limit.viewer_address_asn}", rules)
 
 
 class TheIdentityProvidersMailDomain(unittest.TestCase):
