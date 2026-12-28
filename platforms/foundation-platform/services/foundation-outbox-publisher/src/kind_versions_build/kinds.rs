@@ -104,16 +104,13 @@ pub(crate) const FACTORIES_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::Folder("by-pnu/factories"),
 };
 
-/// Lane 8: the 공매 rounds, built as of an instant.
+/// Lane 8: the 공매 rounds.
 pub(crate) const PUBLIC_AUCTION_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_public_auction",
     lane: Serves::ByPnuLane("parcel-public-auction"),
     replaced: "gold.parcel_public_auction",
     job: "build-parcel-public-auction-versions",
-    partitioning: Partitioning::Sido {
-        stage: &PUBLIC_AUCTION,
-        per_sido_commits: false,
-    },
+    partitioning: Partitioning::FolderAtOnce("by-pnu/public-auction"),
 };
 
 /// Lane 9: the 실거래 deals: a deal is placed by its address, so the stage
@@ -165,8 +162,7 @@ pub(crate) const UNIT_PRICE_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::FolderAtOnce("by-pnu/unit-price"),
 };
 
-/// Lane 9: the 경매 items in progress and sale results, built as
-/// of an instant.
+/// Lane 9: the 경매 items in progress and sale results.
 pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_court_auction",
     lane: Serves::ByPnuLane("parcel-court-auction"),

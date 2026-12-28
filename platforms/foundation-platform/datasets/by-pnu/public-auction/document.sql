@@ -1,9 +1,9 @@
--- 필지마다 공매 문서 하나. 일찍 마감하는 회차부터 싣고, 물건과 공고는 그것을 처음 부른 회차와 함께 한 번만 싣는다.
+-- 장소마다 공매 문서 하나. 일찍 마감하는 회차부터 싣고, 물건과 공고는 그것을 처음 부른 회차와 함께 한 번만 싣는다.
 WITH named AS (
   SELECT
     *,
-    row_number() OVER (PARTITION BY pnu, cltr_mng_no ORDER BY ends_us, pbct_cdtn_no) = 1 AS first_item,
-    row_number() OVER (PARTITION BY pnu, onbid_pbanc_no, pbct_no ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no) = 1
+    row_number() OVER (PARTITION BY place_id, cltr_mng_no ORDER BY ends_us, pbct_cdtn_no) = 1 AS first_item,
+    row_number() OVER (PARTITION BY place_id, onbid_pbanc_no, pbct_no ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no) = 1
       AS first_announcement
   FROM entries
 ),
@@ -21,11 +21,11 @@ kept AS (
   SELECT *
   FROM sized
   QUALIFY sum(size) OVER (
-    PARTITION BY pnu ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+    PARTITION BY place_id ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
   ) <= 261120
 )
 SELECT
-  pnu,
+  place_id,
   '{"rounds":[' || string_agg(entry_json, ',' ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no)
   || '],"items":['
   || coalesce(string_agg(item_json, ',' ORDER BY cltr_mng_no) FILTER (WHERE first_item AND item_json IS NOT NULL), '')
@@ -35,4 +35,4 @@ SELECT
   || '],"source_datasets":["data.go.kr:15157207","data.go.kr:15157254","data.go.kr:15157247","data.go.kr:15157251","data.go.kr:15157216","data.go.kr:15157222","data.go.kr:15157218"]}'
     AS public_auction_json
 FROM kept
-GROUP BY pnu
+GROUP BY place_id

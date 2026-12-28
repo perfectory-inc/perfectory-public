@@ -106,7 +106,7 @@ pub(super) struct Opened {
 ///
 /// # Errors
 /// The setting is neither on nor off.
-pub(super) fn rehearses() -> anyhow::Result<bool> {
+fn rehearses() -> anyhow::Result<bool> {
     Ok(settings::one(REHEARSAL_ENV)?
         .map(|value| settings::switch(&value))
         .transpose()
