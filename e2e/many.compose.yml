@@ -1,0 +1,12 @@
+services:
+  gongzzang-web:
+    cpus: ${WEB_CPUS}
+    mem_limit: ${WEB_MEMORY}
+    memswap_limit: ${WEB_MEMORY}
+    environment: { NODE_OPTIONS: "--import=file:///watch/many-watch.mjs" }
+    volumes: ["./many-watch.mjs:/watch/many-watch.mjs:ro", "${RUN}/many:/many"]
+    healthcheck: { interval: 30s, timeout: 5s, retries: 5, start_period: 60s, start_interval: 2s }
+  member-steps:
+    mem_limit: 4g
+    environment: { K6_CSV_TIME_FORMAT: unix_milli }
+    volumes: ["${RUN}/many:/many", "${RUN}/many/load.json:${K6_ROOT}/config/load-test.contract.json:ro"]
