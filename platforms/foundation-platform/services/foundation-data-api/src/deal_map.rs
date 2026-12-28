@@ -22,7 +22,7 @@ use crate::{
         area_price, as_of, days, named, price_of, whole_by_building, AreaPrice, DealKind,
         PriceBasis, SoldPart, ZoneGroup,
     },
-    places::with,
+    places::{holds_column, with},
     regions::Level,
     search::Refusal,
     AppState,
@@ -245,6 +245,8 @@ pub struct DealCell {
 pub struct DealParcels {
     /// Its number, by the 법정동 code in force.
     pub pnu: Vec<String>,
+    /// Its place, for `/v1/places/{place_id}`; none until the deals' files are written with it.
+    pub place_id: Vec<Option<String>>,
     /// The latitude (WGS 84) of the point inside it a map marker stands on.
     pub lat: Vec<f64>,
     /// The longitude of that point.
@@ -312,8 +314,14 @@ fn cell(
 ) -> anyhow::Result<DealCell> {
     // By all that is said of a deal: two that are still alike are the same line, whichever comes first.
     let told = "deal_amount_10k_krw DESC, kind, price_10k_krw_per_m2, sold, price_basis";
+    // The service is deployed before the lane writes a file that says it.
+    let place_id = if holds_column(connection, mapped, "place_id")? {
+        "place_id"
+    } else {
+        "NULL::VARCHAR"
+    };
     let mut query = connection.prepare(&format!(
-        "SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, sold, price_10k_krw_per_m2, price_basis, every_deal \
+        "SELECT pnu, lat, lon, kind, strftime(deal_date, '%Y-%m-%d'), deal_amount_10k_krw, sold, price_10k_krw_per_m2, price_basis, every_deal, {place_id} \
          FROM (SELECT *, count(*) OVER () AS every_deal FROM {mapped} \
                WHERE x = ? AND y = ? ORDER BY deal_date DESC, pnu, {told} LIMIT {most}) \
          ORDER BY pnu, deal_date DESC, {told}"
@@ -325,6 +333,7 @@ fn cell(
         let (parcels, deals) = (&mut answer.parcels, &mut answer.deals);
         if parcels.pnu.last() != Some(&pnu) {
             parcels.pnu.push(pnu);
+            parcels.place_id.push(row.get(10)?);
             parcels.lat.push(row.get(1)?);
             parcels.lon.push(row.get(2)?);
             parcels.deal_count.push(0);

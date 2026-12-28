@@ -5,7 +5,8 @@
 //! (the 토지이동이력 row whose `[moved_at, erased_at)` holds the day, a closed parcel too; a parcel no
 //! row names, by its land register row) and every bundle (parcels of one 법정동·산 sold by
 //! 소유권이전 on one day, their areas summed), each with its main buildings' titles (사용승인 years,
-//! floor areas and their sum; a bundle's or site's every member's). A pair's weight is the sum of its comparisons'
+//! floor areas and their sum; a bundle's or site's every member's). A parcel is told by its `lot` (`registers.sql`): its
+//! place, whatever number a register wrote it under. A pair's weight is the sum of its comparisons'
 //! log2(m/u), each comparison the first of its levels whose SQL holds (Splink's own `CASE`); a
 //! deal's probabilities are normalised over its candidates. The best candidate is linked when the
 //! band of its probability measured a precision whose Wilson low end reaches `precision_bar`
@@ -296,38 +297,40 @@ pub(super) fn quoted(text: &str) -> String {
 /// A building register's site: its main parcel and its 부속지번, of one 법정동·산.
 const SITES_TABLE: &str = "CREATE OR REPLACE TEMP TABLE score_sites AS
 WITH members AS (
-  SELECT mgmt_key, pnu AS member FROM sub_parcels WHERE pnu IS NOT NULL
-  UNION SELECT mgmt_key, sub_pnu FROM sub_parcels WHERE sub_pnu IS NOT NULL
+  SELECT mgmt_key, pnu, lot FROM sub_parcels WHERE pnu IS NOT NULL
+  UNION SELECT mgmt_key, sub_pnu, sub_lot FROM sub_parcels WHERE sub_pnu IS NOT NULL
 )
-SELECT DISTINCT list_sort(list(DISTINCT member)) AS lots FROM members GROUP BY mgmt_key
-HAVING count(DISTINCT member) >= 2 AND count(DISTINCT substr(member, 1, 11)) = 1;
+SELECT DISTINCT list_sort(list(DISTINCT m.lot)) AS lots
+FROM members m LEFT JOIN crosswalk x ON x.old_code = substr(m.pnu, 1, 10) GROUP BY m.mgmt_key
+HAVING count(DISTINCT m.lot) >= 2
+   AND count(DISTINCT coalesce(x.current_code, substr(m.pnu, 1, 10)) || substr(m.pnu, 11, 1)) = 1;
 ";
 
 /// The sites as candidates: each span every member holds one version through, areas summed, sold on
 /// the days every member was (`score_candidates`' `sites`).
-const SITE_CTES: &str = "site_members AS (SELECT lots, unnest(lots) AS pnu FROM score_sites),
+const SITE_CTES: &str = "site_members AS (SELECT lots, unnest(lots) AS lot FROM score_sites),
 -- Each span every member holds one 토지이동이력 row through: the members' rows start the spans.
 site_spans AS (
   SELECT lots, b, coalesce(lead(b) OVER (PARTITION BY lots ORDER BY b), DATE '9999-12-31') AS e
-  FROM (SELECT DISTINCT m.lots, v.valid_from AS b FROM site_members m JOIN score_versions v USING (pnu))
+  FROM (SELECT DISTINCT m.lots, v.valid_from AS b FROM site_members m JOIN score_versions v USING (lot))
 ),
 site_held AS (
-  SELECT s.lots, s.b, s.e, v.dong, v.mtn, v.bon, v.area, v.zone, v.jimok, v.zone_as_of, v.from_history,
+  SELECT s.lots, s.b, s.e, v.pnu, v.dong, v.mtn, v.bon, v.area, v.zone, v.jimok, v.zone_as_of, v.from_history,
          v.valid_from AS _from, t.years, t.floors, t.floor_sum
   FROM site_spans s JOIN site_members m ON m.lots = s.lots
-  JOIN score_versions v ON v.pnu = m.pnu AND v.valid_from <= s.b AND s.b < v.valid_to
-  LEFT JOIN score_titles t ON t.pnu = m.pnu
+  JOIN score_versions v ON v.lot = m.lot AND v.valid_from <= s.b AND s.b < v.valid_to
+  LEFT JOIN score_titles t ON t.lot = m.lot
 ),
 -- The days every member was sold on.
 site_sold AS (
   SELECT lots, list(day ORDER BY day) AS sold_on FROM (
     SELECT m.lots, d.day FROM site_members m
-    JOIN (SELECT pnu, unnest(sold_on) AS day FROM score_sold) d USING (pnu)
-    GROUP BY m.lots, d.day HAVING count(DISTINCT m.pnu) = len(m.lots))
+    JOIN (SELECT lot, unnest(sold_on) AS day FROM score_sold) d USING (lot)
+    GROUP BY m.lots, d.day HAVING count(DISTINCT m.lot) = len(m.lots))
   GROUP BY lots
 ),
 sites AS (
-  SELECT array_to_string(h.lots, '+') || '@s' || CAST(h.b AS VARCHAR) AS candidate, h.lots,
+  SELECT string_agg(h.pnu, '+' ORDER BY h.pnu) || '@s' || CAST(h.b AS VARCHAR) AS candidate, h.lots,
          min(h.dong) AS dong, min(h.mtn) AS mtn, min(h.bon) AS bon, max(h.bon) AS bon_max, sum(h.area) AS area,
          CASE WHEN count(DISTINCT h.zone) = 1 THEN min(h.zone) END AS zone,
          CASE WHEN count(DISTINCT h.jimok) = 1 THEN min(h.jimok) END AS jimok,
@@ -336,38 +339,44 @@ sites AS (
          flatten(list(coalesce(h.years, []))) AS years, flatten(list(coalesce(h.floors, []))) AS floors,
          sum(h.floor_sum) AS floor_sum
   FROM site_held h LEFT JOIN site_sold o ON o.lots = h.lots
-  GROUP BY h.lots, h.b, h.e HAVING count(*) = len(h.lots) AND count(DISTINCT h.dong) = 1
+  GROUP BY h.lots, h.b, h.e HAVING count(*) = len(h.lots) AND count(DISTINCT h.dong || h.mtn) = 1
 )";
 
 /// A parcel's versions: its 토지이동이력 rows one state at a time (a parcel no row names, by its land
-/// register row), today's zone, its 법정동 carried to the current code (`score_candidates`' singles).
+/// register row), today's zone, and the 법정동·산·본번 of the number each row was written under, the 법정동
+/// carried to the current code (`score_candidates`' singles).
 const VERSIONS_TABLE: &str = "CREATE OR REPLACE TABLE score_versions AS
 WITH hist AS (
-  SELECT pnu, land_category, area_m2, TRY_CAST(moved_at AS DATE) AS valid_from,
+  SELECT lot, pnu, land_category, area_m2, TRY_CAST(moved_at AS DATE) AS valid_from,
          coalesce(TRY_CAST(nullif(erased_at, '9999-12-31') AS DATE), DATE '9999-12-31') AS valid_to,
          true AS from_history
-  FROM land_history WHERE pnu IS NOT NULL AND area_m2 IS NOT NULL AND TRY_CAST(moved_at AS DATE) IS NOT NULL
+  FROM land_history WHERE lot IS NOT NULL AND area_m2 IS NOT NULL AND TRY_CAST(moved_at AS DATE) IS NOT NULL
 ),
 bare AS (
-  SELECT pnu, land_category, area_m2, DATE '0001-01-01' AS valid_from, DATE '9999-12-31' AS valid_to,
+  SELECT lot, pnu, land_category, area_m2, DATE '0001-01-01' AS valid_from, DATE '9999-12-31' AS valid_to,
          false AS from_history
-  FROM land WHERE pnu IS NOT NULL AND pnu NOT IN (SELECT pnu FROM hist)
+  FROM land WHERE lot IS NOT NULL AND lot NOT IN (SELECT lot FROM hist)
+),
+-- One row a day: a history issued again under a new number says each day twice.
+states AS (
+  SELECT * FROM (SELECT * FROM hist UNION ALL BY NAME SELECT * FROM bare)
+  QUALIFY row_number() OVER (PARTITION BY lot, valid_from ORDER BY valid_to DESC, area_m2, land_category, pnu) = 1
+),
+-- One state at a time: a later row's moved_at ends the one before. The register's erased_at
+-- leaves rows open beside each other, and a parcel counted twice halves its probability.
+turns AS (
+  SELECT * REPLACE (least(valid_to, coalesce(lead(valid_from) OVER (PARTITION BY lot ORDER BY valid_from),
+                                             DATE '9999-12-31')) AS valid_to)
+  FROM states
 )
-SELECT v.pnu, v.land_category AS jimok, v.area_m2 AS area, v.valid_from, v.valid_to, v.from_history,
+SELECT v.lot, v.pnu, v.land_category AS jimok, v.area_m2 AS area, v.valid_from, v.valid_to, v.from_history,
        z.zone_name_1 AS zone, TRY_CAST(z.data_reference_date AS DATE) AS zone_as_of,
        coalesce(x.current_code, substr(v.pnu, 1, 10)) AS dong, substr(v.pnu, 11, 1) AS mtn,
        TRY_CAST(substr(v.pnu, 12, 4) AS INTEGER) AS bon
-FROM (
-  -- One state at a time: a later row's moved_at ends the one before. The register's erased_at
-  -- leaves rows open beside each other, and a parcel counted twice halves its probability.
-  SELECT pnu, land_category, area_m2, valid_from, from_history,
-         least(valid_to, coalesce(lead(valid_from) OVER (PARTITION BY pnu ORDER BY valid_from),
-                                  DATE '9999-12-31')) AS valid_to
-  FROM (SELECT * FROM hist UNION ALL BY NAME SELECT * FROM bare)
-  QUALIFY row_number() OVER (PARTITION BY pnu, valid_from ORDER BY valid_to DESC, area_m2, land_category) = 1
-) v
-LEFT JOIN (SELECT pnu, any_value(zone_name_1) AS zone_name_1, max(data_reference_date) AS data_reference_date
-           FROM land GROUP BY pnu) z ON z.pnu = v.pnu
+FROM turns v
+LEFT JOIN (SELECT lot, any_value(zone_name_1 ORDER BY data_reference_date DESC NULLS LAST, pnu) AS zone_name_1,
+                  max(data_reference_date) AS data_reference_date
+           FROM land GROUP BY lot) z ON z.lot = v.lot
 LEFT JOIN crosswalk x ON x.old_code = substr(v.pnu, 1, 10)
 WHERE v.valid_from < v.valid_to;
 ";
@@ -380,7 +389,8 @@ WHERE v.valid_from < v.valid_to;
 /// Reads `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`, `erased_at`), `land` (`pnu`,
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `ownership` (`pnu`,
 /// `ownership_changed_on`, `ownership_change_reason`, `data_reference_date`), `titles` (`pnu`, `approval_year`,
-/// `floor_area_m2`: the main buildings'), `sub_parcels` and `crosswalk`.
+/// `floor_area_m2`: the main buildings'), `sub_parcels`, each with the `lot` its rows are of (`registers.sql`), and
+/// `crosswalk`.
 #[must_use]
 pub fn candidates_sql(scoring: &Scoring) -> String {
     let causes = if scoring.ownership_causes.is_empty() {
@@ -395,58 +405,59 @@ pub fn candidates_sql(scoring: &Scoring) -> String {
     };
     let (fewest, most) = scoring.bundle_parcels;
     let triples = if most >= 3 {
-        "  UNION ALL\n  SELECT a.dong, a.mtn, a.day, [a.pnu, b.pnu, c.pnu] FROM score_days a\n    \
-         JOIN score_days b ON a.dong = b.dong AND a.mtn = b.mtn AND a.day = b.day AND a.pnu < b.pnu\n    \
-         JOIN score_days c ON a.dong = c.dong AND a.mtn = c.mtn AND a.day = c.day AND b.pnu < c.pnu\n"
+        "  UNION ALL\n  SELECT a.dong, a.mtn, a.day, [a.lot, b.lot, c.lot] FROM score_days a\n    \
+         JOIN score_days b ON a.dong = b.dong AND a.mtn = b.mtn AND a.day = b.day AND a.lot < b.lot\n    \
+         JOIN score_days c ON a.dong = c.dong AND a.mtn = c.mtn AND a.day = c.day AND b.lot < c.lot\n"
     } else {
         ""
     };
     let pairs = if fewest <= 2 {
-        "  SELECT a.dong, a.mtn, a.day, [a.pnu, b.pnu] AS lots FROM score_days a JOIN score_days b\n    \
-         ON a.dong = b.dong AND a.mtn = b.mtn AND a.day = b.day AND a.pnu < b.pnu\n"
+        "  SELECT a.dong, a.mtn, a.day, [a.lot, b.lot] AS lots FROM score_days a JOIN score_days b\n    \
+         ON a.dong = b.dong AND a.mtn = b.mtn AND a.day = b.day AND a.lot < b.lot\n"
     } else {
         "  SELECT NULL::VARCHAR AS dong, NULL::VARCHAR AS mtn, NULL::DATE AS day, []::VARCHAR[] AS lots WHERE false\n"
     };
     format!(
         "{VERSIONS_TABLE}CREATE OR REPLACE TABLE score_sold AS
-  SELECT pnu, list(DISTINCT TRY_CAST(ownership_changed_on AS DATE)) AS sold_on FROM ownership
+  SELECT lot, list(DISTINCT TRY_CAST(ownership_changed_on AS DATE)) AS sold_on FROM ownership
   WHERE ownership_change_reason IN ({causes}) AND TRY_CAST(ownership_changed_on AS DATE) IS NOT NULL
-  GROUP BY pnu;
+  GROUP BY lot;
 -- The newest day its owner changed, for any reason (the register keeps no older sale under a later change),
 -- and the day the register is of for this parcel: an edition holds some parcels only.
 CREATE OR REPLACE TABLE score_owner_changed AS
-  SELECT pnu, max(TRY_CAST(ownership_changed_on AS DATE)) AS last_change,
+  SELECT lot, max(TRY_CAST(ownership_changed_on AS DATE)) AS last_change,
          max(TRY_CAST(data_reference_date AS DATE)) AS known_until
-  FROM ownership GROUP BY pnu;
+  FROM ownership GROUP BY lot;
 -- As the models were trained: every main title's year and floor area, nulls kept.
 CREATE OR REPLACE TABLE score_titles AS
-  SELECT pnu, list(DISTINCT TRY_CAST(approval_year AS INTEGER)) AS years, list(floor_area_m2) AS floors,
+  SELECT lot, list(DISTINCT TRY_CAST(approval_year AS INTEGER)) AS years, list(floor_area_m2) AS floors,
          sum(floor_area_m2) AS floor_sum
-  FROM titles WHERE pnu IS NOT NULL GROUP BY pnu;
+  FROM titles WHERE lot IS NOT NULL GROUP BY lot;
 CREATE OR REPLACE TEMP TABLE score_days AS
   SELECT * FROM (
-    SELECT DISTINCT s.pnu, v.dong, v.mtn, unnest(s.sold_on) AS day
-    FROM score_sold s JOIN (SELECT DISTINCT pnu, dong, mtn FROM score_versions) v USING (pnu))
+    SELECT DISTINCT s.lot, v.dong, v.mtn, unnest(s.sold_on) AS day
+    FROM score_sold s JOIN (SELECT DISTINCT lot, dong, mtn FROM score_versions) v USING (lot))
   QUALIFY count(*) OVER (PARTITION BY dong, mtn, day) BETWEEN {fewest} AND {day_sales};
 {SITES_TABLE}CREATE OR REPLACE TABLE score_candidates AS
 WITH singles AS (
-  SELECT v.pnu || '#' || CAST(v.valid_from AS VARCHAR) AS candidate, [v.pnu] AS lots, v.dong, v.mtn,
+  SELECT v.pnu || '#' || CAST(v.valid_from AS VARCHAR) AS candidate, [v.lot] AS lots, v.dong, v.mtn,
          v.bon, v.bon AS bon_max, v.area, v.zone, v.jimok, s.sold_on, v.valid_from, v.valid_to,
          CASE WHEN v.from_history THEN v.valid_from END AS area_as_of, v.zone_as_of,
          t.years, t.floors, t.floor_sum
-  FROM score_versions v LEFT JOIN score_sold s USING (pnu) LEFT JOIN score_titles t USING (pnu)
+  FROM score_versions v LEFT JOIN score_sold s USING (lot) LEFT JOIN score_titles t USING (lot)
 ),
 sets AS (
 {pairs}{triples}),
-members AS (SELECT s.*, unnest(s.lots) AS pnu FROM sets s),
+members AS (SELECT s.*, unnest(s.lots) AS lot FROM sets s),
 dated AS (
-  SELECT m.*, v.area, v.zone, v.jimok, v.bon, v.zone_as_of, v.from_history, v.valid_from AS _from,
+  SELECT m.*, v.pnu, v.area, v.zone, v.jimok, v.bon, v.zone_as_of, v.from_history, v.valid_from AS _from,
          t.years, t.floors, t.floor_sum
-  FROM members m JOIN score_versions v ON v.pnu = m.pnu AND v.valid_from <= m.day AND m.day < v.valid_to
-  LEFT JOIN score_titles t ON t.pnu = m.pnu
+  FROM members m JOIN score_versions v ON v.lot = m.lot AND v.valid_from <= m.day AND m.day < v.valid_to
+                                      AND v.dong = m.dong AND v.mtn = m.mtn
+  LEFT JOIN score_titles t ON t.lot = m.lot
 ),
 bundles AS (
-  SELECT array_to_string(lots, '+') || '@' || CAST(day AS VARCHAR) AS candidate, lots, dong, mtn,
+  SELECT string_agg(pnu, '+' ORDER BY pnu) || '@' || CAST(day AS VARCHAR) AS candidate, lots, dong, mtn,
          min(bon) AS bon, max(bon) AS bon_max, sum(area) AS area,
          CASE WHEN count(DISTINCT zone) = 1 THEN min(zone) END AS zone,
          CASE WHEN count(DISTINCT jimok) = 1 THEN min(jimok) END AS jimok, [day] AS sold_on,
@@ -543,7 +554,7 @@ pub fn pairs_sql() -> String {
 
 /// One dataset's scored rows, as one `SELECT` over `masked` (that dataset's deals) and
 /// `score_candidates`: a row per (deal, parcel), the candidate of the higher probability where two
-/// name one parcel: `row_id`, `pnu`, `place_lots` (a bundle's parcels, else NULL),
+/// name one parcel: `row_id`, `lot`, `lots` (a bundle's parcels, else NULL),
 /// `place_identity_grade`, `place_tier`, `place_accuracy`, `place_accuracy_state`, `place_area_as_of`,
 /// `place_zone_as_of`, `place_candidate_count` (the deal's candidates nothing contradicts, those over
 /// `max_candidates` too; a bundle is one), `place_probability` (its share of the deal, which no measurement backs:
@@ -593,7 +604,7 @@ kept AS (
 ),
 -- A candidate every parcel of which kept its owner from before the deal is not where it was.
 changed AS (
-  SELECT k.* FROM (SELECT *, unnest(lots) AS pnu FROM kept) k LEFT JOIN score_owner_changed o USING (pnu)
+  SELECT k.* FROM (SELECT *, unnest(lots) AS lot FROM kept) k LEFT JOIN score_owner_changed o USING (lot)
   QUALIFY _linked OR NOT bool_and(coalesce(
     o.last_change < _deal - 60 AND _deal + {REGISTERED_WITHIN_DAYS} <= o.known_until, false))
     OVER (PARTITION BY row_id, candidate)
@@ -603,7 +614,7 @@ counted AS (
          dense_rank() OVER (PARTITION BY row_id ORDER BY _rank) AS _place
   FROM changed
 )
-SELECT row_id, pnu, CASE WHEN len(lots) > 1 THEN lots END AS place_lots,
+SELECT row_id, lot, CASE WHEN len(lots) > 1 THEN lots END AS lots,
        '{SCORED_GRADE}' AS place_identity_grade,
        CASE WHEN _linked THEN '{LINKED}'
             WHEN _candidates = 1 AND _area_fits AND _p >= 0.5 THEN '{SOLE}' ELSE '{CANDIDATE}' END AS place_tier,
@@ -612,7 +623,7 @@ SELECT row_id, pnu, CASE WHEN len(lots) > 1 THEN lots END AS place_lots,
        area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of,
        _candidates AS place_candidate_count, round(_p, 4) AS place_probability
 FROM counted WHERE _place <= {most}
-QUALIFY row_number() OVER (PARTITION BY row_id, pnu ORDER BY _p DESC, candidate) = 1",
+QUALIFY row_number() OVER (PARTITION BY row_id, lot ORDER BY _p DESC, candidate) = 1",
         floor = scoring.min_pair_weight,
         bar = scoring.precision_bar,
         listed = scoring.candidate_floor,

@@ -12,14 +12,14 @@ use anyhow::Context;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "7";
+pub const CODE_VERSION: &str = "8";
 
 /// A document's bound (`DOCUMENT_BYTE_LIMIT`) less what its envelope is kept
 /// (`DOCUMENT_ENVELOPE_BYTES`), measured as Spark's `length` does, in characters.
 const DOCUMENT_BUDGET: u32 = 256 * 1024 - 1024;
 /// A deal as the document carries it (`TRANSACTION_FIELDS`): the provider's columns as the Silver
 /// names them, how it was placed, and what it sold and at what a square metre (`DEAL_PRICE`).
-const TRANSACTION_FIELDS: [&str; 35] = [
+const TRANSACTION_FIELDS: [&str; 34] = [
     "dataset_slug",
     "deal_date",
     "deal_amount_10k_krw",
@@ -43,7 +43,6 @@ const TRANSACTION_FIELDS: [&str; 35] = [
     "cancelled",
     "cancel_date",
     "place_identity_grade",
-    "attached_via",
     "place_tier",
     "place_accuracy",
     "place_accuracy_state",
@@ -69,14 +68,14 @@ const JSON_DOUBLE: &str = "CREATE OR REPLACE MACRO json_double(v) AS \
     CASE WHEN isnan(v) THEN '\"NaN\"' WHEN isinf(v) AND v > 0 THEN '\"Infinity\"' \
       WHEN isinf(v) THEN '\"-Infinity\"' ELSE CAST(v AS VARCHAR) END";
 
-/// The content columns of `gold.parcel_real_transaction`, in its order: every column but the
-/// digest and the two per-commit stamps.
+/// The content columns of `gold.parcel_real_transaction`: every column but the digest, the two per-commit stamps and the
+/// two no row fills (`attached_via`, `place_code_until`).
 pub const CONTENT_COLUMNS: [&str; 5] = [
     "pnu",
     "real_transaction_json",
     "transaction_total",
-    "attached_via",
     "place_id",
+    "place_unit",
 ];
 
 /// The `row_digest` of a built row: the SHA-256 of `to_json` of every content column.
@@ -122,10 +121,9 @@ fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Resul
 
 /// Builds `gold_rows` and returns its row count.
 ///
-/// The rows are `pnu`, `real_transaction_json`, `transaction_total`, `attached_via`, `place_id`
-/// and `row_digest`, from the `placed` that `real_transaction_placement_stage::place` leaves,
-/// `factory_lots(pnu)` (a document though it has no deal) and `place_ids(pnu, place_id)`; the caller
-/// adds the two lineage columns.
+/// The rows are [`CONTENT_COLUMNS`] and `row_digest`, from the `placed` that
+/// `real_transaction_placement_stage::place` leaves, `factory_lots(place_id)` (a document though it has no deal) and
+/// `served(place_id, place_unit, pnu)`; the caller adds the two per-commit stamps.
 ///
 /// # Errors
 /// Returns `DuckDB`'s error, or refuses a `placed` without a field the document carries.
