@@ -1258,8 +1258,9 @@ SELECT count(*) AS titles, count(*) FILTER (WHERE approval_year IS NULL) AS with
   (SELECT count(*) FROM titles_dated WHERE approval_year IS NULL) AS still_without FROM titles
 
 --! carry
-CREATE TABLE kept.old.carry AS FROM kept.old.reached
-  WHERE source_pnu IN (SELECT pnu_candidate FROM resolved WHERE pnu_candidate NOT IN (SELECT pnu FROM parcels));
+CREATE TABLE IF NOT EXISTS kept.old.carry AS FROM kept.old.reached LIMIT 0;
+INSERT INTO kept.old.carry FROM kept.old.reached WHERE source_pnu NOT IN (SELECT source_pnu FROM kept.old.carry)
+  AND source_pnu IN (SELECT pnu_candidate FROM resolved WHERE pnu_candidate NOT IN (SELECT pnu FROM parcels));
 
 --! pairs
 WITH l AS (
@@ -1289,7 +1290,7 @@ SELECT row_id, bool_or(t.lot IS NOT NULL) AS twice FROM (SELECT DISTINCT row_id,
 LEFT JOIN twice_written t USING (lot) GROUP BY row_id;
 
 --! written
-WHERE NOT contains(coalesce(jibun_raw, ''), '*')
+WHERE NOT contains(coalesce(jibun_raw, ''), '*') AND hash(concat_ws('|', dataset_slug, deal_ym, row_key)) % @slices@ = @at@
 
 --! masked
 WHERE contains(coalesce(jibun_raw, ''), '*') AND hash(concat_ws('|', dataset_slug, deal_ym, row_key)) % @slices@ = @at@
@@ -1343,7 +1344,7 @@ WITH units AS (
 ),
 members AS (
   SELECT u.side, u.row_id, u.numbers, coalesce(n.place_id, coalesce(x.current_code, substr(u.number, 1, 10)) || substr(u.number, 11)) AS lot
-  FROM (SELECT *, unnest(numbers) AS number FROM units) u LEFT JOIN kept.new.place_numbers n ON n.pnu = u.number
+  FROM (SELECT *, unnest(numbers) AS number FROM units) u LEFT JOIN (FROM kept.new.place_numbers WHERE pnu IN (SELECT unnest(numbers) FROM units)) n ON n.pnu = u.number
   LEFT JOIN crosswalk x ON x.old_code = substr(u.number, 1, 10)
 ),
 asked AS (SELECT DISTINCT m.lot, d.* FROM members m JOIN kept.new.masked_all d USING (row_id)),
@@ -1379,7 +1380,8 @@ by_unit AS (
         OR coalesce(abs(sum(t.floor_sum) - any_value(TRY_CAST(d.floor_area_m2 AS DOUBLE))) < 0.05, false)) END) AS marks,
     bool_or(b.two_numbers) AS two_numbers
   FROM members m JOIN kept.new.masked_all d USING (row_id) JOIN by_lot b ON b.row_id = m.row_id AND b.lot = m.lot
-  LEFT JOIN zones z ON z.lot = m.lot LEFT JOIN kept.new.score_sold o ON o.lot = m.lot LEFT JOIN kept.new.score_titles t ON t.lot = m.lot
+  LEFT JOIN zones z ON z.lot = m.lot LEFT JOIN (FROM kept.new.score_sold SEMI JOIN asked USING (lot)) o ON o.lot = m.lot
+  LEFT JOIN (FROM kept.new.score_titles SEMI JOIN asked USING (lot)) t ON t.lot = m.lot
   GROUP BY m.side, m.row_id, m.numbers
 ),
 best AS (
