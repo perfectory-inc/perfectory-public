@@ -316,6 +316,15 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
         format!("{}{}.json", self.prefix, self.kind.name)
     }
 
+    /// The key of the scope's record once a lane has written it; `None` before.
+    ///
+    /// # Errors
+    /// The store refuses.
+    pub async fn written(&self) -> Result<Option<String>, PublishError> {
+        let key = self.record_key();
+        Ok(self.storage.object_exists(&key).await?.then_some(key))
+    }
+
     /// The record a task serves by: the scope's own, else the one written last under any scope, so a scope no lane
     /// has written yet is answered from the file before it. `None` when no scope has one.
     ///

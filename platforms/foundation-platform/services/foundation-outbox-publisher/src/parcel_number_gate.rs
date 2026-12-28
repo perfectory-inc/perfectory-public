@@ -1,11 +1,13 @@
-//! `check-parcel-numbers`: what the parcel lane holds before it publishes a new bundle.
+//! `check-parcel-numbers`: what the parcel lane holds before it publishes a new bundle, and with every other door's
+//! numbers what the switch of the edition holds before it (`by_pnu_bake_lane/switch.rs`).
 //!
 //! The bundle's numbers (`gold.place_number`) and documents (the parcel Gold) are compared as whole
 //! sets, never by a sample, at the snapshots the bundle was baked from. It is refused when:
 //! - a number has no document, or a document's own number does not find it;
 //! - a number the served bundle answers is gone and nothing says why: what is gone is counted by
 //!   시도 and reason (merged, split, struck from the ledger, not in the ledger), and only a number whose
-//!   last parcel no longer stands has one.
+//!   last parcel no longer stands has one;
+//! - another door shows a parcel the bundle has no document of, or has under another number ([`Door`]).
 
 use std::{collections::BTreeMap, path::Path};
 
@@ -18,12 +20,14 @@ use foundation_publisher_silver::{
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{
-    LakehouseTableContract, GOLD_PLACE_ID_BRIDGE, GOLD_PLACE_ID_REGISTRY, GOLD_PLACE_NUMBER,
-    SILVER_LAND_TRANSFER_HISTORY,
+    LakehouseTableContract, TableName, GOLD_PLACE_ID_BRIDGE, GOLD_PLACE_ID_REGISTRY,
+    GOLD_PLACE_NUMBER, SILVER_LAND_TRANSFER_HISTORY,
 };
-use lakehouse_infrastructure::{reader_tag, SnapshotPin};
+use lakehouse_infrastructure::{reader_tag, IcebergRestCatalog, SnapshotPin};
 
 pub(crate) const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_GATE_";
+/// What says which parcel a row is of: the number it stands under, its place, and the 법정동 the place was born in.
+const PLACED: [&str; 3] = ["pnu", "place_id", "place_unit"];
 /// The reason of a number that is gone with none.
 const UNEXPLAINED: &str = "까닭 없음";
 /// How many numbers a refusal names.
@@ -43,21 +47,55 @@ SELECT pnu, CASE \
 FROM (SELECT pnu FROM before ANTI JOIN numbers USING (pnu)) \
 LEFT JOIN holders h USING (pnu) LEFT JOIN sentences s USING (pnu);";
 
+/// The parcels' documents and the numbers that find them, each at the snapshot the bundle is of.
+pub(crate) struct Bundle {
+    pub(crate) gold: (TableName, SnapshotPin),
+    pub(crate) numbers: SnapshotPin,
+    /// What the served bundle answers: its numbers, or its documents for one baked before them.
+    pub(crate) before: Option<(TableName, SnapshotPin)>,
+}
+
+/// A table another door of an edition is made of. Each of its rows is a parcel under the number it stands under, so the
+/// bundle must have that parcel's document under that number.
+pub(crate) struct Door {
+    /// What the result calls it.
+    pub(crate) name: String,
+    /// The place registry is what the search finds: the parcels that stand, by their numbers.
+    pub(crate) table: TableName,
+    pub(crate) at: SnapshotPin,
+}
+
+/// What became of a 시도's numbers since the served bundle.
+#[derive(Debug, Default, Eq, PartialEq, serde::Serialize)]
+struct Moved {
+    added: u64,
+    removed: u64,
+    /// They find another place.
+    changed: u64,
+    same: u64,
+}
+
 /// What the comparison found.
 #[derive(Debug, Default, Eq, PartialEq, serde::Serialize)]
-struct Found {
+pub(crate) struct Found {
     numbers: u64,
     documents: u64,
     numbers_without_document: Vec<String>,
     documents_without_number: Vec<String>,
+    /// 시도 -> what became of its numbers, which a switch of the edition says.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    moved: BTreeMap<String, Moved>,
     /// 시도 -> reason -> numbers gone since the served bundle.
     gone: BTreeMap<String, BTreeMap<String, u64>>,
     unexplained: Vec<String>,
+    /// Door -> the numbers it shows that are not of the bundle's documents, and the first of them.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    doors: BTreeMap<String, (u64, Vec<String>)>,
 }
 
 impl Found {
-    /// Refuses a bundle that would leave a number unanswered.
-    fn hold(&self) -> anyhow::Result<()> {
+    /// Refuses a bundle that would leave a number unanswered, or another door with a parcel it does not have.
+    pub(crate) fn hold(&self) -> anyhow::Result<()> {
         for (what, keys) in [
             ("numbers have no document", &self.numbers_without_document),
             (
@@ -80,6 +118,17 @@ impl Found {
                     .join(", ")
             );
         }
+        let apart: Vec<String> = self
+            .doors
+            .iter()
+            .filter(|(_, (numbers, _))| *numbers > 0)
+            .map(|(door, (numbers, first))| format!("{door} {numbers} ({})", first.join(", ")))
+            .collect();
+        ensure!(
+            apart.is_empty(),
+            "numbers of other doors are not of the parcel documents: {}; the served bundle stays",
+            apart.join("; ")
+        );
         Ok(())
     }
 }
@@ -146,23 +195,96 @@ fn compare(
             connection,
             &format!("SELECT pnu FROM gone WHERE reason = '{UNEXPLAINED}' ORDER BY pnu"),
         )?,
+        ..Found::default()
     })
 }
 
-/// The query of `columns` of `contract`'s rows as they stand at `snapshot`.
+/// 시도 -> what became of its numbers between `before` and `numbers`. A bundle served before the documents named their
+/// place says none, and its numbers count as they are.
+fn moved(connection: &Connection) -> anyhow::Result<BTreeMap<String, Moved>> {
+    let mut statement = connection.prepare(
+        "SELECT substr(coalesce(n.pnu, b.pnu), 1, 2) AS sido, \
+           count(*) FILTER (WHERE b.pnu IS NULL), \
+           count(*) FILTER (WHERE n.pnu IS NULL), \
+           count(*) FILTER (WHERE n.place_id <> b.place_id), \
+           count(*) FILTER (WHERE n.pnu = b.pnu AND coalesce(n.place_id = b.place_id, TRUE)) \
+         FROM numbers n FULL JOIN before b ON n.pnu = b.pnu GROUP BY sido",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            [row.get::<_, i64>(1)?, row.get(2)?, row.get(3)?, row.get(4)?],
+        ))
+    })?;
+    let mut moved = BTreeMap::new();
+    for row in rows {
+        let (sido, counts) = row?;
+        let [added, removed, changed, same] = counts.map(i64::unsigned_abs);
+        moved.insert(
+            sido,
+            Moved {
+                added,
+                removed,
+                changed,
+                same,
+            },
+        );
+    }
+    Ok(moved)
+}
+
+/// How many numbers of `rows` (the columns `by`) are not of the bundle's `documents`, and the first [`NAMED`].
+fn strangers(connection: &Connection, rows: &str, by: &str) -> anyhow::Result<(u64, Vec<String>)> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE strangers AS \
+         SELECT DISTINCT coalesce(pnu, '-') AS pnu FROM ({rows}) ANTI JOIN documents USING ({by});"
+    ))?;
+    Ok((
+        count(connection, "strangers")?,
+        keys(
+            connection,
+            &format!("SELECT pnu FROM strangers ORDER BY pnu LIMIT {NAMED}"),
+        )?,
+    ))
+}
+
+impl Door {
+    /// Its parcels under the names of [`PLACED`], and those of the names it has.
+    fn parcels(&self, connection: &Connection) -> anyhow::Result<(String, String)> {
+        if self.table == GOLD_PLACE_ID_REGISTRY.table_name {
+            let columns = ["current_code AS pnu", "place_id", "status"];
+            let places = current(connection, self.table, self.at, &columns, "unit = 'parcel'")?;
+            return Ok((
+                format!(
+                    "SELECT pnu, place_id FROM ({places}) WHERE status = 'current' AND pnu IS NOT NULL"
+                ),
+                "pnu, place_id".to_owned(),
+            ));
+        }
+        let held = contract_of(self.table.as_str())?.columns;
+        let columns: Vec<&str> = PLACED
+            .into_iter()
+            .filter(|name| held.iter().any(|column| column.name == *name))
+            .collect();
+        let rows = current(connection, self.table, self.at, &columns, "TRUE")?;
+        Ok((rows, columns.join(", ")))
+    }
+}
+
+/// The query of `columns` of `table`'s rows as they stand at `snapshot`.
 fn current(
     connection: &Connection,
-    contract: &LakehouseTableContract,
+    table: TableName,
     snapshot: SnapshotPin,
     columns: &[&str],
     filter: &str,
 ) -> anyhow::Result<String> {
     // By its name: the constant of a table that keeps row versions is only the shape of its rows.
-    let contract = contract_of(contract.table_name.as_str())?;
-    let source = table_at(contract.table_name.as_str(), snapshot)?;
+    let contract = contract_of(table.as_str())?;
+    let source = table_at(table.as_str(), snapshot)?;
     let latest = contract
         .current_row_latest()
-        .with_context(|| format!("{} keeps no row versions", contract.table_name))?;
+        .with_context(|| format!("{table} keeps no row versions"))?;
     Ok(latest.current_rows_sql(
         &with_contract_columns(connection, contract, &source)?,
         columns,
@@ -191,71 +313,95 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             .parse()
             .with_context(|| format!("{PREFIX}{name} is an Iceberg snapshot id"))
     };
-    let gold = contract_of(&setting("GOLD_TABLE")?)?;
-    let (gold_at, numbers_at) = (
-        snapshot("GOLD_SNAPSHOT_ID")?,
-        snapshot("NUMBERS_SNAPSHOT_ID")?,
-    );
-    // What the served bundle answers: its numbers, or its documents for one baked before them.
-    let before = match settings::one(&format!("{PREFIX}SERVED_TABLE"))? {
-        Some(table) => Some((contract_of(&table)?, snapshot("SERVED_SNAPSHOT_ID")?)),
-        None => None,
+    let table = |name: &str| {
+        let table = setting(name)?;
+        TableName::known(&table).with_context(|| format!("no lakehouse contract for {table}"))
+    };
+    let baking = |at| SnapshotPin::tagged(at, reader_tag!("baking-"));
+    let bundle = Bundle {
+        gold: (table("GOLD_TABLE")?, baking(snapshot("GOLD_SNAPSHOT_ID")?)),
+        numbers: baking(snapshot("NUMBERS_SNAPSHOT_ID")?),
+        before: match settings::one(&format!("{PREFIX}SERVED_TABLE"))? {
+            Some(_) => Some((
+                table("SERVED_TABLE")?,
+                SnapshotPin::tagged(snapshot("SERVED_SNAPSHOT_ID")?, reader_tag!("served-")),
+            )),
+            None => None,
+        },
     };
     let summary = setting("SUMMARY")?;
-    let catalog = catalog_from_env().await?;
-    let history = catalog
-        .load_main_snapshot_history(gold.table_name)
-        .await?
-        .with_context(|| format!("{} has no snapshot", gold.table_name))?;
-    let pins = pins_at(&history, gold_at)?;
-    let pinned = |contract: &LakehouseTableContract| {
-        pins.get(contract.table_name.as_str())
-            .map(|at| SnapshotPin::tagged(*at, reader_tag!("foundation-gold-input-")))
-            .with_context(|| format!("the parcel Gold pins no {}", contract.table_name))
-    };
-    let (registry_at, bridge_at) = (
-        pinned(&GOLD_PLACE_ID_REGISTRY)?,
-        pinned(&GOLD_PLACE_ID_BRIDGE)?,
-    );
-    let moves_at = catalog
-        .load_main_snapshot_history(SILVER_LAND_TRANSFER_HISTORY.table_name)
-        .await?
-        .and_then(|commits| commits.first().map(|commit| commit.snapshot_id));
-
     let work = Path::new(&summary)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
+    let found = check(&catalog_from_env().await?, work, &bundle, &[]).await?;
+    std::fs::write(&summary, serde_json::to_vec(&found)?)
+        .with_context(|| format!("cannot write {summary}"))?;
+    found.hold()
+}
+
+/// Compares `bundle`, and what each of `doors` shows with its documents, in a folder of `work`.
+///
+/// With doors it is the switch's, which also says what moved by 시도: a lane's own, before every publish, does not read
+/// the served places for that.
+///
+/// # Errors
+/// A table cannot be read at its snapshot.
+pub(crate) async fn check(
+    catalog: &IcebergRestCatalog,
+    work: &Path,
+    bundle: &Bundle,
+    doors: &[Door],
+) -> anyhow::Result<Found> {
+    let (gold, gold_at) = bundle.gold;
+    let history = catalog
+        .load_main_snapshot_history(gold)
+        .await?
+        .with_context(|| format!("{gold} has no snapshot"))?;
+    let pins = pins_at(&history, gold_at.id())?;
+    let pinned = |table: TableName| {
+        pins.get(table.as_str())
+            .map(|at| SnapshotPin::tagged(*at, reader_tag!("foundation-gold-input-")))
+            .with_context(|| format!("the parcel Gold pins no {table}"))
+    };
+    let (registry, bridge) = (
+        GOLD_PLACE_ID_REGISTRY.table_name,
+        GOLD_PLACE_ID_BRIDGE.table_name,
+    );
+    let (registry_at, bridge_at) = (pinned(registry)?, pinned(bridge)?);
+    let moves = SILVER_LAND_TRANSFER_HISTORY.table_name;
+    let moves_at = catalog
+        .load_main_snapshot_history(moves)
+        .await?
+        .and_then(|commits| commits.first().map(|commit| commit.snapshot_id));
+
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let connection = stage.connection();
-    let placed = ["pnu", "place_id", "place_unit"];
-    let baking = |at| SnapshotPin::tagged(at, reader_tag!("baking-"));
-    let served = match before {
-        Some((contract, at)) => current(
-            connection,
-            contract,
-            SnapshotPin::tagged(at, reader_tag!("served-")),
-            &["pnu"],
-            "TRUE",
-        )?,
-        None => "SELECT NULL::VARCHAR AS pnu WHERE FALSE".to_owned(),
+    let place = if doors.is_empty() {
+        "NULL::VARCHAR AS place_id"
+    } else {
+        "place_id"
+    };
+    let served = match bundle.before {
+        Some((table, at)) => current(connection, table, at, &["pnu", place], "TRUE")?,
+        None => "SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS place_id WHERE FALSE".to_owned(),
     };
     connection.execute_batch(&format!(
         "CREATE TABLE numbers AS {}; CREATE TABLE documents AS {}; CREATE TABLE before AS {served};",
-        current(connection, &GOLD_PLACE_NUMBER, baking(numbers_at), &placed, "TRUE")?,
-        current(connection, gold, baking(gold_at), &placed, "TRUE")?,
+        current(connection, GOLD_PLACE_NUMBER.table_name, bundle.numbers, &PLACED, "TRUE")?,
+        current(connection, gold, gold_at, &PLACED, "TRUE")?,
     ))?;
-    let found = compare(connection, |connection| {
+    let mut found = compare(connection, |connection| {
         let bridge = current(
             connection,
-            &GOLD_PLACE_ID_BRIDGE,
+            bridge,
             bridge_at,
             &["code", "place_id", "valid_to"],
             "code IN (SELECT pnu FROM lost)",
         )?;
         let registry = current(
             connection,
-            &GOLD_PLACE_ID_REGISTRY,
+            registry,
             registry_at,
             &["place_id", "status"],
             "place_id IN (SELECT place_id FROM lost_lines)",
@@ -269,7 +415,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         if let Some(at) = moves_at {
             let moves = current(
                 connection,
-                &SILVER_LAND_TRANSFER_HISTORY,
+                moves,
                 SnapshotPin::head(at),
                 &["pnu", "transfer_history_seq", "moved_at", "reason"],
                 "pnu IN (SELECT pnu FROM lost)",
@@ -282,45 +428,38 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         }
         Ok(())
     })?;
-    std::fs::write(&summary, serde_json::to_vec(&found)?)
-        .with_context(|| format!("cannot write {summary}"))?;
     println!(
         "{} numbers of {} documents; gone since the served bundle: {}",
         found.numbers,
         found.documents,
         serde_json::to_string(&found.gone)?
     );
-    found.hold()
+    if !doors.is_empty() {
+        found.moved = moved(connection)?;
+    }
+    for door in doors {
+        let (rows, by) = door.parcels(connection)?;
+        let apart = strangers(connection, &rows, &by)
+            .with_context(|| format!("failed to compare {} ({})", door.name, door.table))?;
+        println!(
+            "{}: {} numbers are not of the documents",
+            door.name, apart.0
+        );
+        found.doors.insert(door.name.clone(), apart);
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Read without its rule, a table's former rows and removals would count as standing ones.
-    #[test]
-    fn every_compared_table_says_which_row_is_current() -> anyhow::Result<()> {
-        for table in [
-            &GOLD_PLACE_NUMBER,
-            &GOLD_PLACE_ID_REGISTRY,
-            &GOLD_PLACE_ID_BRIDGE,
-            &SILVER_LAND_TRANSFER_HISTORY,
-        ] {
-            let name = table.table_name;
-            assert!(
-                contract_of(name.as_str())?.current_row_latest().is_some(),
-                "{name}"
-            );
-        }
-        Ok(())
-    }
-
     fn stage(sql: &str) -> anyhow::Result<Connection> {
         let connection = Connection::open_in_memory()?;
         connection.execute_batch(&format!(
             "CREATE TABLE numbers (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR); \
              CREATE TABLE documents (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR); \
-             CREATE TABLE before (pnu VARCHAR); \
+             CREATE TABLE before (pnu VARCHAR, place_id VARCHAR); \
              INSERT INTO documents VALUES ('9999900000100010000', 'a', '9999900000'); \
              INSERT INTO numbers VALUES ('9999900000100010000', 'a', '9999900000'), \
                ('9999900000100020000', 'a', '9999900000'); {sql}"
@@ -349,7 +488,8 @@ mod tests {
 
     #[test]
     fn a_number_gone_from_the_served_bundle_is_counted_by_its_reason() -> anyhow::Result<()> {
-        let served = "INSERT INTO before VALUES ('9999900000100010000'), ('9999900000100050000'), \
+        let served =
+            "INSERT INTO before (pnu) VALUES ('9999900000100010000'), ('9999900000100050000'), \
              ('9999900000100060000'), ('9999900000100070000'), ('9999900000100080000');";
         let explained = |status: &'static str| {
             move |connection: &Connection| {
@@ -375,6 +515,107 @@ mod tests {
         let found = compare(&stage(served)?, explained("current"))?;
         assert_eq!(found.unexplained, ["9999900000100080000"]);
         assert!(found.hold().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn what_became_of_each_sido_s_numbers_is_counted() -> anyhow::Result<()> {
+        let connection = stage(
+            "INSERT INTO numbers VALUES ('98-1', 'd', '98'), ('98-2', 'e', '98'); \
+             INSERT INTO before VALUES ('9999900000100010000', 'a'), ('9999900000100020000', 'b'), \
+               ('9999900000100030000', 'c'), ('98-1', NULL);",
+        )?;
+        let counts = |added, removed, changed, same| Moved {
+            added,
+            removed,
+            changed,
+            same,
+        };
+        assert_eq!(
+            moved(&connection)?,
+            BTreeMap::from([
+                // Served by documents that named no place yet.
+                ("98".to_owned(), counts(1, 0, 0, 1)),
+                ("99".to_owned(), counts(0, 1, 1, 1)),
+            ])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn another_door_s_parcel_is_one_of_the_documents_under_the_same_number() -> anyhow::Result<()> {
+        let connection = stage("")?;
+        let shows = |rows: &str, by: &str| {
+            strangers(
+                &connection,
+                &format!("SELECT * FROM (VALUES {rows}) AS shown ({by})"),
+                by,
+            )
+        };
+        assert_eq!(shows("('9999900000100010000')", "pnu")?, (0, vec![]));
+        let placed = "pnu, place_id, place_unit";
+        let own = "('9999900000100010000', 'a', '9999900000')";
+        assert_eq!(shows(own, placed)?, (0, vec![]));
+        // Its former number, another place under the number, and a parcel with no number at all.
+        for (rows, first) in [
+            (
+                "('9999900000100020000', 'a', '9999900000')",
+                "9999900000100020000",
+            ),
+            (
+                "('9999900000100010000', 'b', '9999900000')",
+                "9999900000100010000",
+            ),
+            ("(NULL, 'a', '9999900000')", "-"),
+        ] {
+            let apart = shows(&format!("{own}, {rows}"), placed)?;
+            assert_eq!(apart, (1, vec![first.to_owned()]));
+            let found = Found {
+                doors: BTreeMap::from([("tiles".to_owned(), apart)]),
+                ..Found::default()
+            };
+            let why = format!(
+                "{:#}",
+                found.hold().expect_err("a stranger holds the bundle")
+            );
+            assert!(why.contains(&format!("tiles 1 ({first})")), "{why}");
+        }
+        Ok(())
+    }
+
+    /// The compared tables keep versions of their rows, and each says which parcel a row is of.
+    #[test]
+    fn every_compared_table_says_its_current_parcels() -> anyhow::Result<()> {
+        use foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane;
+
+        let lanes = ByPnuLane::all()?.into_iter().map(|lane| lane.gold());
+        let boundary = TableName::known("gold.parcel_boundary").context("the tiled parcels")?;
+        for table in lanes
+            .map(|gold| gold.table_name)
+            .chain([boundary, GOLD_PLACE_NUMBER.table_name])
+        {
+            let contract = contract_of(table.as_str())?;
+            assert!(contract.current_row_latest().is_some(), "{table}");
+            let numbered = contract.columns.iter().any(|column| column.name == "pnu");
+            assert!(numbered, "{table}");
+        }
+        for (table, columns) in [
+            (&GOLD_PLACE_ID_REGISTRY, ["unit", "current_code", "status"]),
+            (&GOLD_PLACE_ID_BRIDGE, ["code", "place_id", "valid_to"]),
+        ] {
+            let contract = contract_of(table.table_name.as_str())?;
+            assert!(
+                contract.current_row_latest().is_some(),
+                "{}",
+                table.table_name
+            );
+            for name in columns {
+                assert!(
+                    contract.columns.iter().any(|column| column.name == name),
+                    "{name}"
+                );
+            }
+        }
         Ok(())
     }
 }

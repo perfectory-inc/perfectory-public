@@ -37,6 +37,8 @@ LANES = {"writes": {"write_prefixes": ["bronze/source=a__list/", "onbid/media/",
          "tables": {"write_prefixes": ["bronze/source=d__x/"], "read_tables": ["silver.t"]},
          "tiles": {"write_prefixes": ["collector-state/tiles/"], "read_prefixes": [],
                    "tile_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"]},
+         "tile_lists": {"write_prefixes": ["serving/parcels/example/"], "read_prefixes": [],
+                        "tile_read_prefixes": ["gold/vector-tiles/manifests/"]},
          "bake": {"write_prefixes": ["serving/parcels/example/"], "read_prefixes": [], "basin_reads": True},
          "other_bake": {"write_prefixes": ["serving/parcels/other/"], "read_prefixes": [], "basin_reads": True}}
 # What the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/probes/basin.py): synthetic ids.
@@ -182,6 +184,13 @@ class ATileLaneGetsItsUnitOnTheTileBucket(unittest.TestCase):
         self.assertNotEqual(tiles["writer"]["session_token"], tiles["reader"]["session_token"])
         self.assertEqual({tiles["writer"]["expiration"], tiles["reader"]["expiration"]}, {answer["expiration"]})
 
+    def test_a_lane_that_reads_the_map_s_lists_gets_no_pair_that_writes_there(self):
+        tiles = vend.vend("tile_lists", "credentials", LANES, BUCKET, 3600, MINT, NOW, Cloudflare(),
+                          tile_bucket=TILE_BUCKET)["tile_derivatives"]
+        self.assertIsNone(tiles["writer"])
+        self.assertEqual(scope(tiles["reader"]), {"bucket": TILE_BUCKET, "scope": "object-read-only", "seconds": 3600,
+                                                  "prefixes": LANES["tile_lists"]["tile_read_prefixes"]})
+
     def test_no_other_lane_gets_a_tile_pair_and_a_tile_lane_needs_the_bucket(self):
         self.assertNotIn("tile_derivatives", vend.vend("writes", "credentials", LANES, BUCKET, 3600, MINT, NOW,
                                                       Cloudflare(), tile_bucket=TILE_BUCKET))
@@ -274,6 +283,10 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         lanes = aws_stack.body("local.vendor_lanes")
         self.assertIn("local.collect.state_prefix", aws_stack.references(lanes))
         self.assertNotIn("read_tables", json.dumps(lanes))
+        # The map's lists of tiles: every tile lane writes them, the one lane that switches the edition reads them.
+        lanes = " ".join(lanes.split())
+        self.assertIn("tile_prefixes = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])", lanes)
+        self.assertIn("tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []", lanes)
 
     def test_the_worker_smoke_alias_reads_the_gate_samples_only(self):
         import aws_stack
