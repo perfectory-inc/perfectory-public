@@ -63,25 +63,46 @@ describe("runtime manifest route", () => {
     expect((await runtime.dispatchFetch(URL_, { headers: { "If-None-Match": etag ?? "" } })).status).toBe(200);
   });
 
-  it("is the one the parcel edition in use names, and says which edition", async () => {
-    const tiles = await runtime.getR2Bucket(policy.r2_binding);
-    const named = `${manifest.copies_prefix}next.json`;
-    await tiles.put(manifest.object_key, BODY);
-    await tiles.put(named, BODY.replace("0001", "0002"));
-    await (await runtime.getR2Bucket(edition.r2_binding)).put(edition.object_key, JSON.stringify({
-      schema_version: edition.schema_version, edition: "209912-1", files: { [edition.tiles_file]: named },
-    }));
-    const response = await runtime.dispatchFetch(URL_);
-    expect(await response.text()).toContain("0002");
-    expect(response.headers.get(edition.header)).toBe("209912-1");
-  });
+  describe("under a parcel edition", () => {
+    const named = `${manifest.copies_prefix}edition.json`;
+    const release = (snapshot: string, active_release_id: string) => ({ canonical_iceberg_snapshot_id: snapshot, active_release_id });
+    const written = (parcels: object, zoning: object) =>
+      JSON.stringify({ schema_version: 2, manifest_generation: 2, publication_units: { [edition.tiles_unit]: parcels, zoning } });
+    const file = JSON.stringify({ schema_version: edition.schema_version, edition: "209912-1", files: { [edition.tiles_file]: named } });
 
-  it("is the pointer's while the edition's file cannot be read", async () => {
-    await (await runtime.getR2Bucket(policy.r2_binding)).put(manifest.object_key, BODY);
-    await (await runtime.getR2Bucket(edition.r2_binding)).put(edition.object_key, "{");
-    const response = await runtime.dispatchFetch(URL_);
-    expect(await response.text()).toBe(BODY);
-    expect(response.headers.get(edition.header)).toBeNull();
+    /// The answer while the pointer holds `active`, the edition's file `said` and the list it names `list`.
+    async function answered(active: string, said: string, list: string | null) {
+      const tiles = await runtime.getR2Bucket(policy.r2_binding);
+      await tiles.put(manifest.object_key, active);
+      if (list !== null) await tiles.put(named, list);
+      await (await runtime.getR2Bucket(edition.r2_binding)).put(edition.object_key, said);
+      const response = await runtime.dispatchFetch(URL_);
+      return { response, body: await response.text() };
+    }
+
+    it("shows the edition's parcels and every other unit as last released, and says which edition", async () => {
+      const { response, body } = await answered(
+        written(release("2", "next"), release("8", "new")), file, written(release("1", "edition"), release("7", "old")));
+      expect(JSON.parse(body)).toEqual(JSON.parse(written(release("1", "edition"), release("8", "new"))));
+      expect(response.headers.get(edition.header)).toBe("209912-1");
+      const again = await runtime.dispatchFetch(URL_, { headers: { "If-None-Match": response.headers.get("ETag") ?? "" } });
+      expect(again.status).toBe(304);
+    });
+
+    it("shows the same parcels baked again at once", async () => {
+      const active = written(release("1", "again"), release("8", "new"));
+      const { response, body } = await answered(active, file, written(release("1", "edition"), release("7", "old")));
+      expect(JSON.parse(body)).toEqual(JSON.parse(active));
+      expect(response.headers.get(edition.header)).toBe("209912-1");
+    });
+
+    it.each([["its file is torn", "{", null], ["its list is gone", file, null], ["its list is no manifest", file, "{}"]])(
+      "is the pointer's while %s", async (_, said, list) => {
+        const active = written(release("2", "next"), release("8", "new"));
+        const { response, body } = await answered(active, said, list);
+        expect(body).toBe(active);
+        expect(response.headers.get(edition.header)).toBeNull();
+      });
   });
 
   it("refuses another origin and a write", async () => {

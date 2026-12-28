@@ -495,7 +495,8 @@
         "held_seconds": 60,
         "header": "X-Parcel-Edition",
         "tiles_file": "tiles",
-        "reason": "The parcel edition everything that shows a parcel answers from: one file, whose files name each lane's own list file, so documents, tiles, search and transactions turn to a new edition by one write. An unchanged lane keeps naming the file it did. services/edge-worker/edition.ts reads it for the Workers and holds it held_seconds; where there is none, or none was ever read, a Worker reads the place it did before there were editions. header names the edition on the answer. tiles_file is the name in files whose object, in the tile derivatives bucket, is that edition's runtime manifest."
+        "tiles_unit": "parcels",
+        "reason": "The parcel edition everything that shows a parcel answers from: one file, whose files name each lane's own list file, so documents, tiles, search and transactions turn to a new edition by one write. An unchanged lane keeps naming the file it did. services/edge-worker/edition.ts reads it for the Workers and holds it held_seconds; where there is none, or none was ever read, a Worker reads the place it did before there were editions. header names the edition on the answer. tiles_file is the name in files whose object, in the tile derivatives bucket, is a copy of the runtime manifest (vector_tile_gateway.runtime_manifest.copies_prefix): the tile gateway shows its unit tiles_unit and every other unit as last released, so a release of those needs no second file. Tiles of tiles_unit baked again from the same snapshot show at once too; those of another snapshot wait for the edition that names them."
       },
       "vector_tile_gateway": {
         "worker_name": "foundation-tile-gateway",

@@ -10,6 +10,7 @@ const prefix = policy.request_path.prefix;
 // The active v2 runtime manifest, the pointer object the AWS asset tiles/runtime-manifest
 // writes, at a path no tile address can take.
 const runtimeManifest = policy.runtime_manifest;
+const editionPolicy = connectionContract.parcel_edition;
 const connection = connectionContract.connections[policy.connection as keyof typeof connectionContract.connections];
 const expectedValues: Readonly<Record<string, string>> = connection.expected_values;
 const objectRoot = expectedValues[policy.object_key.root.expected_value];
@@ -21,6 +22,11 @@ const emptyTileCacheHeader = "X-Foundation-Empty-Tile";
 
 interface Env {
   [binding: string]: string | Pick<R2Bucket, "get"> | VisitorRateLimit;
+}
+
+/// What this Worker reads of a runtime manifest; the rest passes through.
+interface RuntimeManifest {
+  publication_units: Record<string, { canonical_iceberg_snapshot_id: string }>;
 }
 
 interface TileAddress {
@@ -176,23 +182,49 @@ async function admit(request: Request, env: Env): Promise<Response | Admitted> {
   return { bucket, origin, allowed };
 }
 
-/// The runtime manifest of the parcel edition in use, or the pointer object's while no file names an edition: it moves with every publication, so the client asks
-/// again each time (contract runtime_manifest.cache_control) and an unchanged one is a 304 by its ETag.
+/// The parcels' unit of the runtime manifest `named`, or null where the object is none.
+async function editionUnit(bucket: Admitted["bucket"], named: string) {
+  try {
+    const list = await bucket.get(named);
+    if (list === null || !("body" in list)) return null;
+    const unit = (await list.json<RuntimeManifest>()).publication_units[editionPolicy.tiles_unit];
+    return unit === undefined ? null : { unit, etag: list.etag };
+  } catch {
+    return null;
+  }
+}
+
+/// The runtime manifest as last written, with the parcels of the edition in use (contract parcel_edition): tiles baked
+/// for another edition wait until it is the one in use. It moves with every publication, so the client asks again each
+/// time (contract runtime_manifest.cache_control) and an unchanged one is a 304 by its ETag.
 async function fetchRuntimeManifest(request: Request, env: Env): Promise<Response> {
   const admitted = await admit(request, env);
   if (admitted instanceof Response) return admitted;
   const { bucket, origin, allowed } = admitted;
   const edition = await parcelEdition(env[parcelEditionBinding]);
-  const named = edition?.files[connectionContract.parcel_edition.tiles_file];
-  const object = await bucket.get(named ?? runtimeManifest.object_key);
+  const named = edition?.files[editionPolicy.tiles_file];
+  const [object, pinned] = await Promise.all([
+    bucket.get(runtimeManifest.object_key),
+    named === undefined ? null : editionUnit(bucket, named),
+  ]);
   if (object === null || !("body" in object)) return new Response(null, { status: 404, headers: corsHeaders(origin, allowed) });
   const headers = new Headers({
     "Content-Type": runtimeManifest.content_type,
     ETag: object.httpEtag,
     "X-Content-Type-Options": "nosniff",
   });
-  if (edition !== null && named !== undefined) headers.set(parcelEditionHeader, edition.edition);
-  return clientResponse(new Response(object.body, { headers }), request, origin, allowed, runtimeManifest.cache_control);
+  if (edition === null || pinned === null) {
+    return clientResponse(new Response(object.body, { headers }), request, origin, allowed, runtimeManifest.cache_control);
+  }
+  const manifest = await object.json<RuntimeManifest>();
+  const units = manifest.publication_units;
+  // Baked again from the same snapshot (another address, other tiles of the same parcels): the edition's still.
+  if (units[editionPolicy.tiles_unit]?.canonical_iceberg_snapshot_id !== pinned.unit.canonical_iceberg_snapshot_id) {
+    units[editionPolicy.tiles_unit] = pinned.unit;
+  }
+  headers.set("ETag", `"${object.etag}-${pinned.etag}"`);
+  headers.set(parcelEditionHeader, edition.edition);
+  return clientResponse(Response.json(manifest, { headers }), request, origin, allowed, runtimeManifest.cache_control);
 }
 
 async function fetchTile(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
