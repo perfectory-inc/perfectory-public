@@ -88,9 +88,11 @@
     "protected_namespaces_reason": "W142b (coordinator 2026-12-16): every declared table of these namespaces carries Lakekeeper's table protection, set by the reconciler (upstream concepts 'Protection'): a drop through the catalog is refused until the protection is taken off on purpose. Gold holds what the product serves (each by-PNU bake pins a Gold snapshot, the declaration's pin grants); Silver is rebuilt from Bronze. No path of ours drops a declared table (a rebuild is a branch of the same table). To drop one on purpose: take its protection off, then drop without force, so the soft deletion still keeps it for the warehouse's expiry and undrop brings it back; force skips both.",
     "retired": [
       "gold.parcel_nearby_facility",
-      "gold.parcel_nearby_facility__current"
+      "gold.parcel_nearby_facility__current",
+      "gold.parcel_regulation_zone",
+      "gold.parcel_regulation_zone__current"
     ],
-    "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. A table is named by its whole name: a Gold one, or a Silver one that holds no row (Bronze is the original, and Silver holds what was read from it; one with rows is kept and fails the run as drift). gold.parcel_nearby_facility held what is near each parcel, worked out for every parcel ahead: GET /v1/places/{place_id}/nearby answers it when asked, and nothing read the table's documents since. An entry stays until that deploy has run; a table that is gone is skipped.",
+    "retired_reason": "The tables the reconciler drops with their files (purgeRequested) in the deploy that stops declaring them, so a table no lane writes or reads leaves the catalog instead of failing the run as drift. A table is named by its whole name: a Gold one, or a Silver one that holds no row (Bronze is the original, and Silver holds what was read from it; one with rows is kept and fails the run as drift). gold.parcel_nearby_facility held what is near each parcel, worked out for every parcel ahead: GET /v1/places/{place_id}/nearby answers it when asked, and nothing read the table's documents since. gold.parcel_regulation_zone was for the zone polygons over each parcel: no run ever wrote a row of it, and what applies to a parcel is in its own document (regulations). An entry stays until that deploy has run; a table that is gone is skipped.",
     "rebuild": {
       "gold.building_profile": "2026-12-28-place-in-key",
       "gold.parcel_building_permit": "2026-12-28-place-in-key",
