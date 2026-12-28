@@ -64,7 +64,9 @@
         "floorArea": "연면적 {area}",
         "stories": "지상 {above}층 / 지하 {below}층",
         "storiesAbove": "지상 {above}층",
-        "builtYear": "{year}년 사용승인"
+        "builtYear": "{year}년 사용승인",
+        "approvedOn": "{day} 사용승인",
+        "annex": "부속건축물"
       }
     }
   },

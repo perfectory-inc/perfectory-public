@@ -43,7 +43,33 @@ describe("a parcel's buildings", () => {
       buildings: { buildings: [building("b1", 1200), building("b2", 300)], unlinked_units: [] },
       registerMasters: { records: [{ total_floor_area_m2: "1200" }], total: 1 },
     });
-    expect(folds()[1]).toEqual(["건물", "건축물 2동 · 연면적 합계 1,200㎡"]);
+    expect(folds()[1]).toEqual(["건물", "건축물 2동 · 땅 전체 연면적 1,200㎡"]);
+  });
+
+  it("says what the register says of the whole site, and which building is an annex", () => {
+    const one = { name: "", structure: null, total_area_m2: 700, units: [] };
+    const site = { parking_count: 31, building_coverage_ratio: 0.01, floor_area_ratio: 199.988 };
+    renderParcel(parcel(), {
+      buildings: {
+        site,
+        buildings: [
+          { ...one, id: "b1", purpose: "공장", approved_at: "2001-03-04", built_year: 2001 },
+          { ...one, id: "b2", purpose: "창고", is_annex: true, built_year: 1999 },
+        ],
+        unlinked_units: [],
+      },
+    });
+    // The document leaves the area out, so the buildings are not added up to it.
+    expect(folds()[1]).toEqual(["건물", "건축물 2동"]);
+    const beside = (name: string) => screen.queryByText(name)?.nextElementSibling?.textContent;
+    expect([beside("주차"), beside("건폐율"), beside("용적률"), beside("연면적")]).toEqual([
+      "31대",
+      "0.01%",
+      "199.99%",
+      undefined,
+    ]);
+    expect(screen.getByText(/2001\.03\.04 사용승인$/)).toBeTruthy();
+    expect(screen.getByText(/^부속건축물 · .*1999년 사용승인$/)).toBeTruthy();
   });
 
   it("counts the parcel's buildings, and opens the one pressed", () => {
@@ -78,7 +104,7 @@ describe("a parcel's buildings", () => {
         unlinked_units: [],
       },
     });
-    expect(folds()[1]).toEqual(["건물", "건축물 2동 · 연면적 합계 1,500㎡"]);
+    expect(folds()[1]).toEqual(["건물", "건축물 2동 · 땅 전체 연면적 1,500㎡"]);
     expect(screen.getByText("업무시설")).toBeTruthy();
     expect(screen.getByText(/지상 5층 \/ 지하 1층/)).toBeTruthy();
     expect(screen.getByText(/지상 2층/)).toBeTruthy();

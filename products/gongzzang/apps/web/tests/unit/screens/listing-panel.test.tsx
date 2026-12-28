@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FactWords } from "@/features/parcel/fact-words";
 import ListingPanel from "@/screens/find/listing-panel";
@@ -223,6 +223,30 @@ it("says its facilities once for units alike, and its description a line a parag
   const facility = await part("시설");
   expect(facility.getAllByText("층고 (m)")).toHaveLength(1);
   expect((await part("설명")).getByText(/첫 줄/).textContent).toBe("첫 줄\n둘째 줄");
+});
+
+it("says when what it offers was approved, and the parking as all of the land's", async () => {
+  const { fetchBuildings } = await import("@/lib/api/buildings");
+  const one = { ...building(300), id: "b1", register_pk: "99999-1", approved_at: "2001-03-04" };
+  vi.mocked(fetchBuildings).mockImplementation(
+    async () =>
+      ({
+        site: { parking_count: 31 },
+        buildings: [one, { ...one, register_pk: "99999-2", approved_at: null, built_year: 1999 }],
+        unlinked_units: [],
+      }) as never,
+  );
+  const whole = { pnu: PNU, building_register_key: "99999-2" };
+  const some = { pnu: PNU, building_register_key: "99999-1", area_m2: 50 };
+  open({ scope: "part", spaces: [whole, some] });
+  const facility = await part("시설");
+  expect(await facility.findByText(/1999년 사용승인/)).toBeTruthy();
+  expect(facility.getByText(/2001\.03\.04 사용승인/)).toBeTruthy();
+  expect(beside("땅 전체 주차")).toBe("31대 (건축물대장)");
+  cleanup();
+  open({ category: "land", spaces: [] });
+  await part("거래 조건");
+  expect(beside("땅 전체 주차")).toBeUndefined();
 });
 
 it("calls an industry by its name, not its code", async () => {

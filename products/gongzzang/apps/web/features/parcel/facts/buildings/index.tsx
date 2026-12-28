@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatAreaM2 } from "@perfectory/korean";
+import { formatArea, formatAreaM2 } from "@perfectory/korean";
 import { List, ListRow, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { BuildingsResponse } from "@/lib/api/buildings";
@@ -48,6 +48,7 @@ export const buildings: ParcelFact<BuildingsResponse, "buildings"> = {
             : null,
         content: (
           <Stack gap="24">
+            {answer?.site && <Site of={answer.site} />}
             {all.length + loose.length > 0 && (
               <BuildingRows pnu={parcel.pnu} all={all} loose={loose.length} />
             )}
@@ -63,6 +64,27 @@ export const buildings: ParcelFact<BuildingsResponse, "buildings"> = {
     },
   },
 };
+
+const percent = (ratio: number) =>
+  `${ratio.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}%`;
+
+/** What the register says of all that stands on the parcel together: only what it says. */
+function Site({ of }: { of: NonNullable<BuildingsResponse["site"]> }) {
+  const t = useTranslations("parcel.buildings.site");
+  const rows: [string, string | null | undefined | 0][] = [
+    [t("floorArea"), of.floor_area_m2 && formatArea(of.floor_area_m2)],
+    [t("parking"), of.parking_count && t("cars", { count: of.parking_count })],
+    [t("coverage"), of.building_coverage_ratio && percent(of.building_coverage_ratio)],
+    [t("ratio"), of.floor_area_ratio && percent(of.floor_area_ratio)],
+  ];
+  const said = rows.filter(([, value]) => value);
+  if (said.length === 0) return null;
+  return (
+    <Group title={t("title")}>
+      <Rows rows={said} />
+    </Group>
+  );
+}
 
 /** Each building in the register, and its units that no building holds; one opens its own panel. */
 function BuildingRows({
