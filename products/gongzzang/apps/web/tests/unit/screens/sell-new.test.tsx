@@ -406,6 +406,20 @@ describe("못 보냈을 때", () => {
   });
 });
 
+it("적다가 화면이 멈춰도, 다시 열면 적던 것이 그대로 나와요", async () => {
+  const { unmount } = begin({ ...LAND, step: "price" });
+  await asked(T.step.price.sale);
+  fireEvent.change(screen.getByRole("textbox", { name: /^매매가/ }), {
+    target: { value: "510000000" },
+  });
+  // 오류 화면이 이 화면의 자리에 서고, 「다시 열기」는 화면을 통째로 다시 받아요.
+  unmount();
+
+  begin();
+  await asked(T.step.price.sale);
+  expect(screen.getByRole("textbox", { name: /^매매가/ })).toHaveProperty("value", "510,000,000");
+});
+
 it("사진은 고른 차례대로 올라가고, 열리지 않는 것은 올리지 않고 바로 말해요", async () => {
   openPhotos();
   const answers = [Promise.withResolvers<string>(), Promise.withResolvers<string>()];

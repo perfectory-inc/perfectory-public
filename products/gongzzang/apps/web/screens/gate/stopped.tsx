@@ -48,10 +48,8 @@ export function Missing(): React.ReactElement {
 
 /** 화면이 열리다 멈췄어요. 서비스가 답하지 않아 물을 것을 읽지 못한 화면도 같은 말을 해요. */
 export function Broken({
-  onRetry,
   number,
 }: {
-  readonly onRetry: () => void;
   /** 문의할 때 말할 번호예요. */
   readonly number: string | undefined;
 }): React.ReactElement {
@@ -65,7 +63,8 @@ export function Broken({
           {shown}
         </Text>
       )}
-      <Button block size="l" onPress={onRetry}>
+      {/* 배포로 없어진 옛 조각은 Next 의 retry 로는 다시 받지 못해요. */}
+      <Button block size="l" onPress={() => location.reload()}>
         {t("again")}
       </Button>
       <Stack row between>
