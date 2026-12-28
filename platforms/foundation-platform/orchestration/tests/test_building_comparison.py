@@ -43,7 +43,12 @@ ROWS = {
     "gold.place_id_registry": [{"unit": "parcel", "scope": "99", "place_id": place, "status": "current",
                                 "current_code": pnu, "version_seq": 1} for place, pnu in PLACES.items()],
     "silver.legal_dong_code_current": [{"code": WAS, "current_code": NOW, "status": "current", "hops": 1}],
-    "silver.building_register_title": [title("t1", A), title("t2", FORMER), title("t3", C, purpose_name_raw="창고시설")],
+    "silver.building_register_title": [
+        title("t1", A), title("t2", FORMER), title("t3", C, purpose_name_raw="창고시설"),
+        title("t4", A, approval_year=1999, approval_date_raw="1999", height_m=9.5)],
+    "silver.building_register_master": [
+        {"mgmt_key": "m1", "pnu": C, "plot_area_m2": "1000", "building_area_m2": "300", "total_floor_area_m2": "500",
+         "building_coverage_ratio": "30", "floor_area_ratio": "50", "parking_count": "0"}],
     "silver.building_register_unit": [unit("u1", A, "t1"), unit("u2", C)],
     "silver.building_register_unit_area": [], "silver.building_register_floor": [],
     "silver.building_register_sewage_facility": [],
@@ -80,9 +85,10 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             ids = {pk: engine.execute("SELECT catalog_id(?, ?)", [kind, pk]).fetchone()[0]
                    for kind, pk in (("building", "t1"), ("building_unit", "u1"), ("building_unit", "u2"))}
         history = {"official_price_history": [{"base_date": "20990101", "price_won": 1000}]}
-        factory = {"purpose_name": "공장", "units": []}
+        factory = {"purpose_name": "공장", "built_year": None, "units": []}
         documents = [
-            (A, [{"register_pk": "t1", **factory, "units": [told_of("u1", A, **history)]}], []),
+            (A, [{"register_pk": "t1", **factory, "units": [told_of("u1", A, **history)]},
+                 {"register_pk": "t4", **factory}], []),
             (C, [{"register_pk": pk, **factory} for pk in ("t3", "t9")], [told_of("u2", C, ho_name="2호")]),
             (NOWHERE, [{"register_pk": "t8", **factory}], [])]
         prices = [(A, ids["t1"], [{"id": ids["u1"], **history}]),
@@ -113,12 +119,22 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
 
             building_comparison.ask("silver.legal_dong_code_current", "99", read, lines.append)
         told = [json.loads(line.removeprefix("building_comparison: ")) for line in lines]
+        said = {(row["part"], *row["differs"]): (row["entries"], row["places"])
+                for row in told if row["what"] == "newly says"}
+        self.assertLessEqual({
+            ("building", "built_year"): (1, 1), ("building", "height_m"): (1, 1), ("building", "is_annex"): (3, 2),
+            ("whole site", "floor_area_m2"): (1, 1), ("whole site", "building_coverage_ratio"): (1, 1),
+            ("whole site", "floor_area_ratio"): (1, 1)}.items(), said.items())
+        self.assertNotIn(("whole site", "parking_count"), said)
+        self.assertNotIn(("building", "approval_date"), said)
         self.assertEqual({(row["table"], row["part"], row["what"], *(row["differs"] or []), row["why"]):
-                          (row["entries"], row["places"]) for row in told}, {
+                          (row["entries"], row["places"]) for row in told if row["what"] != "newly says"}, {
             (BUILDINGS, "document", "same", None): (2, 2),
             (BUILDINGS, "document", "came", None): (1, 1),
             (BUILDINGS, "document", "gone", "its document is of no place"): (1, 0),
-            (BUILDINGS, "building", "same", None): (1, 1),
+            (BUILDINGS, "whole site", "came", None): (3, 3),
+            (BUILDINGS, "card of a whole site", "as its areas say", None): (1, 1),
+            (BUILDINGS, "building", "same", None): (2, 1),
             (BUILDINGS, "building", "differs", "purpose_name", None): (1, 1),
             (BUILDINGS, "building", "came", "its number is a former one of this place"): (1, 1),
             (BUILDINGS, "building", "gone", "no register row"): (1, 1),
@@ -130,8 +146,6 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             (PRICES, "priced unit", "same", None): (1, 1),
             (PRICES, "priced unit", "differs", "official_price_history", None): (1, 1),
             (PRICES, "priced unit", "gone", "its document is of no place"): (1, 0)})
-        [alike] = [row for row in told if row["part"] == "building" and row["what"] == "same"]
-        self.assertIn("dong_name", alike["added"])
         self.assertNotRegex("".join(lines), r"99999\d|홍길순|호\"")
 
     def test_a_building_is_read_once_however_many_units_it_has(self):
