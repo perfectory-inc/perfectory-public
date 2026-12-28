@@ -511,7 +511,7 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
         template
             .replace(
                 CURRENT_ROWS_COLUMNS,
-                "unit, scope, place_id, status, current_code, redirect_to, version_seq",
+                "unit, scope, place_id, status, current_code, redirect_to, now_at, version_seq",
             )
             .replace(CURRENT_ROWS_SOURCE, "copy_registry")
             .replace(CURRENT_ROWS_FILTER, filter)
@@ -520,7 +520,7 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
         "CREATE OR REPLACE TABLE copy_parcel_codes AS \
            SELECT current_code AS pnu, place_id FROM ({codes}) WHERE FALSE; \
          CREATE OR REPLACE TABLE copy_place_current AS \
-           SELECT unit, scope, place_id, status, current_code, redirect_to, version_seq \
+           SELECT unit, scope, place_id, status, current_code, redirect_to, now_at, version_seq \
            FROM ({places}) WHERE FALSE;",
         codes = current("FALSE"),
         places = place_current("FALSE"),
@@ -535,7 +535,7 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
             "INSERT INTO copy_parcel_codes SELECT current_code AS pnu, place_id FROM ({codes}) \
                WHERE status = '{status}' AND current_code IS NOT NULL; \
              INSERT INTO copy_place_current \
-               SELECT unit, scope, place_id, status, current_code, redirect_to, version_seq \
+               SELECT unit, scope, place_id, status, current_code, redirect_to, now_at, version_seq \
                FROM ({places});",
             codes = current(&filter),
             places = place_current(&filter),
@@ -578,7 +578,11 @@ fn write_parcel_copy(
     // (the rule's window over the nation at once is the statement duckdb_parquet_stage forbids).
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE copy_registry AS SELECT * FROM {registry} WHERE TRUE{scoped};",
-        registry = source(&copy.registry)?,
+        registry = with_contract_columns(
+            connection,
+            table_contract(&copy.registry)?,
+            &source(&copy.registry)?
+        )?,
     ))?;
     rank_registry(connection, copy)?;
     let regions = &contract.regions;

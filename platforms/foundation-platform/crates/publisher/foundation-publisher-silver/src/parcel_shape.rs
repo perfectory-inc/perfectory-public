@@ -33,7 +33,7 @@ pub const INPUTS: [lakehouse_domain::TableName; 3] = [PLACES_SOURCE, BRIDGE_SOUR
 pub const ELSEWHERE: &str = "shapes_elsewhere";
 
 /// The rows of `silver.parcel_boundary` that hold a shape.
-fn held() -> anyhow::Result<&'static str> {
+pub(crate) fn held() -> anyhow::Result<&'static str> {
     industrial_complex_lakehouse_contracts()
         .iter()
         .find(|contract| contract.table_name == PARCEL_SOURCE)

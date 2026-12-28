@@ -26,6 +26,8 @@
 //!   is not where the place was born, so the place's unit stays. A number the land ledger holds after
 //!   that day was given to another lot and is not bridged, nor is one the land
 //!   transfer history shows used again, or whose lot was split or merged with the change or since.
+//! - **Now at**: a parcel place that ended by a split or a merger names the place standing on its spot today
+//!   (`now_at.sql`, [`locate_ended`]). It is where to look, not the same land: no id, price or document is carried by it.
 //! - **Numbers**: every code a parcel place standing today has held, with that place
 //!   ([`build_numbers`]): what a document asked by an old number is found by.
 
@@ -40,7 +42,13 @@ use lakehouse_domain::{
     LakehouseTableContract, SILVER_LAND_FOREST_LEDGER, SILVER_LAND_TRANSFER_HISTORY,
 };
 
-use crate::{duckdb_parquet_stage::with_contract_columns, parcel_nearby_stage::Source};
+use crate::{
+    duckdb_parquet_stage::with_contract_columns,
+    parcel_marker_stage::MARKER_POINT_MACRO,
+    parcel_nearby_stage::{Source, PARCEL_SOURCE},
+    parcel_registry_stage::sql_step,
+    parcel_shape::held as held_shapes,
+};
 
 /// The parcel id registry.
 pub const REGISTRY_SOURCE: lakehouse_domain::TableName =
@@ -81,7 +89,8 @@ const REDIRECTED: &str = "redirected";
 
 /// The tables each region's build leaves, the columns of the replaced Golds before their stamps.
 const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built_registry (unit VARCHAR, scope VARCHAR, \
-    place_id VARCHAR, status VARCHAR, current_code VARCHAR, redirect_to VARCHAR); \
+    place_id VARCHAR, status VARCHAR, current_code VARCHAR, redirect_to VARCHAR, last_lon DOUBLE, \
+    last_lat DOUBLE, now_at VARCHAR); \
     CREATE OR REPLACE TABLE built_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR, \
     valid_from VARCHAR, valid_to VARCHAR, method VARCHAR);";
 
@@ -101,7 +110,7 @@ FROM code_current WHERE status = 'current' AND hops > 0;";
 /// `parcel_place_id_release.with_scope` orders them, an aggregate that spills rather than a sort of
 /// the 40M rows in memory.
 const REGISTRY_ROWS_SQL: &str = "\
-COPY (SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to, method, recorded_at_utc \
+COPY (SELECT parcel_id, pnu, status, valid_from, valid_to, redirect_to, method, recorded_at_utc, to_snapshot_id \
   FROM @registry@ WHERE to_snapshot_id IN (@served@) AND id_rules_version = '@rules@') \
   TO '@dir@/registry_read.parquet' (FORMAT parquet); \
 COPY (WITH spooled AS (SELECT * FROM read_parquet('@dir@/registry_read.parquet')), \
@@ -114,6 +123,33 @@ COPY (WITH spooled AS (SELECT * FROM read_parquet('@dir@/registry_read.parquet')
   TO '@dir@/registry_rows.parquet' (FORMAT parquet); \
 CREATE OR REPLACE VIEW registry_rows AS SELECT * FROM read_parquet('@dir@/registry_rows.parquet');";
 
+/// Where a registry row stands among its id's, the newest first.
+const NEWEST_ROW_SQL: &str = "row_number() OVER (PARTITION BY parcel_id ORDER BY recorded_at_utc DESC NULLS LAST, \
+    CASE WHEN status = '@current@' THEN 0 ELSE 1 END, coalesce(valid_to, valid_from) DESC NULLS LAST)";
+
+/// `ended_places`: the parcel places the registry has as ended, each with its last number and the edition it was gone
+/// from; where each stood and what stands there now are [`locate_ended`]'s.
+const ENDED_PLACES_SQL: &str = "\
+CREATE OR REPLACE TEMP TABLE ended_places AS \
+SELECT parcel_id AS place_id, pnu, to_snapshot_id AS closed_in, CAST(NULL AS DOUBLE) AS last_lon, \
+  CAST(NULL AS DOUBLE) AS last_lat, CAST(NULL AS VARCHAR) AS now_at \
+FROM (SELECT *, @newest_row@ AS n FROM registry_rows \
+      WHERE parcel_id IN (SELECT parcel_id FROM registry_rows WHERE status = '@historic@')) \
+WHERE n = 1 AND status = '@historic@';";
+
+/// What the last release found of the ended places ([`load_located`]).
+const LOCATED_SQL: &str = "\
+CREATE OR REPLACE TEMP TABLE located_before AS SELECT * FROM (@rows@) WHERE last_lon IS NOT NULL; \
+UPDATE ended_places SET last_lon = b.last_lon, last_lat = b.last_lat, \
+  now_at = CASE WHEN @same@ AND b.now_at IN ( \
+    SELECT parcel_id FROM (SELECT parcel_id, status, @newest_row@ AS n FROM registry_rows \
+      WHERE parcel_id IN (SELECT now_at FROM located_before)) \
+    WHERE n = 1 AND status = '@current@') THEN b.now_at END \
+FROM located_before b WHERE b.place_id = ended_places.place_id; \
+DROP TABLE located_before;";
+
+const NOW_AT_SQL: &str = include_str!("place_id_release_stage/now_at.sql");
+
 const FORMER_NUMBERS_SQL: &str = include_str!("place_id_release_stage/former_numbers.sql");
 
 /// One region's registry and bridge from `registry_rows` and `former_numbers`, inserted into the built tables.
@@ -124,10 +160,10 @@ const FORMER_NUMBERS_SQL: &str = include_str!("place_id_release_stage/former_num
 const PARCEL_SCOPE_SQL: &str = "\
 INSERT INTO built_registry \
 SELECT '@unit@', scope, parcel_id, status, \
-  CASE WHEN status = '@current@' THEN pnu END, CASE WHEN status = '@redirected@' THEN redirect_to END \
-FROM (SELECT *, row_number() OVER (PARTITION BY parcel_id ORDER BY recorded_at_utc DESC NULLS LAST, \
-        CASE WHEN status = '@current@' THEN 0 ELSE 1 END, coalesce(valid_to, valid_from) DESC NULLS LAST) AS n \
-      FROM registry_rows WHERE scope = '@scope@') \
+  CASE WHEN status = '@current@' THEN pnu END, CASE WHEN status = '@redirected@' THEN redirect_to END, \
+  e.last_lon, e.last_lat, e.now_at \
+FROM (SELECT *, @newest_row@ AS n FROM registry_rows WHERE scope = '@scope@') r \
+  LEFT JOIN (SELECT place_id, last_lon, last_lat, now_at FROM ended_places) e ON e.place_id = r.parcel_id \
 WHERE n = 1; \
 CREATE OR REPLACE TEMP TABLE scope_periods AS \
 SELECT scope, parcel_id AS place_id, pnu AS code, opened AS valid_from, \
@@ -325,6 +361,14 @@ pub fn load_parcel_rows(
             ("dir", &dir_text),
         ],
     ))?;
+    connection.execute_batch(&fill(
+        ENDED_PLACES_SQL,
+        &[
+            ("newest_row", NEWEST_ROW_SQL),
+            ("current", CURRENT),
+            ("historic", HISTORIC),
+        ],
+    ))?;
     let regions = connection
         .prepare(
             "SELECT scope, CAST(count(DISTINCT parcel_id) AS UBIGINT) FROM registry_rows \
@@ -386,8 +430,125 @@ pub fn load_former_numbers(connection: &Connection, source: &Source<'_>) -> anyh
     )
 }
 
+/// How many parcels ended, and of how many the spot, or what stands there today, is not found.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+pub struct Located {
+    /// The parcels that ended.
+    pub places: u64,
+    /// Those no edition drew before they ended.
+    pub unplaced: u64,
+    /// Those on whose spot the served edition draws no lot, the unplaced among them.
+    pub unanswered: u64,
+}
+
+/// What the last release (`table`, its rows as a relation) found of the ended places, for [`locate_ended`].
+///
+/// The point an ended lot stood on never changes, so it is taken over whatever this build is of. The place standing
+/// there is taken over only by a build of `same` edition and code, and while that place stands.
+///
+/// # Errors
+/// Returns an error when the registry keeps no versions or `DuckDB` refuses the statement.
+pub fn load_located(
+    connection: &Connection,
+    registry: &'static LakehouseTableContract,
+    table: &str,
+    same: bool,
+) -> anyhow::Result<()> {
+    let rows = registry
+        .current_row_latest()
+        .context("the registry keeps no versions of its rows")?
+        .current_rows_sql(
+            &with_contract_columns(connection, registry, table)?,
+            &["place_id", "last_lon", "last_lat", "now_at"],
+            &format!("unit = '{PARCEL_UNIT}' AND place_id IN (SELECT place_id FROM ended_places)"),
+        );
+    connection.execute_batch(&fill(
+        LOCATED_SQL,
+        &[
+            ("same", &same.to_string()),
+            ("rows", &rows),
+            ("newest_row", NEWEST_ROW_SQL),
+            ("current", CURRENT),
+        ],
+    ))?;
+    Ok(())
+}
+
+/// Finds the place standing today on the spot of each ended one (`now_at.sql`), in the edition `served`, once
+/// [`load_parcel_rows`] has read the registry and [`load_located`] what the last release found.
+///
+/// The connection holds the `spatial` extension.
+///
+/// # Errors
+/// Returns an error when an edition is not plain or the boundaries cannot be read.
+pub fn locate_ended(
+    connection: &Connection,
+    source: &Source<'_>,
+    served: &str,
+) -> anyhow::Result<Located> {
+    ensure!(
+        is_plain(served),
+        "the edition {served:?} is not a plain snapshot id"
+    );
+    let parcels = source.of(PARCEL_SOURCE.as_str())?;
+    let run = |step: &str, edition: &str| -> anyhow::Result<()> {
+        Ok(connection.execute_batch(&fill(
+            sql_step(NOW_AT_SQL, step)?,
+            &[
+                ("newest_row", NEWEST_ROW_SQL),
+                ("parcels", &parcels),
+                ("held", held_shapes()?),
+                ("served", served),
+                ("edition", edition),
+                ("current", CURRENT),
+            ],
+        ))?)
+    };
+    let last_shapes_of = |wanted: &str| -> anyhow::Result<()> {
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE wanted_shapes AS SELECT place_id FROM ended_places WHERE {wanted};"
+        ))?;
+        run("last_editions", "")?;
+        let editions = connection
+            .prepare("SELECT DISTINCT edition FROM last_editions ORDER BY edition")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        for edition in editions {
+            ensure!(
+                is_plain(&edition),
+                "the edition {edition:?} is not a plain snapshot id"
+            );
+            run("last_shapes", &edition)?;
+        }
+        Ok(())
+    };
+    connection.execute_batch(MARKER_POINT_MACRO)?;
+    last_shapes_of("last_lon IS NULL")?;
+    run("points", "")?;
+    run("lots_at_points", "")?;
+    last_shapes_of("now_at IS NULL AND place_id NOT IN (SELECT place_id FROM lots_now)")?;
+    run("lots_over_shapes", "")?;
+    run("places", "")?;
+    let counts = connection.query_row(
+        "SELECT count(*)::UBIGINT, count(*) FILTER (WHERE last_lon IS NULL)::UBIGINT, \
+           count(*) FILTER (WHERE now_at IS NULL)::UBIGINT FROM ended_places",
+        [],
+        |row| {
+            Ok(Located {
+                places: row.get(0)?,
+                unplaced: row.get(1)?,
+                unanswered: row.get(2)?,
+            })
+        },
+    )?;
+    connection.execute_batch(
+        "DROP TABLE wanted_shapes; DROP TABLE last_editions; DROP TABLE last_shapes; DROP TABLE lots_now;",
+    )?;
+    Ok(counts)
+}
+
 /// Builds region `scope` of the parcel unit into the built tables ([`load_remap`],
-/// [`create_built`], [`load_parcel_rows`] and [`load_former_numbers`] first).
+/// [`create_built`], [`load_parcel_rows`], [`load_former_numbers`] and [`locate_ended`] first).
 ///
 /// # Errors
 /// Returns an error when `scope` is not two digits or `DuckDB` refuses the statement.
@@ -399,6 +560,7 @@ pub fn build_parcel_scope(connection: &Connection, scope: &str) -> anyhow::Resul
     connection.execute_batch(&fill(
         PARCEL_SCOPE_SQL,
         &[
+            ("newest_row", NEWEST_ROW_SQL),
             ("unit", PARCEL_UNIT),
             ("scope", scope),
             ("current", CURRENT),
@@ -744,7 +906,10 @@ pub fn insert_admin(
             id,
             status,
             code,
-            redirect
+            redirect,
+            None::<f64>,
+            None::<f64>,
+            None::<&str>
         ])?;
     }
     appender.flush()?;

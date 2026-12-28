@@ -174,6 +174,38 @@ async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
     Ok(())
 }
 
+/// The spot of a parcel that ended has a parcel today, and one that stands is on its own; a copy written before the
+/// column answers for those that stand.
+#[tokio::test]
+async fn every_parcel_place_names_the_one_standing_on_its_spot() -> Outcome {
+    for (more, ended) in [
+        (
+            "INSERT INTO place_current VALUES ('parcel', '99', 'p4', 'historic', NULL, NULL, 5), \
+               ('parcel', '99', 'p5', 'redirected', NULL, 'p4', 5);",
+            serde_json::Value::Null,
+        ),
+        (
+            "ALTER TABLE place_current ADD COLUMN now_at VARCHAR; \
+             INSERT INTO place_current VALUES ('parcel', '99', 'p4', 'historic', NULL, NULL, 5, 'p2'), \
+               ('parcel', '99', 'p5', 'redirected', NULL, 'p4', 5, NULL);",
+            "p2".into(),
+        ),
+    ] {
+        let (state, _dir) = state_over(more, None)?;
+        let app = router(state);
+        for (place, there) in [
+            ("p1", "p1".into()),
+            ("p3", "p1".into()),
+            ("p4", ended.clone()),
+            ("p5", ended.clone()),
+        ] {
+            let (_, _, answer) = get(&app, &format!("/v1/places/{place}")).await?;
+            assert_eq!(answer["now_at"], there, "{place}: {answer}");
+        }
+    }
+    Ok(())
+}
+
 /// `p2` stands inside c1; c2 lies beside it. `more` changes the copy.
 async fn complex_of_p2(more: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     let (app, _dir) = service_with(more)?;
