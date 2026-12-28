@@ -167,8 +167,6 @@ class InTheCodeLocation(unittest.TestCase):
     def test_the_approved_rebuilds_sensor_is_defined_only_while_an_approval_names_a_load_s_code_version(self):
         # Coordinator 2026-12-19: the January run asks each approved load and each load below it once (approved_rebuilds).
         module, collect_lane = collectors.load()
-        names = {sensor.name for sensor in module.defs.get_repository_def().sensor_defs}
-        self.assertNotIn(module.approved_rebuilds.SENSOR, names, "no approval, no sensor: the deployment's names stay")
         job_id = "industrial_land_sale_notice_silver"
         graph = module.defs.get_repository_def().asset_graph
         version = graph.get(dagster.AssetKey(["iceberg", "silver", "industrial_land_sale_notice_attachment"])).code_version
@@ -186,6 +184,10 @@ class InTheCodeLocation(unittest.TestCase):
                 lane: {"version": approved, "approved": "owner 2027-01", "max_cost_usd": 0.1}
                 for lane, approved in approvals.items()}
             return platform
+
+        module, _ = collectors.load(contract=lambda: approving({}))
+        names = {sensor.name for sensor in module.defs.get_repository_def().sensor_defs}
+        self.assertNotIn(module.approved_rebuilds.SENSOR, names, "no approval, no sensor: the deployment's names stay")
 
         # A lane of a collection never read to its end waits for it (contract after_whole).
         deals = "rt_molit_real_transaction_silver"
