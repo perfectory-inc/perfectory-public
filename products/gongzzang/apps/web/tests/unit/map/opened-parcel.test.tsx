@@ -3,7 +3,8 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { bringToSight } from "@/lib/map/bring-to-sight";
-import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
+import { useOpenedParcel, usePressInSight } from "@/lib/map/use-opened-parcel";
+import { useMapStore } from "@/stores/map";
 
 const NOW = "9999900501107370000";
 const BEFORE = "9999900502107370000";
@@ -138,4 +139,32 @@ it.each([
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(told).toEqual([]);
   expect(marked.at(-1)).toContain(NOW);
+});
+
+it.each([
+  ["moves once, to beside the panel that opened over the press", 300, [["pan", [100, 400]]]],
+  ["stays when the press is seen beside the panel", 700, []],
+])("%s", (_, lon, moves) => {
+  const { map, told } = mapAt(16);
+  const bring = (to: { lat: number; lon: number }) => void bringToSight(map, container, to);
+  const { rerender } = renderHook(({ opened }) => usePressInSight(opened, bring), {
+    initialProps: { opened: undefined as string | undefined },
+  });
+  useMapStore.setState({ pressed: { id: BEFORE, at: { lat: 400, lon } } });
+  rerender({ opened: BEFORE });
+  expect(told).toEqual(moves);
+  // It turns out to be called otherwise, is closed, and is opened again from elsewhere.
+  for (const opened of [NOW, undefined, BEFORE]) rerender({ opened });
+  expect(told).toEqual(moves);
+});
+
+it("forgets a press on what was open already", () => {
+  const { map, told } = mapAt(16);
+  const bring = (to: { lat: number; lon: number }) => void bringToSight(map, container, to);
+  const { rerender } = renderHook(({ opened }) => usePressInSight(opened, bring), {
+    initialProps: { opened: NOW as string | undefined },
+  });
+  useMapStore.setState({ pressed: { id: NOW, at } });
+  for (const opened of [undefined, NOW]) rerender({ opened });
+  expect(told).toEqual([]);
 });

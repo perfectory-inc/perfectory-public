@@ -26,6 +26,11 @@ export interface MapLayers {
 interface MapState {
   /** 찾기가 지도를 보낸 자리. 바뀔 때마다 지도가 그리로 가요. */
   readonly focus: { readonly lat: number; readonly lon: number } | null;
+  /** 지도에서 눌러 연 것과 누른 자리. 열린 판이 여기를 덮으면 지도가 비켜요. */
+  readonly pressed: {
+    readonly id: string;
+    readonly at: { readonly lat: number; readonly lon: number };
+  } | null;
   /** 지도가 마지막에 선 자리: 다른 화면에 다녀와도 여기서 이어 봐요. */
   readonly spot: Spot | null;
   /** 「내 위치」로 간 자리. 지도가 여기 서 있는 동안은 주소에 적지 않아요: 주소는 남에게 보내기도 해요. */
@@ -56,6 +61,7 @@ interface MapState {
 
 export const useMapStore = create<MapState>(() => ({
   focus: null,
+  pressed: null,
   spot: null,
   me: null,
   box: undefined,
