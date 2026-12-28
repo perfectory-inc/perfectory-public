@@ -44,10 +44,10 @@ use lakehouse_domain::{
 
 use crate::{
     duckdb_parquet_stage::with_contract_columns,
+    input_source::Source,
     parcel_marker_stage::MARKER_POINT_MACRO,
-    parcel_nearby_stage::{Source, PARCEL_SOURCE},
     parcel_registry_stage::sql_step,
-    parcel_shape::held as held_shapes,
+    parcel_shape::{held as held_shapes, PARCEL_SOURCE},
 };
 
 /// The parcel id registry.

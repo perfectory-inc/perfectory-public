@@ -176,7 +176,7 @@ impl LakehouseTableContract {
     /// whole of `source` and `filter` only restricts which of its rows are read: a filter before the
     /// choice would make an older edition look newest where the newest holds no row. One scan of
     /// `source` (window aggregates, no self-join): a pinned R2 table read twice cost a production run
-    /// 46 minutes on 2026-11-19 (`parcel_nearby_stage::current_rows`). SQL cannot refuse two
+    /// 46 minutes on 2026-11-19. SQL cannot refuse two
     /// editions tied on every column; a reader that must not read both counts the editions per group
     /// it read, as [`Self::newest_edition_rows`] refuses them.
     #[must_use]

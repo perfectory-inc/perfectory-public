@@ -32,11 +32,11 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::Value;
 
 use crate::auction_placement_stage as placement;
+use crate::input_source::Source;
 use crate::kind_versions_stage::{
     elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
     CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
 };
-use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The rounds (the item list).

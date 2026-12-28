@@ -16,8 +16,8 @@ use lakehouse_domain::{
 use crate::{
     dataset_stage::{columns_of, contract, folder_file, is_free, reads_only, Definition, Split},
     duckdb_parquet_stage::{duckdb_type, with_contract_columns, LAKEHOUSE_CATALOG},
+    input_source::{InputPins, Source},
     kind_versions_stage::is_plain,
-    parcel_nearby_stage::{NearbyPins, Source},
     row_fold::content_columns,
     whole_table_stage::{WholeBuilt, WholeTableStage},
 };
@@ -259,7 +259,7 @@ impl WholeTableStage for WholeDataset {
         pins: &BTreeMap<String, i64>,
         published_at_utc: &str,
     ) -> anyhow::Result<WholeBuilt> {
-        let pins = NearbyPins(pins.clone());
+        let pins = InputPins(pins.clone());
         let source_snapshot_id = self
             .inputs
             .iter()

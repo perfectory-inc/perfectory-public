@@ -23,11 +23,11 @@ use serde_json::Value;
 
 use crate::{
     duckdb_parquet_stage::{duckdb_type, open_engine, with_contract_columns},
+    input_source::Source,
     kind_versions_stage::{
         current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX,
         CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
     },
-    parcel_nearby_stage::Source,
     place_id_join::{official_pnus_sql, BRIDGE_SOURCE},
     row_fold::{changed_keys_sql, content_columns},
 };

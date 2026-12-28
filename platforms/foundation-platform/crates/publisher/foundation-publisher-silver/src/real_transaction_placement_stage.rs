@@ -16,7 +16,7 @@ use lakehouse_domain::{
 };
 use serde_json::Value;
 
-use crate::parcel_nearby_stage::Source;
+use crate::input_source::Source;
 
 /// The version of the rows this module shapes.
 ///

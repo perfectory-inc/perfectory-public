@@ -1446,7 +1446,7 @@ pub(crate) async fn planned_inputs(
 /// The current tables a run reads beside its inputs: for each pinned input that
 /// keeps one, the snapshot of its current table that holds the input's current rows at its pin
 /// (`IcebergRestCatalog::load_current_pin`), under the current table's name. They are no pins of
-/// the build (the current table's rows are its input's at that pin): the run's `NearbyPins` carry
+/// the build (the current table's rows are its input's at that pin): the run's `InputPins` carry
 /// them, and its commit records them apart ([`CURRENT_SNAPSHOTS_PROPERTY`]).
 ///
 /// `Ok(Err(why))` when an input's current table stands at none: the run reads no history in its

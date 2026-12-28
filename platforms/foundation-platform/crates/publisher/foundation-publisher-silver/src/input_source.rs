@@ -1,0 +1,147 @@
+//! Where a build reads its inputs: each table of the lakehouse at the snapshot its run pinned, or the
+//! tables a test holds itself.
+
+use std::collections::BTreeMap;
+
+use anyhow::{ensure, Context};
+use duckdb::Connection;
+use lakehouse_domain::{
+    LakehouseTableContract, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
+};
+
+use crate::duckdb_parquet_stage::with_contract_columns;
+
+/// The version of the rows this module reads.
+///
+/// Raise it in the change that changes which rows a build is given. Every lane whose code reaches
+/// this module counts it in its code version, so Dagster re-runs them.
+pub const CODE_VERSION: &str = "1";
+
+/// The snapshot each input is read at, by table name.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct InputPins(pub BTreeMap<String, i64>);
+
+impl InputPins {
+    /// The pin of `table`.
+    ///
+    /// # Errors
+    /// Returns an error when `table` is not pinned.
+    pub fn of(&self, table: &str) -> anyhow::Result<i64> {
+        self.0
+            .get(table)
+            .copied()
+            .with_context(|| format!("the run has no pin for {table}"))
+    }
+}
+
+/// Where the build reads each input: a table reference for `DuckDB`.
+pub enum Source<'a> {
+    /// The lakehouse attached as `catalog`, each table at its pin.
+    Pinned {
+        /// The attached catalog's name.
+        catalog: &'a str,
+        /// The snapshot of each input.
+        pins: &'a InputPins,
+    },
+    /// Tables of the connection itself, named `<namespace>_<table>` (the tests' inputs).
+    Local,
+}
+
+impl Source<'_> {
+    /// The reference `DuckDB` reads `table` through.
+    ///
+    /// # Errors
+    /// Returns an error when the catalog is not a plain identifier or `table` is not pinned.
+    pub fn of(&self, table: &str) -> anyhow::Result<String> {
+        ensure!(
+            table.split('.').count() == 2
+                && table
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'.'),
+            "{table} is not namespace.table"
+        );
+        match self {
+            Self::Pinned { catalog, pins } => {
+                ensure!(
+                    !catalog.is_empty()
+                        && catalog
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'),
+                    "the catalog must be a plain identifier"
+                );
+                Ok(crate::duckdb_parquet_stage::table_at_in(
+                    catalog,
+                    table,
+                    lakehouse_infrastructure::SnapshotPin::tagged(
+                        pins.of(table)?,
+                        lakehouse_infrastructure::reader_tag!("foundation-gold-input-"),
+                    ),
+                )?)
+            }
+            Self::Local => Ok(table.replace('.', "_")),
+        }
+    }
+
+    /// The reference `DuckDB` reads `table` through for its current rows: its current table at the
+    /// snapshot the run pinned beside the table's (under the current table's
+    /// name, where it stood at the table's pin), else the table at its pin ([`Self::of`]) when it
+    /// keeps no versions per key.
+    ///
+    /// The contract's rule over either is the table's current rows: a current table holds one row
+    /// per key (every row tied newest, where the rule keeps ties) and no removal, so the rule keeps
+    /// all of it. A versioned table is never read by its rule over its history (fail-closed,
+    /// coordinator 2026-12-18): the run pinned its current table, or it was held before it read
+    /// (`gold_versions_commit::current_pins`).
+    ///
+    /// # Errors
+    /// As [`Self::of`], and refuses a versioned table whose current table the run did not pin.
+    pub fn current(&self, table: &str) -> anyhow::Result<String> {
+        if let Self::Pinned { catalog, pins } = self {
+            let current =
+                lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
+                    .and_then(LakehouseTableContract::current_table);
+            if let Some(current) = current {
+                let name = current.table_name.as_str();
+                let snapshot = pins.0.get(name).with_context(|| {
+                    format!("current-table-unbuilt {name}: the run pinned no snapshot of it, and {table}'s history is not read in its place")
+                })?;
+                return crate::duckdb_parquet_stage::table_at_in(
+                    catalog,
+                    name,
+                    // The snapshot the current table's last follow left, resolved by this run a
+                    // moment before (`IcebergRestCatalog::load_current_pin`).
+                    lakehouse_infrastructure::SnapshotPin::head(*snapshot),
+                );
+            }
+        }
+        self.of(table)
+    }
+
+    /// The current rows of `contract`'s table as SQL text, projecting `columns` among the keys
+    /// `filter` keeps: the rows of its current table as they are, or its rule over a table read
+    /// without one. A column the table gained after the pinned snapshot reads as NULL.
+    ///
+    /// # Errors
+    /// As [`Self::current`], and refuses a table that keeps no versions per key.
+    pub(crate) fn current_rows_sql(
+        &self,
+        connection: &Connection,
+        contract: &LakehouseTableContract,
+        columns: &[&str],
+        filter: &str,
+    ) -> anyhow::Result<String> {
+        let table = contract.table_name.as_str();
+        let rule = contract
+            .current_rows_sql_template()
+            .with_context(|| format!("{table} keeps no versions per key"))?;
+        let read = with_contract_columns(connection, contract, &self.current(table)?)?;
+        Ok(match self {
+            // `current` read the current table: it refuses the history in its place.
+            Self::Pinned { .. } => contract.current_table_rows_sql(&read, columns, filter),
+            Self::Local => rule
+                .replace(CURRENT_ROWS_COLUMNS, &columns.join(", "))
+                .replace(CURRENT_ROWS_FILTER, filter)
+                .replace(CURRENT_ROWS_SOURCE, &read),
+        })
+    }
+}

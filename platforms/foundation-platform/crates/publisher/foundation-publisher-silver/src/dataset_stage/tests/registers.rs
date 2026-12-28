@@ -169,8 +169,8 @@ fn a_register_master_document_carries_exactly_the_registry_s_fields() -> anyhow:
 /// tables, so a 시도 only the head holds is diffed against an empty build.
 #[test]
 fn a_spool_is_loaded_one_sido_at_a_time_and_an_absent_sido_loads_empty() -> anyhow::Result<()> {
+    use crate::input_source::Source;
     use crate::kind_versions_stage::{load_region, spool};
-    use crate::parcel_nearby_stage::Source;
     let connection = Connection::open_in_memory()?;
     load(&connection, &sites())?;
     let dir = tempfile::tempdir()?;
