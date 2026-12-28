@@ -1295,7 +1295,7 @@ WHERE NOT contains(coalesce(jibun_raw, ''), '*')
 WHERE contains(coalesce(jibun_raw, ''), '*') AND hash(concat_ws('|', dataset_slug, deal_ym, row_key)) % @slices@ = @at@
 
 --! built
-WHERE contains(coalesce(jibun_raw, ''), '*') AND dataset_slug <> 'real_transaction_land_trade'
+  AND dataset_slug <> 'real_transaction_land_trade'
 
 --! differing
 SEMI JOIN kept.main.met m ON m.row_id = concat_ws('|', d.dataset_slug, d.deal_ym, d.row_key) AND m.what NOT IN ('같음', '땅 없이 여러 줄이던 것')
@@ -1439,5 +1439,6 @@ SELECT o.dataset_slug, CASE WHEN o.answer = n.answer THEN '같음' WHEN o.pnus I
     WHEN o.pnus <> n.pnus THEN CASE WHEN list_has_any(o.pnus, n.pnus) THEN '땅 일부가 달라짐' ELSE '땅이 달라짐' END
     WHEN o.placed_on <> n.placed_on THEN '등급만 달라짐' ELSE '수만 다름' END AS what,
   CASE WHEN o.pnus IS NOT NULL THEN split_part(o.placed_on[1], ' ', 2) END AS was, CASE WHEN n.pnus IS NOT NULL THEN split_part(n.placed_on[1], ' ', 2) END AS now,
-  count(*) AS deals, count(t.pnu) AS known, count(*) FILTER (WHERE list_contains(o.pnus, t.pnu)) AS right_was, count(*) FILTER (WHERE list_contains(n.pnus, t.pnu)) AS right_now
+  count(*) AS deals, count(t.pnu) AS known, count(*) FILTER (WHERE list_contains(o.pnus, t.pnu)) AS right_was, count(*) FILTER (WHERE list_contains(n.pnus, t.pnu)) AS right_now,
+  count(*) FILTER (WHERE list_contains(o.pnus, t.pnu) AND NOT coalesce(list_contains(n.pnus, t.pnu), false)) AS right_lost
 FROM a_new o JOIN a_dated n USING (row_id) LEFT JOIN sold_to t USING (row_id) GROUP BY ALL ORDER BY ALL

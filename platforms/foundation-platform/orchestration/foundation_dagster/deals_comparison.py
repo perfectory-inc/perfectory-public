@@ -1,9 +1,8 @@
-"""Two questions of production, asked once and deleted with this file and its SQL. `ask`: of one 시도's deals, which are
-placed elsewhere by the rules that hang a deal on its place than by the rules in force, and which step between the two
-moved each. `ask_years`: which of them move again once a building's approval date that is a year alone tells its year.
-contract_check.py asks them beside the checks of a small table, as the reader principal, which writes nothing; what they
-read and place stands in a file on the run's own disk. The run's log holds counts and reasons, never a deal, a lot or an
-address."""
+"""One question of production, asked once and deleted with this file and its SQL: of one 시도's deals, which are placed
+elsewhere by the rules that hang a deal on its place than by the rules in force, which step between the two moved each,
+and which move again once a building's approval date that is a year alone tells its year. contract_check.py asks it
+beside the checks of a small table, as the reader principal, which writes nothing; what it reads and places stands in a
+file on the run's own disk. The run's log holds counts and reasons, never a deal, a lot or an address."""
 
 import contextlib
 import json
@@ -27,7 +26,7 @@ SIDES = {
     "code": ("new", "kept.code,kept.main"),
     "full": ("new", "kept.full,kept.main"),
     "new": ("new", "kept.new,kept.main"),
-    "dated": ("new", "kept.dated,kept.main"),  # `new`, with the years `ask_years` asks of
+    "dated": ("new", "kept.dated,kept.main"),  # `new`, with those years filled in
 }
 
 
@@ -105,33 +104,27 @@ def opened(table, sido, read, log):
 
 def ask(table, sido, slices, minutes, read, log):
     """What the new rules move in `sido`, asked beside the checks of `table`. The deals that give their lot come first,
-    then the masked ones in `slices` drawn by their names' hash, so those done in `minutes` stand for all."""
+    then the masked ones in `slices` drawn by their names' hash, so those done in `minutes` stand for all. Those of a
+    building are placed again by the years filled in, which a land deal's scoring does not read; `known` are the ones
+    whose lot the sale after the deal tells by itself."""
     began = time.monotonic()
     with opened(table, sido, read, log) as step:
-        for side in ("old", "day", "code", "full", "new"):
+        step("years", TEXT["years"])
+        for side in SIDES:
             step(f"lots {side}", lots(side))
         # First, as the old rule follows a number only when one of these gives it.
         step("deals that give their lot", slice_of(TEXT["written"], TEXT["carry"]))
         done = 0
         while done < slices and time.monotonic() - began < 60 * minutes:
-            step(f"masked deals {done + 1}/{slices}", slice_of(filled(TEXT["masked"], {"slices": slices, "at": done})))
+            which = filled(TEXT["masked"], {"slices": slices, "at": done})
+            step(f"masked deals {done + 1}/{slices}", slice_of(which))
+            step(f"years of masked deals {done + 1}/{slices}", placed("dated", which + TEXT["built"])
+                 + filled(TEXT["told by years"], {"pairs": TEXT["pairs"]}))
             done += 1
         log(f"{NAME}: " + json.dumps({"sido": sido, "step": "ended", "masked slices done": done, "of": slices,
                                       "seconds": round(time.monotonic() - began)}))
 
 
-def ask_years(table, sido, read, log):
-    """What the years move in `sido`, asked beside the checks of `table`: the masked deals of a building, as a land
-    deal's scoring reads no year. `known` are those whose lot the sale after the deal tells by itself."""
-    with opened(table, sido, read, log) as step:
-        step("years", TEXT["years"])
-        for side in ("new", "dated"):
-            step(f"lots {side}", lots(side))
-        step("deals of a building", placed("new", TEXT["built"]) + placed("dated", TEXT["built"])
-             + filled(TEXT["told by years"], {"pairs": TEXT["pairs"]}))
-
-
-# {the table a run names: the question}. Small tables, so that a run can ask one question of one 시도 alone.
+# {the table a run names: the question}. Small tables, so that a run can ask of one 시도 alone.
 ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15),
-        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 21),
-        "silver.legal_dong_code_current": partial(ask_years, "silver.legal_dong_code_current", "36")}
+        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 21)}
