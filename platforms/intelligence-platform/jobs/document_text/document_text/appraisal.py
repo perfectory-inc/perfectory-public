@@ -1,5 +1,5 @@
-"""The pages of an appraisal that a screen may open: those whose every letter is known and that tell none of four things
-of a person: a resident number, a birth date, a telephone of their own and an account.
+"""The pages of an appraisal that a screen may open: those whose every letter is known and that tell none of five things
+of a person: a resident number, a birth date, a telephone of their own, an account and the home they live in.
 
 The debtor's papers are bound in with it, so what holds a page back is asked of every page whatever it is. What is known
 of a page is what its text says, so a page on which letters stand that its text does not say, drawn as lines or as a
@@ -16,7 +16,7 @@ import unicodedata
 from pathlib import Path
 
 from .extract import draw_page, pdf_page_words, read_image
-from .person import beside_a_name, named
+from .person import at_home, beside_a_name, named
 
 # A title stands within this many letters of the page's head.
 HEAD = 160
@@ -69,6 +69,7 @@ def tells_of_a_person(text: str) -> bool:
     return (
         named(text)
         or beside_a_name(text)
+        or at_home(text)
         or MOBILE.search(text) is not None
         or ACCOUNT.search(text) is not None
         or SPOKEN_OF.search(solid(text)) is not None

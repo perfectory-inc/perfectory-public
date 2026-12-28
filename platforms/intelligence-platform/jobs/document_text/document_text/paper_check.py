@@ -68,7 +68,7 @@ SPEAKS_OF_BIRTH = re.compile(r"생\s?년\s?\S\s?일|주\s?민\s?(?:\S\s?법\s?�
 
 
 def named(text: str) -> bool:
-    return person.named(text) or person.beside_a_name(text) or household.names_a_resident(text) or _own_telephone(text)
+    return person.named(text) or person.beside_a_name(text) or person.at_home(text) or household.names_a_resident(text) or _own_telephone(text)
 
 
 def _own_telephone(text: str) -> bool:

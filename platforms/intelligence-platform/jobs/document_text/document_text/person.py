@@ -34,6 +34,21 @@ NAMES = re.compile(
         *("점유자", "신청인", "상속인", "보증인", "배우자", "매도인", "매수인"),
     )
 )
+# A register's column of who holds a right. In it a person's name stands after what they are, or ends its line; the home
+# they live in follows, a company's address follows a longer name or one that says what it is.
+HOLDERS = re.compile(r"권\s?리\s?자\s?및\s?기\s?타\s?사\s?항|등\s?기\s?명\s?의\s?인|【\s*[갑을]\s*구\s*】")
+_HOME = (
+    r"(?:(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주)[가-힣]{0,6}|[가-힣]{1,4}시)"
+    r"[ \t]+[가-힣\d]+[시군구읍면동로길](?![가-힣])"
+)
+_NUMBER = rf"(?:[ \t]+\d{{6}}\s?[{DASH}]\s?[\d{MASK}]+)?[ \t]*"
+_NEXT_LINE = r"\n(?:[^\n]{0,24}[^\n가-힣])?"
+AT_HOME = re.compile(
+    rf"(?:채\s?무\s?자|소\s?유\s?자|공\s?유\s?자|권\s?리\s?자|채\s?권\s?자|[가-힣]*권자|수익자|위탁자)[ \t]+[가-힣]{{2,4}}(?<!은행|회사|조합|금고|신탁|공사|공단|보험)"
+    rf"{_NUMBER}(?:{_NEXT_LINE}|[ \t]+){_HOME}"
+    r"|(?<![가-힣])(?!임야)[강고곽구권길김나남노도류마문민박방배백변봉서석선설성손송신심안양엄여염오옥우원위유육윤이인임장전정제조주지진차채천최추탁태하한함허현형홍황][가-힣]{1,3}"
+    rf"(?<!은행|회사|조합|금고|신탁|공사|공단|보험|지점|설정|이전|계약|보존|소유|지분){_NUMBER}{_NEXT_LINE}{_HOME}"
+)
 # How far above and below its line a day's column of names is looked for.
 NEAR_LINES = 3
 
@@ -68,6 +83,12 @@ def beside_a_name(text: str) -> bool:
             if grown and NAMES.search("\n".join(lines[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1])):
                 return True
     return False
+
+
+def at_home(text: str) -> bool:
+    """A person's name with their home under it, as a register writes who holds a right. A company's address and the
+    property's own are not a home."""
+    return HOLDERS.search(text) is not None and AT_HOME.search(text) is not None
 
 
 def _days(line: str) -> Iterator[int]:
