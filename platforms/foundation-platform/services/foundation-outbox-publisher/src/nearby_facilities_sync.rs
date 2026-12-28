@@ -24,7 +24,7 @@ use foundation_publisher_silver::place_door::{other_codes_sql, NUMBERS_SOURCE};
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::{
     gold_versions_support::contract as table_contract,
@@ -105,16 +105,7 @@ pub async fn run() -> anyhow::Result<()> {
         }
         .write(&path)?
     };
-    let counts: Vec<_> = rows
-        .iter()
-        .map(|(table, count)| {
-            let before = last
-                .as_ref()
-                .and_then(|last| last.about.rows.get(table).copied());
-            (table.as_str(), table.as_str(), *count, before)
-        })
-        .collect();
-    let beside = beside_the_last(&counts)?;
+    let beside = held_to_the_last(&rows, last.as_ref().map(|last| &last.about))?;
     let about = NearbyAbout {
         rows: rows.clone(),
         heads: heads.clone(),
@@ -124,6 +115,21 @@ pub async fn run() -> anyhow::Result<()> {
     println!("nearby-facilities {summary}");
     foundation_publisher_core::pipes::outcome("changed", Some(&summary));
     Ok(())
+}
+
+/// The rows of each kind, by the table they are read from, beside the last file's ([`beside_the_last`]).
+fn held_to_the_last(
+    rows: &BTreeMap<String, usize>,
+    last: Option<&NearbyAbout>,
+) -> anyhow::Result<Value> {
+    let counts: Vec<_> = rows
+        .iter()
+        .map(|(table, count)| {
+            let before = last.and_then(|last| last.rows.get(table).copied());
+            (table.as_str(), table.as_str(), *count, before)
+        })
+        .collect();
+    beside_the_last(&counts)
 }
 
 /// One writing of the file.
@@ -313,6 +319,7 @@ impl FacilityFile<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::search_name_index_sync::IndexContract;
 
     /// A table of a source file: `(row_key, provider_fields_json, code, ingested_at_utc, row_state)` rows, the code its
     /// PNU and its 법정동.
@@ -391,13 +398,12 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn the_file_holds_what_may_be_near_by_the_codes_in_force() -> anyhow::Result<()> {
-        let contract = index_contract()?;
-        let connection = Connection::open_in_memory()?;
-        all_sources(&connection)?;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("nearby.duckdb");
+    /// The file of the tables [`all_sources`] left, at `path`.
+    fn write(
+        connection: &Connection,
+        contract: &IndexContract,
+        path: &Path,
+    ) -> anyhow::Result<BTreeMap<String, usize>> {
         let source = |table: &str| -> anyhow::Result<String> {
             Ok(if table == contract.parcels.markers {
                 "markers".to_owned()
@@ -407,15 +413,51 @@ mod tests {
                 table.replace('.', "_")
             })
         };
-        let file = FacilityFile {
-            connection: &connection,
+        FacilityFile {
+            connection,
             copy: &contract.nearby,
             source: &source,
             markers: &contract.parcels.markers,
             codes: &contract.regions.codes,
             moved: &contract.regions.current_status,
+        }
+        .write(path)
+    }
+
+    /// A 대학 stands at its place's marker: one that names no place, as before its table is built again, is no point.
+    #[test]
+    fn without_the_universities_the_last_file_had_the_last_file_stays() -> anyhow::Result<()> {
+        let contract = index_contract()?;
+        let connection = Connection::open_in_memory()?;
+        all_sources(&connection)?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("nearby.duckdb");
+        let last = NearbyAbout {
+            rows: write(&connection, &contract, &path)?,
+            heads: BTreeMap::new(),
         };
-        let rows = file.write(&path)?;
+        assert!(held_to_the_last(&last.rows, Some(&last)).is_ok());
+        connection.execute_batch("UPDATE markers SET place_id = NULL WHERE place_id <> 'p1';")?;
+        let refused = held_to_the_last(&write(&connection, &contract, &path)?, Some(&last))
+            .expect_err("one of three")
+            .to_string();
+        assert!(refused.contains("1 silver.university"), "{refused}");
+        connection.execute_batch("UPDATE markers SET place_id = NULL;")?;
+        assert!(
+            write(&connection, &contract, &path).is_err(),
+            "a file without a 대학"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_file_holds_what_may_be_near_by_the_codes_in_force() -> anyhow::Result<()> {
+        let contract = index_contract()?;
+        let connection = Connection::open_in_memory()?;
+        all_sources(&connection)?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("nearby.duckdb");
+        let rows = write(&connection, &contract, &path)?;
         assert_eq!(rows.values().sum::<usize>(), 1 + 1 + 1 + 1 + 3 + 3 + 2);
         let copied = Connection::open(&path)?;
         let texts = |sql: String| -> anyhow::Result<Vec<String>> {
@@ -454,7 +496,10 @@ mod tests {
             ["36.1235 2", "36.9 1"]
         );
         connection.execute_batch("DELETE FROM silver_airport;")?;
-        assert!(file.write(&path).is_err(), "a file without an airport");
+        assert!(
+            write(&connection, &contract, &path).is_err(),
+            "a file without an airport"
+        );
         Ok(())
     }
 }
