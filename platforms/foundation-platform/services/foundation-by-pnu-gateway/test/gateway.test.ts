@@ -4,9 +4,10 @@ import type { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseAllowedOrigins } from "@perfectory/edge-worker/cors";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { packPolicy } from "../src/lane";
 import { MANIFEST_SCHEMA_VERSIONS, parseManifest } from "../src/index";
+import { PNU_KEYED_FORMAT } from "../src/lane";
 import { startGateway, wranglerConfig } from "./miniflare";
+import { putPlaces } from "./places";
 
 // The HTTP surface every lane's Worker shares, held for the building and the parcel lane on the
 // pack path, the only one they have. The packs are the publisher's golden packs
@@ -17,11 +18,11 @@ const UNBAKED_PNU = "9999900000200000000";
 const UNIT = "9999900000";
 const ALLOWED_ORIGIN = "https://app.example.test";
 const SECOND_ALLOWED_ORIGIN = "https://admin.example.test";
-const PACK_POLICY = packPolicy;
+const PACK_POLICY = connectionContract.by_pnu_section_packs;
 // Production's 2,400 took a busy runner longer than the 20 seconds a test has.
 const VISITOR_LIMIT = 20;
 const GATEWAY_PATCHES = connectionContract.by_pnu_serving_patches;
-const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
+const fixtures = new URL("fixtures/section-packs/", import.meta.url);
 
 const LANES = [
   {
@@ -39,8 +40,6 @@ const LANES = [
 ] as const;
 
 describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, documentSchema, goldTable }) => {
-  // The format 1 packs the Worker serves until January hold documents only (src/lane.ts packPolicy).
-  const SECTIONS = [GATEWAY.section_packs.anchor_section];
   const UNIT_NAME = `${lane}-by-pnu`;
   const MANIFEST_KEY = GATEWAY.object_key.manifest_object;
   const R2_BINDING = GATEWAY.r2_binding;
@@ -73,7 +72,7 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
               gold_table: goldTable,
               reflected_gold_iceberg_snapshot_id: "999990000000000001",
               document_count: 2,
-              sections: SECTIONS.map((name) => ({
+              sections: GATEWAY.section_packs.sections.map((name) => ({
                 name,
                 generation: 1,
                 gold_iceberg_snapshot_id: "999990000000000001",
@@ -99,12 +98,15 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     });
     const bucket = await runtime.getR2Bucket(R2_BINDING);
     await bucket.put(MANIFEST_KEY, manifest());
-    for (const section of SECTIONS) {
+    for (const section of GATEWAY.section_packs.sections) {
+      if (section === "places") continue;
       await bucket.put(
         `${GATEWAY.section_packs.root}/${section}/g1/${UNIT}${PACK_POLICY.suffix}`,
         new Uint8Array(await readFile(new URL(`g1-${section}.pack`, fixtures))),
       );
     }
+    // The place index: the parcel lane's own section, or its served state.
+    await putPlaces(bucket, [PNU], lane !== "parcel");
     await bucket.put("bronze/vworld/2026/raw.jsonl", "{}\n");
   });
 
@@ -272,11 +274,11 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     const answer = (await response.json()) as {
       unit: string;
       manifest_schema_versions: number[];
-      pack_format_version: number;
+      pack_format_versions: number[];
     };
     expect(answer.unit).toBe(UNIT_NAME);
     expect(answer.manifest_schema_versions).toEqual([...MANIFEST_SCHEMA_VERSIONS]);
-    expect(answer.pack_format_version).toBe(packPolicy.format_version);
+    expect(answer.pack_format_versions).toEqual([PNU_KEYED_FORMAT, PACK_POLICY.format_version]);
     // The publisher writes this schema; the Worker it publishes for must read it.
     expect(answer.manifest_schema_versions).toContain(GATEWAY_PATCHES.manifest_schema_version);
   });

@@ -10,6 +10,7 @@ import {
   type PackReads,
   packReads,
   DATA_THROUGH_HEADER,
+  keyedByOf,
   parseSectionPacks,
   previewPlan,
   resolvePacks,
@@ -20,7 +21,19 @@ import {
   type Resolved,
   withRetry,
 } from "./packs";
-import { cacheOrigin, LANE, laneOfPath, LANES, lanePacks, OWN, packPolicy, policy, type ServedLane } from "./lane";
+import {
+  cacheOrigin,
+  LANE,
+  laneOfPath,
+  LANES,
+  lanePacks,
+  OWN,
+  packPolicy,
+  PARCEL,
+  PNU_KEYED_FORMAT,
+  policy,
+  type ServedLane,
+} from "./lane";
 import originals from "./originals.json";
 import { underOtherCode } from "./renumbered";
 import { recordsReadableDocuments, subjectOfLane } from "./schemas";
@@ -223,11 +236,14 @@ function parsedJson(text: string | undefined): unknown {
   }
 }
 
-/// Whether the manifest names packs or documents another build reads, as against one that makes no sense.
-function writtenForAnotherBuild(raw: unknown, lane: ServedLane): boolean {
+/// Whether the manifest names packs or documents this build cannot answer from yet, as against one that makes no
+/// sense: another build reads them, or they are keyed by place while the parcel lane's list has no index of places.
+async function writtenAhead(reads: PackReads, raw: unknown, lane: ServedLane): Promise<boolean> {
   const block = (raw as { section_packs?: Record<string, unknown> } | null)?.section_packs;
   if (typeof block?.format_version !== "number" || typeof block.document_schema_version !== "string") return false;
-  return block.format_version !== packPolicy.format_version || !recordsReadableDocuments(lane.name, block);
+  const keyedBy = keyedByOf(block.format_version);
+  if (keyedBy === null || !recordsReadableDocuments(lane.name, block)) return true;
+  return keyedBy === "place" && lane !== PARCEL && (await resolvePlan(reads, PARCEL)).packs?.keyedBy !== "place";
 }
 
 async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingPlan> {
@@ -258,7 +274,7 @@ async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingP
   let object = await read(lane.manifestObject);
   if (object === null) throw new LaneOutage("manifest-absent");
   let raw = parsedJson(object.text);
-  if (writtenForAnotherBuild(raw, lane)) {
+  if (await writtenAhead(reads, raw, lane)) {
     // The lane was published in a pack format or documents this Worker does not read: it serves the state before
     // that change, which the publish kept (`manifest_before_change_key`), until the Worker that reads the new one is
     // deployed. The packs that state names are kept `superseded_generation_keep_days`.
@@ -305,6 +321,7 @@ function matchesEtag(request: Request, etag: string): boolean {
 /// Why a pack read became an outage, in the words the logs and `Server-Timing` use: an
 /// inconsistency the data itself shows, or R2 not answering within the read policy.
 function outageClass(error: unknown): string {
+  if (error instanceof LaneOutage) return error.outage;
   if (error instanceof PackReadUnavailable) return "r2-unavailable";
   if (error instanceof PackFormatError) return "pack-inconsistent";
   return "unexpected";
@@ -332,6 +349,17 @@ function serverTiming(trace: ReadTrace | null, started: number, outcome: string)
 /// keeps a document (s-maxage): the seconds this Worker holds the manifest that decides it, here in the browser too.
 const NOT_SERVED_CACHE = `public, max-age=${policy.manifest_edge_cache_seconds}`;
 
+/// The plan of the `places` index a request finds its PNU's place in: the plan
+/// itself when it is of the parcel lane (a preview's generation included), else the parcel lane's
+/// served state, from the same bucket. `null` where the packs are keyed by PNU: they need none.
+async function placesOf(reads: PackReads, plan: PackPlan): Promise<PackPlan | null> {
+  if (plan.keyedBy === "pnu") return null;
+  if (plan.lane.indexSections.length > 0) return plan;
+  const parcel = await resolvePlan(reads, PARCEL);
+  if (parcel.packs === undefined) throw new LaneOutage("no-place-index");
+  return parcel.packs;
+}
+
 /// The joined document of a PNU from section packs: the same JSON the object
 /// held, with the same headers, 404 semantics and edge caching under the served-state fingerprint.
 async function packResponse(
@@ -351,20 +379,27 @@ async function packResponse(
   };
   let resolved: Resolved;
   try {
+    // The place a PNU is of comes from the parcel lane's `places` index, so
+    // the served state an answer is copied under names both.
+    const places = await placesOf(reads, plan);
+    const fingerprint =
+      places === null || places === plan ? plan.fingerprint : `${plan.fingerprint}~${places.fingerprint}`;
     // A PNU read before under this served state is one edge lookup, as on the object path; a
     // tombstone or an absence is never copied, so only documents answer from here.
-    const cached = await answerFromCache(plan.fingerprint, pnu, page);
+    const cached = await answerFromCache(fingerprint, pnu, page);
     if (cached !== null) {
       reads.trace.note(lanePacks.anchor_section, "edge-answer");
       resolved = { kind: "document", ...cached };
     } else {
-      resolved = await resolvePacks(reads, plan, pnu, page);
-      // Every page of a document is found this way, so its pages come from one number.
-      const other = resolved.kind === "document" || !plan.edgeHeads ? null : await underOtherCode(ctx, pnu);
-      const there = other === null ? resolved : await resolvePacks(reads, plan, other, page);
-      if (there.kind === "document") resolved = there;
+      resolved = await resolvePacks(reads, plan, places, pnu, page);
+      if (places === null && resolved.kind !== "document") {
+        // Every page of a document is found this way, so its pages come from one number.
+        const other = await underOtherCode(ctx, pnu);
+        const there = other === null ? resolved : await resolvePacks(reads, plan, null, other, page);
+        if (there.kind === "document") resolved = there;
+      }
       if (resolved.kind === "document") {
-        ctx.waitUntil(caches.default.put(answerCacheUrl(plan.fingerprint, pnu, page), answerCacheResponse(resolved)));
+        ctx.waitUntil(caches.default.put(answerCacheUrl(fingerprint, pnu, page), answerCacheResponse(resolved)));
       }
     }
   } catch (error) {
@@ -431,7 +466,7 @@ async function packResponse(
   return timed(new Response(body, { status: 200, headers, encodeBody: "manual" }), "document");
 }
 
-/// What the lane reads: its manifest schemas, its one pack format and the document schemas of a lane the
+/// What the lane reads: its manifest schemas, its pack formats and the document schemas of a lane the
 /// schema registry lists (`null` for another), which a rollback asks before it steps back over a change of them.
 function capabilities(lane: ServedLane): Response {
   const documents = subjectOfLane(lane.name);
@@ -439,7 +474,7 @@ function capabilities(lane: ServedLane): Response {
     `${JSON.stringify({
       unit: lane.unit,
       manifest_schema_versions: MANIFEST_SCHEMA_VERSIONS,
-      pack_format_version: packPolicy.format_version,
+      pack_format_versions: [PNU_KEYED_FORMAT, packPolicy.format_version],
       document_schema_versions: documents === null ? null : [...documents.strings],
     })}\n`,
     {

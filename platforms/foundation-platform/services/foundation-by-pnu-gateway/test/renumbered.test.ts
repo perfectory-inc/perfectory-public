@@ -4,7 +4,7 @@ import type { Miniflare } from "miniflare";
 import { afterEach, describe, expect, it } from "vitest";
 
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { packPolicy } from "../src/lane";
+import { packPolicy, PNU_KEYED_FORMAT } from "../src/lane";
 import { startGateway } from "./miniflare";
 
 const GATEWAY = connectionContract.building_by_pnu_gateway;
@@ -32,7 +32,7 @@ const manifest = JSON.stringify({
   published_at_utc: "2026-01-01T00:00:00Z",
   section_packs: {
     schema_version: packPolicy.manifest_section_packs_schema_version,
-    format_version: packPolicy.format_version,
+    format_version: PNU_KEYED_FORMAT,
     unit_prefix_length: packPolicy.unit_prefix_length,
     document_schema_version: "foundation-platform.building_by_pnu_profile.v4",
     gold_table: "gold.building_panel",

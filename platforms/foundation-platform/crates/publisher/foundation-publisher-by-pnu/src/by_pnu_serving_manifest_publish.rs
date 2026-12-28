@@ -638,9 +638,9 @@ pub async fn rollback(
 struct GatewayCapabilities {
     unit: String,
     manifest_schema_versions: Vec<u32>,
-    /// The one pack format the gateway reads; a gateway built before it was named says none.
+    /// The pack formats the gateway reads; a gateway built before it named them says none.
     #[serde(default)]
-    pack_format_version: Option<u16>,
+    pack_format_versions: Vec<u16>,
     /// The document schemas the gateway reads of the lane: `null` for a lane the schema registry does not
     /// list, whose documents it holds to none; absent from a gateway built before it named them.
     #[serde(default, deserialize_with = "stated")]
@@ -682,12 +682,12 @@ async fn require_gateway_reads_packs(
                 })
             });
             (capabilities.unit != lane.unit()
-                || capabilities.pack_format_version != Some(format_version)
+                || !capabilities.pack_format_versions.contains(&format_version)
                 || !documents_read)
                 .then(|| {
                     format!(
-                        "reads {} packs of format {:?} with {read:?} documents",
-                        capabilities.unit, capabilities.pack_format_version
+                        "reads {} packs of formats {:?} with {read:?} documents",
+                        capabilities.unit, capabilities.pack_format_versions
                     )
                 })
         },
