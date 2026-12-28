@@ -1,15 +1,11 @@
-//! The place-id join of every parcel kind (it replaced the Spark `place_id_join.py`, deleted 2026-12-15).
+//! The one reader of the place-id release's bridge, for the two that ask by number and read no door: the search copy and the
+//! broker roster.
 //!
-//! Every parcel kind's Gold row carries its parcel's stable place id,
-//! read by every kind stage that joins it.
-//!
-//! `place_id` is the parcel id `gold.place_id_bridge` holds for the row's PNU (unit `parcel`, the
-//! release): the open period of that code, else its latest closed one. A code
-//! change's line is a dated period of its own (PR 3): a PNU under a superseded
-//! code reads its closed period's id, the same id its current code's line holds. A PNU whose region
-//! has not been released yet has none (null).
+//! A number's place is the parcel id `gold.place_id_bridge` holds for it (unit `parcel`): the open period of that code, else
+//! its latest closed one, which its current code's line holds too. A number whose region has not been released yet has none.
+//! The parcel tables take their places from `gold.place_number` (`place_door`).
 
-use anyhow::{ensure, Context};
+use anyhow::Context;
 use duckdb::Connection;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, PLACE_ID_BRIDGE_UNKNOWN_START};
 
@@ -29,60 +25,6 @@ pub const BRIDGE_SOURCE: lakehouse_domain::TableName =
 /// The places of the release and the code each stands under.
 pub const PLACES_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
-
-/// Leaves `into(pnu)`: the current code of each parcel place that stands today, every parcel that
-/// gets a document.
-///
-/// A parcel an edition of the map left out keeps its place while the ledger holds it, so it keeps its
-/// document too. The one reader of that set. The registry is read a region at a time: its newest
-/// rows are chosen by a window, which would hold the nation's 40M places at once.
-///
-/// # Errors
-/// Returns an error when `source` does not pin the registry or `DuckDB` cannot read it.
-pub fn leave_current_places(
-    connection: &Connection,
-    source: &Source<'_>,
-    into: &str,
-) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE {into} (pnu VARCHAR);"
-    ))?;
-    for region in regions(connection, source)? {
-        connection.execute_batch(&format!(
-            "INSERT INTO {into} SELECT DISTINCT current_code FROM ({places}) \
-             WHERE status = 'current' AND current_code IS NOT NULL;",
-            places = current_lines_sql(
-                connection,
-                source,
-                PLACES_SOURCE,
-                &["status", "current_code"],
-                &region
-            )?
-        ))?;
-    }
-    Ok(())
-}
-
-/// The predicate of each region of the parcel unit the registry at `source` holds.
-fn regions(connection: &Connection, source: &Source<'_>) -> anyhow::Result<Vec<String>> {
-    let scopes = connection
-        .prepare(&format!(
-            "SELECT DISTINCT scope FROM {} WHERE unit = 'parcel' ORDER BY scope",
-            source.current(PLACES_SOURCE.as_str())?
-        ))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    scopes
-        .iter()
-        .map(|scope| {
-            ensure!(
-                scope.bytes().all(|byte| byte.is_ascii_alphanumeric()),
-                "the region {scope:?} is not a plain name"
-            );
-            Ok(format!("unit = 'parcel' AND scope = '{scope}'"))
-        })
-        .collect()
-}
 
 /// The contract of `table` as the tables are kept: the bridge's own constant still says it is replaced whole.
 fn listed(
@@ -150,95 +92,6 @@ pub fn place_ids_sql(
     ))
 }
 
-/// Gives each row of `built` its place's unit and its code's period end, folded into its digest.
-///
-/// A place's unit is the pack unit (`by_pnu_section_packs.unit_prefix_length` digits, the legal
-/// dong) of the code the place was born under: its earliest bridge line. The by-PNU bake packs a
-/// place there and never moves it when its code changes, nor when a number from before the first edition is learnt. `place_code_until`
-/// is the end of the row's own code's period (null while the code is the place's open one): of a
-/// place's rows under several codes, the bake answers a code with no row of its own by the newest.
-/// The resolver decides both here, after a stage that carries place ids built its rows, from the
-/// place ids it spooled ([`place_ids_sql`]); no stage and no lane sets them. The digest takes them
-/// in so a row whose place's unit or code period moves is appended again.
-///
-/// # Errors
-/// Returns an error when `DuckDB` refuses the statements.
-pub fn fill_place_units(connection: &Connection, place_ids: &str) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "ALTER TABLE built ADD COLUMN IF NOT EXISTS place_unit VARCHAR; \
-         ALTER TABLE built ADD COLUMN IF NOT EXISTS place_code_until VARCHAR; \
-         UPDATE built SET place_unit = places.place_unit, place_code_until = places.place_code_until \
-           FROM (SELECT pnu, place_id, place_unit, place_code_until FROM {place_ids} \
-                 WHERE place_id IS NOT NULL) places \
-           WHERE built.pnu = places.pnu AND built.place_id = places.place_id; \
-         UPDATE built SET row_digest = sha256(row_digest || ':' || place_unit || ':' \
-             || coalesce(place_code_until, '')) \
-           WHERE place_unit IS NOT NULL;"
-    ))?;
-    Ok(())
-}
-
-/// A bridge holding one parcel line no test row holds.
-///
-/// For a test whose stage carries place ids: the place-id spool refuses a bridge without a parcel line ([`ensure_bridge_held`]), and every
-/// row the test builds stays unplaced.
-#[cfg(test)]
-pub const TEST_BRIDGE: &str = "\
-CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
-  code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP, \
-  version_seq BIGINT); \
-INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '9999999999999999999', \
-  '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01', 1);";
-
-/// A registry of the parcel places standing under `current` and of retired ones, each its own id.
-#[cfg(test)]
-#[must_use]
-pub fn test_places(current: &[&str], retired: &[&str]) -> String {
-    format!(
-        "CREATE OR REPLACE TABLE gold_place_id_registry (unit VARCHAR, scope VARCHAR, \
-           place_id VARCHAR, status VARCHAR, current_code VARCHAR, version_seq BIGINT); {}{}",
-        test_place_rows("current", current),
-        test_place_rows("historic", retired)
-    )
-}
-
-/// The rows [`test_places`] adds of `pnus`.
-#[cfg(test)]
-#[must_use]
-pub fn test_place_rows(status: &str, pnus: &[&str]) -> String {
-    pnus.iter().fold(String::new(), |rows, pnu| {
-        let code = if status == "current" {
-            format!("'{pnu}'")
-        } else {
-            "NULL".to_owned()
-        };
-        rows + &format!(
-            "INSERT INTO gold_place_id_registry VALUES ('parcel', '99', '{pnu}', '{status}', {code}, 1); "
-        )
-    })
-}
-
-/// Refuses a bridge at `source` that holds no parcel line: a table made again before its first
-/// release would give every row no id, and a kind would publish its documents without one.
-///
-/// # Errors
-/// Returns an error when the bridge holds no parcel line or cannot be read.
-pub fn ensure_bridge_held(connection: &Connection, source: &Source<'_>) -> anyhow::Result<()> {
-    let held: i64 = connection.query_row(
-        &format!(
-            "SELECT count(*) FROM (SELECT 1 FROM {} WHERE unit = 'parcel' LIMIT 1)",
-            source.of(BRIDGE_SOURCE.as_str())?
-        ),
-        [],
-        |row| row.get(0),
-    )?;
-    ensure!(
-        held > 0,
-        "{BRIDGE_SOURCE} holds no parcel line: no row can take a place id"
-    );
-    Ok(())
-}
-
 #[cfg(test)]
 mod place_unit_tests {
     use super::*;
@@ -276,8 +129,8 @@ mod place_unit_tests {
         Ok(())
     }
 
-    /// A place keeps the unit of the code it was born under after its code moves to another dong,
-    /// each row knows when its own code closed, and both move the row's digest.
+    /// A place keeps the unit of the code it was born under after its code moves to another dong, and each code knows when
+    /// it closed.
     #[test]
     fn a_place_is_packed_where_it_was_born() -> anyhow::Result<()> {
         let connection = Connection::open_in_memory()?;
@@ -289,20 +142,11 @@ mod place_unit_tests {
                ('parcel', '99', 'p1', '9999922222100010001', '2095-01-01', NULL, 1), \
                ('parcel', '99', 'p2', '9999933333100020000', '2091-01-01', NULL, 1);",
         )?;
-        let within =
-            "code IN ('9999911111100010001', '9999922222100010001', '9999933333100020000')";
-        connection.execute_batch(&format!(
-            "CREATE TABLE place_ids AS {}; \
-             CREATE TABLE built (pnu VARCHAR, place_id VARCHAR, row_digest VARCHAR); \
-             INSERT INTO built VALUES ('9999911111100010001', 'p1', 'd0'), \
-               ('9999922222100010001', 'p1', 'd1'), \
-               ('9999933333100020000', 'p2', 'd2'), ('9999944444100030000', NULL, 'd3');",
-            place_ids_sql(&connection, &Source::Local, within)?
-        ))?;
-        fill_place_units(&connection, "place_ids")?;
-        let mut rows = connection
-            .prepare("SELECT pnu, place_unit, place_code_until FROM built ORDER BY pnu")?;
-        let units = rows
+        let sql = place_ids_sql(&connection, &Source::Local, "TRUE")?;
+        let units = connection
+            .prepare(&format!(
+                "SELECT pnu, place_unit, place_code_until FROM ({sql}) ORDER BY pnu"
+            ))?
             .query_map([], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -315,7 +159,7 @@ mod place_unit_tests {
             foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
                 .unit_prefix_length;
         let born = |code: &str| Some(code[..unit_length].to_owned());
-        // The old code's row keeps its closed period's end; the place's open code has none.
+        // The old code keeps its closed period's end; the place's open code has none.
         assert_eq!(
             units,
             [
@@ -334,16 +178,8 @@ mod place_unit_tests {
                     born("9999933333100020000"),
                     None
                 ),
-                ("9999944444100030000".to_owned(), None, None),
             ]
         );
-        let untouched: i64 = connection.query_row(
-            "SELECT count(*) FROM built WHERE row_digest IN ('d0', 'd1', 'd2', 'd3')",
-            [],
-            |row| row.get(0),
-        )?;
-        // Only the row without a place keeps its digest.
-        assert_eq!(untouched, 1);
         Ok(())
     }
 }

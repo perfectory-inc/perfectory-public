@@ -3,15 +3,25 @@
 //! Ported once from `lineage_review_queue.steward_resolved` and `parcel_lineage.drop_outranked_code_changes`
 //! (W81c): a parcel with a standing steward decision reads that decision instead of its derived rows; a
 //! lapsed decision is not read; only the newest derivation run of a key counts; and a code change link a
-//! better-graded 동 pair replaced is dropped. The walk (`lineage_carry`) runs over what this returns.
+//! better-graded 동 pair replaced is dropped.
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 use stewardship_domain::{evidence_etag, ReviewStatus};
 
-use crate::lineage_carry::GRADES;
-
+/// The lineage grades, strongest first: the one list (SSOT 28; the Python copy left with the pairing).
+pub const GRADES: [&str; 7] = [
+    "official",
+    "inferred",
+    "code_derived",
+    "evidence_strong",
+    "evidence_weak",
+    "needs_review",
+    "pending",
+];
+/// Grades that put a parcel in front of a person.
+pub const NOT_IN_EFFECT: [&str; 2] = ["needs_review", "pending"];
 /// The `evidence_kind` of a row a steward's decision wrote.
 pub const STEWARD: &str = "steward";
 /// The `evidence_kind` of a code change link carried by a paired 동.
@@ -35,7 +45,7 @@ pub struct LineageRow {
     pub successor_pnu: String,
     /// The lineage relation.
     pub relation: String,
-    /// The lineage grade (`lineage_carry::GRADES`).
+    /// The lineage grade ([`GRADES`]).
     pub grade: String,
     /// What evidence derived it, or `steward`.
     pub evidence_kind: String,

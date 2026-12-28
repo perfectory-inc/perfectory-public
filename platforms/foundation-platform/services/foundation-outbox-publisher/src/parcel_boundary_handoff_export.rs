@@ -14,9 +14,9 @@ use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     input_source::{InputPins, Source},
-    kind_versions_stage::laid_by,
-    parcel_boundary_served_stage::{handoff_line, GEOMETRY_SRID, SERVED_BOUNDARIES, UNIT},
+    parcel_boundary_served_stage::{handoff_line, GEOMETRY_SRID, UNIT},
 };
+use lakehouse_domain::PLACE_UNIT_COLUMN;
 use serde_json::json;
 
 use crate::{
@@ -125,7 +125,7 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         &source.current(table.as_str())?,
         &COLUMNS,
         // The 시도 the build commits by, whose state is this prefix's input version.
-        &sido_range(laid_by(&SERVED_BOUNDARIES).0, &sido)?,
+        &sido_range(PLACE_UNIT_COLUMN, &sido)?,
     );
     let (rows, edition, through, silver): (i64, Option<String>, Option<i64>, Option<String>) =
         connection.query_row(
