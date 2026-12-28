@@ -1282,7 +1282,8 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
         # A table the lane rebuilds is judged on its branch, before it is published (publish_rebuilds).
         env = unblank({**os.environ, **client, env_name("LAKEHOUSE_QUERY_WORK"): work,
-                       ALLOWED_TABLES_ENV: tables_setting(job_id),
+                       # A lane reads its graph's tables; the reader, every declared one, which `beside` asks of.
+                       **({} if principal else {ALLOWED_TABLES_ENV: tables_setting(job_id)}),
                        REBUILD_BRANCHES_ENV: NO_TABLES if principal else rebuild_setting(job_id),
                        CANDIDATE_BRANCHES_ENV: candidates, **disk_environment(job_id), **(settings or {})})
 
