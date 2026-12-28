@@ -14,8 +14,8 @@ use lakehouse_domain::{LakehouseError, CURRENT_SNAPSHOT_PROPERTY};
 use outbound_http_infrastructure::redact_transport_error;
 
 use super::{
-    branch_head, lineage, main_head, parse_table_name, unrecorded_editions, IcebergRestCatalog,
-    IcebergSnapshotRefs, RebuildStart,
+    branch_head, lineage, main_head, onto_branch, parse_table_name, unrecorded_editions,
+    IcebergRestCatalog, IcebergSnapshotRefs, RebuildStart,
 };
 
 /// One table's part of a commit of several ([`IcebergRestCatalog::commit_tables`]), in the REST
@@ -30,7 +30,7 @@ pub struct TableChange {
     pub updates: Vec<Value>,
 }
 
-/// `main`'s head rows under the table's current schema, written but not committed.
+/// The head rows of `main`, or of a rebuild's branch, under the table's current schema, written but not committed.
 ///
 /// `lakehouse_data_commit::reshape_start` writes it: a snapshot of the head's manifests whose schema
 /// is the current one. A schema commit makes no snapshot, and `DuckDB` reads a pinned snapshot under the
@@ -39,6 +39,8 @@ pub struct TableChange {
 /// `silver.industrial_complex__current` read the head of 12-15 and found no `hierarchy_level`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Reshape {
+    /// The branch it is made on: `main`, or a rebuild's.
+    pub branch: String,
     /// The snapshot, its manifest list the head's manifests.
     pub start: RebuildStart,
     /// The snapshot's `total-*` summary counts: the head's, unchanged, for a compaction.
@@ -51,7 +53,7 @@ pub struct Reshape {
 }
 
 impl Reshape {
-    /// Its commit on `main` (the REST spec's requirements and updates), while `main` is still the
+    /// Its commit on its branch (the REST spec's requirements and updates), while the branch is still at the
     /// head it was made on. A compaction to every reader of the table (Iceberg's `replace`: no row
     /// changed, no pin moves), or an `overwrite` that removes rows.
     #[must_use]
@@ -101,7 +103,11 @@ impl Reshape {
         let requirements = vec![
             json!({"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": start.parent_snapshot_id}),
         ];
-        (requirements, updates)
+        if reshape.branch == "main" {
+            (requirements, updates)
+        } else {
+            onto_branch(requirements, updates, &reshape.branch)
+        }
     }
 }
 
@@ -410,8 +416,8 @@ impl IcebergRestCatalog {
                 .require_refs(table_name)
                 .await?
                 .refs
-                .get("main")
-                .is_some_and(|main| main.snapshot_id == reshape.start.snapshot_id)
+                .get(&reshape.branch)
+                .is_some_and(|head| head.snapshot_id == reshape.start.snapshot_id)
         {
             return Ok(());
         }
@@ -531,10 +537,11 @@ impl IcebergRestCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::iceberg_rest_catalog::COMPACTION_OPERATION;
+    use crate::iceberg_rest_catalog::{COMPACTION_OPERATION, REBUILD_BRANCH_KEEPS};
 
     fn reshape(moves_current_mark: bool) -> Reshape {
         Reshape {
+            branch: "main".to_owned(),
             start: RebuildStart {
                 snapshot_id: 22,
                 parent_snapshot_id: 21,
@@ -564,6 +571,26 @@ mod tests {
         assert_eq!(
             body["updates"][1],
             json!({"action": "set-snapshot-ref", "ref-name": "main", "type": "branch", "snapshot-id": 22})
+        );
+        assert_eq!(body["updates"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn a_rebuilds_branch_is_reshaped_without_touching_main() {
+        let branch = "rebuild-2026-12-26-one-row-an-address";
+        let body = Reshape {
+            branch: branch.to_owned(),
+            ..reshape(false)
+        }
+        .body();
+        assert_eq!(
+            body["requirements"],
+            json!([{"type": "assert-ref-snapshot-id", "ref": branch, "snapshot-id": 21}])
+        );
+        assert_eq!(
+            body["updates"][1],
+            json!({"action": "set-snapshot-ref", "ref-name": branch, "type": "branch", "snapshot-id": 22,
+                   "min-snapshots-to-keep": REBUILD_BRANCH_KEEPS})
         );
         assert_eq!(body["updates"].as_array().map(Vec::len), Some(2));
     }

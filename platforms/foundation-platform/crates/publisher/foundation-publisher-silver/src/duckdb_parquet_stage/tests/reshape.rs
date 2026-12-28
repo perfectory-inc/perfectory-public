@@ -7,7 +7,7 @@
 
 use foundation_publisher_core::lakehouse_data_commit::reshape_start;
 use iceberg::{
-    spec::TableMetadataBuilder,
+    spec::{Schema, TableMetadata, TableMetadataBuilder, MAIN_BRANCH},
     table::Table,
     transaction::{AddColumn, ApplyTransactionAction, Transaction},
     TableUpdate,
@@ -21,20 +21,53 @@ fn local(location: &str) -> &str {
     location.strip_prefix("file://").unwrap_or(location)
 }
 
-/// `SELECT count(*), count(ADDED)` of `metadata`'s table pinned at `snapshot`, or `DuckDB`'s refusal.
+/// `SELECT count(*), count(column)` of `metadata`'s table pinned at `snapshot`, or `DuckDB`'s refusal.
 fn pinned_count(
     duckdb: &duckdb::Connection,
     metadata: &str,
     snapshot: i64,
+    column: &str,
 ) -> Result<(i64, i64), duckdb::Error> {
     duckdb.query_row(
         &format!(
-            "SELECT count(*), count({ADDED}) FROM iceberg_scan('{}', snapshot_from_id => {snapshot})",
+            "SELECT count(*), count({column}) FROM iceberg_scan('{}', snapshot_from_id => {snapshot})",
             local(metadata)
         ),
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )
+}
+
+/// A reader of the warehouse's files, which a stage (its own folder only) may not open.
+fn reader() -> anyhow::Result<duckdb::Connection> {
+    let duckdb = duckdb::Connection::open_in_memory()?;
+    duckdb.execute_batch("INSTALL avro; LOAD avro; INSTALL iceberg; LOAD iceberg;")?;
+    Ok(duckdb)
+}
+
+/// `metadata` after `updates` (the REST spec's), as the catalog applies them.
+fn after(metadata: &TableMetadata, updates: &serde_json::Value) -> anyhow::Result<TableMetadata> {
+    let mut builder = TableMetadataBuilder::new_from_metadata(metadata.clone(), None);
+    for update in updates.as_array().context("the commit's updates")? {
+        builder = serde_json::from_value::<TableUpdate>(update.clone())?.apply(builder)?;
+    }
+    Ok(builder.build()?.metadata)
+}
+
+/// `metadata` written beside `table`'s own, as a table.
+fn table_of(table: &Table, metadata: TableMetadata, name: &str) -> anyhow::Result<Table> {
+    let at = format!(
+        "{}/metadata/99999-{name}.metadata.json",
+        metadata.location().trim_end_matches('/')
+    );
+    std::fs::write(local(&at), serde_json::to_vec(&metadata)?)?;
+    Ok(Table::builder()
+        .metadata(metadata)
+        .identifier(table.identifier().clone())
+        .file_io(table.file_io().clone())
+        .metadata_location(at)
+        .runtime(iceberg::Runtime::current())
+        .build()?)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -48,7 +81,7 @@ async fn a_column_added_after_the_head_is_read_through_its_pin_once_the_head_is_
     let ident = TableIdent::from_strs(["silver", "parcel_lineage"])?;
     let written = lineage.catalog.load_table(&ident).await?;
     assert!(
-        reshape_start(&written).await?.is_none(),
+        reshape_start(&written, MAIN_BRANCH).await?.is_none(),
         "a head under the current schema"
     );
 
@@ -62,16 +95,14 @@ async fn a_column_added_after_the_head_is_read_through_its_pin_once_the_head_is_
         .apply(transaction)?
         .commit(lineage.catalog.as_ref())
         .await?;
-    // A reader of the warehouse's files, which a stage (its own folder only) may not open.
-    let duckdb = duckdb::Connection::open_in_memory()?;
-    duckdb.execute_batch("INSTALL avro; LOAD avro; INSTALL iceberg; LOAD iceberg;")?;
+    let duckdb = reader()?;
     let evolved_at = evolved.metadata_location().context("a metadata file")?;
-    let refused = pinned_count(&duckdb, evolved_at, head.snapshot_id)
+    let refused = pinned_count(&duckdb, evolved_at, head.snapshot_id, ADDED)
         .err()
         .context("the pinned head does not hold the added column")?;
     assert!(refused.to_string().contains(ADDED), "{refused}");
 
-    let reshape = reshape_start(&evolved)
+    let reshape = reshape_start(&evolved, MAIN_BRANCH)
         .await?
         .context("the head was written under an older schema")?;
     assert_eq!(reshape.start.parent_snapshot_id, head.snapshot_id);
@@ -81,35 +112,86 @@ async fn a_column_added_after_the_head_is_read_through_its_pin_once_the_head_is_
     );
     assert_eq!(reshape.totals["total-records"], "500");
     assert!(!reshape.moves_current_mark);
-    let mut builder = TableMetadataBuilder::new_from_metadata(
-        evolved.metadata().clone(),
-        Some(evolved_at.to_owned()),
-    );
-    for update in reshape.body()["updates"]
-        .as_array()
-        .context("the commit's updates")?
-    {
-        builder = serde_json::from_value::<TableUpdate>(update.clone())?.apply(builder)?;
-    }
-    let reshaped = builder.build()?.metadata;
-    let reshaped_at = format!(
-        "{}/metadata/99999-reshaped.metadata.json",
-        reshaped.location().trim_end_matches('/')
-    );
-    std::fs::write(local(&reshaped_at), serde_json::to_vec(&reshaped)?)?;
+    let reshaped = after(evolved.metadata(), &reshape.body()["updates"])?;
+    let reshaped = table_of(&evolved, reshaped, "reshaped")?;
+    let reshaped_at = reshaped.metadata_location().context("a metadata file")?;
     assert_eq!(
-        pinned_count(&duckdb, &reshaped_at, reshape.start.snapshot_id)?,
+        pinned_count(&duckdb, reshaped_at, reshape.start.snapshot_id, ADDED)?,
         (500, 0),
         "the head's rows, the added column empty"
     );
+    assert!(
+        reshape_start(&reshaped, MAIN_BRANCH).await?.is_none(),
+        "reshaped once"
+    );
+    Ok(())
+}
 
-    let after = Table::builder()
-        .metadata(reshaped)
-        .identifier(ident)
-        .file_io(evolved.file_io().clone())
-        .metadata_location(reshaped_at)
-        .runtime(iceberg::Runtime::current())
-        .build()?;
-    assert!(reshape_start(&after).await?.is_none(), "reshaped once");
+/// The reconciler starts a rebuild before it renames the table's columns: the branch's head is read under the new name
+/// once it is reshaped as `main`'s is, keeps the rows it holds, and `main` stays where it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rebuilds_branch_started_before_a_rename_is_read_under_the_new_name() -> anyhow::Result<()>
+{
+    const BRANCH: &str = "rebuild-one-row-a-relation";
+    let lineage = Lineage::new().await?;
+    let written_by = lineage.stage()?;
+    let rows = written_by.write(&lineage.shape, &lineage_rows("run-a", 0, 500), "run-a")?;
+    let (head, _, _) = appended(lineage.append(&[rows], "run-a", &[]).await?)?;
+    let ident = TableIdent::from_strs(["silver", "parcel_lineage"])?;
+    let written = lineage.catalog.load_table(&ident).await?;
+
+    let mut renamed = serde_json::to_value(written.metadata().current_schema().as_ref())?;
+    for field in renamed["fields"].as_array_mut().context("the columns")? {
+        if field["name"] == "successor_pnu" {
+            field["name"] = "successor_number".into();
+        }
+    }
+    let renamed: Schema = serde_json::from_value(renamed)?;
+    let metadata = after(
+        written.metadata(),
+        &serde_json::json!([
+            {"action": "set-snapshot-ref", "ref-name": BRANCH, "type": "branch", "snapshot-id": head.snapshot_id},
+            {"action": "add-schema", "schema": renamed},
+            {"action": "set-current-schema", "schema-id": -1}
+        ]),
+    )?;
+    let table = table_of(&written, metadata, "renamed")?;
+    let duckdb = reader()?;
+    let at = table.metadata_location().context("a metadata file")?;
+    let refused = pinned_count(&duckdb, at, head.snapshot_id, "successor_number")
+        .err()
+        .context("the branch's head does not hold the new name")?;
+    assert!(
+        refused.to_string().contains("successor_number"),
+        "{refused}"
+    );
+
+    let reshape = reshape_start(&table, BRANCH)
+        .await?
+        .context("the branch's head was written under the older schema")?;
+    let reshaped = after(table.metadata(), &reshape.body()["updates"])?;
+    let reshaped = table_of(&table, reshaped, "reshaped")?;
+    let at = reshaped.metadata_location().context("a metadata file")?;
+    assert_eq!(
+        pinned_count(&duckdb, at, reshape.start.snapshot_id, "successor_number")?,
+        (500, 500),
+        "the branch's rows, under the new name"
+    );
+    let head_of = |branch| {
+        reshaped
+            .metadata()
+            .snapshot_for_ref(branch)
+            .map(|snapshot| snapshot.snapshot_id())
+    };
+    assert_eq!(head_of(MAIN_BRANCH), Some(head.snapshot_id));
+    assert_eq!(head_of(BRANCH), Some(reshape.start.snapshot_id));
+    assert!(
+        reshape_start(&reshaped, BRANCH).await?.is_none(),
+        "reshaped once"
+    );
+    assert!(
+        reshape_start(&reshaped, "rebuild-none").await?.is_none(),
+        "a table with no such branch"
+    );
     Ok(())
 }
