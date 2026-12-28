@@ -13,6 +13,7 @@ pub mod values;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 
@@ -48,7 +49,7 @@ const PENDING: &str = "pending";
 /// No place ever had the number.
 const NO_PLACE: &str = "no_place_id";
 
-/// The hosts and paths of the parcels' served documents.
+/// The hosts and paths of the parcels' served documents, and where the edition they are of is told.
 const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.json");
 
 /// What the data API and the served documents say of a place.
@@ -57,7 +58,13 @@ pub struct Places {
     data_api: String,
     parcels: String,
     buildings: String,
+    /// The file that says which edition of the parcels every door answers from, and the header each answer names its in.
+    edition_file: String,
+    edition_header: String,
 }
+
+/// The edition of the parcels the answers of one reading are of, from the first that names one.
+type Edition = OnceLock<String>;
 
 /// What the lookup answered for one parcel number.
 #[derive(Debug, Eq, PartialEq)]
@@ -101,6 +108,7 @@ impl Places {
         struct Connections {
             parcel_by_pnu_gateway: Gateway,
             building_by_pnu_gateway: Gateway,
+            serving_edition: ServingEdition,
         }
         #[derive(Deserialize)]
         struct Gateway {
@@ -111,17 +119,23 @@ impl Places {
         struct RequestPath {
             prefix: String,
         }
+        #[derive(Deserialize)]
+        struct ServingEdition {
+            request_path: String,
+            header: String,
+        }
         let Connections {
-            parcel_by_pnu_gateway,
-            building_by_pnu_gateway,
+            parcel_by_pnu_gateway: parcels,
+            building_by_pnu_gateway: buildings,
+            serving_edition,
         } = serde_json::from_str(CONNECTIONS)
-            .context("config/r2-connections.contract.json names no by-PNU gateways")?;
-        let under = |gateway: Gateway| {
+            .context("config/r2-connections.contract.json names no by-PNU gateways or edition")?;
+        let at = |gateway: &Gateway, path: &str| {
             let host = documents.map_or_else(
                 || format!("https://{}", gateway.public_hostname),
                 |documents| documents.trim_end_matches('/').to_owned(),
             );
-            format!("{host}{}", gateway.request_path.prefix)
+            format!("{host}{path}")
         };
         Ok(Self {
             // The lookup answers 303 with the place in Location: read, not followed.
@@ -132,8 +146,10 @@ impl Places {
                 .build()
                 .context("the places' client")?,
             data_api: data_api.trim_end_matches('/').to_owned(),
-            parcels: under(parcel_by_pnu_gateway),
-            buildings: under(building_by_pnu_gateway),
+            edition_file: at(&parcels, &serving_edition.request_path),
+            edition_header: serving_edition.header,
+            parcels: at(&parcels, &parcels.request_path.prefix),
+            buildings: at(&buildings, &buildings.request_path.prefix),
         })
     }
 
@@ -172,7 +188,7 @@ impl Places {
     /// `redirected`); [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
     pub async fn standing(&self, pnu: &str) -> String {
         match self.look_up(pnu, IN_BACKGROUND).await {
-            Found::Place(id) => match self.today(&id).await {
+            Found::Place(id) => match self.today(&id, &Edition::new()).await {
                 Ok(Some(place)) => place.status,
                 Ok(None) | Err(_) => PENDING.to_owned(),
             },
@@ -182,13 +198,14 @@ impl Places {
     }
 
     /// The places the listings at the parcel `pnu` are at: the one that has or had the number, and the one standing on
-    /// its spot today. A listing keeps the first until its land is read again under a new edition of the map. None of a
+    /// its spot today. A listing keeps the first until its land is read again in a new edition of the parcels. None of a
     /// number no place ever had, and no answer when the data API gives none in time.
     pub(crate) async fn at(&self, pnu: &str) -> Option<Vec<String>> {
         let asked = async {
             match self.look_up(pnu, ON_READ).await {
                 Found::Place(id) => {
-                    let now_at = self.today(&id).await.ok()?.and_then(|place| place.now_at);
+                    let place = self.today(&id, &Edition::new()).await.ok()?;
+                    let now_at = place.and_then(|place| place.now_at);
                     Some(now_at.into_iter().chain([id]).collect())
                 }
                 Found::NoPlace => Some(Vec::new()),
@@ -199,14 +216,44 @@ impl Places {
     }
 
     /// The place `id` as it is today; none when the registry has none.
-    async fn today(&self, id: &str) -> anyhow::Result<Option<Place>> {
-        self.read(&format!("{}/v1/places/{id}", self.data_api))
+    async fn today(&self, id: &str, edition: &Edition) -> anyhow::Result<Option<Place>> {
+        self.read(&format!("{}/v1/places/{id}", self.data_api), edition)
             .await
     }
 
-    /// The document at `url`; none when there is none (404).
-    async fn read<T: DeserializeOwned>(&self, url: &str) -> anyhow::Result<Option<T>> {
+    /// The edition of the parcels every door answers from now; none while there is none, or it is not told.
+    async fn served(&self) -> Option<String> {
+        #[derive(Deserialize)]
+        struct Served {
+            edition: String,
+        }
+        self.read::<Served>(&self.edition_file, &Edition::new())
+            .await
+            .inspect_err(|error| {
+                tracing::info!(
+                    error = format!("{error:#}"),
+                    "the edition of the parcels was not told"
+                );
+            })
+            .ok()?
+            .map(|served| served.edition)
+    }
+
+    /// The document at `url`, of the same `edition` as those before it; none when there is none (404).
+    async fn read<T: DeserializeOwned>(
+        &self,
+        url: &str,
+        edition: &Edition,
+    ) -> anyhow::Result<Option<T>> {
         let answer = self.client.get(url).send().await?;
+        let named = answer.headers().get(&self.edition_header);
+        if let Some(named) = named.and_then(|name| name.to_str().ok()) {
+            let first = edition.get_or_init(|| named.to_owned());
+            anyhow::ensure!(
+                first == named,
+                "one answer is of the parcels' edition {first} and another of {named}"
+            );
+        }
         if answer.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
