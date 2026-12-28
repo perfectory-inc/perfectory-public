@@ -333,25 +333,26 @@ fn mapped() -> anyhow::Result<TableName> {
 
 /// Where a table stands: what its rebuild under way (`rebuilt`, the past of its branch) holds once it holds a row, and
 /// whether some 시도 are not built there yet; else the last whole build of `main`. Else why it has no part in the next
-/// edition: nothing is built whole, or what is, is of older places than the last of `releases`.
+/// edition: nothing is built whole, or what is built is of older places than the last of `releases`.
 fn standing(
     releases: &[IcebergSnapshotSummary],
     rebuilt: &[IcebergSnapshotSummary],
     main: &[IcebergSnapshotSummary],
 ) -> anyhow::Result<Result<(SnapshotPin, bool), String>> {
-    let (past, at) = if let Some(head) = data_head(rebuilt) {
-        if !PartitionStates::of(rebuilt)?.missing().is_empty() {
-            return Ok(Ok((SnapshotPin::head(head.snapshot_id), true)));
+    let (at, older, partial) = if let Some(head) = data_head(rebuilt) {
+        let (at, states) = (head.snapshot_id, PartitionStates::of(rebuilt)?);
+        if states.missing().is_empty() {
+            (at, follow::older_rows(releases, rebuilt, at)?, false)
+        } else {
+            (at, follow::older_sidos(releases, &states, at)?, true)
         }
-        (rebuilt, head.snapshot_id)
-    } else if let Some(head) = settled_snapshot(main)? {
-        (main, head)
+    } else if let Some(at) = settled_snapshot(main)? {
+        (at, follow::older_rows(releases, main, at)?, false)
     } else {
         return Ok(Err("nothing built whole".to_owned()));
     };
-    let older = follow::older_rows(releases, past, at)?;
     Ok(older.map_or_else(
-        || Ok((SnapshotPin::head(at), false)),
+        || Ok((SnapshotPin::head(at), partial)),
         |why| Err(format!("{at} {why}")),
     ))
 }
@@ -1051,6 +1052,9 @@ mod tests {
         assert_eq!(none(&part)?, "nothing built whole");
         let older = none(&[built_from(5, 8, "2", &["98", "99"])?])?;
         assert!(older.contains("before the release 7"), "{older}");
+        let older = standing(&[built_from(5, 9, "1", &["99"])?], &main)?;
+        let older = older.err().unwrap_or_default();
+        assert!(older.contains("before the release 7 (시도 99)"), "{older}");
         Ok(())
     }
 
