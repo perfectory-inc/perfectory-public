@@ -39,6 +39,28 @@ const READ_SESSION_TOKEN: &str = "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_SE
 const READ_CREDENTIAL_PROCESS: &str =
     "FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS";
 const DEFAULT_PREFIX: &str = "gold/vector-tiles/releases";
+
+/// The names one key pair is read by: its key, its secret, and a short pair's session token and renewing command.
+struct Pair {
+    access_key: &'static str,
+    secret_key: &'static str,
+    session_token: &'static str,
+    credential_process: &'static str,
+}
+
+const WRITER: Pair = Pair {
+    access_key: WRITE_ACCESS_KEY,
+    secret_key: WRITE_SECRET_KEY,
+    session_token: WRITE_SESSION_TOKEN,
+    credential_process: WRITE_CREDENTIAL_PROCESS,
+};
+const READER: Pair = Pair {
+    access_key: READ_ACCESS_KEY,
+    secret_key: READ_SECRET_KEY,
+    session_token: READ_SESSION_TOKEN,
+    credential_process: READ_CREDENTIAL_PROCESS,
+};
+
 /// Every name the derivative configuration reads; clap is asked for these and no other.
 const SETTINGS: [&str; 15] = [
     ACCOUNT_ID,
@@ -63,14 +85,8 @@ const SETTINGS: [&str; 15] = [
 pub struct TileDerivativeR2Config {
     /// Generic SDK configuration used only for create-only writes.
     pub writer: R2ObjectStorageConfig,
-    /// Read-only access key configured on the Martin deployment.
-    pub martin_read_access_key_id: String,
-    /// Read-only secret configured on the Martin deployment.
-    pub martin_read_secret_access_key: String,
-    /// The read pair's session token, when it is a short credential.
-    pub martin_read_session_token: Option<String>,
-    /// The command that renews the read pair, when it is a short credential.
-    pub martin_read_credential_process: Option<String>,
+    /// The same bucket with the read-only pair, which the Martin deployment holds.
+    reader: R2ObjectStorageConfig,
     /// Immutable object-key prefix.
     pub object_prefix: String,
 }
@@ -82,27 +98,26 @@ impl TileDerivativeR2Config {
         Self::from_lookup(|name| given.optional(name))
     }
 
+    /// The bucket with the read-only pair alone, for a command that reads what the tile lanes publish.
+    ///
+    /// # Errors
+    /// A setting is missing or names another bucket.
+    pub fn reader_from_env() -> anyhow::Result<R2ObjectStorageConfig> {
+        let given = settings::load_args(SETTINGS.map(setting))?;
+        reached_with(&mut |name| given.optional(name), &READER)
+    }
+
     fn from_lookup(mut lookup: impl FnMut(&str) -> Option<String>) -> anyhow::Result<Self> {
-        let account_id = required(&mut lookup, ACCOUNT_ID)?;
-        let endpoint = lookup(ENDPOINT)
-            .unwrap_or_else(|| format!("https://{account_id}.r2.cloudflarestorage.com"));
-        validate_endpoint(&account_id, &endpoint)?;
-        let bucket = required(&mut lookup, BUCKET)?;
-        validate_bucket(&bucket)?;
-        let writer_access_key = required(&mut lookup, WRITE_ACCESS_KEY)?;
-        let writer_secret_key = required(&mut lookup, WRITE_SECRET_KEY)?;
-        let martin_read_access_key_id = required(&mut lookup, READ_ACCESS_KEY)?;
-        let martin_read_secret_access_key = required(&mut lookup, READ_SECRET_KEY)?;
-        let writer_session_token = lookup(WRITE_SESSION_TOKEN);
-        let martin_read_session_token = lookup(READ_SESSION_TOKEN);
+        let writer = reached_with(&mut lookup, &WRITER)?;
+        let reader = reached_with(&mut lookup, &READER)?;
         // Two API-token pairs differ by their access keys. Two R2 temporary credentials minted from
         // one token share the token's id as their access key and differ by their session tokens: on
         // AWS both pairs are the vendor's (W135 2026-12-10, every AWS bake was
         // refused here).
         ensure!(
-            writer_access_key != martin_read_access_key_id
+            writer.access_key_id != reader.access_key_id
                 || matches!(
-                    (&writer_session_token, &martin_read_session_token),
+                    (&writer.session_token, &reader.session_token),
                     (Some(writer), Some(reader)) if writer != reader
                 ),
             "writer and Martin read credentials must be distinct"
@@ -114,24 +129,8 @@ impl TileDerivativeR2Config {
         );
 
         Ok(Self {
-            writer: R2ObjectStorageConfig {
-                bucket_name: bucket,
-                endpoint,
-                region: lookup(REGION).unwrap_or_else(|| "auto".to_owned()),
-                access_key_id: writer_access_key,
-                secret_access_key: writer_secret_key,
-                session_token: writer_session_token,
-                credential_process: lookup(WRITE_CREDENTIAL_PROCESS),
-                credential_profile: None,
-                namespace: R2KeyNamespace::from_settings(
-                    lookup(RUNTIME_ENVIRONMENT_ENV).as_deref(),
-                    lookup(STAGING_MULTIPART_THRESHOLD_ENV).as_deref(),
-                )?,
-            },
-            martin_read_access_key_id,
-            martin_read_secret_access_key,
-            martin_read_session_token,
-            martin_read_credential_process: lookup(READ_CREDENTIAL_PROCESS),
+            writer,
+            reader,
             object_prefix,
         })
     }
@@ -141,21 +140,38 @@ impl TileDerivativeR2Config {
         vector_tile_release_key(publication_unit, release_id)
     }
 
-    /// Builds the read-only configuration used by Martin and by the publisher's exact GET gate.
+    /// The read-only configuration used by Martin and by the publisher's exact GET gate.
     #[must_use]
     pub fn reader_config(&self) -> R2ObjectStorageConfig {
-        R2ObjectStorageConfig {
-            bucket_name: self.writer.bucket_name.clone(),
-            endpoint: self.writer.endpoint.clone(),
-            region: self.writer.region.clone(),
-            access_key_id: self.martin_read_access_key_id.clone(),
-            secret_access_key: self.martin_read_secret_access_key.clone(),
-            session_token: self.martin_read_session_token.clone(),
-            credential_process: self.martin_read_credential_process.clone(),
-            credential_profile: None,
-            namespace: self.writer.namespace,
-        }
+        self.reader.clone()
     }
+}
+
+/// The derivative bucket as the holder of `pair` reaches it.
+fn reached_with(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+    pair: &Pair,
+) -> anyhow::Result<R2ObjectStorageConfig> {
+    let account_id = required(lookup, ACCOUNT_ID)?;
+    let endpoint = lookup(ENDPOINT)
+        .unwrap_or_else(|| format!("https://{account_id}.r2.cloudflarestorage.com"));
+    validate_endpoint(&account_id, &endpoint)?;
+    let bucket_name = required(lookup, BUCKET)?;
+    validate_bucket(&bucket_name)?;
+    Ok(R2ObjectStorageConfig {
+        bucket_name,
+        endpoint,
+        region: lookup(REGION).unwrap_or_else(|| "auto".to_owned()),
+        access_key_id: required(lookup, pair.access_key)?,
+        secret_access_key: required(lookup, pair.secret_key)?,
+        session_token: lookup(pair.session_token),
+        credential_process: lookup(pair.credential_process),
+        credential_profile: None,
+        namespace: R2KeyNamespace::from_settings(
+            lookup(RUNTIME_ENVIRONMENT_ENV).as_deref(),
+            lookup(STAGING_MULTIPART_THRESHOLD_ENV).as_deref(),
+        )?,
+    })
 }
 
 fn required(lookup: &mut impl FnMut(&str) -> Option<String>, name: &str) -> anyhow::Result<String> {
@@ -289,8 +305,8 @@ async fn hash_file(path: &Path) -> anyhow::Result<StreamingObjectRehash> {
 #[cfg(test)]
 mod tests {
     use super::{
-        TileDerivativeR2Config, DEFAULT_PREFIX, READ_CREDENTIAL_PROCESS, READ_SESSION_TOKEN,
-        SETTINGS, WRITE_CREDENTIAL_PROCESS, WRITE_SESSION_TOKEN,
+        reached_with, TileDerivativeR2Config, DEFAULT_PREFIX, READER, READ_CREDENTIAL_PROCESS,
+        READ_SESSION_TOKEN, SETTINGS, WRITE_CREDENTIAL_PROCESS, WRITE_SESSION_TOKEN,
     };
     use std::collections::BTreeMap;
 
@@ -329,12 +345,9 @@ mod tests {
         let config = TileDerivativeR2Config::from_lookup(|name| values.get(name).cloned())
             .expect("valid derivative config");
         assert_eq!(config.object_prefix, DEFAULT_PREFIX);
-        assert_ne!(
-            config.writer.access_key_id,
-            config.martin_read_access_key_id
-        );
         let reader = config.reader_config();
-        assert_eq!(reader.access_key_id, config.martin_read_access_key_id);
+        assert_eq!(config.writer.access_key_id, "writer");
+        assert_eq!(reader.access_key_id, "reader");
         assert_eq!(reader.bucket_name, config.writer.bucket_name);
         assert_eq!(
             config
@@ -342,6 +355,17 @@ mod tests {
                 .unwrap(),
             "gold/vector-tiles/releases/parcels-018f0000-0000-7000-8000-000000000001.pmtiles"
         );
+    }
+
+    #[test]
+    fn a_command_that_only_reads_needs_no_write_pair() {
+        let mut values = valid();
+        values.retain(|name, _| !name.contains("WRITER"));
+        assert!(TileDerivativeR2Config::from_lookup(|name| values.get(name).cloned()).is_err());
+        let reader = reached_with(&mut |name| values.get(name).cloned(), &READER)
+            .expect("valid read-only config");
+        assert_eq!(reader.access_key_id, "reader");
+        assert_eq!(reader.bucket_name, "perfectory-tiles-prod");
     }
 
     #[test]

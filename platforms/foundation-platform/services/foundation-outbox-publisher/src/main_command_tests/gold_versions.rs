@@ -48,5 +48,9 @@ fn a_gold_versions_build_and_its_change_set_are_commands() -> anyhow::Result<()>
         parse_command(["foundation-outbox-publisher", "check-parcel-numbers"])?,
         Command::CheckParcelNumbers
     );
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "switch-parcel-edition"])?,
+        Command::SwitchParcelEdition
+    );
     Ok(())
 }

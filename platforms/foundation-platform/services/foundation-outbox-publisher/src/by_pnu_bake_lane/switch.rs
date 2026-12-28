@@ -1,0 +1,895 @@
+//! The switch of the edition every door answers from (`serving_edition`), the last step of the parcel lane's run.
+//!
+//! A release of the place registry starts every table of the parcels again, and each door builds its part of the new
+//! edition beside the one in service: every by-PNU lane a list of its own, the data API's lanes their files, the map the
+//! list of its tiles. When all of them are there and none shows a parcel the documents lack, the edition file is written
+//! once and every door changes. Until then nothing does and the lane is not ready, so the waiting tick asks again; no
+//! person approves it.
+//!
+//! By hand (`switch-parcel-edition`) it writes the first file, before which every list is where it always was, and goes back
+//! to the edition before the one in service. The lane then leaves the one it went back from alone, and says it is held,
+//! until a person lets it go, after which it is compared as any newer one, or the next release comes.
+
+use std::{
+    collections::BTreeMap,
+    net::SocketAddr,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use anyhow::{bail, ensure, Context as _};
+use catalog_domain::{ActiveTileSource, VectorTileRuntimeManifest};
+use foundation_outbox::object_storage::{
+    ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
+    R2ObjectStorage, R2ObjectStorageConfig, ServingFileKind, ServingFileStore, WorkStoreSettings,
+    DEAL_YEARS, FACTORY_POINTS, PARCEL_COPY,
+};
+use foundation_publisher_by_pnu::{
+    building_by_pnu_serving_export::section_packs::numbers,
+    by_pnu_serving_manifest::ServedManifest, by_pnu_serving_pins::parse_snapshot,
+};
+use foundation_publisher_core::{
+    by_pnu_gateway_contract::ByPnuLane,
+    lakehouse_catalog::catalog_from_env,
+    partition_states::settled_snapshot,
+    r2_layout::by_pnu,
+    serving_edition::{policy, proof_tile, Edition, ServingEdition},
+};
+use foundation_publisher_tiles::tile_derivative_object_storage::TileDerivativeR2Config;
+use foundation_shared_kernel::{
+    settings,
+    vector_tile_manifest::{
+        vector_tile_runtime_manifest_object_key, VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY,
+    },
+};
+use lakehouse_domain::{TableName, GOLD_PLACE_ID_REGISTRY, GOLD_PLACE_NUMBER};
+use lakehouse_infrastructure::{
+    reader_tag, same_rows, IcebergRestCatalog, IcebergSnapshotSummary, SnapshotPin,
+};
+use serde_json::{json, Value};
+
+use super::{follow, history, lane_env, PREFIX};
+use crate::{
+    gold_versions_support::served_edition,
+    kind_versions_build::BOUNDARY_SERVED_BUILD,
+    parcel_number_gate::{self, Bundle, Door, Found},
+};
+
+/// What a person asks for by hand: the first edition file, which edition is before the one in service, or to let go of the
+/// one they went back from (by_pnu_rollback.py).
+const FIRST: &str = "first_edition";
+const PREVIOUS: &str = "previous_edition";
+const RELEASE: &str = "release_edition";
+/// The files of the data API that hold a parcel's number: an edition has its own of each.
+const COPIES: [ServingFileKind; 3] = [PARCEL_COPY, DEAL_YEARS, FACTORY_POINTS];
+/// What the first file names its edition by in the place of a release: every release's own then has lists of its own.
+const BEFORE_EVERY_RELEASE: i64 = 0;
+/// How often the data API is asked what it has open, how long it may take to open an edition (its tasks start with all
+/// they serve in a few minutes), and how long one answer.
+const ASK_EVERY: Duration = Duration::from_secs(15);
+const OPEN_LIMIT: Duration = Duration::from_secs(25 * 60);
+const ANSWER_LIMIT: Duration = Duration::from_secs(10);
+/// How many times a tile that does not open is asked for.
+const TILE_READS: u32 = 3;
+
+/// What the last step of a run did.
+pub(super) enum Step {
+    /// There is no edition file, or no newer edition to put in service.
+    Nothing,
+    /// A door has not built its part of the newer one yet.
+    Waits(String),
+    /// A person went back from the newer one.
+    Left(String),
+    /// Every door changed: the edition, and what was compared before it.
+    Switched(Value),
+}
+
+/// What the last release of the place registry asks of the edition file.
+#[derive(Debug, Eq, PartialEq)]
+enum Due {
+    /// An edition of its own.
+    Edition,
+    /// It is the one in service; the map alone keeps an immutable list, so newer tiles of its parcels are named here.
+    Tiles,
+    /// A person went back from it.
+    Left,
+}
+
+fn due(file: &ServingEdition, release: i64) -> anyhow::Result<Due> {
+    if file.in_service.registry()? == release {
+        return Ok(Due::Tiles);
+    }
+    let left = file.previous.as_ref().map(Edition::registry).transpose()?;
+    Ok(if left == Some(release) {
+        Due::Left
+    } else {
+        Due::Edition
+    })
+}
+
+/// `<month>-<release>`: the month of the parcel edition the release was made from (`vworld-209912`), and the release.
+fn name_of(source_edition: &str, release: i64) -> anyhow::Result<String> {
+    let month = source_edition
+        .get(source_edition.len().saturating_sub(6)..)
+        .filter(|month| month.len() == 6 && month.bytes().all(|digit| digit.is_ascii_digit()))
+        .with_context(|| format!("the parcel edition {source_edition:?} ends in no month"))?;
+    Ok(format!("{month}-{release}"))
+}
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder().timeout(ANSWER_LIMIT).build()?)
+}
+
+/// Puts the edition of the last release in service once every door has built its part of it and none shows a parcel the
+/// documents lack.
+///
+/// # Errors
+/// A store or the catalog does not answer, two doors differ, or the data API did not open the edition: the one in service
+/// stays.
+pub(super) async fn settle(work: &Path) -> anyhow::Result<Step> {
+    let stores = Stores::open()?;
+    let Some(mut held) = stores.edition().await? else {
+        return Ok(Step::Nothing);
+    };
+    held.drop_next(&stores).await?;
+    let catalog = catalog_from_env().await?;
+    let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
+    let release = follow::last_release(&releases)?;
+    match due(&held.file, release)? {
+        Due::Left => Ok(Step::Left(format!(
+            "a person went back from the edition of place release {release} to {}, until {RELEASE}",
+            held.file.in_service.name
+        ))),
+        Due::Tiles => newer_tiles(&stores, &catalog, &releases, held, work).await,
+        Due::Edition => {
+            let name = name_of(&served_edition(&catalog).await?, release)?;
+            newer_edition(&stores, &catalog, &releases, held, (name, release), work).await
+        }
+    }
+}
+
+async fn newer_edition(
+    stores: &Stores,
+    catalog: &IcebergRestCatalog,
+    releases: &[IcebergSnapshotSummary],
+    held: Held,
+    (name, release): (String, i64),
+    work: &Path,
+) -> anyhow::Result<Step> {
+    let in_service = &held.file.in_service;
+    let mut missing = Vec::new();
+    let mut files = BTreeMap::new();
+    let mut doors = Vec::new();
+    let mut parcels = None;
+    for lane in ByPnuLane::all()? {
+        let what = policy()?.documents(lane);
+        let own = by_pnu::edition_manifest_key(lane, release)?;
+        let Some((table, at)) = stores.list(lane, &own).await? else {
+            // A lane that serves nothing yet has no part in an edition.
+            if lane == ByPnuLane::Parcel || stores.has(&in_service.documents(lane)?).await? {
+                missing.push(format!("{what} is not baked"));
+            }
+            continue;
+        };
+        if let Some(why) = follow::older_rows(releases, &history(catalog, table).await?, at)? {
+            missing.push(format!("{what}: {table} {at} {why}"));
+        }
+        files.insert(what.clone(), own);
+        if lane == ByPnuLane::Parcel {
+            parcels = Some((table, at));
+        } else {
+            doors.push(Door {
+                name: what,
+                table,
+                at: served(at),
+            });
+        }
+    }
+    for kind in COPIES {
+        let what = policy()?.copy(&kind);
+        if let Some(record) = stores.record(kind.of_registry(release)).await? {
+            files.insert(what, record);
+        } else if stores.record(in_service.place(&kind)?).await?.is_some() {
+            missing.push(format!("{what} is not written"));
+        }
+    }
+    let map = stores
+        .map(VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY)
+        .await?;
+    match tiled(catalog, releases, &map).await? {
+        Ok(at) => {
+            files.insert(policy()?.tiles().to_owned(), map.key);
+            doors.push(at);
+        }
+        Err(why) => missing.push(why),
+    }
+    let (Some(parcels), true) = (parcels, missing.is_empty()) else {
+        return Ok(Step::Waits(format!(
+            "the parts of edition {name}: {}",
+            missing.join("; ")
+        )));
+    };
+    doors.push(Door {
+        name: "search".to_owned(),
+        table: GOLD_PLACE_ID_REGISTRY.table_name,
+        at: SnapshotPin::head(release),
+    });
+
+    let before = stores
+        .list(ByPnuLane::Parcel, &in_service.documents(ByPnuLane::Parcel)?)
+        .await?;
+    let found = compare(catalog, work, parcels, before, &doors).await?;
+    let edition = Edition { name, files };
+    println!("by-pnu-bake parcel: every door has its part of edition {}, and none a parcel the documents lack; the data API opens it", edition.name);
+    let file = take(
+        held,
+        edition,
+        async |file: &ServingEdition, over: &str| stores.write(file, Some(over)).await,
+        async |next: &Edition| stores.ready(next).await,
+    )
+    .await?;
+    Ok(Step::Switched(json!({
+        "edition": file.in_service.name,
+        "before": file.previous.map(|before| before.name),
+        "compared": found,
+    })))
+}
+
+/// Names the map's newer list in the edition in service when its parcels are cut from other rows of the same release: the
+/// tile gateway shows a list of the same rows by itself, and holds one of others back until an edition names it.
+async fn newer_tiles(
+    stores: &Stores,
+    catalog: &IcebergRestCatalog,
+    releases: &[IcebergSnapshotSummary],
+    mut held: Held,
+    work: &Path,
+) -> anyhow::Result<Step> {
+    let Some(shown) = held.file.in_service.tiles()?.map(str::to_owned) else {
+        return Ok(Step::Nothing);
+    };
+    let map = stores
+        .map(VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY)
+        .await?;
+    if map.key == shown || map.at == stores.map(&shown).await?.at {
+        return Ok(Step::Nothing);
+    }
+    // One that is not of the last rows yet is asked for again by the next run: the edition in service is whole.
+    let Ok(at) = tiled(catalog, releases, &map).await? else {
+        return Ok(Step::Nothing);
+    };
+    let parcels = held.file.in_service.documents(ByPnuLane::Parcel)?;
+    let parcels = stores
+        .list(ByPnuLane::Parcel, &parcels)
+        .await?
+        .with_context(|| format!("the edition in service has no {parcels}"))?;
+    compare(catalog, work, parcels, None, &[at]).await?;
+    held.file
+        .in_service
+        .files
+        .insert(policy()?.tiles().to_owned(), map.key.clone());
+    stores.write(&held.file, Some(&held.version)).await?;
+    Ok(Step::Switched(
+        json!({ "edition": held.file.in_service.name, "tiles": map.key }),
+    ))
+}
+
+/// The snapshot a list was baked from, or the numbers it answers: the publish of the list tagged both.
+fn served(at: i64) -> SnapshotPin {
+    SnapshotPin::tagged(at, reader_tag!("served-"))
+}
+
+/// Holds `parcels`, the documents' table at the snapshot their list reflects, and every one of `doors` to the same parcels,
+/// and the numbers of the list in service (`before`) to a reason when they are gone.
+async fn compare(
+    catalog: &IcebergRestCatalog,
+    work: &Path,
+    (gold, at): (TableName, i64),
+    before: Option<(TableName, i64)>,
+    doors: &[Door],
+) -> anyhow::Result<Found> {
+    let numbers = numbers::pinned_by(catalog, ByPnuLane::Parcel, &at.to_string())
+        .await?
+        .with_context(|| format!("{gold} {at} pins no {}", GOLD_PLACE_NUMBER.table_name))?;
+    let before = match before {
+        // A list of the same table that was baked before its numbers were answers its documents' own.
+        Some((table, at)) if table == gold => {
+            match numbers::pinned_by(catalog, ByPnuLane::Parcel, &at.to_string()).await? {
+                Some(numbers) => Some((GOLD_PLACE_NUMBER.table_name, served(numbers))),
+                None => Some((table, served(at))),
+            }
+        }
+        other => other.map(|(table, at)| (table, served(at))),
+    };
+    let bundle = Bundle {
+        gold: (gold, served(at)),
+        numbers: served(numbers),
+        before,
+    };
+    let found = parcel_number_gate::check(catalog, work, &bundle, doors).await?;
+    found.hold()?;
+    Ok(found)
+}
+
+/// The door the map's list `map` is, when its parcels are cut from the last rows of [`BOUNDARY_SERVED_BUILD`], all of the
+/// last release, and a tile of it opens; else what it lacks.
+async fn tiled(
+    catalog: &IcebergRestCatalog,
+    releases: &[IcebergSnapshotSummary],
+    map: &Map,
+) -> anyhow::Result<Result<Door, String>> {
+    let name = policy()?.tiles();
+    let table = TableName::known(BOUNDARY_SERVED_BUILD.table)
+        .with_context(|| format!("no contract of {}", BOUNDARY_SERVED_BUILD.table))?;
+    let history = history(catalog, table).await?;
+    let Some(head) = settled_snapshot(&history)?.filter(|head| same_rows(&history, map.at, *head))
+    else {
+        return Ok(Err(format!(
+            "{name}: they are cut from {table} {}, not from its last rows",
+            map.at
+        )));
+    };
+    if let Some(why) = follow::older_rows(releases, &history, head)? {
+        return Ok(Err(format!("{name}: {table} {head} {why}")));
+    }
+    if let Some(why) = closed(&map.tile).await? {
+        return Ok(Err(format!("{name}: {why}")));
+    }
+    Ok(Ok(Door {
+        name: name.to_owned(),
+        table,
+        at: SnapshotPin::head(head),
+    }))
+}
+
+/// Why the tile at `address` does not open; `None` when it does.
+async fn closed(address: &str) -> anyhow::Result<Option<String>> {
+    let client = client()?;
+    let mut said = String::new();
+    for _ in 0..TILE_READS {
+        said = match client.get(address).send().await {
+            Ok(answer) if answer.status() == reqwest::StatusCode::OK => return Ok(None),
+            Ok(answer) => answer.status().to_string(),
+            Err(error) => format!("{error:#}"),
+        };
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    Ok(Some(format!("{address} answers {said}")))
+}
+
+/// The edition file, and the version of it the next write must still find.
+struct Held {
+    file: ServingEdition,
+    version: String,
+}
+
+impl Held {
+    /// Takes out the next edition a run left named when it was cut inside its switch: no door answers from it.
+    async fn drop_next(&mut self, stores: &Stores) -> anyhow::Result<()> {
+        if self.file.next.take().is_some() {
+            self.version = stores.write(&self.file, Some(&self.version)).await?;
+        }
+        Ok(())
+    }
+}
+
+/// Names `to` as the next edition and puts it in service once `ready` says every door can answer from it. When it does
+/// not, every door stays on the edition in service, and none is left named after it.
+async fn take(
+    Held { file, version }: Held,
+    to: Edition,
+    write: impl AsyncFn(&ServingEdition, &str) -> anyhow::Result<String>,
+    ready: impl AsyncFn(&Edition) -> anyhow::Result<()>,
+) -> anyhow::Result<ServingEdition> {
+    let named = ServingEdition {
+        next: Some(to.clone()),
+        ..file.clone()
+    };
+    let version = write(&named, &version).await?;
+    let done: anyhow::Result<ServingEdition> = async {
+        ready(&to).await?;
+        let switched = ServingEdition {
+            in_service: to,
+            previous: Some(file.in_service.clone()),
+            next: None,
+            switched_at_utc: now(),
+            ..file.clone()
+        };
+        write(&switched, &version).await?;
+        Ok(switched)
+    }
+    .await;
+    if done.is_err() {
+        if let Err(error) = write(&file, &version).await {
+            println!("the next edition stays named until the lane's next run: {error:#}");
+        }
+    }
+    done
+}
+
+/// The map's list of tiles: the immutable copy of it, the snapshot its parcels are cut from, and the tile everyone who
+/// judges the map reads.
+#[derive(Debug, Eq, PartialEq)]
+struct Map {
+    key: String,
+    at: i64,
+    tile: String,
+}
+
+impl Map {
+    fn parse(bytes: &[u8]) -> anyhow::Result<Self> {
+        let list: VectorTileRuntimeManifest =
+            serde_json::from_slice(bytes).context("the map's list does not read")?;
+        let unit = &policy()?.tiles_unit;
+        let unit = list
+            .publication_units
+            .get(unit)
+            .with_context(|| format!("the map's list has no {unit}"))?;
+        let address = match &unit.source {
+            ActiveTileSource::DynamicPostgis(source) => &source.tiles_url_template,
+            ActiveTileSource::StaticPmtiles(source) => &source.tiles_url_template,
+        };
+        Ok(Self {
+            key: vector_tile_runtime_manifest_object_key(list.current_version),
+            at: parse_snapshot(unit.canonical_iceberg_snapshot_id.as_str())?,
+            tile: address.as_str().replace("{z}/{x}/{y}", proof_tile()?),
+        })
+    }
+}
+
+/// Where the edition file and the parts of an edition are.
+struct Stores {
+    /// The lakehouse bucket as this lane writes it: its own folders and the edition file.
+    own: R2ObjectStorage,
+    /// The same bucket as this lane reads the other lanes' folders.
+    lists: R2ObjectStorage,
+    /// The bucket of the map's tiles and their lists, as this lane reads it.
+    tiles: R2ObjectStorage,
+    /// The data API's files.
+    work: WorkStoreSettings,
+    copies: String,
+}
+
+impl Stores {
+    fn open() -> anyhow::Result<Self> {
+        Ok(Self {
+            own: R2ObjectStorage::from_config(R2ObjectStorageConfig::from_env()?),
+            lists: R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?),
+            tiles: R2ObjectStorage::from_config(TileDerivativeR2Config::reader_from_env()?),
+            work: WorkStoreSettings {
+                bucket: lane_env("COPY_STORE")?,
+                region: lane_env("COPY_REGION")?,
+            },
+            copies: lane_env("COPY_PREFIX")?,
+        })
+    }
+
+    /// The edition file, from the bucket itself: the gateway's answer may be its hold old. `None` while there is none.
+    async fn edition(&self) -> anyhow::Result<Option<Held>> {
+        let key = &policy()?.object_key;
+        if !self.own.object_exists(key).await? {
+            return Ok(None);
+        }
+        let (bytes, version) = self.own.get_object_bytes_and_e_tag(key).await?;
+        let file = ServingEdition::parse(&bytes)?;
+        Ok(Some(Held { file, version }))
+    }
+
+    /// Writes the edition file over the version `over`, or where there is none yet: its new version.
+    ///
+    /// # Errors
+    /// Another run wrote it meanwhile, or the bucket refuses.
+    async fn write(&self, file: &ServingEdition, over: Option<&str>) -> anyhow::Result<String> {
+        let key = &policy()?.object_key;
+        let body = serde_json::to_vec(file)?;
+        ServingEdition::parse(&body)?;
+        let lists = ByPnuLane::Parcel.policy()?;
+        let request = PutObjectRequest {
+            key: key.clone(),
+            body: body.clone(),
+            content_type: lists.content_type.clone(),
+            cache_control: lists.manifest_cache_control.clone(),
+            write_mode: if over.is_some() {
+                ObjectWriteMode::OverwriteAllowed
+            } else {
+                ObjectWriteMode::CreateOnly
+            },
+            sha256: None,
+        };
+        match over {
+            Some(version) => ensure!(
+                self.own.put_object_if_match(request, version).await? == ConditionalWrite::Written,
+                "another run wrote {key} meanwhile"
+            ),
+            None => self.own.put_object(request).await?,
+        }
+        let (written, version) = self.own.get_object_bytes_and_e_tag(key).await?;
+        ensure!(written == body, "another run wrote {key} meanwhile");
+        Ok(version)
+    }
+
+    async fn has(&self, key: &str) -> anyhow::Result<bool> {
+        Ok(self.lists.object_exists(key).await?)
+    }
+
+    /// The table `lane`'s list at `key` was baked from and the snapshot it reflects; `None` when there is no such list.
+    async fn list(&self, lane: ByPnuLane, key: &str) -> anyhow::Result<Option<(TableName, i64)>> {
+        if !self.has(key).await? {
+            return Ok(None);
+        }
+        let list = ServedManifest::parse(lane, &self.lists.get_object_bytes(key).await?)?;
+        let packs = list
+            .section_packs
+            .with_context(|| format!("{key} serves no section packs"))?;
+        let table = TableName::known(&packs.gold_table)
+            .with_context(|| format!("{key} names {}, no table of ours", packs.gold_table))?;
+        let at = parse_snapshot(&packs.reflected_gold_iceberg_snapshot_id)?;
+        Ok(Some((table, at)))
+    }
+
+    /// The record of the data API's files of `kind`, once a lane has written it.
+    async fn record(&self, kind: ServingFileKind) -> anyhow::Result<Option<String>> {
+        let store = ServingFileStore::<Value>::open(&self.work, &self.copies, &[], kind).await?;
+        Ok(store.written().await?)
+    }
+
+    async fn map(&self, key: &str) -> anyhow::Result<Map> {
+        Map::parse(&self.tiles.get_object_bytes(key).await?)
+    }
+
+    /// Waits until the data API has `next` open, then looks for its lists a last time: by then whoever clears the files of
+    /// an edition nobody names has read this one's name, and what was cleared before is gone.
+    async fn ready(&self, next: &Edition) -> anyhow::Result<()> {
+        opened(&next.name).await?;
+        let policy = policy()?;
+        for (name, key) in &next.files {
+            let there = match COPIES.iter().find(|kind| policy.copy(kind) == *name) {
+                Some(kind) => self.record(next.place(kind)?).await?.is_some(),
+                None if name == policy.tiles() => self.tiles.object_exists(key).await?,
+                None => self.has(key).await?,
+            };
+            ensure!(there, "{name} of edition {} is gone ({key})", next.name);
+        }
+        Ok(())
+    }
+}
+
+/// Waits until every task of the data API says it has `edition` open beside the one it answers from, and for longer than a
+/// door answers from the edition file it last read.
+async fn opened(edition: &str) -> anyhow::Result<()> {
+    let api = format!(
+        "{}.{}:{}",
+        lane_env("DATA_API")?,
+        lane_env("DATA_API_DOMAIN")?,
+        lane_env("DATA_API_PORT")?
+    );
+    let path = lane_env("DATA_API_PATH")?;
+    let hold = Duration::from_secs(policy()?.hold_seconds);
+    let client = client()?;
+    let named = Instant::now();
+    loop {
+        tokio::time::sleep(ASK_EVERY).await;
+        // One address a task that runs; a task that starts later opens what the file names by itself.
+        let lacks = match tokio::net::lookup_host(&api).await {
+            Ok(tasks) => unopened(&client, &tasks.collect::<Vec<_>>(), &path, edition).await?,
+            Err(error) => Some(format!("no address of its tasks: {error}")),
+        };
+        let Some(lacks) = lacks.or_else(|| {
+            (named.elapsed() <= hold)
+                .then(|| "the doors may still answer from the file before".to_owned())
+        }) else {
+            return Ok(());
+        };
+        ensure!(
+            named.elapsed() < OPEN_LIMIT,
+            "the data API did not open edition {edition} in {} minutes: {lacks}",
+            OPEN_LIMIT.as_secs() / 60
+        );
+    }
+}
+
+/// The first of `tasks` that does not say it has `edition` open, and what it says; `None` when every one does.
+async fn unopened(
+    client: &reqwest::Client,
+    tasks: &[SocketAddr],
+    path: &str,
+    edition: &str,
+) -> anyhow::Result<Option<String>> {
+    let header = policy()?.next_header.as_str();
+    for task in tasks {
+        let open = match client.get(format!("http://{task}{path}")).send().await {
+            Ok(answer) => answer
+                .headers()
+                .get(header)
+                .map(|open| String::from_utf8_lossy(open.as_bytes()).into_owned()),
+            Err(error) => return Ok(Some(format!("a task does not answer: {error:#}"))),
+        };
+        if open.as_deref() != Some(edition) {
+            let open = open.as_deref().unwrap_or("no next edition");
+            return Ok(Some(format!("a task has {open} open")));
+        }
+    }
+    Ok(tasks.is_empty().then(|| "it has no task".to_owned()))
+}
+
+/// `switch-parcel-edition`: what a person asks of the edition file (`EDITION_TO`: [`FIRST`], the name of the edition
+/// before the one in service, which a dry run to [`PREVIOUS`] says, or [`RELEASE`]). Without `EDITION_DRY_RUN` false it
+/// only says what it would write.
+///
+/// # Errors
+/// There is no such edition, or a door is not ready for it.
+pub(super) async fn by_hand() -> anyhow::Result<()> {
+    let to = lane_env("EDITION_TO")?;
+    let dry_run = settings::one_switch(&format!("{PREFIX}_EDITION_DRY_RUN"))?.unwrap_or(true);
+    let stores = Stores::open()?;
+    let catalog = catalog_from_env().await?;
+    let written = match (to.as_str(), stores.edition().await?) {
+        (FIRST, None) => {
+            let map = stores
+                .map(VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY)
+                .await?;
+            ensure!(
+                stores.map(&map.key).await? == map,
+                "the map's {} is not the list it names",
+                map.key
+            );
+            let file = ServingEdition::first(
+                Edition {
+                    name: name_of(&served_edition(&catalog).await?, BEFORE_EVERY_RELEASE)?,
+                    files: BTreeMap::from([(policy()?.tiles().to_owned(), map.key)]),
+                },
+                now(),
+            )?;
+            if !dry_run {
+                stores.write(&file, None).await?;
+            }
+            file
+        }
+        (FIRST, Some(held)) => bail!(
+            "there is an edition file: {} is in service",
+            held.file.in_service.name
+        ),
+        (_, None) => bail!("there is no edition file, so none to go back to"),
+        (to, Some(mut held)) => {
+            let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
+            let left = due(&held.file, follow::last_release(&releases)?)? == Due::Left;
+            let in_service = &held.file.in_service.name;
+            let before = held
+                .file
+                .previous
+                .clone()
+                .with_context(|| format!("no edition is before {in_service}"))?;
+            if to == RELEASE {
+                ensure!(left, "no one went back from an edition to {in_service}");
+                let file = ServingEdition {
+                    previous: None,
+                    ..held.file
+                };
+                if !dry_run {
+                    stores.write(&file, Some(&held.version)).await?;
+                }
+                return said(&file, dry_run);
+            }
+            ensure!(
+                !left,
+                "{in_service} is what a person went back to from {}, which only the lane puts in service again: {RELEASE}",
+                before.name
+            );
+            ensure!(
+                to == before.name || (to == PREVIOUS && dry_run),
+                "the edition before {in_service} is {}, and going back names it, not {to:?}",
+                before.name
+            );
+            if dry_run {
+                ServingEdition {
+                    in_service: before,
+                    previous: Some(held.file.in_service.clone()),
+                    next: None,
+                    ..held.file
+                }
+            } else {
+                held.drop_next(&stores).await?;
+                take(
+                    held,
+                    before,
+                    async |file: &ServingEdition, over: &str| stores.write(file, Some(over)).await,
+                    async |next: &Edition| stores.ready(next).await,
+                )
+                .await?
+            }
+        }
+    };
+    said(&written, dry_run)
+}
+
+fn said(file: &ServingEdition, dry_run: bool) -> anyhow::Result<()> {
+    println!(
+        "{}: {}",
+        if dry_run { "it would be" } else { "written" },
+        serde_json::to_string(file)?
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
+
+    use super::*;
+
+    fn edition(name: &str) -> Edition {
+        Edition {
+            name: name.to_owned(),
+            files: BTreeMap::new(),
+        }
+    }
+
+    fn held(in_service: &str, previous: Option<&str>) -> anyhow::Result<Held> {
+        let first = ServingEdition::first(edition(in_service), "2099-12-01T00:00:00Z".to_owned())?;
+        Ok(Held {
+            file: ServingEdition {
+                previous: previous.map(edition),
+                ..first
+            },
+            version: "1".to_owned(),
+        })
+    }
+
+    #[test]
+    fn a_release_is_an_edition_until_it_is_in_service_or_a_person_left_it() -> anyhow::Result<()> {
+        let file = held("209912-32", Some("209911-31"))?.file;
+        assert_eq!(due(&file, 33)?, Due::Edition);
+        assert_eq!(due(&file, 32)?, Due::Tiles);
+        assert_eq!(due(&file, 31)?, Due::Left);
+        // Let go of, it is an edition again: the lane compares it before it is in service.
+        let let_go = held("209912-32", None)?.file;
+        assert_eq!(due(&let_go, 31)?, Due::Edition);
+        // The first file is of no release: the one its lists were built from takes places of its own too.
+        assert_eq!(due(&held("209911-0", None)?.file, 31)?, Due::Edition);
+        Ok(())
+    }
+
+    #[test]
+    fn an_edition_is_named_by_its_month_and_its_release() -> anyhow::Result<()> {
+        assert_eq!(name_of("vworld-209912", 31)?, "209912-31");
+        for other in ["", "9912", "vworld-2099-12", "vworld"] {
+            assert!(name_of(other, 31).is_err(), "{other}");
+        }
+        Ok(())
+    }
+
+    /// Takes `209912-32` over `209911-31`: every file written, and what came of it.
+    async fn switched(
+        ready: anyhow::Result<()>,
+        lost: Option<usize>,
+    ) -> anyhow::Result<(Vec<ServingEdition>, anyhow::Result<ServingEdition>)> {
+        let (writes, ready) = (RefCell::new(Vec::new()), RefCell::new(Some(ready)));
+        let write = async |file: &ServingEdition, over: &str| {
+            let mut writes = writes.borrow_mut();
+            assert_eq!(
+                over,
+                (writes.len() + 1).to_string(),
+                "each write is over the one before"
+            );
+            if lost == Some(writes.len()) {
+                bail!("another run wrote it");
+            }
+            writes.push(file.clone());
+            Ok((writes.len() + 1).to_string())
+        };
+        let ready = async |next: &Edition| {
+            assert_eq!(next.name, "209912-32");
+            ready.borrow_mut().take().context("asked twice")?
+        };
+        let done = take(held("209911-31", None)?, edition("209912-32"), write, ready).await;
+        Ok((writes.into_inner(), done))
+    }
+
+    #[tokio::test]
+    async fn an_edition_is_named_before_it_is_in_service() -> anyhow::Result<()> {
+        let (writes, done) = switched(Ok(()), None).await?;
+        let [named, last] = writes.as_slice() else {
+            bail!("{} writes", writes.len());
+        };
+        let next = named.next.as_ref().map(|next| next.name.as_str());
+        assert_eq!(
+            (named.in_service.name.as_str(), next),
+            ("209911-31", Some("209912-32"))
+        );
+        assert_eq!(last, &done?);
+        assert_eq!(
+            (last.in_service.name.as_str(), &last.next),
+            ("209912-32", &None)
+        );
+        let before = last.previous.as_ref().map(|before| before.name.as_str());
+        assert_eq!(before, Some("209911-31"));
+        assert_ne!(last.switched_at_utc, named.switched_at_utc);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_door_that_is_not_ready_changes_nothing_and_leaves_no_next_edition(
+    ) -> anyhow::Result<()> {
+        let as_it_was = held("209911-31", None)?.file;
+        let (writes, done) = switched(Err(anyhow::anyhow!("not open")), None).await?;
+        assert!(done.is_err());
+        assert_eq!(writes.last(), Some(&as_it_was));
+        // Nothing is written over a file another run wrote, before the wait or after it.
+        for lost in [0, 1] {
+            let (writes, done) = switched(Ok(()), Some(lost)).await?;
+            assert!(done.is_err());
+            assert_eq!(writes.len(), lost);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn every_task_of_the_data_api_says_it_has_the_edition_open() -> anyhow::Result<()> {
+        let task = async |open: Option<&str>| -> anyhow::Result<MockServer> {
+            let server = MockServer::start().await;
+            let mut answer = ResponseTemplate::new(200);
+            if let Some(open) = open {
+                answer = answer.insert_header(policy()?.next_header.as_str(), open);
+            }
+            Mock::given(path("/v1/regions"))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+            Ok(server)
+        };
+        let (opened, older, none) = (
+            task(Some("209912-32")).await?,
+            task(Some("209911-31")).await?,
+            task(None).await?,
+        );
+        let client = client()?;
+        let lacks = async |tasks: &[&MockServer]| {
+            let tasks: Vec<_> = tasks.iter().map(|task| *task.address()).collect();
+            unopened(&client, &tasks, "/v1/regions", "209912-32").await
+        };
+        assert_eq!(lacks(&[&opened, &opened]).await?, None);
+        assert!(lacks(&[&opened, &older])
+            .await?
+            .is_some_and(|why| why.contains("209911-31")));
+        assert!(lacks(&[&none]).await?.is_some());
+        assert!(lacks(&[]).await?.is_some(), "no task is not every task");
+        Ok(())
+    }
+
+    #[test]
+    fn the_map_s_list_says_what_its_parcels_are_cut_from() -> anyhow::Result<()> {
+        const LIST: &str = r#"{"schema_version": 2, "current_version": "0196e7e0-3c20-7000-8000-000000000052",
+            "manifest_generation": 108, "published_at": "2099-12-01T00:00:00Z", "publication_units": {"parcels": {
+              "data_revision": "0196e7e0-3c20-7000-8000-000000000061", "serving_generation": 42,
+              "active_release_id": "0196e7e0-3c20-7000-8000-000000000062",
+              "canonical_iceberg_snapshot_id": "70000000000000001",
+              "source": {"kind": "static_pmtiles", "martin_source_id": "parcels-0196e7e0-3c20-7000-8000-000000000062",
+                "tiles_url_template": "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+                "pmtiles_object_key": "gold/vector-tiles/releases/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
+                "pmtiles_file_asset_id": "0196e7e0-3c20-7000-8000-000000000063", "pmtiles_sha256": "@digest@",
+                "pmtiles_bytes": 1},
+              "layers": {"parcels": {"source_layer": "parcels", "feature_id_property": "pnu", "tile_min_zoom": 14,
+                "tile_max_zoom": 17, "render_min_zoom": 14, "render_max_zoom": 22}},
+              "lineage": {"source_record_id": "0196e7e0-3c20-7000-8000-000000000064",
+                "source_file_asset_ids": ["0196e7e0-3c20-7000-8000-000000000065"]}}}}"#;
+        let list = LIST.replace("@digest@", &"a".repeat(64));
+        let at = "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062";
+        assert_eq!(
+            Map::parse(list.as_bytes())?,
+            Map {
+                key: "gold/vector-tiles/manifests/0196e7e0-3c20-7000-8000-000000000052.json"
+                    .to_owned(),
+                at: 70_000_000_000_000_001,
+                tile: format!("{at}/{}", proof_tile()?),
+            }
+        );
+        let other = list.replace(r#"units": {"parcels""#, r#"units": {"zones""#);
+        assert!(Map::parse(other.as_bytes()).is_err());
+        Ok(())
+    }
+}

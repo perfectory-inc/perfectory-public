@@ -137,7 +137,7 @@ CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_WRITER_CREDENTIAL_PROCESS")
 READER_CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROCESS")
 READER_PROFILE_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROFILE")  # credential_profiles: DuckDB's name for it
 CREDENTIAL_ROLES = ("writer", "reader", "tile_writer", "tile_reader")
-# A tile lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`)
+# A lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`)
 # and the names the publisher reads them by (tile_derivative_object_storage.rs).
 TILE_ROLES = {"tile_writer": "writer", "tile_reader": "reader"}
 TILE_RELEASE_ROOT = "gold/vector-tiles/releases"
@@ -1084,23 +1084,26 @@ def reader_environment(reader, refresh):
 
 
 def tile_environment(lane, credentials, refresh):
-    """A tile lane's settings beyond its prefix's: its pairs on the tile derivatives bucket with the commands that renew
-    them (`refresh`: {tile role: command}) and the lane actor it records (contract collect.tile_lane_actor_id); the
-    tile address is the step's (tile_lane.step_environment). None for any other lane."""
-    if "tiles" not in lane:
-        return {}
+    """What a lane reaches the tile derivatives bucket with: the pairs the vendor gives it there (a tile lane's both, the
+    reader alone of the lane that switches the edition, none of any other's) with the commands that renew them
+    (`refresh`: {tile role: command}), and the actor a tile lane records (contract collect.tile_lane_actor_id); the tile
+    address is the step's (tile_lane.step_environment)."""
     held = credentials.get("tile_derivatives")
     if not held:
-        raise RunFailed("the vendor gave the tile lane no tile derivatives pair")
-    prefix = lane["env_prefix"]
+        if "tiles" in lane:
+            raise RunFailed("the vendor gave the tile lane no tile derivatives pair")
+        return {}
     env = {env_name("R2_TILE_DERIVATIVES_ACCOUNT_ID"): credentials["account_id"],
            env_name("R2_TILE_DERIVATIVES_ENDPOINT"): endpoint(credentials),
            env_name("R2_TILE_DERIVATIVES_BUCKET"): held["bucket"],
            env_name("R2_TILE_DERIVATIVES_REGION"): "auto",
-           env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT,
-           f"{prefix}_OPERATOR_STAFF_ID": contract()["collect"]["tile_lane_actor_id"]}
+           env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT}
+    if "tiles" in lane:
+        env[f"{lane['env_prefix']}_OPERATOR_STAFF_ID"] = contract()["collect"]["tile_lane_actor_id"]
     for role, pair_name in TILE_ROLES.items():
-        pair, name = held[pair_name], f"FOUNDATION_PLATFORM_TILE_DERIVATIVES_{pair_name.upper()}"
+        if (pair := held[pair_name]) is None:
+            continue
+        name = f"FOUNDATION_PLATFORM_TILE_DERIVATIVES_{pair_name.upper()}"
         env.update({f"{name}_ACCESS_KEY_ID": pair["access_key_id"], f"{name}_SECRET_ACCESS_KEY": pair["secret_access_key"],
                     f"{name}_SESSION_TOKEN": pair["session_token"], f"{name}_CREDENTIAL_PROCESS": refresh[role]})
     return env
@@ -1193,9 +1196,10 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     `task` too, of its files' task's command with that task's environment (task_lane.py, in the task).
 
     `launch(argv, env)` runs the command and returns its Report (lanes.py: through Dagster Pipes). A command
-    that reported no outcome counts as `changed`. NotReady when it asked
-    nothing; RunFailed when the vendor refused or the command failed (after its state was saved); both carry the
-    command's report when it ran."""
+    that reported no outcome counts as `changed`. NotReady when it asked nothing; one that wrote and waits for more
+    ends as what it wrote, the ready check it failed standing in its report, so the waiting tick asks again.
+    RunFailed when the vendor refused or the command failed (after its state was saved); both carry the command's
+    report when it ran."""
     platform = contract()
     lane = platform["collect"]["lanes"][job_id]
     credentials = vended(lambda_client, vendor_function(platform), job_id, run_id)
@@ -1248,7 +1252,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     name = command(lane, ["publisher"], files, task)[-1]
     if report.failed:
         raise RunFailed(f"{name} failed after {seconds} s: {report.failed}", report)
-    if report.waiting:
+    if report.waiting and report.outcome != MATERIALIZES:
         raise NotReady(report.waiting, report)
     word = report.outcome or MATERIALIZES
     if word not in (MATERIALIZES, *QUIET):

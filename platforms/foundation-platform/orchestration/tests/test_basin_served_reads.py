@@ -162,7 +162,8 @@ class TheStacksAgreeOnTheParameterAndBasinOffLeavesNothing(unittest.TestCase):
         self.assertTrue(lakekeeper["locals"]["basin_parameter"].endswith("/basin/served_tables"))
         platform = aws_stack.stack()
         self.assertEqual(platform["locals"]["basin_parameter"], "/${local.lakekeeper_name}/basin/served_tables")
-        self.assertIn('basin_reads    = local.basin_on && lane.command == "run-by-pnu-bake"', platform["locals"]["vendor_lanes"])
+        self.assertIn('basin_reads = local.basin_on && lane.command == "run-by-pnu-bake"',
+                      " ".join(platform["locals"]["vendor_lanes"].split()))
         # The resolver's task role writes that parameter and nothing else.
         [statement] = aws_stack.body("data.aws_iam_policy_document.basin", LAKEKEEPER)["statement"]
         self.assertEqual((statement["actions"], statement["resources"]),

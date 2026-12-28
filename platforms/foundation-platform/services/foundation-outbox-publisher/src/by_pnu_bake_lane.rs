@@ -24,7 +24,8 @@
 //!   edition. Until its Gold is rebuilt it waits, and what is served stays;
 //! - what it bakes is of the edition of that release ([`Lane::manifest_of`]): the one in service is replaced in
 //!   place, and a later one gets a manifest of its own, which no door reads until every door's part of
-//!   it is built and the edition file names it;
+//!   it is built and the edition file names it: the parcel lane's run does that at its end ([`switch`]), and
+//!   while a door's part is missing it is not ready, so the waiting tick asks again;
 //! - a lane whose documents are found by an index of numbers (`gold.place_number`) bakes a change set of
 //!   both tables, between the numbers the reflected Gold pins and those its Gold pins, and publishes
 //!   only a bundle whose every number finds a document (`check-parcel-numbers`);
@@ -77,6 +78,7 @@ use foundation_shared_kernel::settings;
 
 mod follow;
 mod plan;
+mod switch;
 
 use plan::{Bake, Change, ChangeSet, LaneState, Mode, Progress, Served, Shard};
 
@@ -140,7 +142,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         heads_unwarmed: Some(0),
         ..pipes::Findings::default()
     };
-    let (mut rebuilt_under, mut rolled_back) = (None, None);
+    let (mut rebuilt_under, mut rolled_back, mut switched) = (None, None, None);
     // An attended run that names a 시도 holds a sample of its Gold rows to what is served, the launch
     // check, and bakes nothing.
     let word = match settings::one(&format!("{PREFIX}_VERIFY_SIDO"))? {
@@ -148,7 +150,10 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
             findings.served_vs_gold = Some(bake.verify(&sido)?);
             "unchanged"
         }
-        None => bake.run(&mut findings, &mut rebuilt_under, &mut rolled_back)?,
+        None => {
+            let word = bake.run(&mut findings, &mut rebuilt_under, &mut rolled_back)?;
+            bake.settle(word, &mut switched, &mut rolled_back)?
+        }
     };
     // The Gold head it read and what the served packs reflect at its end: the shared check
     // served_current fails when a run left them apart (orchestration/foundation_dagster/findings.py, W134).
@@ -159,8 +164,20 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     if let Some(why) = rolled_back {
         summary["rolled_back"] = why.into();
     }
+    if let Some(edition) = switched {
+        summary["edition"] = edition;
+    }
     pipes::outcome(word, Some(&summary));
     Ok(())
+}
+
+/// `switch-parcel-edition`: the edition file's first writing, and the way back to the edition before
+/// the one in service, by hand ([`switch::by_hand`]).
+///
+/// # Errors
+/// There is no such edition, or a door is not ready for it: the one in service stays.
+pub(crate) fn switch_edition() -> anyhow::Result<()> {
+    block_on(switch::by_hand())
 }
 
 struct Lane {
@@ -225,6 +242,51 @@ impl Lane {
             Some((file, release)) => file.documents_of(*release, lane),
             None => Ok(by_pnu::manifest_key(lane)?.to_owned()),
         }
+    }
+
+    /// The last step of the parcel lane's run, to the run's word: it puts the last release's edition in
+    /// service once every door has its part of it (`switched` says what it did), waits while one lacks it, and
+    /// is held (`rolled_back`) while a person keeps the edition before in service.
+    fn settle(
+        &self,
+        word: &'static str,
+        switched: &mut Option<Value>,
+        rolled_back: &mut Option<String>,
+    ) -> anyhow::Result<&'static str> {
+        // A run of some prefixes alone published nothing, and one that waits or is held has no list to switch to.
+        let asks = self.lane == ByPnuLane::Parcel
+            && self.edition.is_some()
+            && self.prefixes.is_empty()
+            && matches!(word, "changed" | "unchanged");
+        if !asks {
+            return Ok(word);
+        }
+        Ok(match block_on(switch::settle(&self.work))? {
+            switch::Step::Nothing => word,
+            switch::Step::Waits(why) => {
+                self.log(&format!("the edition in service stays; it waits for {why}"));
+                pipes::not_ready(&why);
+                if word == "unchanged" {
+                    "waiting"
+                } else {
+                    word
+                }
+            }
+            switch::Step::Left(why) => {
+                self.log(&why);
+                // A rebuild is said first: a held run settles no code version, and it would bake whole again.
+                if self.rebuild.is_some() {
+                    return Ok(word);
+                }
+                *rolled_back = Some(why);
+                "held"
+            }
+            switch::Step::Switched(what) => {
+                self.log(&format!("every door answers from another edition: {what}"));
+                *switched = Some(what);
+                "changed"
+            }
+        })
     }
 
     /// The run, to its word: `changed` when it published, `unchanged` when there was nothing to.

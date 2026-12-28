@@ -14,9 +14,10 @@ locals {
   lane_role_suffix = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? lane.role : "${substr(lane.role, 0, 54 - length(local.project))}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
   lakehouse_bucket = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
   tile_bucket      = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET
-  # The runtime manifest the tile edge serves: every tile lane's release writes it, its pointer and immutable copy,
-  # so every tile lane reaches both and no lane names them.
+  # The runtime manifest the tile edge serves, its pointer and immutable copies: every tile lane's release writes it, and
+  # the lane that switches the edition reads it (contract collect.serving_edition_lane), so no lane names them.
   tile_runtime_manifest = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).vector_tile_gateway.runtime_manifest
+  tile_lists            = [local.tile_runtime_manifest.object_key, local.tile_runtime_manifest.copies_prefix]
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
   # The Worker deploys' smoke in CI is one more alias, read-only on the serving monitors' gate samples and nothing else;
   # the edge probe (edge-probe.tf) reads them through it too.
@@ -31,9 +32,10 @@ locals {
     # A by-PNU bake also writes its lane's gate sample, which the edge probe reads.
     write_prefixes = concat(local.lane_prefixes[id].write_prefixes, ["${local.collect.state_prefix}${id}/"],
     lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : [])
-    read_prefixes  = local.lane_prefixes[id].read_prefixes
-    tile_prefixes  = try(concat(lane.tiles.r2_prefixes, [local.tile_runtime_manifest.object_key, local.tile_runtime_manifest.copies_prefix]), [])
-    basin_reads    = local.basin_on && lane.command == "run-by-pnu-bake"
+    read_prefixes      = local.lane_prefixes[id].read_prefixes
+    tile_prefixes      = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])
+    tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []
+    basin_reads        = local.basin_on && lane.command == "run-by-pnu-bake"
     } }, {
     (local.by_pnu_smoke) = {
       write_prefixes = []

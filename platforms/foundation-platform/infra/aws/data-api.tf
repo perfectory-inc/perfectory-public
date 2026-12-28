@@ -255,6 +255,32 @@ data "aws_iam_policy_document" "data_api_file_writer" {
   }
 }
 
+# The lane that switches the edition (contract collect.serving_edition_lane) looks whether each of those lanes left its files of
+# the next one: their records alone. A record that is not there reads as absent, not refused, only with the list.
+resource "aws_iam_role_policy" "data_api_edition_reader" {
+  name   = "data-api-edition"
+  role   = aws_iam_role.lane[local.collect.serving_edition_lane].id
+  policy = data.aws_iam_policy_document.data_api_edition_reader.json
+}
+
+data "aws_iam_policy_document" "data_api_edition_reader" {
+  statement {
+    sid       = "ListTheRecords"
+    actions   = ["s3:ListBucket"]
+    resources = [local.work_bucket]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.data_api.copy_prefix}all/*"]
+    }
+  }
+  statement {
+    sid       = "ReadTheRecords"
+    actions   = ["s3:GetObject"]
+    resources = ["${local.work_bucket}/${local.data_api.copy_prefix}all/*.json"]
+  }
+}
+
 # The task's own role: the init and the service read the copies (contract data_api.copy_prefix) in the work store,
 # nothing else.
 resource "aws_iam_role" "data_api" {

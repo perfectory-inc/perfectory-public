@@ -996,6 +996,21 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
         self.assertEqual(back.launch_entry(lane, {"job": "job"}, CONTRACT), None)
 
+    def test_the_edition_file_is_written_by_hand_only_by_its_lane_and_only_to_what_a_dry_run_named(self):
+        lane = CONTRACT["collect"]["serving_edition_lane"]
+        args = {"lane": lane, "job": "rollback", "reason": "the switch was wrong"}
+        for given in ({"to": "first_edition"}, {"to": "first_edition", "dry_run": False}, {"to": "previous_edition"},
+                      {"to": "209912-123", "dry_run": False}, {"to": "release_edition", "dry_run": False}):
+            code, _, sent = self.launch({**args, **given}, jobs=(f"{lane}_rollback",))
+            self.assertEqual(code, 0, given)
+            self.assertEqual(sent[-1]["variables"]["params"]["runConfigData"],
+                             {"ops": {f"{lane}_roll_back": {"config": {"dry_run": True, **given, "reason": "the switch was wrong"}}}})
+        for refused in ({"to": "previous_edition", "dry_run": False}, {"to": "first_edition", "lane": "by_pnu_building_bake"},
+                        {"to": "209912-123", "lane": "by_pnu_building_bake"},
+                        {"to": "release_edition", "lane": "by_pnu_building_bake"}):
+            code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_rollback", "by_pnu_building_bake_rollback"))
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+
     def test_one_prefix_of_a_tile_lane_is_baked_twice_in_a_day(self):
         # Coordinator 2026-12-25: the second bake of the same rows must bake nothing, so the day's limit does not count it.
         for lane, prefix in (("parcel_tile_bake", "36"), ("zoning_tile_bake", "UQ99"), ("admin_tile_bake", "all")):

@@ -7,7 +7,10 @@
 use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane;
+use foundation_publisher_by_pnu::by_pnu_serving_pins::pins_at;
+use foundation_publisher_core::{
+    by_pnu_gateway_contract::ByPnuLane, partition_states::PartitionStates,
+};
 use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use lakehouse_infrastructure::IcebergSnapshotSummary;
 use serde_json::Value;
@@ -168,9 +171,45 @@ pub(super) fn older_places(
     }))
 }
 
+/// Why the rows a Gold holds at its snapshot `at` are not all built from the last place release: `None` when they are.
+///
+/// `history` is the Gold's lineage, newest first. One that commits a 시도 at a time holds each as the last build of it
+/// left it, so every 시도 is asked ([`older_places`]), and not its last commit alone.
+///
+/// # Errors
+/// The registry holds no release, or the lineage does not hold `at` or says nothing of what a 시도 was built from.
+pub(super) fn older_rows(
+    releases: &[IcebergSnapshotSummary],
+    history: &[IcebergSnapshotSummary],
+    at: i64,
+) -> anyhow::Result<Option<String>> {
+    let from = history
+        .iter()
+        .position(|commit| commit.snapshot_id == at)
+        .with_context(|| format!("main does not hold snapshot {at}"))?;
+    let states = PartitionStates::of(&history[from..])?;
+    if states.sidos.is_empty() {
+        return older_places(releases, &pins_at(history, at)?);
+    }
+    if let Some(sido) = states.missing().first() {
+        return Ok(Some(format!("holds no 시도 {sido} yet")));
+    }
+    for sido in states.sidos.keys() {
+        let built = states
+            .built_from(sido)
+            .with_context(|| format!("snapshot {at} says not what 시도 {sido} was built from"))?;
+        if let Some(why) = older_places(releases, &built.pins)? {
+            return Ok(Some(format!("{why} (시도 {sido})")));
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
-    use foundation_publisher_by_pnu::by_pnu_serving_pins::pins_at;
+    use foundation_publisher_core::partition_states::{
+        BuiltFrom, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
+    };
 
     use super::*;
 
@@ -253,6 +292,48 @@ mod tests {
         }
         let why = older_places(&releases, &BTreeMap::new())?.unwrap_or_default();
         assert!(why.contains("before it read"), "{why}");
+        Ok(())
+    }
+
+    /// A Gold that commits a 시도 at a time is of a release once every 시도 is, whatever its last commit read.
+    #[test]
+    fn a_gold_is_of_a_release_once_every_sido_is() -> anyhow::Result<()> {
+        let registry = GOLD_PLACE_ID_REGISTRY.table_name.as_str();
+        let releases = [commit(7, &[]), commit(5, &[])];
+        let built = |sidos: &[(&str, i64)], owed: &[&str]| -> anyhow::Result<_> {
+            let mut states = PartitionStates {
+                owed: owed.iter().map(|sido| (*sido).to_owned()).collect(),
+                ..PartitionStates::default()
+            };
+            for (sido, release) in sidos {
+                let from = BuiltFrom {
+                    pins: BTreeMap::from([(registry.to_owned(), *release)]),
+                    code_version: "code".to_owned(),
+                    served_edition: "edition".to_owned(),
+                    editions: BTreeMap::new(),
+                };
+                states.record(sido, &format!("v{release}"), &from, 1, None);
+            }
+            let mut last = commit(70, &[(registry, 7)]);
+            last.summary.extend([
+                (VERSION_SEQ_PROPERTY.to_owned(), "2".to_owned()),
+                (PARTITION_STATE_PROPERTY.to_owned(), states.property()?),
+            ]);
+            older_rows(&releases, &[last], 70)
+        };
+        assert_eq!(built(&[("98", 7), ("99", 7)], &["98", "99"])?, None);
+        let behind = built(&[("98", 5), ("99", 7)], &["98", "99"])?.unwrap_or_default();
+        assert!(
+            behind.contains("before the release 7 (시도 98)"),
+            "{behind}"
+        );
+        let missing = built(&[("99", 7)], &["98", "99"])?.unwrap_or_default();
+        assert!(missing.contains("no 시도 98"), "{missing}");
+        // A table committed whole says it by its last commit's pins.
+        let whole = |release| older_rows(&releases, &[commit(70, &[(registry, release)])], 70);
+        assert_eq!(whole(7)?, None);
+        assert!(whole(5)?.is_some());
+        assert!(older_rows(&releases, &[commit(70, &[(registry, 7)])], 71).is_err());
         Ok(())
     }
 

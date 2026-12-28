@@ -194,6 +194,15 @@ def followed_reads(lane: str) -> set[str]:
     return {line["object_key"]["root"] + "/"}
 
 
+def serving_edition_scope() -> tuple[str, set[str]]:
+    """The edition file the lane that switches the edition writes, and what it reads to: every by-PNU lane's lists."""
+    contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+    bakes = [lane["environment"]["LANE"] for lane in lanes().values() if lane["command"] == "run-by-pnu-bake"]
+    lists = {prefix for lane in bakes for prefix in bake_prefixes(lane) if not prefix.endswith("/packs/")}
+    parcels = contract["parcel_by_pnu_gateway"]["object_key"]["root"].rsplit("/", 1)[0] + "/"
+    return contract["serving_edition"]["object_key"], {parcels} | {each for each in lists if not each.startswith(parcels)}
+
+
 class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_every_lane_is_a_collector_or_a_load_of_the_job_list(self) -> None:
         jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["aws_jobs"]}
@@ -229,6 +238,11 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             if lane["command"] == "run-by-pnu-bake":
                 owned |= bake_prefixes(lane["environment"]["LANE"])
                 reads = followed_reads(lane["environment"]["LANE"])
+                if name == aws_stack.contract()["collect"]["serving_edition_lane"]:
+                    edition, reads = serving_edition_scope()
+                    owned |= {edition}
+                    self.assertIn(edition, lane["write_prefixes"])
+                    self.assertEqual(set(lane["read_prefixes"]), reads)
             # A versions build keeps its spool for a restart in its own work store folder, named by its build
             # (W129, kind_versions_spool_store).
             if lane["command"] == "run-gold-versions":

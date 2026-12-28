@@ -25,6 +25,7 @@ const READS: u32 = 3;
 struct R2ConnectionContract {
     serving_edition: EditionPolicy,
     parcel_by_pnu_gateway: ParcelGateway,
+    vector_tile_gateway: TileGateway,
 }
 
 #[derive(Debug, Deserialize)]
@@ -32,10 +33,19 @@ struct ParcelGateway {
     public_hostname: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct TileGateway {
+    proof_tile: String,
+}
+
 /// The contract's block.
 #[derive(Debug, Deserialize)]
 pub struct EditionPolicy {
     schema_version: u32,
+    /// Where the file is in the lakehouse bucket.
+    pub object_key: String,
+    /// How long a door may answer from the file it last read.
+    pub hold_seconds: u64,
     /// Where the parcel gateway gives the file.
     request_path: String,
     /// The header every answer names its edition in.
@@ -43,6 +53,8 @@ pub struct EditionPolicy {
     /// The header the data API names the edition it has open beside the one in service in.
     pub next_header: String,
     files: EditionFiles,
+    /// The map's unit whose tiles an edition decides.
+    pub tiles_unit: String,
 }
 
 /// The names of the lists in an edition's `files`.
@@ -50,6 +62,27 @@ pub struct EditionPolicy {
 struct EditionFiles {
     documents: String,
     data_api: String,
+    tiles: String,
+}
+
+impl EditionPolicy {
+    /// What an edition's `files` calls the manifest of `lane`'s documents.
+    #[must_use]
+    pub fn documents(&self, lane: ByPnuLane) -> String {
+        format!("{}{}", self.files.documents, lane.name())
+    }
+
+    /// What it calls the record of the data API's files of `kind`.
+    #[must_use]
+    pub fn copy(&self, kind: &ServingFileKind) -> String {
+        format!("{}{}", self.files.data_api, kind.name)
+    }
+
+    /// What it calls the map's list.
+    #[must_use]
+    pub fn tiles(&self) -> &str {
+        &self.files.tiles
+    }
 }
 
 /// One edition: its name and, by the names of the contract's `files`, the key of each door's list.
@@ -88,7 +121,7 @@ impl Edition {
     /// # Errors
     /// The contract does not read, or it names a record that is not of the kind.
     pub fn place(&self, kind: &ServingFileKind) -> anyhow::Result<ServingFileKind> {
-        let name = format!("{}{}", policy()?.files.data_api, kind.name);
+        let name = policy()?.copy(kind);
         Ok(kind.at(self.files.get(&name).map(String::as_str))?)
     }
 
@@ -97,8 +130,7 @@ impl Edition {
     /// # Errors
     /// The contract does not read, or what it names is no manifest of the lane.
     pub fn documents(&self, lane: ByPnuLane) -> anyhow::Result<String> {
-        let name = format!("{}{}", policy()?.files.documents, lane.name());
-        let Some(key) = self.files.get(&name) else {
+        let Some(key) = self.files.get(&policy()?.documents(lane)) else {
             return Ok(by_pnu::manifest_key(lane)?.to_owned());
         };
         ensure!(
@@ -109,9 +141,31 @@ impl Edition {
         );
         Ok(key.clone())
     }
+
+    /// The map's list its parcels' tiles are of; `None` when it names none, and they are the last released.
+    ///
+    /// # Errors
+    /// The contract does not read.
+    pub fn tiles(&self) -> anyhow::Result<Option<&str>> {
+        Ok(self.files.get(policy()?.tiles()).map(String::as_str))
+    }
 }
 
 impl ServingEdition {
+    /// The first file: `in_service`, and no edition before it.
+    ///
+    /// # Errors
+    /// The contract does not read.
+    pub fn first(in_service: Edition, switched_at_utc: String) -> anyhow::Result<Self> {
+        Ok(Self {
+            schema_version: policy()?.schema_version,
+            in_service,
+            switched_at_utc,
+            next: None,
+            previous: None,
+        })
+    }
+
     /// Where a run that read the place registry at `registry` leaves what `at` finds in an edition: in the place of the
     /// edition of that registry, else at `new`, which no door reads until an edition names it.
     ///
@@ -197,6 +251,14 @@ fn contract() -> anyhow::Result<&'static R2ConnectionContract> {
 /// The contract does not read.
 pub fn policy() -> anyhow::Result<&'static EditionPolicy> {
     Ok(&contract()?.serving_edition)
+}
+
+/// The tile everyone who judges the map's tiles reads of each unit (`z/x/y`).
+///
+/// # Errors
+/// The contract does not read.
+pub fn proof_tile() -> anyhow::Result<&'static str> {
+    Ok(&contract()?.vector_tile_gateway.proof_tile)
 }
 
 /// The edition file as the parcel gateway gives it to anyone; `None` while there is none, and every list is at the place

@@ -316,6 +316,8 @@ enum Command {
     ExportGoldVersionsChangeSet,
     #[command(name = "check-parcel-numbers")]
     CheckParcelNumbers,
+    #[command(name = "switch-parcel-edition")]
+    SwitchParcelEdition,
     #[command(name = "export-legal-dong-steward-decisions")]
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
@@ -699,6 +701,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::ExportGoldVersionsChangeSet => Box::pin(gold_versions_change_set::run()),
         Command::CheckParcelNumbers => Box::pin(parcel_number_gate::run()),
+        Command::SwitchParcelEdition => Box::pin(async { by_pnu_bake_lane::switch_edition() }),
         Command::ExportLegalDongStewardDecisions => {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }

@@ -14,7 +14,8 @@ token. Which tables a lane may read, and at which snapshot, waits for the catalo
 
 A tile lane also gets a pair on the tile derivatives bucket (TILE_DERIVATIVES_BUCKET):
 read-write and read-only, each on its `tile_prefixes` alone (its unit's releases and its prefix cache), as
-`tile_derivatives`. Two pairs, because the publisher holds the release's reader apart from its writer.
+`tile_derivatives`. Two pairs, because the publisher holds the release's reader apart from its writer. The lane that
+switches the edition reads the map's lists there and gets the reader alone (`tile_read_prefixes`).
 
 A by-PNU bake lane whose packs still answer from a table on Basin is also
 minted read-only on that one table's prefix, and told its table, snapshot and metadata file as `basin`: the Lakekeeper
@@ -42,7 +43,7 @@ LANES_FILE = pathlib.Path(__file__).with_name("lanes.json")
 
 
 def lanes_of(path=LANES_FILE):
-    """{lane: {write_prefixes, read_prefixes, tile_prefixes}} as the package holds them."""
+    """{lane: {write_prefixes, read_prefixes, tile_prefixes, tile_read_prefixes}} as the package holds them."""
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -124,13 +125,15 @@ def vend(lane_name, call_name, lanes, bucket, ttl_seconds, mint_value, now=None,
     if basin is not None:
         answer["basin"] = {key: basin[key] for key in ("table", "snapshot", "metadata_location")}
     tile_prefixes = lane.get("tile_prefixes") or []
-    if tile_prefixes:
+    tile_reads = tile_prefixes or lane.get("tile_read_prefixes") or []
+    if tile_reads:
         if not tile_bucket:
             raise Refused(f"{lane_name} names tile prefixes and this function has no tile derivatives bucket")
         answer["tile_derivatives"] = {"bucket": tile_bucket, **{
-            role: {**r2_credentials.mint(token, account, tile_bucket, permission, tile_prefixes, ttl_seconds, call, parent),
-                   "expiration": expiration}
-            for role, permission in (("writer", "object-read-write"), ("reader", "object-read-only"))}}
+            role: {**r2_credentials.mint(token, account, tile_bucket, permission, prefixes, ttl_seconds, call, parent),
+                   "expiration": expiration} if prefixes else None
+            for role, permission, prefixes in (("writer", "object-read-write", tile_prefixes),
+                                               ("reader", "object-read-only", tile_reads))}}
     return answer
 
 

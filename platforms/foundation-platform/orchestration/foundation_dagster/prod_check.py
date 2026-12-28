@@ -54,7 +54,8 @@ artifact, where a worker reads them with gh.
   collector of posts: the run says how many it would read, reads none, and does not spend the day. An entry's `tables`
   are the tables of the lane its run builds, and no other of them. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
-  bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again (by_pnu_rollback.py:
+  bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again, and of the lane that
+  switches the edition writes the first edition file or puts the edition before back in service (by_pnu_rollback.py:
   `to`, and `dry_run`, true by default). `job` prefixes, of any tile
   lane, bakes the one `prefix` it names (checks.launch.prefixes); `prefix` of a by-PNU bake, one 시도, bakes that 시도 of
   a new generation and publishes nothing (collect_lane.BAKE_PREFIXES_TAG). `job` files_job, of a collect lane by provider file,

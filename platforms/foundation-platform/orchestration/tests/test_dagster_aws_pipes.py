@@ -73,6 +73,9 @@ if word == "not-ready":
     check("ready_check", False, {"waits for": "the source's first release"})
     word = "waiting"
 else:
+    if word == "changed-not-whole":
+        check("ready_check", False, {"waits for": "the other doors"})
+        word = summary["outcome"] = "changed"
     check("done_check", word in ("changed", "unchanged", "waiting", "skipped"), summary)
 if word in ("changed", "unchanged", "waiting", "skipped"):
     for key in context["asset_keys"]:
@@ -107,7 +110,7 @@ print("foundation-job-outcome unchanged")
 ROLLED_BACK = """
 import json, os, pathlib, sys
 
-given = {name: value for name, value in os.environ.items() if "_BY_PNU_SERVING_" in name}
+given = {name: value for name, value in os.environ.items() if "_BY_PNU_SERVING_" in name or "_EDITION_" in name}
 pathlib.Path(os.environ["FAKE_SAID"]).write_text(json.dumps([sys.argv[1:], given]))
 """
 
@@ -216,6 +219,15 @@ class UnderPipes(unittest.TestCase):
         self.assertTrue(self.versions(result), "every table of the load is materialized")
         self.assertEqual(set(self.versions(result).values()), {collect_lane.WAITING})
 
+    def test_a_command_that_wrote_and_waits_for_more_is_a_run_that_wrote_and_is_asked_again(self):
+        result, store = self.run_lane("changed-not-whole")
+        self.assertTrue(result.success)
+        checks = self.checks(result)
+        self.assertEqual({name: check.passed for name, check in checks.items()}, {"ready": False, "collected": True},
+                         "the failed ready check is what the waiting tick asks for again")
+        self.assertEqual(checks["ready"].metadata["waits for"].value, "the other doors")
+        self.assertEqual(self.versions(result)[f"collect/{self.JOB}"], result.run_id, "it wrote: a new version")
+
     def rehearse(self, outcome, job_id="gold_building_profile_versions_build"):
         """A versions build's rehearsal job, whether or not the contract lets a person start that lane's, its command a fake
         that writes the build's summary."""
@@ -257,12 +269,11 @@ class UnderPipes(unittest.TestCase):
     def test_a_rehearsal_whose_build_was_held_fails(self):
         self.assertFalse(self.rehearse("held").success)
 
-    def roll_back(self, config, instance=None):
-        """(the parcel energy lane's rollback run, what its command was given or None)."""
+    def roll_back(self, config, instance=None, job_id="by_pnu_parcel_energy_bake"):
+        """(the rollback run of a by-PNU lane, the parcel energy lane's by default, what its command was given or None)."""
         import test_aws_collect_lane as plain
 
         module, collect_lane = collectors().load()
-        job_id = "by_pnu_parcel_energy_bake"
         name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
         client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
                   **{f"/{name}/catalog/{field}": plain.CLIENT[field]
@@ -304,6 +315,18 @@ class UnderPipes(unittest.TestCase):
             self.assertTrue(asked is None or not asked.event.dagster_event.event_specific_data.passed)
         result, said = self.roll_back({"to": "previous", "dry_run": False})
         self.assertEqual((result.success, said), (False, None), "a rollback that writes names its key")
+
+    def test_the_edition_file_is_written_by_hand_and_the_lane_then_says_it_is_held_or_let_go(self):
+        prefix, job_id = "FOUNDATION_PLATFORM_BY_PNU_BAKE", "by_pnu_parcel_bake"
+        ready = dagster.AssetCheckKey(dagster.AssetKey(["collect", job_id]), "ready")
+        for to, dry_run, asks in (("previous_edition", True, False), ("209912-123", False, True), ("release_edition", True, False),
+                                  ("release_edition", False, True), ("first_edition", False, False)):
+            instance = dagster.DagsterInstance.ephemeral()
+            result, said = self.roll_back({"to": to, "dry_run": dry_run}, instance, job_id)
+            self.assertTrue(result.success, to)
+            self.assertEqual(said, [["switch-parcel-edition"], {f"{prefix}_EDITION_TO": to, f"{prefix}_EDITION_DRY_RUN": str(dry_run).lower()}])
+            asked = instance.event_log_storage.get_latest_asset_check_execution_by_key([ready]).get(ready)
+            self.assertEqual(asked is not None, asks, to)
 
     def test_every_by_pnu_bake_has_a_rollback_that_only_a_person_starts(self):
         module, collect_lane = collectors().load()

@@ -1000,6 +1000,8 @@
     "handover_reason": "overlap: the host copy keeps running beside the AWS lane until the AWS lane has passed its own checks (ready and collected) on a run, with no time window (owner 2026-12-02); then the host copy goes off and the job becomes AWS-only, as `none`. Both write Bronze meanwhile and the objects dedupe by content key (a create-only write that meets the same bytes records its ledger row). handoff (a provider quota, so never two copies at once): the AWS lane runs only while its job is off on the host in the same release (orchestration/jobs.v1.json, job_specs.runs_on_host false), so the one switch that turns the host copy off turns the AWS lane on, and its first run starts from the host's last state object. none (no host copy): the lane's job is AWS-only (a definition's `aws_jobs`, no host unit); it starts from its own newest state object, else the host's last one, else (a new source such as the data.go.kr RTMS lane, owner 2026-11-28) from empty state, which is the whole history it is to ask.",
     "tile_lane_actor_id": "e2b75bfe-fc4c-473b-a4c8-3adb2ada579f",
     "tile_lane_actor_id_reason": "The actor every tile lane's build and promotion records (the publisher's OPERATOR_STAFF_ID; a lane is not a person). A fixed id of the AWS tile lanes, declared here once; the host's runs recorded a person's.",
+    "serving_edition_lane": "by_pnu_parcel_bake",
+    "serving_edition_lane_reason": "The lane whose run ends in the switch of the edition every door answers from (config/r2-connections.contract.json serving_edition, the publisher's by_pnu_bake_lane/switch.rs): beside its own folders it writes the edition file, reads the other by-PNU lanes' lists, looks for the data API lanes' records (infra/aws data-api.tf) and reads the map's lists of tiles (collect.tf). Its rollback job alone writes the edition file by hand (by_pnu_rollback.py).",
     "source_secrets": {
       "DATA_GO_KR_SERVICE_KEY": "data-go-kr-service-key",
       "FOUNDATION_PLATFORM_JUSO_APP_KEY": "juso-app-key",
@@ -1985,7 +1987,14 @@
         "handover": "none",
         "secrets": [],
         "environment": {
-          "LANE": "parcel"
+          "LANE": "parcel",
+          "COPY_STORE": "@config/aws-platform.contract.json#/collect/work_store/bucket",
+          "COPY_REGION": "@config/aws-platform.contract.json#/region",
+          "COPY_PREFIX": "@config/aws-platform.contract.json#/data_api/copy_prefix",
+          "DATA_API": "@config/aws-platform.contract.json#/data_api/internal/name",
+          "DATA_API_DOMAIN": "@config/aws-platform.contract.json#/dagster/namespace",
+          "DATA_API_PORT": "@config/aws-platform.contract.json#/data_api/service/api_port",
+          "DATA_API_PATH": "@config/aws-platform.contract.json#/data_api/health/path"
         },
         "pinned_reads": {
           "gold.place_number": "Read at the snapshot the parcel Gold's commit records, never at its head: a new place release rebuilds that Gold, and the rebuilt Gold starts the bake."
@@ -1993,9 +2002,14 @@
         "work_dirs": [],
         "write_prefixes": [
           "serving/parcels/by-pnu/",
-          "serving/parcels/packs/"
+          "serving/parcels/packs/",
+          "serving/parcel-edition.json"
         ],
-        "read_prefixes": []
+        "read_prefixes": [
+          "serving/parcels/",
+          "serving/buildings/by-pnu/",
+          "serving/unit-prices/by-pnu/"
+        ]
       },
       "by_pnu_building_bake": {
         "role": "by-pnu-building-bake",
@@ -3650,7 +3664,7 @@
       "whole_per_day": { "succeeded": 1, "rehearsed": 3, "failed": 3, "counted": 3, "reason": "A lane whose whole is several runs says its own number (`per_day`). A run that only counts (`count_only`) receives nothing and has its own number. A rehearsal commits nothing, so `rehearsed` of them may succeed in a day, each within its lane's max_cost_usd. Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
       "files": { "lanes": ["vworld_dataset_sweep", "building_hub_bulk_sweep", "building_register_titles_collect"], "max_cost_usd": 0.05, "range": { "max_cost_usd": 0.15, "reason": "The files a plan added, from the first to the last named, in one run while the lane's sensors stay stopped (coordinator 2026-12-26). Refused until `approved` names the owner's approval of the national run whose total holds it. The names bound what is received, and the ceiling is on the run's time." }, "reason": "One provider file of a collect lane (job files_job, lanes.files_definitions), named by its release, while the lane's sensors are stopped: one file of a dataset whose past was just opened is read before the rest of it is received (coordinator 2026-12-26). No plan runs before it, so nothing else the lane lacks is asked for. The ceiling is on one run, most of it reading the lane's lists." },
       "prefixes": { "max_cost_usd": 0.1, "reason": "One prefix of any tile bake lane (job prefixes, tile_lane.py), while its sensors are stopped before a national run: the same prefix twice, and the second must answer baked false under the same archive name, else unchanged rows would bake the whole map again (coordinator 2026-12-25). It is no whole lane, so whole_per_day does not count it; it publishes nothing, and the ceiling is on one run (about 26 minutes; the largest 시도 takes 45, so a small one is named). And one 시도 of a by-PNU bake (`prefix`, no job): it bakes that 시도 of a new generation from the Gold served now and publishes nothing, so a lane that never finished here is proven before the national run (coordinator 2026-12-27); the lane's next full bake goes on with the rest under the same program." },
-      "rollback": { "max_cost_usd": 0.05, "reason": "Every by-PNU bake lane's way back (job rollback, orchestration/foundation_dagster/by_pnu_rollback.py): no lane is listed, because an incident may need any of them. It moves the lane's manifest to a state its history holds and bakes nothing, so its time is that of reading manifests; the ceiling is on one run. A dry run and the rollback after it are the same day's, so whole_per_day does not count them." },
+      "rollback": { "max_cost_usd": 0.1, "reason": "Every by-PNU bake lane's way back (job rollback, orchestration/foundation_dagster/by_pnu_rollback.py): no lane is listed, because an incident may need any of them. It moves the lane's manifest to a state its history holds and bakes nothing, so its time is that of reading manifests; the edition every door answers from goes back the same way, once the data API has the one before open (at most 25 minutes). The ceiling is on one run. A dry run and the rollback after it are the same day's, so whole_per_day does not count them." },
       "lanes": {
         "admin_tile_bake": {"scope": "whole", "jobs": ["address", "manifest"], "max_cost_usd": 0.02,
           "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.02 USD, 0.1 GB copied; about 0.14 USD a month more storage for the four, approved"},
@@ -3774,8 +3788,8 @@
     "engine_key_source": "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY",
     "tunnel": "perfectory-data-api",
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
-    "internal": {"name": "data-api", "callers": ["listing_api", "member_api"]},
-    "internal_reason": "As listing_api.internal: the listing API asks which place each parcel of a listing is.",
+    "internal": {"name": "data-api", "callers": ["listing_api", "member_api", "runs"]},
+    "internal_reason": "As listing_api.internal: the listing API asks which place each parcel of a listing is, and the run of collect.serving_edition_lane asks every task whether it has the next edition open (`runs`, the group a Dagster run carries).",
     "hostname": "data-api.perfectory.io",
     "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain, behind Cloudflare Access: staff (the console's policy) and the API edge Worker (api_edge, its Access service token) alone reach it. The public reaches the data API through the edge (api.perfectory.io) only, as the listing API, and partners' keys are checked there (config/api-keys.contract.json).",
     "reason": "The domain-1 data API is one always-on task of four containers: its init (the code location's foundation-outbox-publisher init-search-serving, once: it takes the copy and the names' snapshot index_lane left under copy_prefix), Meilisearch (engine_image, pinned and mirrored like every image AWS runs, on engine_port of the loopback, started from that snapshot; an engine release the lane has not run yet starts from the release before's, which it moves to its own as it imports it), foundation-data-api on api_port and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task reads no catalog. Nothing comes in to the task but by the tunnel."
