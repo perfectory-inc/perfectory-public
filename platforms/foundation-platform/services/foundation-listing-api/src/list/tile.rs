@@ -47,10 +47,10 @@ pub(crate) struct Counted {
     filter: Option<String>,
 }
 
-/// 지도 한 칸의 매물: 층 `listings` 에 점마다 `count`, 하나면 `listing_id`, 모두 한 필지면 `pnu`.
+/// 지도 한 칸의 매물: 층 `listings` 에 점마다 `count`, 하나면 `listing_id`, 모두 한 땅에 있으면 그 땅의 지금 번호 `pnu`.
 ///
-/// 확대 14부터는 필지마다 점 하나, 그 전에는 칸을 4×4 로 나눠 묶는다. 매물 하나는 한 확대에서 한 칸에만 있어 보이는
-/// 칸의 수를 더하면 맞는다. 매물이 없는 칸은 빈 답이다.
+/// 확대 14부터는 땅마다 점 하나, 그 전에는 칸을 4×4 로 나눠 묶는다. 번호가 달라도 지금 한 자리에 선 땅이면 한 점이다.
+/// 매물 하나는 한 확대에서 한 칸에만 있어 보이는 칸의 수를 더하면 맞는다. 매물이 없는 칸은 빈 답이다.
 ///
 /// 값표에 적을 것은 매물이 하나인 점에는 어느 확대에서나, 여럿인 점에는 확대 14부터 가장 새로 공개한 매물의 것으로
 /// 있다: `category`, `deal_type`, `sale_price_krw`, `deposit_krw`, `monthly_rent_krw`, `area_m2` 와 그것이 땅인지
@@ -85,7 +85,7 @@ pub(crate) async fn tile(
         )
     } else {
         (
-            "pnu".to_owned(),
+            "land".to_owned(),
             "(array_agg(listing_id ORDER BY published_at DESC, listing_id DESC))[1]",
         )
     };
@@ -93,7 +93,7 @@ pub(crate) async fn tile(
     let [west, south, east, north] = corners(across, x, y);
     // Its box as numbers, not asked of the database: the planner tells by them how many listings are in it.
     let mut sql = QueryBuilder::new(format!(
-        "WITH placed AS MATERIALIZED (SELECT l.listing_id, l.pnu, l.published_at, \
+        "WITH placed AS MATERIALIZED (SELECT l.listing_id, l.now_at[1] AS land, l.pnu, l.published_at, \
              ((public.ST_X(l.point) + 180) / 360 * {across} - {x}) * {EXTENT} AS across, \
              ((1 - asinh(tan(radians(public.ST_Y(l.point)))) / pi()) / 2 * {across} - {y}) * {EXTENT} AS down \
              FROM listing.listing l WHERE l.point OPERATOR(public.&&) \
@@ -107,7 +107,7 @@ pub(crate) async fn tile(
     sql.push(format!(
         "), \
          dot AS (SELECT public.ST_MakePoint(round(avg(across)), round(avg(down))) AS geom, count(*)::integer AS count, \
-             {told} AS told, CASE WHEN min(pnu COLLATE \"C\") = max(pnu COLLATE \"C\") THEN min(pnu COLLATE \"C\") END AS pnu \
+             {told} AS told, CASE WHEN min(land COLLATE \"C\") = max(land COLLATE \"C\") THEN min(pnu COLLATE \"C\") END AS pnu \
              FROM placed WHERE across >= 0 AND across < {EXTENT} AND down >= 0 AND down < {EXTENT} GROUP BY {by}), \
          feature AS (SELECT d.geom, d.count, CASE WHEN d.count = 1 THEN d.told::text END AS listing_id, d.pnu, \
              t.filterable->>'category' AS category, t.filterable->>'deal_type' AS deal_type, \

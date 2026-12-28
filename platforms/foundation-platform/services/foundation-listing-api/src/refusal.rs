@@ -63,6 +63,8 @@ pub enum Reason {
     TooManyReports,
     /// A filter that does not read, and why.
     BadFilter(String),
+    /// Whose place a parcel number is was not answered in time.
+    LandUntold,
     /// A tile outside the map.
     NoSuchTile,
     /// A photo's type or size the contract does not take; what it takes.
@@ -227,6 +229,11 @@ impl Reason {
             Self::BadFilter(detail) => {
                 return (S::BAD_REQUEST, "bad_filter", detail.clone().into())
             }
+            Self::LandUntold => (
+                S::SERVICE_UNAVAILABLE,
+                "land_untold",
+                "지금은 땅의 번호를 확인하지 못합니다. 잠시 뒤에 다시 해 주세요.",
+            ),
             Self::NoSuchTile => (S::NOT_FOUND, "no_such_tile", "그런 지도 칸이 없습니다."),
             Self::BadPhoto(code, detail) => {
                 return (S::UNPROCESSABLE_ENTITY, *code, detail.clone().into())

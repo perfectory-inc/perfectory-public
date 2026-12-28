@@ -181,14 +181,19 @@ impl Contract {
 
     /// Whether `after` changes what a review checked of `before`: where the property is, or how much of it is offered.
     /// The lines of a list are compared whole and in no order: put in another order they are the same, and one that takes
-    /// another's area is not.
+    /// another's area is not. A parcel is compared by its place: the same land under another number is the same.
     #[must_use]
     pub fn reviews_again(&self, before: &Fields, after: &Fields) -> bool {
-        let answered = first_answer(before, after);
+        let places = places([before, after]);
+        let answered = first_answer(before, after, &places);
         self.review_again_on
             .iter()
             .filter(|(name, _)| !answered.contains(&name.as_str()))
-            .any(|(name, of_each)| checked(before, name, of_each) != checked(after, name, of_each))
+            .any(|(name, of_each)| {
+                let [was, is] =
+                    [before, after].map(|fields| checked(fields, name, of_each, &places));
+                was != is
+            })
     }
 }
 
@@ -238,6 +243,26 @@ pub fn lines_mut<'a>(fields: &'a mut Fields, name: &str) -> impl Iterator<Item =
         .into_iter()
         .flatten()
         .filter_map(Value::as_object_mut)
+}
+
+/// The place of each parcel number `versions` say, where one of them has it.
+pub(crate) fn places<'a>(
+    versions: impl IntoIterator<Item = &'a Fields>,
+) -> BTreeMap<String, String> {
+    versions
+        .into_iter()
+        .flat_map(|fields| lines(fields, "parcels"))
+        .filter_map(|parcel| {
+            let text = |name: &str| parcel.get(name)?.as_str().map(str::to_owned);
+            Some((text("pnu")?, text("place_id")?))
+        })
+        .collect()
+}
+
+/// The land the parcel number of `line` names: its place, of `places`, and the number itself while it has none.
+fn land<'a>(line: &'a Fields, places: &'a BTreeMap<String, String>) -> Option<&'a str> {
+    let pnu = line.get("pnu")?.as_str()?;
+    Some(places.get(pnu).map_or(pnu, String::as_str))
 }
 
 /// What is said twice, or of a parcel the listing does not name.
@@ -318,11 +343,23 @@ fn form(fields: &Fields) -> Option<&'static str> {
 }
 
 /// What a review checks of the field `name`: its value, or of a list `of_each` of its lines (the whole line when that is
-/// empty), sorted.
-fn checked(fields: &Fields, name: &str, of_each: &[String]) -> Vec<String> {
-    let line = |line: &Value| match of_each {
-        [] => line.to_string(),
-        named => json!(named.iter().map(|name| line.get(name)).collect::<Vec<_>>()).to_string(),
+/// empty), sorted; a parcel's number as its [`land`].
+fn checked(
+    fields: &Fields,
+    name: &str,
+    of_each: &[String],
+    places: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let line = |line: &Value| match (of_each, line.as_object()) {
+        ([_, ..], Some(line)) => of_each
+            .iter()
+            .map(|name| match name.as_str() {
+                "pnu" => json!(land(line, places)),
+                name => json!(line.get(name)),
+            })
+            .collect::<Value>()
+            .to_string(),
+        _ => line.to_string(),
     };
     let mut said = match fields.get(name) {
         Some(Value::Array(lines)) => lines.iter().map(line).collect(),
@@ -337,7 +374,11 @@ fn checked(fields: &Fields, name: &str, of_each: &[String]) -> Vec<String> {
 /// blank, no change. Its spaces go with it while they are the same property told closer: each is a building named before,
 /// or one where a building was left unnamed, and all of it leaves none out. One that named a unit or a part says nothing
 /// new of it.
-fn first_answer(before: &Fields, after: &Fields) -> &'static [&'static str] {
+fn first_answer(
+    before: &Fields,
+    after: &Fields,
+    places: &BTreeMap<String, String>,
+) -> &'static [&'static str] {
     let Some(scope) = after.get("scope").filter(|_| !before.contains_key("scope")) else {
         return &[];
     };
@@ -346,7 +387,7 @@ fn first_answer(before: &Fields, after: &Fields) -> &'static [&'static str] {
         return if a_part { &["scope"] } else { &[] };
     }
     let is_of = |now: &Fields, was: &Fields| {
-        now.get("pnu") == was.get("pnu")
+        land(now, places) == land(was, places)
             && was
                 .get("building_register_key")
                 .is_none_or(|key| now.get("building_register_key") == Some(key))
@@ -513,6 +554,10 @@ mod tests {
         let (small_b, large_b) = (part("8", 10.0), part("8", 90.0));
         let two = json!([{ "pnu": PNU }, { "pnu": OTHER }]);
         let unsaid = json!({ "scope": null });
+        let at = |pnu: &str, place: &str| {
+            json!({ "parcels": [{ "pnu": pnu, "place_id": place }],
+                "spaces": [{ "pnu": pnu, "building_register_key": "9" }] })
+        };
         for (was, is, again) in [
             (
                 json!({}),
@@ -531,6 +576,10 @@ mod tests {
             ),
             (json!({}), json!({ "spaces": [b] }), true),
             (json!({}), json!({ "parcels": [{ "pnu": OTHER }] }), true),
+            // The same land under another number, another land, and one whose place was not known before.
+            (at(PNU, "p"), at(OTHER, "p"), false),
+            (at(PNU, "p"), at(OTHER, "q"), true),
+            (json!({}), at(PNU, "p"), false),
             (json!({}), json!({ "excluded_place_ids": ["x"] }), true),
             (json!({}), json!({ "scope": "building_only" }), true),
             (unsaid.clone(), json!({ "scope": "building_only" }), false),

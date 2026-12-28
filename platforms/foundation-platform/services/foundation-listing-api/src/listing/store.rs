@@ -55,27 +55,28 @@ pub struct Listing {
 }
 
 /// What of `fields` says which land and which floor a listing offers: the values read of them hold while it stays. What
-/// a parcel or a building has (its water, its floor height) is no part of it.
+/// a parcel or a building has (its water, its floor height) is no part of it, nor is a number: land is its place, once it
+/// has one.
 fn offered(fields: &Fields) -> Value {
-    let said = |list: &str, names: &[&str]| -> Value {
-        lines(fields, list)
-            .map(|line| names.iter().map(|name| line.get(*name)).collect::<Vec<_>>())
-            .map(|line| json!(line))
-            .collect()
-    };
-    json!([
-        said("parcels", &["pnu", "place_id"]),
-        said(
-            "spaces",
-            &[
-                "pnu",
+    let land: Value = lines(fields, "parcels")
+        .map(|parcel| json!(parcel.get("place_id").or_else(|| parcel.get("pnu"))))
+        .collect();
+    let spaces: Value = lines(fields, "spaces")
+        .map(|space| {
+            [
                 "building_register_key",
                 "unit_id",
                 "name",
                 "floors",
-                "area_m2"
+                "area_m2",
             ]
-        ),
+            .map(|name| space.get(name))
+        })
+        .map(|space| json!(space))
+        .collect();
+    json!([
+        land,
+        spaces,
         fields.get("scope"),
         fields.get("excluded_place_ids"),
     ])
@@ -300,6 +301,14 @@ pub async fn load_to_write(
     load(tx, listing_id).await
 }
 
+/// Whether `now` offers what `before` did, land and floors, and whether at least the same parcels.
+fn stays(before: Option<&Listing>, now: &Listing) -> (bool, bool) {
+    before.map_or((false, false), |before| {
+        let [was, is] = [&before.standing, &now.standing].map(offered);
+        (was == is, was[0] == is[0] && was[3] == is[3])
+    })
+}
+
 /// Who writes a version, what they do, and what their audit event says beside it.
 #[derive(Clone, Copy, Debug)]
 pub struct Write<'a> {
@@ -359,30 +368,27 @@ pub async fn commit_in(
     .bind(now.shared())
     .execute(&mut *tx)
     .await?;
-    let first = |name: &str| {
-        now.standing
-            .get("parcels")
-            .and_then(|parcels| parcels.get(0)?.get(name)?.as_str())
-    };
-    let same_land =
-        before.is_some_and(|before| offered(&before.standing) == offered(&now.standing));
-    let same_parcels = before.is_some_and(|before| {
-        let [was, is] = [&before.standing, &now.standing].map(offered);
-        was[0] == is[0] && was[3] == is[3]
-    });
+    let parcels: Vec<&Fields> = lines(&now.standing, "parcels").collect();
+    let first = |name: &str| parcels.first()?.get(name)?.as_str();
+    let places: Vec<Option<&str>> = parcels
+        .iter()
+        .map(|parcel| parcel.get("place_id")?.as_str())
+        .collect();
+    let (same_land, same_parcels) = stays(before, now);
     let written = sqlx::query(if before.is_none() {
         "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, revision_version, \
              closed_reason, organization_id, organization_kind, owner_member_id, visibility, place_id, pnu, \
-             unresolved_reason, filterable, body, published_at, updated_at, idempotency_key, co_brokerage, ask_on) \
+             unresolved_reason, filterable, body, published_at, updated_at, idempotency_key, co_brokerage, ask_on, now_at) \
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $21, \
-                listing.today() + $22::int WHERE NOT $20 AND NOT $23"
+                listing.today() + $22::int, $24 WHERE NOT $20 AND NOT $23"
     } else {
-        // The point and today's number are its first place's, and the values its land's: of another they are read again. Of
-        // the same parcels they stay until they are, whatever else is offered there.
+        // The point and today's number are its first place's, and the values and where they are now its land's: of another
+        // they are read again. Of the same parcels they stay until they are, whatever else is offered there.
         "UPDATE listing.listing SET version = $2, publication = $3, revision = $4, published_version = $5, \
              revision_version = $6, closed_reason = $7, organization_id = $8, organization_kind = $9, \
              contract_ends_on = CASE WHEN organization_id IS NOT DISTINCT FROM $8 THEN contract_ends_on END, \
              owner_member_id = $10, visibility = $11, place_id = $12, pnu = CASE WHEN $23 THEN pnu ELSE $13 END, unresolved_reason = $14, \
+             now_at = CASE WHEN $23 THEN now_at ELSE $24 END, \
              filterable = $15, body = $16, published_at = $17, updated_at = $18, \
              idempotency_key = coalesce(idempotency_key, $19), co_brokerage = $21, \
              ask_on = coalesce(listing.today() + $22::int, ask_on), asked_at = CASE WHEN $22::int IS NULL THEN asked_at END, \
@@ -425,6 +431,7 @@ pub async fn commit_in(
     .bind(now.shared())
     .bind(contract.validity.starts_anew(write.action, before, now))
     .bind(same_parcels)
+    .bind(places)
     .execute(&mut *tx)
     .await?;
     ensure!(
@@ -545,12 +552,21 @@ mod tests {
             "part",
         );
         assert_eq!(offered(&told), before);
+        // The same land under another number.
+        let renumbered = fields(
+            json!({ "pnu": "2", "place_id": "p1" }),
+            json!({ "pnu": "2", "floors": [1], "area_m2": 10 }),
+            "part",
+        );
+        assert_eq!(offered(&renumbered), before);
         for other in [
             fields(
-                json!({ "pnu": "2", "place_id": "p1" }),
+                json!({ "pnu": "1", "place_id": "p2" }),
                 space.clone(),
                 "part",
             ),
+            // One whose place is not known yet is read once it is.
+            fields(json!({ "pnu": "1" }), space.clone(), "part"),
             fields(
                 parcel.clone(),
                 json!({ "pnu": "1", "floors": [2], "area_m2": 10 }),
