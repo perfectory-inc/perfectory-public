@@ -101,6 +101,18 @@ schema:
         physicalType: "double"
         logicalType: "number"
         required: false
+      - name: "building_coverage_ratio"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
+      - name: "floor_area_ratio"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
+      - name: "height_m"
+        physicalType: "double"
+        logicalType: "number"
+        required: false
       - name: "ground_floor_count"
         physicalType: "int"
         logicalType: "integer"
@@ -109,7 +121,31 @@ schema:
         physicalType: "int"
         logicalType: "integer"
         required: false
+      - name: "passenger_elevator_count"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
+      - name: "emergency_elevator_count"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
       - name: "title_unit_count"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
+      - name: "indoor_mechanical_parking_count"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
+      - name: "outdoor_mechanical_parking_count"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
+      - name: "indoor_self_parking_count"
+        physicalType: "int"
+        logicalType: "integer"
+        required: false
+      - name: "outdoor_self_parking_count"
         physicalType: "int"
         logicalType: "integer"
         required: false
@@ -198,9 +234,18 @@ schema:
             - "roof_name_raw"
             - "building_area_m2"
             - "floor_area_m2"
+            - "building_coverage_ratio"
+            - "floor_area_ratio"
+            - "height_m"
             - "ground_floor_count"
             - "basement_floor_count"
+            - "passenger_elevator_count"
+            - "emergency_elevator_count"
             - "title_unit_count"
+            - "indoor_mechanical_parking_count"
+            - "outdoor_mechanical_parking_count"
+            - "indoor_self_parking_count"
+            - "outdoor_self_parking_count"
             - "approval_date_raw"
             - "approval_year"
             - "normalization_status"

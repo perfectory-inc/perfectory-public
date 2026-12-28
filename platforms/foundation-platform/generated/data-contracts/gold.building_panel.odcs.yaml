@@ -25,6 +25,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+      - name: "site_json"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "buildings_json"
         physicalType: "string"
         logicalType: "string"

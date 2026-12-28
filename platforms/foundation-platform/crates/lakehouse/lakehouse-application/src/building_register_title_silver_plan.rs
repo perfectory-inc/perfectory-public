@@ -10,7 +10,7 @@
 //! an 11-floor tower shows field 28 = 12,877 = floors x field 26 (footprint), so field 28 is
 //! the total floor area.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike as _, Utc};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use thiserror::Error;
 
@@ -27,7 +27,9 @@ const ROAD_ADDRESS_INDEX: usize = 6;
 const DONG_NAME_INDEX: usize = 22;
 const MAIN_ANNEX_KIND_INDEX: usize = 24;
 const BUILDING_AREA_INDEX: usize = 26;
+const BUILDING_COVERAGE_RATIO_INDEX: usize = 27;
 const FLOOR_AREA_INDEX: usize = 28;
+const FLOOR_AREA_RATIO_INDEX: usize = 30;
 const STRUCTURE_CODE_INDEX: usize = 31;
 const STRUCTURE_NAME_INDEX: usize = 32;
 const PURPOSE_CODE_INDEX: usize = 34;
@@ -36,8 +38,15 @@ const PURPOSE_DETAIL_INDEX: usize = 36;
 const ROOF_CODE_INDEX: usize = 37;
 const ROOF_NAME_INDEX: usize = 38;
 const TITLE_UNIT_COUNT_INDEX: usize = 40;
+const HEIGHT_INDEX: usize = 42;
 const GROUND_FLOOR_COUNT_INDEX: usize = 43;
 const BASEMENT_FLOOR_COUNT_INDEX: usize = 44;
+const PASSENGER_ELEVATOR_COUNT_INDEX: usize = 45;
+const EMERGENCY_ELEVATOR_COUNT_INDEX: usize = 46;
+const INDOOR_MECHANICAL_PARKING_INDEX: usize = 50;
+const OUTDOOR_MECHANICAL_PARKING_INDEX: usize = 52;
+const INDOOR_SELF_PARKING_INDEX: usize = 54;
+const OUTDOOR_SELF_PARKING_INDEX: usize = 56;
 const APPROVAL_DATE_INDEX: usize = 60;
 const MIN_FIELD_COUNT: usize = APPROVAL_DATE_INDEX + 1;
 
@@ -82,13 +91,31 @@ pub struct BuildingRegisterTitleSourceRow {
     pub building_area_raw: String,
     /// Raw 연면적 text.
     pub floor_area_raw: String,
+    /// Raw 건폐율 text.
+    pub building_coverage_ratio_raw: String,
+    /// Raw 용적률 text.
+    pub floor_area_ratio_raw: String,
+    /// Raw 높이 text.
+    pub height_raw: String,
     /// Raw 지상층수 text.
     pub ground_floor_raw: String,
     /// Raw 지하층수 text.
     pub basement_floor_raw: String,
+    /// Raw 승용승강기수 text.
+    pub passenger_elevator_raw: String,
+    /// Raw 비상용승강기수 text.
+    pub emergency_elevator_raw: String,
     /// Raw 호수 text (title-card unit count; evidence, not gospel).
     pub title_unit_count_raw: String,
-    /// Raw 사용승인일 (`yyyymmdd`).
+    /// Raw 옥내기계식대수 text.
+    pub indoor_mechanical_parking_raw: String,
+    /// Raw 옥외기계식대수 text.
+    pub outdoor_mechanical_parking_raw: String,
+    /// Raw 옥내자주식대수 text.
+    pub indoor_self_parking_raw: String,
+    /// Raw 옥외자주식대수 text.
+    pub outdoor_self_parking_raw: String,
+    /// Raw 사용승인일: `yyyymmdd`, or the year alone.
     pub approval_date_raw: String,
     /// 1-based source line number inside the Bronze object.
     pub source_line_number: Option<u64>,
@@ -151,15 +178,33 @@ pub struct BuildingRegisterTitleSilverRow {
     pub building_area_m2: Option<f64>,
     /// 연면적 in ㎡; `None` when unstated or non-positive.
     pub floor_area_m2: Option<f64>,
+    /// 건폐율 in percent; `None` when unstated or non-positive.
+    pub building_coverage_ratio: Option<f64>,
+    /// 용적률 in percent; `None` when unstated or non-positive.
+    pub floor_area_ratio: Option<f64>,
+    /// 높이 in m; `None` when unstated or non-positive.
+    pub height_m: Option<f64>,
     /// 지상층수; `None` when unparsable.
     pub ground_floor_count: Option<u16>,
     /// 지하층수; `None` when unparsable.
     pub basement_floor_count: Option<u16>,
+    /// 승용승강기수; `None` when unstated, `Some(0)` when it wrote 0.
+    pub passenger_elevator_count: Option<u32>,
+    /// 비상용승강기수; `None` when unstated, `Some(0)` when it wrote 0.
+    pub emergency_elevator_count: Option<u32>,
     /// 호수 on the title card; `Some(0)` is meaningful (no units).
     pub title_unit_count: Option<u32>,
-    /// Raw 사용승인일 (`yyyymmdd`).
+    /// 옥내기계식대수 (parking spaces); `None` when unstated, `Some(0)` when it wrote 0.
+    pub indoor_mechanical_parking_count: Option<u32>,
+    /// 옥외기계식대수 (parking spaces); `None` when unstated, `Some(0)` when it wrote 0.
+    pub outdoor_mechanical_parking_count: Option<u32>,
+    /// 옥내자주식대수 (parking spaces); `None` when unstated, `Some(0)` when it wrote 0.
+    pub indoor_self_parking_count: Option<u32>,
+    /// 옥외자주식대수 (parking spaces); `None` when unstated, `Some(0)` when it wrote 0.
+    pub outdoor_self_parking_count: Option<u32>,
+    /// Raw 사용승인일: `yyyymmdd`, or the year alone.
     pub approval_date_raw: String,
-    /// Year extracted from the approval date when it parses as a plausible date.
+    /// The year the approval date starts with, when it is a plausible one.
     pub approval_year: Option<i32>,
     /// Normalization status wire value.
     pub normalization_status: String,
@@ -235,9 +280,18 @@ pub fn parse_building_register_title_source_row_from_hub_bulk_text_line_via(
         roof_name_raw: fields.text(ROOF_NAME_INDEX),
         building_area_raw: fields.text(BUILDING_AREA_INDEX),
         floor_area_raw: fields.text(FLOOR_AREA_INDEX),
+        building_coverage_ratio_raw: fields.text(BUILDING_COVERAGE_RATIO_INDEX),
+        floor_area_ratio_raw: fields.text(FLOOR_AREA_RATIO_INDEX),
+        height_raw: fields.text(HEIGHT_INDEX),
         ground_floor_raw: fields.text(GROUND_FLOOR_COUNT_INDEX),
         basement_floor_raw: fields.text(BASEMENT_FLOOR_COUNT_INDEX),
+        passenger_elevator_raw: fields.text(PASSENGER_ELEVATOR_COUNT_INDEX),
+        emergency_elevator_raw: fields.text(EMERGENCY_ELEVATOR_COUNT_INDEX),
         title_unit_count_raw: fields.text(TITLE_UNIT_COUNT_INDEX),
+        indoor_mechanical_parking_raw: fields.text(INDOOR_MECHANICAL_PARKING_INDEX),
+        outdoor_mechanical_parking_raw: fields.text(OUTDOOR_MECHANICAL_PARKING_INDEX),
+        indoor_self_parking_raw: fields.text(INDOOR_SELF_PARKING_INDEX),
+        outdoor_self_parking_raw: fields.text(OUTDOOR_SELF_PARKING_INDEX),
         approval_date_raw: fields.text(APPROVAL_DATE_INDEX),
         source_line_number: Some(one_based_line_number),
     })
@@ -286,11 +340,11 @@ fn main_or_annex_wire(raw: &str) -> &'static str {
     }
 }
 
-/// Parses a raw area text into a positive finite ㎡ value.
+/// Parses a raw measure (an area, a ratio, a height) into a positive finite value.
 ///
-/// Zero is not an area a standing building has: the register writes `0` where it states
+/// Zero is not a size a standing building has: the register writes `0` where it states
 /// nothing, and carrying it forward would let a zero-area building look measured.
-fn parse_area_m2(raw: &str) -> Option<f64> {
+fn parse_measure(raw: &str) -> Option<f64> {
     raw.parse::<f64>()
         .ok()
         .filter(|value| value.is_finite() && *value > 0.0)
@@ -300,17 +354,18 @@ fn parse_floor_count(raw: &str) -> Option<u16> {
     raw.parse::<u16>().ok()
 }
 
-fn parse_title_unit_count(raw: &str) -> Option<u32> {
+fn parse_count(raw: &str) -> Option<u32> {
     raw.parse::<u32>().ok()
 }
 
-/// Extracts the year from a `yyyymmdd` approval date, refusing implausible centuries.
-fn parse_approval_year(raw: &str) -> Option<i32> {
-    if raw.len() != 8 || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+/// The year an approval date starts with, from 1800 to `newest`: one card in ten of the national file
+/// states the year alone, and a few the year and the month.
+fn parse_approval_year(raw: &str, newest: i32) -> Option<i32> {
+    if !raw.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    let year = raw[..4].parse::<i32>().ok()?;
-    (1800..=2100).contains(&year).then_some(year)
+    let year = raw.get(..4)?.parse::<i32>().ok()?;
+    (1800..=newest).contains(&year).then_some(year)
 }
 
 fn build_silver_row(
@@ -350,13 +405,23 @@ fn build_silver_row(
         purpose_detail_raw: record.purpose_detail_raw.clone(),
         roof_code_raw: record.roof_code_raw.clone(),
         roof_name_raw: record.roof_name_raw.clone(),
-        building_area_m2: parse_area_m2(&record.building_area_raw),
-        floor_area_m2: parse_area_m2(&record.floor_area_raw),
+        building_area_m2: parse_measure(&record.building_area_raw),
+        floor_area_m2: parse_measure(&record.floor_area_raw),
+        building_coverage_ratio: parse_measure(&record.building_coverage_ratio_raw),
+        floor_area_ratio: parse_measure(&record.floor_area_ratio_raw),
+        height_m: parse_measure(&record.height_raw),
         ground_floor_count: parse_floor_count(&record.ground_floor_raw),
         basement_floor_count: parse_floor_count(&record.basement_floor_raw),
-        title_unit_count: parse_title_unit_count(&record.title_unit_count_raw),
+        passenger_elevator_count: parse_count(&record.passenger_elevator_raw),
+        emergency_elevator_count: parse_count(&record.emergency_elevator_raw),
+        title_unit_count: parse_count(&record.title_unit_count_raw),
+        indoor_mechanical_parking_count: parse_count(&record.indoor_mechanical_parking_raw),
+        outdoor_mechanical_parking_count: parse_count(&record.outdoor_mechanical_parking_raw),
+        indoor_self_parking_count: parse_count(&record.indoor_self_parking_raw),
+        outdoor_self_parking_count: parse_count(&record.outdoor_self_parking_raw),
         approval_date_raw: record.approval_date_raw.clone(),
-        approval_year: parse_approval_year(&record.approval_date_raw),
+        // None is approved after the release that says so.
+        approval_year: parse_approval_year(&record.approval_date_raw, input.valid_from_utc.year()),
         normalization_status: status.to_owned(),
         normalization_reason: reason.to_owned(),
         source_snapshot_id: input.source_snapshot_id.to_owned(),
@@ -503,28 +568,83 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_area_is_unstated_not_measured() -> TestResult {
+    fn a_zero_measure_is_unstated_not_measured() -> TestResult {
         // The register writes 0 where it states nothing. Carried forward, a zero-area
         // building would look measured.
-        let records = [parse(&line_with(&[
-            (BUILDING_AREA_INDEX, "0"),
-            (FLOOR_AREA_INDEX, "0"),
-        ]))?];
-
-        let rows = normalize_building_register_title_silver_rows(&input(&records))?;
-
-        assert_eq!(rows[0].building_area_m2, None);
-        assert_eq!(rows[0].floor_area_m2, None);
+        let measured = [
+            BUILDING_AREA_INDEX,
+            FLOOR_AREA_INDEX,
+            BUILDING_COVERAGE_RATIO_INDEX,
+            FLOOR_AREA_RATIO_INDEX,
+            HEIGHT_INDEX,
+        ];
+        for (raw, stated) in [
+            ("0", None),
+            ("", None),
+            ("-3.5", None),
+            ("41.25", Some(41.25)),
+        ] {
+            let records = [parse(&line_with(&measured.map(|index| (index, raw))))?];
+            let rows = normalize_building_register_title_silver_rows(&input(&records))?;
+            let row = &rows[0];
+            assert_eq!(
+                [
+                    row.building_area_m2,
+                    row.floor_area_m2,
+                    row.building_coverage_ratio,
+                    row.floor_area_ratio,
+                    row.height_m
+                ],
+                [stated; 5],
+                "raw={raw:?}"
+            );
+        }
         Ok(())
     }
 
     #[test]
     fn an_implausible_approval_date_yields_no_year() -> TestResult {
-        for raw in ["", "0", "00000000", "99999999", "2020-1-1"] {
+        // The last two are after the release itself.
+        for raw in [
+            "", "0", "197", "1000", "00000000", "99999999", "2020-1-1", "2027", "20710101",
+        ] {
             let records = [parse(&line_with(&[(APPROVAL_DATE_INDEX, raw)]))?];
             let rows = normalize_building_register_title_silver_rows(&input(&records))?;
             assert_eq!(rows[0].approval_year, None, "raw={raw:?}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_approval_date_short_of_a_day_still_gives_its_year() -> TestResult {
+        for raw in ["1978", "197805", "19780500", "19780000"] {
+            let records = [parse(&line_with(&[(APPROVAL_DATE_INDEX, raw)]))?];
+            let rows = normalize_building_register_title_silver_rows(&input(&records))?;
+            assert_eq!(rows[0].approval_year, Some(1978), "raw={raw:?}");
+            assert_eq!(rows[0].approval_date_raw, raw);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_count_written_0_is_kept_apart_from_one_left_out() -> TestResult {
+        let records = [parse(&line_with(&[
+            (PASSENGER_ELEVATOR_COUNT_INDEX, "2"),
+            (EMERGENCY_ELEVATOR_COUNT_INDEX, "0"),
+            (INDOOR_MECHANICAL_PARKING_INDEX, "0"),
+            (OUTDOOR_MECHANICAL_PARKING_INDEX, ""),
+            (INDOOR_SELF_PARKING_INDEX, "12"),
+            (OUTDOOR_SELF_PARKING_INDEX, "3"),
+        ]))?];
+
+        let rows = normalize_building_register_title_silver_rows(&input(&records))?;
+
+        assert_eq!(rows[0].passenger_elevator_count, Some(2));
+        assert_eq!(rows[0].emergency_elevator_count, Some(0));
+        assert_eq!(rows[0].indoor_mechanical_parking_count, Some(0));
+        assert_eq!(rows[0].outdoor_mechanical_parking_count, None);
+        assert_eq!(rows[0].indoor_self_parking_count, Some(12));
+        assert_eq!(rows[0].outdoor_self_parking_count, Some(3));
         Ok(())
     }
 

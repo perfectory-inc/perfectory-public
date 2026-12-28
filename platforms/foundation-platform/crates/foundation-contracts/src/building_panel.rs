@@ -1,23 +1,27 @@
 //! Public baked building panel shapes.
 //! The Catalog runtime timestamp is intentionally absent; units reuse the canonical DTO.
 use crate::catalog::UnitResponse;
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 /// Wire version of one baked building panel.
 ///
-/// v7 is v6 with the building's own name (`dong_name`); v6 is v5 with the sewage facilities
-/// (`sewage_facilities`); v5 is v4 with the register's division (`register_division_name`); v4 is v2
-/// with the register's names beside its codes (`purpose_name`, `structure_name`); v3 stays reserved
-/// for v2 without the unit prices. Every version's fields: `contracts/by-pnu-documents`.
-pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_profile.v7";
+/// v8 is v7 with what the registers say of the whole site (`site`) and more of each building
+/// (`is_annex`, `approval_date`, `height_m` and its elevators); v7 is v6 with the building's own name
+/// (`dong_name`); v6 is v5 with the sewage facilities (`sewage_facilities`); v5 is v4 with the
+/// register's division (`register_division_name`); v4 is v2 with the register's names beside its
+/// codes (`purpose_name`, `structure_name`); v3 stays reserved for v2 without the unit prices. Every
+/// version's fields: `contracts/by-pnu-documents`.
+pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_profile.v8";
 
-/// The earlier versions v7 only adds optional fields to.
+/// The earlier versions v8 only adds optional fields to.
 ///
-/// A served base of one of them takes v7 patches, and its documents stay served beside them until the next whole
+/// A served base of one of them takes v8 patches, and its documents stay served beside them until the next whole
 /// generation. v3 has no record of its fields, so a v3 base is still rebaked whole.
 pub const BUILDING_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &[
+    "foundation-platform.building_by_pnu_profile.v7",
     "foundation-platform.building_by_pnu_profile.v6",
     "foundation-platform.building_by_pnu_profile.v5",
     "foundation-platform.building_by_pnu_profile.v4",
@@ -28,14 +32,34 @@ pub const BUILDING_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &[
 ///
 /// The document's fields cut into pages, each naming its index and the page count. Its own schema,
 /// so a reader that knows only the whole document refuses a page instead of taking it as whole.
-pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_page.v4";
+pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "foundation-platform.building_by_pnu_page.v5";
 
-/// The earlier page versions a served generation may still answer with: v4 only adds optional fields to them.
+/// The earlier page versions a served generation may still answer with: v5 only adds optional fields to them.
 pub const BUILDING_PAGE_SCHEMA_EXPANDS: &[&str] = &[
+    "foundation-platform.building_by_pnu_page.v4",
     "foundation-platform.building_by_pnu_page.v3",
     "foundation-platform.building_by_pnu_page.v2",
     "foundation-platform.building_by_pnu_page.v1",
 ];
+
+/// What the registers say of all the buildings of a parcel together: its 총괄표제부 where it has one,
+/// else the cards of its 주건축물s. A value they leave empty, or wrote as 0, is absent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct BuildingPanelSite {
+    /// The floor area (연면적) of all of them, in square meters. The areas of `buildings` do not add up
+    /// to it: a 주건축물's own counts in those of its 부속건축물s, which are listed too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor_area_m2: Option<f64>,
+    /// Parking spaces, indoor and outdoor, mechanical and not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parking_count: Option<u32>,
+    /// 건폐율, in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub building_coverage_ratio: Option<f64>,
+    /// 용적률, in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor_area_ratio: Option<f64>,
+}
 
 /// Canonical building response.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -51,6 +75,10 @@ pub struct BuildingPanelBuilding {
     /// register stated none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub register_division_name: Option<String>,
+    /// Whether the register has it as a 부속건축물, whose floor area its 주건축물's counts in. Absent
+    /// when it does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_annex: bool,
     /// The building's own name in its lot (동명칭, such as 가동 or 창고동) as the register wrote it.
     /// Absent when the register stated none, or a person's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +114,20 @@ pub struct BuildingPanelBuilding {
     /// Construction-approval year from the official source. `null` when the register states
     /// no plausible date — never fabricated.
     pub built_year: Option<i32>,
+    /// The day its use was approved (사용승인일). Absent when the register wrote less than a whole
+    /// day: one card in ten says the year alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_date: Option<NaiveDate>,
+    /// Its height in meters. Absent when the register wrote 0 or nothing, or no height a building has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_m: Option<f64>,
+    /// Passenger elevators (승용승강기). Absent when the register wrote 0 or nothing: it writes 0 of
+    /// buildings that have one too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passenger_elevator_count: Option<u32>,
+    /// Emergency elevators (비상용승강기), absent as the passenger ones are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emergency_elevator_count: Option<u32>,
     /// 오수정화시설 the register states for a 공장, 창고 or 상가, the most persons first. Absent
     /// when it states none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

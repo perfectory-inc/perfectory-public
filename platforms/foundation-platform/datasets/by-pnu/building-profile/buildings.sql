@@ -16,6 +16,7 @@ SELECT
   trim(titles.pnu, ' ') AS pnu,
   mgm_bldrgst_pk AS register_pk,
   nullif(trim(register_kind_name_raw, ' '), '') AS register_division_name,
+  main_or_annex_kind IS NOT DISTINCT FROM 'annex' AS is_annex,
   nullif(trim(dong_name_raw, ' '), '') AS dong_name,
   nullif(trim(purpose_code_raw, ' '), '') AS purpose_code,
   nullif(trim(purpose_name_raw, ' '), '') AS purpose_name,
@@ -36,7 +37,24 @@ SELECT
   END AS below_ground_floors,
   rooftop_area_m2,
   coalesce(rooftop_usage, '') AS rooftop_usage,
-  approval_year AS built_year
+  approval_year AS built_year,
+  -- 대장 열에 하나는 연도만 적는다. 없는 날을 지어내지 않는다.
+  CASE
+    WHEN approval_year IS NOT NULL AND regexp_full_match(approval_date_raw, '[0-9]{8}')
+      THEN strftime(try_strptime(approval_date_raw, '%Y%m%d'), '%Y-%m-%d')
+  END AS approval_date,
+  CAST(list_sum([
+    indoor_mechanical_parking_count,
+    outdoor_mechanical_parking_count,
+    indoor_self_parking_count,
+    outdoor_self_parking_count
+  ]) AS INTEGER) AS parking_count,
+  building_coverage_ratio,
+  floor_area_ratio,
+  -- 대장은 안 적은 칸에도 0 을 적는다. 그래서 0 은 "없음"이 아니라 모르는 값이고, 있을 수 없는 값도 비운다.
+  CASE WHEN height_m BETWEEN 1 AND 600 THEN height_m END AS height_m,
+  CASE WHEN passenger_elevator_count BETWEEN 1 AND 100 THEN passenger_elevator_count END AS passenger_elevator_count,
+  CASE WHEN emergency_elevator_count BETWEEN 1 AND 100 THEN emergency_elevator_count END AS emergency_elevator_count
 FROM titles
 LEFT JOIN rooftops ON title_pk = mgm_bldrgst_pk
 WHERE trim(titles.pnu, ' ') <> ''

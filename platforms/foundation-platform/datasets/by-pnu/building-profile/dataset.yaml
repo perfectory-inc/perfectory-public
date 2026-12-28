@@ -19,6 +19,7 @@ steps:
           - pnu
           - mgm_bldrgst_pk
           - register_kind_name_raw
+          - main_or_annex_kind
           - dong_name_raw
           - purpose_code_raw
           - purpose_name_raw
@@ -28,6 +29,16 @@ steps:
           - ground_floor_count
           - basement_floor_count
           - approval_year
+          - approval_date_raw
+          - indoor_mechanical_parking_count
+          - outdoor_mechanical_parking_count
+          - indoor_self_parking_count
+          - outdoor_self_parking_count
+          - building_coverage_ratio
+          - floor_area_ratio
+          - height_m
+          - passenger_elevator_count
+          - emergency_elevator_count
       units:
         table: silver.building_register_unit
         columns:
@@ -47,6 +58,7 @@ steps:
     columns:
       - register_pk
       - register_division_name
+      - is_annex
       - dong_name
       - purpose_code
       - purpose_name
@@ -58,6 +70,20 @@ steps:
       - rooftop_area_m2
       - rooftop_usage
       - built_year
+      - approval_date
+      - parking_count
+      - building_coverage_ratio
+      - floor_area_ratio
+      - height_m
+      - passenger_elevator_count
+      - emergency_elevator_count
+  sites:
+    reads:
+      registers:
+        table: silver.building_register_master
+        columns: [pnu, mgmt_key, total_floor_area_m2, parking_count, building_coverage_ratio, floor_area_ratio]
+    sql: sites.sql
+    columns: [mgmt_key, floor_area_m2, parking_count, building_coverage_ratio, floor_area_ratio]
   floors:
     reads:
       titles:
