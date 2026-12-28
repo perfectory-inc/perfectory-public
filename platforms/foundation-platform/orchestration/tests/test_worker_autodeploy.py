@@ -116,6 +116,13 @@ elif action == "deployments status":
                                        {"version_id": worker["latest"], "percentage": 10}]}))
     else:
         print(json.dumps({"versions": [{"version_id": worker["serving"], "percentage": 100}]}))
+elif action == "versions view" and worker.setdefault("unknown", {}).get(w[2], 0) > 0:
+    # Cloudflare on a version uploaded a second ago (2026-12-28).
+    worker["unknown"][w[2]] -= 1
+    cloud_path.write_text(json.dumps(cloud))
+    print("The requested Worker version could not be found, please check the ID being passed and try again. [code: 100146]",
+          file=sys.stderr)
+    sys.exit(1)
 elif action == "versions view":
     # Wrangler 4.86.0 prints the API's version: the upload's message is annotations["workers/message"].
     print(json.dumps({"id": w[2], "annotations": {"workers/message": worker.get("messages", {}).get(w[2])},
@@ -129,6 +136,7 @@ elif action == "versions upload":
         bindings = [b for b in bindings if b["name"] != key] + [{"type": "plain_text", "name": key, "text": value}]
     version = str(uuid.uuid4())
     worker["versions"][version] = bindings
+    worker.setdefault("unknown", {})[version] = int(os.environ.get("FIXTURE_UNKNOWN", "0"))
     worker["latest"] = version
     worker.setdefault("messages", {})[version] = option("--message")
     print(f"Uploaded {name}\nWorker Version ID: {version}")
@@ -484,6 +492,13 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         self.assertEqual(self.acted_on("versions deploy"), [], "a version without its secret served")
         for names in self.names.values():
             self.assertTrue(self.cloud()[names[0]]["serving"].startswith("00000000-"))
+
+    def test_a_version_not_known_yet_is_asked_for_again_a_set_number_of_times(self):
+        self.assertEqual(self.ci(FIXTURE_UNKNOWN="1"), 0, self.output.getvalue())
+
+    def test_a_version_never_known_is_never_deployed(self):
+        self.assertEqual(self.ci(FIXTURE_UNKNOWN="99"), 1)
+        self.assertEqual(self.acted_on("versions deploy"), [])
 
     def test_a_split_deployment_is_left_to_its_canary(self):
         preview, production = self.names["parcel-gateway"]
