@@ -7,10 +7,13 @@
 use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{ensure, Context as _};
-use foundation_publisher_silver::duckdb::Connection;
-use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use foundation_publisher_silver::{
+    duckdb::Connection,
+    input_source::Source,
+    place_door::{place_numbers_into, NUMBERS_SOURCE},
+};
 
-use super::{told_of, YearAbout};
+use super::{places_at, points, read, told_of, YearAbout};
 use crate::{
     gold_versions_support::contract as table_contract,
     search_name_index_sync::{complexes::shapes_into, IndexContract},
@@ -27,84 +30,59 @@ pub(super) fn inputs(contract: &IndexContract) -> [&str; 6] {
     let placed = &contract.deals_by_year.placed;
     [
         &contract.parcels.registry,
+        NUMBERS_SOURCE.as_str(),
         &placed.documents,
         &placed.zonings,
         &contract.complexes.shapes,
         &contract.parcels.markers,
-        &contract.regions.codes,
     ]
 }
 
-/// `placed_codes`: every 법정동 code a parcel may stand under and the one in force.
-pub(super) fn codes_into(
+/// Leaves `deal_places` (`places_at`), the parcels whose marker point a complex takes in, and `place_numbers`, every
+/// number each of them has had.
+fn places_inside(
     connection: &Connection,
     contract: &IndexContract,
-    source: &dyn Fn(&str) -> anyhow::Result<String>,
+    source: &Source<'_>,
 ) -> anyhow::Result<()> {
+    let complexes = &contract.complexes;
+    shapes_into(
+        connection,
+        complexes,
+        &read(connection, source, &complexes.shapes)?,
+    )?;
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE placed_codes AS \
-           WITH moved AS (SELECT code, current_code FROM {codes} WHERE status = '{in_force}') \
-           SELECT * FROM moved UNION SELECT current_code, current_code FROM moved;",
-        codes = source(&contract.regions.codes)?,
-        in_force = contract.regions.current_status,
+        "CREATE OR REPLACE TEMP TABLE placed_touched AS \
+           SELECT DISTINCT p.* FROM ({every_point}) p \
+           JOIN (SELECT ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s ON ST_Contains(s.shape, ST_Point(p.lon, p.lat));",
+        every_point = points(connection, contract, source, "TRUE")?,
     ))?;
+    for within in [
+        "pnu IN (SELECT pnu FROM placed_touched)",
+        "place_id IN (SELECT place_id FROM place_numbers)",
+    ] {
+        place_numbers_into(connection, source, within)?;
+    }
+    places_at(connection, "SELECT * FROM placed_touched")?;
+    connection.execute_batch("DROP TABLE placed_touched; DROP TABLE complex_shapes;")?;
     Ok(())
 }
 
-/// Every number the rows of `parcels` may stand under (`held`), as SQL: a table not built since a code moved holds the
-/// former one.
-pub(super) fn held(parcels: &str) -> String {
-    format!(
-        "SELECT coalesce(c.code, left(p.pnu, 10)) || substr(p.pnu, 11) AS held, p.pnu \
-         FROM {parcels} p LEFT JOIN placed_codes c ON c.current_code = left(p.pnu, 10)"
-    )
-}
-
-/// The marker point (`at`) of each parcel of `points`, by its number under the code in force, as SQL: one that stands
-/// under it before one a former code left.
-pub(super) fn located(points: &str) -> String {
-    format!(
-        "SELECT coalesce(c.current_code, left(p.pnu, 10)) || substr(p.pnu, 11) AS pnu, \
-                arg_min({{'lat': round(marker_lat, 6), 'lon': round(marker_lon, 6)}}, \
-                        c.current_code IS DISTINCT FROM left(p.pnu, 10)) AS at \
-         FROM ({points}) p LEFT JOIN placed_codes c ON c.code = left(p.pnu, 10) GROUP BY 1"
-    )
-}
-
-/// The current rows of `table`, read from `source`, for the parcels `filter` keeps.
-pub(super) fn current(
-    table: &str,
-    source: &str,
-    columns: &str,
-    filter: &str,
-) -> anyhow::Result<String> {
-    Ok(table_contract(table)?
-        .current_rows_sql_template()
-        .with_context(|| format!("{table} keeps no versions per key"))?
-        .replace(CURRENT_ROWS_COLUMNS, columns)
-        .replace(CURRENT_ROWS_SOURCE, source)
-        .replace(CURRENT_ROWS_FILTER, filter))
-}
-
-/// The file at `path`, each of [`inputs`] read through the reference `source` gives, `heads` their snapshots.
+/// The file at `path`, `heads` the snapshots of [`inputs`].
 ///
 /// # Errors
 /// An input is not of its contract's shape, or no parcel lies in a complex.
 pub(super) fn write_file(
     connection: &Connection,
     contract: &IndexContract,
-    source: &dyn Fn(&str) -> anyhow::Result<String>,
+    source: &Source<'_>,
     heads: BTreeMap<String, i64>,
     path: &Path,
 ) -> anyhow::Result<YearAbout> {
     let _ = std::fs::remove_file(path);
     let copy = &contract.deals_by_year;
     let placed = &copy.placed;
-    shapes_into(
-        connection,
-        &contract.complexes,
-        &source(&contract.complexes.shapes)?,
-    )?;
+    places_inside(connection, contract, source)?;
     let kinds = copy
         .kinds
         .iter()
@@ -116,26 +94,17 @@ pub(super) fn write_file(
          ATTACH '{path}' AS deal_part (ROW_GROUP_SIZE 16384);",
         path = path.to_string_lossy().replace('\'', "''"),
     ))?;
-    codes_into(connection, contract, source)?;
-    let every_point = source(&contract.parcels.markers)?;
-    let of_held = "pnu IN (SELECT held FROM placed_held)";
-    let points = current(
-        &contract.parcels.markers,
-        &every_point,
-        "pnu, marker_lat, marker_lon",
-        "pnu IN (SELECT pnu FROM placed_touched)",
+    let documents = source.current_rows_sql(
+        connection,
+        table_contract(&placed.documents)?,
+        &["place_id", "real_transaction_json"],
+        "place_id IN (SELECT place_id FROM deal_places)",
     )?;
-    let documents = current(
-        &placed.documents,
-        &source(&placed.documents)?,
-        "pnu, real_transaction_json",
-        of_held,
-    )?;
-    let zonings = current(
-        &placed.zonings,
-        &source(&placed.zonings)?,
-        "pnu, inclusion_code, zone_code",
-        of_held,
+    let zonings = source.current_rows_sql(
+        connection,
+        table_contract(&placed.zonings)?,
+        &["pnu", "inclusion_code", "zone_code"],
+        "pnu IN (SELECT pnu FROM place_numbers)",
     )?;
     let official = placed
         .official_zone_codes
@@ -146,9 +115,6 @@ pub(super) fn write_file(
     let target = format!("deal_part.{}", placed.table);
     let sql = [
         ("@target@", target.as_str()),
-        ("@every_point@", &every_point),
-        ("@located@", &located(&points)),
-        ("@held@", &held("placed_parcels")),
         ("@documents@", &documents),
         ("@zonings@", &zonings),
         ("@official@", &official),
@@ -163,13 +129,13 @@ pub(super) fn write_file(
         .execute_batch(&sql)
         .context("the deals inside the complexes were not written")?;
     let (deals, parcels): (i64, i64) = connection.query_row(
-        &format!("SELECT (SELECT count(*) FROM {target}), (SELECT count(*) FROM placed_parcels)"),
+        &format!("SELECT (SELECT count(*) FROM {target}), (SELECT count(*) FROM deal_places)"),
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     connection.execute_batch(
-        "DETACH deal_part; DROP TABLE placed_rows; DROP TABLE placed_official; DROP TABLE placed_held; \
-         DROP TABLE placed_parcels; DROP TABLE placed_touched; DROP TABLE complex_shapes;",
+        "DETACH deal_part; DROP TABLE placed_rows; DROP TABLE placed_official; DROP TABLE placed_kinds; \
+         DROP TABLE deal_places; DROP TABLE place_numbers;",
     )?;
     ensure!(parcels > 0, "no parcel's point lies in a complex");
     Ok(YearAbout {
@@ -181,43 +147,23 @@ pub(super) fn write_file(
 }
 
 #[cfg(test)]
-pub(super) mod tests {
-    use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
-
+mod tests {
     use super::*;
-    use crate::search_name_index_sync::index_contract;
+    use crate::{deals_sync::tests::empty_inputs, search_name_index_sync::index_contract};
 
-    /// Each of the part's inputs, empty, in `connection`, and the name it is read by.
-    pub fn empty_inputs(
-        connection: &Connection,
-        contract: &IndexContract,
-    ) -> anyhow::Result<BTreeMap<String, String>> {
-        connection.execute_batch("INSTALL spatial; LOAD spatial;")?;
-        inputs(contract)
-            .into_iter()
-            .map(|table| {
-                let name = format!("input_{}", table.replace('.', "_"));
-                create_contract_table(connection, table_contract(table)?, &name)?;
-                Ok((table.to_owned(), name))
-            })
-            .collect()
-    }
-
-    /// One complex about 127.1235, and three parcels: `1` and `2` in it, `3` beside it. `2` lies in it under the code its
-    /// 법정동 had. A document lists `deals` for each parcel named.
+    /// One complex about 127.1235, and three places: `a` and `b` in it, `c` beside it. The marker and the zoning lines of
+    /// `b` are written under the number its 법정동's former code gave it. A document lists `deals` for each place named.
     fn inputs_with(
         connection: &Connection,
         contract: &IndexContract,
         deals: &[(&str, &str)],
-    ) -> anyhow::Result<BTreeMap<String, String>> {
-        let names = empty_inputs(connection, contract)?;
-        let of = |table: &str| &names[table];
+    ) -> anyhow::Result<()> {
+        empty_inputs(connection, contract)?;
+        let of = |table: &str| Source::Local.of(table);
         let documents = deals
             .iter()
-            .map(|(pnu, deals)| {
-                format!(
-                    "('{pnu}', '{{\"transactions\":[{deals}],\"transactions_omitted\":0}}', '', '', '', 1)"
-                )
+            .map(|(place, deals)| {
+                format!("('{place}', '{{\"transactions\":[{deals}],\"transactions_omitted\":0}}')")
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -227,21 +173,26 @@ pub(super) mod tests {
              INSERT INTO {markers} BY NAME SELECT *, 36.1235 AS marker_lat, 1 AS version_seq FROM (VALUES \
                ('9999910101100010000', 127.1235), ('9999920101100020000', 127.12351), ('9999910101100030000', 127.1239)) \
                AS t(pnu, marker_lon); \
-             INSERT INTO {codes} BY NAME SELECT * FROM (VALUES ('9999910101', '9999910101', 'current'), \
-               ('9999920101', '9999910101', 'current')) AS t(code, current_code, status); \
+             INSERT INTO {places} BY NAME SELECT 'parcel' AS unit, '99' AS scope, id AS place_id, 'current' AS status, \
+               '999991010110' || lot AS current_code, 1 AS version_seq \
+               FROM (VALUES ('a', '0010000'), ('b', '0020000'), ('c', '0030000')) AS t(id, lot); \
+             INSERT INTO {numbers} BY NAME SELECT dong || '10' || lot AS pnu, id AS place_id, '9999920101' AS place_unit, \
+               1 AS version_seq FROM (VALUES ('a', '0010000'), ('b', '0020000'), ('c', '0030000')) AS t(id, lot), \
+               (VALUES ('9999910101'), ('9999920101')) AS d(dong); \
              INSERT INTO {zonings} (pnu, inclusion_code, zone_code, source_snapshot_id) VALUES \
                ('9999910101100010000', '1', 'UHA200', '1'), ('9999910101100010000', '1', 'UQA220', '1'), \
                ('9999920101100020000', '1', 'UHJ100', '1'), ('9999920101100020000', '3', 'UHA200', '2'); \
-             INSERT INTO {documents} (pnu, real_transaction_json, row_digest, source_snapshot_id, published_at_utc, \
-                                      version_seq) VALUES {documents_rows};",
-            shapes = of(&contract.complexes.shapes),
-            markers = of(&contract.parcels.markers),
-            codes = of(&contract.regions.codes),
-            zonings = of(&contract.deals_by_year.placed.zonings),
-            documents = of(&contract.deals_by_year.placed.documents),
+             INSERT INTO {documents} BY NAME SELECT *, 1 AS version_seq \
+               FROM (VALUES {documents_rows}) AS t(place_id, real_transaction_json);",
+            shapes = of(&contract.complexes.shapes)?,
+            markers = of(&contract.parcels.markers)?,
+            places = of(&contract.parcels.registry)?,
+            numbers = of(NUMBERS_SOURCE.as_str())?,
+            zonings = of(&contract.deals_by_year.placed.zonings)?,
+            documents = of(&contract.deals_by_year.placed.documents)?,
             documents_rows = documents,
         ))?;
-        Ok(names)
+        Ok(())
     }
 
     /// A deal of a document: its price and `more` of its fields.
@@ -263,12 +214,12 @@ pub(super) mod tests {
                     \"place_lots\":[\"9999910101100010000\",\"9999910101100030000\"]";
         let cancelled = deal(6, whole).replace("\"cancelled\":false", "\"cancelled\":true");
         let house = deal(7, whole).replace("industrial", "apartment");
-        let names = inputs_with(
+        inputs_with(
             &connection,
             &contract,
             &[
                 (
-                    "9999910101100010000",
+                    "a",
                     // The first two alike: two parcels of one size, sold on one day for one price.
                     &[
                         deal(1, whole),
@@ -281,17 +232,19 @@ pub(super) mod tests {
                     ]
                     .join(","),
                 ),
-                ("9999920101100020000", &deal(2, two)),
-                (
-                    "9999910101100030000",
-                    &[deal(4, lots), deal(5, whole)].join(","),
-                ),
+                ("b", &deal(2, two)),
+                ("c", &[deal(4, lots), deal(5, whole)].join(",")),
             ],
         )?;
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("placed");
-        let source = |table: &str| Ok(names[table].clone());
-        let about = write_file(&connection, &contract, &source, BTreeMap::new(), &path)?;
+        let about = write_file(
+            &connection,
+            &contract,
+            &Source::Local,
+            BTreeMap::new(),
+            &path,
+        )?;
         assert_eq!(about.deals, 5);
         let written = Connection::open(&path)?
             .prepare(

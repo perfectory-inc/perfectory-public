@@ -123,7 +123,7 @@ impl Source<'_> {
     ///
     /// # Errors
     /// As [`Self::current`], and refuses a table that keeps no versions per key.
-    pub(crate) fn current_rows_sql(
+    pub fn current_rows_sql(
         &self,
         connection: &Connection,
         contract: &LakehouseTableContract,

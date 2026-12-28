@@ -41,6 +41,52 @@ pub(crate) const NUMBERS: &str = "numbers";
 /// and `shown_pnu`, the number that place shows.
 pub(crate) const DOOR: &str = "door";
 
+/// `place_id, pnu, scope` of the standing places at `source`, `pnu` the number each shows, as SQL.
+fn standing_sql(connection: &Connection, source: &Source<'_>) -> anyhow::Result<String> {
+    let places = current_lines_sql(
+        connection,
+        source,
+        PLACES_SOURCE,
+        &["scope", "place_id", "status", "current_code"],
+        "unit = 'parcel'",
+    )?;
+    Ok(format!(
+        "SELECT place_id, current_code AS pnu, scope FROM ({places}) \
+         WHERE status = 'current' AND current_code IS NOT NULL"
+    ))
+}
+
+/// `pnu, place_id, place_unit` of every number at `source`, as SQL.
+fn every_number_sql(connection: &Connection, source: &Source<'_>) -> anyhow::Result<String> {
+    current_lines_sql(
+        connection,
+        source,
+        NUMBERS_SOURCE,
+        &["pnu", "place_id", "place_unit"],
+        "TRUE",
+    )
+}
+
+/// Leaves `place_numbers`, the lines of [`DOOR`] that `within` keeps (a condition on `pnu` and `place_id`), for what
+/// reads a few numbers and builds no table by itself.
+///
+/// # Errors
+/// Returns an error when `source` does not pin a table or `DuckDB` cannot read it.
+pub fn place_numbers_into(
+    connection: &Connection,
+    source: &Source<'_>,
+    within: &str,
+) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE place_numbers AS \
+           SELECT n.pnu, n.place_id, s.pnu AS shown_pnu FROM (SELECT * FROM ({numbers}) WHERE {within}) n \
+           JOIN ({standing}) s USING (place_id);",
+        numbers = every_number_sql(connection, source)?,
+        standing = standing_sql(connection, source)?,
+    ))?;
+    Ok(())
+}
+
 /// Spools [`SERVED`] and [`NUMBERS`] at `source` under `dir_text`; returns each table's read time.
 ///
 /// # Errors
@@ -51,24 +97,8 @@ pub(crate) fn spool_places(
     suffix: &str,
     dir_text: &str,
 ) -> anyhow::Result<BTreeMap<String, u64>> {
-    let places = current_lines_sql(
-        connection,
-        source,
-        PLACES_SOURCE,
-        &["scope", "place_id", "status", "current_code"],
-        "unit = 'parcel'",
-    )?;
-    let places = format!(
-        "SELECT place_id, current_code AS pnu, scope FROM ({places}) \
-         WHERE status = 'current' AND current_code IS NOT NULL"
-    );
-    let numbers = current_lines_sql(
-        connection,
-        source,
-        NUMBERS_SOURCE,
-        &["pnu", "place_id", "place_unit"],
-        "TRUE",
-    )?;
+    let places = standing_sql(connection, source)?;
+    let numbers = every_number_sql(connection, source)?;
     let mut read_millis = BTreeMap::new();
     for (table, name, query, born) in [
         (PLACES_SOURCE, SERVED, places, "scope"),

@@ -358,7 +358,7 @@ fn year_sql(table: &str, rows: &str) -> String {
 /// The deals on their parcels, in the square (13977, 6426) of the map or the one east of it.
 fn mapped_sql(rows: &str) -> String {
     format!(
-        "CREATE TABLE mapped AS SELECT kind, pnu, code AS legal_dong_code, CAST(day AS DATE) AS deal_date, \
+        "CREATE TABLE mapped AS SELECT kind, pnu, 'p-' || right(pnu, 5) AS place_id, code AS legal_dong_code, CAST(day AS DATE) AS deal_date, \
                 price::BIGINT AS deal_amount_10k_krw, area::DOUBLE AS land_area_m2, floor_area::DOUBLE AS building_area_m2, \
                 type::VARCHAR AS building_type, share::VARCHAR AS share_dealing_type, 36.1235::DOUBLE AS lat, 127.1235::DOUBLE AS lon, \
                 13977 + east AS x, 6426 AS y, {} \
@@ -777,7 +777,7 @@ async fn a_square_of_the_map_lists_its_deals_by_parcel() -> Outcome {
     assert_eq!(
         cell["parcels"],
         serde_json::json!({
-            "pnu": ["9999910000100020000", "9999910001100010000"],
+            "pnu": ["9999910000100020000", "9999910001100010000"], "place_id": ["p-20000", "p-10000"],
             "lat": [36.1235, 36.1235], "lon": [127.1235, 127.1235], "deal_count": [1, 2]
         })
     );
