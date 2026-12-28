@@ -42,22 +42,28 @@ WITH said AS (
          regexp_extract_all(address, '([가-힣0-9]+(?:읍|면|동|가|리))(?:[\s,)]|$)', 1) AS dong_names
   FROM said s
 ), placed AS (
-  -- 필지가 있으면 그 시군구, 없으면 주소의 앞 세 낱말이나 두 낱말이나 한 낱말이 이름인 시군구.
-  SELECT e.* EXCLUDE (words), coalesce(left(p.current_code, 5), left(e.pnu, 5), a.sigungu, b.sigungu, c.sigungu) AS sigungu,
-         coalesce(p.current_code, left(e.pnu, 10)) AS dong
+  -- 필지의 동은 그 장소의 지금 번호가 말한다. 장소를 못 찾은 번호는 적힌 동을 지금 코드로 읽는다.
+  -- 필지가 없으면 주소의 앞 세 낱말이나 두 낱말이나 한 낱말이 이름인 시군구.
+  SELECT e.* EXCLUDE (pnu, words), n.place_id,
+         -- 같은 땅인지는 장소로 본다. 장소를 못 찾은 번호는 적힌 그대로가 땅이다.
+         coalesce(n.place_id, e.pnu) AS lot,
+         coalesce(left(n.shown_pnu, 10), p.current_code, left(e.pnu, 10)) AS dong,
+         coalesce(left(dong, 5), a.sigungu, b.sigungu, c.sigungu) AS sigungu
   FROM entries e
+  LEFT JOIN door n ON n.pnu = e.pnu
   LEFT JOIN dong_moves p ON p.code = left(e.pnu, 10) AND p.current_code IS NOT NULL
   LEFT JOIN sigungus a ON e.pnu IS NULL AND a.name = array_to_string(e.words[1:3], ' ') AND len(e.words) >= 3
   LEFT JOIN sigungus b ON e.pnu IS NULL AND b.name = array_to_string(e.words[1:2], ' ') AND len(e.words) >= 2
   LEFT JOIN sigungus c ON e.pnu IS NULL AND c.name = e.words[1]
 ), register AS (
-  SELECT concat_ws(':', coalesce(l.place_id, ''), trim(company_name), CASE WHEN l.place_id IS NULL THEN address END)
+  SELECT concat_ws(':', coalesce(place_id, ''), trim(company_name), CASE WHEN place_id IS NULL THEN address END)
            AS factory_id,
-         any_value(l.place_id) AS place_id, any_value(p.pnu) AS pnu, any_value(coalesce(dong, sigungu || '00000')) AS legal_dong_code,
+         any_value(place_id) AS place_id, any_value(lot) AS lot,
+         any_value(coalesce(dong, sigungu || '00000')) AS legal_dong_code,
          any_value(trim(company_name)) AS company_name, any_value(company) AS company, any_value(sigungu) AS sigungu,
          min(address) AS address, any_value(door) AS door, any_value(dong_names) AS dong_names,
          bool_or(coalesce(trim(complex_name), '') <> '') AS in_complex, count(*)::INTEGER AS factory_count
-  FROM placed p LEFT JOIN place_ids l USING (pnu)
+  FROM placed
   WHERE registered AND coalesce(trim(company_name), '') <> ''
   GROUP BY 1
 ), insured AS (
@@ -70,7 +76,7 @@ WITH said AS (
   SELECT r.factory_id, 1 AS step, 'same_place' AS basis, i.industry_code, i.workers
   FROM register r
   JOIN insured i ON i.company = r.company
-       AND (i.pnu = r.pnu OR (i.sigungu = r.sigungu AND i.door = r.door AND r.door.road <> ''))
+       AND (i.lot = r.lot OR (i.sigungu = r.sigungu AND i.door = r.door AND r.door.road <> ''))
   UNION ALL
   -- 이름만 같은 남남을 막는다: 그 시군구에 사업자가 하나뿐이고, 전국에도 하나뿐이거나 읍면동이나 길 이름이 같을 때만.
   SELECT r.factory_id, 2, CASE WHEN n.company IS NOT NULL THEN 'one_business_in_country' ELSE 'same_dong_or_road' END,

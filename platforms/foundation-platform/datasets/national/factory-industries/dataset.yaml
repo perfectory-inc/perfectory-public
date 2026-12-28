@@ -6,10 +6,6 @@ reads:
   factories:
     table: silver.registered_factory
     columns: [company_name, complex_name, factory_address_raw, pnu]
-  # 공장이 선 필지의 장소 번호.
-  place_ids:
-    table: gold.parcel_factory
-    columns: [pnu, place_id]
   workplaces:
     table: silver.employment_insurance_workplace
     columns:

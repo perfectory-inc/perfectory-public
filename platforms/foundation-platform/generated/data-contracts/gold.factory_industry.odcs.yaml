@@ -121,7 +121,8 @@ customProperties:
       - "factory_id"
   - property: "upstreamDatasets"
     value:
-      - "gold.parcel_factory"
+      - "gold.place_id_registry"
+      - "gold.place_number"
       - "silver.employment_insurance_workplace"
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_current"
