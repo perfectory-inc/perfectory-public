@@ -1,9 +1,11 @@
-"""One question of production, asked once and deleted with this file and its SQL: of one 시도's deals, which are placed
-elsewhere by the rules that hang a deal on its place than by the rules in force, and which step between the two moved
-each. contract_check.py asks it beside the checks of a small table, as the reader principal, which writes nothing; what
-it reads and places stands in a file on the run's own disk. The run's log holds counts and reasons, never a deal, a lot
-or an address."""
+"""Two questions of production, asked once and deleted with this file and its SQL. `ask`: of one 시도's deals, which are
+placed elsewhere by the rules that hang a deal on its place than by the rules in force, and which step between the two
+moved each. `ask_years`: which of them move again once a building's approval date that is a year alone tells its year.
+contract_check.py asks them beside the checks of a small table, as the reader principal, which writes nothing; what they
+read and place stands in a file on the run's own disk. The run's log holds counts and reasons, never a deal, a lot or an
+address."""
 
+import contextlib
 import json
 import pathlib
 import re
@@ -25,6 +27,7 @@ SIDES = {
     "code": ("new", "kept.code,kept.main"),
     "full": ("new", "kept.full,kept.main"),
     "new": ("new", "kept.new,kept.main"),
+    "dated": ("new", "kept.dated,kept.main"),  # `new`, with the years `ask_years` asks of
 }
 
 
@@ -48,7 +51,8 @@ def lots(side):
     """The step that stands `side`'s registers, for every deal it is asked of."""
     rule, _ = SIDES[side]
     return filled(TEXT["lots day" if side == "day" else f"lots {rule}"],
-                  {"side": side, "numbers": TEXT.get(f"numbers {side}")})
+                  {"side": side, "numbers": TEXT.get(f"numbers {side}"),
+                   "titles": "titles_dated" if side == "dated" else "titles"})
 
 
 def placed(side, which, carry=""):
@@ -61,19 +65,19 @@ def placed(side, which, carry=""):
 
 def slice_of(which, carry=""):
     """The step that places the deals `which` keeps by both rules, and those that differ by the sides between."""
-    differing, unexplained = TEXT["differing"], TEXT["unexplained deals"]
+    differing, unexplained, pairs = TEXT["differing"], TEXT["unexplained deals"], TEXT["pairs"]
     return "".join([
         placed("old", which, carry), placed("new", which), TEXT["met"],
-        placed("day", differing), filled(TEXT["twice"], {"side": "day"}), TEXT["unexplained"],
-        placed("code", unexplained), filled(TEXT["twice"], {"side": "code"}), placed("full", unexplained), TEXT["told"]])
+        placed("day", differing), filled(TEXT["twice"], {"side": "day", "pairs": pairs}), TEXT["unexplained"],
+        placed("code", unexplained), filled(TEXT["twice"], {"side": "code", "pairs": pairs}),
+        placed("full", unexplained), TEXT["told"]])
 
 
-def ask(table, sido, slices, minutes, read, log):
-    """The question of `sido`, asked beside the checks of `table`: a line for each answer row of a step, as the step ends.
-    The deals that give their lot come first, then the masked ones in `slices` drawn by their names' hash, so those done
-    in `minutes` stand for all. A step is a call of its own: a run stopped at its time limit has told every one before."""
-    began = time.monotonic()
-
+@contextlib.contextmanager
+def opened(table, sido, read, log):
+    """The steps of a question of `sido`, asked beside the checks of `table`, once its inputs are read: a line for each
+    answer row of a step, as the step ends. A step is a call of its own: a run stopped at its time limit has told every
+    one before."""
     def quiet(queries):
         # What DuckDB says of a value it refused is the value.
         return [{**answer, "error": re.sub(r"'[^']*'|\"[^\"]*\"|\d{5,}", "…", answer["error"])[:600]}
@@ -95,7 +99,15 @@ def ask(table, sido, slices, minutes, read, log):
 
         codes = [row["code"] for row in step("names", filled(TEXT["names"], {"sido": sido}), told=False)]
         step("inputs", filled(TEXT["inputs"], region(codes)))
-        for side in SIDES:
+        yield step
+
+
+def ask(table, sido, slices, minutes, read, log):
+    """What the new rules move in `sido`, asked beside the checks of `table`. The deals that give their lot come first,
+    then the masked ones in `slices` drawn by their names' hash, so those done in `minutes` stand for all."""
+    began = time.monotonic()
+    with opened(table, sido, read, log) as step:
+        for side in ("old", "day", "code", "full", "new"):
             step(f"lots {side}", lots(side))
         # First, as the old rule follows a number only when one of these gives it.
         step("deals that give their lot", slice_of(TEXT["written"], TEXT["carry"]))
@@ -107,6 +119,18 @@ def ask(table, sido, slices, minutes, read, log):
                                       "seconds": round(time.monotonic() - began)}))
 
 
-# {the table a run names: the question}. Two small tables, so that a run can ask of one 시도 alone.
+def ask_years(table, sido, read, log):
+    """What the years move in `sido`, asked beside the checks of `table`: the masked deals of a building, as a land
+    deal's scoring reads no year. `known` are those whose lot the sale after the deal tells by itself."""
+    with opened(table, sido, read, log) as step:
+        step("years", TEXT["years"])
+        for side in ("new", "dated"):
+            step(f"lots {side}", lots(side))
+        step("deals of a building", placed("new", TEXT["built"]) + placed("dated", TEXT["built"])
+             + filled(TEXT["told by years"], {"pairs": TEXT["pairs"]}))
+
+
+# {the table a run names: the question}. Small tables, so that a run can ask one question of one 시도 alone.
 ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15),
-        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 21)}
+        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 21),
+        "silver.legal_dong_code_current": partial(ask_years, "silver.legal_dong_code_current", "36")}
