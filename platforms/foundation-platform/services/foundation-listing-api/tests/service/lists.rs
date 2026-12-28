@@ -164,11 +164,17 @@ async fn a_listing_for_businesses_is_seen_by_them_and_by_its_own_alone() -> Test
         stage.business(&[buyer]).await?;
         // A broker of another office: that alone is no verified business.
         stage.office(&[(rival, "representative")]).await?;
-        let quiet = land_but(&json!({ "visibility": "verified_business" }));
+        let photo = format!("media/listing-photo/sha256/{:064}.webp", 1);
+        let quiet = land_but(&json!({ "visibility": "verified_business", "photos": [photo] }));
         let hidden = land_but(&json!({ "visibility": "private" }));
         let (quiet, hidden) = (
             stage.shown(owner, firm, &quiet).await?,
             stage.shown(owner, firm, &hidden).await?,
+        );
+        let open = shown_photos(&mut *stage.admin.acquire().await?, None).await?;
+        assert!(
+            !open.contains(&photo),
+            "its photo is open to no one at the edge"
         );
         for (who, sees) in [
             (As::Guest, [false, false]),
@@ -492,6 +498,14 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             .shown(broker, office, &land_but(&json!({ "visibility": "verified_business", "sale_price_krw": 777 })))
             .await?;
         values::read(&places, &stage.pool, quiet).await?;
+        sqlx::query("UPDATE listing.listing SET enclosing_complex_id = '99999-1' WHERE listing_id = $1")
+            .bind(quiet)
+            .execute(&stage.admin)
+            .await?;
+        for (who, count) in [(As::Guest, 1), (As::Member(broker), 2)] {
+            let counts = stage.get(who, "/v1/listings/complex-counts").await?;
+            assert_eq!(counts.body, json!([{ "enclosing_complex_id": "99999-1", "count": count }]), "{who:?}");
+        }
         let cheapest = format!("&filter={}", in_a_query(&compare("<=", "sale_price_krw", json!(100))));
         for (asked, count, locked) in [
             (String::new(), 2, 1),
