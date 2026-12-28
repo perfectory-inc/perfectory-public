@@ -20,15 +20,13 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: true,
     },
-    // The building's parcel's place, decided once at the build by the one resolver
-    // (`place_id_join`): the by-PNU bake keys its packs by it.
-    // Null for a PNU the bridge does not place.
+    // The place of the building's parcel, by which the row is kept and its document packed. Every row has one; nullable, as the column was added late.
     LakehouseColumn {
         name: "place_id",
         logical_type: "string",
         required: false,
     },
-    // The resolver's columns beside the id (`place_id_join::fill_place_units`).
+    // `by_pnu_kind::PLACE_RESOLVER_COLUMNS`.
     LakehouseColumn {
         name: "place_unit",
         logical_type: "string",

@@ -20,7 +20,10 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
 };
 use foundation_publisher_silver::row_account_count::rows_by_group;
 use foundation_publisher_silver::silver_changes::AppendedColumns;
-use lakehouse_domain::{LakehouseError, LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION};
+use lakehouse_domain::{
+    LakehouseError, LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION, PLACE_ID_COLUMN,
+    PLACE_UNIT_COLUMN,
+};
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -623,62 +626,11 @@ fn coverage_bound() -> anyhow::Result<CoverageBound> {
 /// (section, 시도) -> PNUs whose section is non-empty.
 pub(crate) type Coverage = BTreeMap<(String, String), u64>;
 
-/// The region `region` is compared as, following `parent` to its root.
-fn root_of(parent: &BTreeMap<String, String>, region: &str) -> String {
-    let mut region = region.to_owned();
-    while let Some(up) = parent.get(&region).filter(|up| **up != region) {
-        region.clone_from(up);
-    }
-    region
-}
-
-/// Region -> the region it is compared as (`section_coverage.merged_regions`): a recorded 시도 pair
-/// whose old side only the served rows hold and whose new side the build holds (or the reverse)
-/// joins the two, so moving PNUs to a new code is not a loss; every other region is itself.
-fn merged_regions(
-    served: &BTreeSet<String>,
-    built: &BTreeSet<String>,
-    pairs: &[(String, String)],
-) -> BTreeMap<String, String> {
-    let mut parent: BTreeMap<String, String> = served
-        .union(built)
-        .map(|region| (region.clone(), region.clone()))
-        .collect();
-    let only_served = |region: &String| served.contains(region) && !built.contains(region);
-    for (old, new) in pairs {
-        if old == new || !parent.contains_key(old) || !parent.contains_key(new) {
-            continue;
-        }
-        if (only_served(old) && built.contains(new)) || (only_served(new) && built.contains(old)) {
-            let (old_root, new_root) = (root_of(&parent, old), root_of(&parent, new));
-            parent.insert(old_root, new_root);
-        }
-    }
-    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for region in parent.keys() {
-        groups
-            .entry(root_of(&parent, region))
-            .or_default()
-            .push(region.clone());
-    }
-    parent
-        .keys()
-        .map(|region| {
-            let group = groups
-                .get(&root_of(&parent, region))
-                .map_or_else(|| region.clone(), |group| group.join("+"));
-            (region.clone(), group)
-        })
-        .collect()
-}
-
-fn regrouped(coverage: &Coverage, regions: &BTreeMap<String, String>) -> Coverage {
-    let mut out = Coverage::new();
-    for ((section, region), present) in coverage {
-        let grouped = regions.get(region).unwrap_or(region).clone();
-        for slot in [grouped, WHOLE.to_owned()] {
-            *out.entry((section.clone(), slot)).or_default() += present;
-        }
+/// `coverage` with the whole range beside its 시도.
+fn with_whole(coverage: &Coverage) -> Coverage {
+    let mut out = coverage.clone();
+    for ((section, _), present) in coverage {
+        *out.entry((section.clone(), WHOLE.to_owned())).or_default() += present;
     }
     out
 }
@@ -688,13 +640,9 @@ fn regrouped(coverage: &Coverage, regions: &BTreeMap<String, String>) -> Coverag
 pub(crate) fn coverage_breaches(
     served: &Coverage,
     built: &Coverage,
-    pairs: &[(String, String)],
     bound: CoverageBound,
 ) -> Vec<String> {
-    let regions_of =
-        |coverage: &Coverage| coverage.keys().map(|(_, region)| region.clone()).collect();
-    let regions = merged_regions(&regions_of(served), &regions_of(built), pairs);
-    let (before, after) = (regrouped(served, &regions), regrouped(built, &regions));
+    let (before, after) = (with_whole(served), with_whole(built));
     let mut found = Vec::new();
     for ((section, region), present) in &before {
         let now = after
@@ -720,17 +668,16 @@ pub(crate) fn coverage_breaches(
     found
 }
 
-/// (section, 시도) counts of `relation`'s rows whose section column is non-empty, by the 시도 `unit` begins with.
+/// (section, 시도) counts of `relation`'s rows whose section column is non-empty, by the 시도 their places were born in.
 fn coverage_of(
     connection: &Connection,
     relation: &str,
-    unit: &str,
     sections: &[&str],
 ) -> anyhow::Result<Coverage> {
     let mut coverage = Coverage::new();
     for section in sections {
         let mut statement = connection.prepare(&format!(
-            "SELECT substr({unit}, 1, 2), count(*) FROM {relation} \
+            "SELECT substr({PLACE_UNIT_COLUMN}, 1, 2), count(*) FROM {relation} \
              WHERE coalesce({section}, '') NOT IN ({EMPTY_SECTION_VALUES}) GROUP BY 1"
         ))?;
         let rows = statement.query_map([], |row| {
@@ -742,26 +689,6 @@ fn coverage_of(
         }
     }
     Ok(coverage)
-}
-
-/// The 시도 pairs (old 시도, new 시도) of the code change table, when the stage read it: every
-/// `DuckDB` stage that reads `silver.legal_dong_code_change` leaves its pairs in `pair_rows`
-/// (`legal_dong_code_change_stage`); a stage that does not has none.
-fn region_pairs(connection: &Connection) -> anyhow::Result<Vec<(String, String)>> {
-    let present: i64 = connection.query_row(
-        "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'pair_rows'",
-        [],
-        |row| row.get(0),
-    )?;
-    if present == 0 {
-        return Ok(Vec::new());
-    }
-    let mut statement = connection.prepare(
-        "SELECT DISTINCT substr(old_code, 1, 2), substr(new_code, 1, 2) FROM pair_rows \
-         WHERE substr(old_code, 1, 2) <> substr(new_code, 1, 2) ORDER BY 1, 2",
-    )?;
-    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Refuses, before anything is appended, a build whose served sections lost a 시도's coverage
@@ -776,24 +703,20 @@ fn assert_coverage(connection: &Connection, commit: &Commit<'_>) -> anyhow::Resu
         .copied()
         .filter(|column| column.ends_with("_json"))
         .collect();
-    // The sections are a parcel's: a table whose key starts with neither its place nor its PNU serves no
-    // parcel a section. A table whose documents are its input's places is held to them instead
-    // (`input_places_check`): the gate's list does not name it.
-    let unit = match commit.key()?.first() {
-        Some(&"place_id") => "place_unit",
-        Some(&"pnu") => "pnu",
-        _ => return Ok(()),
-    };
-    if sections.is_empty()
+    // The sections are a parcel's: a table whose key does not start with its place serves no parcel a section. A table
+    // whose documents are its input's places is held to them instead (`input_places_check`): the gate's list does not
+    // name it.
+    if commit.key()?.first() != Some(&PLACE_ID_COLUMN)
+        || sections.is_empty()
         || commit.head.is_none()
         || !acceptance_gates::judges(COVERAGE_GATE, commit.table.as_str())?
     {
         return Ok(());
     }
-    let served = coverage_of(connection, "current_rows", unit, &sections)?;
-    let built = coverage_of(connection, "built", unit, &sections)?;
+    let served = coverage_of(connection, "current_rows", &sections)?;
+    let built = coverage_of(connection, "built", &sections)?;
     let bound = coverage_bound()?;
-    let found = coverage_breaches(&served, &built, &region_pairs(connection)?, bound);
+    let found = coverage_breaches(&served, &built, bound);
     pipes::gate_verdict(
         COVERAGE_GATE,
         commit.table.as_str(),
