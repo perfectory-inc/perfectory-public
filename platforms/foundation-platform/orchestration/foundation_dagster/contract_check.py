@@ -9,14 +9,14 @@ its next load finds it. It is an op's job and no run of a lane's assets: it sett
 import json
 from functools import partial
 
-from foundation_dagster import collect_lane, door_comparison, shape_comparison, unplaced_titles
+from foundation_dagster import collect_lane, door_comparison, name_count, shape_comparison, unplaced_titles
 
 NAME = "contract_check"
 OP = f"{NAME}_judge"
 # {table: what a run that names it asks once beside its checks, as ask(read, log)}. Each goes with its module once its
 # answer is read.
 ONCE = {door_comparison.NUMBERS: door_comparison.ask, unplaced_titles.TITLES: unplaced_titles.ask,
-        shape_comparison.EDITIONS: shape_comparison.ask}
+        shape_comparison.EDITIONS: shape_comparison.ask, **name_count.ONCE}
 
 
 def writers():
