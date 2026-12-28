@@ -117,7 +117,7 @@
     "fields": {
       "directions": "주된 출입구 기준 방향",
       "toilet_count": "화장실 (개)",
-      "industry_codes": "업종 코드",
+      "industry_codes": "업종",
       "warehouse_purposes": "창고 용도",
       "has_floor_height": "층고",
       "floor_height_m": "층고 (m)",

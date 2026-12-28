@@ -58,6 +58,7 @@ function open(
       point: null,
       unit_price: null,
       organization_id: null,
+      industries: [],
       ...view,
     },
     "/v1/places:lookup": { place_id: "p_0012" },
@@ -222,6 +223,22 @@ it("says its facilities once for units alike, and its description a line a parag
   const facility = await part("시설");
   expect(facility.getAllByText("층고 (m)")).toHaveLength(1);
   expect((await part("설명")).getByText(/첫 줄/).textContent).toBe("첫 줄\n둘째 줄");
+});
+
+it("calls an industry by its name, not its code", async () => {
+  open(
+    { spaces: [{ pnu: PNU, facilities: { industry_codes: ["011", "259"] } }] },
+    {
+      view: {
+        industries: [
+          { code: "011", name: "가나 재배업" },
+          { code: "259", name: "다라 제조업" },
+        ],
+      },
+    },
+  );
+  await part("시설");
+  expect(beside("업종")).toBe("가나 재배업, 다라 제조업");
 });
 
 it("says a rentless lease is one, no toilet is none, and a building in violation", async () => {

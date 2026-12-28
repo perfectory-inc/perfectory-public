@@ -120,7 +120,10 @@ function useFacts({ places }: Answers): Readonly<Record<"entrance" | "rest", rea
   ];
   return {
     entrance: all(({ directions, toilet_count }) => ({ directions, toilet_count })),
-    rest: all(({ directions: _direction, toilet_count: _toilets, ...rest }) => rest),
+    // 업종은 여기서 묻지 않고, 답에는 이름 없이 코드만 있어요.
+    rest: all(
+      ({ directions: _direction, toilet_count: _toilets, industry_codes: _codes, ...rest }) => rest,
+    ),
   };
 }
 
