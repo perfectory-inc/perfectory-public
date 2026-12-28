@@ -1,8 +1,10 @@
 //! A dataset folder whose table no PNU cuts (`split: whole`), as a whole-table lane's stage.
 //!
 //! The SQL returns the table's own columns and reads each input's current rows by the name the
-//! definition gives it. The build's stamps and the digest are written here once, and every row is
-//! held to its contract: a required column holds a value.
+//! definition gives it. A number a source wrote becomes its place through `door`
+//! (`place_door::door_sql`), which the driver gives the SQL that reads it. The build's stamps and the
+//! digest are written here once, and every row is held to its contract: a required column holds a
+//! value.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +20,8 @@ use crate::{
     duckdb_parquet_stage::{duckdb_type, with_contract_columns, LAKEHOUSE_CATALOG},
     input_source::{InputPins, Source},
     kind_versions_stage::is_plain,
+    place_door::{self, CODES_SOURCE, DOOR, NUMBERS_SOURCE},
+    place_id_join::PLACES_SOURCE,
     row_fold::content_columns,
     whole_table_stage::{WholeBuilt, WholeTableStage},
 };
@@ -42,6 +46,8 @@ pub struct WholeDataset {
     contract: &'static LakehouseTableContract,
     inputs: Vec<Input>,
     sql: &'static str,
+    /// Whether the SQL reads [`DOOR`].
+    through_door: bool,
 }
 
 impl WholeDataset {
@@ -99,13 +105,32 @@ impl WholeDataset {
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
         let sql = folder_file(&table, files, &sql)?;
-        let given = inputs.iter().map(|input| input.name.as_str()).collect();
-        reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
-        Ok(Self {
+        let given = inputs
+            .iter()
+            .map(|input| input.name.as_str())
+            .chain([DOOR])
+            .collect();
+        let read = reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
+        let dataset = Self {
             contract,
+            through_door: read.contains(DOOR),
             inputs,
             sql,
-        })
+        };
+        ensure!(
+            !dataset.through_door || !dataset.numbered().is_empty(),
+            "{table}: {DOOR} is of the numbers its reads hold in a column pnu, and none reads one"
+        );
+        Ok(dataset)
+    }
+
+    /// The inputs whose rows a source wrote under a number.
+    fn numbered(&self) -> Vec<&str> {
+        self.inputs
+            .iter()
+            .filter(|input| input.columns.contains(&"pnu"))
+            .map(|input| input.name.as_str())
+            .collect()
     }
 
     /// Leaves `built`: the whole table in the contract's columns, from `source`.
@@ -128,7 +153,7 @@ impl WholeDataset {
                     .all(|byte| byte.is_ascii_alphanumeric() || b"-/".contains(&byte)),
             "the stamps {inputs_snapshots:?} and {published_at_utc:?} are not plain ids"
         );
-        let given = self
+        let mut given = self
             .inputs
             .iter()
             .map(|input| {
@@ -136,6 +161,10 @@ impl WholeDataset {
                 Ok(format!("{} AS MATERIALIZED ({rows})", input.name))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
+        if self.through_door {
+            let door = place_door::door_sql(connection, source, &self.numbered())?;
+            given.push(format!("{DOOR} AS MATERIALIZED ({door})"));
+        }
         connection
             .execute_batch(&format!(
                 "CREATE OR REPLACE TEMP TABLE document AS WITH {} FROM (\n{}\n);",
@@ -250,7 +279,15 @@ fn current_rows(
 
 impl WholeTableStage for WholeDataset {
     fn inputs(&self) -> Vec<&'static str> {
-        self.inputs.iter().map(|input| input.table).collect()
+        let mut tables: Vec<_> = self.inputs.iter().map(|input| input.table).collect();
+        if self.through_door {
+            for table in [PLACES_SOURCE, NUMBERS_SOURCE, CODES_SOURCE] {
+                if !tables.contains(&table.as_str()) {
+                    tables.push(table.as_str());
+                }
+            }
+        }
+        tables
     }
 
     fn build(
@@ -261,9 +298,9 @@ impl WholeTableStage for WholeDataset {
     ) -> anyhow::Result<WholeBuilt> {
         let pins = InputPins(pins.clone());
         let source_snapshot_id = self
-            .inputs
-            .iter()
-            .map(|input| pins.of(input.table).map(|pin| pin.to_string()))
+            .inputs()
+            .into_iter()
+            .map(|table| pins.of(table).map(|pin| pin.to_string()))
             .collect::<anyhow::Result<Vec<_>>>()?
             .join("/");
         let source = Source::Pinned {
