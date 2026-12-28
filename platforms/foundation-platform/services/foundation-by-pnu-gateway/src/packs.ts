@@ -1,3 +1,4 @@
+import type { Edition } from "@perfectory/edge-worker/edition";
 import { cacheOrigin, lanePacks, OWN, packPolicy, PNU_KEYED_FORMAT, type ServedLane } from "./lane";
 import { recordsReadableDocuments } from "./schemas";
 
@@ -173,13 +174,14 @@ export function parseSectionPacks(raw: unknown, patchCeiling: number, lane: Serv
     if (documentUnits.size === 0 && [...indexUnits.values()].every((own) => own.size === 0)) return null;
     patches.push({ patch, units: documentUnits, indexUnits });
   }
-  const newest = Math.max(patches[0]?.patch ?? 0, ...sections.map((section) => section.patchFloor));
+  // Every patch by its number: the lists of two editions can end in the same patch and differ in another.
+  const named = patches.length > 0 ? patches.map(({ patch }) => patch) : [Math.max(...sections.map((section) => section.patchFloor))];
   return {
     keyedBy,
     sections,
     patches,
     unitLength,
-    fingerprint: `${lane.cacheScope}packs-g${sections.map((section) => section.generation).join(".")}-p${newest}`,
+    fingerprint: `${lane.cacheScope}packs-g${sections.map((section) => section.generation).join(".")}-p${named.join(".")}`,
     lane,
     dataThrough: dataThrough(block.reflected_editions),
     edgeHeads: true,
@@ -319,6 +321,8 @@ function coveredMs(spans: ReadonlyArray<readonly [number, number]>): number {
 export interface PackReads {
   bucket: Pick<R2Bucket, "get">;
   ctx: ExecutionContext;
+  /// The edition the request answers from, to its end; `null` where there is none yet.
+  edition: Edition | null;
   trace: ReadTrace;
   /// `Date.now()` past which no further R2 attempt starts.
   deadline: number;
@@ -328,7 +332,7 @@ export interface PackReads {
 
 /// Starts the reads of one request under the contract's R2 deadline.
 export function packReads(bucket: Pick<R2Bucket, "get">, ctx: ExecutionContext): PackReads {
-  return { bucket, ctx, trace: new ReadTrace(), deadline: Date.now() + readPolicy.r2_deadline_ms };
+  return { bucket, ctx, edition: null, trace: new ReadTrace(), deadline: Date.now() + readPolicy.r2_deadline_ms };
 }
 
 /// Packs this isolate holds, least recently used first, within a byte budget: a pack key is

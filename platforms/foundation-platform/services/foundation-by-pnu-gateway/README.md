@@ -37,6 +37,11 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
   `pnu_prefix_length` 는 발행 명령이 새 manifest 를 쓸 때만 본다.
 - `GET /v1/buildings/by-pnu/_capabilities` 는 이 Worker 가 읽는 manifest 스키마·팩 형식·문서 판을 낸다. 발행 명령은 첫 v2
   manifest 를 쓰기 전에 이것을 확인한다 — 게이트웨이를 먼저 배포한다.
+- **지금 나가 있는 판**(계약 `serving_edition`, `../edge-worker/edition.ts`): R2 의 파일 하나가 레인마다 목록의 자리를 적는다. 요청
+  하나는 판 하나를 골라 필지 레인의 `places` 까지 끝까지 그 판으로 답하고, 판의 이름을 `Foundation-Parcel-Edition` 헤더와 `ETag` 앞에
+  적는다. 파일은 60초에 한 번 묻고, 그동안에도 마지막으로 읽은 판으로 답을 찾아 둔다. 파일이나 그 안의 레인 줄이 없으면 위
+  manifest 자리를 읽고, 파일을 읽지 못하면 마지막으로 읽은 판이 남는다. 같은 파일을 필지 Worker 가 `GET /v1/parcels/edition` 으로
+  내준다(없으면 404, 읽지 못하면 503). 판의 목록은 제 폴더에 `before-change.json` 을 둔다.
 - 번호가 통째로 바뀐 동(`src/renumbered.ts`): 물은 번호의 문서가 없으면 그 동의 다른 번호로 구운 문서를 준다. 동의 다른 번호는
   장소 API 의 `/v1/regions:lookup` 이 공식 1:1 변경에서만 답하고 엣지가 하루 둔다. 뒤 9자리는 그대로다. 다른 동의 묶음은 이름이
   맞아도 답이 되지 않는다(`pack_of_another_dong` 기록). 번호로 담긴 묶음(형식 1)에만 쓰고, 그 형식과 함께 지운다.
@@ -90,7 +95,7 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
   레인 전체의 장애다. R2 읽기 실패도 503이며 `no-store`로 캐시되지 않는다. manifest 읽기도 묶음 읽기와
   같은 재시도·기한(`read_path.r2_attempts`, `r2_deadline_ms`)을 한 요청 안에서 함께 쓴다.
 - 모든 503 은 원인을 `Foundation-Outage`(계약 `read_path.outage_header`)에 적는다: `manifest-unavailable`,
-  `manifest-invalid`, `no-section-packs`, `r2-unavailable`, `pack-inconsistent`, `unexpected`. 감시와 카나리아는
+  `manifest-invalid`, `no-section-packs`, `r2-unavailable`, `pack-inconsistent`, `edition-unavailable`, `unexpected`. 감시와 카나리아는
   실패를 `http-503:<원인>` 으로 기록한다(2026-10-18 감시의 503 한 건은 원인이 남지 않았다).
 - 모든 답은 자기를 만든 버전 id 를 계약 `version_header`(`Foundation-Worker-Version`)에 적는다. 값은 버전
   메타데이터 바인딩(`version_metadata_binding`)에서 오고, 카나리아 단계가 고정 읽기의 도달을 이것으로 센다.
@@ -173,7 +178,7 @@ AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 
 되돌렸으면 늦게 쓰는 쪽이 진다(manifest 는 읽은 판 위에만 쓰인다). 하루가 지나면 "입력보다 늦음" 경보가 되돌리기로
 고정됐다고 한 번 알린다. 센서를 손으로 멈추지 않는다.
 
-되돌린 뒤 엣지는 manifest 사본이 사는 60초 안에 새 상태로 넘어간다. 답의 엣지 사본은 세대와 패치 번호로 이름이 달라 옛 답과
+되돌린 뒤 엣지는 manifest 사본이 사는 60초 안에 새 상태로 넘어간다. 답의 엣지 사본은 세대와 패치 번호 모두로 이름이 달라 옛 답과
 섞이지 않고, 새 굽기는 묶음이 있는 가장 높은 번호 다음을 쓰므로 물린 번호를 다시 쓰지 않는다. 이미 받은 브라우저는
 `max-age`(1시간)까지 옛 답을 쓸 수 있다.
 

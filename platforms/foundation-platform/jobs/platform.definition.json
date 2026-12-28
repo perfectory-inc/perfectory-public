@@ -180,6 +180,26 @@
           "monthly_budget_usd": 10
         }
       },
+      "serving_edition": {
+        "purpose": "The one file that says which edition every door answers from: the documents (every by-PNU lane), the tiles and the data API's copies. It names the list each of them reads, and the step that switches editions alone writes it, once everything the next edition names is built and its numbers agree. So a number means the same parcel at every door, and all of them change at once. A door that finds no file, or no line of its own in it, reads the place it always read; one that cannot read it answers from the last it read.",
+        "connection": "lakehouse",
+        "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+        "object_key": "serving/parcel-edition.json",
+        "schema_version": 1,
+        "hold_seconds": 60,
+        "hold_reason": "How long a door answers from the file it last read, as a by-PNU Worker holds a lane's manifest: the longest two doors differ after a switch.",
+        "request_path": "/v1/parcels/edition",
+        "request_path_reason": "The file as the parcel Worker holds it, for the doors that have no R2 credential (the data API) and for the checks outside; 404 while there is none.",
+        "header": "Foundation-Parcel-Edition",
+        "next_header": "Foundation-Parcel-Edition-Next",
+        "next_header_reason": "The data API receives and opens the copies of the edition the file names next, which takes minutes, and says its name here once they are open. The switch waits for it.",
+        "files": {
+          "documents": "documents/",
+          "tiles": "tiles",
+          "data_api": "data-api/"
+        },
+        "files_reason": "The names in the file's `files`: documents/<by-PNU lane>, tiles, and data-api/<the copy's name>. Each holds the R2 key of a list. Those of the documents and the data API are replaced in place as today, so a daily bake never writes this file; the tiles' is one of the runtime manifest's immutable copies, whose parcels alone it decides."
+      },
       "industrial_complex_documents": {
         "purpose": "산업단지 문서를 프로필 Worker(profile_gateway, api.perfectory.io/v1/industrial-complexes/)에서 서빙한다. 제품 API 의 Postgres 사본을 거치지 않는다 — 레이크하우스가 중심이다. 목록 = index_object 한 장(모든 단지의 목록 칸과 그 단지 프로필의 키), 상세 = 단지마다의 Gold 프로필(profile_gateway.object_key 가 키·형식의 정본, create-only·immutable). 내보내기는 부분이다: 내용이 같은 단지는 지난 프로필을 그대로 가리키고, 바뀐 단지만 새 프로필을 쓴다. index_object 는 유일하게 덮어쓰는 객체이고, 쓰기 전에 같은 바이트를 index_history_dir/<generation>.json 에 create-only 로 남긴다(append-only 이력, by-PNU manifest·manifest-history 와 같은 모양). 읽기만 한다 — Worker 는 이 키들만 get 한다. 자리는 serving/industrial_complex/ 다(2026-11-28 까지 gold/industrial-complex/).",
         "gateway": "profile_gateway",
@@ -372,7 +392,7 @@
           "r2_retry_scope": "the manifest read and every pack read of one request share these attempts and one deadline",
           "r2_retry_scope_reason": "the manifest read had no retry while the pack reads did, so one transient R2 error on it answered 503 at once: on 2026-10-18 18:19Z the hourly parcel-transfer-history monitor got one 503 of 20 on the live hostname, Workers analytics showed no exception (the Worker answered the 503 itself), the same request answered 200 a minute later, and the Worker had no outage class to say which read it was",
           "outage_header": "Foundation-Outage",
-          "outage_header_reason": "every 503 names its class (manifest-unavailable, manifest-absent (never published), manifest-invalid, no-section-packs, r2-unavailable, pack-inconsistent, unexpected) on the live route too, and the monitor and canary record it beside the status: the 2026-10-18 503 could not be traced because only a preview version said why it answered as it did",
+          "outage_header_reason": "every 503 names its class (manifest-unavailable, manifest-absent (never published), manifest-invalid, no-section-packs, r2-unavailable, pack-inconsistent, edition-unavailable (the edition file's own path), unexpected) on the live route too, and the monitor and canary record it beside the status: the 2026-10-18 503 could not be traced because only a preview version said why it answered as it did",
           "r2_attempt_timeout_reason": "each R2 attempt was bounded only by what was left of r2_deadline_ms, so one stalled read spent the whole deadline and no retry ever started: the one 503 of the 2026-10-05 1,000-PNU preview probe took 6.44 s at the client, the deadline plus the client path, on a 1 MiB pack (head + range). Measured 2026-10-06 over 3,000 preview reads (LAX and Tokyo placement), a single R2 attempt took at most 1.4 s (p99 1.3 s, a first read of a never-read pack); 2 s abandons only a stall and leaves room for a second attempt within the deadline"
         },
         "gate_sample": {

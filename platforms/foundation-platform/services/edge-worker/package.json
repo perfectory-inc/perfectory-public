@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./cors": "./cors.ts",
+    "./edition": "./edition.ts",
     "./visitor": "./visitor.ts",
     "./limits": {
       "types": "./limits.d.mts",
