@@ -20,14 +20,21 @@ export function forgetWritten(): void {
   clear(localStorage);
   clear(sessionStorage);
   localStorage.setItem(LOGGED_OUT, String(Date.now()));
+  // `storage` 는 다른 창에만 들려요.
+  window.dispatchEvent(new StorageEvent("storage", { key: LOGGED_OUT }));
+}
+
+/** 이 창이나 다른 창에서 로그아웃하면 `does` 를 해요, `signal` 까지. */
+export function whenLoggedOut(does: () => void, signal: AbortSignal): void {
+  window.addEventListener("storage", ({ key }) => key === LOGGED_OUT && does(), { signal });
 }
 
 /** 다른 창에서 로그아웃하면 이 창에 적던 것도 지워요. */
 export function useForgetTogether(): void {
   useEffect(() => {
-    const forget = ({ key }: StorageEvent) => key === LOGGED_OUT && clear(sessionStorage);
-    window.addEventListener("storage", forget);
-    return () => window.removeEventListener("storage", forget);
+    const over = new AbortController();
+    whenLoggedOut(() => clear(sessionStorage), over.signal);
+    return () => over.abort();
   }, []);
 }
 

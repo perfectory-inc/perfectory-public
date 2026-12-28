@@ -10,67 +10,109 @@ const NEXT_AFTER_MS = 1_000;
  */
 const SILENT_MS = 40_000;
 
+/** What `stream` says, an event at a time, as our services write it: each field once, on a line of its own. */
+async function* told(stream: ReadableStream<Uint8Array>): AsyncGenerator<Record<string, string>> {
+  const reader = stream.getReader();
+  const words = new TextDecoder();
+  let rest = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const events = (rest + words.decode(value, { stream: true })).split("\n\n");
+      rest = events.pop() ?? "";
+      for (const event of events) {
+        yield Object.fromEntries(
+          event.split("\n").map((line) => {
+            const [, field = "", said = ""] = /^(\w*): ?(.*)$/.exec(line) ?? [];
+            return [field, said];
+          }),
+        );
+      }
+    }
+  } finally {
+    // One that was cut off has nothing left to let go.
+    reader.cancel().catch(() => {});
+  }
+}
+
+/** Gives `hear` what the stream of `answer` says until it ends, or `signal`: whether it said it was over. */
+async function follow(
+  { ok, body }: Response,
+  signal: AbortSignal,
+  hear: (event: Record<string, string>) => void,
+): Promise<boolean> {
+  if (!ok || !body) return false;
+  for await (const event of told(body)) {
+    if (signal.aborted) return false;
+    hear(event);
+    if (event.event === "over") return true;
+  }
+  return false;
+}
+
 /**
  * Hears, while the tab is seen, that conversations change: `onNews` is given which one and, when the service sent it along,
  * what it is now, or nothing when any may have. Whether it is heard is the answer; while it is not, the caller asks by
  * itself.
+ *
+ * `open` asks for the stream (`text/event-stream`) at its address with `since`, a query or nothing, until `signal`. It is not
+ * an `EventSource`, which sends no `Authorization`.
  */
 export function useConversationNews<Now>(
-  address: string,
+  open: (since: string, signal: AbortSignal) => Promise<Response>,
   onNews: (conversation?: string, now?: Now) => void,
 ): boolean {
   const [heard, setHeard] = useState(false);
+  const ask = useEffectEvent(open);
   const tell = useEffectEvent(onNews);
   useEffect(() => {
-    let news: EventSource | undefined;
+    let news = new AbortController();
     let later: ReturnType<typeof setTimeout> | undefined;
     let silent: ReturnType<typeof setTimeout> | undefined;
     // What was heard last. Told it, the service has everything read again only when something was missed since.
     let heardTo = "";
     const stop = () => {
       clearTimeout(later);
-      news?.close();
+      news.abort();
     };
     const deaf = () => {
       clearTimeout(silent);
       setHeard(false);
     };
+    const hear = ({ event, data = "{}", id }: Record<string, string>) => {
+      heardTo = id || heardTo;
+      clearTimeout(silent);
+      silent = setTimeout(() => {
+        deaf();
+        void listen();
+      }, SILENT_MS);
+      setHeard(true);
+      if (event === "again") tell();
+      if (event !== "conversation") return;
+      const { conversation_id, now } = JSON.parse(data);
+      tell(conversation_id, now);
+    };
     // A hidden tab hears nothing, so nothing is read in it that its person has not seen.
-    const listen = () => {
+    const listen = async () => {
       stop();
       if (document.hidden) return deaf();
-      news = new EventSource(heardTo ? `${address}?last_event_id=${heardTo}` : address);
-      const on = (type: string, does?: (data: string) => void) =>
-        news?.addEventListener(type, ({ data, lastEventId }) => {
-          heardTo = lastEventId || heardTo;
-          clearTimeout(silent);
-          silent = setTimeout(() => {
-            deaf();
-            listen();
-          }, SILENT_MS);
-          setHeard(true);
-          does?.(data);
-        });
-      on("again", () => tell());
-      on("still");
-      on("conversation", (data) => {
-        const { conversation_id, now } = JSON.parse(data);
-        tell(conversation_id, now);
-      });
-      const comesBackAfter = (wait: number) => {
-        stop();
-        later = setTimeout(listen, wait);
-      };
-      on("over", () => comesBackAfter(NEXT_AFTER_MS));
-      news.addEventListener("error", () => comesBackAfter(Math.random() * BACK_WITHIN_MS));
+      news = new AbortController();
+      const { signal } = news;
+      // Refused or cut off, it is not over: it comes back.
+      const over = await ask(heardTo && `?last_event_id=${heardTo}`, signal)
+        .then((answer) => follow(answer, signal, hear))
+        .catch(() => false);
+      if (signal.aborted) return;
+      later = setTimeout(listen, over ? NEXT_AFTER_MS : Math.random() * BACK_WITHIN_MS);
     };
-    listen();
+    void listen();
     document.addEventListener("visibilitychange", listen);
     return () => {
       document.removeEventListener("visibilitychange", listen);
       clearTimeout(silent);
       stop();
     };
-  }, [address]);
+  }, []);
   return heard;
 }
