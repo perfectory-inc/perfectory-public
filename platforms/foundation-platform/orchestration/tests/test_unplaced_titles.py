@@ -59,14 +59,18 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
                                [lot, code, reason, moved, seq, "2015-01-01" if lot == number(7) else ""])
 
         # A document read today, an older version of it, one whose number is of no lot, one taken away.
-        for table in unplaced_titles.BY_NUMBER:
+        *counted, unread = unplaced_titles.BY_NUMBER
+        for table in counted:
             engine.execute(f"""CREATE TABLE lakehouse.{table} AS SELECT *, NULL::VARCHAR AS place_id, 'b' AS building_id FROM (VALUES
               ('{number(1)}', 2, NULL), ('{number(1)}', 1, NULL), ('{number(6)}', 1, NULL), ('{number(2)}', 1, 'removed'))
               AS r(pnu, version_seq, row_state)""")
 
         def read(queries):
             [(table, sql, _)] = queries
-            found = engine.execute(f"SELECT to_json(q)::VARCHAR FROM ({sql.replace('{source}', f'lakehouse.{table}')}) AS q")
+            try:
+                found = engine.execute(f"SELECT to_json(q)::VARCHAR FROM ({sql.replace('{source}', f'lakehouse.{table}')}) AS q")
+            except duckdb.CatalogException:
+                return [{"table": table, "rows": [], "error": "not there"}]
             return [{"table": table, "rows": [json.loads(row) for row, in found.fetchall()]}]
 
         lines = []
@@ -92,8 +96,8 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
             ("erased, no closing entry", "no lot reached", None, "razed, the same area", "other"): (1, 0),
             ("closed, names no lot", "no lot reached", None, None, "other"): (1, 0)})
         self.assertEqual([row for row in rows if row["part"] == "documents"], [
-            {"part": "documents", "table": table, "sido": "99", "documents": 2, "on_a_lot": 1, "lots": 1}
-            for table in unplaced_titles.BY_NUMBER])
+            {"part": "documents", "table": table, "sido": 99, "documents": 2, "on_a_lot": 1, "lots": 1}
+            for table in counted] + [{"part": "documents", "table": unread, "error": "not there"}])
 
 
 if __name__ == "__main__":

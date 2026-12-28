@@ -138,17 +138,22 @@ UNION ALL BY NAME SELECT 'all' AS part, use, {COUNTS} FROM judged GROUP BY ALL O
 
 def on_a_lot(table):
     """The documents of `table` by 시도, those whose number a lot holds, and how many lots hold them."""
-    rows = door_comparison.current_rows(table, "pnu", "TRUE", f"lakehouse.{table}")
-    return f"""SELECT 'documents' AS part, '{table}' AS "table", left(served.pnu, 2) AS sido, count(*) AS documents,
+    source = f"(SELECT * REPLACE (TRY_CAST(pnu AS UBIGINT) AS pnu) FROM lakehouse.{table})"
+    rows = door_comparison.current_rows(table, "pnu", "TRUE", source).replace("PARTITION BY place_id", "PARTITION BY pnu")
+    return f"""SELECT 'documents' AS part, '{table}' AS "table", pnu // 100000000000000000 AS sido, count(*) AS documents,
   count(place) AS on_a_lot, count(DISTINCT place) AS lots
-FROM (SELECT DISTINCT pnu FROM ({rows.replace("PARTITION BY place_id", "PARTITION BY pnu")})) AS served
-  LEFT JOIN numbers ON numbers.pnu = TRY_CAST(served.pnu AS UBIGINT) GROUP BY ALL ORDER BY sido"""
+FROM (SELECT DISTINCT pnu FROM ({rows})) LEFT JOIN numbers USING (pnu) GROUP BY ALL ORDER BY sido"""
 
 
 def ask(read, log):
+    def tell(rows):
+        for row in rows:
+            log(f"{NAME}: " + json.dumps({key: value for key, value in row.items() if value is not None}, ensure_ascii=False))
+
     with tempfile.TemporaryDirectory(prefix=f"{NAME}-") as work:
         kept = [f"ATTACH IF NOT EXISTS '{work}/kept.duckdb' AS kept", "USE kept"]
-        for made, answer in ((list(statements()), ANSWER), *(([], on_a_lot(table)) for table in BY_NUMBER)):
-            for row in door_comparison.answered(read, NAME, TITLES, door_comparison.script(kept + made, answer)):
-                log(f"{NAME}: " + json.dumps({key: value for key, value in row.items() if value is not None},
-                                             ensure_ascii=False))
+        tell(door_comparison.answered(read, NAME, TITLES, door_comparison.script([*kept, *statements()], ANSWER)))
+        # A table that is not counted is told, and leaves what was asked first answered.
+        for table in BY_NUMBER:
+            [answer] = read([(TITLES, door_comparison.script(kept, on_a_lot(table)), None)])
+            tell(answer["rows"] or [{"part": "documents", "table": table, "error": answer.get("error")}])
