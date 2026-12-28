@@ -37,21 +37,23 @@ export function Drawer({
   const share =
     typeof low === "number" ? `${low}px` : `calc((100% - ${room}px) * ${low.slice(0, -1)} / 100)`;
   return (
-    <div
-      className={covered ? "board__drawer board__drawer--covered" : "board__drawer"}
-      inert={covered}
-    >
+    <>
       {!covered && <div className="board__low" style={{ height: share }} />}
-      <BottomSheet
-        stops={[...stops]}
-        at={at}
-        onStop={setAt}
-        room={room}
-        onTabBar={onTabBar}
-        {...(onClose && { onClose })}
+      <div
+        className={covered ? "board__drawer board__drawer--covered" : "board__drawer"}
+        inert={covered}
       >
-        {children}
-      </BottomSheet>
-    </div>
+        <BottomSheet
+          stops={[...stops]}
+          at={at}
+          onStop={setAt}
+          room={room}
+          onTabBar={onTabBar}
+          {...(onClose && { onClose })}
+        >
+          {children}
+        </BottomSheet>
+      </div>
+    </>
   );
 }

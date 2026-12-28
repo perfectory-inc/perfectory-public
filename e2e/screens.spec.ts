@@ -45,8 +45,16 @@ test("패널: 주소 그대로 열리고, 뒤로 가기·새로 고침·닫기�
   // The server draws the panel before it listens: what it says once it has asked is the browser's own.
   await expect(panel("필지").getByRole("button", { name: "다시 불러오기" })).toBeVisible();
   // On a phone a parcel leaves half of the map, and closes as a sheet does.
-  if (isMobile) await panel("필지").getByRole("button", { name: "닫기" }).click();
-  else await page.keyboard.press("Escape");
+  if (isMobile) {
+    // The map keeps what was opened above the sheet, and learns its height from the board.
+    const box = (part: string) => page.locator(part).last().evaluate((one) => one.getBoundingClientRect().toJSON());
+    const off = async () => {
+      const [board, sheet, low] = await Promise.all([".board", ".bottom-sheet__head", ".board__low"].map(box));
+      return Math.abs(board.bottom - sheet.top - low.height);
+    };
+    await expect.poll(off).toBeLessThan(2);
+    await panel("필지").getByRole("button", { name: "닫기" }).click();
+  } else await page.keyboard.press("Escape");
   await expect(panel("필지")).toHaveCount(0);
   expect(stack(page)).toBeNull();
 });
