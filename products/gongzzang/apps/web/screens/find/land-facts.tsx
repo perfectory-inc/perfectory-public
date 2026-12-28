@@ -13,7 +13,7 @@ import {
   type RealTransaction,
   splitDeals,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
-import { useFloorArea } from "@/features/parcel/floor-area";
+import { useFloorArea } from "@/features/parcel/site";
 import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
 import { wordOf } from "@/lib/i18n/word-of";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";

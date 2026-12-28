@@ -2,7 +2,15 @@
   "name": "건물",
   "title": "건축물 {count}동",
   "builtYear": "{year}년 사용승인",
-  "areaSum": "연면적 합계 {area}",
+  "areaSum": "땅 전체 연면적 {area}",
+  "site": {
+    "title": "땅 전체",
+    "floorArea": "연면적",
+    "parking": "주차",
+    "cars": "{count, number}대",
+    "coverage": "건폐율",
+    "ratio": "용적률"
+  },
   "unitCount": "호실 {count}개",
   "loose": "어느 동인지 모르는 호실 {count}개",
   "looseWhy": "건축물대장에 동이 적혀 있지 않아요",
