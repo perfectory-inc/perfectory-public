@@ -969,9 +969,9 @@ export class DawneerClient {
 		);
 	}
 
-	/** Where a screen hears that conversations change (`text/event-stream`). */
-	conversationNews(): string {
-		return "/api/member/staff/stream";
+	/** What tells a screen that conversations change (`text/event-stream`), `since` a query of what it heard to. */
+	conversationNews(since: string, signal: AbortSignal): Promise<Response> {
+		return this.fetchImpl(`/api/member/staff/stream${since}`, { signal });
 	}
 
 	/** Where a photo of a conversation is. Every look at a large one goes on the audit record. */
