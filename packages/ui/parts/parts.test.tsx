@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { Activity, type ReactElement, useState } from "react";
+import { Activity, type ReactElement, useLayoutEffect, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -950,6 +950,21 @@ test("Form 은 빠진 칸마다 말하고 첫 칸으로 가며, 파일과 체크
   expect(send).not.toHaveBeenCalled();
   await next();
   expect(send).toHaveBeenCalledOnce();
+});
+
+test("FileUpload 는 올린 파일의 이름이 보일 때 이미 빠진 칸이 아니다", () => {
+  const missing: (boolean | undefined)[] = [];
+  function Deed({ file }: { file?: string }) {
+    useLayoutEffect(() => {
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+      missing.push(input?.validity.customError);
+    });
+    const check = file ? undefined : "등기부를 올려 주세요.";
+    return <FileUpload label="등기부" help="PDF" done={file} check={check} onPick={noop} />;
+  }
+  const { rerender } = render(<Deed />);
+  rerender(<Deed file="등기부.pdf" />);
+  expect(missing).toEqual([true, false]);
 });
 
 test("FileUpload 는 틀린 파일이면 할 일을 누르기 전에 말하고, 올린 표시를 거두고, 보내지 않는다", async () => {

@@ -1,4 +1,4 @@
-import { type DragEvent, useEffect, useRef, useState } from "react";
+import { type DragEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** 파일을 고르거나 끌어다 놓는 자리. 양식의 검사에는 다른 칸과 똑같이 걸린다. `wrong` 은 방금 고른 파일이 틀린 이유다. */
 export function useFilePick(
@@ -11,7 +11,8 @@ export function useFilePick(
   const [asked, setAsked] = useState(false);
   const [over, setOver] = useState(false);
 
-  useEffect(() => {
+  // 고른 파일이 보일 때 양식도 이미 알아야, 바로 누른 할 일이 빠진 칸에 막히지 않는다.
+  useLayoutEffect(() => {
     input.current?.setCustomValidity(wrong ?? check ?? "");
   }, [check, wrong]);
   // 보낸 뒤에 거절된 파일은 화면 밖에 있을 수 있다.
