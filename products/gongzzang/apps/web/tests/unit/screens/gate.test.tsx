@@ -242,10 +242,11 @@ describe("초대", () => {
   });
 });
 
-it("오류 화면은 서버에 다시 물어요", () => {
+it("오류 화면은 화면을 통째로 다시 받아요", () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  const retry = vi.fn();
-  show(<ErrorPage error={new Error("503")} retry={retry} />);
+  const reload = vi.fn();
+  vi.stubGlobal("location", { ...window.location, reload });
+  show(<ErrorPage error={new Error("503")} />);
   press(T.broken.again);
-  expect(retry).toHaveBeenCalled();
+  expect(reload).toHaveBeenCalled();
 });

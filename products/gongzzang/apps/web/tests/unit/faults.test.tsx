@@ -92,7 +92,7 @@ it("hears of an uncaught error only when it is our own code's", () => {
 
 it("shows the number to say when asking, the server's own when it threw", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  render(<GlobalError error={thrown("Error", "chunks/1.js:1:1", "3141592653")} retry={() => {}} />);
+  render(<GlobalError error={thrown("Error", "chunks/1.js:1:1", "3141592653")} />);
 
   expect(await screen.findByText("오류 번호 3141592653")).toBeTruthy();
   expect(lines()).toMatchObject([{ kind: "page_broken", number: "3141592653" }]);
