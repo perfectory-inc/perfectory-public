@@ -13,7 +13,7 @@ WITH rooftops AS (
   GROUP BY 1
 )
 SELECT
-  coalesce(official_pnu, trim(titles.pnu, ' ')) AS pnu,
+  trim(titles.pnu, ' ') AS pnu,
   mgm_bldrgst_pk AS register_pk,
   nullif(trim(register_kind_name_raw, ' '), '') AS register_division_name,
   nullif(trim(purpose_code_raw, ' '), '') AS purpose_code,
@@ -38,6 +38,5 @@ SELECT
   approval_year AS built_year
 FROM titles
 LEFT JOIN rooftops ON title_pk = mgm_bldrgst_pk
-LEFT JOIN relabelled ON relabelled.pnu = trim(titles.pnu, ' ')
 WHERE trim(titles.pnu, ' ') <> ''
   AND (SELECT checked_register('표제부', mgm_bldrgst_pk, pnu) FROM titles WHERE trim(pnu, ' ') <> '')

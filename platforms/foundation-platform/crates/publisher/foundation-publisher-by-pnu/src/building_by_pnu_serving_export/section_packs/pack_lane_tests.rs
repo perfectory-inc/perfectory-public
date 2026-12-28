@@ -9,6 +9,7 @@ use serde_json::{json, Map as JsonMap, Value as JsonValue};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::super::building_document::tests::place_of;
 use super::bake::{self, BakeConfig, Pass};
 use super::publish::{self, PublishConfig};
 use super::sections::{PackProvenance, Renderer};
@@ -45,11 +46,6 @@ fn row(pnu: &str, building: &str, price: u64) -> JsonMap<String, JsonValue> {
         ("place_id".to_owned(), json!(place_of(pnu))),
         ("place_unit".to_owned(), json!(&pnu[..10])),
     ])
-}
-
-/// The synthetic place of a test PNU, named by its last 12 digits.
-fn place_of(pnu: &str) -> String {
-    format!("99999999-9999-5999-9999-{}", &pnu[7..])
 }
 
 /// The pack key of a PNU's document of `building`: its dong, its place, then the building.

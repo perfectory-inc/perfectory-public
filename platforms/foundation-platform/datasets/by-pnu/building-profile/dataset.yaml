@@ -1,6 +1,6 @@
 # 필지마다 그 위의 건물과 호. 근거가 있는 호는 건물이 선 필지의 문서에, 없는 호는 자기 필지의 문서에 담긴다.
 table: gold.building_profile
-key: [pnu]
+key: [place_id]
 split: sido
 contracts:
   building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
@@ -105,7 +105,7 @@ steps:
       - register_pk
       - title_pk
       - building_register_pk
-      - unit_pnu
+      - unit_place_id
       - dong_name
       - ho_name
       - building_name

@@ -6,12 +6,10 @@ use std::ops::Range;
 use crate::building_link_evidence::BuildingLinkEvidence;
 use crate::document_pages::{self, PageOf, Paged, Served};
 use anyhow::{ensure, Context};
-use catalog_domain::{
-    building_id_for_register_pk, building_unit_id_for_register_pk, parcel_id_for_pnu,
-};
+use catalog_domain::{building_id_for_register_pk, building_unit_id_for_register_pk};
 use foundation_contracts::building_panel::BuildingPanelBuilding;
 use foundation_contracts::catalog::UnitResponse;
-use foundation_shared_kernel::pnu::Pnu;
+use foundation_shared_kernel::{ids::PlaceId, pnu::Pnu};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
@@ -256,8 +254,13 @@ pub(super) fn document(
         .get("pnu")
         .and_then(JsonValue::as_str)
         .context("gold.building_panel row is missing pnu")?;
-    let parsed_pnu = Pnu::parse(pnu.to_owned()).context("invalid Gold building PNU")?;
-    let parcel_id = parcel_id_for_pnu(&parsed_pnu).as_uuid();
+    Pnu::parse(pnu.to_owned()).context("invalid Gold building PNU")?;
+    let place = row
+        .get("place_id")
+        .and_then(JsonValue::as_str)
+        .and_then(PlaceId::parse)
+        .context("gold.building_panel row stands on no place")?
+        .as_uuid();
     let raw_buildings = section(row, "buildings_json")?;
     let raw_unlinked = section(row, "unlinked_units_json")?;
     let mut buildings_seen = BTreeSet::new();
@@ -275,7 +278,7 @@ pub(super) fn document(
             "building id disagrees with catalog-domain"
         );
         ensure!(
-            building.parcel_id == parcel_id,
+            building.parcel_id == place,
             "building belongs to a different parcel"
         );
         ensure!(
@@ -313,7 +316,7 @@ pub(super) fn document(
             validate_unit(
                 unit,
                 raw_unit,
-                parcel_id,
+                place,
                 Some(building.id),
                 Some(building.register_pk.as_str()),
                 &mut units_seen,
@@ -325,7 +328,7 @@ pub(super) fn document(
     for raw in raw_unlinked {
         let unit: UnitResponse = serde_json::from_value(raw.clone())
             .context("unlinked_units_json does not parse as UnitResponse")?;
-        validate_unit(&unit, &raw, parcel_id, None, None, &mut units_seen)?;
+        validate_unit(&unit, &raw, place, None, None, &mut units_seen)?;
         unlinked_units.push(unit);
     }
     Ok(BuildingByPnuDocument {
@@ -352,7 +355,7 @@ fn section(row: &JsonMap<String, JsonValue>, key: &str) -> anyhow::Result<Vec<Js
 fn validate_unit(
     unit: &UnitResponse,
     raw: &JsonValue,
-    parcel_id: uuid::Uuid,
+    place: uuid::Uuid,
     building_id: Option<uuid::Uuid>,
     building_register_pk: Option<&str>,
     seen: &mut BTreeSet<uuid::Uuid>,
@@ -366,18 +369,13 @@ fn validate_unit(
         unit.id == building_unit_id_for_register_pk(pk),
         "unit id disagrees with catalog-domain"
     );
-    let source_pnu = raw
-        .get("unit_pnu")
-        .and_then(JsonValue::as_str)
-        .context("Gold unit is missing its source unit_pnu")?;
-    let source_pnu = Pnu::parse(source_pnu.to_owned()).context("invalid source unit PNU")?;
-    let source_parcel_id = parcel_id_for_pnu(&source_pnu).as_uuid();
     ensure!(
-        unit.parcel_id == source_parcel_id && unit.building_id == building_id,
-        "unit identity disagrees with its source parcel or parent"
+        unit.building_id == building_id,
+        "unit identity disagrees with its parent"
     );
+    // A linked unit may stand on another parcel than its building.
     ensure!(
-        building_id.is_some() || source_parcel_id == parcel_id,
+        building_id.is_some() || unit.parcel_id == place,
         "unlinked unit belongs to a different parcel"
     );
     let raw_parent = raw

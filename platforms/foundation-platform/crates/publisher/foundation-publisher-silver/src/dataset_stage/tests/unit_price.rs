@@ -49,13 +49,9 @@ fn build(
 }
 
 /// Every document `stage` builds of the inputs after `change`.
-fn documents(
-    stage: &dyn KindVersionsStage,
-    lines: &[(&str, &str, bool)],
-    change: &str,
-) -> anyhow::Result<Rows> {
+fn documents(stage: &dyn KindVersionsStage, before: &[&str], change: &str) -> anyhow::Result<Rows> {
     let connection = open_engine(None, None)?;
-    setup(&connection, lines, change)?;
+    setup(&connection, before, change)?;
     read_for_test(stage, &connection, EDITION, "")?;
     let rows = build(stage, &connection, true)?;
     crate::kind_versions_stage::ensure_no_commit_tables(&connection)?;
@@ -187,7 +183,7 @@ fn a_parcel_s_prices_follow_it_to_its_new_number() -> anyhow::Result<()> {
         "UPDATE silver_building_register_title SET pnu = '{BEFORE}' WHERE pnu = '{now}'; \
          UPDATE silver_building_register_unit SET pnu = '{BEFORE}' WHERE pnu = '{now}';"
     );
-    let moved = documents(folder()?, &[(&now, BEFORE, true)], &change)?;
+    let moved = documents(folder()?, &[BEFORE], &change)?;
     assert_eq!(moved, documents(folder()?, &[], "")?);
     Ok(())
 }

@@ -1218,7 +1218,7 @@ fn a_later_reference_period_is_no_unexplained_change() -> anyhow::Result<()> {
         "gold.building_profile",
     )
     .context("the building versions table")?;
-    let content = vec!["pnu", "buildings_json", "unlinked_units_json"];
+    let content = vec!["place_id", "buildings_json", "unlinked_units_json"];
     let commit = Commit {
         table: versions.table_name,
         versions,
@@ -1301,7 +1301,7 @@ fn a_later_reference_period_is_no_unexplained_change() -> anyhow::Result<()> {
             ))?;
             let mut changed = 0;
             for (lot, (before, after)) in rows.iter().enumerate() {
-                let pnu = format!("999991010010{lot:03}0000");
+                let place = format!("place-{lot}");
                 let put = |table: &str, document: &str| {
                     let (first, other) = if second {
                         ("[]", document)
@@ -1309,8 +1309,8 @@ fn a_later_reference_period_is_no_unexplained_change() -> anyhow::Result<()> {
                         (document, "[]")
                     };
                     connection.execute(
-                        &format!("INSERT INTO {table} BY NAME SELECT ? AS pnu, ? AS buildings_json, ? AS unlinked_units_json"),
-                        foundation_publisher_silver::duckdb::params![pnu, first, other],
+                        &format!("INSERT INTO {table} BY NAME SELECT ? AS place_id, ? AS buildings_json, ? AS unlinked_units_json"),
+                        foundation_publisher_silver::duckdb::params![place, first, other],
                     )
                 };
                 put("current_rows", before)?;

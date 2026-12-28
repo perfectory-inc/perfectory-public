@@ -2,7 +2,7 @@
 WITH facilities AS (
   -- mgmt_key 는 줄 전체의 해시다. 줄에 시설 번호가 없어 똑같은 줄은 한 시설로 본다.
   SELECT DISTINCT
-    coalesce(official_pnu, trim(titles.pnu, ' ')) AS pnu,
+    trim(titles.pnu, ' ') AS pnu,
     mgm_bldrgst_pk AS register_pk,
     mgmt_key,
     nullif(trim(mode_cd_nm, ' '), '') AS method_name,
@@ -13,7 +13,6 @@ WITH facilities AS (
       CASE WHEN trim(unit_gb_cd_nm, ' ') = '루베' THEN try_cast(capa_psper AS DOUBLE) END
     ) AS stated_m3
   FROM register_sewage JOIN titles USING (mgm_bldrgst_pk)
-  LEFT JOIN relabelled ON relabelled.pnu = trim(titles.pnu, ' ')
   WHERE trim(titles.pnu, ' ') <> ''
     AND regexp_full_match(trim(purpose_name_raw, ' '), '공장|창고시설|.*근린생활시설|판매시설|판매및영업시설')
 ),
