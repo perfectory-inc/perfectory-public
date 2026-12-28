@@ -26,7 +26,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -206,6 +206,21 @@ pub fn drop_refusals(gate: &str, table: &str) {
     }
 }
 
+/// Appends `lines` to `file` in one write. Dagster's reader looks every 10 ms and takes what it finds as a whole line,
+/// so a line written in pieces (`writeln!` of a `Value` is a write per token, and one for the line break) reaches it
+/// torn, ends its thread and loses every later message: a run that committed then fails as if it had not.
+fn append<'a>(
+    file: &mut impl std::io::Write,
+    lines: impl IntoIterator<Item = &'a Value>,
+) -> std::io::Result<()> {
+    let mut text = String::new();
+    for line in lines {
+        text.push_str(&line.to_string());
+        text.push('\n');
+    }
+    file.write_all(text.as_bytes())
+}
+
 /// Hands `line` to the run this process is a child of ([`GATE_RELAY_ENV`]); nothing without one. As
 /// a session's write, a failed write is not the command's failure: the code location then says the
 /// check was not judged.
@@ -214,7 +229,7 @@ fn relay(line: &Value) {
         return;
     };
     if let Ok(mut file) = OpenOptions::new().append(true).create(true).open(path) {
-        let _ = writeln!(file, "{line}");
+        let _ = append(&mut file, [line]);
     }
 }
 
@@ -464,12 +479,9 @@ impl Session {
     fn write(&self, message: &Value) {
         let mut guard = self.messages.lock().unwrap_or_else(PoisonError::into_inner);
         let (file, opened, _) = &mut *guard;
-        if !*opened {
-            let _ = writeln!(file, "{}", envelope("opened", json!({"extras": {}})));
-            *opened = true;
-        }
-        let _ = writeln!(file, "{message}");
-        let _ = file.flush();
+        let first = (!*opened).then(|| envelope("opened", json!({"extras": {}})));
+        *opened = true;
+        let _ = append(file, first.iter().chain([message]));
     }
 
     fn close(&self) {
