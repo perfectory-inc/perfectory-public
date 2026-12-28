@@ -316,7 +316,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                         and '"lost_base_pins"' in versions and "with_findings(" in versions:
                     continue
                 elif spec.name == module.sido_partitions.CHECK \
-                        and lane["command"] == module.sido_partitions.VERSIONS_COMMAND and '"sidos": sidos' in builds:
+                        and lane["command"] == findings.VERSIONS_COMMAND and '"sidos": sidos' in builds:
                     # The collector judges it from the build's summary `sidos` (sido_partitions.results).
                     continue
                 unreported.add((job_id, spec.name))

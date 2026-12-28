@@ -81,7 +81,7 @@ SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
 COMMAND = collect_lane.BAKE_COMMAND
 # The command that reports base_pins_held: every versions build's lane command (gold_versions_lane.rs).
-VERSIONS_COMMAND = "run-gold-versions"
+VERSIONS_COMMAND = collect_lane.VERSIONS_COMMAND
 # The command that reports served_matches_gold beside the bake: the industrial-complex profile export's
 # (industrial_complex_gold_profile_export/verify.rs).
 VERIFYING_COMMANDS = collect_lane.VERIFYING_COMMANDS

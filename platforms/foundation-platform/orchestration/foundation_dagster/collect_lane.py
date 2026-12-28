@@ -640,6 +640,33 @@ RUN_TASK_KWARGS_TAG = "ecs/run_task_kwargs"
 # A job whose run commits as it goes (jobs/platform.definition.json commits_means): a run cut midway loses at
 # most the unit in progress, so its load runs on Spot (run_tags; orchestration/tests/test_aws_run_capacity.py shows it).
 AS_IT_GOES = "as_it_goes"
+# The command whose builds write a table's rows by 시도 (kind_versions_build.rs).
+VERSIONS_COMMAND = "run-gold-versions"
+# Dagster's tags of the partitions one run builds, the first and the last in their order (dagster._core.storage.tags
+# ASSET_PARTITION_RANGE_START_TAG and _END_TAG; this module imports no dagster).
+PARTITION_RANGE_TAGS = ("dagster/asset_partition_range_start", "dagster/asset_partition_range_end")
+
+
+def cut_into_sido(job_id, lane, job_list=None):
+    """Whether lane `job_id`'s tables are partitioned by 시도 (sido_partitions.py): a versions build whose job commits as
+    it goes."""
+    return lane["command"] == VERSIONS_COMMAND and job(job_id, job_list).get("commits") == AS_IT_GOES
+
+
+def every_sido(platform):
+    """The tags of a run of every 시도 partition (contract collect.sido_partitions), from the first to the last."""
+    codes = platform["collect"]["sido_partitions"]["codes"]
+    return dict(zip(PARTITION_RANGE_TAGS, (codes[0], codes[-1]), strict=True))
+
+
+def in_one_run(platform, lanes, job_list=None):
+    """{lane: the tags of its run of every 시도 (every_sido)} of each of `lanes` cut into 시도 that builds them all in one
+    run, for whoever asks for them all (approved_rebuilds.py, operator_requests.py, prod_check.py): its command reads the
+    nation once and commits each 시도 after it, where a run a 시도 reads the nation again each time (2026-12-28: minutes of
+    reading for seconds of building). A lane that keeps what it read in the work store for its next run
+    (work_environment: the real transactions, whose every 시도 is long) runs once a 시도."""
+    return {job_id: every_sido(platform) for job_id, lane in lanes.items()
+            if cut_into_sido(job_id, lane, job_list) and not work_environment(platform, lane)}
 # Dagster's run priority (QueuedRunCoordinator: the higher dequeues first; default 0).
 PRIORITY_TAG = "dagster/priority"
 # What makes a source key a login: its slot holds an account's name and password (collect.source_secret_fields).

@@ -15,8 +15,9 @@ describe("runNowProblem", () => {
 });
 
 describe("runsOf", () => {
-  it("counts a run a 시도 for a lane cut into 시도 and one for any other", () => {
-    expect(runsOf("gold_parcel_ownership_versions_build")).toBe(17);
+  it("counts a run a 시도 for a lane that builds each in its own and one for any other", () => {
+    expect(runsOf("gold_parcel_real_transaction_versions_build")).toBe(17);
+    expect(runsOf("gold_parcel_ownership_versions_build")).toBe(1);
     expect(runsOf("onbid_public_auction_collect")).toBe(1);
   });
 });

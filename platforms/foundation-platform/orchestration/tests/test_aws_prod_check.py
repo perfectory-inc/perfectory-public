@@ -1191,6 +1191,25 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual(tags["dagster/max_runtime"], str(prod_check.whole_run_seconds(
             "lineage_stewardship", platform["checks"]["launch"]["lanes"]["lineage_stewardship"], platform)))
 
+    def test_launch_run_builds_several_partitions_of_a_partitioned_lane_in_one_run_at_its_cost(self):
+        platform = json.loads(json.dumps(CONTRACT))
+        lanes, codes = platform["checks"]["launch"]["lanes"], platform["collect"]["sido_partitions"]["codes"]
+        lanes["lineage_stewardship"] = {"scope": "partition", "max_cost_usd": 0.1, "approved": "every 시도"}
+        args = {"lane": "lineage_stewardship", "sido": codes[0], "last_sido": codes[-1], "reason": "every one"}
+        code, _, sent = self.launch(args, platform=platform)
+        self.assertEqual(code, 0)
+        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+        self.assertLessEqual(prod_check.collect_lane.every_sido(platform).items(), tags.items())
+        self.assertNotIn(prod_check.PARTITION_TAG, tags)
+        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.whole_run_seconds(
+            "lineage_stewardship", lanes["lineage_stewardship"], platform)))
+        for wrong in ({"sido": codes[-1], "last_sido": codes[0]}, {"last_sido": codes[0]}, {"last_sido": "99"},
+                      {"sido": "99"}, {"last_sido": [codes[-1]]}):
+            self.assertEqual(self.launch({**args, **wrong}, platform=platform)[0], prod_check.REFUSED, wrong)
+        for entry in ({"scope": "partition"}, {"scope": "sido"}):
+            lanes["lineage_stewardship"] = entry
+            self.assertEqual(self.launch(args, platform=platform)[0], prod_check.REFUSED, entry)
+
     def test_launch_run_refuses_a_national_run_an_unlisted_lane_and_a_second_run(self):
         for args in ({"lane": "lineage_stewardship", "reason": "x"},
                      {"lane": "lineage_stewardship", "sido": "", "reason": "x"},
@@ -1345,11 +1364,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for lane, entry in CHECKS["launch"]["lanes"].items():
             self.assertIn(lane, CONTRACT["collect"]["lanes"], lane)
             self.assertIn(entry["scope"], ("sido", "partition", "whole"), lane)
-            # A versions build that commits a 시도 at a time runs one 시도 a run, and no other lane does
-            # (sido_partitions.partitioned; no Dagster here): launched as the other kind, its run ends before it reads.
-            lanes = prod_check.collect_lane
-            cut = (CONTRACT["collect"]["lanes"][lane]["command"] == "run-gold-versions"
-                   and lanes.job(lane).get("commits") == lanes.AS_IT_GOES)
+            # A versions build that commits a 시도 at a time runs the 시도 its run names, and no other lane does: launched
+            # as the other kind, its run ends before it reads.
+            cut = prod_check.collect_lane.cut_into_sido(lane, CONTRACT["collect"]["lanes"][lane])
             self.assertEqual(entry["scope"] == "partition", cut, lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
@@ -1417,20 +1434,28 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)
                                 for text in sources), lane)
 
-    def test_a_lane_cut_into_sido_is_priced_a_run_of_one_sido(self):
-        # The approved plan runs such a lane once a 시도: a national run over the 시도, else the median 시도 run.
+    def test_a_lane_cut_into_sido_is_priced_the_run_the_plan_starts(self):
+        # One run of every 시도, or one a 시도: a national run over the 시도, else the median 시도 run.
         lane = next(name for name, entry in sorted(CONTRACT["collect"]["lanes"].items()) if "size" in entry)
         context = types.SimpleNamespace(contract=CONTRACT)
 
-        def run(hours, sido=None):
+        def run(hours, sido=None, last=None):
+            tags = {prod_check.PARTITION_TAG: sido} if last is None else dict(
+                zip(prod_check.PARTITION_RANGE_TAGS, (sido, last), strict=True))
             return {"startTime": 0.0, "endTime": hours * 3600,
-                    "tags": [{"key": prod_check.PARTITION_TAG, "value": sido}] if sido else []}
+                    "tags": [{"key": key, "value": value} for key, value in tags.items() if value]}
 
-        def price(runs, partitions):
+        def price(runs, partitions, one_run=False):
             with mock.patch.object(prod_check, "runs_of", return_value=runs), \
                     mock.patch.object(prod_check, "usage", return_value=[]):
-                row = prod_check.lane_price(context, lane, [], "u", partitions)
+                row = prod_check.lane_price(context, lane, [], "u", partitions, one_run)
             return row["longest_run_hours"], row.get("per_sido")
+
+        codes = CONTRACT["collect"]["sido_partitions"]["codes"]
+        every, some = run(17.0, codes[0], codes[-1]), run(40.0, codes[0], codes[1])
+        self.assertEqual(price([every, some, run(3.0, "41")], 17), (1.0, "national run / 17"))
+        self.assertEqual(price([every, some, run(30.0, "41")], 17, True), (17.0, None))
+        self.assertEqual(price([some, run(1.0, "11"), run(3.0, "41"), run(2.0, "26")], 17, True), (3.0, "longest of 3 시도 runs"))
 
         self.assertEqual(price([run(17.0), run(3.0, "41")], 17), (1.0, "national run / 17"))
         self.assertEqual(price([run(1.0, "11"), run(3.0, "41"), run(2.0, "26")], 17), (2.0, "median of 3 시도 runs"))

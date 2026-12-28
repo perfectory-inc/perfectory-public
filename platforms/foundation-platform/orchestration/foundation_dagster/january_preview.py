@@ -181,7 +181,7 @@ def render(priced, head):
                      f"{row['size']} → {row.get('fits') or '?'} | {usd(row['usd_estimate'])}{guess} | "
                      f"{usd(row.get('usd_at_fits'))} | {usd(total)}{guess} |")
     estimated = sorted(f"{row['lane']} ({row['estimated_from']})" for row in lanes if row.get("estimated_from"))
-    lines += ["", f"- 레인 {len(lanes)}개, 실행 {summary['runs']}번(레인마다 한 번, 시도로 나뉜 레인은 시도마다), "
+    lines += ["", f"- 레인 {len(lanes)}개, 실행 {summary['runs']}번(레인마다 한 번, 시도마다 따로 도는 레인은 시도 수만큼), "
                   f"합계 {summary['usd']:.2f} USD (맞는 크기면 {summary['usd_at_fits']:.2f}), 걸리는 시간 최소 "
                   f"{summary['hours']}시간(가장 긴 줄기; 한 번에 도는 실행 수 제한은 빼고 셈)",
               f"- 추정한 레인(최근 성공 실행 없음, 비슷한 레인의 시간): {', '.join(estimated) or '없음'}",

@@ -94,7 +94,7 @@ class TheSensors(unittest.TestCase):
         text = "\n".join(january_preview.render(priced, [{"name": "a_sensor", "default_status": "STOPPED"}]))
         self.assertIn("| 0 | a | 코드 바뀜(승인) | 1 | 2.0h | large → medium | 1.00 | 0.50 | 1.00 |", text)
         self.assertIn("| 1 | b | 하류(입력 바뀜) | 17 | 1.0h 추정 | small → ? | 0.20 추정 | ? | 3.40 추정 |", text)
-        self.assertIn("실행 18번(레인마다 한 번, 시도로 나뉜 레인은 시도마다), 합계 4.40 USD", text)
+        self.assertIn("실행 18번(레인마다 한 번, 시도마다 따로 도는 레인은 시도 수만큼), 합계 4.40 USD", text)
         self.assertIn("b (size small median of 3)", text)
         self.assertIn("| 지금 RUNNING(실행을 거는 것) | 1 | sensor a_sensor |", text)
         self.assertNotIn("출시 확인", text)

@@ -1096,6 +1096,29 @@ class TheContractHoldsTheLoad(unittest.TestCase):
             self.assertEqual([each for each in ("11", "36") if module.alerts.settled(instance, module.table_key(table), each)],
                              readable)
 
+    def test_one_run_of_several_sido_records_and_publishes_each_and_fails_when_one_was_held(self):
+        module, collect_lane = load()
+        job, table = "gold_parcel_factories_versions_build", "gold.parcel_factory"
+        key, codes = module.table_key(table), collect_lane.contract()["collect"]["sido_partitions"]["codes"]
+        tags = dict(zip(collect_lane.PARTITION_RANGE_TAGS, (codes[1], codes[3]), strict=True))
+        rebuilds = {"rebuild_branches": lambda *_: {table: "rebuild-x"},
+                    "publish_rebuilds": lambda *_: [{"published": {"table": table}}]}
+        for patched in ({"rebuild_branches": lambda *_: {}}, rebuilds):
+            instance = dagster.DagsterInstance.ephemeral()
+            run, *_ = ran_through_its_contract(job, lambda *a, **k: ran("changed", committed=[table]), instance=instance,
+                                               tags=tags, patched=patched)
+            self.assertTrue(run.success)
+            self.assertEqual([each for each in codes if module.alerts.settled(instance, key, each)], codes[1:4])
+            self.assertEqual({module.version_of(module.sido_partitions.latest(instance, key, each)) for each in codes[1:4]}, {"7"})
+        # A 시도 whose rows the build refused is not built, though the others were: nothing of the run settles.
+        held = ran("changed", committed=[table])
+        held["report"] = held["report"]._replace(summary={"held": [{"sido": codes[2], "why": "its rows break a rule"}]})
+        instance = dagster.DagsterInstance.ephemeral()
+        run, _, calls = ran_through_its_contract(job, lambda *a, **k: held, instance=instance, tags=tags)
+        self.assertEqual((run.success, calls), (False, []))
+        self.assertIn("its rows break a rule", str(run.failure_data_for_node(job).error.message))
+        self.assertEqual([each for each in codes if module.alerts.settled(instance, key, each)], [])
+
     def test_a_refused_load_is_discarded_whole_and_nothing_reads_or_compares_with_it(self):
         module, _ = load()
         instance = dagster.DagsterInstance.ephemeral()

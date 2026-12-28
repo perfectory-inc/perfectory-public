@@ -25,8 +25,11 @@ class SidoPartitions(unittest.TestCase):
         partitioned = {name for name, definition in lanes.items() if definition.partitions_def is not None}
         self.assertEqual(partitioned, expected)
         self.assertTrue(expected, "no Gold build commits a 시도 at a time")
+        in_one_run = collect_lane.in_one_run(platform, platform["collect"]["lanes"])
+        self.assertLessEqual({"gold_parcel_factories_versions_build", "gold_parcel_panel_versions_build"}, set(in_one_run))
+        self.assertEqual({tuple(tags.values()) for tags in in_one_run.values()}, {(codes[0], codes[-1])})
         told = json.loads((Path(__file__).parents[4] / "consoles/dawneer/web/src/lib/sido-lanes.json").read_text(encoding="utf-8"))
-        self.assertEqual((told["runs"], set(told["lanes"])), (len(codes), partitioned),
+        self.assertEqual((told["runs"], set(told["lanes"])), (len(codes), partitioned - set(in_one_run)),
                          "the console says how many runs a run-now starts")
         for name in sorted(expected):
             self.assertEqual(lanes[name].partitions_def.get_partition_keys(), codes, name)
@@ -37,9 +40,10 @@ class SidoPartitions(unittest.TestCase):
         # Owner 2026-12-17: until January a person's AWS run covers one 시도; a lane built whole takes it as run config.
         module, _ = base.load()
         lane = {"env_prefix": "FOUNDATION_PLATFORM_GOLD_VERSIONS"}
-        self.assertEqual(module.sido_partitions.environment(lane, None, "28"), {"FOUNDATION_PLATFORM_GOLD_VERSIONS_SIDO": "28"})
-        self.assertEqual(module.sido_partitions.environment(lane, "28"), {"FOUNDATION_PLATFORM_GOLD_VERSIONS_PARTITIONS": "28"})
-        self.assertEqual(module.sido_partitions.environment(lane, None), {})
+        self.assertEqual(module.sido_partitions.environment(lane, [], "28"), {"FOUNDATION_PLATFORM_GOLD_VERSIONS_SIDO": "28"})
+        self.assertEqual(module.sido_partitions.environment(lane, ["11", "28"]),
+                         {"FOUNDATION_PLATFORM_GOLD_VERSIONS_PARTITIONS": "11,28"})
+        self.assertEqual(module.sido_partitions.environment(lane, []), {})
         module.sido_partitions.RunScope(sido="28")
         for wrong in ("1", "11,26", "서울"):
             with self.assertRaises(ValueError, msg=wrong):  # pydantic ValidationError

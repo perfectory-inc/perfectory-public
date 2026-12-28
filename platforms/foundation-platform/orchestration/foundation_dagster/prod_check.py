@@ -42,7 +42,8 @@ artifact, where a worker reads them with gh.
   (checks.launch.lanes), with `lane`, `sido`, `reason` and `approved` (true adds collect_lane.APPROVED_TAG: a lane Dagster
   holds for its new code runs, and a current table never built gets its first build). A `sido` lane narrows to the 시도
   its run config names (sido_partitions.RunScope) and a `partition` lane, partitioned by 시도, runs that 시도's partition
-  (`dagster/partition`): each takes one, two digits. A `whole` lane is small, its run cost approved
+  (`dagster/partition`): each takes one, two digits. A `partition` lane with an approved cost builds in one run every
+  시도 from `sido` to `last_sido`, in the contract's order (collect.sido_partitions). A `whole` lane is small, its run cost approved
   (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
   job (CODE_VERSION_TAG: a new version is built the day it lands; a failed run is retried, checks.launch.whole_per_day)
   and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing,
@@ -590,27 +591,33 @@ def usage(context, paths, url):
     return used
 
 
-def lane_price(context, lane_id, assets, url, partitions=1):
+def lane_price(context, lane_id, assets, url, partitions=1, one_run=False):
     """A lane's national run priced from the longest of its recent successful runs (PRICED_RUNS) at its size class, and
-    at the size its runs' peak memory needs (`fits`). A lane cut into `partitions` 시도 runs once a 시도: one run is its
-    longest national run (no partition tag) over the 시도, else its median run of one 시도 (`per_sido` says which)."""
+    at the size its runs' peak memory needs (`fits`). A lane cut into `partitions` 시도 has national runs (every 시도's, or
+    no partition's tag) and runs of one 시도; one of some of them prices nothing. Its `one_run` of every 시도 is its longest
+    national run, else its longest of one 시도, which read the nation too; a run a 시도 is that national run over the 시도,
+    else its median run of one (`per_sido` says which)."""
     price, classes = context.contract["checks"]["code_changed"], context.contract["collect"]["size_classes"]
     lane = context.contract["collect"]["lanes"][lane_id]
     size_name, own_task = lane["size"], collect_lane.task_of(lane)
     runs = runs_of(context, {"tags": [{"key": LANE_TAG, "value": lane_id}], "statuses": ["SUCCESS"]}, PRICED_RUNS, url)
-    spans = {}
+    national, single, every = [], [], collect_lane.every_sido(context.contract)
     for run in runs:
         if run.get("endTime") and run.get("startTime") is not None:
-            sido = any(tag["key"] == PARTITION_TAG for tag in run.get("tags") or [])
-            spans.setdefault(sido, []).append((run["endTime"] - run["startTime"]) / 3600)
+            tags = {tag["key"]: tag["value"] for tag in run.get("tags") or []}
+            if tags.keys().isdisjoint(PARTITION_RANGE_TAGS) or every.items() <= tags.items():
+                (single if PARTITION_TAG in tags else national).append((run["endTime"] - run["startTime"]) / 3600)
     basis = {}
     if partitions == 1:
-        hours = max(spans[False] + spans.get(True, [])) if spans else None
-    elif spans.get(False):
-        hours, basis = max(spans[False]) / partitions, {"per_sido": f"national run / {partitions}"}
-    elif spans.get(True):
-        hours = sorted(spans[True])[len(spans[True]) // 2]
-        basis = {"per_sido": f"median of {len(spans[True])} 시도 runs"}
+        hours = max(national + single, default=None)
+    elif national:
+        hours = max(national)
+        if not one_run:
+            hours, basis = hours / partitions, {"per_sido": f"national run / {partitions}"}
+    elif single and one_run:
+        hours, basis = max(single), {"per_sido": f"longest of {len(single)} 시도 runs"}
+    elif single:
+        hours, basis = sorted(single)[len(single) // 2], {"per_sido": f"median of {len(single)} 시도 runs"}
     else:
         hours = None
     # A lane whose work runs in a task of its own has that task's size, no class (hours None: `fits` is read from none).
@@ -639,7 +646,6 @@ def code_changed_lanes(args, context):
         path = node["assetKey"]["path"]
         for lane in january_preview.lanes_of(node, lanes):
             assets_of.setdefault(lane, set()).add("/".join(path))
-            # A lane cut into 시도 runs once a 시도 (approved_rebuilds.py asks for each partition).
             partitions[lane] = max(partitions.get(lane, 1), len(node.get("partitionKeys") or []))
         held = [lane for lane in january_preview.lanes_of(node, lanes) if code_change.rebuilds(declared[lane])]
         owes = unsettled(node)
@@ -658,6 +664,9 @@ def code_changed_lanes(args, context):
             changed.setdefault(lane, []).append((path, node.get("opVersion")))
             if owes == FIRST:
                 first.setdefault(lane, set()).add("/".join(path))
+    # How often the plan starts each: a lane cut into 시도 once, or once a 시도 (approved_rebuilds.py).
+    one_run = collect_lane.in_one_run(context.contract, {lane: declared[lane] for lane in partitions})
+    starts = {lane: 1 if lane in one_run else parts for lane, parts in partitions.items()}
     rows = {}
     for lane_id, nodes_of in sorted(changed.items()):
         assets = sorted({"/".join(path) for path, _ in nodes_of})
@@ -666,7 +675,7 @@ def code_changed_lanes(args, context):
         version = code_change.awaited([(version, None if "/".join(path) in unbuilt else "") for path, version in nodes_of])
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": version,
                          **({"first_build": sorted(unbuilt)} if unbuilt else {}),
-                         **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
+                         **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1), lane_id in one_run)}
     upstream = january_preview.lane_graph(nodes, lanes)
     # A tile lane's inputs are observed, and a lane by edition's are its editions': the assets of its job name neither,
     # the contract does (approved_rebuilds.py's edges).
@@ -678,16 +687,16 @@ def code_changed_lanes(args, context):
         assets = sorted(assets_of.get(lane_id, ()))
         rows[lane_id] = {"lane": lane_id, "assets": assets, "version": None,
                          "downstream_of": sorted(upstream.get(lane_id, set()) & (below | set(changed))),
-                         **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
+                         **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1), lane_id in one_run)}
     january_preview.estimate(rows, lanes, {lane_id: collect_lane.hourly_usd(context.contract, lane_id) for lane_id in rows})
     # A lane's runs take turns (one run of a lane at a time: its op's pool), so its 시도 add up on the chain.
     steps, hours = january_preview.plan(set(changed), upstream, loads, {
-        lane_id: row["longest_run_hours"] and row["longest_run_hours"] * partitions.get(lane_id, 1)
+        lane_id: row["longest_run_hours"] and row["longest_run_hours"] * starts.get(lane_id, 1)
         for lane_id, row in rows.items()})
     totals = {"usd": 0.0, "usd_at_fits": 0.0, "runs": 0}
     for lane_id, row in sorted(rows.items()):
         if lane_id in steps:
-            runs = partitions.get(lane_id, 1)
+            runs = starts.get(lane_id, 1)
             row["plan"] = {"step": steps[lane_id], "runs": runs}
             totals["runs"] += runs
             totals["usd"] += runs * (row["usd_estimate"] or 0.0)
@@ -787,9 +796,7 @@ LAUNCHED_BY = collect_lane.LAUNCHED_BY
 CODE_VERSION_TAG = "perfectory-platform/code-version"
 # Dagster's tag of the partition a run builds (dagster._core.storage.tags.PARTITION_NAME_TAG); this file imports no dagster.
 PARTITION_TAG = "dagster/partition"
-# Dagster's tags of the partitions one run builds, the first and the last in the order they were added (the same module's
-# ASSET_PARTITION_RANGE_START_TAG and _END_TAG).
-PARTITION_RANGE_TAGS = ("dagster/asset_partition_range_start", "dagster/asset_partition_range_end")
+PARTITION_RANGE_TAGS = collect_lane.PARTITION_RANGE_TAGS
 GOING = ["QUEUED", "NOT_STARTED", "STARTING", "STARTED"]
 FAILED_STATUSES = ("FAILURE", "CANCELED")
 DAY_SECONDS = 86400
@@ -914,6 +921,13 @@ def launch_run(args, context):
         raise Refused("sido is one 시도's two digits: this lane's whole-country run is not launched here (owner 2026-12-17)")
     if entry["scope"] == "whole" and "sido" in args:
         raise Refused(f"{lane} runs whole (contract checks.launch.lanes): it takes no sido")
+    last = args.get("last_sido")
+    if last is not None:
+        codes = context.contract["collect"]["sido_partitions"]["codes"]
+        if entry["scope"] != "partition" or "max_cost_usd" not in entry or args["sido"] not in codes \
+                or last not in codes[codes.index(args["sido"]) + 1:]:
+            raise Refused(f"last_sido is the last 시도 of one run that begins at sido, after it in {codes}, of a lane "
+                          "partitioned by 시도 whose run has an approved cost")
     reason = args.get("reason")
     if not isinstance(reason, str) or not LITERAL.match(reason) or not reason.strip():
         raise Refused("reason is why the run is launched, one line of 1-200 characters")
@@ -1000,6 +1014,8 @@ def launch_run(args, context):
     config = back_config
     if entry["scope"] == "sido":
         config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
+    elif entry["scope"] == "partition" and last is not None:
+        tags |= dict(zip(PARTITION_RANGE_TAGS, (args["sido"], last), strict=True))
     elif entry["scope"] == "partition":
         tags[PARTITION_TAG] = args["sido"]
     elif entry["scope"] == "prefix":
@@ -1701,7 +1717,7 @@ CHECKS = {
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
-    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
+    "launch-run": (launch_run, ("lane", "job", "sido", "last_sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
                                 "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),

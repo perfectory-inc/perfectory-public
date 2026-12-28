@@ -11,8 +11,8 @@ now (january_preview.plan, the plan the preview prices):
   of the approvals above it, so Dagster asks once however often a tick sees it, and an approval added later asks again
   only for what lies below it;
 - a lane is asked for once every lane of the plan it reads has a successful run of the plan (PLAN_TAG; a run retried
-  from its failure keeps it), so it reads every rebuilt input in its one run; a lane cut into 시도 is asked for each
-  partition, and counts as ended when every partition has;
+  from its failure keeps it), so it reads every rebuilt input in its one run; a lane cut into 시도 is asked for every
+  partition in one run (collect_lane.in_one_run), or for each, and then counts as ended when every partition has;
 - a lane whose contract names a collection to have whole first (`after_whole`) also waits until that collector's newest
   run, under the code it has now, read its source to the end (its own `collected` check);
 - a lane of several jobs is asked for as its stages, each after the one before (stages): a tile lane's inputs
@@ -128,16 +128,17 @@ def read_whole(instance, collector, code_version):
     return record is not None and (record.asset_materialization.tags or {}).get("dagster/code_version") == code_version
 
 
-def requests(left, plan, upstream, jobs, held=()):
+def requests(left, plan, upstream, jobs, held=(), whole=None):
     """The run requests of this tick: what is `left` (owed) of each lane of `plan` ({lane: run key}) whose plan inputs
-    have nothing left; `jobs` {lane: its job's name}, `held` the lanes whose collection is not whole yet."""
+    have nothing left; `jobs` {lane: its job's name}, `held` the lanes whose collection is not whole yet, `whole` {lane
+    whose one run builds every 시도: that run's tags} (collect_lane.in_one_run)."""
     asked = []
     for lane, key in sorted(plan.items()):
         if lane in held or any(left[source] for source in upstream.get(lane, ()) if source in plan):
             continue
         for partition in left[lane]:
             asked.append(RunRequest(run_key=key if partition is None else f"{key}:{partition}", job_name=jobs[lane],
-                                    partition_key=partition, tags={PLAN_TAG: key}))
+                                    partition_key=partition, tags={PLAN_TAG: key, **(whole or {}).get(lane, {})}))
     return asked
 
 
@@ -149,11 +150,11 @@ def stopped(cost, stop_usd, waiting):
         "checks.code_changed.approved_stop_usd resumes them", ["dagster", SENSOR])
 
 
-def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, status, after_whole=None):
+def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, status, after_whole=None, whole=None):
     """The sensor of `plan` ({lane: run key}); `partitions` {lane: its partition keys, or how to read them of the
     instance}, `jobs` {lane: its lane job},
     `hourly` {lane: its run's hourly price}, `stop_usd` the plan's stop, `status` its default (instigators.rebuilds_status),
-    `after_whole` {lane: (the collector it waits for, that collector's code version)}."""
+    `after_whole` {lane: (the collector it waits for, that collector's code version)}, `whole` as `requests` takes it."""
     @sensor(name=SENSOR, jobs=list(jobs.values()), default_status=status,
             minimum_interval_seconds=interval,
             description="Asks once for each approved lane and each load below one, after the lanes of the plan it reads.")
@@ -171,7 +172,7 @@ def definition(plan, upstream, partitions, jobs, hourly, stop_usd, interval, sta
                               f"not asked for: {', '.join(waiting)}")
         held = {lane: collector for lane, (collector, version) in (after_whole or {}).items()
                 if left[lane] and not read_whole(context.instance, collector, version)}
-        asked = requests(left, plan, upstream, {lane: job.name for lane, job in jobs.items()}, held)
+        asked = requests(left, plan, upstream, {lane: job.name for lane, job in jobs.items()}, held, whole)
         if asked:
             return asked
         if not waiting:
@@ -207,13 +208,13 @@ def sensors(loads, assets, platform, job_list, declaration, steps, parted):
         jobs[SWITCH], lane_of[SWITCH], upstream[SWITCH] = jobs[switches], switches, edition_lanes(platform)
         plan = keys(approvals, upstream, set(jobs))
     lanes = collect_lane.lanes_here(platform)
-    parts = sido_partitions.definition(platform)
-    partitions |= {job_id: parts.get_partition_keys() for job_id in plan
-                   if job_id in loads and sido_partitions.partitioned(job_id, lanes[job_id], job_list)}
+    whole = collect_lane.in_one_run(platform, lanes, job_list)
+    partitions |= {job_id: sido_partitions.codes(platform) for job_id in plan if job_id in loads
+                   and job_id not in whole and collect_lane.cut_into_sido(job_id, lanes[job_id], job_list)}
     after_whole = {first.get(job_id, job_id): (collector, collect_lane.code_version(lanes[collector])) for job_id in plan if job_id in loads
                    and (collector := lanes[job_id].get("after_whole", {}).get("collector"))}
     return [definition(plan, upstream, partitions, {stage: jobs[stage] for stage in plan},
                        {stage: collect_lane.hourly_usd(platform, lane_of[stage]) for stage in plan},
                        platform["checks"]["code_changed"]["approved_stop_usd"],
                        platform["dagster"]["automation"]["minimum_interval_seconds"], instigators.rebuilds_status(platform),
-                       after_whole)]
+                       after_whole, whole)]
