@@ -111,6 +111,31 @@ class IndustryPageTest(unittest.TestCase):
         self.assertEqual(pages(["업종\n식료품 제조업\n가구 제조업", TABLE, LISTED]), [3])
         self.assertEqual(pages([f"업종\n{TABLE}"]), [])
 
+    def test_what_may_not_come_in_is_shown_beside_the_list(self) -> None:
+        listed = f"1) 입주대상업종\n{TABLE}\n2) 입주자격"
+        rules = "\n".join(["○ 하루 폐수가 합성시 기준을 넘는 사업장"] * 4)
+        for title in ("5) 입주제한", "나. 입주제한 업종 (변경없음)", "(3) 입주 제한업종"):
+            with self.subTest(title=title):
+                self.assertEqual(pages([listed, "3) 입주절차", f"{title}\n{rules}\n라. 환경관리계획"]), [1, 3])
+        # It runs on to the title after it, whose page has only its head before that.
+        head = "합성시보\n제1호\n- 3 -\n"
+        self.assertEqual(pages([listed, f"3) 입주제한\n{rules}", rules, f"{head}4) 입주절차"]), [1, 2, 3])
+        # The last of its level ends where the level above goes on, and a list of its own that starts over ends nothing.
+        self.assertEqual(pages([f"마. 관리기준\n{listed}", f"3) 입주제한\n{rules}", f"바. 사후관리\n{rules}\n4) 안전관리"]), [1, 2])
+        own = "\n".join(f"{at}. 합성 배출시설" for at in range(1, 6))
+        self.assertEqual(pages([listed, f"4. 관리\n3) 입주제한\n{rules}", f"{own}\n4) 입주절차"]), [1, 2, 3])
+        # A list whose first numbers were lost in other lines is of a level two above at most in looks.
+        lost = f"2. 관리\n가. 기준\n1) 입주자격\n2) 입주제한\n{rules}\n3. 합성 제조업"
+        self.assertEqual(pages([listed, lost, f"{rules}\n3) 입주절차"]), [1, 2, 3])
+        # At the foot of a page a title runs on, or is only the name of what did not change.
+        self.assertEqual(pages([listed, "5. 입주제한업종 : 합성법 및 같은 항에", rules, "6. 도면"]), [1, 2, 3])
+        self.assertEqual(pages([listed, "5. 입주제한업종(변경없음)", rules, "6. 도면"]), [1])
+        # Where it ends is not known, or nothing is under it, or no list is there to stand beside.
+        self.assertEqual(pages([listed, f"3) 입주제한\n{rules}", rules, rules]), [1, 2])
+        self.assertEqual(pages([listed, "3) 입주제한 : 변경없음\n4) 입주절차"]), [1])
+        self.assertEqual(pages([f"3) 입주제한\n{rules}\n4) 입주절차"]), [])
+        self.assertEqual(pages([listed, f"다른 업종은 입주제한\n{rules}"]), [1])
+
     def test_a_section_that_runs_on_into_anothers_part_shows_nothing(self) -> None:
         texts = [f"유치업종\n{TABLE}", f"업종\n{TABLE}\n6. 토지이용계획"]
         self.assertEqual(industry_pages(texts, sections(texts), {1, 2}), [1, 2])
