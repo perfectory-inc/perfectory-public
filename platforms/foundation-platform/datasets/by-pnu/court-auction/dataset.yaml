@@ -266,7 +266,7 @@ steps:
           - notice_date
           - deadline_date
     sql: rounds.sql
-    columns: [sale_date, court_office_code, case_no, property_seq, item_seq, entry_json]
+    columns: [sale_date, court_office_code, case_no, property_seq, item_seq, entry_json, item_json, case_json]
   sale_results:
     reads:
       sales:

@@ -345,15 +345,15 @@ fn a_public_auction_document_says_what_onbid_lists() -> anyhow::Result<()> {
         rounds[1]["usg_lcls_ctgr_name"],
         "silver.onbid_real_estate_item.cltr_usg_lcls_ctgr_nm"
     );
-    // The photos by kind, the one with an original with its latest; the item's other media with the item.
+    // The item its two rounds name, once, with its photos by kind, the one with an original with its latest.
+    let items = &own["items"];
+    assert_eq!(each(items, "cltr_mng_no"), ["cltr_mng_no"]);
     let photo = "silver.onbid_real_estate_item_photo.sha256";
-    let photos = &rounds[1]["photos"];
+    let photos = &items[0]["photos"];
     assert_eq!(each(photos, "sha256"), ["paper-shown", photo, "f"]);
     let originals = each(photos, "original");
     assert_eq!(originals[1]["sha256"], "b");
     assert!(originals[0].is_null() && originals[2].is_null());
-    let items = &own["items"];
-    assert_eq!(each(items, "cltr_mng_no"), ["cltr_mng_no"]);
     assert_eq!(each(&items[0]["media"], "sha256"), ["d", "c"]);
     assert_eq!(
         each(&items[0]["history"], "opened_at"),
@@ -412,8 +412,8 @@ fn an_announcement_has_the_detail_of_its_named_revision() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// The items in progress soonest sale first, each with its case's photos and detail, and the newest sale results: of the
-/// place, whichever of its numbers the site wrote.
+/// What is on sale soonest first, each item and case once, and the newest sale results: of the place, whichever of its
+/// numbers the site wrote.
 #[test]
 fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
     let [own, other] = said(&COURT, "")?;
@@ -422,22 +422,29 @@ fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
     let days = each(rounds, "sale_date");
     assert_eq!((days.len(), &days[0]), (2, &json!("2098-02-01")));
     assert_eq!(rounds[0]["item_seq"], 901);
-    let photos = &rounds[1]["photos"];
+    // Both rounds are of one item of one case: each is said once.
+    let (items, cases) = (&own["items"], &own["cases"]);
+    assert_eq!(
+        (each(items, "case_no"), each(cases, "case_no")),
+        (vec![json!("case_no")], vec![json!("case_no")])
+    );
+    assert_eq!(items[0]["property_seq"], rounds[0]["property_seq"]);
+    let (item, case) = (&items[0], &cases[0]);
+    let photos = &case["photos"];
     let photo = "silver.court_auction_item_photo.sha256";
     assert_eq!(each(photos, "sha256"), ["b", photo]);
     assert_eq!(each(photos, "media_kind"), ["photo", "photo"]);
-    let detail = &rounds[1]["detail"];
     // A code with the site's name for it, or none.
     let usage = "silver.court_auction_item_spec.item_usage_code";
-    assert_eq!(detail["spec"]["item_usage_code"], usage);
+    assert_eq!(item["spec"]["item_usage_code"], usage);
     assert_eq!(
-        detail["spec"]["item_usage_name"],
+        item["spec"]["item_usage_name"],
         format!("the name of {usage}")
     );
-    assert_eq!(detail["schedule"][1]["result_name"], Value::Null);
+    assert_eq!(item["schedule"][1]["result_name"], Value::Null);
     // The parties by kind, never one by one.
     assert_eq!(
-        detail["parties"],
+        case["parties"],
         json!([
             {"count": 2, "kind_name": "silver.court_auction_case_party.party_kind_name"},
             {"count": 1, "kind_name": "another"}
@@ -445,10 +452,10 @@ fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
     );
     // The newest survey and appraisal; the notice's corrections and cancellations, not its own listing.
     let of = |table: &str| json!(format!("silver.court_auction_{table}"));
-    assert_eq!(detail["survey"]["lease_text"], of("survey.lease_text"));
-    assert_eq!(detail["appraisal"]["opinion"], of("appraisal.opinion"));
+    assert_eq!(case["survey"]["lease_text"], of("survey.lease_text"));
+    assert_eq!(case["appraisal"]["opinion"], of("appraisal.opinion"));
     assert_eq!(
-        each(&detail["notice_changes"], "list"),
+        each(&item["notice_changes"], "list"),
         ["cancellation", "correction"]
     );
     // The newest fifty, with how many there are.
@@ -457,9 +464,13 @@ fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
     assert_eq!((sales.len(), &sales[1]), (50, &json!("2098-01-07")));
     assert_eq!(own["source_datasets"], json!(["courtauction.go.kr"]));
     // Neither what is not in progress nor what the site took off; however long the rest are, none is left out, and an item
-    // never read has no detail.
+    // or a case never read says so.
     assert_eq!(each(&other["rounds"], "item_seq"), [904, 910, 911, 912]);
-    assert_eq!(other["rounds"][1]["detail"], Value::Null);
+    assert_eq!(each(&other["cases"], "case_no"), ["case_no", "unread"]);
+    assert_eq!(
+        (&other["items"][1]["spec"], &other["cases"][1]["case"]),
+        (&Value::Null, &Value::Null)
+    );
     Ok(())
 }
 
@@ -484,7 +495,7 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
         assert!(!text.contains(file), "{file}");
     }
     let document: Value = serde_json::from_str(text)?;
-    assert!(each(&document["rounds"][0]["photos"], "sha256").contains(&"paper-shown".into()));
+    assert!(each(&document["items"][0]["photos"], "sha256").contains(&"paper-shown".into()));
     for (list, name, said) in [
         (
             &document["items"][0]["detail"]["apsl_evl_clg_list"],
@@ -516,7 +527,7 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
         assert!(!text.contains("paper-photo"));
         assert!(!text.contains("paper-received"));
         let document: Value = serde_json::from_str(text)?;
-        let appraisal = &document["rounds"][0]["detail"]["appraisal"];
+        let appraisal = &document["cases"][0]["appraisal"];
         assert!(appraisal["opinion"].is_string());
         assert_eq!(appraisal["report"].is_object(), shown);
     }

@@ -247,9 +247,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 8,
+        "revision": 9,
         "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-        "reason": "attached_via of a round is gone: a round is found by its place, which one door gives every number of, so no document says by which path it was found",
+        "reason": "the photos of a round are its item's, said once with the item every round of it names",
         "aliases": [
           "foundation-platform.parcel_public_auction_by_pnu.v2"
         ]
@@ -325,43 +325,43 @@
               "required": false
             },
             {
-              "path": "public_auction.rounds[].photos",
+              "path": "public_auction.items[].photos",
               "required": false
             },
             {
-              "path": "public_auction.rounds[].photos[].sha256",
+              "path": "public_auction.items[].photos[].sha256",
               "required": true
             },
             {
-              "path": "public_auction.rounds[].photos[].media_kind",
+              "path": "public_auction.items[].photos[].media_kind",
               "required": true
             },
             {
-              "path": "public_auction.rounds[].photos[].sequence",
+              "path": "public_auction.items[].photos[].sequence",
               "required": false
             },
             {
-              "path": "public_auction.rounds[].photos[].title",
+              "path": "public_auction.items[].photos[].title",
               "required": false
             },
             {
-              "path": "public_auction.rounds[].photos[].media_format",
+              "path": "public_auction.items[].photos[].media_format",
               "required": true
             },
             {
-              "path": "public_auction.rounds[].photos[].size_bytes",
+              "path": "public_auction.items[].photos[].size_bytes",
               "required": true
             },
             {
-              "path": "public_auction.rounds[].photos[].original",
+              "path": "public_auction.items[].photos[].original",
               "required": false
             },
             {
-              "path": "public_auction.rounds[].photos[].original.sha256",
+              "path": "public_auction.items[].photos[].original.sha256",
               "required": true
             },
             {
-              "path": "public_auction.rounds[].photos[].original.media_format",
+              "path": "public_auction.items[].photos[].original.media_format",
               "required": true
             },
             {
@@ -1301,15 +1301,19 @@
           "reason": "the quarter-hourly probe and the Worker deploy's smoke name the first media blob the lane's sample documents carry",
           "reads": [
             {
-              "path": "public_auction.rounds[].photos",
+              "path": "public_auction.items",
               "required": false
             },
             {
-              "path": "public_auction.rounds[].photos[].sha256",
+              "path": "public_auction.items[].photos",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].photos[].sha256",
               "required": true
             },
             {
-              "path": "public_auction.rounds[].photos[].media_format",
+              "path": "public_auction.items[].photos[].media_format",
               "required": true
             }
           ]
