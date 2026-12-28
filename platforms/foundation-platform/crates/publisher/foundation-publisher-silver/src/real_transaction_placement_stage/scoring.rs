@@ -531,14 +531,25 @@ pairs AS (
     )
 }
 
+/// `select` over the pairs [`pairs_ctes`] gives.
+fn over_pairs(select: &str) -> String {
+    format!(
+        "{}\n{select}",
+        pairs_ctes().trim_end().trim_end_matches(',')
+    )
+}
+
 /// The pairs [`pairs_ctes`] gives, as one `SELECT` with the deal's dataset (the
 /// training reads them, never a candidate SQL of its own).
 #[must_use]
 pub fn pairs_sql() -> String {
-    format!(
-        "{}\nSELECT m.dataset_slug, p.* FROM pairs p JOIN masked m USING (row_id)",
-        pairs_ctes().trim_end().trim_end_matches(',')
-    )
+    over_pairs("SELECT m.dataset_slug, p.* FROM pairs p JOIN masked m USING (row_id)")
+}
+
+/// How many pairs [`scored_sql`] weighs over `masked`: counted as they are met, held nowhere.
+#[must_use]
+pub fn pairs_count_sql() -> String {
+    over_pairs("SELECT count(*) FROM pairs")
 }
 
 /// One dataset's scored rows, as one `SELECT` over `masked` (that dataset's deals) and
