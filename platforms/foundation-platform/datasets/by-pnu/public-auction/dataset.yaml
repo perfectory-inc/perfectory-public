@@ -5,6 +5,7 @@ split: sido
 contracts:
   onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
 functions:
+  html_plain: datasets/functions/html_plain.sql
   onbid_paper_kind: datasets/functions/onbid_paper_kind.sql
   personal_numbers_hidden: datasets/functions/personal_numbers_hidden.sql
 steps:

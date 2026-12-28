@@ -127,7 +127,7 @@ annex_blocks AS (
 ),
 point_blocks AS (
   SELECT appraisal_points.court_office_code, appraisal_points.case_no, list({
-    'content': appraisal_points.content,
+    'content': html_plain(appraisal_points.content),
     'item_code': appraisal_points.item_code,
     'item_name': item_name.name,
     'table_code': appraisal_points.table_code,
@@ -205,7 +205,7 @@ shown_reports AS (
 appraisal_blocks AS (
   SELECT court_office_code, case_no, {
     'appraisal_no': appraisals.appraisal_no,
-    'opinion': appraisals.opinion,
+    'opinion': html_plain(appraisals.opinion),
     'price_basis_date': appraisals.price_basis_date,
     'report': CASE WHEN shown_reports.sha256 IS NOT NULL THEN {'media_format': shown_reports.media_format, 'sha256': shown_reports.sha256, 'size_bytes': shown_reports.size_bytes} END,
     'round_seq': appraisals.round_seq,

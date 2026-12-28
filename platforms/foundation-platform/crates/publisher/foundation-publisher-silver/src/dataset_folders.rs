@@ -193,6 +193,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/by-pnu/court-auction/sale_results.sql"),
             ),
             (
+                "datasets/functions/html_plain.sql",
+                include_str!("../../../../datasets/functions/html_plain.sql"),
+            ),
+            (
                 "datasets/functions/personal_numbers_hidden.sql",
                 include_str!("../../../../datasets/functions/personal_numbers_hidden.sql"),
             ),
@@ -267,6 +271,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "entries.sql",
                 include_str!("../../../../datasets/by-pnu/public-auction/entries.sql"),
+            ),
+            (
+                "datasets/functions/html_plain.sql",
+                include_str!("../../../../datasets/functions/html_plain.sql"),
             ),
             (
                 "datasets/functions/onbid_paper_kind.sql",
@@ -1077,6 +1085,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/functions/court_plain.sql",
                 include_str!("../../../../datasets/functions/court_plain.sql"),
+            ),
+            (
+                "datasets/functions/html_plain.sql",
+                include_str!("../../../../datasets/functions/html_plain.sql"),
             ),
             (
                 "datasets/functions/court_amount.sql",
