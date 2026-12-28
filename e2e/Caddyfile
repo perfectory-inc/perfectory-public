@@ -45,7 +45,7 @@ https://{$API_HOST} {
 	# Its number today and its point, by which a listing is on the map; the documents of its land are not there (404).
 	handle /v1/places/e2e-place {
 		header Content-Type application/json
-		respond `{"current_code":"9999900101100010000","document":"/v1/parcels/by-pnu/9999900101100010000","lat":35.5,"lon":125.5}`
+		respond `{"status":"current","now_at":"e2e-place","current_code":"9999900101100010000","document":"/v1/parcels/by-pnu/9999900101100010000","lat":35.5,"lon":125.5}`
 	}
 	# The name of its legal dong, of which a listing's address is written.
 	handle /v1/regions:lookup {
