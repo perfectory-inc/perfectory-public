@@ -196,6 +196,7 @@ it("forgets a press on what was open already", () => {
 });
 
 const COMPLEX = { kind: "complex", id: "c1", view: "summary" } as const;
+const PARCEL = { kind: "parcel", id: NOW, view: "summary" } as const;
 const TOWN = { kind: "town", id: "99999005", view: "summary" } as const;
 
 it.each([
@@ -235,3 +236,15 @@ it.each([
     expect(told).toHaveLength(1);
   },
 );
+
+it("leaves the map at a parcel, whose 읍면동 its panel has read", () => {
+  const client = new QueryClient();
+  client.setQueryData(["region", NOW.slice(0, 10)], at);
+  const bring = vi.fn();
+  renderHook(() => useOpenedRegion(PARCEL, {}, bring), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  expect(bring).not.toHaveBeenCalled();
+});
