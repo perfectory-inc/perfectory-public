@@ -194,6 +194,16 @@ pub(super) fn older_rows(
     if let Some(sido) = states.missing().first() {
         return Ok(Some(format!("holds no 시도 {sido} yet")));
     }
+    older_sidos(releases, &states, at)
+}
+
+/// [`older_rows`] of a Gold whose 시도 are committed one at a time, `states` at its snapshot `at`: of those that are
+/// built, whatever others it still owes.
+pub(super) fn older_sidos(
+    releases: &[IcebergSnapshotSummary],
+    states: &PartitionStates,
+    at: i64,
+) -> anyhow::Result<Option<String>> {
     for sido in states.sidos.keys() {
         let built = states
             .built_from(sido)
