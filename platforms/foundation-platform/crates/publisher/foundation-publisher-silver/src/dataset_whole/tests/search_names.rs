@@ -1,11 +1,12 @@
 //! Each source's names: a complex and the words said for it, every 법정동 level with its centre (a 리 takes its
-//! 읍면동's, a 시도 and a 시군구 that of the 읍면동 nearest its middle) and its former names, one row a company on a parcel, or as its register writes it where no parcel was found, a road once in its 시군구, the 초성, and a digest
-//! that ignores the build's stamps.
+//! 읍면동's, a 시도 and a 시군구 that of the 읍면동 nearest its middle) and its former names, one row a company at a
+//! place, or as its register writes it where no place holds its number, a road once in its 시군구, the 초성, and a
+//! digest that ignores the build's stamps.
 
 use duckdb::Connection;
 
 use super::{digests, empty_inputs, fill, folder, STAMP};
-use crate::input_source::Source;
+use crate::{input_source::Source, place_door::test_places};
 
 const FOLDER: &str = "national/search-names";
 
@@ -28,6 +29,11 @@ fn loaded(dongs: &str, moves: &str) -> anyhow::Result<Connection> {
     let connection = Connection::open_in_memory()?;
     connection.execute_batch("INSTALL spatial; LOAD spatial;")?;
     empty_inputs(&connection, folder(FOLDER)?)?;
+    connection.execute_batch(&test_places(&[(
+        "P-1",
+        "99999101",
+        &["9999910100100010000", "9999910200100010000"],
+    )]))?;
     let rows = [
         (
             "gold.industrial_complex_profile",
@@ -65,19 +71,14 @@ fn loaded(dongs: &str, moves: &str) -> anyhow::Result<Connection> {
             ),
         ),
         (
-            "gold.parcel_factory",
-            "SELECT '9999910100100010000' AS pnu, 'P-1' AS place_id, 1 AS version_seq, \
-               '{\"records\": [{\"company_name\": \"가상공업\", \"complex_name\": \"가상국가산업단지\"}, \
-                 {\"company_name\": \"가상공업 \", \"complex_name\": null}, \
-                 {\"company_name\": \"LG\", \"complex_name\": null}, \
-                 {\"company_name\": \" \", \"complex_name\": null}]}' AS factories_json"
-                .to_owned(),
-        ),
-        (
             "silver.registered_factory",
             "SELECT *, 's' AS source_snapshot_id, 'r' AS source_record_id, \
                row_number() OVER () AS source_line_number, TIMESTAMP '2099-01-01' AS ingested_at_utc \
              FROM (VALUES ('가상공업', '가상국가산업단지', '나사', '가상도 하나시 둘동 1', '9999910100100010000'), \
+               ('가상공업 ', NULL, '너트', '가상도 하나시 옛동 1', '9999910200100010000'), \
+               ('LG', NULL, NULL, '가상도 하나시 둘동 1', '9999910100100010000'), \
+               (' ', NULL, NULL, '가상도 하나시 둘동 1', '9999910100100010000'), \
+               ('바사공업', NULL, '나사', '가상도 하나시 둘동 97', '9999910100100970000'), \
                ('다라공업', '가상국가산업단지', '나사', '가상도 하나시 둘동 99', NULL), \
                ('다라공업', '가상국가산업단지', '너트', '가상도 하나시 둘동 99', NULL), \
                ('마바공업', '나상농공단지', NULL, NULL, NULL), ('사아', NULL, NULL, NULL, NULL), \
@@ -118,7 +119,7 @@ fn rows(connection: &Connection, columns: &str, filter: &str) -> anyhow::Result<
 #[test]
 fn every_source_gives_its_names() -> anyhow::Result<()> {
     let connection = loaded("", "")?;
-    assert_eq!(build(&connection, "1/2/3/4/5/6/7", STAMP)?, 12);
+    assert_eq!(build(&connection, "1/2/3/4/5/6/7/8", STAMP)?, 13);
     assert_eq!(
         rows(
             &connection,
@@ -130,14 +131,18 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
             "complex:c1 | 가상국가산업단지 | [\"가상공단\",\"가상산단\"] | ㄱㅅㄱㄱㅅㅇㄷㅈ | c1 | 127.1232 | 36.1232",
             // A 농공단지 is said by its own name.
             "complex:c2 | 나상농공단지 | [] | ㄴㅅㄴㄱㄷㅈ | c2",
-            "factory:9999910100100010000:LG | LG | [] |  | P-1",
-            "factory:9999910100100010000:가상공업 | 가상공업 · 가상국가산업단지 | [] | ㄱㅅㄱㅇ | P-1",
-            // No parcel was found for these: what the register says and no place.
+            // No place was found for these: what the register says and nothing else.
             "factory::다라공업:가상도 하나시 둘동 99:가상국가산업단지 | 다라공업 · 가상도 하나시 둘동 99 | [] | ㄷㄹㄱㅇ | - | \
              {\"address\":\"가상도 하나시 둘동 99\",\"complex_name\":\"가상국가산업단지\",\"products\":\"나사, 너트\"}",
             "factory::마바공업::나상농공단지 | 마바공업 · 나상농공단지 | [] | ㅁㅂㄱㅇ | - | \
              {\"address\":null,\"complex_name\":\"나상농공단지\",\"products\":null}",
+            // Its number is no place's.
+            "factory::바사공업:가상도 하나시 둘동 97: | 바사공업 · 가상도 하나시 둘동 97 | [] | ㅂㅅㄱㅇ | - | \
+             {\"address\":\"가상도 하나시 둘동 97\",\"complex_name\":null,\"products\":\"나사\"}",
             "factory::사아:: | 사아 | [] | ㅅㅇ | - | {\"address\":null,\"complex_name\":null,\"products\":null}",
+            "factory:P-1:LG | LG | [] |  | P-1",
+            // One company, also where the register wrote the number the place had before.
+            "factory:P-1:가상공업 | 가상공업 · 가상국가산업단지 | [] | ㄱㅅㄱㅇ | P-1",
             "region:9900000000 | 가상도 | [] | ㄱㅅㄷ | 9900000000 | 127.1238 | 36.1238",
             "region:9999900000 | 가상도 하나시 | [] | ㅎㄴㅅ | 9999900000 | 127.1238 | 36.1238",
             // Found by the name of a code that moved into it, not by its own.
@@ -154,9 +159,9 @@ fn every_source_gives_its_names() -> anyhow::Result<()> {
 #[test]
 fn the_digest_ignores_the_stamps() -> anyhow::Result<()> {
     let connection = loaded("", "")?;
-    build(&connection, "1/2/3/4/5/6/7", STAMP)?;
+    build(&connection, "1/2/3/4/5/6/7/8", STAMP)?;
     let first = digests(&connection, "name_id")?;
-    build(&connection, "8/9/10/11/12/13/14", "2099-02-03T04:05:06Z")?;
+    build(&connection, "8/7/6/5/4/3/2/1", "2099-02-03T04:05:06Z")?;
     assert_eq!(digests(&connection, "name_id")?, first);
     Ok(())
 }
@@ -192,7 +197,7 @@ fn a_region_above_the_dongs_is_at_the_dong_nearest_its_middle() -> anyhow::Resul
         "gold.administrative_boundary",
         &shapes.join(" UNION ALL "),
     )?;
-    build(&connection, "1/2/3/4/5/6/7", STAMP)?;
+    build(&connection, "1/2/3/4/5/6/7/8", STAMP)?;
     assert_eq!(
         rows(
             &connection,
@@ -224,7 +229,7 @@ fn a_district_is_found_by_the_district_its_dongs_came_from() -> anyhow::Result<(
         ", ('9999700000', NULL), ('9999710100', '9999810100'), ('9999710200', '9999910100'), \
            ('9999810300', '9999910100')",
     )?;
-    build(&connection, "1/2/3/4/5/6/7", STAMP)?;
+    build(&connection, "1/2/3/4/5/6/7/8", STAMP)?;
     assert_eq!(
         rows(
             &connection,

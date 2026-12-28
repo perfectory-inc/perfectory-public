@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "텍스트 검색이 내주는 이름을 이름마다 한 줄로 모은다 — 산단(공단·산단 별칭), 가장 새 법정동 판의 시도·시군구·읍면동·리, 공장 등록의 회사(필지의 place_id 와 함께, 필지를 못 찾은 공장은 등록부에 적힌 그대로), 건축물대장 도로명주소의 도로(시군구마다 한 번), 경계 중심점 좌표. 열쇠는 name_id(종류:원천 열쇠)다. 내용이 바뀐 이름만 덧붙이고 사라진 이름은 removed 표시를 덧붙인다. 읽는 쪽은 검색 색인 동기화뿐이다."
+  purpose: "텍스트 검색이 내주는 이름을 이름마다 한 줄로 모은다 — 산단(공단·산단 별칭), 가장 새 법정동 판의 시도·시군구·읍면동·리, 공장 등록의 회사(장소마다 한 줄, 장소를 못 찾은 공장은 등록부에 적힌 그대로), 건축물대장 도로명주소의 도로(시군구마다 한 번), 경계 중심점 좌표. 열쇠는 name_id(종류:원천 열쇠)다. 내용이 바뀐 이름만 덧붙이고 사라진 이름은 removed 표시를 덧붙인다. 읽는 쪽은 검색 색인 동기화뿐이다."
 team:
   name: "foundation-platform"
 servers:
@@ -145,7 +145,8 @@ customProperties:
     value:
       - "gold.administrative_boundary"
       - "gold.industrial_complex_profile"
-      - "gold.parcel_factory"
+      - "gold.place_id_registry"
+      - "gold.place_number"
       - "silver.juso_road_address"
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_current"

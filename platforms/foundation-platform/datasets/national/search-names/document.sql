@@ -56,25 +56,25 @@ WITH dong_points AS (
   JOIN regions r ON r.code = f.current_code
   WHERE coalesce(o.name, '') NOT IN ('', r.name)
   GROUP BY 1
-), companies AS (
-  -- 공장은 한 필지의 한 회사다.
-  SELECT pnu, trim(r.company_name) AS name, min(nullif(trim(r.complex_name), '')) AS complex_name,
-         any_value(place_id) AS place_id
-  FROM (
-    SELECT pnu, place_id,
-           unnest(from_json(factories_json,
-             '{"records": [{"company_name": "VARCHAR", "complex_name": "VARCHAR"}]}').records) AS r
-    FROM factories
-  )
+), factories AS (
+  -- 등록부의 공장마다 그 장소와, 그 장소의 지금 번호.
+  SELECT trim(r.company_name) AS name, r.complex_name, r.factory_address_raw AS address, r.products,
+         n.place_id, n.shown_pnu
+  FROM register r
+  LEFT JOIN door n ON n.pnu = r.pnu
   WHERE coalesce(trim(r.company_name), '') <> ''
-  GROUP BY 1, 2
+), companies AS (
+  -- 공장은 한 장소의 한 회사다.
+  SELECT place_id, name, min(nullif(trim(complex_name), '')) AS complex_name, any_value(shown_pnu) AS pnu
+  FROM factories
+  WHERE place_id IS NOT NULL
+  GROUP BY place_id, name
 ), unplaced AS (
-  -- 땅을 못 찾은 공장도 등록부에 적힌 그대로 찾는다. 자리는 짐작하지 않는다. 순번은 파일마다 달라 열쇠가 못 된다.
-  SELECT trim(company_name) AS name, factory_address_raw AS address, complex_name,
-         string_agg(DISTINCT products, ', ' ORDER BY products) AS products
-  FROM register
-  WHERE pnu IS NULL AND coalesce(trim(company_name), '') <> ''
-  GROUP BY ALL
+  -- 장소를 못 찾은 공장도 등록부에 적힌 그대로 찾는다. 자리는 짐작하지 않는다. 순번은 파일마다 달라 열쇠가 못 된다.
+  SELECT name, address, complex_name, string_agg(DISTINCT products, ', ' ORDER BY products) AS products
+  FROM factories
+  WHERE place_id IS NULL
+  GROUP BY name, address, complex_name
 ), found AS (
   -- 사람들은 산업단지를 공단이나 산단으로도 부른다(남동국가산업단지 → 남동공단, 남동산단).
   SELECT 'complex:' || c.complex_id AS name_id, 'complex' AS kind, c.name, c.name AS display_name,
@@ -96,7 +96,7 @@ WITH dong_points AS (
   LEFT JOIN centres p ON p.code = CASE r.level WHEN 'ri' THEN left(r.code, 8) || '00' ELSE r.code END
   WHERE coalesce(r.name, '') <> ''
   UNION ALL
-  SELECT 'factory:' || pnu || ':' || name, 'factory', name, name || coalesce(' · ' || complex_name, ''), '[]',
+  SELECT 'factory:' || place_id || ':' || name, 'factory', name, name || coalesce(' · ' || complex_name, ''), '[]',
          left(pnu, 2), left(pnu, 5), left(pnu, 10), place_id, NULL, NULL, NULL, NULL
   FROM companies
   UNION ALL
@@ -123,6 +123,6 @@ SELECT name_id, kind, name, display_name, aliases_json,
        sido, sigungu, legal_dong_code, place_id, complex_id,
        -- 가운데 점의 끝자리는 계산할 때마다 흔들린다: 10cm 까지만 적는다.
        round(lon, 6) AS lon, round(lat, 6) AS lat,
-       -- 땅을 못 찾은 공장에 등록부가 적은 것: 주소, 단지, 생산품.
+       -- 장소를 못 찾은 공장에 등록부가 적은 것: 주소, 단지, 생산품.
        register_json
 FROM found
