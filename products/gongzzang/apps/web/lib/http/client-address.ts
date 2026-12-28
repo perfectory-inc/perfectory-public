@@ -1,23 +1,20 @@
-import { isIPv6 } from "node:net";
+import { isIP, isIPv6 } from "node:net";
+import { env } from "@/lib/env";
 
 /**
  * 요청을 보낸 주소 — 속도 제한 열쇠. 호출자가 고를 수 있는 값은 쓰지 않는다.
  *
  * - IPv6 는 앞 64비트까지만: 한 집이 `/64` 를 통째로 받아 요청마다 다른 주소를 쓸 수 있다.
- * - Cloudflare Workers 런타임(`navigator.userAgent === "Cloudflare-Workers"`, Workers 문서
- *   「Web standards — navigator.userAgent」): 모든 요청이 Cloudflare 앞문을 지나고, Cloudflare 는
- *   접속한 주소를 `CF-Connecting-IP` 로 준다. Cloudflare 문서 「HTTP headers」는 클라이언트 주소로
- *   `X-Forwarded-For` 대신 이것을 보라고 한다(XFF 는 호출자가 보낸 값 뒤에 덧붙이기만 한다).
- * - 그 밖(로컬, 다른 앞문): `X-Forwarded-For` 의 **마지막** 항목 — 바로 앞 프록시가 덧붙인 것이다.
- *   첫 항목은 호출자가 보낸 글자 그대로라 요청마다 새 열쇠를 고를 수 있었다(결함 W-2).
- *   앞문이 두 겹이면(CDN 뒤 부하분산기) 마지막 항목은 CDN 의 주소라 여러 사람이 한 열쇠를 나눈다:
- *   우회가 아니라 더 일찍 막히는 쪽으로 틀린다.
+ * - 앞문(CloudFront)이 손님 주소를 적는 머리글(`VIEWER_ADDRESS_HEADER`, `ip:port`)이 정해져 있으면 그것을 본다:
+ *   마지막 항목은 앞문의 주소라 모두가 한 열쇠를 나눈다. 앞문은 호출자가 보낸 같은 이름을 제 값으로 덮어쓰고, 앞문을
+ *   안 거친 요청은 Cloudflare 가 막는다(플랫폼 infra/identity-edge gongzzang-edge.tf).
+ * - 그 밖: `X-Forwarded-For` 의 **마지막** 항목 — 바로 앞 프록시가 덧붙인 것이다. 첫 항목은 호출자가 보낸 글자
+ *   그대로라 요청마다 새 열쇠를 고를 수 있었다(결함 W-2).
  */
 export function clientAddress(headers: Headers): string {
-  if (runsOnCloudflareWorkers()) {
-    const connecting = headers.get("cf-connecting-ip")?.trim();
-    if (connecting) return network(connecting);
-  }
+  const viewer = env.VIEWER_ADDRESS_HEADER && headers.get(env.VIEWER_ADDRESS_HEADER);
+  const named = viewer ? viewer.slice(0, viewer.lastIndexOf(":")) : "";
+  if (isIP(named)) return network(named);
   const hops = headers.get("x-forwarded-for")?.split(",") ?? [];
   const nearest = hops[hops.length - 1]?.trim();
   return nearest ? network(nearest) : "unknown";
@@ -42,8 +39,4 @@ function network(address: string): string {
     return [high >> 8, high & 255, low >> 8, low & 255].join(".");
   }
   return `${groups.slice(0, 4).join(":")}::/64`;
-}
-
-function runsOnCloudflareWorkers(): boolean {
-  return typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 }

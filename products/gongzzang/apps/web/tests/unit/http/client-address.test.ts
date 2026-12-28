@@ -1,11 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { env } from "@/lib/env";
 import { clientAddress } from "@/lib/http/client-address";
 
 const headers = (init: Record<string, string>) => new Headers(init);
 
 describe("client address", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it("ignores the caller-written first X-Forwarded-For entry and keeps the hop the nearest proxy appended", () => {
     expect(clientAddress(headers({ "x-forwarded-for": "6.6.6.6, 203.0.113.10" }))).toBe(
       "203.0.113.10",
@@ -32,18 +31,39 @@ describe("client address", () => {
     expect(clientAddress(headers({}))).toBe("unknown");
   });
 
-  it("does not trust CF-Connecting-IP outside the Cloudflare Workers runtime", () => {
-    expect(
-      clientAddress(headers({ "cf-connecting-ip": "6.6.6.6", "x-forwarded-for": "203.0.113.10" })),
-    ).toBe("203.0.113.10");
+  describe("behind the front", () => {
+    const VIEWER = "CloudFront-Viewer-Address";
+    beforeEach(() => {
+      env.VIEWER_ADDRESS_HEADER = VIEWER;
+    });
+    afterEach(() => {
+      env.VIEWER_ADDRESS_HEADER = undefined;
+    });
+
+    it.each([
+      ["198.51.100.7:51234", "198.51.100.7"],
+      ["2001:db8:1:2::5:443", "2001:db8:1:2::/64"],
+    ])("counts the visitor the front names, not the front: %s", (named, as) => {
+      expect(
+        clientAddress(headers({ [VIEWER]: named, "x-forwarded-for": "6.6.6.6, 203.0.113.10" })),
+      ).toBe(as);
+    });
+
+    it.each(["", "nobody", "198.51.100.7", "forged:1"])(
+      "keeps to the nearest hop when it names no address: %j",
+      (named) => {
+        expect(clientAddress(headers({ [VIEWER]: named, "x-forwarded-for": "203.0.113.10" }))).toBe(
+          "203.0.113.10",
+        );
+      },
+    );
   });
 
-  it("uses CF-Connecting-IP on Cloudflare Workers, whatever X-Forwarded-For says", () => {
-    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
+  it("does not read the front's header where no front is named", () => {
     expect(
       clientAddress(
-        headers({ "cf-connecting-ip": "198.51.100.7", "x-forwarded-for": "6.6.6.6, 198.51.100.7" }),
+        headers({ "cloudfront-viewer-address": "6.6.6.6:1", "x-forwarded-for": "203.0.113.10" }),
       ),
-    ).toBe("198.51.100.7");
+    ).toBe("203.0.113.10");
   });
 });

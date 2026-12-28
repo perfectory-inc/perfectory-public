@@ -2,7 +2,7 @@
   "$comment": "The Seoul front: one Amazon CloudFront distribution per public hostname (fronts), each answering the paths of the doors behind it, because the Free zone's Cloudflare addresses send KT visitors to LAX and SK Broadband and LG U+ visitors to HKG (W43, measured 2026-11-09), while CloudFront answered at ICN on 12 of 12 Korean probes. A door is one origin, a Cloudflare Worker on its origin_hostname (the Workers' wrangler renderers, and for the API edge infra/identity-edge api-edge.tf, attach it as the Worker's custom domain; nothing else answers on it), and the paths of its front that go to it; CloudFront hands the path on unchanged, so a Worker answers its public paths. A front's default door answers every other path. infra/cdn/main.tf reads this file and .github/workflows/cloudflare-apply.yml applies it: each front's hostname is a DNS-only CNAME to its distribution.",
   "schema_version": "foundation-platform.cdn_front_door.v1",
   "zone": "perfectory.io",
-  "zone_reason": "The zone of every front's hostname unless the front names its own (gongzzang.com's front on launch day, once that zone is on Cloudflare): infra/cdn/main.tf writes the front's ACM validation record and its CNAME there. The zone-wide settings (DNSSEC, the photo transformations) stay on this zone.",
+  "zone_reason": "The zone of every front's hostname but a product's (application), whose zone is its hostname's: infra/cdn/main.tf writes the front's ACM validation record and its CNAME there. The zone-wide settings (DNSSEC, the photo transformations) stay on this zone.",
   "price_class": "PriceClass_200",
   "price_class_reason": "The cheapest class whose edges include South Korea (PriceClass_100 is North America, Europe and Israel only). Korean visitors pay the Korean rate in every class; the class only decides which edges may answer.",
   "origin": {
@@ -28,6 +28,11 @@
       "public_hostname": "api.perfectory.io",
       "default_door": "api",
       "reason": "One public address for the platform (owner 2026-12-22): the API at /v1/, the data files and the tiles under /v1/ beside it, the photos at /media/ and /cdn-cgi/image/ (Cloudflare's transformation answers only at the root). The login (id.perfectory.io) stays its own host, as identity providers are."
+    },
+    "gongzzang": {
+      "application": "gongzzang",
+      "default_door": "gongzzang",
+      "reason": "The product's web. Its public hostname is not written here: it is the host of the member application's first redirect URI (identity-platform config/member-applications.v1.json), and its zone is that host's. Measured 2026-12-28 from KT: the web answered at SEA, 145 ms for an empty request, while api answered at ICN in 21 ms."
     }
   },
   "doors": {
@@ -94,6 +99,16 @@
         "/v1/map-edits/*"
       ],
       "caching_reason": "The edit store: writes (POST) with a bearer token, GET /edits with after and limit, and an overlay the Worker keeps fresh itself; CloudFront passes it all and stores nothing."
+    },
+    "gongzzang": {
+      "front": "gongzzang",
+      "origin_hostname": "gongzzang-origin.perfectory.io",
+      "origin_reason": "The web's tunnel answers it as the public hostname (infra/identity-edge gongzzang-edge.tf), for requests out of Amazon's network alone (infra/cdn photos.tf, the zone's custom rules). It stays when the product's own hostname changes.",
+      "caching": "pass-through",
+      "read_timeout_seconds": 60,
+      "read_timeout_reason": "The web waits 30 s for a service (a claim asks the tax office more than once) and once more with a renewed sign-in, then says so itself; the news stream speaks every 15 s.",
+      "paths": [],
+      "caching_reason": "A member's pages and API answers are that member's alone, writes and cookies pass, and the news stream (text/event-stream) goes on as it comes. Cloudflare's cache behind it keeps the static files as before."
     }
   },
   "errors_alarm": {
