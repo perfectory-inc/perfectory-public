@@ -3647,8 +3647,8 @@
     },
     "launch": {
       "jobs": {
-        "contract_check": {"scope": "whole", "block": "contract_check", "max_cost_usd": 0.1, "per_day": {"succeeded": 5},
-          "approved": "coordinator 2026-12-27: named tables judged by their data contracts as they stand, writing no row; first the four Gold tables published without their checks between 2026-12-18 and 12-24, before the national run. Coordinator 2026-12-28: five runs a day while the tables built by place are held to those read today and the auction documents are counted, once a day again with the commit that deletes that comparison"},
+        "contract_check": {"scope": "whole", "block": "contract_check", "max_cost_usd": 0.1, "per_day": {"succeeded": 8},
+          "approved": "coordinator 2026-12-27: named tables judged by their data contracts as they stand, writing no row; first the four Gold tables published without their checks between 2026-12-18 and 12-24, before the national run. Coordinator 2026-12-29: eight runs a day while the tables built by place are held to those read today and the auction documents are counted, once a day again with the commit that deletes that comparison"},
         "source_delivery": {"scope": "whole", "block": "source_delivery", "max_cost_usd": 0.05,
           "approved": "coordinator 2026-12-26: one run after its deployment, while automation is paused, shows that sources_delivered is judged in production"},
         "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
