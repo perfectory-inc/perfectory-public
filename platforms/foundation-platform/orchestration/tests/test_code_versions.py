@@ -189,7 +189,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                     self.assertTrue(any(path.endswith("_stage.rs") for path in found["entry"]), found["entry"])
 
     def test_a_lane_that_loads_folders_from_bronze_counts_each_of_its_own(self):
-        loads = code_versions._object_folders(PLATFORM)
+        loads = dict(code_versions._object_folders(PLATFORM))
         self.assertTrue(loads)
         for name, lane in LANES.items():
             if (folders := loads.pop(lane.get("command"), None)) is None:
