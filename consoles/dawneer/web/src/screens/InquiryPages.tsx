@@ -124,7 +124,7 @@ function Inquiry({ client, inquiryId }: { client: DawneerClient; inquiryId: stri
       {mail.isError ? (
         <Failed title="문의를 불러오지 못했습니다" why={refusal(mail.error)} query={mail} />
       ) : !mail.data ? (
-        <div aria-busy="true" aria-label="문의를 불러오는 중">
+        <div role="progressbar" aria-busy="true" aria-label="문의를 불러오는 중">
           <Skeleton size="block" />
         </div>
       ) : (

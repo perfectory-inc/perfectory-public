@@ -104,7 +104,7 @@ export function TalkReportPage({ client, reportId }: { client: DawneerClient; re
       ) : view.isError ? (
         <Failed title="신고를 불러오지 못했습니다" why={talkReportRefusal(view.error)} query={view} />
       ) : (
-        <div aria-busy="true" aria-label="신고를 불러오는 중">
+        <div role="progressbar" aria-busy="true" aria-label="신고를 불러오는 중">
           <Skeleton size="block" />
         </div>
       )}

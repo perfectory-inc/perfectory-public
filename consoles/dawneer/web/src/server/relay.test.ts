@@ -103,6 +103,6 @@ it("says which settings are missing, never what one holds", async () => {
   vi.stubEnv("OIDC_CLIENT_ID", "");
   vi.stubEnv("DAWNEER_DATABASE_URL", "mysql://someone:made-up@db.example.test/x");
   const { settings } = await import("./settings");
-  expect(settings).toThrow(/OIDC_CLIENT_ID[^]*DAWNEER_DATABASE_URL|DAWNEER_DATABASE_URL[^]*OIDC_CLIENT_ID/);
+  expect(settings).toThrow(/OIDC_CLIENT_ID[\s\S]*DAWNEER_DATABASE_URL|DAWNEER_DATABASE_URL[\s\S]*OIDC_CLIENT_ID/);
   expect(settings).not.toThrow(/made-up/);
 });

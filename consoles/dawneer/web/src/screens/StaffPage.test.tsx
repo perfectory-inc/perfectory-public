@@ -171,7 +171,10 @@ it("tells a let-go that may be half done from a refusal", async () => {
 it("leaves the requests of who goes to no one, after they are let go", async () => {
   const said: string[] = [];
   const deactivateStaff = vi.fn(async () => said.push("gone"));
-  const releaseDeals = vi.fn(async () => (said.push("released"), { released: 3 }));
+  const releaseDeals = vi.fn(async () => {
+    said.push("released");
+    return { released: 3 };
+  });
   const dealAssignees = async () => (said.includes("released") ? [] : [{ staff_id: "2", open: 3 }]);
   const { user } = show([account(2, { roles: ["DealAgent"] })], { deactivateStaff, releaseDeals, dealAssignees });
   expect(await (await row("보기 2")).findByText("3건")).toBeTruthy();
@@ -191,7 +194,10 @@ it("keeps the requests of who is no longer an agent in sight, with a button for 
   const releaseDeals = vi
     .fn()
     .mockRejectedValueOnce(new ApiError(503, "x"))
-    .mockImplementation(async () => ({ released: ((open = 0), 2) }));
+    .mockImplementation(async () => {
+      open = 0;
+      return { released: 2 };
+    });
   const dealAssignees = async () => (open ? [{ staff_id: "2", open }] : []);
   let roles = ["DealAgent"];
   const setStaffRoles = vi.fn(async () => (roles = []));

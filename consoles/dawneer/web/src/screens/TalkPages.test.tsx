@@ -369,7 +369,10 @@ it("finds the messages that hold a word, the newest first, and opens one among t
 it("puts what staff often write in the field without sending it, and changes the list whole", async () => {
   let texts = ["합성: 확인하고 연락드리겠습니다", "합성: 감사합니다"];
   const savedReplies = vi.fn(async () => ({ texts }));
-  const changeSavedReplies = vi.fn(async (now: string[]) => ({ texts: (texts = now) }));
+  const changeSavedReplies = vi.fn(async (now: string[]) => {
+    texts = now;
+    return { texts };
+  });
   const sendMessage = vi.fn();
   const { user } = talk({ conversationMessages: async () => page([]), savedReplies, changeSavedReplies, sendMessage });
   await user.type(await field(), "안녕하세요.");

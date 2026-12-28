@@ -113,7 +113,7 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
     return (
       <Stack as="section" gap="16">
         {back}
-        <div aria-busy="true" aria-label="항목을 불러오는 중">
+        <div role="progressbar" aria-busy="true" aria-label="항목을 불러오는 중">
           <Skeleton size="block" />
         </div>
       </Stack>

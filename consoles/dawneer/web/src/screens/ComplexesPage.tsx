@@ -117,7 +117,7 @@ function ComplexView({ client, complexId }: { client: DawneerClient; complexId: 
       {complex.isError ? (
         <Failed title="산업단지를 불러오지 못했습니다" why={refusal(complex.error)} query={complex} />
       ) : !one ? (
-        <div aria-busy="true" aria-label="산업단지를 불러오는 중">
+        <div role="progressbar" aria-busy="true" aria-label="산업단지를 불러오는 중">
           <Skeleton size="block" />
         </div>
       ) : (
