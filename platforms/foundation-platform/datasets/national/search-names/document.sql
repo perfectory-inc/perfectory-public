@@ -39,6 +39,38 @@ WITH dong_points AS (
   )
   QUALIFY row_number() OVER (
     PARTITION BY code ORDER BY round((lon - mid_lon) ** 2 + (lat - mid_lat) ** 2, 12), dong) = 1
+), undrawn AS (
+  -- 자기 경계가 없어 단지 표에 점이 없는 단지와, 그 주소가 처음 말하는 읍면동. 단지 전체와 그 구역들은 번호의 앞 다섯
+  -- 글자가 같고, 전체의 끝 글자는 0 이다. 주소는 대저1동과 대저2동을 대저동으로도 적는다.
+  SELECT c.complex_id, left(c.official_complex_code, 5) AS family, right(c.official_complex_code, 1) = '0' AS whole,
+         left(n.code, 8) || '00' AS dong
+  FROM complexes c
+  LEFT JOIN (SELECT code, unnest([full_name, regexp_replace(full_name, '[0-9]+동$', '동')]) AS said
+             FROM regions WHERE level IN ('legal_dong', 'ri')) n
+    ON starts_with(replace(c.address_text, ',', ' ') || ' ', n.said || ' ')
+  WHERE c.lon IS NULL
+  QUALIFY row_number() OVER (PARTITION BY c.complex_id ORDER BY length(n.said) DESC NULLS LAST, n.code) = 1
+), outlines AS (
+  SELECT id, ST_Transform(ST_GeomFromWKB(geometry_wkb), 'EPSG:' || geometry_srid::VARCHAR, 'EPSG:4326', true) AS shape
+  FROM (
+    SELECT complex_id AS id, geometry_wkb, geometry_srid FROM complex_shapes
+    UNION ALL
+    SELECT canonical_code, geometry_wkb, geometry_srid FROM region_shapes
+    WHERE scope_kind = 'legal_dong' AND canonical_code IN (SELECT dong FROM undrawn)
+  )
+), undrawn_points AS (
+  -- 그런 단지를 찾았을 때 지도가 갈 자리. 전체만, 또는 구역만 그려진 단지가 있다: 구역은 같은 단지의 경계 가운데 주소의
+  -- 읍면동에 가장 가까운 것이고, 전체는 가장 넓은 구역이다. 아무 경계도 없으면 그 읍면동이다. 어림이라 실제와 몇 km
+  -- 떨어질 수 있다: 거리를 재거나 표지를 세우는 쪽이 읽지 않게 단지 표에는 적지 않는다.
+  SELECT u.complex_id, coalesce(c.lon, p.lon) AS lon, coalesce(c.lat, p.lat) AS lat
+  FROM undrawn u
+  LEFT JOIN (dong_points p JOIN outlines d ON d.id = p.code) ON p.code = u.dong
+  LEFT JOIN (complexes c JOIN outlines o ON o.id = c.complex_id) ON left(c.official_complex_code, 5) = u.family
+  QUALIFY row_number() OVER (
+    PARTITION BY u.complex_id
+    ORDER BY CASE WHEN NOT u.whole THEN ST_Distance(o.shape, d.shape) END ASC NULLS LAST,
+      CASE WHEN NOT u.whole THEN (c.lon - p.lon) ** 2 + (c.lat - p.lat) ** 2 END ASC NULLS LAST,
+      ST_Area(o.shape) DESC NULLS LAST, c.complex_id) = 1
 ), moved AS (
   SELECT code, current_code FROM dong_moves WHERE current_code IS NOT NULL AND code <> current_code
 ), former AS (
@@ -83,8 +115,9 @@ WITH dong_points AS (
                             regexp_replace(c.name, '(국가|일반|도시첨단)?산업단지$', '산단')]
                       ELSE CAST([] AS VARCHAR[]) END)::VARCHAR AS aliases_json,
          c.sido_code AS sido, c.sigungu_code AS sigungu, NULL AS legal_dong_code,
-         NULL AS place_id, c.complex_id, c.lon, c.lat, NULL AS register_json
-  FROM complexes c
+         NULL AS place_id, c.complex_id, coalesce(c.lon, u.lon) AS lon, coalesce(c.lat, u.lat) AS lat,
+         NULL AS register_json
+  FROM complexes c LEFT JOIN undrawn_points u ON u.complex_id = c.complex_id
   WHERE coalesce(trim(c.name), '') <> ''
   UNION ALL
   SELECT 'region:' || r.code, 'region', r.name, r.full_name, coalesce(f.aliases_json, '[]'),
