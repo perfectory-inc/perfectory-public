@@ -90,6 +90,8 @@ class TheRule(unittest.TestCase):
         self.assertEqual(code_change.held(load, False, [("v2", "v1")]), "v2")
         self.assertIsNone(code_change.held(load, True, [("v2", "v1")]), "the owner's approval runs it")
         self.assertIsNone(code_change.held(collector, False, [("v2", "v1")]))
+        self.assertEqual(code_change.held(load, False, [("v2", None)]), "v2", "a first build waits too")
+        self.assertIsNone(code_change.held(load, True, [("v2", None)]))
 
     def test_the_photos_backup_waits_for_no_approval_and_settles_under_its_new_code(self):
         copy = self.LANES["customer_photo_copy"]

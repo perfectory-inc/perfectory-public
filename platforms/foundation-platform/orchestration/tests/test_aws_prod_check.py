@@ -1424,16 +1424,65 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
         sido, candidate = ({label: "x"} for label in prod_check.UNSETTLING_LABELS)
         old, new = record("old", outcome="changed"), record("new", outcome="changed")
-        self.assertFalse(unsettled())
+        self.assertEqual(unsettled(), prod_check.FIRST)
         self.assertFalse(unsettled(new, old))
         for facts in ({"outcome": "not_rebuilt"}, {"outcome": "waiting"}, {"outcome": "held"}, sido, candidate):
             with self.subTest(facts=facts):
                 self.assertTrue(unsettled(record("new", **facts), old), "the table is still the old code's")
                 self.assertFalse(unsettled(record("new", **facts), new), "built under it before")
-                self.assertTrue(unsettled(record("new", **facts), new, partitionKeys=["11", "36"]), "another 시도's")
         waits = record("new", outcome="waiting")
-        self.assertFalse(unsettled(waits), "never built: its first run reads everything")
+        self.assertEqual(unsettled(waits), prod_check.FIRST, "its first run reads everything")
         self.assertTrue(unsettled(*[waits] * prod_check.STALE_RECORDS), "what was built is past the page")
+
+        def partitions(*newest, **node):
+            return prod_check.unsettled_partitions({"opVersion": "new", **node}, list(newest))
+
+        self.assertFalse(partitions(new, new))
+        for newest in ((new, old), (new, None), (new, record("new", outcome="not_rebuilt")), (new, record("new", **sido)),
+                       (new, record("new", **{prod_check.PROBE_LABEL: "differs in 시도 41"}))):
+            with self.subTest(newest=newest):
+                self.assertEqual(partitions(*newest), prod_check.MOVED)
+        self.assertEqual(partitions(None, None), prod_check.FIRST)
+        self.assertEqual(partitions(None, None, assetMaterializations=[old]), prod_check.MOVED, "settled before it was cut")
+
+    def test_code_changed_lanes_lists_what_a_lane_s_partitions_owe_under_the_version_it_waits_at(self):
+        lanes = prod_check.collect_lane.contract()["collect"]["lanes"]
+        loads = [name for name, lane in sorted(lanes.items()) if prod_check.code_change.rebuilds(lane)]
+        tiles = next(name for name in loads if "tiles" in lanes[name])
+        cut, mixed, current = [name for name in loads if "tiles" not in lanes[name]][:3]
+        collector = next(name for name, lane in sorted(lanes.items()) if not prod_check.code_change.rebuilds(lane))
+
+        def record(code):
+            return {"tags": [{"key": "dagster/code_version", "value": code}], "metadataEntries": []}
+
+        def node(lane, name, records=(), suffix="_job", **more):
+            return {"assetKey": {"path": [name]}, "jobNames": [lane + suffix], "opVersion": "v5", "staleCauses": [],
+                    "assetMaterializations": list(records), **more}
+
+        parts = {"partitionKeys": ["11", "36"]}
+        nodes = [node(cut, "cut", [record("v5")], **parts), node(current, "current", [record("v5")], **parts),
+                 # Its table never built has the lesser version: the lane waits at the one its other table moved to.
+                 node(mixed, "new", opVersion="v1"), node(mixed, "moved", [record("v5"), record("v4")], staleCauses=[
+                     {"key": {"path": ["moved"]}, "category": "CODE", "dependency": None}]),
+                 node(tiles, "prefixes", [record("v5")], "_prefixes", **parts), node(collector, "raw")]
+        newest = {"cut": [record("v5"), record("v4")], "current": [record("v5")] * 2, "prefixes": [record("v5"), None]}
+
+        def urlopen(request, timeout):
+            asked = json.loads(request.data)
+            answer = {prod_check.STALE_QUERY: {"assetNodes": nodes},
+                      prod_check.INSTIGATORS_QUERY: {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": []}},
+                      prod_check.RUNS_QUERY: {"runsOrError": {"__typename": "Runs", "results": []}}}.get(asked["query"])
+            if asked["query"] == prod_check.PARTITIONS_QUERY:
+                name = asked["variables"]["key"]["path"][0]
+                answer = {"assetNodeOrError": {"latestMaterializationByPartition": newest[name]}}
+            return Answer(json.dumps({"data": answer or {"assetNodeOrError": {"assetMaterializations": []}}}).encode())
+
+        with mock.patch.object(prod_check, "catalog_tables", return_value=lambda table: None):
+            _, lines = run(["code-changed-lanes", "{}"], clients={"ecs": Ecs()}, urlopen=urlopen)
+        listed = {line["lane"]: (line["assets"], line["version"], line.get("first_build"))
+                  for line in lines if "lane" in line and "downstream_of" not in line}
+        # A map's new prefix is a day's input, and no approval waits for a collector's first run.
+        self.assertEqual(listed, {cut: (["cut"], "v5", None), mixed: (["moved", "new"], "v5", ["new"])})
 
     def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
         # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.

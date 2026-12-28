@@ -518,23 +518,51 @@ PROBE_LABEL = "perfectory-platform/probe"
 UNSETTLING_LABELS = ("perfectory-platform/sido", "perfectory-platform/candidate")
 
 
+# The newest record of each partition of an asset. Dagster answers no stale cause for an asset cut into partitions
+# (1.13.27: `staleCauses` is of the whole asset alone), so their own code versions say it.
+PARTITIONS_QUERY = """query Partitions($key: AssetKeyInput!) {
+  assetNodeOrError(assetKey: $key) { ... on AssetNode { latestMaterializationByPartition {
+    tags { key value } metadataEntries { label ... on TextMetadataEntry { text } } } } }
+}"""
+MOVED, FIRST = "moved", "first build"
+
+
+def told(event):
+    """What a materialization says: (whether its run settled the table, the code version it was built under, whether it
+    is a probe that found another result)."""
+    facts = {entry.get("label"): str(entry.get("text", "")) for entry in event.get("metadataEntries") or []}
+    settles = (facts.get("outcome") not in (code_change.NOT_REBUILT, collect_lane.WAITING, collect_lane.HELD)
+               and not any(label in facts for label in UNSETTLING_LABELS))
+    built = {tag["key"]: tag["value"] for tag in event.get("tags") or []}.get("dagster/code_version")
+    return settles, built, facts.get(PROBE_LABEL, "").startswith("differs")
+
+
 def unsettled(node):
-    """Whether the asset's own records hide that its code moved: Dagster takes the newest materialization's code version
-    as the asset's, also one of a run that settled nothing (alerts.settles) or a probe that found another result. The
-    newest record that settled says what the table was built under; when none of a full page did, it counts as moved."""
+    """What the asset's own records say it owes that Dagster's stale causes hide: MOVED, FIRST (it was never built), or
+    "". Dagster takes the newest materialization's code version as the asset's, also one of a run that settled nothing
+    (alerts.settles) or a probe that found another result. The newest record that settled says what the table was built
+    under; when none of a full page did, it counts as moved."""
     events = node.get("assetMaterializations") or []
     left_unread = False
     for place, event in enumerate(events):
-        facts = {entry.get("label"): str(entry.get("text", "")) for entry in event.get("metadataEntries") or []}
-        if place == 0 and facts.get(PROBE_LABEL, "").startswith("differs"):
-            return True
-        if (facts.get("outcome") not in (code_change.NOT_REBUILT, collect_lane.WAITING, collect_lane.HELD)
-                and not any(label in facts for label in UNSETTLING_LABELS)):
-            built = {tag["key"]: tag["value"] for tag in event.get("tags") or []}.get("dagster/code_version")
-            # A table cut into 시도 mixes theirs here: the 시도 that settled is not the one the newest run left.
-            return place > 0 and (bool(node.get("partitionKeys")) or built != node.get("opVersion"))
-        left_unread |= facts.get("outcome") == code_change.NOT_REBUILT
-    return left_unread or len(events) == STALE_RECORDS
+        settles, built, differs = told(event)
+        if place == 0 and differs:
+            return MOVED
+        if settles:
+            return MOVED if place > 0 and built != node.get("opVersion") else ""
+        left_unread |= any(entry.get("text") == code_change.NOT_REBUILT for entry in event.get("metadataEntries") or [])
+    return MOVED if left_unread or len(events) == STALE_RECORDS else FIRST
+
+
+def unsettled_partitions(node, newest):
+    """`unsettled` of an asset cut into partitions, `newest` each one's newest record or None: it owes a build unless
+    every partition's settled it under the code it has now. What a page cannot say (an older one settled) counts as moved."""
+    if not any(newest):
+        return MOVED if node.get("assetMaterializations") else FIRST
+    said = [told(event) for event in newest if event]
+    whole = len(said) == len(newest) and all(settles and built == node.get("opVersion") and not differs
+                                             for settles, built, differs in said)
+    return "" if whole else MOVED
 
 
 # The lane's successful runs a national run's price is read from: the longest of them, as most runs of a held lane
@@ -595,39 +623,54 @@ def lane_price(context, lane_id, assets, url, partitions=1):
 def code_changed_lanes(args, context):
     """The January list (owner 2026-12-17): each lane whose assets Dagster holds stale for their own new code version
     (code_change.held keeps such a load from running without the owner's approval), with the price of a national run
-    (lane_price), and each whose newest record settled nothing of its new code version (`unsettled`). Then the preview of approving them all (january_preview.py, coordinator 2026-12-19): each load
+    (lane_price), each whose newest record settled nothing of its new code version (`unsettled`), and each load never
+    built (`first_build`, the tables of it: its first run reads as much as a rebuild). Then the preview of approving them all (january_preview.py, coordinator 2026-12-19): each load
     downstream of one, priced the same way (`downstream_of`), every lane's step and runs in Dagster's order (`plan`), the
     plan's totals on the summary, and the deployment's sensors and schedules with their states (`instigators`)."""
     lanes = context.contract["collect"]["lanes"]
     url = webserver(context)
     nodes = (graphql(context, STALE_QUERY, {}, url).get("assetNodes")) or []
-    changed, assets_of, partitions = {}, {}, {}
+    # What starts a lane is its job's definition (collect_lane.contract fills it in; the contract does not state it).
+    declared = collect_lane.contract()["collect"]["lanes"]
+    changed, first, assets_of, partitions = {}, {}, {}, {}
     for node in nodes:
         path = node["assetKey"]["path"]
         for lane in january_preview.lanes_of(node, lanes):
             assets_of.setdefault(lane, set()).add("/".join(path))
             # A lane cut into 시도 runs once a 시도 (approved_rebuilds.py asks for each partition).
             partitions[lane] = max(partitions.get(lane, 1), len(node.get("partitionKeys") or []))
-        if not unsettled(node) and not any(cause["category"] == "CODE" and cause["dependency"] is None
-                                   and cause["key"]["path"] == path for cause in node.get("staleCauses") or []):
-            continue
-        for lane in january_preview.lanes_of(node, lanes):
+        held = [lane for lane in january_preview.lanes_of(node, lanes) if code_change.rebuilds(declared[lane])]
+        owes = unsettled(node)
+        if node.get("partitionKeys") and held:
+            answer = graphql(context, PARTITIONS_QUERY, {"key": {"path": path}}, url).get("assetNodeOrError") or {}
+            newest = answer.get("latestMaterializationByPartition") or []
+            # A prefix a map already built gains is a day's input (lanes.tile_hold).
+            tiles = all("tiles" in declared[lane] for lane in held)
+            owes = unsettled_partitions(node, [event for event in newest if event] or newest if tiles else newest)
+        if any(cause["category"] == "CODE" and cause["dependency"] is None and cause["key"]["path"] == path
+               for cause in node.get("staleCauses") or []):
+            owes = MOVED
+        # An asset without a code version (an observation) is built by no code, and only a load waits for its first build.
+        for lane in (held if owes == FIRST and node.get("opVersion") else
+                     january_preview.lanes_of(node, lanes) if owes == MOVED else []):
             changed.setdefault(lane, []).append((path, node.get("opVersion")))
+            if owes == FIRST:
+                first.setdefault(lane, set()).add("/".join(path))
     rows = {}
     for lane_id, nodes_of in sorted(changed.items()):
-        # The code version an approval names (checks.code_changed.approved; code_change.changed takes the least).
-        versions = sorted({version for _, version in nodes_of if version})
         assets = sorted({"/".join(path) for path, _ in nodes_of})
-        rows[lane_id] = {"lane": lane_id, "assets": assets, "version": versions[0] if versions else None,
+        unbuilt = first.get(lane_id, set())
+        # The code version an approval names (checks.code_changed.approved): the one code_change.awaited holds the lane at.
+        version = code_change.awaited([(version, None if "/".join(path) in unbuilt else "") for path, version in nodes_of])
+        rows[lane_id] = {"lane": lane_id, "assets": assets, "version": version,
+                         **({"first_build": sorted(unbuilt)} if unbuilt else {}),
                          **lane_price(context, lane_id, assets, url, partitions.get(lane_id, 1))}
     upstream = january_preview.lane_graph(nodes, lanes)
     # A tile lane's inputs are observed, and a lane by edition's are its editions': the assets of its job name neither,
     # the contract does (approved_rebuilds.py's edges).
     upstream |= {lane_id: set(collect_lane.producers(lane_id)) for lane_id, lane in lanes.items()
                  if "tiles" in lane or collect_lane.by_edition(lane)}
-    # What starts a lane is its job's definition (collect_lane.contract fills it in; the contract does not state it).
-    loads = {lane_id for lane_id, lane in collect_lane.contract()["collect"]["lanes"].items()
-             if collect_lane.started_by_inputs(lane)}
+    loads = {lane_id for lane_id, lane in declared.items() if collect_lane.started_by_inputs(lane)}
     below = january_preview.downstream(set(changed) & loads, upstream, loads)
     for lane_id in sorted(below):
         assets = sorted(assets_of.get(lane_id, ()))

@@ -297,6 +297,11 @@ def passes(table):
     return True, "ERROR", {}
 
 
+def built_before(module):
+    """What a run of a load does past its first build: that one waits for its approval (test_dagster_aws_code_change)."""
+    return mock.patch.object(module.code_change, "awaited", module.code_change.changed)
+
+
 def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, settled=None, step_retry=ONE_ATTEMPT, tags=None):
     """A run of load `job_id` as its job runs it, the load step and then the contract step. `verdict(table)`: (passed,
     severity, findings) of each rule of a table, as contract_checks reports every rule of each table it judges.
@@ -330,7 +335,7 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
     with mock.patch.object(collect_lane, "collect", collect), \
             mock.patch.object(collect_lane, "contract_checks",
                               lambda job_id, tables, *rest, candidates=None, settings, **named: judged(tables, candidates, settings)), \
-            mock.patch.object(collect_lane, "settle_candidates", settles), fake_boto3():
+            mock.patch.object(collect_lane, "settle_candidates", settles), built_before(module), fake_boto3():
         job = dagster.Definitions(assets=definitions, asset_checks=checks).resolve_implicit_global_asset_job_def()
         result = job.execute_in_process(instance=instance or dagster.DagsterInstance.ephemeral(), raise_on_error=False,
                                         tags=tags)
@@ -345,7 +350,7 @@ class WhatARunReports(unittest.TestCase):
         module, collect_lane = load(step_retry=step_retry)
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
-        with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
+        with mock.patch.object(collect_lane, "collect", collect), built_before(module), fake_boto3():
             return dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags), collect_lane
 
     def versions(self, result):
@@ -375,7 +380,7 @@ class WhatARunReports(unittest.TestCase):
             seen["env"] = kwargs
             return {"outcome": "changed", "state_read": None, "state_written": None, "seconds": 1.0, "report": report}
 
-        with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
+        with mock.patch.object(collect_lane, "collect", collect), built_before(module), fake_boto3():
             result = dagster.materialize([asset], raise_on_error=False)
         self.assertTrue(result.success)
         self.assertEqual(self.materialized(result), {key.to_user_string() for key in keys[:3]})
@@ -738,7 +743,7 @@ class TheConditionStartsIt(unittest.TestCase):
             outcome = {1: None, 5: collect_lane.Report(outcome=collect_lane.STOPPED)}
             if index in outcome:
                 with mock.patch.object(collect_lane, "collect", fails(outcome[index])), \
-                        fake_boto3():
+                        built_before(module), fake_boto3():
                     self.assertFalse(dagster.materialize([asset], instance=instance, raise_on_error=False).success)
 
         # 00:01 new; 00:06 waits for the tick; 00:16 and 00:31 the ticks ask again; 00:46 and 01:01: stopped, none.
@@ -768,7 +773,7 @@ class TheConditionStartsIt(unittest.TestCase):
                     asset_key=upstream, tags={"dagster/data_version": "moved"}))
             if index in (1, 3, 7):
                 with mock.patch.object(collect_lane, "collect", failed), \
-                        fake_boto3():
+                        built_before(module), fake_boto3():
                     self.assertFalse(dagster.materialize([asset], instance=instance, raise_on_error=False).success)
 
         # 00:01 new; 00:16 the tick; 00:31 and 00:46: spent, none; 00:51 the input moved; 01:01 and 01:16 the ticks.
@@ -795,7 +800,7 @@ class TheConditionStartsIt(unittest.TestCase):
                                          else collect_lane.Report(failed=f"exit {outcome}", code=outcome))
 
         with mock.patch.object(collect_lane, "collect", command), \
-                fake_boto3():
+                built_before(module), fake_boto3():
             result = dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition)
         self.assertEqual(result.success, outcome == "changed")
 

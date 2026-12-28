@@ -145,7 +145,7 @@ class UnderPipes(unittest.TestCase):
                    "FAKE_SNAPSHOTS": json.dumps(snapshots or {})}
             with mock.patch.object(collect_lane, "collect", collect), \
                     mock.patch.object(collect_lane, "contract", lambda: contract), \
-                    fake_boto3(), mock.patch.dict(os.environ, env):
+                    collectors().built_before(module), fake_boto3(), mock.patch.dict(os.environ, env):
                 return dagster.materialize([asset], instance=instance, raise_on_error=False), store
 
     def checks(self, result):

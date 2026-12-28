@@ -38,6 +38,13 @@ def changed(versions):
     return moved[0] if moved else None
 
 
+def awaited(versions):
+    """The code version the run's assets wait for an approval of, None for none: the one they `changed` to, or the one an
+    asset never settled is first built under. A first build reads as much as a rebuild and nobody priced it (coordinator
+    2026-12-28); it is told no version to rebuild under (environment), for there is nothing of another to replace."""
+    return changed(versions) or next(iter(sorted({now for now, before in versions if now is not None and before is None})), None)
+
+
 def approval(platform, job_id, tags, versions):
     """The owner's approval of a run's rebuild, its reason or "": the run's APPROVED_TAG (a run a person starts), or the
     contract's approval of the very code version the lane moved to (checks.code_changed.approved: the owner's national
@@ -46,7 +53,7 @@ def approval(platform, job_id, tags, versions):
     if tagged:
         return tagged
     entry = platform["checks"]["code_changed"].get("approved", {}).get(job_id)
-    return entry["approved"] if entry and entry["version"] == changed(versions) else ""
+    return entry["approved"] if entry and entry["version"] == awaited(versions) else ""
 
 
 def refuse_past_cost(context):
@@ -65,9 +72,16 @@ def refuse_past_cost(context):
 
 def held(lane, approved, versions):
     """The code version a lane's run is held at, None to run it: one that `rebuilds` whose assets moved to another code
-    version runs only when `approved` (definitions.APPROVED_TAG): it would rebuild under the new code, a national run
-    (owner 2026-12-17)."""
-    return None if not rebuilds(lane) or approved else changed(versions)
+    version, or were never built, runs only when `approved` (definitions.APPROVED_TAG): it would build under the new
+    code, a national run (owner 2026-12-17)."""
+    return None if not rebuilds(lane) or approved else awaited(versions)
+
+
+def refuse_in_plan(context, job_id, text):
+    """Ends a held run of the approved plan as a failure: the plan takes a run's success for its lane rebuilt
+    (approved_rebuilds.owed) and asks for the next, which would read rows the old code built."""
+    if collect_lane.PLAN_TAG in context.run.tags:
+        raise collect_lane.deterministic_failure(context, f"{job_id}: in the approved plan, not approved itself: {text}")
 
 
 def environment(lane, versions):

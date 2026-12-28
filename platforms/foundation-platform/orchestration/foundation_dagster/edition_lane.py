@@ -30,6 +30,7 @@ from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter
 
 from dagster._core.definitions.data_version import CODE_VERSION_TAG
 
+from foundation_dagster import code_change
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
 from foundation_dagster.collect_lane import EDITIONS, EXPORTS, by_edition
@@ -162,7 +163,9 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
         for an optional output materializes the asset (1.13.27), which would settle the new code."""
         if rebuild(context) is not None:
             return False
-        context.log.warning(f"{job_id}: held: its new code version needs the owner's approval")
+        text = "held: its new code version needs the owner's approval"
+        context.log.warning(f"{job_id}: {text}")
+        code_change.refuse_in_plan(context, job_id, text)
         return True
 
     @asset(key=owed_key, group_name=group, deps=deps, code_version=version, retry_policy=retry_policy, output_required=False,
