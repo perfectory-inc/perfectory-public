@@ -10,6 +10,7 @@
       "description": "The names text search serves (publisher build-search-name-versions through run-gold-versions): gold.search_name, one row a name — each industrial complex with the words said for it, each 법정동 of the newest code list at its level, each company of the factory register at its place (the register's number becomes a place at the one door, gold.place_number), each registered factory no place was found for as its register writes it (register_json) without a place, each road of the 주소정보 전자지도's road addresses (silver.juso_road_address) once in its 시군구, each 법정동 also by the names of the codes silver.legal_dong_code_current says moved into it — and the centre of its served boundary, each source read at its pin by its contract's current rows. DuckDB inside the publisher builds the whole table in one pass and the shared whole-table build appends the names whose digest moved and a removal marker for a name that left, one commit. Its one reader is the search index's sync.",
       "pipeline_graph_edges": [
         "gold-industrial-complex-profile-to-gold-search-name",
+        "gold-industrial-complex-boundary-to-gold-search-name",
         "gold-administrative-boundary-to-gold-search-name",
         "silver-legal-dong-code-to-gold-search-name",
         "gold-place-id-registry-to-gold-search-name",
@@ -118,6 +119,16 @@
         "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
       "description": "산단마다 현재 행의 이름·시도·시군구(현재 코드)·좌표를 이름 한 줄로 읽는다. 이름이 산업단지로 끝나면 공단·산단으로 부르는 말을 별칭으로 더한다."
+    },
+    {
+      "from": "gold-industrial-complex-boundary",
+      "to": "gold-search-name",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/national/search-names/document.sql"
+      ],
+      "description": "자기 경계가 없는 단지를 찾았을 때 지도가 갈 자리: 같은 단지(번호 앞 다섯 글자가 같은 전체와 구역)의 경계 가운데 하나이고, 아무 경계도 없으면 주소가 말하는 읍면동이다. 어림이라 단지 표에는 적지 않는다."
     },
     {
       "from": "gold-administrative-boundary",
