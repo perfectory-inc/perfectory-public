@@ -698,7 +698,9 @@ class TheLaneAsDeclared(unittest.TestCase):
             # load started by its inputs is a Silver or, since B5 of the Basin move, a Gold build or its bake.
             expected = {"silver", "gold"} if collect_lane.started_by_inputs(lane) else {"collect"}
             self.assertIn(tags[collect_lane.KIND_TAG], expected, job_id)
-            if "tiles" not in lane:  # held to its cost (test_every_tile_run_has_a_ceiling_at_its_own_cost)
+            # A tile lane is held to its cost (test_every_tile_run_has_a_ceiling_at_its_own_cost), a lane approved to
+            # rebuild to its approved one.
+            if "tiles" not in lane and job_id not in CONTRACT["checks"]["code_changed"]["approved"]:
                 self.assertFalse([tag for tag in tags if "runtime" in tag or "timeout" in tag], job_id)
             # No lane carries retry tags. Its failed step is retried in the run by
             # the lanes' one RetryPolicy (collect.step_retry), and Dagster's run retries take only a dead worker.

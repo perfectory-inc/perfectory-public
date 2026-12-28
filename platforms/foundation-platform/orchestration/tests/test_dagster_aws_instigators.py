@@ -21,6 +21,8 @@ class ThePauseIsOneFlag(unittest.TestCase):
                 platform = real(*args)
                 for lane in collectors.switched(collect_lane, platform["collect"]["lanes"]).values():
                     lane.pop("paused", None)
+                # An approval written stops the lanes' own sensors whatever the flag says (test_approved_rebuilds).
+                platform["checks"]["code_changed"]["approved"] = {}
                 platform["dagster"]["automation"]["paused"] = paused
                 platform["member_api"]["standing"]["paused"] = paused
                 return platform
