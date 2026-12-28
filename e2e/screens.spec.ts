@@ -62,17 +62,21 @@ test("화면의 파일을 못 받으면 어느 화면의 무엇인지 서버에 
       return send(to, line);
     };
   });
-  // Naver refuses the key of a test, which is another fault and may be told first: here its program never comes.
+  // Naver refuses the key of a test, which is another fault: here its program never comes, and the page's load, which
+  // waits for it, may not either. Once it is asked for, the page listens.
   await page.route("https://oapi.map.naver.com/**", () => {});
-  await page.goto("/listings");
-  await expect(page.getByRole("heading").first()).toBeVisible();
+  const listens = page.waitForRequest("https://oapi.map.naver.com/**");
+  await page.goto("/listings", { waitUntil: "commit" });
+  await listens;
   // As after a deployment that took this tab's files away.
   await page.route("**/_next/static/chunks/**", (route) => route.abort());
   const told = page.waitForRequest("**/api/faults");
   await page.evaluate((opened) => history.pushState(null, "", `/listings?p=${opened}`), parcel);
   await told;
-  await expect.poll(() => lines.length).toBeGreaterThan(0);
-  const line = JSON.parse(lines[0] ?? "");
+  // What stands on the map may have been on its way still: losing that is another fault, and may be told first.
+  const other = () => lines.map((line) => JSON.parse(line)).find(({ kind }) => kind !== "map_failed");
+  await expect.poll(other).toBeTruthy();
+  const line = other();
   expect(line).toMatchObject({ screen: "/listings", number: expect.stringMatching(/^\d{8}$/) });
   expect(["page_broken", "uncaught"]).toContain(line.kind);
   expect(line.at).toMatch(/^chunks\/.+\.js:\d+:\d+$/);
