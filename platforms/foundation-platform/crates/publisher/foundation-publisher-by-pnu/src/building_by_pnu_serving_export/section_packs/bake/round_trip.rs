@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use anyhow::{ensure, Context};
 
 use super::super::sections::{self, PackDocument, PackProvenance};
-use super::super::takeover::Explained;
 use super::super::{read, sample};
 use super::{BakeConfig, WithheldDocument, MAX_DIFFERING};
 use crate::by_pnu_gateway_contract::ByPnuLane;
@@ -16,36 +15,32 @@ use crate::by_pnu_pack::{Pack, PackIdentity, PackWriter};
 pub(in super::super) struct UnitCheck {
     pub(in super::super) compared: u64,
     pub(in super::super) equal: u64,
-    /// The first PNUs that did not answer as they must.
+    /// The first keys that did not answer as they must.
     pub(in super::super) differing: Vec<String>,
     pub(in super::super) candidates: Vec<String>,
     /// Documents of the dong served as pages, and the ones withheld.
     pub(in super::super) paged: u64,
     pub(in super::super) withheld: Vec<WithheldDocument>,
-    /// The switch of a takeover: documents held to their served answer, every one equal but those
-    /// whose Gold row moved across catalogs (`takeover_explained`).
-    pub(in super::super) takeover_compared: u64,
-    pub(in super::super) takeover_explained: Explained,
 }
 
 impl UnitCheck {
-    pub(super) fn tally(&mut self, pnu: &str, equal: bool) {
+    pub(super) fn tally(&mut self, key: &str, equal: bool) {
         self.compared += 1;
         if equal {
             self.equal += 1;
         } else if self.differing.len() < MAX_DIFFERING {
-            self.differing.push(pnu.to_owned());
+            self.differing.push(key.to_owned());
         }
     }
 
-    /// Refuses a dong any of whose PNUs did not answer as it must.
+    /// Refuses a dong any of whose keys did not answer as it must.
     ///
     /// # Errors
-    /// Names the dong and the first differing PNUs.
+    /// Names the dong and the first differing keys.
     pub(in super::super) fn require_equal(&self, unit: &str) -> anyhow::Result<()> {
         ensure!(
             self.equal == self.compared,
-            "legal dong {unit}: {} of {} PNUs answer from the packs as they must; differing: {:?}. \
+            "legal dong {unit}: {} of {} keys answer from the packs as they must; differing: {:?}. \
              Nothing of this dong is written",
             self.equal,
             self.compared,
@@ -89,21 +84,18 @@ pub(in super::super) fn lay_out_pack(
         gold_table: provenance.table.clone(),
         gold_iceberg_snapshot_id: provenance.iceberg_snapshot_id.clone(),
     })?;
-    for (pnu, document) in entries(documents, deleted) {
+    for (key, document) in entries(documents, deleted) {
         match document {
             Some(document) if document.more_pages.is_empty() => {
-                writer.push_document(pnu, &sections::fragment(document, section)?)?;
+                writer.push_document(key, &sections::fragment(document, section)?)?;
             }
             // A document past one request goes in as its pages.
             Some(document) => {
                 let mut pages = vec![sections::fragment(document, section)?];
                 pages.extend(document.more_pages.iter().cloned());
-                writer.push_pages(pnu, &pages)?;
+                writer.push_pages(key, &pages)?;
             }
-            None => writer.push_tombstone(pnu)?,
-        }
-        if let Some(until) = document.and_then(|document| document.superseded.as_deref()) {
-            writer.supersede(pnu, until)?;
+            None => writer.push_tombstone(key)?,
         }
     }
     writer.finish()
@@ -115,8 +107,8 @@ pub(super) fn entries<'a>(
 ) -> Vec<(&'a str, Option<&'a PackDocument>)> {
     let mut entries: Vec<(&str, Option<&PackDocument>)> = documents
         .iter()
-        .map(|document| (document.pnu.as_str(), Some(document)))
-        .chain(deleted.iter().map(|pnu| (pnu.as_str(), None)))
+        .map(|document| (document.key.as_str(), Some(document)))
+        .chain(deleted.iter().map(|key| (key.as_str(), None)))
         .collect();
     entries.sort_by(|a, b| a.0.cmp(b.0));
     entries
@@ -128,7 +120,7 @@ pub(super) fn entries<'a>(
 ///   document cuts; anything else is a format defect and stops the run.
 /// - The gateway's answer for every document, joined from the baked packs and the `served`
 ///   sections beside them (a section re-baked alone), is compared byte for byte with the object
-///   document the same row renders; every other PNU the served sections answer must not answer
+///   document the same row renders; every other key the served sections answer must not answer
 ///   as a document. Both are tallied in [`UnitCheck`], so `equal` is counted, not assumed.
 /// - Every delete answers as a tombstone.
 pub(in super::super) fn check_round_trip(
@@ -153,15 +145,15 @@ pub(in super::super) fn check_round_trip(
         let section = &laid.section;
         let pack = Pack::read(&laid.bytes)?;
         for document in &laid.documents {
-            let entry = pack.find(&document.pnu).with_context(|| {
-                format!("the {section} pack {} lost {}", laid.unit, document.pnu)
+            let entry = pack.find(&document.key).with_context(|| {
+                format!("the {section} pack {} lost {}", laid.unit, document.key)
             })?;
             ensure!(
                 pack.document(entry)?.as_deref()
                     == Some(sections::fragment(document, section)?.as_slice()),
                 "the {section} pack {} does not read back the fragment of {}",
                 laid.unit,
-                document.pnu
+                document.key
             );
             // Every page of a paged document reads back, and no other.
             ensure!(
@@ -169,7 +161,7 @@ pub(in super::super) fn check_round_trip(
                 "the {section} pack {} holds {} pages of {}, not {}",
                 laid.unit,
                 pack.page_count(entry),
-                document.pnu,
+                document.key,
                 1 + document.more_pages.len()
             );
             for (page, bytes) in (2..).zip(&document.more_pages) {
@@ -177,7 +169,7 @@ pub(in super::super) fn check_round_trip(
                     pack.page(entry, page)?.as_ref() == Some(bytes),
                     "the {section} pack {} does not read back page {page} of {}",
                     laid.unit,
-                    document.pnu
+                    document.key
                 );
             }
         }
@@ -231,7 +223,7 @@ pub(in super::super) fn check_round_trip(
     {
         let mut check = UnitCheck::default();
         for document in documents {
-            check.tally(&document.pnu, true);
+            check.tally(&document.key, true);
         }
         for pnu in deleted {
             let mut tombstone = false;
@@ -269,7 +261,7 @@ pub(in super::super) fn check_round_trip(
     };
     let mut check = UnitCheck::default();
     for document in documents {
-        let answer = match read::resolve(&packs, &document.pnu) {
+        let answer = match read::resolve(&packs, &document.key) {
             // The bake reads back what it just wrote, under this release's schema.
             Ok(read::Resolved::Document(fragments)) => read::joined_bytes(
                 lane,
@@ -280,17 +272,18 @@ pub(in super::super) fn check_round_trip(
             _ => None,
         };
         check.tally(
-            &document.pnu,
+            &document.key,
             answer.as_deref() == Some(document.bytes.as_slice()),
         );
-        if patch.is_none() && sample::is_sample_candidate_at(&document.pnu, candidates_per_million)?
+        // Drawn by its key, named by what the gateway is asked: the edge probe reads it there.
+        if patch.is_none() && sample::is_sample_candidate_at(&document.key, candidates_per_million)?
         {
-            check.candidates.push(document.pnu.clone());
+            check.candidates.push(document.path.clone());
         }
     }
     let rendered = documents
         .iter()
-        .map(|document| document.pnu.as_str())
+        .map(|document| document.key.as_str())
         .chain(deleted.iter().map(String::as_str))
         .collect::<BTreeSet<_>>();
     let mut beside = BTreeSet::new();
@@ -304,24 +297,24 @@ pub(in super::super) fn check_round_trip(
             beside.extend(
                 pack.entries
                     .iter()
-                    .map(|entry| entry.pnu.as_str())
-                    .filter(|pnu| !rendered.contains(pnu)),
+                    .map(|entry| entry.key.as_str())
+                    .filter(|key| !rendered.contains(key)),
             );
         }
     }
-    for pnu in beside {
+    for key in beside {
         let answers = !matches!(
-            read::resolve(&packs, pnu),
+            read::resolve(&packs, key),
             Ok(read::Resolved::Tombstone | read::Resolved::Absent)
         );
         if answers {
-            check.tally(pnu, false);
+            check.tally(key, false);
         }
     }
-    for pnu in deleted {
+    for key in deleted {
         ensure!(
-            matches!(read::resolve(&packs, pnu)?, read::Resolved::Tombstone),
-            "the packs do not answer {pnu} as deleted"
+            matches!(read::resolve(&packs, key)?, read::Resolved::Tombstone),
+            "the packs do not answer {key} as deleted"
         );
     }
     Ok(check)

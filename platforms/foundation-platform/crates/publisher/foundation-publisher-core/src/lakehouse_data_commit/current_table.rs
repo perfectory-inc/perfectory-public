@@ -381,8 +381,9 @@ impl LakehouseDataCommitter {
     /// records what the rows were built from); every key otherwise.
     /// A table never built is built when the parent's history at `head` holds at most the maintenance
     /// contract's `current_table_first_fill.max_history_rows`, a larger one only in a run the owner
-    /// approved ([`FIRST_BUILD_ENV`]): its first build ranks the whole history. Of a parent that
-    /// commits a 시도 at a time it waits for the last of them ([`part_way`]).
+    /// approved ([`FIRST_BUILD_ENV`]): its first build ranks the whole history. Every key at once waits
+    /// for the last 시도 of a parent that commits a 시도 at a time ([`part_way`]): before it, a table
+    /// rebuilt under another key holds some 시도 alone.
     /// The reconciler makes the table from its contract.
     pub(super) async fn follow(
         &self,
@@ -423,6 +424,14 @@ impl LakehouseDataCommitter {
         } else {
             stands_at.and_then(|stands_at| appended_since(history.metadata(), head, stands_at))
         };
+        if only.is_none() && part_way(history.metadata(), head)? {
+            println!(
+                "current-table-waits table={name} parent={} head={head} {}",
+                parent.table_name,
+                FirstBuildWaits::PartWay,
+            );
+            return Ok(());
+        }
         // Every key again for a commit of no row wrote the whole table back out (7 GB of the parcel
         // boundaries for each 시도 whose content stood).
         if !only.as_ref().is_some_and(Appended::is_empty) {

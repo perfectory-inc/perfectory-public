@@ -32,8 +32,8 @@ use serde_json::Value;
 use crate::auction_placement_stage as placement;
 use crate::input_source::Source;
 use crate::kind_versions_stage::{
-    elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
-    CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
+    elapsed, fill, input_pnus_check, is_plain, spool_by_sido, KindVersionsStage, ResultCheck,
+    RowSet, CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
 };
 use crate::onbid_kind_stage::{
     column_type, contract, load_current, load_shown_papers, name_the_shown, value,
@@ -774,25 +774,20 @@ impl KindVersionsStage for CourtAuctionKind {
         let sale = entry("sale_results", SALE_RESULT_SOURCE.as_str())?;
         let columns = "s.pnu, s._kind AS kind, s.sale_date, s.court_office_code, s.case_no, \
                        s.property_seq, s.item_seq, s.attached_via";
-        connection.execute_batch(&fill(
-            SPOOL_SQL,
-            &[
-                (
-                    "query",
-                    &format!(
-                        "SELECT {columns}, to_json({round})::VARCHAR AS entry_json FROM servable s \
-                           LEFT JOIN case_photos ph USING (court_office_code, case_no) \
-                           LEFT JOIN round_detail rd USING (court_office_code, case_no, property_seq) \
-                         WHERE s._kind = 'round' \
-                         UNION ALL \
-                         SELECT {columns}, to_json({sale})::VARCHAR AS entry_json FROM servable s \
-                         WHERE s._kind = 'sale'"
-                    ),
-                ),
-                ("dir", dir_text),
-                ("name", &format!("{ENTRIES}{suffix}")),
-            ],
-        ))?;
+        spool_by_sido(
+            connection,
+            &format!(
+                "SELECT {columns}, to_json({round})::VARCHAR AS entry_json FROM servable s \
+                   LEFT JOIN case_photos ph USING (court_office_code, case_no) \
+                   LEFT JOIN round_detail rd USING (court_office_code, case_no, property_seq) \
+                 WHERE s._kind = 'round' \
+                 UNION ALL \
+                 SELECT {columns}, to_json({sale})::VARCHAR AS entry_json FROM servable s \
+                 WHERE s._kind = 'sale'"
+            ),
+            dir_text,
+            &format!("{ENTRIES}{suffix}"),
+        )?;
         Ok(read_millis)
     }
 

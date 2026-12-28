@@ -68,15 +68,17 @@ impl Probe {
         Some(Self { state, per_million })
     }
 
-    /// A probe of `state` at `per_million` PNUs a million: the served-against-Gold check's draw (`verify`).
+    /// A probe of `state` at `per_million` documents a million: the served-against-Gold check's draw
+    /// (`verify`).
     pub(super) const fn at(state: SectionPacksState, per_million: u64) -> Self {
         Self { state, per_million }
     }
 
-    /// Whether the scan keeps `pnu` for the probe: the same draw as the gate sample, at the
-    /// probe's rate.
-    pub(super) fn keeps(&self, pnu: &str) -> bool {
-        sample::is_sample_candidate_at(pnu, self.per_million).unwrap_or(false)
+    /// Whether the scan keeps the document of `key` for the probe: the same draw as the gate
+    /// sample, at the probe's rate. Every version of a place's row has its key, so they are drawn
+    /// together and the newest is known.
+    pub(super) fn keeps(&self, key: &str) -> bool {
+        sample::is_sample_candidate_at(key, self.per_million).unwrap_or(false)
     }
 }
 
@@ -136,20 +138,14 @@ pub(super) async fn compare(
     let lane = store.lane();
     let mut by_dong: BTreeMap<String, Vec<PackDocument>> = BTreeMap::new();
     for row in rows {
-        let pnu = row
-            .get("pnu")
-            .and_then(JsonValue::as_str)
-            .context("a Gold row is missing pnu")?;
-        if !probe.keeps(pnu) {
-            continue;
-        }
         let key = renderer.key(row)?;
-        if changed.is_some_and(|changed| changed.contains(&key)) {
+        if !probe.keeps(&key) || changed.is_some_and(|changed| changed.contains(&key)) {
             continue;
         }
-        // Under its place key, in its place's birth unit, as the bake packs it.
-        let (unit, document) = renderer.placed(provenance, row)?;
-        by_dong.entry(unit).or_default().push(document);
+        by_dong
+            .entry(by_pnu_packs::unit_of(&key)?.to_owned())
+            .or_default()
+            .push(renderer.render(provenance, row)?);
     }
     let view = PackView::served(store, lane, &probe.state).await?;
     // Served answers are read as every reader reads them: under the recorded versions and the
@@ -198,7 +194,7 @@ async fn compare_dong(
     let packs = load_served_dong(store, view, dong).await?;
     let mut differing = Vec::new();
     for document in documents {
-        let same = match read::resolve(&packs, &document.pnu) {
+        let same = match read::resolve(&packs, &document.key) {
             Ok(Resolved::Document(fragments)) => {
                 match read::joined_bytes(view.lane, schemas, &fragments) {
                     Ok(served) => same_content(&served, &document.bytes)?,
@@ -209,15 +205,15 @@ async fn compare_dong(
             _ => false,
         };
         if !same {
-            differing.push(document.pnu.clone());
+            differing.push(document.key.clone());
         }
     }
     Ok((u64::try_from(documents.len())?, differing))
 }
 
 /// Every served pack of one dong: each section's base units that exist (one HEAD each) and the
-/// patches the view names. The switch of a takeover reads them too (`takeover`).
-pub(super) async fn load_served_dong(
+/// patches the view names.
+async fn load_served_dong(
     store: &ByPnuServingStore,
     view: &PackView,
     dong: &str,
@@ -242,15 +238,14 @@ pub(super) async fn load_served_dong(
 
 /// Whether two documents of the lane say the same, whatever version and snapshot stamped them.
 ///
-/// The documents are read as the values they say (`foundation_publisher_core::json_values`, the one
-/// reading the takeover verdict also holds the Gold to; rules.txt "no Spark byte emulation"): a
+/// The documents are read as the values they say (`foundation_publisher_core::json_values`): a
 /// null member is the field's absence, a number its value, an instant its time; text, members and
 /// the order of a list stay as written.
-pub(super) fn same_content(served: &[u8], rendered: &[u8]) -> anyhow::Result<bool> {
+fn same_content(served: &[u8], rendered: &[u8]) -> anyhow::Result<bool> {
     Ok(content(served)? == content(rendered)?)
 }
 
-pub(super) fn content(bytes: &[u8]) -> anyhow::Result<JsonValue> {
+fn content(bytes: &[u8]) -> anyhow::Result<JsonValue> {
     let mut document: JsonValue =
         serde_json::from_slice(bytes).context("a document is not JSON")?;
     if let Some(fields) = document.as_object_mut() {

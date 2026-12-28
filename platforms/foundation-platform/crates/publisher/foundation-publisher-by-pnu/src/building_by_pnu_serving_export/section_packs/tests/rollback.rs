@@ -313,7 +313,7 @@ async fn the_previous_state_past_a_format_change_is_one_the_gateway_reads() -> a
         &lane.work,
         (SNAPSHOT, NEXT_SNAPSHOT),
         (0, 1, 0),
-        &[PNU_A],
+        &[&key_of(PNU_A)],
         &[],
     )?;
     lane.publish_with(
@@ -429,7 +429,7 @@ async fn a_lane_of_one_generation_rolls_back_its_newest_pack_patch() -> anyhow::
         &lane.work,
         (SNAPSHOT, NEXT_SNAPSHOT),
         (0, 1, 0),
-        &[PNU_A],
+        &[&key_of(PNU_A)],
         &[],
     )?;
     lane.publish_with(
@@ -498,7 +498,7 @@ async fn a_generation_replaced_with_a_patch_on_it_rolls_back_to_both() -> anyhow
         &lane.work,
         (SNAPSHOT, NEXT_SNAPSHOT),
         (0, 1, 0),
-        &[PNU_A],
+        &[&key_of(PNU_A)],
         &[],
     )?;
     lane.publish_with(
@@ -624,12 +624,10 @@ impl Parcel {
     ) -> anyhow::Result<PathBuf> {
         let lane = Self::LANE;
         let mut passes = Vec::new();
-        for (section, rows) in lane
-            .section_packs()?
-            .sections
-            .iter()
-            .zip([documents, numbers])
-        {
+        let own_pnu = |pnu: &str| pnu.to_owned();
+        let keyed: [(&[Row], &dyn Fn(&str) -> String); 2] =
+            [(documents, &key_of), (numbers, &own_pnu)];
+        for (section, (rows, key)) in lane.section_packs()?.sections.iter().zip(keyed) {
             let config = BakeConfig {
                 lane,
                 output: self.output.clone(),
@@ -641,7 +639,7 @@ impl Parcel {
                 }),
                 upserts: patch.map(|_| {
                     rows.iter()
-                        .filter_map(|row| row["pnu"].as_str().map(str::to_owned))
+                        .filter_map(|row| row["pnu"].as_str().map(key))
                         .collect()
                 }),
                 pnu_prefix: None,
@@ -656,16 +654,7 @@ impl Parcel {
                 ..pack_provenance(snapshot)
             };
             passes.push(
-                bake::bake(
-                    &config,
-                    &self.store,
-                    &provenance,
-                    rows,
-                    &std::collections::BTreeMap::new(),
-                    &Renderer::Parcel,
-                    None,
-                )
-                .await?,
+                bake::bake(&config, &self.store, &provenance, rows, &Renderer::Parcel).await?,
             );
         }
         let index = passes.pop().context("the index pass")?;
@@ -851,7 +840,7 @@ async fn a_patch_holds_the_documents_and_the_numbers_that_changed_each_on_its_ow
             summaries,
             LATER_SNAPSHOT,
             2,
-            Some(parcel.change_set("documents-2", step, 0, &[PNU_A])?),
+            Some(parcel.change_set("documents-2", step, 0, &[&key_of(PNU_A)])?),
             Numbers {
                 snapshot: LATER_SNAPSHOT.to_owned(),
                 record_count: 3,

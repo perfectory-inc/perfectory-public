@@ -45,46 +45,44 @@ pub fn fields(lane: &PackLane) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// The key `row` answers for in `lane`: its PNU, then its key suffix when the lane has one. The
-/// bake selects, groups and writes by this key.
+/// What follows the place in the key of `row`'s document in `lane`: the lane's key suffix, or
+/// nothing where a place has one document.
 ///
 /// # Errors
-/// Refuses a row without a PNU, or without a suffix of the lane's pattern.
-pub fn key(lane: &PackLane, row: &JsonMap<String, JsonValue>) -> anyhow::Result<String> {
-    let pnu = row
-        .get("pnu")
-        .and_then(JsonValue::as_str)
-        .filter(|pnu| is_pnu(pnu))
-        .with_context(|| format!("a {} row has no PNU", lane.gold.table_name))?;
+/// Refuses a row without a suffix of the lane's pattern.
+pub fn suffix<'row>(
+    lane: &PackLane,
+    row: &'row JsonMap<String, JsonValue>,
+) -> anyhow::Result<&'row str> {
     let Some(suffix) = &lane.key_suffix else {
-        return Ok(pnu.to_owned());
+        return Ok("");
     };
-    let value = row
-        .get(suffix.column)
+    row.get(suffix.column)
         .and_then(JsonValue::as_str)
         .filter(|value| suffix.admits(value))
         .with_context(|| {
             format!(
-                "{pnu}: {} is not a {} key suffix",
-                suffix.column, lane.gold.table_name
+                "a {} row has no key suffix {}",
+                lane.gold.table_name, suffix.column
             )
-        })?;
-    Ok(format!("{pnu}{value}"))
+        })
 }
 
-/// `lane`'s document of one Gold row, and the key it answers for.
+/// `lane`'s document of one Gold row.
 ///
 /// # Errors
-/// Refuses a row without a PNU of the lane's grammar, and a content column that is absent or not
-/// JSON text.
+/// Refuses a row without a PNU, and a content column that is absent or not JSON text.
 pub fn render(
     lane: &PackLane,
     table: &str,
     iceberg_snapshot_id: &str,
     row: &JsonMap<String, JsonValue>,
-) -> anyhow::Result<(String, Vec<u8>)> {
-    let key = key(lane, row)?;
-    let pnu = key[..19].to_owned();
+) -> anyhow::Result<Vec<u8>> {
+    let pnu = row
+        .get("pnu")
+        .and_then(JsonValue::as_str)
+        .filter(|pnu| is_pnu(pnu))
+        .with_context(|| format!("a {} row has no PNU", lane.gold.table_name))?;
     let mut document = Vec::with_capacity(256);
     document.extend_from_slice(b"{\"schema_version\":");
     serde_json::to_writer(&mut document, &lane.document_schema_version)?;
@@ -93,7 +91,7 @@ pub fn render(
         document.extend_from_slice(format!(",\"schema_revision\":{revision}").as_bytes());
     }
     document.extend_from_slice(b",\"pnu\":");
-    serde_json::to_writer(&mut document, &pnu)?;
+    serde_json::to_writer(&mut document, pnu)?;
     document.extend_from_slice(b",\"source\":");
     serde_json::to_writer(
         &mut document,
@@ -124,7 +122,7 @@ pub fn render(
         serde_json::to_writer(&mut document, &value)?;
     }
     document.push(b'}');
-    Ok((key, document))
+    Ok(document)
 }
 
 /// How `lane`'s rendered document `whole` is served: whole, or as pages where the lane serves them.
@@ -308,9 +306,7 @@ mod tests {
         );
         let units =
             r#"[{"id":"u","official_price_history":[{"base_date":"20250101","price_won":7}]}]"#;
-        let (key, bytes) = render(lane, "gold.unit_price", "999990000000000001", &row(units))?;
-        // The key is the PNU then the building id; the document names both.
-        assert_eq!(key, format!("9999900000100000000{BUILDING}"));
+        let bytes = render(lane, "gold.unit_price", "999990000000000001", &row(units))?;
         assert_eq!(
             String::from_utf8(bytes.clone())?,
             format!(
@@ -320,7 +316,7 @@ mod tests {
                 lane.document_schema_version
             )
         );
-        let (_, again) = render(lane, "gold.unit_price", "999990000000000001", &row(units))?;
+        let again = render(lane, "gold.unit_price", "999990000000000001", &row(units))?;
         assert_eq!(bytes, again);
         check(lane, &lane.document_schema_version, &bytes)
     }
@@ -330,6 +326,7 @@ mod tests {
         // A unit-price row without a building id, or with one outside the
         // contract's pattern (a slash would split the request path), has no key.
         let lane = lane()?;
+        assert_eq!(suffix(lane, &row("[]"))?, BUILDING);
         for bad in [
             JsonValue::Null,
             "".into(),
@@ -338,10 +335,10 @@ mod tests {
         ] {
             let mut row = row("[]");
             row.insert("building_id".to_owned(), bad.clone());
-            assert!(key(lane, &row).is_err(), "{bad}");
+            assert!(suffix(lane, &row).is_err(), "{bad}");
             assert!(render(lane, "t", "1", &row).is_err(), "{bad}");
         }
-        let (_, bytes) = render(lane, "t", "1", &row("[]"))?;
+        let bytes = render(lane, "t", "1", &row("[]"))?;
         let mut without: JsonValue = serde_json::from_slice(&bytes)?;
         without
             .as_object_mut()
@@ -353,12 +350,12 @@ mod tests {
             &serde_json::to_vec(&without)?
         )
         .is_err());
-        // A lane keyed by PNU alone keeps the PNU as its key.
+        // A lane with one document a parcel has none.
         let energy = ByPnuLane::named("parcel-energy")?
             .and_then(ByPnuLane::pack_lane)
             .context("the contract names the energy lane")?;
         assert!(energy.key_suffix.is_none());
-        assert_eq!(key(energy, &row("[]"))?, "9999900000100000000");
+        assert_eq!(suffix(energy, &row("[]"))?, "");
         Ok(())
     }
 
@@ -383,7 +380,7 @@ mod tests {
             ),
         ] {
             row.insert("attached_via".to_owned(), via);
-            let (_, bytes) = render(lane, "gold.parcel_energy_use", "1", &row)?;
+            let bytes = render(lane, "gold.parcel_energy_use", "1", &row)?;
             let text = String::from_utf8(bytes.clone())?;
             assert!(
                 text.ends_with(&format!(
@@ -433,7 +430,7 @@ mod tests {
             .to_string()
             .into(),
         );
-        Ok(render(auctions()?, "gold.parcel_public_auction", "1", &row)?.1)
+        render(auctions()?, "gold.parcel_public_auction", "1", &row)
     }
 
     fn auctions() -> anyhow::Result<&'static PackLane> {
@@ -514,7 +511,7 @@ mod tests {
             br#"{"schema_version":"other","pnu":"9999900000100000000"}"#
         )
         .is_err());
-        let (_, bytes) = render(lane, "t", "1", &row("[]"))?;
+        let bytes = render(lane, "t", "1", &row("[]"))?;
         let mut without: JsonValue = serde_json::from_slice(&bytes)?;
         without
             .as_object_mut()

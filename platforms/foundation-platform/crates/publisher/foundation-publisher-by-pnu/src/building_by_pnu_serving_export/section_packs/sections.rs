@@ -1,7 +1,7 @@
-//! What a lane's pack holds per PNU (superseding the earlier split).
+//! What a lane's pack holds per document (superseding the earlier split).
 //!
-//! One section, `documents`: each PNU's served document whole, the exact bytes the object lane
-//! served. The Worker answers a PNU with that one gzip member as it is (`Content-Encoding: gzip`),
+//! One section, `documents`: each served document whole, the exact bytes the object lane
+//! served. The Worker answers a request with that one gzip member as it is (`Content-Encoding: gzip`),
 //! without decompressing or parsing anything: the earlier split of the building document into
 //! `buildings`, `floors`, `units` and `unit_prices` made the Worker gunzip, parse, join and
 //! re-serialise four fragments per request, which cost more CPU than the Workers plan allows.
@@ -15,6 +15,7 @@
 //! exactly what an object would have held.
 
 use anyhow::{ensure, Context};
+use foundation_shared_kernel::{ids::PlaceId, pnu::is_pnu};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
@@ -30,10 +31,8 @@ pub const DOCUMENTS: &str = "documents";
 pub const KNOWN_SECTIONS: [&str; 1] = [DOCUMENTS];
 /// The place a Gold row's document is of, decided by the one resolver.
 const PLACE_ID: &str = "place_id";
-/// The place's birth unit, decided with it (`place_id_join::fill_place_units`).
+/// The dong the place was born under, decided with it.
 const PLACE_UNIT: &str = "place_unit";
-/// The day the row's PNU stopped being its place's newest code; null while it is.
-const PLACE_CODE_UNTIL: &str = "place_code_until";
 
 /// Refuses a contract whose section list for `lane` is not exactly what this file cuts, with
 /// `documents` as the anchor: a section nobody bakes would 503 every request, and a section the
@@ -74,49 +73,50 @@ pub fn gold_table(lane: ByPnuLane) -> &'static LakehouseTableContract {
     lane.gold()
 }
 
-/// One PNU's served document: its bytes, exactly as the object lane served them.
+/// One served document: its bytes, exactly as the object lane served them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PackDocument {
-    pub pnu: String,
-    /// What the key's own path answers: the document whole, or page 1 of it.
+    /// What it is packed under: its place's key ([`by_pnu_packs::place_key`]), or in the `places`
+    /// index a number.
+    pub key: String,
+    /// What the gateway is asked for it by, after the lane's path prefix: the row's PNU, then `/`
+    /// and the lane's key suffix where it has one.
+    pub path: String,
+    /// What the path answers: the document whole, or page 1 of it.
     pub bytes: Vec<u8>,
     /// Pages 2.. of a document served as pages; empty for one served whole.
     pub more_pages: Vec<Vec<u8>>,
     /// Why the document is withheld; `bytes` is then the page that says so.
     pub withheld: Option<String>,
-    /// The day the row's PNU stopped being its place's newest code (`place_code_until`).
-    ///
-    /// `None` while it is the newest.
-    pub superseded: Option<String>,
 }
 
 impl PackDocument {
     /// A document served whole.
-    pub fn whole(pnu: String, bytes: Vec<u8>) -> Self {
+    pub fn whole(key: String, path: String, bytes: Vec<u8>) -> Self {
         Self {
-            pnu,
+            key,
+            path,
             bytes,
             more_pages: Vec::new(),
             withheld: None,
-            superseded: None,
         }
     }
 
     /// A document as `served` says: whole, its pages, or the page saying why it is withheld.
-    fn served(pnu: String, served: Served) -> anyhow::Result<Self> {
+    fn served(key: String, path: String, served: Served) -> anyhow::Result<Self> {
         Ok(match served {
-            Served::Whole(bytes) => Self::whole(pnu, bytes),
+            Served::Whole(bytes) => Self::whole(key, path, bytes),
             Served::Pages(pages) => {
                 let mut pages = pages.into_iter();
                 let first = pages.next().context("a paged document has a first page")?;
                 Self {
                     more_pages: pages.collect(),
-                    ..Self::whole(pnu, first)
+                    ..Self::whole(key, path, first)
                 }
             }
             Served::Withheld { page, reason } => Self {
                 withheld: Some(reason),
-                ..Self::whole(pnu, page)
+                ..Self::whole(key, path, page)
             },
         })
     }
@@ -129,6 +129,41 @@ pub struct PackProvenance {
     pub iceberg_snapshot_id: String,
     pub metadata_location: String,
     pub manifest_list_location: String,
+}
+
+/// The number a Gold row is asked by, and the place its document is packed under.
+struct Placed<'row> {
+    pnu: &'row str,
+    unit: &'row str,
+    place_id: &'row str,
+}
+
+impl<'row> Placed<'row> {
+    /// The place the resolver decided when the Gold was built; the bake only reads it.
+    ///
+    /// # Errors
+    /// Refuses a row without a PNU, and one the resolver has not placed.
+    fn of(row: &'row JsonMap<String, JsonValue>) -> anyhow::Result<Self> {
+        let text = |column: &str| row.get(column).and_then(JsonValue::as_str);
+        let pnu = text("pnu")
+            .filter(|pnu| is_pnu(pnu))
+            .context("a Gold row has no PNU")?;
+        let place_id = text(PLACE_ID)
+            .filter(|place| PlaceId::parse(place).is_some())
+            .with_context(|| format!("{pnu} has no place id: the resolver placed no row of it"))?;
+        // A dong of the contract's length, never a part.
+        let unit = text(PLACE_UNIT)
+            .filter(|unit| !unit.contains('-'))
+            .with_context(|| {
+                format!("{pnu} has no place unit: the resolver placed no row of it")
+            })?;
+        by_pnu_packs::check_unit(unit)?;
+        Ok(Self {
+            pnu,
+            unit,
+            place_id,
+        })
+    }
 }
 
 /// Renders a lane's documents from its Gold rows with the lane's object export builder.
@@ -152,87 +187,46 @@ impl Renderer {
         }
     }
 
-    /// The key a row answers for: its PNU, or for a lane keyed narrower than a PNU its PNU and
-    /// key suffix. The bake selects and refuses duplicates by it.
+    /// The key a row's document is packed under: the dong its place was born under, the place, then
+    /// the lane's key suffix. The bake selects, groups and refuses duplicates by it.
     ///
     /// # Errors
-    /// Refuses a row without a PNU, or without the lane's key suffix.
+    /// Refuses a row the resolver has not placed, and one without the lane's key suffix.
     pub(crate) fn key(&self, row: &JsonMap<String, JsonValue>) -> anyhow::Result<String> {
+        let placed = Placed::of(row)?;
+        Ok(by_pnu_packs::place_key(
+            placed.unit,
+            placed.place_id,
+            self.suffix(row)?,
+        ))
+    }
+
+    fn suffix<'row>(&self, row: &'row JsonMap<String, JsonValue>) -> anyhow::Result<&'row str> {
         match self {
-            Self::Pack(lane) => pack_lane_document::key(lane, row),
-            Self::Building | Self::Parcel => row
-                .get("pnu")
-                .and_then(JsonValue::as_str)
-                .map(str::to_owned)
-                .context("a Gold row is missing pnu"),
+            Self::Pack(lane) => pack_lane_document::suffix(lane, row),
+            Self::Building | Self::Parcel => Ok(""),
         }
-    }
-
-    /// Where a row's document is packed (PR 6).
-    ///
-    /// Its place's birth unit and its place key ([`by_pnu_packs::place_key`]). The resolver decided
-    /// both at the Gold build; the bake only reads them, and refuses a row the resolver has not
-    /// placed.
-    ///
-    /// # Errors
-    /// Refuses a row without a place id of a UUID's length or a birth unit of the contract's
-    /// grammar, and what [`Self::key`] refuses.
-    pub(crate) fn address(
-        &self,
-        row: &JsonMap<String, JsonValue>,
-    ) -> anyhow::Result<(String, String)> {
-        let key = self.key(row)?;
-        let place = row
-            .get(PLACE_ID)
-            .and_then(JsonValue::as_str)
-            .filter(|place| place.len() == by_pnu_packs::PLACE_ID_CHARS)
-            .with_context(|| format!("{key} has no place id: the resolver placed no row of it"))?;
-        let unit = place_unit(row, &key)?;
-        let packed = by_pnu_packs::place_key(&unit, place, &key);
-        Ok((unit, packed))
-    }
-
-    /// A row's document as it is packed.
-    ///
-    /// [`Self::render`] under its place key, marked superseded when its PNU is no longer its
-    /// place's newest code, with the birth unit it goes under.
-    ///
-    /// # Errors
-    /// What [`Self::address`] and [`Self::render`] refuse, a document of another key than its
-    /// row's, and an end day that is not a day.
-    pub(crate) fn placed(
-        &self,
-        provenance: &PackProvenance,
-        row: &JsonMap<String, JsonValue>,
-    ) -> anyhow::Result<(String, PackDocument)> {
-        let (unit, key) = self.address(row)?;
-        let mut document = self.render(provenance, row)?;
-        ensure!(
-            by_pnu_packs::pnu_of(&key) == by_pnu_packs::pnu_of(&document.pnu)
-                && key.ends_with(document.pnu.as_str()),
-            "the document of {key} is rendered under {}",
-            document.pnu
-        );
-        document.pnu = key;
-        document.superseded = match row.get(PLACE_CODE_UNTIL) {
-            None | Some(JsonValue::Null) => None,
-            Some(JsonValue::String(day)) => Some(day.get(..10).unwrap_or(day).to_owned()),
-            Some(other) => anyhow::bail!("{} names place_code_until {other}", document.pnu),
-        };
-        Ok((unit, document))
     }
 
     /// One row's served document, held to its lane's registered schema (2026-12-15
     /// addendum): every document the bake writes passes here.
     ///
     /// # Errors
-    /// Refuses a row the lane's object export would refuse, or whose document its schema refuses.
+    /// Refuses a row [`Self::key`] refuses or the lane's object export would refuse, and one whose
+    /// document its schema refuses.
     pub fn render(
         &self,
         provenance: &PackProvenance,
         row: &JsonMap<String, JsonValue>,
     ) -> anyhow::Result<PackDocument> {
-        match self {
+        let key = self.key(row)?;
+        let (pnu, suffix) = (Placed::of(row)?.pnu, self.suffix(row)?);
+        let path = if suffix.is_empty() {
+            pnu.to_owned()
+        } else {
+            format!("{pnu}/{suffix}")
+        };
+        let served = match self {
             Self::Building => {
                 let provenance = building_document::GoldSnapshotProvenance {
                     table: provenance.table.clone(),
@@ -240,9 +234,7 @@ impl Renderer {
                     metadata_location: provenance.metadata_location.clone(),
                     manifest_list_location: provenance.manifest_list_location.clone(),
                 };
-                let document = building_document::document(&provenance, row)?;
-                let served = building_document::served(&document)?;
-                PackDocument::served(document.pnu, served)
+                building_document::served(&building_document::document(&provenance, row)?)?
             }
             Self::Parcel => {
                 let provenance = parcel_document::GoldSnapshotProvenance {
@@ -251,16 +243,16 @@ impl Renderer {
                     metadata_location: provenance.metadata_location.clone(),
                     manifest_list_location: provenance.manifest_list_location.clone(),
                 };
-                let artifact = parcel_document::build(&provenance, row)?;
+                let whole = parcel_document::build(&provenance, row)?.body;
                 crate::schema_registry::hold_lane_document(
                     ByPnuLane::Parcel.name(),
-                    &artifact.pnu,
-                    &artifact.body,
+                    &path,
+                    &whole,
                 )?;
-                Ok(PackDocument::whole(artifact.pnu, artifact.body))
+                Served::Whole(whole)
             }
             Self::Pack(lane) => {
-                let (pnu, whole) = pack_lane_document::render(
+                let whole = pack_lane_document::render(
                     lane,
                     &provenance.table,
                     &provenance.iceberg_snapshot_id,
@@ -268,50 +260,30 @@ impl Renderer {
                 )?;
                 crate::schema_registry::hold_lane_document(
                     ByPnuLane::Pack(lane).name(),
-                    &pnu,
+                    &path,
                     &whole,
                 )?;
-                PackDocument::served(pnu, pack_lane_document::served(lane, whole)?)
+                pack_lane_document::served(lane, whole)?
             }
-        }
+        };
+        PackDocument::served(key, path, served)
     }
 }
 
-/// A row's birth unit: a dong code of the contract's length, never a part.
-fn place_unit(row: &JsonMap<String, JsonValue>, key: &str) -> anyhow::Result<String> {
-    let unit = row
-        .get(PLACE_UNIT)
-        .and_then(JsonValue::as_str)
-        .filter(|unit| !unit.contains('-'))
-        .with_context(|| format!("{key} has no place unit: the resolver placed no row of it"))?;
-    by_pnu_packs::check_unit(unit)?;
-    Ok(unit.to_owned())
-}
-
-/// A number's entry of the `places` index section, with the dong it is packed under.
-///
-/// The row's PNU, keyed by itself, answering its place id and birth unit. A Worker that is asked
-/// for a PNU reads it first, then the place's documents under that unit.
+/// A number's entry of the `places` index section: keyed by itself, answering its place and the
+/// dong the place was born under. A Worker that is asked for a PNU reads it first, then the
+/// place's document under that dong.
 ///
 /// # Errors
-/// Refuses a row without a PNU, a place id or a birth unit.
-pub fn places_entry(row: &JsonMap<String, JsonValue>) -> anyhow::Result<(String, PackDocument)> {
-    let pnu = row
-        .get("pnu")
-        .and_then(JsonValue::as_str)
-        .filter(|pnu| foundation_shared_kernel::pnu::is_pnu(pnu))
-        .context("a row of numbers has no PNU")?;
-    let place = row
-        .get(PLACE_ID)
-        .and_then(JsonValue::as_str)
-        .filter(|place| place.len() == by_pnu_packs::PLACE_ID_CHARS)
-        .with_context(|| format!("{pnu} has no place id: the resolver placed no row of it"))?;
-    let unit = place_unit(row, pnu)?;
-    let bytes = serde_json::to_vec(&serde_json::json!({PLACE_ID: place, PLACE_UNIT: unit}))?;
-    Ok((
-        by_pnu_packs::unit_of(pnu)?.to_owned(),
-        PackDocument::whole(pnu.to_owned(), bytes),
-    ))
+/// Refuses a row without a PNU, and one the resolver has not placed.
+pub fn places_entry(row: &JsonMap<String, JsonValue>) -> anyhow::Result<PackDocument> {
+    let Placed {
+        pnu,
+        unit,
+        place_id,
+    } = Placed::of(row)?;
+    let bytes = serde_json::to_vec(&serde_json::json!({PLACE_ID: place_id, PLACE_UNIT: unit}))?;
+    Ok(PackDocument::whole(pnu.to_owned(), pnu.to_owned(), bytes))
 }
 
 /// The bytes one section holds for `document`.

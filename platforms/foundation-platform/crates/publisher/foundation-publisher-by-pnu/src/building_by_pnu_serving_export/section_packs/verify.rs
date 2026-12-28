@@ -1,8 +1,8 @@
 //! `verify-<lane>-served-against-gold`: one area's sample of Gold held to what the lane serves.
 //!
-//! The launch check of what a screen reads: a seeded sample of the current Gold rows under one PNU
-//! prefix (`PNU_PREFIX`, a 시도's two digits or a 시군구's five), read at the snapshot the served packs reflect (it is
-//! pinned), rendered as the bake renders them and held twice:
+//! The launch check of what a screen reads: a seeded sample of the current Gold rows whose place was
+//! born under one prefix (`PNU_PREFIX`, a 시도's two digits or a 시군구's five), read at the snapshot the
+//! served packs reflect (it is pinned), rendered as the bake renders them and held twice:
 //!
 //! - to the document the lane's packs serve, read as every reader reads them (the expansion
 //!   probe's comparison: the version stamp and the source snapshot set aside, a null read as absent);
@@ -18,7 +18,6 @@ use std::path::PathBuf;
 use anyhow::{ensure, Context};
 use foundation_publisher_core::pipes::ServedVsGold;
 use foundation_shared_kernel::settings;
-use serde_json::Value as JsonValue;
 
 use super::bake::{self, BakeConfig, Pass, TableReader, DEFAULT_MAX_CONCURRENCY};
 use super::expansion::{self, Probe};
@@ -138,14 +137,9 @@ pub async fn verify(
         sample_candidates_per_million: None,
         progress: None,
     };
-    // By `pnu`, not the documents' `place_unit`: the versions table is partitioned by the PNU's
-    // 시도 (truncate(2, pnu)), while `place_unit` is nullable (a removal marker, an unplaced row), so a
-    // file holding one null has no bounds to skip by and the 시도's check read the whole nation's
-    // table (Incheon, 2026-12-18: stopped at its 28 minutes).
-    let (rows, _, _, _) = bake::scan(
+    let (rows, _, _) = bake::scan(
         &config,
         Pass::Documents,
-        "pnu",
         &renderer,
         &lakehouse,
         &snapshot,
@@ -163,17 +157,14 @@ pub async fn verify(
         DEFAULT_MAX_CONCURRENCY,
     )
     .await?;
-    let mut keys = Vec::new();
+    let mut asked = Vec::new();
     for row in &rows {
-        let pnu = row
-            .get("pnu")
-            .and_then(JsonValue::as_str)
-            .unwrap_or_default();
-        if probe.keeps(pnu) && keys.len() < LIVE_SAMPLE {
-            keys.push(renderer.placed(&provenance, row)?.1.pnu);
+        if asked.len() < LIVE_SAMPLE && probe.keeps(&renderer.key(row)?) {
+            let document = renderer.render(&provenance, row)?;
+            asked.push((document.path, document.key));
         }
     }
-    let live = live::hold(store, base_url, &keys).await?;
+    let live = live::hold(store, base_url, &asked).await?;
     if !live.failures.is_empty() {
         tracing::warn!(failures = ?live.failures, "live answers that failed");
     }
@@ -184,7 +175,7 @@ pub async fn verify(
         gold_snapshot: gold,
         compared: compared.compared,
         equal: compared.equal,
-        live_asked: u64::try_from(keys.len())?,
+        live_asked: u64::try_from(asked.len())?,
         live_answered: u64::try_from(live.answered)?,
         live_drifted: u64::try_from(live.drifted.len())?,
         live_failed: u64::try_from(live.failures.len())?,

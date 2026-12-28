@@ -31,54 +31,36 @@ const MAX_CONCURRENCY: usize = 256;
 /// have beside a fold. The building lane shares the cap and the unit.
 const MAX_ROWS_PER_RUN: usize = 900_000;
 
-/// Reads the one-PNU-per-line allowlist that scopes a rehearsal or a single-building proof run.
-fn read_pnu_allowlist(path: &Path) -> anyhow::Result<BTreeSet<String>> {
-    let raw = std::fs::read_to_string(path)
-        .with_context(|| format!("failed to read the PNU allowlist {}", path.display()))?;
-    let allowlist = raw
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(ToOwned::to_owned)
-        .collect::<BTreeSet<_>>();
-    ensure!(
-        !allowlist.is_empty(),
-        "the PNU allowlist {} names no buildings",
-        path.display()
-    );
-    Ok(allowlist)
-}
-
-/// Applies the allowlist and refuses duplicate keys: one key must resolve to one document. A row's key
-/// is its PNU, or a PNU and a key suffix, so both speak the key the packs are written by.
+/// Applies the allowlist and refuses duplicate keys: one key must resolve to one document. Both
+/// speak the key the packs are written by.
 pub(crate) fn select_rows_by<'a>(
     rows: &'a [JsonMap<String, JsonValue>],
     allowlist: Option<&BTreeSet<String>>,
-    pnu_prefix: Option<&str>,
+    prefix: Option<&str>,
     key_of: impl Fn(&JsonMap<String, JsonValue>) -> anyhow::Result<String>,
 ) -> anyhow::Result<Vec<&'a JsonMap<String, JsonValue>>> {
     let mut seen = BTreeSet::new();
     let mut selected = Vec::new();
     for row in rows {
-        let pnu = key_of(row)?;
-        if allowlist.is_none_or(|list| list.contains(&pnu)) {
+        let key = key_of(row)?;
+        if allowlist.is_none_or(|list| list.contains(&key)) {
             selected.push(row);
         }
         ensure!(
-            seen.insert(pnu.clone()),
-            Refused(format!("Gold snapshot carries more than one row for {pnu}"))
+            seen.insert(key.clone()),
+            Refused(format!("Gold snapshot carries more than one row for {key}"))
         );
     }
     if let Some(list) = allowlist {
         let missing = list
             .iter()
-            .filter(|pnu| pnu_prefix.is_none_or(|prefix| pnu.starts_with(prefix)))
-            .filter(|pnu| !seen.contains(*pnu))
+            .filter(|key| prefix.is_none_or(|prefix| key.starts_with(prefix)))
+            .filter(|key| !seen.contains(*key))
             .collect::<Vec<_>>();
         ensure!(
             missing.is_empty(),
             Refused(format!(
-                "the PNU allowlist names keys absent from the Gold snapshot: {missing:?}"
+                "the allowlist names keys absent from the Gold snapshot: {missing:?}"
             ))
         );
     }

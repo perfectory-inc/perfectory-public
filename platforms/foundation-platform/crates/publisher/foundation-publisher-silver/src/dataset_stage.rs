@@ -28,6 +28,7 @@ use crate::{
         current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX,
         CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
     },
+    place_door::NUMBERS_SOURCE,
     place_id_join::{official_pnus_sql, BRIDGE_SOURCE},
     row_fold::{changed_keys_sql, content_columns},
 };
@@ -35,13 +36,15 @@ use crate::{
 /// The version of the rows this module shapes: raise it in the change that changes a row here.
 pub const CODE_VERSION: &str = "1";
 
-/// The columns of a content row this module or the driver writes, not the dataset's SQL.
+/// The columns of a content row this module or the driver writes, not the dataset's SQL. Of a table kept per place
+/// `pnu` is one more: the number the place shows.
 const WRITTEN_HERE: [&str; 4] = ["attached_via", "place_id", "place_unit", "place_code_until"];
 
 /// The tables the driver and this module leave beside the inputs: no input takes one's name.
-const TAKEN_NAMES: [&str; 8] = [
+const TAKEN_NAMES: [&str; 9] = [
     "source",
     "served",
+    "numbers",
     "document",
     "places",
     "built",
@@ -79,13 +82,24 @@ SELECT document.*, @attached@places.place_id, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
 FROM document LEFT JOIN @place_ids@ places USING (pnu) WHERE @targets@@placed@";
 
+/// [`BUILD_SQL`] of a table kept per place: a document is its place's, and the number it shows is the place's own.
+const BUILD_BY_PLACE_SQL: &str = "\
+INSERT INTO built BY NAME \
+WITH @parcels@document AS (\n@sql@\n) \
+SELECT document.*, places.pnu, places.place_unit, \
+  sha256(to_json({@content@, 'place_id': place_id, 'pnu': places.pnu, 'place_unit': places.place_unit})::VARCHAR) \
+    AS row_digest, \
+  '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
+FROM document JOIN served places USING (place_id) WHERE @targets@";
+
 /// `dataset.yaml`. The list of its fields is closed: an unknown one is refused.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Definition {
     /// The table the dataset writes.
     pub(crate) table: String,
-    /// The table's row key.
+    /// The table's row key. One that begins with `place_id` is a table kept per place ([`crate::place_door`]): the SQL
+    /// reads and returns `place_id` where that of one begun with `pnu` reads and returns `pnu`.
     pub(crate) key: Vec<String>,
     /// How a run is cut into the parts that carry state.
     pub(crate) split: Split,
@@ -208,6 +222,7 @@ struct Lookup {
 #[derive(Debug)]
 pub struct DatasetStage {
     contract: &'static LakehouseTableContract,
+    by_place: bool,
     section: &'static str,
     /// The name the SQL reads the served parcels under, when it does.
     parcels: Option<String>,
@@ -484,11 +499,13 @@ impl DatasetStage {
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
+        let by_place = key.first().is_some_and(|first| first == "place_id");
         ensure!(
             split == Split::Sido
-                && key.first().is_some_and(|first| first == "pnu")
+                && (by_place || key.first().is_some_and(|first| first == "pnu"))
                 && own_key.is_some_and(|own| key == own),
-            "{table} is split by 시도, so its key begins with the parcel's pnu: not {key:?}, the contract's is {own_key:?}"
+            "{table} is split by 시도, so its key begins with the parcel's place_id or pnu: not {key:?}, the contract's \
+             is {own_key:?}"
         );
         ensure!(
             removed_when.is_none() && parcel.is_none(),
@@ -541,6 +558,7 @@ impl DatasetStage {
         let sql = beside(sql, &held.into_values().collect::<Vec<_>>());
         Ok(Self {
             contract,
+            by_place,
             section,
             parcels,
             reads: rows,
@@ -567,7 +585,7 @@ impl DatasetStage {
     fn returned(&self) -> Vec<&'static str> {
         content_columns(self.contract)
             .into_iter()
-            .filter(|column| !WRITTEN_HERE.contains(column))
+            .filter(|column| !WRITTEN_HERE.contains(column) && !(self.by_place && *column == "pnu"))
             .collect()
     }
 }
@@ -754,13 +772,29 @@ impl KindVersionsStage for DatasetStage {
             }
         }
         inputs.extend(self.lookups.iter().map(|lookup| lookup.source));
-        inputs.extend([CODE_CHANGE_SOURCE.as_str(), BRIDGE_SOURCE.as_str()]);
+        if self.by_place {
+            inputs.push(NUMBERS_SOURCE.as_str());
+        } else {
+            inputs.extend([CODE_CHANGE_SOURCE.as_str(), BRIDGE_SOURCE.as_str()]);
+        }
         inputs.extend(&self.pins);
         inputs
     }
 
+    fn whole_table_inputs(&self) -> Vec<&'static str> {
+        if self.by_place {
+            Vec::new()
+        } else {
+            vec![CODE_CHANGE_SOURCE.as_str()]
+        }
+    }
+
     fn row_sets(&self) -> Vec<RowSet> {
         self.reads.clone()
+    }
+
+    fn by_place(&self) -> bool {
+        self.by_place
     }
 
     fn carries_place_id(&self) -> bool {
@@ -931,20 +965,15 @@ impl KindVersionsStage for DatasetStage {
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
-        // The driver adds the place's unit and code period after the build, and the version columns
-        // when it appends.
+        // The driver adds the place's unit and code period after the build of a table kept per number, and the
+        // version columns when it appends.
         let columns = self
             .contract
             .columns
             .iter()
             .filter(|column| {
-                ![
-                    "place_unit",
-                    "place_code_until",
-                    GOLD_VERSION_SEQ_COLUMN,
-                    GOLD_VERSIONS_REMOVAL_COLUMN,
-                ]
-                .contains(&column.name)
+                ![GOLD_VERSION_SEQ_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN].contains(&column.name)
+                    && (self.by_place || !["place_unit", "place_code_until"].contains(&column.name))
             })
             .map(|column| {
                 duckdb_type(column.logical_type)
@@ -976,10 +1005,10 @@ impl KindVersionsStage for DatasetStage {
             .map(|column| format!("'{column}': {column}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let targets = if all {
-            "TRUE"
-        } else {
-            "pnu IN (SELECT pnu FROM targets)"
+        let targets = match (all, self.by_place) {
+            (true, _) => "TRUE",
+            (false, true) => "place_id IN (SELECT place_id FROM targets)",
+            (false, false) => "pnu IN (SELECT pnu FROM targets)",
         };
         let parcels = self.parcels.as_ref().map_or_else(String::new, |name| {
             if self.reads_legal_dong() {
@@ -999,7 +1028,11 @@ impl KindVersionsStage for DatasetStage {
             .any(|column| column.name == "attached_via");
         connection
             .execute_batch(&fill(
-                BUILD_SQL,
+                if self.by_place {
+                    BUILD_BY_PLACE_SQL
+                } else {
+                    BUILD_SQL
+                },
                 &[
                     ("content", &content),
                     ("source_snapshot_id", source_snapshot_id),

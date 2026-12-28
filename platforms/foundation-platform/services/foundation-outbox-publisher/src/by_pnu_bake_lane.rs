@@ -48,12 +48,10 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::{
-    numbers, takeover_report,
-};
+use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::numbers;
 use foundation_publisher_by_pnu::{by_pnu_serving_manifest_publish, by_pnu_serving_pins::pins_at};
 use foundation_publisher_core::{
-    by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
+    by_pnu_gateway_contract::ByPnuLane,
     code_change,
     lakehouse_catalog::{CatalogSettings, TokenHandover},
     pipes,
@@ -133,7 +131,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         heads_unwarmed: Some(0),
         ..pipes::Findings::default()
     };
-    let (mut takeover, mut rebuilt_under, mut rolled_back) = (None, None, None);
+    let (mut rebuilt_under, mut rolled_back) = (None, None);
     // An attended run that names a 시도 holds a sample of its Gold rows to what is served, the launch
     // check, and bakes nothing.
     let word = match settings::one(&format!("{PREFIX}_VERIFY_SIDO"))? {
@@ -141,17 +139,11 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
             findings.served_vs_gold = Some(bake.verify(&sido)?);
             "unchanged"
         }
-        None => bake.run(
-            &mut findings,
-            &mut takeover,
-            &mut rebuilt_under,
-            &mut rolled_back,
-        )?,
+        None => bake.run(&mut findings, &mut rebuilt_under, &mut rolled_back)?,
     };
     // The Gold head it read and what the served packs reflect at its end: the shared check
     // served_current fails when a run left them apart (orchestration/foundation_dagster/findings.py, W134).
-    // A takeover's switch: what it compared, kept with the run.
-    let mut summary = serde_json::json!({ "findings": findings, "takeover": takeover });
+    let mut summary = serde_json::json!({ "findings": findings });
     if let Some(version) = rebuilt_under {
         summary[code_change::REBUILT_UNDER] = version.into();
     }
@@ -212,7 +204,6 @@ impl Lane {
     fn run(
         &self,
         findings: &mut pipes::Findings,
-        takeover: &mut Option<Value>,
         rebuilt_under: &mut Option<String>,
         rolled_back: &mut Option<String>,
     ) -> anyhow::Result<&'static str> {
@@ -388,13 +379,6 @@ impl Lane {
         let (plan_path, queue) = match mode {
             Mode::Full => {
                 export_env.push((self.env("PACK_GENERATION"), generation.to_string().into()));
-                // A takeover across catalogs explains its differences by the served Basin table
-                // the run names.
-                for name in BASIN_SETTINGS {
-                    if let Some(value) = settings::one(&format!("{PREFIX}_{name}"))? {
-                        export_env.push((self.env(name), value.into()));
-                    }
-                }
                 let plan_path = self.state.join(SHARD_PLAN);
                 let queue = if plan_path.is_file() {
                     lines(&plan_path)?
@@ -509,21 +493,6 @@ impl Lane {
         if mode != Mode::Full {
             publish_env.extend(self.change_paths(&run)?);
         }
-        // Before the publish, whose verdict may refuse the switch: what it compared is read either way.
-        *takeover = takeover_report(shards.iter().map(|(_, summary)| summary))?;
-        if let Some(report) = takeover.as_ref() {
-            self.log(&format!(
-                "the switch from {} compared {} documents; {} moved ({} added, {} removed)",
-                report["served_table"].as_str().unwrap_or_default(),
-                report["compared"],
-                report["documents"],
-                report["added"],
-                report["removed"]
-            ));
-            for line in report["report"].as_array().into_iter().flatten() {
-                self.log(&format!("  {}", line.as_str().unwrap_or_default()));
-            }
-        }
         self.every_number_answers(&served, &gold)?;
         self.log(&format!(
             "complete: {documents} documents and {tombstones} tombstones; publishing"
@@ -572,12 +541,10 @@ impl Lane {
     ) -> anyhow::Result<bool> {
         let mut documents = 0;
         let mut withheld = 0;
-        let mut baked = Vec::new();
         for prefix in done {
             let summary = read_json(&summaries.join(format!("shard-{prefix}.json")))?;
             documents += summary["exported_row_count"].as_u64().unwrap_or(0);
             withheld += summary["withheld"].as_array().map_or(0, Vec::len);
-            baked.push(summary);
         }
         let held = plan::first_sido_held(documents, withheld);
         findings.first_sido = Some(pipes::FirstSido {
@@ -597,19 +564,6 @@ impl Lane {
                 format!("first_sido_held fails ({withheld} withheld), so nothing more is baked and the next run bakes these shards again")
             }
         ));
-        if let Some(report) = takeover_report(baked.iter())? {
-            self.log(&format!(
-                "the switch from {} compared {} documents of these shards; {} moved ({} added, {} removed)",
-                report["served_table"].as_str().unwrap_or_default(),
-                report["compared"],
-                report["documents"],
-                report["added"],
-                report["removed"]
-            ));
-            for line in report["report"].as_array().into_iter().flatten() {
-                self.log(&format!("  {}", line.as_str().unwrap_or_default()));
-            }
-        }
         Ok(held)
     }
 
