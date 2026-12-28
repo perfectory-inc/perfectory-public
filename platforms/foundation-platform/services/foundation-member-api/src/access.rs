@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    live,
     sign_in::{an_id, Records, Turned},
     Answer, AppState,
 };
@@ -43,7 +44,8 @@ pub struct SignedOut {
     sub: String,
 }
 
-/// 로그아웃을 접속 기록에 남긴다. 세션을 쥔 공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다.
+/// 로그아웃을 접속 기록에 남기고, 그 회원이 열어 둔 신호를 모두 끊는다. 아직 로그인해 있는 기기는 바로 다시 잇는다. 세션을 쥔
+/// 공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다.
 #[utoipa::path(
     post,
     path = "/v1/sign-out",
@@ -62,5 +64,6 @@ pub async fn signed_out(
         return Err(Turned::Refused.into());
     }
     add(&state.pool, "logout", &body.sub).await?;
+    live::pass::end(&state.pool, &body.sub).await?;
     Ok(StatusCode::NO_CONTENT)
 }
