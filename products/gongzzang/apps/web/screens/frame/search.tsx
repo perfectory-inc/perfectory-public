@@ -27,7 +27,7 @@ type Found = { id: string; icon: IconName; label: string; target: HitTarget };
 
 const ICONS: Record<string, IconName> = { complex: "factory", region: "map", factory: "factory" };
 
-/** 찾은 것을 묶음으로: 산업단지와 지역이 먼저, 주소는 그다음이에요. */
+/** 찾은 것을 묶음으로: 적은 글과 꼭 맞는 주소가 먼저고, 비슷하기만 한 주소는 맨 뒤예요. */
 function groupsOf(found: SearchResponse, title: (kind: string) => string) {
   const lots = (matched: "exact" | "similar") =>
     lotsFound(found)
@@ -41,6 +41,7 @@ function groupsOf(found: SearchResponse, title: (kind: string) => string) {
         }),
       );
   return [
+    { title: title("lot"), items: lots("exact") },
     ...found.groups.map(({ kind, hits }) => ({
       title: title(kind),
       items: hits.map(
@@ -52,7 +53,6 @@ function groupsOf(found: SearchResponse, title: (kind: string) => string) {
         }),
       ),
     })),
-    { title: title("lot"), items: lots("exact") },
     { title: title("lotSimilar"), items: lots("similar") },
   ];
 }
