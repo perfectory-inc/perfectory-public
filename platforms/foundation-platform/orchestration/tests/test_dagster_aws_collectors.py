@@ -264,24 +264,26 @@ class OneAssetAndOneSensorPerLane(unittest.TestCase):
 
 class Committed:
     """A Pipes session whose command committed snapshot `snapshot` of each of `tables` (the publisher's
-    commit_line::report): the tables' data versions."""
+    commit_line::report), the tables' data versions, and ended with `summary`."""
 
-    def __init__(self, tables, snapshot):
-        self.tables, self.snapshot = tables, snapshot
+    def __init__(self, tables, snapshot, summary=None):
+        self.tables, self.snapshot, self.summary = tables, snapshot, summary
 
     def get_results(self, implicit_materializations=False):
+        summary = {"summary": dagster.MetadataValue.json(self.summary)} if self.summary else {}
         return [dagster.MaterializeResult(asset_key=dagster.AssetKey(["iceberg", *table.split(".", 1)]),
-                                          metadata={"snapshot_id": dagster.MetadataValue.text(self.snapshot)})
+                                          metadata={"snapshot_id": dagster.MetadataValue.text(self.snapshot), **summary})
                 for table in self.tables]
 
 
-def ran(word, state_read=None, state_written=None, committed=(), snapshot="7"):
+def ran(word, state_read=None, state_written=None, committed=(), snapshot="7", summary=None):
     """What collect_lane.collect returns for a run whose command reported `word` and committed `committed` (tables)
-    at `snapshot`, and no other Pipes message the step yields."""
+    at `snapshot`, with its `summary`, and no other Pipes message the step yields."""
     from foundation_dagster import collect_lane
 
     return {"outcome": word, "state_read": state_read, "state_written": state_written, "seconds": 1.0,
-            "report": collect_lane.Report(outcome=word, record=Committed(committed, snapshot) if committed else None)}
+            "report": collect_lane.Report(outcome=word, record=Committed(committed, snapshot, summary) if committed else None,
+                                          summary=summary)}
 
 
 def ran_current(job_id, word):
@@ -691,6 +693,48 @@ class TheConditionStartsIt(unittest.TestCase):
         # 00:01 new; 00:06 and 00:11 wait for the tick; 00:17 the 00:15 tick; ready from 00:21: none again.
         self.assertEqual(self.requests(module, key, times, slot), [1, 0, 0, 1, 0, 0, 0, 0])
 
+    def test_what_a_lane_cut_into_sido_reads_starts_it_once_a_day_every_sido_in_one_run(self):
+        module, collect_lane = load()
+        platform, key = collect_lane.contract(), module.table_key("gold.parcel_factory")
+        declared = platform["collect"]["sido_partitions"]
+        node, every = module.defs.resolve_asset_graph().get(key), len(declared["codes"])
+        self.assertEqual(node.backfill_policy, dagster.BackfillPolicy.single_run())
+        read = min(node.parent_keys)
+        minute, hour = (int(part) for part in collect_lane.cron_of(declared["starts"])[0].split()[:2])
+        beat = datetime.datetime(2026, 11, 27, hour, minute, tzinfo=datetime.timezone.utc)
+        times = [beat + datetime.timedelta(hours=hours, minutes=1)
+                 for hours in (-3, -2, -1, 0, 1, 2, 3, 24, 25, 48)]
+
+        def changed(index, instance):
+            if index in (2, 5, 6):
+                instance.report_runless_asset_event(dagster.AssetMaterialization(
+                    asset_key=read, tags={"dagster/data_version": str(index)}))
+
+        # New; a change waits for the beat; two more in one day are the next day's one start; a day without a change none.
+        self.assertEqual(self.requests(module, key, times, changed),
+                         [every, 0, 0, every, 0, 0, 0, every, 0, 0])
+
+    def test_each_sido_of_a_run_that_waited_is_asked_for_again(self):
+        module, collect_lane = load()
+        job, key = "gold_parcel_factories_versions_build", module.table_key("gold.parcel_factory")
+        codes = collect_lane.contract()["collect"]["sido_partitions"]["codes"]
+        now = datetime.datetime.now(datetime.timezone.utc)
+        times = [now + datetime.timedelta(minutes=minutes) for minutes in (0, 1, 17, 33)]
+
+        def waits(*_args, **_kwargs):
+            raise collect_lane.NotReady("its input", ran(collect_lane.WAITING)["report"])
+
+        for first, last in ((1, 1), (1, 3)):
+            tags = dict(zip(collect_lane.PARTITION_RANGE_TAGS, (codes[first], codes[last]), strict=True))
+
+            def runs(index, instance, tags=tags):
+                if index in (1, 3):
+                    run, *_ = ran_through_its_contract(job, waits if index == 1 else lambda *a, **k: ran("unchanged"),
+                                                       instance=instance, tags=tags)
+                    self.assertTrue(run.success)
+
+            self.assertEqual(self.requests(module, key, times, runs), [len(codes), 0, last - first + 1, 0])
+
     def test_a_lane_a_rollback_holds_is_started_once_by_its_release_though_its_input_changed_meanwhile(self):
         # The hold ends its run held, its ready check passed: no tick starts it. An input's change starts one held run,
         # which records the input's version, so only the release's failed ready check is left to ask for the bake, and
@@ -1096,28 +1140,43 @@ class TheContractHoldsTheLoad(unittest.TestCase):
             self.assertEqual([each for each in ("11", "36") if module.alerts.settled(instance, module.table_key(table), each)],
                              readable)
 
-    def test_one_run_of_several_sido_records_and_publishes_each_and_fails_when_one_was_held(self):
+    def test_one_run_of_several_sido_publishes_each_it_built_then_fails_for_the_one_refused(self):
         module, collect_lane = load()
         job, table = "gold_parcel_factories_versions_build", "gold.parcel_factory"
         key, codes = module.table_key(table), collect_lane.contract()["collect"]["sido_partitions"]["codes"]
         tags = dict(zip(collect_lane.PARTITION_RANGE_TAGS, (codes[1], codes[3]), strict=True))
-        rebuilds = {"rebuild_branches": lambda *_: {table: "rebuild-x"},
-                    "publish_rebuilds": lambda *_: [{"published": {"table": table}}]}
-        for patched in ({"rebuild_branches": lambda *_: {}}, rebuilds):
+        plain, rebuilds = {"rebuild_branches": lambda *_: {}}, {
+            "rebuild_branches": lambda *_: {table: "rebuild-x"}, "publish_rebuilds": lambda *_: [{"published": {"table": table}}]}
+        for patched in (plain, rebuilds):
             instance = dagster.DagsterInstance.ephemeral()
             run, *_ = ran_through_its_contract(job, lambda *a, **k: ran("changed", committed=[table]), instance=instance,
                                                tags=tags, patched=patched)
             self.assertTrue(run.success)
             self.assertEqual([each for each in codes if module.alerts.settled(instance, key, each)], codes[1:4])
             self.assertEqual({module.version_of(module.sido_partitions.latest(instance, key, each)) for each in codes[1:4]}, {"7"})
-        # A 시도 whose rows the build refused is not built, though the others were: nothing of the run settles.
-        held = ran("changed", committed=[table])
-        held["report"] = held["report"]._replace(summary={"held": [{"sido": codes[2], "why": "its rows break a rule"}]})
-        instance = dagster.DagsterInstance.ephemeral()
-        run, _, calls = ran_through_its_contract(job, lambda *a, **k: held, instance=instance, tags=tags)
-        self.assertEqual((run.success, calls), (False, []))
-        self.assertIn("its rows break a rule", str(run.failure_data_for_node(job).error.message))
-        self.assertEqual([each for each in codes if module.alerts.settled(instance, key, each)], [])
+        for refused in (codes[2:3], codes[1:4]):
+            instance = dagster.DagsterInstance.ephemeral()
+            summary = {"held": [{"sido": each, "why": f"{each} breaks a rule"} for each in refused]}
+            run, _, calls = ran_through_its_contract(job, lambda *a, said=summary, **k: ran(
+                "changed", committed=[table], summary=said), instance=instance, tags=tags, patched=plain)
+            self.assertFalse(run.success)
+            built = [each for each in codes[1:4] if each not in refused]
+            self.assertEqual([step for step, _ in calls], ["judged", "published"] if built else [])
+            self.assertEqual([each for each in codes if module.alerts.settled(instance, key, each)], built)
+            self.assertEqual([each for each in codes[1:4] if not self.passed(instance, key, module.NOT_STOPPED, each)], refused,
+                             "a tick asks for no 시도 a rule refused")
+            named = [event.asset_check_evaluation_data.metadata[module.findings.NAMES].value for event in run.all_events
+                     if event.event_type_value == "ASSET_CHECK_EVALUATION"
+                     and event.asset_check_evaluation_data.check_name == module.findings.LOAD_CLEAN]
+            self.assertEqual(named, [f"시도 {codes[2]}"] if built else [])
+
+    def passed(self, instance, key, check, sido):
+        """Whether check `check` of table `key` last passed for `sido`."""
+        from dagster._core.event_api import PartitionKeyFilter
+
+        [record] = instance.event_log_storage.get_asset_check_execution_history(
+            dagster.AssetCheckKey(key, check), limit=1, partition_filter=PartitionKeyFilter(key=sido))
+        return record.event.dagster_event.event_specific_data.passed
 
     def test_a_refused_load_is_discarded_whole_and_nothing_reads_or_compares_with_it(self):
         module, _ = load()

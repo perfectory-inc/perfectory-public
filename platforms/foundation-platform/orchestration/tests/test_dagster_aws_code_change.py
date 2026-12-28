@@ -204,9 +204,11 @@ class ACodeChange(unittest.TestCase):
             asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                          and definition.node_def.name == job_id)
 
-            def launcher(*args, **kwargs):
+            def launcher(context, *args, **kwargs):
                 def launch(argv, env):
                     envs.append(env)
+                    # As open_pipes_session: the step owes a result of every asset it was asked for.
+                    context.set_requires_typed_event_stream()
                     return base.ran_current(job_id, outcome)["report"]._replace(summary=summary or {})
                 return launch
 
@@ -285,6 +287,46 @@ class ACodeChange(unittest.TestCase):
             self.assertIsNone(env, "the others stay held for the owner's approved run")
             self.assertEqual(settled(asset, other), {after.run_id})
         self.assertNotEqual(first.run_id, after.run_id)
+
+    def test_one_run_of_every_sido_under_new_code_builds_the_probe_s_alone_and_the_next_one_the_rest(self):
+        # The day's one start of a lane cut into 시도 asks for all of them; what is held is not made, so it is asked again.
+        module, collect_lane = base.load()
+        platform = collect_lane.contract()
+        job, table = "gold_parcel_factories_versions_build", "gold.parcel_factory"
+        key, sido = module.table_key(table), platform["collect"]["probe"]["sido"]
+        codes = platform["collect"]["sido_partitions"]["codes"]
+        every, instance, envs = collect_lane.every_sido(platform), base.dagster.DagsterInstance.ephemeral(), []
+
+        def run(word, summary=None, on=instance):
+            def collect(job_id, run_id, secrets, parameters, vendor, log, launch, **_):
+                return base.ran(word, committed=[table] if word == "changed" else (), summary=summary)
+
+            real = module.sido_partitions.environment
+            with mock.patch.object(module.sido_partitions, "environment",
+                                   lambda lane, parts, only="": envs.append(parts) or real(lane, parts, only)):
+                result, *_ = base.ran_through_its_contract(job, collect, instance=on, tags=every,
+                                                           patched={"rebuild_branches": lambda *_: {}})
+            self.assertTrue(result.success)
+            return result, envs[-1]
+
+        def settled():
+            return {each: module.alerts.settled(instance, key, each).run_id for each in codes}
+
+        before, built = run("changed")
+        self.assertEqual((built, set(settled().values())), (codes, {before.run_id}))
+        with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"):
+            probe, built = run("changed", {"base_code_version": "built-under", "diff": {"added": 0, "changed": 0, "removed": 0}})
+            self.assertEqual(built, [sido])
+            self.assertEqual(settled(), {**dict.fromkeys(codes, before.run_id), sido: probe.run_id})
+            rest, built = run("changed")
+            self.assertEqual((built, set(settled().values())), (codes, {rest.run_id}))
+        with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "newer-code"):
+            differs, built = run("changed", {"base_code_version": "built-under", "diff": {"added": 1, "changed": 0, "removed": 0}})
+            self.assertEqual(built, [sido])
+            again, built = run("unchanged")
+            self.assertEqual(built, [sido], "the others wait for the owner's approved run; the one built goes on")
+            self.assertEqual(settled(), {**dict.fromkeys(codes, rest.run_id), sido: again.run_id})
+        self.assertNotEqual(differs.run_id, again.run_id)
 
 if __name__ == "__main__":
     unittest.main()

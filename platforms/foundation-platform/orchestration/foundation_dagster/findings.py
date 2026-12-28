@@ -36,7 +36,8 @@ load_clean: ERROR, blocking, when a load in passes (LOAD_COMMANDS) could not tak
 or rows its contract refuses, or that shrank past its bound) or loaded one a person must look at (an export whose lots
 link below its bound); and when the broker roster's load (ROSTER_COMMAND)
 found that its file left out much of a district at once, whose offices keep what the roster last said; and when a notice of
-an industrial complex did not come (FACTS_COMMAND), whose row stays as it was, or a paper of a sale (PAPERS_COMMAND). Every other object
+an industrial complex did not come (FACTS_COMMAND), whose row stays as it was, or a paper of a sale (PAPERS_COMMAND); and
+when a versions build of a table cut into 시도 refused the rows of one (kind_versions_build `hold`). Every other object
 of the run is loaded, and its tables are published, once their contracts hold, before the check fails the run
 (load_specs), so what reads them starts (coordinator 2026-12-22: one bad file stopped every file of its lane). The load
 reports `to_see` in its findings, {} from a clean run: each name (a file's slug) is in the alarm, sent again when another
@@ -119,14 +120,14 @@ def specs(key, command):
         command == VERSIONS_COMMAND)
 
 
-def load_specs(key, command):
-    """load_clean of a lane whose `command` reports it, blocking, as a run that left a file out did not do its work, and
-    load_on_time, not blocking, as what came late is loaded. They are
+def load_specs(key, command, cut=False):
+    """load_clean of a lane whose `command` reports it, or whose table is `cut` into 시도, blocking, as a run that left a
+    file (a 시도) out did not do its work, and load_on_time, not blocking, as what came late is loaded. They are
     the contract step's, not the load step's: a failed blocking check of the load step would keep the contract step
     from running, and the tables that did load would stand on their candidates, read by no one."""
     return [AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
         "Every object the load owed is loaded, and none needs a person's look (findings.py)."))] * (
-        command in (*LOAD_COMMANDS, ROSTER_COMMAND, FACTS_COMMAND, PAPERS_COMMAND)) + [
+        cut or command in (*LOAD_COMMANDS, ROSTER_COMMAND, FACTS_COMMAND, PAPERS_COMMAND)) + [
         AssetCheckSpec(LOAD_ON_TIME, asset=key, description=(
             "No object the load loaded had waited past its window, but for the automation's pause (findings.py)."))] * (
         command in LOAD_COMMANDS)
@@ -137,6 +138,9 @@ def load_results(key, summary, pause=None):
     the automation's pause began and its sentence (data_status.pause), None when it runs."""
     found = (summary or {}).get(SUMMARY_KEY) if isinstance(summary, dict) else None
     to_see, late = (found.get("to_see"), found.get("late")) if isinstance(found, dict) else (None, None)
+    refused = summary.get("held") if isinstance(summary, dict) else None
+    if isinstance(refused, list):
+        to_see = {f"시도 {each['sido']}": each["why"] for each in refused}
     results = [AssetCheckResult(
         check_name=LOAD_CLEAN, asset_key=key, passed=not to_see, severity=AssetCheckSeverity.ERROR,
         metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see)} if to_see else {},

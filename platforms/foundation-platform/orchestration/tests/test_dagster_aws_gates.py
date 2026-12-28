@@ -303,6 +303,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                 elif spec.name == findings.LOAD_CLEAN and lane["command"] in children \
                         and '"to_see": unreachable' in children[lane["command"]]:
                     continue
+                elif spec.name == findings.LOAD_CLEAN and collect_lane.cut_into_sido(job_id, lane) \
+                        and '"held": held' in builds:
+                    continue
                 elif spec.name == findings.FIRST_SIDO_HELD and lane["command"] == findings.COMMAND \
                         and "findings.first_sido = Some(" in bake:
                     continue
