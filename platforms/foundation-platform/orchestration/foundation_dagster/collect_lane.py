@@ -1261,7 +1261,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
 
 
 def contract_checks(job_id, tables, parameters_client, latest, program=None, accounts=None, candidates=NO_TABLES,
-                    accepted=None, settings=None, principal=None):
+                    accepted=None, settings=None, principal=None, beside=None):
     """[(table, check, passed, severity, metadata)] of the data contracts of `tables` (the Lakekeeper tables lane
     `job_id` writes): contract_judge's verdicts, read through the lane's catalog client by the publisher's
     `lakehouse-query`. `latest` gives each check's newest evaluation, so a table whose snapshot and rules are those of
@@ -1270,7 +1270,8 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     the tables are judged where the run left them, before a reader sees them. `accepted`: the row counts the run's
     launcher accepted (accepted_rows). `settings`: the load's, as settle_candidates takes them, for a candidate's rows
     are chosen on the lane's disk as its current table will take them. `principal`: read as this catalog client, not the
-    lane's, each table as readers read it (contract_check.py)."""
+    lane's, each table as readers read it (contract_check.py). `beside(read)`: what else its run asks of them
+    (door_comparison.py, and deleted with it)."""
     from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
 
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
@@ -1301,6 +1302,8 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
         if region_rule_here():
             contract_judge.check_region_codes(paths, read, latest, publish)
         contract_judge.check_table_health(paths, read, latest, publish, accounts, accepted)
+        if beside:
+            beside(read)
     return found
 
 
