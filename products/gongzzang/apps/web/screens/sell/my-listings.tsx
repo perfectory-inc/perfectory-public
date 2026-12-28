@@ -19,7 +19,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import { kindOf } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { dotsOf } from "@/lib/map/dots-of";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
@@ -33,6 +33,7 @@ import { useBusiness, useOffice } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
 import { AskingBoard } from "./asking-board";
 import { usePeople, useRepresented } from "./in-charge";
+import { lacksAdvertised, useMissing } from "./missing";
 import { isAsked, nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
 import { photosOf } from "./use-act";
 import { useMyListings } from "./use-my-listings";
@@ -273,6 +274,16 @@ function More({
   );
 }
 
+/** 카드에서 바로 할 일의 말과 가는 곳. */
+function todoOf(held: MyListing, at: Standing, lacks: boolean) {
+  const id = held.listing.listing_id;
+  // 묻기 전에도 채울 수 있게, 보이는 동안에 말해요.
+  if (lacks) return { todo: "advertised", to: ROUTES.me.listingEdit(id, "advertised") } as const;
+  if (at !== "fix" && at !== "draft") return null;
+  const papers = at === "draft" && nextOf(held) === "submit";
+  return { todo: at, to: papers ? ROUTES.me.listingPapers(id) : ROUTES.me.listing(id) } as const;
+}
+
 /** 내 매물 하나: 지금 어디에 있는지 → 값 → 무엇·어디 → 맡은 사람. 할 일이 있으면 그 단추까지. */
 function useMyCard(
   on: string | undefined,
@@ -280,32 +291,30 @@ function useMyCard(
 ): (held: MyListing) => PanelCard {
   const t = useTranslations("sell");
   const words = useTranslations("listings.values");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
+  const missing = useMissing();
   const router = useRouter();
   return (held) => {
     const { listing, state, address } = held;
     const { listing_id: id } = listing;
     const at = standingOf(state);
     const kind = words(kindOf(listing));
-    const price = `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`;
+    const price = priceOf(listing);
     const said = state.contract && at === "shown" ? t("mine.entrusted") : t(`standing.${at}`);
     const go = (to: string) => () => router.push(to as Route);
     const [photo] = photosOf(held);
     const name = nameOf(held);
-    const papers = at === "draft" && nextOf(held) === "submit";
+    const lacks = state.can_edit && (at === "shown" || at === "paused") && lacksAdvertised(held);
+    const next = todoOf(held, at, lacks);
     return {
       id,
       label: `${kind} ${price}, ${said}`,
       current: id === on,
       onPress: go(ROUTES.me.listing(id)),
-      ...((at === "fix" || at === "draft") && {
+      ...(next && {
         foot: (
-          <Button
-            block
-            variant={at === "fix" ? "fill" : "weak"}
-            onPress={go(papers ? ROUTES.me.listingPapers(id) : ROUTES.me.listing(id))}
-          >
-            {t(`todo.${at}`)}
+          <Button block variant={at === "fix" ? "fill" : "weak"} onPress={go(next.to)}>
+            {t(`todo.${next.todo}`)}
           </Button>
         ),
       }),
@@ -319,6 +328,11 @@ function useMyCard(
               {price}
             </Text>
             <Where of={held} kind={kind} address={address && shortTownOf(address)} />
+            {lacks && (
+              <Text typography="caption" color="danger">
+                {t("mine.missing", { names: missing(state.missing) })}
+              </Text>
+            )}
             {name && (
               <Text typography="caption" color="tertiary">
                 {t("mine.by", { name })}

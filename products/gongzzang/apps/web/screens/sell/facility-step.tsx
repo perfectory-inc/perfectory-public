@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMessages, useTranslations } from "next-intl";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { isAdvertised } from "@/lib/listings/answers";
 import {
   FIELDS,
   FIRST_FIELDS,
@@ -39,6 +40,14 @@ interface Line {
   readonly options: Options;
   readonly write: (options: Options) => void;
 }
+/** 그 가운데 내놓는 건물과 호. */
+interface SpaceLine extends Line {
+  readonly of: readonly Space[];
+  readonly change: (to: (space: Space) => Space) => void;
+}
+
+/** 중개 매물은 앞의 물음에서 이미 말했어요(`advertised-step`). */
+const ADVERTISED: ReadonlySet<string> = new Set(["directions", "toilet_count"]);
 
 const written = (options: Options) => Object.keys(options).length;
 
@@ -66,6 +75,7 @@ export function FacilityStep({ answers, change }: Asked): React.ReactElement {
             warehouse={category === "warehouse"}
             utilities={utilities}
             alone={count === 1}
+            advertised={isAdvertised(answers)}
             onChange={(to) =>
               change((now) => ({
                 ...now,
@@ -91,6 +101,7 @@ function PlaceFacilities({
   warehouse,
   utilities,
   alone,
+  advertised,
   onChange,
 }: {
   readonly place: Place;
@@ -98,6 +109,7 @@ function PlaceFacilities({
   readonly utilities: boolean;
   /** 매물에 하나뿐인 것: 이름도 접을 줄도 없이 칸을 바로 보여요. */
   readonly alone: boolean;
+  readonly advertised: boolean;
   readonly onChange: (place: Place) => void;
 }) {
   const t = useTranslations("sell.facility");
@@ -116,7 +128,7 @@ function PlaceFacilities({
   ];
   const [only] = lines;
   if (!only) return null;
-  if (alone) return <Fields {...only} />;
+  if (alone) return <Fields {...only} {...(advertised && { said: ADVERTISED })} />;
   return (
     <Accordion
       items={lines.map((line, at) => {
@@ -145,11 +157,11 @@ function PlaceFacilities({
 }
 
 /** 한 주소에서 내놓는 건물과 호. 이름은 대장의 것이고, 모르면 차례예요. */
-function useSpaceLines(
+export function useSpaceLines(
   place: Place,
   warehouse: boolean,
   onChange: (spaces: Space[]) => void,
-): Line[] {
+): SpaceLine[] {
   const t = useTranslations("sell.facility");
   const buildingWords = useBuildingWords();
   const spaces = place.spaces ?? [];
@@ -169,14 +181,18 @@ function useSpaceLines(
   };
   const alike = (some: readonly Space[]) =>
     new Set(some.map((space) => JSON.stringify(facilitiesOf(space)))).size === 1;
-  const line = (kind: Line["kind"], name: string, of: readonly Space[]): Line[] =>
-    of.slice(0, 1).map((first) => ({
+  const line = (kind: Line["kind"], name: string, of: readonly Space[]): SpaceLine[] => {
+    const change = (to: (space: Space) => Space) =>
+      onChange(spaces.map((space) => (of.includes(space) ? to(space) : space)));
+    return of.slice(0, 1).map((first) => ({
       kind,
       name,
+      of,
       options: facilitiesOf(first),
-      write: (to) =>
-        onChange(spaces.map((space) => (of.includes(space) ? withFacilities(space, to) : space))),
+      write: (to) => change((space) => withFacilities(space, to)),
+      change,
     }));
+  };
   return [
     ...partsOf(units)
       .flatMap((part) =>
@@ -190,11 +206,20 @@ function useSpaceLines(
 }
 
 /** 많이 적는 칸 몇 개와, 「더 적기」 아래의 나머지. */
-function Fields({ kind, options, write }: Line) {
+function Fields({
+  kind,
+  options,
+  write,
+  said,
+}: Line & {
+  /** 다른 물음에서 말한 칸들. */
+  readonly said?: ReadonlySet<string>;
+}) {
   const t = useTranslations("sell.facility");
   const words = useTranslations("listings");
   const asked = (Object.entries(FIELDS[kind]) as [FieldName, FieldKind][]).filter(
-    ([name, how]) => how !== "kept" && (how !== "held" || options[name] === true),
+    ([name, how]) =>
+      how !== "kept" && !said?.has(name) && (how !== "held" || options[name] === true),
   );
   const labelOf = (name: FieldName) => unitOf(words(`fields.${name}`)).name;
   const fields = (some: typeof asked) => (

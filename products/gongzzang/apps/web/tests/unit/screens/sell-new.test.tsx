@@ -6,7 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BLANK } from "@/lib/listings/answers";
 import { NewListing, newDraft } from "@/screens/sell/new-listing";
 import { ADDRESS, landAnswer, membership, PNU } from "../../selling";
-import { answerPlatform, notPhoto, openPhotos, press, refusal, show, words } from "../../show";
+import {
+  answerPlatform,
+  choose,
+  notPhoto,
+  openPhotos,
+  press,
+  refusal,
+  show,
+  words,
+} from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 let search = "";
@@ -44,6 +53,15 @@ const LAND = {
   },
   step: "check",
   fixing: false,
+};
+const FACTORY = {
+  ...LAND,
+  answers: {
+    ...LAND.answers,
+    category: "factory",
+    scope: "all",
+    places: [{ pnu: PNU, utilities: {}, spaces: [{ pnu: PNU, building_register_key: "99999-1" }] }],
+  },
 };
 const MADE = { listing: { listing_id: "made", version: 1 } };
 
@@ -345,6 +363,65 @@ describe("사무소의 매물", () => {
     press(T.go.submit);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/leads/l1?propose"));
     expect(sent("PUT /listings/made/co-brokerage")).toEqual([{ agreed: true }]);
+  });
+
+  const F = words.listings;
+  const toilets = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: /^화장실/ }), { target: { value } });
+
+  it("건물이면 입주와 출입구 방향, 화장실 수를 다 적어야 넘어가고, 비어 있으면 입주는 채워져요", async () => {
+    begin({ ...FACTORY, step: "price" });
+    await asked(T.step.price.sale);
+    press(T.go.next);
+    await asked(T.step.advertised);
+    press(T.go.next);
+    for (const lack of ["move_in", "directions", "toilet_count"] as const) {
+      expect(await screen.findByText(T.lacks[lack])).toBeTruthy();
+    }
+    choose(T.terms.user, F.values.OccupancyKind.vacant);
+    await waitFor(() => expect(screen.queryByText(T.lacks.move_in)).toBeNull());
+    choose(F.fields.directions, F.values.directions.south);
+    toilets("0");
+    fireEvent.click(screen.getByRole("checkbox", { name: T.advertised.violation }));
+    press(T.go.next);
+    await asked(T.step.photo);
+    cleanup();
+
+    begin({ ...JSON.parse(sessionStorage.getItem(NEW_DRAFT) ?? ""), step: "check" });
+    await asked(T.step.check);
+    press(T.go.submit);
+    await waitFor(() => expect(posts("brokerage")).toHaveLength(1));
+    const [body] = posts("brokerage");
+    expect(body).toMatchObject({
+      occupancy: { kind: "vacant" },
+      move_in_type: "immediate",
+      spaces: [
+        {
+          facilities: { directions: ["south"], toilet_count: 0 },
+          violation_on_register: true,
+        },
+      ],
+    });
+    expect(body).not.toHaveProperty("advertises");
+  });
+
+  it("마지막에 사무소의 이름으로 바꾸면 빠진 것부터 묻고 돌아와요", async () => {
+    memberships = [membership("business"), membership("brokerage")];
+    begin(FACTORY);
+    await asked(T.step.check);
+    expect(screen.queryByText(T.check.advertised)).toBeNull();
+    pick("합성 중개");
+    expect(await screen.findByText(T.check.advertised)).toBeTruthy();
+    press(T.go.next);
+    await asked(T.step.advertised);
+    choose(T.terms.moveIn, F.values.MoveInType.immediate);
+    choose(F.fields.directions, F.values.directions.east);
+    toilets("2");
+    press(T.go.fixed);
+    await asked(T.step.check);
+    press(T.go.submit);
+    await waitFor(() => expect(posts("brokerage")).toHaveLength(1));
+    expect(sent("POST /listings/made/publish")).toHaveLength(1);
   });
 
   it("임대나 비공개 매물에는 공동중개가 없어요", async () => {

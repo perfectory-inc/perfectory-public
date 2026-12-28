@@ -20,7 +20,7 @@ import { useEffect, useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { fits, usePropose } from "@/lib/data/leads";
 import type { MyListing } from "@/lib/listings/mutations";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { ROUTES } from "@/lib/routes";
 import { useSaidConditions } from "../deals/said";
 import { Points, useFirmName } from "../deals/terms";
@@ -48,11 +48,10 @@ export function Propose({
   readonly office: string | undefined;
 }): React.ReactElement {
   const t = useTranslations("leads.propose");
-  const words = useTranslations("listings.values.DealType");
   const router = useRouter();
   const way = useWayOut(ROUTES.me.lead(lead_id), ROUTES.me.leads);
   const firm = useFirmName();
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const shortName = useShortName();
   const { name, said } = useSaidConditions(conditions.regions ?? []);
   const [picked, setPicked] = useState<string>();
@@ -132,7 +131,7 @@ export function Propose({
                   value: listing.listing_id,
                   label: shortName({ address, category: listing.category }),
                   note: t(fit ? "fits" : "differs", {
-                    price: `${words("sale")} ${priceOf(listing)}`,
+                    price: priceOf(listing),
                   }),
                   icon: listing.category === "land" ? ("area" as const) : ("factory" as const),
                 })),

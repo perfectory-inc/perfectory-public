@@ -32,7 +32,7 @@ import { useState } from "react";
 import { formatDay } from "@/lib/data/business";
 import { dealNoticeQuery, dealQuery, useDealAct, useSeeDeal } from "@/lib/data/deals";
 import type { MyListing } from "@/lib/listings/mutations";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useWayOut } from "../me/way-out";
@@ -344,9 +344,8 @@ function Mine({
   readonly onOpen: () => void;
 }) {
   const t = useTranslations("deals.deal.mine");
-  const words = useTranslations("listings.values.DealType");
   const shortName = useShortName();
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const what =
     held && shortName({ address: held.address, category: held.listing.category ?? null });
   const left = live && !contract && held ? held.state.revision : "none";
@@ -362,7 +361,7 @@ function Mine({
           <PressCard flat label={what} onPress={onOpen}>
             <Lines
               small={what}
-              big={`${words(held.listing.deal_type)} ${priceOf(held.listing)}`}
+              big={priceOf(held.listing)}
               photo={<Photo of={{ photo: held.listing.photos?.[0] ?? null }} />}
             />
           </PressCard>

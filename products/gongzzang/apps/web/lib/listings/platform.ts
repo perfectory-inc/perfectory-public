@@ -96,6 +96,10 @@ export async function fetchListing(id: string, signal?: AbortSignal): Promise<Li
 export const lacksBuilding = ({ category, spaces }: Pick<Listing, "category" | "spaces">) =>
   (category === "factory" || category === "warehouse") && spaces.length === 0;
 
+/** Whether the building register calls what it offers a building in violation: an advertisement must say so. */
+export const violatesOn = ({ spaces }: Pick<Listing, "spaces">) =>
+  spaces.some((space) => space.violation_on_register);
+
 /** The words of what it is (`listings.values`): its category, or of one imported without one what it offers. */
 export function kindOf({ category, spaces }: Pick<Listing, "category" | "spaces">) {
   if (category) return `Category.${category}` as const;

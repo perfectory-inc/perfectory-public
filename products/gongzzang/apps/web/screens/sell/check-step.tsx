@@ -5,7 +5,7 @@ import type { ConsentAction, Organization } from "@perfectory/platform/member";
 import { Alert, RadioCards, Skeleton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { organizationName } from "@/lib/data/business";
-import { isSaid } from "@/lib/listings/answers";
+import { firstLacking, isSaid } from "@/lib/listings/answers";
 import type { Answers } from "@/lib/listings/schema";
 import { Agree } from "../gate/agree";
 import { Named } from "./named";
@@ -60,6 +60,11 @@ export function CheckStep({
       <Alert icon="check" color="blue" title={t("by", { name: organizationName(lister) })}>
         {t(direct ? "direct" : "brokerage")}
       </Alert>
+      {firstLacking(answers) === "advertised" && (
+        <Alert icon="bell" color="yellow">
+          {t("advertised")}
+        </Alert>
+      )}
       {direct && terms && terms.offered.length > 0 && (
         <Agree terms={{ ...terms, required: [] }} on={on} onChange={onChange} />
       )}

@@ -15,7 +15,7 @@ import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { lotOf } from "../find/listing-card";
 import type { InCharge } from "./in-charge";
 import { useMyListings } from "./use-my-listings";
@@ -49,11 +49,11 @@ export function useEveryListing(
 export function useLine() {
   const words = useTranslations("listings.values");
   const wait = useTranslations("find.card");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   return ({ listing, address }: MyListing) => ({
     what: words(kindOf(listing)),
     where: address ? lotOf(address) : wait("addressWait"),
-    price: `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`,
+    price: priceOf(listing),
   });
 }
 

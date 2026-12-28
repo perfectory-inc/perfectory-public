@@ -33,7 +33,7 @@ import { keptAnswers } from "@/lib/listings/draft";
 import { landOf } from "@/lib/listings/land";
 import type { MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { type Answers, CATEGORIES, ofCategory } from "@/lib/listings/schema";
 import { parcelPlaceQuery, placeOf } from "@/lib/parcels/place";
 import { ROUTES } from "@/lib/routes";
@@ -307,6 +307,14 @@ function Questions({
   );
   const steps = useSteps({ give, set, dropped }, mine, held, address, before);
   const { unverified, refused, submit, busy, ask, agree } = dealing;
+  // 중개 매물이 꼭 말할 것이 빠진 매물이면 그것부터 채우고 돌아와요.
+  const fill =
+    held && !before && held.state.missing.length > 0
+      ? () => {
+          forget();
+          router.push(ROUTES.me.listingEdit(held.listing.listing_id, "advertised") as Route);
+        }
+      : undefined;
   const doing = editing ? "Edit" : "";
   return (
     <Flow
@@ -314,7 +322,7 @@ function Questions({
       way={way}
       questions={steps}
       at={on}
-      onAt={onAt}
+      onAt={fill ? (to) => (to.id === "which" ? onAt(to) : fill()) : onAt}
       onMap={on.id === "address"}
       reset={String(places.length)}
       check={{
@@ -334,7 +342,7 @@ function Questions({
         ),
       }}
       submit={deals(unverified ? "flow.verify" : `flow.send${doing}`)}
-      onSubmit={submit}
+      onSubmit={fill ?? submit}
       busy={busy}
       ask={ask}
     />
@@ -445,11 +453,11 @@ function useSteps(
 /** 내 매물을 부르는 말: 「가상동 315 공장」, 「매매 38억 5,000만」. */
 function useHeldWords() {
   const words = useTranslations("listings.values");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   return {
     nameOf: ({ listing, address }: MyListing) =>
       [address && lotOf(address), words(kindOf(listing))].filter(Boolean).join(" "),
-    saleOf: ({ listing }: MyListing) => `${words("DealType.sale")} ${priceOf(listing)}`,
+    saleOf: ({ listing }: MyListing) => priceOf(listing),
   };
 }
 

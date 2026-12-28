@@ -2,10 +2,12 @@
 "use client";
 
 import { PlatformError } from "@perfectory/platform";
+import type { Violation } from "@perfectory/platform/listing";
 import { Alert, Stack, TextButton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { refusalDetail, refusalOf } from "@/lib/api/refusal";
 import { Inquiry } from "../inquiry";
+import { useMissing } from "./missing";
 import type { Writing } from "./writing";
 
 /** 서버가 칸의 모양을 몰라요: 이 화면이 열린 뒤 새 판이 배포됐을 수 있어요. */
@@ -25,19 +27,37 @@ export function NotSaved({
   readonly writing: Writing;
 }): React.ReactElement {
   const t = useTranslations("sell.notSaved");
+  const missing = useMissing();
+  const { code, violations } = refusalOf(error);
+  const lacks = code === "missing" ? missing((violations ?? []) as Violation[]) : "";
   const renew = isOlder(error) && !writing.draft.renewed;
   return (
     <div role="alert">
       <Stack gap="8">
         <Alert color="red" icon="warning">
-          {renew ? t("older") : refusalDetail(error, t("failed"))}
+          {renew
+            ? t("older")
+            : lacks
+              ? t("missing", { names: lacks })
+              : refusalDetail(error, t("failed"))}
         </Alert>
         {renew && (
           <TextButton size="body-small" onPress={writing.renew}>
             {t("renew")}
           </TextButton>
         )}
-        {refusalOf(error).code === "posting_restricted" && <Inquiry />}
+        {lacks && (
+          <TextButton
+            size="body-small"
+            onPress={() => {
+              writing.change({ advertises: "office" });
+              writing.go("advertised", true);
+            }}
+          >
+            {t("fill")}
+          </TextButton>
+        )}
+        {code === "posting_restricted" && <Inquiry />}
       </Stack>
     </div>
   );

@@ -49,6 +49,23 @@ export function termsOf(answers: Of): Terms {
   };
 }
 
+/** What who uses it says of when it can be moved into: empty is now, a tenant's last day is that day. */
+function moveInOf({ occupancy }: Terms): Terms {
+  if (occupancy?.kind === "vacant") return { move_in_type: "immediate" };
+  const ends = occupancy?.ends_on;
+  return ends && ends > koreaToday()
+    ? { move_in_type: "date_specified", available_from: ends }
+    : {};
+}
+
+/** `terms` with when it can be moved into, where who uses it says so. What the member wrote themselves stays. */
+export function withMoveIn(terms: Terms, was: Terms = terms): Terms {
+  const { move_in_type: type, available_from: day, ...rest } = terms;
+  const filled = moveInOf(was);
+  const written = type && (type !== filled.move_in_type || day !== filled.available_from);
+  return written ? terms : { ...rest, ...moveInOf(terms) };
+}
+
 /** When it can be moved into: a day still to come, or "now"; a day gone by is now. */
 export function movesOn({ move_in_type, available_from }: Terms): string | null {
   if (available_from && available_from > koreaToday()) return available_from;

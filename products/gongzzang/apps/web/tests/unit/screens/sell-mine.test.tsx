@@ -145,6 +145,20 @@ describe("목록", () => {
     expect(screen.getAllByRole("button", { name: /^토지 매매/ })).toHaveLength(1);
   });
 
+  it("꼭 말할 것이 빠진 중개 매물은 묻기 전에도 목록에서 채울 수 있어요", async () => {
+    const missing = [{ field: "spaces[0].facilities.toilet_count", detail: "합성" }];
+    const shown = { publication: "published", revision: "none", missing };
+    pages["view=mine"] = page([
+      factory("office", { transaction_method: "brokerage" }, shown),
+      // 직거래 매물은 맡기려 할 때만 채워요.
+      factory("own", {}, shown),
+    ]);
+    list();
+    expect(await screen.findByText(new RegExp(T.missing.toilet_count))).toBeTruthy();
+    press(T.todo.advertised);
+    expect(router.push).toHaveBeenLastCalledWith("/me/listings/office?edit=advertised");
+  });
+
   it("다음 쪽을 못 읽어도 앞의 것은 남고, 다시 불러와요", async () => {
     let tried = 0;
     pages["view=mine"] = page([held({ listing_id: "first" })], "second");
@@ -365,6 +379,21 @@ describe("매물 하나", () => {
       expect(router.push).toHaveBeenLastCalledWith("/me/contact/deal/r1");
     });
 
+    it("꼭 말할 것이 빠졌으면 맡기기 전에 그것부터 채워요", async () => {
+      await open(shown, { state: { missing: [{ field: "move_in_type", detail: "합성" }] } });
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(M.entrust.title) }));
+      expect(router.push).toHaveBeenLastCalledWith("/me/listings/one?edit=advertised");
+    });
+
+    it("중개 매물은 빠진 것이 있으면 「네」 대신 그것을 채워요", async () => {
+      const missing = [{ field: "spaces[0].facilities.directions", detail: "합성" }];
+      await open(shown, { ...office, state: { asked_at: "2026-12-24T00:00:00Z", missing } });
+      expect(screen.getByText(new RegExp(T.missing.directions))).toBeTruthy();
+      expect(screen.queryByRole("button", { name: M.still.yes })).toBeNull();
+      press(M.still.fill);
+      expect(router.push).toHaveBeenLastCalledWith("/me/listings/one?edit=advertised");
+    });
+
     it("맡긴 동안에는 읽기만 하고, 언제까지인지와 의뢰로 가는 길이 있어요", async () => {
       deals = [dealOf({ side: "sell", listing_id: "one" })];
       const contract = { starts_on: "2026-12-02", ends_on: "2027-03-01" };
@@ -473,6 +502,26 @@ describe("한 번에 답하기", () => {
     const row = await screen.findByRole("link", { name: /가상동 12/ });
     expect(row.getAttribute("href")).toBe("/me/listings/12");
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("중개 매물이 꼭 말할 것이 빠졌으면 무엇인지 말하고 그 물음으로 가요", async () => {
+    const violations = [
+      { field: "move_in_type", detail: "합성" },
+      { field: "spaces[0].facilities.toilet_count", detail: "합성" },
+    ];
+    handed = () =>
+      Response.json({
+        answered: 2,
+        ask_next_on: "2027-01-25",
+        unfinished: [{ listing_id: "12", violations }],
+      });
+    show(<AnswerAll />);
+    await screen.findAllByRole("checkbox");
+    press(A.yes);
+    const row = await screen.findByRole("link", { name: /가상동 12/ });
+    expect(row.getAttribute("href")).toBe("/me/listings/12?edit=advertised");
+    const { move_in_type, toilet_count } = T.missing;
+    expect(row.textContent).toContain(`${move_in_type}, ${toilet_count}`);
   });
 
   it("중개사무소가 아니면 쓸 수 없어요", async () => {

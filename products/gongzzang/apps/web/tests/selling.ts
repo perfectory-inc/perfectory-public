@@ -3,6 +3,7 @@
 import type { MyListing } from "@/lib/listings/mutations";
 // 화면이 나중에 받는 판들: 바쁜 기계에서 받는 시간이 시험의 기다림을 넘지 않게 미리 받아요.
 import "@/screens/sell/address-step";
+import "@/screens/sell/advertised-step";
 import "@/screens/sell/check-step";
 import "@/screens/sell/edit-step";
 import "@/screens/sell/facility-step";
@@ -137,6 +138,7 @@ export const held = (
       closed_reason: null,
       rejection_reason: null,
       to_mend: [],
+      missing: [],
       organization_id: null,
       owner_member_id: "m",
       can_edit: true,

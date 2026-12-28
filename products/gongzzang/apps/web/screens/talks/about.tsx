@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { storedPhoto } from "@/lib/media/photo-src";
@@ -61,12 +61,11 @@ export const isMine = ({ other, for_a_buyer }: Conversation) =>
 /** 매물의 이름과 값. 지금 나와 있지 않으면 값 대신 볼 수 없다는 말이에요. */
 function useOffer(listing: Listing) {
   const t = useTranslations("talks.talk");
-  const words = useTranslations("listings.values.DealType");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const what = useShortName()(listing);
   const { published } = listing;
   const { data: view } = useQuery({ ...listingQuery(listing.listing_id), enabled: published });
-  const price = view && `${words(view.listing.deal_type)} ${priceOf(view.listing)}`;
+  const price = view && priceOf(view.listing);
   return { view, what, big: published ? (price ?? what) : t("notShown") };
 }
 

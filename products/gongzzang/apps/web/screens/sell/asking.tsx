@@ -15,7 +15,7 @@ import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react";
 import { wordOf } from "@/lib/i18n/word-of";
-import { isUnread, lacksOf, type Step } from "@/lib/listings/answers";
+import { isUnread, lacksOf, type Step, wordedAs } from "@/lib/listings/answers";
 import { type Asked, KindStep, OpenStep, PriceStep, ScopeStep, TextStep } from "./steps";
 import type { Uploads } from "./uploads";
 import type { Writing } from "./writing";
@@ -36,10 +36,17 @@ const PartStep = dynamic<Field>(() => import("./part-step").then((loaded) => loa
 const PhotoStep = dynamic<Field>(() => import("./photo-step").then((loaded) => loaded.PhotoStep), {
   loading: Coming,
 });
+const AdvertisedStep = dynamic<Field>(
+  () => import("./advertised-step").then((loaded) => loaded.AdvertisedStep),
+  { loading: Coming },
+);
 const FacilityStep = dynamic<Field>(
   () => import("./facility-step").then((loaded) => loaded.FacilityStep),
   { loading: Coming },
 );
+
+/** 대장을 읽어야 물을 수 있는 물음. */
+export const needsRegister = (step: Step): boolean => step === "part" || step === "advertised";
 
 /** 물음마다 적는 칸. 확인하는 물음에는 없어요. */
 const FIELDS: Readonly<Partial<Record<Step, ComponentType<Field>>>> = {
@@ -48,6 +55,7 @@ const FIELDS: Readonly<Partial<Record<Step, ComponentType<Field>>>> = {
   scope: ScopeStep,
   part: PartStep,
   price: PriceStep,
+  advertised: AdvertisedStep,
   photo: PhotoStep,
   text: TextStep,
   open: OpenStep,
@@ -81,7 +89,8 @@ export function Asking({
   const title =
     step === "scope" || step === "part" || step === "price"
       ? t(`step.${step}.${deal}`)
-      : t(`step.${step}`);
+      : t(`step.${wordedAs(step, answers)}`);
+  const about = step === "advertised" ? `advertised.${answers.advertises}` : step;
   const { part } = lacksOf(answers);
   const lack = step === "part" ? part : undefined;
   const Fields = FIELDS[step];
@@ -90,13 +99,13 @@ export function Asking({
       onSubmit={() => {
         setPressed(step);
         // 어디를 고를지는 대장을 읽어야 알아요.
-        if (!lack && !(step === "part" && isUnread(answers))) onSubmit();
+        if (!lack && !(needsRegister(step) && isUnread(answers))) onSubmit();
       }}
     >
       <Panel
         {...panel}
         note={
-          register.failed && (step === "part" || step === "check") ? (
+          register.failed && (needsRegister(step) || step === "check") ? (
             <Unread register={register} />
           ) : (
             note
@@ -107,7 +116,7 @@ export function Asking({
           key={step}
           look="question"
           title={title}
-          description={wordOf(t, `about.${step}`)}
+          description={wordOf(t, `about.${about}`)}
         >
           {lack && pressed === step && (
             <Text as="p" typography="body-small" color="danger" role="alert">

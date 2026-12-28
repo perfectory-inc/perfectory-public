@@ -9,7 +9,6 @@ function present(value: unknown): boolean {
     value === null ||
     value === undefined ||
     value === false ||
-    value === 0 ||
     value === "" ||
     (Array.isArray(value) && value.length === 0)
   );
@@ -17,6 +16,7 @@ function present(value: unknown): boolean {
 
 function shown(key: string, value: unknown, label: Label, yes: string): string | null {
   if (value === true) return yes;
+  if (value === 0) return label(`values.${key}.0`);
   if (typeof value === "number") return value.toLocaleString("ko-KR");
   if (typeof value === "string") return label(`values.${key}.${value}`) ?? value;
   if (!Array.isArray(value)) return null;
@@ -35,7 +35,8 @@ function shown(key: string, value: unknown, label: Label, yes: string): string |
 /**
  * The filled options as `[label, value]` rows. A yes/no that only opens other fields (`has_parking` before
  * `parking_outdoor`, `wastewater_treatment_self` before its capacity) is left out when one of them is filled; a
- * field with no message is left out.
+ * field with no message is left out, and so is a zero unless it has a word of its own (`values.<key>.0`), said without
+ * the unit.
  */
 export function optionRows(
   options: Record<string, unknown> | null | undefined,
@@ -52,7 +53,7 @@ export function optionRows(
     }
     const name = label(`fields.${key}`);
     const value = shown(key, options[key], label, yes);
-    if (name && value) rows.push([name, value]);
+    if (name && value) rows.push([options[key] === 0 ? name.replace(/ \(.+\)$/, "") : name, value]);
   }
   return rows;
 }

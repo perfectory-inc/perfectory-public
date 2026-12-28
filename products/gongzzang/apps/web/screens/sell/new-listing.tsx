@@ -12,7 +12,15 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
-import { BLANK, isSaid, isSpare, type Step, stepAfter, stepsOf } from "@/lib/listings/answers";
+import {
+  BLANK,
+  firstLacking,
+  isSaid,
+  isSpare,
+  type Step,
+  stepAfter,
+  stepsOf,
+} from "@/lib/listings/answers";
 import { type Draft, leftDraft } from "@/lib/listings/draft";
 import {
   actOnListing,
@@ -22,13 +30,14 @@ import {
   restrictionQuery,
 } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
-import { createListingBody } from "@/lib/listings/schema";
+import { type Answers, createListingBody } from "@/lib/listings/schema";
+import { withMoveIn } from "@/lib/listings/terms";
 import { ROUTES } from "@/lib/routes";
 import { useFirmName } from "../deals/terms";
 import { WaitingPanel } from "../frame/waiting-panel";
 import { useBusiness } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
-import { Asking } from "./asking";
+import { Asking, needsRegister } from "./asking";
 import { AskingBoard } from "./asking-board";
 import type { Asks } from "./check-step";
 import { NotSaved } from "./not-saved";
@@ -174,8 +183,8 @@ function useAgreed(asked: boolean): { readonly asks: Asks; readonly agreed: read
 }
 
 /** 큰 단추의 말. 비워 둬도 되는 물음은 건너뛰어요. */
-function wordOf(last: boolean, fixing: boolean, spare: boolean) {
-  if (last) return "submit";
+function wordOf(last: boolean, lacks: boolean, fixing: boolean, spare: boolean) {
+  if (last && !lacks) return "submit";
   if (fixing) return "fixed";
   return spare ? "skip" : "next";
 }
@@ -186,10 +195,32 @@ interface Lists {
   readonly first: Organization;
 }
 
-const FIRST: Draft = { answers: BLANK, step: "kind", fixing: false };
+/** 중개사무소의 매물이면 사무소가 꼭 말할 것이 있어요. */
+const advertisesOf = ({ kind }: Organization): Answers["advertises"] =>
+  kind === "brokerage" ? "office" : null;
+
+/** 올리는 이름을 바꾼 답. 사무소가 꼭 말할 것 가운데 아는 것은 채워 둬요. */
+const listedBy =
+  (lister: Organization | undefined) =>
+  (now: Answers): Answers => {
+    const advertises = lister ? advertisesOf(lister) : now.advertises;
+    return { ...now, advertises, terms: advertises ? withMoveIn(now.terms) : now.terms };
+  };
+
+/** 고른 이름. 새로 고친 뒤에는 적던 답이 말하는 쪽의 이름이에요. */
+const listerOf = ({ listers, first }: Lists, chosen: string | undefined, answers: Answers) =>
+  listers.find((each) => each.organization_id === chosen) ??
+  listers.find((each) => advertisesOf(each) === answers.advertises) ??
+  first;
+
+const firstOf = (lister: Organization): Draft => ({
+  answers: { ...BLANK, advertises: advertisesOf(lister) },
+  step: "kind",
+  fixing: false,
+});
 
 function Begin(lists: Lists) {
-  const { name } = lists;
+  const { name, first } = lists;
   const t = useTranslations("sell");
   return (
     <Resume
@@ -210,21 +241,26 @@ function Begin(lists: Lists) {
         </>
       )}
     >
-      {(left) => <Steps {...lists} start={left ?? FIRST} />}
+      {(left) => <Steps {...lists} start={left ?? firstOf(first)} />}
     </Resume>
   );
 }
 
-function Steps({ name, listers, first, start }: Lists & { readonly start: Draft }) {
+function Steps({ start, ...lists }: Lists & { readonly start: Draft }) {
+  const { name, listers } = lists;
   const t = useTranslations("sell");
   const way = useSellOut();
-  const writing = useWriting(name, () => start, true);
-  const { draft, answers, go, register } = writing;
-  const uploads = useUploads(writing);
+  const written = useWriting(name, () => start, true);
+  const { draft, change, go, register } = written;
   const [chosen, setChosen] = useState<string>();
-  const lister = listers.find((each) => each.organization_id === chosen) ?? first;
+  const lister = listerOf(lists, chosen, written.answers);
+  const answers = { ...written.answers, advertises: advertisesOf(lister) };
+  const writing = { ...written, answers };
+  const uploads = useUploads(writing);
   const { step, fixing } = draft;
   const last = step === "check";
+  // 다 물은 뒤에도 빠진 것이 있는 때는 올리는 이름을 바꿨을 때예요.
+  const lacking = last && firstLacking(answers);
   const { asks, agreed } = useAgreed(last && lister.kind === "business");
   const [co, setCo] = useState(false);
   const shares =
@@ -237,7 +273,12 @@ function Steps({ name, listers, first, start }: Lists & { readonly start: Draft 
     send.reset();
     go(to, back);
   };
+  const onLister = (id: string) => {
+    setChosen(id);
+    change(listedBy(listers.find((each) => each.organization_id === id)));
+  };
   const next = () => {
+    if (lacking) return move(lacking, true);
     if (last) return isSaid(answers) ? send.mutate() : undefined;
     const to = stepAfter(step, answers, fixing);
     move(to, fixing && to !== "check");
@@ -246,7 +287,7 @@ function Steps({ name, listers, first, start }: Lists & { readonly start: Draft 
   const spare = isSpare(step, answers) && !uploading;
   const waits = last
     ? [send.isPending, send.isSuccess, register.loading, uploading].includes(true)
-    : step === "part" && register.loading;
+    : needsRegister(step) && register.loading;
   return (
     <AskingBoard onMap={step === "address"} reset={String(answers.places.length)}>
       <Asking
@@ -266,7 +307,7 @@ function Steps({ name, listers, first, start }: Lists & { readonly start: Draft 
               </Button>
             )}
             <Button block size="l" type="submit" loading={waits}>
-              {t(`go.${wordOf(last, fixing, spare)}`)}
+              {t(`go.${wordOf(last, Boolean(lacking), fixing, spare)}`)}
             </Button>
           </>
         }
@@ -290,7 +331,7 @@ function Steps({ name, listers, first, start }: Lists & { readonly start: Draft 
             answers={answers}
             listers={listers}
             lister={lister}
-            onLister={setChosen}
+            onLister={onLister}
             asks={asks}
           />
         )}

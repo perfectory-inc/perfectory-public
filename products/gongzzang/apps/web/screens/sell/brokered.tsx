@@ -12,6 +12,7 @@ import { agreeToShare, type MyListing, sayStillOffered } from "@/lib/listings/mu
 import { ROUTES } from "@/lib/routes";
 import { isEntrustable } from "../deals/entrustable";
 import { useFirmName } from "../deals/terms";
+import { lacksAdvertised, useMissing } from "./missing";
 import { isAsked, standingOf } from "./standing";
 import { useReread } from "./use-act";
 
@@ -63,6 +64,8 @@ export function StillOffered({
   readonly onNo: () => void;
 }) {
   const t = useTranslations("sell.manage.still");
+  const router = useRouter();
+  const missing = useMissing();
   const { listing, state } = held;
   const id = listing.listing_id;
   const reread = useReread(id);
@@ -88,16 +91,23 @@ export function StillOffered({
     );
   }
   if (!isAsked(held)) return null;
+  const lacks = lacksAdvertised(held);
   return (
     <PanelSection>
       <Stack gap="8">
         <Alert color="yellow" icon="bell" title={t("title")}>
-          {t("what")}
+          {lacks ? t("missing", { names: missing(state.missing) }) : t("what")}
         </Alert>
         <Stack row gap="8">
-          <Button loading={say.isPending} onPress={() => say.mutate()}>
-            {t("yes")}
-          </Button>
+          {lacks ? (
+            <Button onPress={() => router.push(ROUTES.me.listingEdit(id, "advertised") as Route)}>
+              {t("fill")}
+            </Button>
+          ) : (
+            <Button loading={say.isPending} onPress={() => say.mutate()}>
+              {t("yes")}
+            </Button>
+          )}
           <Button color="neutral" variant="weak" onPress={onNo}>
             {t("no")}
           </Button>
@@ -115,7 +125,12 @@ export function Entrust({ held }: { readonly held: MyListing }) {
   const able = isEntrustable(held);
   const deal = useDealOf(listing_id, able);
   if (!able) return null;
-  const to = deal ? ROUTES.me.deal(deal.request_id) : ROUTES.me.agentFor(listing_id);
+  // 중개 매물이 꼭 말할 것은 맡기기 전에 미리 물어요: 담당자가 계약을 다 적은 뒤에 막히지 않아요.
+  const ask =
+    held.state.missing.length > 0
+      ? ROUTES.me.listingEdit(listing_id, "advertised")
+      : ROUTES.me.agentFor(listing_id);
+  const to = deal ? ROUTES.me.deal(deal.request_id) : ask;
   return (
     <PanelSection>
       <List>

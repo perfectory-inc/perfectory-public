@@ -22,7 +22,7 @@ import { formatDay } from "@/lib/data/business";
 import { firstLacking, type Step } from "@/lib/listings/answers";
 import type { MemberAction, MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { reportedAs } from "@/lib/listings/report";
 import { type Answers, answersOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
@@ -35,6 +35,7 @@ import { useWayOut } from "../me/way-out";
 import { Answered } from "./answered";
 import { CoBrokerage, Entrust, StillOffered, useDealOf } from "./brokered";
 import { usePeople } from "./in-charge";
+import { lacksAdvertised } from "./missing";
 import {
   mainOf,
   mendsOf,
@@ -215,7 +216,7 @@ function Rows({ held, answers }: { readonly held: MyListing; readonly answers: A
   const rest = (
     <Answered
       answers={answers}
-      marks={marksOf(held, t("recheck"), t("scopeUnsaid"))}
+      marks={marksOf(held, t("recheck"), t("scopeUnsaid"), t("advertisedUnsaid"))}
       only={(step) => !steps.includes(step)}
       {...onGo}
     />
@@ -303,11 +304,15 @@ const titleOf = (held: MyListing) =>
       ? "manage.title"
       : "manage.look";
 
-/** 고치기 전에 알 것: 보이는 직거래 매물의 자리를 바꾸면 다시 확인받고, 옛 매물은 무엇을 내놓는지 아직 없어요. */
+/**
+ * 고치기 전에 알 것: 보이는 직거래 매물의 자리를 바꾸면 다시 확인받고, 옛 매물은 무엇을 내놓는지나 중개 매물이
+ * 꼭 말할 것이 아직 없어요.
+ */
 function marksOf(
   held: MyListing,
   recheck: string,
   unsaid: string,
+  missing: string,
 ): Partial<Record<Step, ListRowProps["mark"]>> {
   if (!canChange(held)) return {};
   const again = { label: recheck, color: "yellow" } as const;
@@ -316,6 +321,7 @@ function marksOf(
       nextOf(held) === "submit" && { address: again, scope: again, part: again }),
     ...(held.listing.category !== "land" &&
       !held.listing.scope && { scope: { label: unsaid, color: "red" } }),
+    ...(lacksAdvertised(held) && { advertised: { label: missing, color: "red" } }),
   };
 }
 
@@ -413,7 +419,7 @@ function Removed({
 function Head({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell");
   const words = useTranslations("listings.values");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const wait = useTranslations("find.card");
   const { listing, state, address } = held;
   const at = standingOf(state);
@@ -432,7 +438,7 @@ function Head({ held }: { readonly held: MyListing }) {
             : t(`standing.${at}`)}
         </Text>
         <Text as="h3" typography="title-small">
-          {`${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`}
+          {priceOf(listing)}
         </Text>
         <Text typography="caption" color="tertiary">
           <Split
