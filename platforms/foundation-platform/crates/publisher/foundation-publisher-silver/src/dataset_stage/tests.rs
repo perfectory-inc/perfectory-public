@@ -1,6 +1,6 @@
 //! The closed list of `dataset.yaml`, and each folder's rules over its own made-up inputs.
 
-use anyhow::Context;
+use anyhow::{bail, Context};
 use serde_json::Value;
 
 use super::{contract, DatasetStage};
@@ -141,8 +141,6 @@ fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name
         ("legal_dongs.sql", "SELECT 1"),
         ("road_addresses.sql", "SELECT 1"),
         ("zone_anchors.sql", "SELECT 1"),
-        NAME_RULE[0],
-        NAME_RULE[1],
     ];
     for (from, to) in [
         ("key: zone_code", "key: ucode"),
@@ -183,7 +181,12 @@ fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow:
     };
     let rule = "contracts:\n  person_name_words: config/person-name-words.contract.json\n\
                 functions:\n  names_a_person: datasets/functions/names_a_person.sql\n";
-    read(rule, "sido", "")?;
+    let Dataset::Sido(stage) = read(rule, "sido", "")? else {
+        bail!("not split by 시도");
+    };
+    let given = stage.reads[0].columns.iter().map(|(read, _)| read.as_str());
+    let emptied = "CASE WHEN NOT names_a_person(m.dong_name_raw) THEN m.dong_name_raw END";
+    assert_eq!(given.collect::<Vec<_>>(), ["m.mgm_bldrgst_pk", emptied]);
     let lookup = "    lookup: {key: mgm_bldrgst_pk, sql: document.sql}\n";
     for (rule, split, lookup) in [
         ("", "sido", ""),

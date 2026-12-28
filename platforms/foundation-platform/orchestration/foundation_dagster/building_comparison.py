@@ -34,12 +34,11 @@ ENTRIES = {"gold.building_profile": """
   UNION ALL SELECT 'priced unit', place_id, building_id, u ->> 'id', u
     FROM (SELECT place_id, building_id, unnest(CAST(units_json AS JSON[])) AS u FROM {documents})"""}
 
-# What an entry read today says in the words of the new ones: its lot by its place, and no person's name.
+# What an entry read today says in the words of the new ones: its lot by its place.
 RENAMED = {"gold.building_profile": """CASE WHEN part = 'building' THEN
       json_merge_patch(entry, json_object('parcel_id', e.place_id))
     WHEN part <> 'document' THEN json_merge_patch(entry, json_object('unit_pnu', NULL,
-      'parcel_id', coalesce(own.place_id, e.place_id), 'dong_name', unnamed(entry ->> 'dong_name'),
-      'building_name', unnamed(entry ->> 'building_name')))
+      'parcel_id', coalesce(own.place_id, e.place_id)))
     ELSE entry END""", "gold.unit_official_price": "entry"}
 
 
@@ -145,9 +144,6 @@ def script(table, sido):
     yield f"""CREATE TEMP TABLE written AS SELECT {pk} AS pk, {trimmed('coalesce(t.pnu, u.pnu)')} AS pnu
       FROM {units} u LEFT JOIN {titles} t ON t.mgm_bldrgst_pk = evidenced_building(u) AND {trimmed('t.pnu')} <> ''
       UNION ALL SELECT mgm_bldrgst_pk, {trimmed('pnu')} FROM {titles}"""
-    if held:
-        yield "CREATE TEMP MACRO unnamed(name) AS CASE WHEN names_a_person(name) THEN '' ELSE name END"
-    named = " OR ".join(f"names_a_person(entry ->> '{name}')" for name in ("dong_name", "building_name"))
     for at in range(SLICES):
         within = f"hash(place_id) % {SLICES} = {at}"
         for name in folder["steps"]:
@@ -156,11 +152,10 @@ def script(table, sido):
           WHERE place_id IN (SELECT place_id FROM served)) {entries.replace('{documents}', 'made')}"""
         yield f"""CREATE OR REPLACE TEMP TABLE was_told AS
           WITH e AS (WITH kept AS (SELECT * FROM today WHERE {within}) {entries.replace('{documents}', 'kept')})
-          SELECT part, e.place_id, holder, pk, {RENAMED[table]} AS entry,
-            {f"part LIKE 'unit%' AND ({named})" if held else 'FALSE'} AS named
+          SELECT part, e.place_id, holder, pk, {RENAMED[table]} AS entry
           FROM e LEFT JOIN door own ON own.pnu = entry ->> 'unit_pnu'"""
         yield f"""{'CREATE TEMP TABLE told AS' if at == 0 else 'INSERT INTO told'} WITH pairs AS (
-            SELECT part, place_id, pk, named, was.entry AS was, now.entry AS now
+            SELECT part, place_id, pk, was.entry AS was, now.entry AS now
             FROM was_told was FULL JOIN now_told now USING (part, place_id, holder, pk)),
           compared AS (SELECT *, [k FOR k IN json_keys(was)
               IF json_extract(was, '$.' || k) IS DISTINCT FROM json_extract(now, '$.' || k)] AS differs,
@@ -174,15 +169,15 @@ def script(table, sido):
               ELSE 'its number is the one in force' END AS why
             FROM pairs p LEFT JOIN written w USING (pk) LEFT JOIN door d ON d.pnu = w.pnu
               LEFT JOIN served s ON s.place_id = p.place_id WHERE was IS NULL OR now IS NULL),
-          every AS (SELECT part, place_id, named, if(differs = [], 'same', 'differs') AS what, differs, added,
-              NULL AS why FROM compared
-            UNION ALL SELECT part, place_id, named, if(was IS NULL, 'came', 'gone'), NULL, NULL, why FROM apart)
-          SELECT part, what, differs, added, why, count(*) AS entries, count(DISTINCT place_id) AS places,
-            count(*) FILTER (named) AS named FROM every GROUP BY ALL"""
+          every AS (SELECT part, place_id, if(differs = [], 'same', 'differs') AS what, differs, added, NULL AS why
+              FROM compared
+            UNION ALL SELECT part, place_id, if(was IS NULL, 'came', 'gone'), NULL, NULL, why FROM apart)
+          SELECT part, what, differs, added, why, count(*) AS entries, count(DISTINCT place_id) AS places
+          FROM every GROUP BY ALL"""
 
 
-ANSWER = """SELECT part, what, differs, added, why, sum(entries)::BIGINT AS entries, sum(places)::BIGINT AS places,
-  sum(named)::BIGINT AS named FROM told GROUP BY ALL ORDER BY ALL"""
+ANSWER = """SELECT part, what, differs, added, why, sum(entries)::BIGINT AS entries, sum(places)::BIGINT AS places
+  FROM told GROUP BY ALL ORDER BY ALL"""
 
 
 def ask(asked_with, sido, read, log):

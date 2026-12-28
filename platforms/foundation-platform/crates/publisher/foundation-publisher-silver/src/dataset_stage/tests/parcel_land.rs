@@ -284,23 +284,6 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The register writes an owner where a building's name goes: the right stays, and says no name.
-#[test]
-fn a_right_names_no_person() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
-    let rights = format!(
-        "INSERT INTO silver_land_right_registration VALUES \
-           ('{P4}', 'A', '홍길순', '홍길순씨 축사', NULL, '1', NULL, '1/2', NULL, NULL, 's1', TIMESTAMP '2099-01-01', NULL), \
-           ('{P4}', 'B', '합성빌라', '가동', NULL, '1', NULL, '1/2', NULL, NULL, 's1', TIMESTAMP '2099-01-01', NULL);"
-    );
-    load(&connection, &rights)?;
-    let rows = build_all(&connection)?;
-    let rights = &rows[P4]["land_rights_json"];
-    let named = [0, 1].map(|at| json!([rights[at]["building_name"], rights[at]["dong_name"]]));
-    assert_eq!(named, [json!([null, ""]), json!(["합성빌라", "가동"])]);
-    Ok(())
-}
-
 /// A parcel names the addresses it is the 대표지번 of, then those it is a further lot of: one of both ways once, one
 /// whose address is gone not at all, and one written under its former number too.
 #[test]

@@ -111,22 +111,22 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             building_comparison.ask("silver.legal_dong_code_current", "99", read, lines.append)
         told = [json.loads(line.removeprefix("building_comparison: ")) for line in lines]
         self.assertEqual({(row["table"], row["part"], row["what"], *(row["differs"] or []), row["why"]):
-                          (row["entries"], row["places"], row["named"]) for row in told}, {
-            (BUILDINGS, "document", "same", None): (2, 2, 0),
-            (BUILDINGS, "document", "came", None): (1, 1, 0),
-            (BUILDINGS, "document", "gone", "its document is of no place"): (1, 0, 0),
-            (BUILDINGS, "building", "same", None): (1, 1, 0),
-            (BUILDINGS, "building", "differs", "purpose_name", None): (1, 1, 0),
-            (BUILDINGS, "building", "came", "its number is a former one of this place"): (1, 1, 0),
-            (BUILDINGS, "building", "gone", "no register row"): (1, 1, 0),
-            (BUILDINGS, "building", "gone", "its document is of no place"): (1, 0, 0),
-            (BUILDINGS, "unit of a building", "same", None): (1, 1, 1),
-            (BUILDINGS, "unit of no building", "differs", "ho_name", None): (1, 1, 1),
-            (PRICES, "document", "same", None): (2, 2, 0),
-            (PRICES, "document", "gone", "its document is of no place"): (1, 0, 0),
-            (PRICES, "priced unit", "same", None): (1, 1, 0),
-            (PRICES, "priced unit", "differs", "official_price_history", None): (1, 1, 0),
-            (PRICES, "priced unit", "gone", "its document is of no place"): (1, 0, 0)})
+                          (row["entries"], row["places"]) for row in told}, {
+            (BUILDINGS, "document", "same", None): (2, 2),
+            (BUILDINGS, "document", "came", None): (1, 1),
+            (BUILDINGS, "document", "gone", "its document is of no place"): (1, 0),
+            (BUILDINGS, "building", "same", None): (1, 1),
+            (BUILDINGS, "building", "differs", "purpose_name", None): (1, 1),
+            (BUILDINGS, "building", "came", "its number is a former one of this place"): (1, 1),
+            (BUILDINGS, "building", "gone", "no register row"): (1, 1),
+            (BUILDINGS, "building", "gone", "its document is of no place"): (1, 0),
+            (BUILDINGS, "unit of a building", "same", None): (1, 1),
+            (BUILDINGS, "unit of no building", "differs", "ho_name", None): (1, 1),
+            (PRICES, "document", "same", None): (2, 2),
+            (PRICES, "document", "gone", "its document is of no place"): (1, 0),
+            (PRICES, "priced unit", "same", None): (1, 1),
+            (PRICES, "priced unit", "differs", "official_price_history", None): (1, 1),
+            (PRICES, "priced unit", "gone", "its document is of no place"): (1, 0)})
         [alike] = [row for row in told if row["part"] == "building" and row["what"] == "same"]
         self.assertIn("dong_name", alike["added"])
         self.assertNotRegex("".join(lines), r"99999\d|홍길순|호\"")

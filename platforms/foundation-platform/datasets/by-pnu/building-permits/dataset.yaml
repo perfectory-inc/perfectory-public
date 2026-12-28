@@ -2,10 +2,6 @@
 table: gold.parcel_building_permit
 key: [place_id]
 split: sido
-contracts:
-  person_name_words: config/person-name-words.contract.json
-functions:
-  names_a_person: datasets/functions/names_a_person.sql
 reads:
   building_outlines:
     table: silver.building_permit_building_outline
