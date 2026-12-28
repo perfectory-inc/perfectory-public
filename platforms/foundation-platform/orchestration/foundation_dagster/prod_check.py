@@ -72,8 +72,10 @@ artifact, where a worker reads them with gh.
   (contract_check.py). A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
-  or going is refused. Its mutations are a launch (LAUNCH_MUTATION; no national run of a 시도 lane) and, before one of a
-  provider file, that file's partition (ADD_PARTITION_MUTATION).
+  or going is refused. `retry` (a run's id), with its reason alone, runs a failed run of the owner's approved plan once more
+  (relaunch): nothing else does, for the plan asks for each lane once (approved_rebuilds.py). Its mutations are a launch
+  (LAUNCH_MUTATION; no national run of a 시도 lane), before one of a provider file that file's partition
+  (ADD_PARTITION_MUTATION), and that retry (RELAUNCH_MUTATION).
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
   backfill of the masked-lot training's three assets, every 시도 (matching.py: each 시도's fit, then each 시도's bands
   under the national weights, then the nation's models), with `reason`; or, with `retry` (a backfill's id), that
@@ -763,10 +765,9 @@ JOBS_QUERY = """query Jobs {
     ... on PythonError { message }
   }
 }"""
-# launch-run's mutations: the run of one job with the given tags, and before it the partition of one provider file, which a
-# plan would have added with every other file it lists.
-LAUNCH_MUTATION = """mutation Launch($params: ExecutionParams!) {
-  launchRun(executionParams: $params) {
+# launch-run's mutations: the run of one job with the given tags, a run once more, and before a launch the partition of one
+# provider file, which a plan would have added with every other file it lists.
+LAUNCHED = """ {
     __typename
     ... on LaunchRunSuccess { run { runId jobName status } }
     ... on RunConfigValidationInvalid { errors { message } }
@@ -779,6 +780,8 @@ LAUNCH_MUTATION = """mutation Launch($params: ExecutionParams!) {
     ... on PythonError { message }
   }
 }"""
+LAUNCH_MUTATION = "mutation Launch($params: ExecutionParams!) {\n  launchRun(executionParams: $params)" + LAUNCHED
+RELAUNCH_MUTATION = "mutation Relaunch($params: ReexecutionParams!) {\n  launchRunReexecution(reexecutionParams: $params)" + LAUNCHED
 ADD_PARTITION_MUTATION = """mutation Add($repository: RepositorySelector!, $set: String!, $partition: String!) {
   addDynamicPartition(repositorySelector: $repository, partitionsDefName: $set, partitionKey: $partition) {
     __typename
@@ -786,6 +789,7 @@ ADD_PARTITION_MUTATION = """mutation Add($repository: RepositorySelector!, $set:
     ... on PythonError { message }
   }
 }"""
+RUN_ID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 SIDO = re.compile(r"^[0-9]{2}$")
 # What a verifying run takes: a 시도, or one 시군구 of it.
 VERIFY_AREA = re.compile(r"^[0-9]{2}([0-9]{3})?$")
@@ -915,7 +919,62 @@ def edition_stage(lane, args, collector):
     return jobs, edition
 
 
+def job_now(context, job, url):
+    """The one repository that holds `job`, and the run tags its definition gives a run now."""
+    data = graphql(context, JOBS_QUERY, {}, url)
+    repositories = (data.get("repositoriesOrError") or {}).get("nodes")
+    if repositories is None:
+        raise Unfinished(f"the Dagster webserver did not list its repositories: {data}")
+    holding = [repo for repo in repositories if any(found["name"] == job for found in repo["jobs"])]
+    if len(holding) != 1:
+        raise Unfinished(f"{len(holding)} repositories hold {job}, not one")
+    found = next(each for each in holding[0]["jobs"] if each["name"] == job)
+    tags = {tag["key"]: tag["value"] for tag in found.get("runTags") or []}
+    if not tags:
+        raise Unfinished(f"Dagster lists no run tags of {job}: its run would take the default role")
+    return holding[0], tags
+
+
+def launched(answer, job):
+    """The run a launch's or a retry's `answer` names."""
+    if answer.get("__typename") != "LaunchRunSuccess":
+        raise Unfinished(f"Dagster did not launch {job}: {answer.get('__typename')} "
+                         f"{answer.get('message') or answer.get('errors')}")
+    return answer["run"]
+
+
+def relaunch(args, context):
+    """launch-run's `retry`: a run of the owner's approved plan that failed, once more, under the plan's own tag, so the plan
+    goes on when it succeeds (approved_rebuilds.owed). It takes the size and the cost its job has now, which may be what
+    was mended, and runs every step: a refused verdict threw away what the run before it built."""
+    again, reason = args["retry"], args.get("reason")
+    if set(args) != {"retry", "reason"} or not isinstance(again, str) or not RUN_ID.match(again):
+        raise Refused("retry is the id of a run of the approved plan that failed, given with its reason alone")
+    if not isinstance(reason, str) or not LITERAL.match(reason) or not reason.strip():
+        raise Refused("reason is why the run is launched, one line of 1-200 characters")
+    url = webserver(context)
+    failed = next(iter(runs_of(context, {"runIds": [again]}, 1, url)), {"status": "unknown to Dagster", "tags": []})
+    planned = [tag for tag in failed["tags"] if tag["key"] in (collect_lane.PLAN_TAG, PARTITION_TAG)]
+    if failed["status"] not in FAILED_STATUSES or collect_lane.PLAN_TAG not in {tag["key"] for tag in planned}:
+        raise Refused(f"{again} is no run of the approved plan that failed (its status: {failed['status']})")
+    job = failed["jobName"]
+    for found, why in ((runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url), "already has run"),
+                       (runs_of(context, {"tags": planned, "statuses": ["SUCCESS"]}, 1, url), "succeeded for the plan in run")):
+        if found:
+            raise Refused(f"{job} {why} {found[0]['runId']} {found[0]['status']}")
+    _, tags = job_now(context, job, url)
+    # A step that failed for good keeps Dagster's own retries off its run (NO_RUN_RETRY); this one has them back.
+    tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]} | dict.fromkeys(collect_lane.NO_RUN_RETRY, "true")
+    params = {"parentRunId": again, "strategy": "ALL_STEPS",
+              "extraTags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}
+    run = launched(graphql(context, RELAUNCH_MUTATION, {"params": params}, url).get("launchRunReexecution") or {}, job)
+    yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "retry_of": again, "tags": tags}
+
+
 def launch_run(args, context):
+    if "retry" in args:
+        yield from relaunch(args, context)
+        return
     launch = context.contract["checks"]["launch"]
     lanes = {**launch["lanes"], **launch["jobs"]}
     lane = args.get("lane")
@@ -980,18 +1039,8 @@ def launch_run(args, context):
     going = runs_of(context, {"pipelineName": job, "statuses": GOING, **({"tags": one_edition} if edition else {})}, 1, url)
     if going:
         raise Refused(f"{job} already has run {going[0]['runId']} {going[0]['status']}")
-    data = graphql(context, JOBS_QUERY, {}, url)
-    repositories = (data.get("repositoriesOrError") or {}).get("nodes")
-    if repositories is None:
-        raise Unfinished(f"the Dagster webserver did not list its repositories: {data}")
-    holding = [repo for repo in repositories if any(found["name"] == job for found in repo["jobs"])]
-    if len(holding) != 1:
-        raise Unfinished(f"{len(holding)} repositories hold {job}, not one")
-    found = next(each for each in holding[0]["jobs"] if each["name"] == job)
-    tags = {tag["key"]: tag["value"] for tag in found.get("runTags") or []}
-    if not tags:
-        raise Unfinished(f"Dagster lists no run tags of {job}: its run would take the default role")
-    version = ",".join(sorted({node["opVersion"] for node in holding[0].get("assetNodes") or []
+    holder, tags = job_now(context, job, url)
+    version = ",".join(sorted({node["opVersion"] for node in holder.get("assetNodes") or []
                                if job in node["jobNames"] and node.get("opVersion")}))
     if entry["scope"] == "whole" and back is None:  # a rollback follows its dry run the same day
         # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
@@ -1060,7 +1109,7 @@ def launch_run(args, context):
         tags[collect_lane.PAST_EDITIONS_TAG] = ",".join(past)
     if rows:
         tags[collect_lane.ACCEPTED_ROWS_TAG] = json.dumps(rows, sort_keys=True)
-    repository = {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"]}
+    repository = {"repositoryLocationName": holder["location"]["name"], "repositoryName": holder["name"]}
     if entry["scope"] == "file":
         added = graphql(context, ADD_PARTITION_MUTATION, {"repository": repository, "set": f"{lane}_files",
                                                           "partition": args["release"]}, url).get("addDynamicPartition") or {}
@@ -1072,11 +1121,7 @@ def launch_run(args, context):
     params = {"selector": selector,
               "runConfigData": config,
               "executionMetadata": {"tags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}}
-    launched = graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}
-    if launched.get("__typename") != "LaunchRunSuccess":
-        raise Unfinished(f"Dagster did not launch {job}: {launched.get('__typename')} "
-                         f"{launched.get('message') or launched.get('errors')}")
-    run = launched["run"]
+    run = launched(graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}, job)
     yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags, "config": config}
 
 
@@ -1727,7 +1772,8 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "last_sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
-                                "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables")),
+                                "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables",
+                                "retry")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators, has_built), ()),
