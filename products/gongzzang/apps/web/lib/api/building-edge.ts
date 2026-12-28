@@ -2,7 +2,8 @@ import { z } from "zod";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { documentUrl, edgePages } from "./edge-document";
 
-// Published foundation-contracts building_panel / UnitResponse wire shapes.
+// Published foundation-contracts building_panel / UnitResponse wire shapes. A field the source does not state is left
+// out or null, and both read as null (`edge-contract.test.ts` holds every one the record says may be left out).
 export const PnuSchema = z.string().regex(PNU_PATTERN);
 export const OfficialPriceHistorySchema = z.array(
   z.object({
@@ -14,7 +15,7 @@ export type OfficialPriceHistory = z.infer<typeof OfficialPriceHistorySchema>;
 export const EdgeUnitSchema = z.object({
   id: z.string().uuid(),
   parcel_id: z.string().uuid(),
-  building_id: z.string().uuid().nullable(),
+  building_id: z.string().uuid().nullable().default(null),
   building_name: z.string(),
   dong_name: z.string(),
   ho_name: z.string(),
@@ -25,7 +26,7 @@ export const EdgeUnitSchema = z.object({
   floor_kind: z.string().nullish(),
   floor_number: z.number().int().nullish(),
   floor_label: z.string().optional(),
-  exclusive_area_m2: z.number().nonnegative().nullable(),
+  exclusive_area_m2: z.number().nonnegative().nullable().default(null),
   usage_name: z.string(),
   structure_name: z.string(),
   // Only a v2 document embeds a unit's prices; they are served on their own now
@@ -35,14 +36,14 @@ export const EdgeUnitSchema = z.object({
 export const EdgeFloorSchema = z.object({
   floor_row_id: z.string(),
   floor_kind: z.string(),
-  floor_number: z.number().int().nonnegative().nullable(),
-  floor_index: z.number().int().nullable(),
+  floor_number: z.number().int().nonnegative().nullable().default(null),
+  floor_index: z.number().int().nullable().default(null),
 });
 // One 오수정화시설 the register states; at least one of the three is stated.
 export const EdgeSewageFacilitySchema = z.object({
-  method_name: z.string().nullable(),
-  capacity_persons: z.number().positive().nullable(),
-  capacity_m3: z.number().positive().nullable(),
+  method_name: z.string().nullable().default(null),
+  capacity_persons: z.number().positive().nullable().default(null),
+  capacity_m3: z.number().positive().nullable().default(null),
 });
 const EdgeSourceSchema = z.object({
   table: z.literal("gold.building_panel"),
@@ -54,20 +55,20 @@ const EdgeBuildingSchema = z.object({
   register_pk: z.string(),
   // The register's own word for the title (대장구분명, 일반·집합), from v5 on.
   register_division_name: z.string().nullish(),
-  purpose_code: z.string().nullable(),
-  structure_code: z.string().nullable(),
+  purpose_code: z.string().nullable().default(null),
+  structure_code: z.string().nullable().default(null),
   // The register's own names for the two codes (표제부 주용도코드명·구조코드명), once the bake
   // carries them; the panel shows a name, never a code.
   purpose_name: z.string().nullish(),
   structure_name: z.string().nullish(),
-  floor_area_m2: z.number().positive().nullable(),
-  stories: z.number().int().nonnegative().nullable(),
+  floor_area_m2: z.number().positive().nullable().default(null),
+  stories: z.number().int().nonnegative().nullable().default(null),
   below_ground_floors: z.number().int().nonnegative(),
   has_rooftop: z.boolean(),
   rooftop_area_m2: z.number().nonnegative().nullish(),
   // A list of the source's usages in a kind lane; one server-joined string in a bundle document.
   rooftop_usage: z.union([z.array(z.string()), z.string()]),
-  built_year: z.number().int().nullable(),
+  built_year: z.number().int().nullable().default(null),
   // A 공장, 창고 or 상가's, the most persons first; absent when the register states none. From v6 on.
   sewage_facilities: z.array(EdgeSewageFacilitySchema).optional(),
   floors: z.array(EdgeFloorSchema),
