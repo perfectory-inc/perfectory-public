@@ -23,7 +23,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { z } from "zod";
-import { parcelBuildingSitesQuery, parcelPlaceQuery } from "@/features/parcel";
+import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { formatDay } from "@/lib/data/business";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
@@ -35,6 +35,7 @@ import type { MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
 import { type Answers, CATEGORIES, ofCategory } from "@/lib/listings/schema";
+import { parcelPlaceQuery, placeOf } from "@/lib/parcels/place";
 import { ROUTES } from "@/lib/routes";
 import { lotOf } from "../find/listing-card";
 import { useSellOut, useWayOut } from "../me/way-out";
@@ -101,7 +102,7 @@ const PLACES_MAX = 100;
 async function groundOf(client: QueryClient, { places, category }: Answers) {
   const read = await Promise.all(
     places.map(async ({ pnu }) => {
-      const place = await client.fetchQuery(parcelPlaceQuery(pnu));
+      const place = await placeOf(client, pnu);
       const sites =
         category === "land" ? undefined : await client.fetchQuery(parcelBuildingSitesQuery(pnu));
       return { pnu, place_id: place.place_id, area_m2: undefined, place, sites };

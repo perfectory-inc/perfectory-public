@@ -34,6 +34,7 @@ import {
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
+import type { OfParcel } from "@/lib/parcels/place";
 import { Photos } from "@/parts/photos";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { ShareButton } from "./share";
@@ -41,17 +42,20 @@ import { ShareButton } from "./share";
 const PNU_LENGTH = 19;
 
 /** 경매나 공매로 나온 것 하나. */
-export default function SalePanel({ id }: { readonly id: string }): React.ReactElement {
-  return id.slice(PNU_LENGTH).startsWith("-court-") ? <Court id={id} /> : <Onbid id={id} />;
+export default function SalePanel(of: OfParcel): React.ReactElement {
+  return of.id.slice(PNU_LENGTH).startsWith("-court-") ? <Court {...of} /> : <Onbid {...of} />;
 }
 
-function Court({ id }: { readonly id: string }) {
+function Court({ id, place }: OfParcel) {
   const t = useTranslations("find.sale");
   const way = usePanelWay();
   const pnu = id.slice(0, PNU_LENGTH);
   const read = useQuery(courtAuction.query(pnu));
   const sale = courtSales(pnu, read.data ?? null).find((one) => one.id === id);
-  if (!sale) return <WaitingPanel title={t("way.court")} way={way} read={waitOn(read)} />;
+  if (!sale) {
+    const wait = waitOn(read, place === undefined);
+    return <WaitingPanel title={t("way.court")} way={way} read={wait} />;
+  }
   return <CourtSheet sale={sale} pnu={pnu} receivedOn={read.data?.receivedOn} />;
 }
 
@@ -67,13 +71,16 @@ function CourtSheet({ sale, ...rest }: SheetProps<CourtSale>) {
   return <Sheet sale={sale} number={number} details={useCourtDetails(sale)} {...rest} />;
 }
 
-function Onbid({ id }: { readonly id: string }) {
+function Onbid({ id, place }: OfParcel) {
   const t = useTranslations("find.sale");
   const way = usePanelWay();
   const pnu = id.slice(0, PNU_LENGTH);
   const read = useQuery(publicAuction.query(pnu));
   const sale = onbidSales(pnu, read.data).find((one) => one.id === id);
-  if (!sale) return <WaitingPanel title={t("way.onbid")} way={way} read={waitOn(read)} />;
+  if (!sale) {
+    const wait = waitOn(read, place === undefined);
+    return <WaitingPanel title={t("way.onbid")} way={way} read={wait} />;
+  }
   return <OnbidSheet sale={sale} pnu={pnu} receivedOn={read.data?.receivedOn} />;
 }
 

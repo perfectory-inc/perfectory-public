@@ -15,7 +15,6 @@ import {
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { parcelPlaceQuery } from "@/features/parcel";
 import type { Parcel } from "@/features/parcel/fact";
 import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { listings } from "@/features/parcel/facts/listings";
@@ -26,6 +25,7 @@ import { complexQuery } from "@/lib/api/complexes";
 import { jibunOf, mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
+import type { OfParcel } from "@/lib/parcels/place";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Deals, Folds, Lost, useFolded } from "./land-facts";
 import { Sales } from "./sale-rows";
@@ -34,11 +34,10 @@ import { ShareButton } from "./share";
 const won = new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 });
 
 /** 땅 하나: 여기 나온 매물, 경매와 공매, 실거래, 그리고 공공 기록에 적힌 땅과 건물. */
-export default function ParcelPanel({ id: pnu }: { readonly id: string }): React.ReactElement {
+export default function ParcelPanel({ id: pnu, place }: OfParcel): React.ReactElement {
   const t = useTranslations("find.parcel");
   const way = usePanelWay();
   const read = useQuery(parcelQuery(pnu));
-  const place = useQuery(parcelPlaceQuery(pnu)).data;
   const [here, court, onbid, deals] = [
     useQuery(listings.query(pnu)),
     useQuery(courtAuction.query(pnu)),
@@ -51,7 +50,7 @@ export default function ParcelPanel({ id: pnu }: { readonly id: string }): React
       <WaitingPanel
         title={t("title")}
         way={way}
-        read={waitOn(read)}
+        read={waitOn(read, place === undefined)}
         none={{ title: t("none"), what: t("noneWhat") }}
       />
     );
@@ -105,7 +104,7 @@ export default function ParcelPanel({ id: pnu }: { readonly id: string }): React
       </PanelSection>
       <PanelSection>
         <Stack gap="8" align="start">
-          <CopyNumber pnu={pnu} />
+          <CopyNumber pnu={place?.current_code ?? pnu} />
           <Text as="p" typography="caption" color="tertiary">
             {t("notice")}
           </Text>

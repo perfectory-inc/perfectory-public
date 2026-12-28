@@ -139,6 +139,24 @@ describe("주소", () => {
     await waitFor(() => expect(answers.places.map(({ pnu }) => pnu)).toEqual([PNU]));
   });
 
+  it("나뉘거나 합쳐져 없어진 땅을 누르면 지금 그 자리의 땅을 담아요", async () => {
+    await ask("address", factory);
+    await screen.findByText(ADDRESS);
+    const today = "2a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d";
+    answerPlatform((call) => {
+      if (call.endsWith(today))
+        return Response.json({ place_id: today, now_at: today, current_code: LOT, history: [] });
+      return call.includes("/v1/places:lookup")
+        ? Response.json({ place_id: "ended", now_at: today, current_code: null, history: [] })
+        : landAnswer(call, factory, sites);
+    });
+    await act(async () => useMapStore.getState().picking?.onPick("9999900101100990000"));
+    await waitFor(() => expect(answers.places.map(({ pnu }) => pnu)).toEqual([PNU, LOT]));
+    // 다른 이름으로 골라도 이미 담은 땅이에요.
+    await act(async () => useMapStore.getState().picking?.onPick(LOT));
+    expect(answers.places).toHaveLength(2);
+  });
+
   it("건물이 함께 서 있는 필지를 세고, 빼고, 다시 넣어요", async () => {
     sites = [
       {

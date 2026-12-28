@@ -81,6 +81,7 @@ export function landAnswer(
   if (call.includes("/v1/search")) {
     return Response.json({
       lots: [{ pnu: PNU, place_id: "p1", label: "가상로 1", matched: "exact" }],
+      ended_lots: [],
       groups: [
         {
           kind: "region",

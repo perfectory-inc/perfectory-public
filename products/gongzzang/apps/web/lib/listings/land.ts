@@ -1,7 +1,8 @@
 import { useQueries } from "@tanstack/react-query";
-import { parcelBuildingSitesQuery, parcelPlaceQuery } from "@/features/parcel";
+import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import type { Listing } from "@/lib/listings/platform";
+import { parcelPlaceQuery } from "@/lib/parcels/place";
 import type { BuildingSites } from "@/lib/search/data-api";
 
 /** A parcel a listing names: its place, its area, and the land of the buildings on it (none of an address offered as land). */

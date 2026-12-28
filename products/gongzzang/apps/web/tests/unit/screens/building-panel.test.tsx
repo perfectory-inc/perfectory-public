@@ -151,7 +151,9 @@ it("shows the units whose building the register does not say, and asks their pri
   );
 });
 
-it("says a building the document no longer has is gone", () => {
+it("says a building the document no longer has is gone, once it knows the land stands", async () => {
   show("00000000-0000-8000-8000-000000000009", [building([])]);
-  expect(screen.getByRole("region", { name: "건물" })).toHaveTextContent("없어요");
+  const panel = screen.getByRole("region", { name: "건물" });
+  expect(panel).not.toHaveTextContent("없어요");
+  await waitFor(() => expect(panel).toHaveTextContent("없어요"));
 });

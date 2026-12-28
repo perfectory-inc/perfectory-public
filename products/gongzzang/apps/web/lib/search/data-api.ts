@@ -1,6 +1,10 @@
 import type { components } from "@/lib/api/foundation-data.generated";
 import { publicRead } from "@/lib/http/public-read";
-import { LAKEHOUSE_COMPLEX_ID_PATTERN, PNU_PATTERN } from "@/lib/identity/patterns";
+import {
+  LAKEHOUSE_COMPLEX_ID_PATTERN,
+  PARCEL_NAME_PATTERN,
+  PNU_PATTERN,
+} from "@/lib/identity/patterns";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import platformHosts from "@/lib/platform-hosts.json";
 import { env } from "@/lib/public-env";
@@ -43,41 +47,52 @@ export async function fetchSearch(q: string, signal?: AbortSignal): Promise<Sear
   return (await response.json()) as SearchResponse;
 }
 
-async function readPlace<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
-  const response = await publicRead(`${base()}/v1/places${path}`, {
-    signal,
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) throw new Error(`place read failed: ${response.status}`);
+/** The data API did not say. `503`: it is not there yet, which is no answer of none. */
+class DataReadError extends Error {
+  constructor(
+    path: string,
+    readonly status: number,
+  ) {
+    super(`${path} failed: ${status}`);
+  }
+}
+
+async function readData<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
+  const url = new URL(`${base()}/v1/${path}`);
+  const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
+  if (!response.ok) throw new DataReadError(url.pathname, response.status);
   return response.json();
 }
 
-/** One place: its current code (a parcel's PNU) among the rest. */
-export const fetchPlace = (placeId: string, signal?: AbortSignal): Promise<Place> =>
-  readPlace(`/${encodeURIComponent(placeId)}`, signal);
+/** The place a parcel is called by: its own id, or a number it has or had. Null when there is none. */
+export const fetchPlace = (name: string, signal?: AbortSignal): Promise<Place | null> =>
+  readData<Place>(
+    PNU_PATTERN.test(name) ? `places:lookup?pnu=${name}` : `places/${encodeURIComponent(name)}`,
+    signal,
+  ).catch((error: unknown) => {
+    if (error instanceof DataReadError && error.status === 404) return null;
+    throw error;
+  });
 
-/** The place of the parcel `pnu`: the lookup sends on to it. */
-export const fetchParcelPlace = (pnu: string, signal?: AbortSignal): Promise<Place> =>
-  readPlace(`:lookup?pnu=${encodeURIComponent(pnu)}`, signal);
+/** The parcel on the spot today of one that ended: another land, by its place. */
+export const standingAt = ({ place_id, now_at }: Place): string | undefined =>
+  now_at && now_at !== place_id ? now_at : undefined;
 
-/** The land of the buildings on the parcel `pnu`: their registers' 대지 and 부속지번, each with its area. */
-export async function fetchBuildingSites(
-  pnu: string,
+/** The land of the buildings on a parcel: their registers' 대지 and 부속지번, each with its area. */
+export const fetchBuildingSites = (
+  place_id: string,
   signal?: AbortSignal,
-): Promise<BuildingSites> {
-  const { place_id } = await fetchParcelPlace(pnu, signal);
-  return readPlace(`/${encodeURIComponent(place_id)}/building-sites`, signal);
-}
+): Promise<BuildingSites> =>
+  readData(`places/${encodeURIComponent(place_id)}/building-sites`, signal);
 
-/** What is near the parcel `pnu`; with `reach_m`, the stores within that many metres alone. */
-export async function fetchNearby(
-  pnu: string,
+/** What is near a parcel; with `reach_m`, the stores within that many metres alone. */
+export function fetchNearby(
+  place_id: string,
   reach_m?: number,
   signal?: AbortSignal,
 ): Promise<Nearby> {
-  const { place_id } = await fetchParcelPlace(pnu, signal);
   const reach = reach_m === undefined ? "" : `?store_reach_m=${reach_m}`;
-  return readPlace(`/${encodeURIComponent(place_id)}/nearby${reach}`, signal);
+  return readData(`places/${encodeURIComponent(place_id)}/nearby${reach}`, signal);
 }
 
 /** How many complexes one question may name. */
@@ -107,24 +122,7 @@ export async function fetchTownDeals(
   if ("pnu" in where) url.searchParams.set("legal_dong_code", where.pnu.slice(0, 10));
   else if ("dong" in where) url.searchParams.set("legal_dong_code", where.dong.padEnd(10, "0"));
   else url.searchParams.set("complex_ids", where.complexes.slice(0, COMPLEXES_ASKED).join(","));
-  return readMap(`deals${url.search}`, signal);
-}
-
-/** What the map draws did not come. `503`: it is not there yet, which is no answer of none. */
-export class MapReadError extends Error {
-  constructor(
-    path: string,
-    readonly status: number,
-  ) {
-    super(`${path} failed: ${status}`);
-  }
-}
-
-async function readMap<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
-  const url = new URL(`${base()}/v1/${path}`);
-  const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
-  if (!response.ok) throw new MapReadError(url.pathname, response.status);
-  return response.json();
+  return readData(`deals${url.search}`, signal);
 }
 
 /** Every region of the country with a deal of `kind` in the last year held. */
@@ -132,45 +130,51 @@ export const fetchDealRegions = (
   kind: DealKind,
   level: DealRegions["level"],
   signal?: AbortSignal,
-): Promise<DealRegions> => readMap(`deals/regions?kind=${kind}&level=${level}`, signal);
+): Promise<DealRegions> => readData(`deals/regions?kind=${kind}&level=${level}`, signal);
 
 /** The deals on the parcels of the square `x/y` of the map at zoom 14: of every kind and year, for the screen to filter. */
 export const fetchDealCell = (square: string, signal?: AbortSignal): Promise<DealCell> =>
-  readMap(`deals/cells/14/${square}`, signal);
+  readData(`deals/cells/14/${square}`, signal);
 
 /** A factory the map cannot show, as its register writes it. */
 export type Unplaced = FactoryRegister & { readonly name: string };
 
-/** What choosing a result does: open a panel, read its place first, move the map, or say what the register does. */
+/** What choosing a result does: open a panel, move the map, or say what the register does. `pnu` is the parcel's number, when it stands. */
 export type HitTarget =
-  | { panel: PanelStackEntry; at?: { lat: number; lon: number } }
-  | { place: string }
+  | { panel: PanelStackEntry; at?: { lat: number; lon: number }; pnu?: string }
   | { focus: { lat: number; lon: number } }
   | { unplaced: Unplaced }
   | null;
 
-export function lotTarget(hit: LotHit): HitTarget {
-  return PNU_PATTERN.test(hit.pnu)
-    ? { panel: { kind: "parcel", id: hit.pnu, view: "summary" } }
-    : null;
+/** A parcel's panel, by its place, which its number may leave; by the number while the registry has no place of it. */
+export function parcelPanel(of: {
+  place_id?: string | null;
+  pnu?: string;
+}): PanelStackEntry | null {
+  const id = [of.place_id, of.pnu].find((name) => name && PARCEL_NAME_PATTERN.test(name));
+  return id ? { kind: "parcel", id, view: "summary" } : null;
 }
 
-/** A complex opens its panel, and the map goes to it; a name on a place opens that place's parcel; any other name moves the map to it, or, a factory without a place, says what its register does. */
+/** The parcels a lot number names, and those that ended under it where another stands today. */
+export const lotsFound = ({ lots, ended_lots }: SearchResponse): LotHit[] => [
+  ...lots,
+  ...ended_lots.filter(({ now_at }) => now_at),
+];
+
+export function lotTarget(hit: LotHit): HitTarget {
+  const panel = parcelPanel(hit);
+  return panel && { panel, ...(!hit.now_at && { pnu: hit.pnu }) };
+}
+
+/** A complex opens its panel, and the map goes to it; a name on a parcel opens the parcel; any other name moves the map to it, or, a factory without a place, says what its register does. */
 export function nameTarget(hit: NameHit): HitTarget {
   const at = hit.lat != null && hit.lon != null ? { lat: hit.lat, lon: hit.lon } : null;
   if (hit.complex_id && LAKEHOUSE_COMPLEX_ID_PATTERN.test(hit.complex_id)) {
     const panel = { kind: "complex", id: hit.complex_id, view: "summary" } as const;
     return { panel, ...(at && { at }) };
   }
-  if (hit.place_id) return { place: hit.place_id };
+  const panel = parcelPanel(hit);
+  if (panel) return { panel };
   if (at) return { focus: at };
   return hit.register ? { unplaced: { ...hit.register, name: hit.name } } : null;
-}
-
-/** The parcel panel of a place, or null when it has no current parcel code. */
-export function placeTarget(place: Place): HitTarget {
-  const pnu = place.current_code;
-  return pnu && PNU_PATTERN.test(pnu)
-    ? { panel: { kind: "parcel", id: pnu, view: "summary" } }
-    : null;
 }

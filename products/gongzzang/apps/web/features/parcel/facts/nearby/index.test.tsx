@@ -39,7 +39,6 @@ describe("what is near a parcel", () => {
       });
     });
     await expect.poll(() => folds().at(-1)).toEqual(["주변", "역 850m · 고속도로 출입시설 21곳"]);
-    expect(asked.some((url) => url.endsWith(`/v1/places:lookup?pnu=${PNU}`))).toBe(true);
     expect(screen.getByText("공항 · 12.3km")).toBeTruthy();
     expect(screen.getByText("역 · 1호선 · 850m")).toBeTruthy();
     expect(screen.getByText("반경 500m 상가 42곳")).toBeTruthy();
@@ -61,6 +60,9 @@ describe("what is near a parcel", () => {
     expect(await screen.findByText("반경 1,250m 상가 77곳")).toBeVisible();
     expect(screen.getByText("이 땅에서 직선거리로 세었어요.")).toBeVisible();
     expect(asked.filter((url) => url.includes("store_reach_m"))).toHaveLength(1);
+    // The place is found once, for the panel and all it asks.
+    const lookups = asked.filter((url) => url.includes("/v1/places:"));
+    expect(lookups).toEqual([expect.stringMatching(new RegExp(`/v1/places:lookup\\?pnu=${PNU}$`))]);
     // An answer without the distance asked for is no count of it.
     fireEvent.change(reach, { target: { value: "700" } });
     press("보기");

@@ -253,12 +253,18 @@ it("says where it is as the listing says, and that this is still being read when
   expect(await screen.findAllByText("주소를 확인하고 있어요")).toHaveLength(2);
 });
 
-it("opens the parcel it stands on, and its report", async () => {
+it("opens the parcel it stands on by its place, by its number until it has one, and its report", async () => {
+  const PLACE = "0a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d";
+  const { unmount } = open({ parcels: [{ pnu: PNU, place_id: PLACE }] });
+  await screen.findByRole("heading", { name: "매매 1억" });
+  press("이 땅 자세히 보기");
+  unmount();
   open();
   await screen.findByRole("heading", { name: "매매 1억" });
   press("이 땅 자세히 보기");
   press("신고하기");
   expect(opened).toEqual([
+    { kind: "parcel", id: PLACE, view: "summary" },
     { kind: "parcel", id: PNU, view: "summary" },
     { kind: "report", id: ID, view: "summary" },
   ]);

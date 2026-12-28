@@ -25,7 +25,7 @@ it("땅을 못 찾은 공장은 지도를 움직이지 않고 등록부에 적�
     register,
   };
   vi.stubGlobal("fetch", async () =>
-    Response.json({ lots: [], groups: [{ kind: "factory", hits: [hit] }] }),
+    Response.json({ lots: [], ended_lots: [], groups: [{ kind: "factory", hits: [hit] }] }),
   );
   const before = useMapStore.getState();
   show(<Search />);
