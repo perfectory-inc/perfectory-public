@@ -1,3 +1,4 @@
+import { type Edition, editionPolicy } from "@perfectory/edge-worker/edition";
 import connectionContract from "../../../config/r2-connections.contract.json";
 
 /// The by-PNU lane this build serves, fixed when the Worker is bundled: Wrangler's
@@ -155,6 +156,18 @@ const derived = Object.entries(connectionContract.by_pnu_lanes as Record<string,
 
 /// Every lane this Worker serves, its own first.
 export const LANES: readonly ServedLane[] = [OWN, ...derived];
+
+/// Where the list of `lane` is in `edition`: where it always was, when the edition names none for it.
+export function listOf(lane: ServedLane, edition: Edition | null): string {
+  return edition?.files[`${editionPolicy.files.documents}${lane.name}`] ?? lane.manifestObject;
+}
+
+/// Where the publisher keeps the state a list had before its packs or documents changed form: in the lane's history, or
+/// beside an edition's own list.
+export function beforeChangeOf(lane: ServedLane, list: string): string {
+  const folder = list === lane.manifestObject ? lane.manifestHistoryDir : list.slice(0, list.lastIndexOf("/"));
+  return `${folder}/before-change.json`;
+}
 
 /// The lane a request path belongs to: the one whose prefix or capabilities path it is under.
 export function laneOfPath(pathname: string): ServedLane | null {

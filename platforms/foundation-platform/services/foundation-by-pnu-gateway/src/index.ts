@@ -1,4 +1,5 @@
 import { corsHeaders, parseAllowedOrigins, preflight, withCors } from "@perfectory/edge-worker/cors";
+import { type EditionSource, editionPolicy, forgetEdition, heldEdition, servedEdition } from "@perfectory/edge-worker/edition";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
 import {
@@ -22,11 +23,13 @@ import {
   withRetry,
 } from "./packs";
 import {
+  beforeChangeOf,
   cacheOrigin,
   LANE,
   laneOfPath,
   LANES,
   lanePacks,
+  listOf,
   OWN,
   packPolicy,
   PARCEL,
@@ -78,11 +81,10 @@ const pnuPattern = new RegExp(`^(?:${policy.object_key.pnu_pattern})$`);
 /// tuning them never makes the live manifest unreadable. What the Worker holds
 /// every manifest to is the fixed `manifest_patch_ceiling`.
 const PNU_PREFIX_LENGTHS = { min: 1, max: 19 } as const;
-// A synthetic cache identity for the parsed manifest: the manifest's own R2 key is not a public
-// URL of this Worker, and caching under a request URL would let a client shape the cache. Each
-// lane the Worker serves has its own; its own lane keeps the key it had.
-function manifestCacheUrl(lane: ServedLane): string {
-  return lane === OWN ? `${cacheOrigin}/serving-manifest` : `${cacheOrigin}/serving-manifest/${lane.name}`;
+// A synthetic cache identity for a lane's list: its R2 key is not a public URL of this Worker, and caching under a
+// request URL would let a client shape the cache.
+function manifestCacheUrl(list: string): string {
+  return `${cacheOrigin}/serving-manifest/${list}`;
 }
 
 interface Env {
@@ -215,7 +217,7 @@ function parseManifest(raw: unknown, lane: ServedLane = OWN): ServingPlan | null
   return { ...plan, packs, fingerprint: `${plan.fingerprint}-${packs.fingerprint}` };
 }
 
-/// The plan this isolate last parsed for each lane, by the R2 entity tag of the manifest bytes it
+/// The plan this isolate last parsed for each list, by the R2 entity tag of the manifest bytes it
 /// was parsed from: a request whose manifest copy carries the same tag reuses it
 /// instead of parsing the manifest again, whose patch unit lists grow with the data (2026-10-14:
 /// 1.5-5.7 ms per request for the parcel manifest's 16,000 units). Freshness is still the edge
@@ -223,9 +225,10 @@ function parseManifest(raw: unknown, lane: ServedLane = OWN): ServingPlan | null
 const planMemory = new Map<string, { version: string; plan: ServingPlan }>();
 const MANIFEST_VERSION_HEADER = "X-Manifest-Etag";
 
-/// Forgets every parsed plan (tests, to stand for a new isolate).
+/// Forgets every parsed plan and the edition (tests, to stand for a new isolate).
 function forgetPlans(): void {
   planMemory.clear();
+  forgetEdition();
 }
 
 function parsedJson(text: string | undefined): unknown {
@@ -246,9 +249,20 @@ async function writtenAhead(reads: PackReads, raw: unknown, lane: ServedLane): P
   return keyedBy === "place" && lane !== PARCEL && (await resolvePlan(reads, PARCEL)).packs?.keyedBy !== "place";
 }
 
+/// A small R2 object, read whole under the same bounded retries as the packs (contract `read_path.r2_retry_scope`):
+/// one transient R2 error on the manifest answered 503 at once (2026-10-18).
+function readWhole(reads: PackReads, section: string, key: string): Promise<{ text: string; etag: string } | null> {
+  return withRetry(reads, { section, key, phase: "manifest" }, async () => {
+    const got = await reads.bucket.get(key);
+    return got === null || !("body" in got) ? null : { text: await got.text(), etag: got.etag };
+  });
+}
+
+/// What `lane` serves in the request's edition.
 async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingPlan> {
-  const known = planMemory.get(lane.manifestObject);
-  const cached = await caches.default.match(manifestCacheUrl(lane));
+  const list = listOf(lane, reads.edition);
+  const known = planMemory.get(list);
+  const cached = await caches.default.match(manifestCacheUrl(list));
   if (cached !== undefined) {
     const version = cached.headers.get(MANIFEST_VERSION_HEADER);
     if (version !== null && version === known?.version) {
@@ -258,33 +272,28 @@ async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingP
     }
     const plan = parseManifest(await cached.json().catch(() => null), lane);
     if (plan !== null) {
-      if (version !== null) planMemory.set(lane.manifestObject, { version, plan });
+      if (version !== null) planMemory.set(list, { version, plan });
       return plan;
     }
   }
-  // The manifest is read under the same bounded retries as the packs (contract
-  // `read_path.r2_retry_scope`): one transient R2 error on it answered 503 at once (2026-10-18).
   const read = (key: string) =>
-    withRetry(reads, { section: "manifest", key, phase: "manifest" }, async () => {
-      const got = await reads.bucket.get(key);
-      return got === null || !("body" in got) ? null : { text: await got.text(), etag: got.etag };
-    }).catch((error: unknown) => {
+    readWhole(reads, "manifest", key).catch((error: unknown) => {
       throw new LaneOutage(error instanceof PackReadUnavailable ? "manifest-unavailable" : "unexpected");
     });
-  let object = await read(lane.manifestObject);
+  let object = await read(list);
   if (object === null) throw new LaneOutage("manifest-absent");
   let raw = parsedJson(object.text);
   if (await writtenAhead(reads, raw, lane)) {
     // The lane was published in a pack format or documents this Worker does not read: it serves the state before
     // that change, which the publish kept (`manifest_before_change_key`), until the Worker that reads the new one is
     // deployed. The packs that state names are kept `superseded_generation_keep_days`.
-    object = await read(`${lane.manifestHistoryDir}/before-change.json`);
+    object = await read(beforeChangeOf(lane, list));
     raw = parsedJson(object?.text);
   }
   if (object === null) throw new LaneOutage("manifest-invalid");
   const plan = parseManifest(raw, lane);
   if (plan === null) throw new LaneOutage("manifest-invalid");
-  planMemory.set(lane.manifestObject, { version: object.etag, plan });
+  planMemory.set(list, { version: object.etag, plan });
   const response = new Response(object.text, {
     headers: {
       "Cache-Control": `max-age=${policy.manifest_edge_cache_seconds}`,
@@ -292,7 +301,7 @@ async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingP
       [MANIFEST_VERSION_HEADER]: object.etag,
     },
   });
-  reads.ctx.waitUntil(caches.default.put(manifestCacheUrl(lane), response));
+  reads.ctx.waitUntil(caches.default.put(manifestCacheUrl(list), response));
   return plan;
 }
 
@@ -364,14 +373,12 @@ async function placesOf(reads: PackReads, plan: PackPlan): Promise<PackPlan | nu
 /// held, with the same headers, 404 semantics and edge caching under the served-state fingerprint.
 async function packResponse(
   request: Request,
-  bucket: Pick<R2Bucket, "get">,
-  ctx: ExecutionContext,
+  reads: PackReads,
   plan: PackPlan,
   { pnu, page }: Pick<CanonicalRequest, "pnu" | "page">,
   origin: string | null,
   allowed: ReadonlySet<string>,
   timing: { started: number } | null,
-  reads: PackReads = packReads(bucket, ctx),
 ): Promise<Response> {
   const timed = (response: Response, outcome: string): Response => {
     if (timing !== null) response.headers.set("Server-Timing", serverTiming(reads.trace, timing.started, outcome));
@@ -394,12 +401,12 @@ async function packResponse(
       resolved = await resolvePacks(reads, plan, places, pnu, page);
       if (places === null && resolved.kind !== "document") {
         // Every page of a document is found this way, so its pages come from one number.
-        const other = await underOtherCode(ctx, pnu);
+        const other = await underOtherCode(reads.ctx, pnu);
         const there = other === null ? resolved : await resolvePacks(reads, plan, null, other, page);
         if (there.kind === "document") resolved = there;
       }
       if (resolved.kind === "document") {
-        ctx.waitUntil(caches.default.put(answerCacheUrl(fingerprint, pnu, page), answerCacheResponse(resolved)));
+        reads.ctx.waitUntil(caches.default.put(answerCacheUrl(fingerprint, pnu, page), answerCacheResponse(resolved)));
       }
     }
   } catch (error) {
@@ -446,7 +453,8 @@ async function packResponse(
   // does not accept gzip is answered by the edge's own conversion, which weakens the tag of what
   // it converts: the Worker spends no CPU on a body, whose size it does not bound
   // (a building document reaches 11.5 MB decompressed, 5.8 ms of gunzip per MB).
-  const etag = `"${resolved.etag}"`;
+  // The tag names the edition too: a cache that is told 304 may keep the headers it has, the edition's name among them.
+  const etag = `"${reads.edition === null ? "" : `${reads.edition.name}.`}${resolved.etag}"`;
   const headers = corsHeaders(origin, allowed);
   headers.set("Cache-Control", policy.cache_control);
   headers.set("Content-Type", policy.content_type);
@@ -617,6 +625,43 @@ async function photoFile(bucket: Pick<R2Bucket, "get">, url: URL): Promise<Respo
   return new Response(object.body, { status: 200, headers });
 }
 
+/// How this Worker reads the edition file.
+function editionSource(reads: PackReads): EditionSource {
+  return {
+    read: async () => (await readWhole(reads, "edition", editionPolicy.object_key))?.text ?? null,
+    copyUrl: `${cacheOrigin}/serving-edition`,
+    ctx: reads.ctx,
+  };
+}
+
+/// `answer` in the edition in service, whose name it then carries. It is found in the last edition read while the file
+/// is asked again, so a request waits for the file alone only when the edition has changed.
+async function inServedEdition(reads: PackReads, answer: (reads: PackReads) => Promise<Response>): Promise<Response> {
+  const source = editionSource(reads);
+  const held = await heldEdition(source);
+  const early = held === null ? null : answer({ ...reads, edition: held.edition });
+  early?.catch(() => undefined);
+  // Never read before and not now either: every list is where it always was.
+  const edition = await servedEdition(source).catch(() => null);
+  const same = early !== null && edition?.name === held?.edition?.name;
+  const response = await (same ? early : answer({ ...reads, edition }));
+  if (edition !== null) response.headers.set(editionPolicy.header, edition.name);
+  return response;
+}
+
+/// The edition file (contract `serving_edition.request_path`). That it cannot be read is never said as "there is none".
+async function editionFile(request: Request, reads: PackReads): Promise<Response> {
+  if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  const headers = { "Cache-Control": "no-store", "Content-Type": policy.content_type, "X-Content-Type-Options": "nosniff" };
+  try {
+    const edition = await servedEdition(editionSource(reads));
+    if (edition === null) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+    return new Response(request.method === "HEAD" ? null : edition.text, { headers });
+  } catch {
+    return outageResponse("edition-unavailable");
+  }
+}
+
 async function fetchByPnu(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   return withVersion(await answerByPnu(request, env, ctx), env);
 }
@@ -632,6 +677,11 @@ async function answerByPnu(
   // path that is not a media path falls through to them.
   const media = await serveMedia(request, env, ctx, url);
   if (media !== null) return media;
+  const bucket = env[policy.r2_binding];
+  const reads = typeof bucket === "object" && "get" in bucket ? packReads(bucket, ctx) : null;
+  if (url.pathname === editionPolicy.request_path && url.search === "") {
+    return reads === null ? new Response(null, { status: 500 }) : editionFile(request, reads);
+  }
   // One Worker serves its own lane and the lanes derived from its block.
   const lane = laneOfPath(url.pathname);
   if (lane === null) return new Response(null, { status: 404 });
@@ -640,7 +690,6 @@ async function answerByPnu(
   }
   const canonical = canonicalRequest(url, lane);
   if (canonical === null) return new Response(null, { status: 404 });
-  const { previewGeneration, previewRun, previewState } = canonical;
   if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     return new Response(null, {
       status: 405,
@@ -648,16 +697,8 @@ async function answerByPnu(
     });
   }
 
-  const bucket = env[policy.r2_binding];
   const rawAllowedOrigins = env[policy.allowed_origins_binding];
-  if (
-    typeof rawAllowedOrigins !== "string" ||
-    typeof bucket !== "object" ||
-    bucket === null ||
-    !("get" in bucket)
-  ) {
-    return new Response(null, { status: 500 });
-  }
+  if (typeof rawAllowedOrigins !== "string" || reads === null) return new Response(null, { status: 500 });
   const allowed = parseAllowedOrigins(rawAllowedOrigins);
   if (allowed === null) return new Response(null, { status: 500 });
   const origin = request.headers.get("Origin");
@@ -669,7 +710,22 @@ async function answerByPnu(
   if (await visitorSpent(request, env[visitorRateLimitBinding], loadToken)) {
     return tooManyRequests(corsHeaders(origin, allowed));
   }
+  // One request, one edition, one R2 deadline: every list and pack it reads shares them.
+  return inServedEdition(reads, (inEdition) => laneAnswer(request, env, inEdition, lane, canonical, origin, allowed, started));
+}
 
+/// The answer of `lane` to a canonical request, in the edition `reads` names.
+async function laneAnswer(
+  request: Request,
+  env: Env,
+  reads: PackReads,
+  lane: ServedLane,
+  canonical: CanonicalRequest,
+  origin: string | null,
+  allowed: ReadonlySet<string>,
+  started: number,
+): Promise<Response> {
+  const { previewGeneration, previewRun, previewState } = canonical;
   // A preview version's read of an unpublished generation (the cut-over gate's probe) is planned
   // from the generation alone, never from the manifest: a pack-only lane has no manifest until
   // its first publish, which that very gate opens. 2026-10-13 every zoning probe read answered
@@ -677,7 +733,7 @@ async function answerByPnu(
   const timing = env[lanePacks.preview_binding] === "true" ? { started } : null;
   if (previewGeneration !== null && timing !== null) {
     const preview = previewPlan(previewGeneration, workerVersion(env), lane, previewRun);
-    return packResponse(request, bucket, ctx, preview, canonical, origin, allowed, timing);
+    return packResponse(request, reads, preview, canonical, origin, allowed, timing);
   }
   // One recorded manifest state, served exactly as its packs and patches say, so the
   // rollback rehearsal reads the state a rollback would serve. Only a preview version reads the
@@ -685,15 +741,13 @@ async function answerByPnu(
   if (previewState !== null) {
     const missing = () => withCors(new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } }), origin, allowed);
     if (timing === null) return missing();
-    const stored = await bucket.get(`${lane.manifestHistoryDir}/${previewState}.json`).catch(() => null);
+    const stored = await reads.bucket.get(`${lane.manifestHistoryDir}/${previewState}.json`).catch(() => null);
     const recorded = stored === null || !("body" in stored) ? null : parseManifest(await stored.json().catch(() => null), lane);
     if (recorded?.packs === undefined) return missing();
     const state = { ...recorded.packs, fingerprint: `${recorded.packs.fingerprint}-preview-h-${workerVersion(env) ?? "local"}` };
-    return packResponse(request, bucket, ctx, state, canonical, origin, allowed, timing);
+    return packResponse(request, reads, state, canonical, origin, allowed, timing);
   }
 
-  // One request, one R2 deadline: the manifest read and the pack reads share it.
-  const reads = packReads(bucket, ctx);
   let plan: ServingPlan;
   try {
     plan = await resolvePlan(reads, lane);
@@ -715,7 +769,7 @@ async function answerByPnu(
   }
   if (packs === undefined) return withCors(outageResponse("no-section-packs"), origin, allowed);
   // The per-PNU edge copy is the member itself under the pack plan's fingerprint (packResponse).
-  return packResponse(request, bucket, ctx, packs, canonical, origin, allowed, timing, reads);
+  return packResponse(request, reads, packs, canonical, origin, allowed, timing);
 }
 
 /// The request path's pure steps, run once per isolate at startup: global scope
