@@ -4,7 +4,8 @@
 //! The land is the parcels the listing names and, when it names a building, every parcel that building stands on, as the
 //! data API gathers them (`GET /v1/places/{place_id}/building-sites`). Each parcel's values are its served documents'.
 //! They are read when the listing is written, and of a published one once a day after. A value one parcel does not tell is left out, never
-//! guessed from the others; a document that did not answer leaves the listing's values as they were, to be read again.
+//! guessed from the others; a document that did not answer leaves the listing's values as they were, to be read again. So
+//! does a parcel the registry names no land of today for: what was known of the land stays.
 
 use std::{
     cmp::Ordering,
@@ -251,6 +252,8 @@ struct Land {
     pnus: BTreeSet<String>,
     /// Whether these are all of it: no parcel it may have is missing.
     whole: bool,
+    /// Whether the registry has land standing today for every place the listing names.
+    stands: bool,
     first: Option<First>,
 }
 
@@ -401,6 +404,7 @@ impl Places {
     async fn land(&self, fields: &Fields) -> anyhow::Result<Land> {
         let mut land = Land {
             whole: true,
+            stands: true,
             ..Land::default()
         };
         let text =
@@ -429,6 +433,7 @@ impl Places {
                 })
             }) else {
                 land.whole = false;
+                land.stands = false;
                 continue;
             };
             land.pnus.insert(first.pnu.clone());
@@ -620,15 +625,32 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         Some(first) => (Some(first.pnu), first.point, first.enclosing_complex_id),
         None => (None, None, None),
     };
-    sqlx::query(
-        "UPDATE listing.listing SET pnu = coalesce($3, pnu), \
-             point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), land_category_codes = $6, \
-             area_m2 = $7, zone_codes = $8, price_per_m2 = $9, last_trade_month = $10, has_building = $11, \
-             address = coalesce($12, address), floor_area_m2 = $13, \
-             enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, zone_name = $15, \
-             built_year = $16, building_name = $17, floor_label = $18, place_reading = $19, place_read_at = now() \
-         WHERE listing_id = $1 AND version = $2",
-    )
+    // Of land that does not stand, what was known stays.
+    let columns: String = [
+        ("land_category_codes", 6),
+        ("area_m2", 7),
+        ("zone_codes", 8),
+        ("price_per_m2", 9),
+        ("last_trade_month", 10),
+        ("has_building", 11),
+        ("floor_area_m2", 13),
+        ("zone_name", 15),
+        ("built_year", 16),
+        ("building_name", 17),
+        ("floor_label", 18),
+    ]
+    .map(|(column, at)| {
+        format!("{column} = CASE WHEN $20 THEN ${at} ELSE coalesce({column}, ${at}) END, ")
+    })
+    .concat();
+    sqlx::query(&format!(
+        "UPDATE listing.listing SET {columns} pnu = coalesce($3, pnu), \
+             point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), \
+             address = coalesce($12, address), \
+             enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, \
+             place_reading = $19, place_read_at = now() \
+         WHERE listing_id = $1 AND version = $2"
+    ))
     .bind(listing_id)
     .bind(version)
     .bind(pnu)
@@ -648,6 +670,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     .bind(offer.building_name)
     .bind(offer.floor_label)
     .bind(READING)
+    .bind(land.stands)
     .execute(pool)
     .await?;
     Ok(())
