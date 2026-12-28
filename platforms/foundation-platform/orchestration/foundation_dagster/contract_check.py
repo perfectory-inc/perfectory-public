@@ -11,7 +11,7 @@ import subprocess
 from functools import partial
 
 from foundation_dagster import (building_comparison, collect_lane, deals_comparison, document_comparison, door_comparison,
-                                free_text_numbers, personal_number_count, unplaced_titles)
+                                free_text_numbers, personal_number_count, shown_files, unplaced_titles)
 
 NAME = "contract_check"
 OP = f"{NAME}_judge"
@@ -19,7 +19,7 @@ OP = f"{NAME}_judge"
 # answer is read.
 ONCE = {door_comparison.NUMBERS: door_comparison.ask, unplaced_titles.TITLES: unplaced_titles.ask,
         document_comparison.ASKED_WITH: document_comparison.ask,
-        personal_number_count.ASKED_WITH: personal_number_count.ask,
+        personal_number_count.ASKED_WITH: personal_number_count.ask, shown_files.TABLE: shown_files.ask,
         **deals_comparison.ONCE, **building_comparison.ONCE, **free_text_numbers.ONCE}
 
 
