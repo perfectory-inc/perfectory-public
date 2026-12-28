@@ -8,7 +8,7 @@ use axum::{extract::DefaultBodyLimit, extract::FromRef, Router};
 use serde_json::Value;
 use service_shell::{
     routes, Api, Behind, Identities, Limits, Member, MemberEvenSuspended, Members, Public, Service,
-    SignedIn, Staff, Standing, UtoipaMethodRouterExt as _,
+    SignedIn, Staff, Standing, UtoipaMethodRouterExt as _, WithPass,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -139,6 +139,8 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(MemberEvenSuspended, routes!(conversation::saved::mine))
         .route(Member, routes!(conversation::saved::change))
         .route(MemberEvenSuspended, routes!(live::mine))
+        .route(MemberEvenSuspended, routes!(live::pass::give))
+        .route(WithPass, routes!(live::pass::open))
 }
 
 /// `api` with the routes of a member's organizations; apart for the same reason.

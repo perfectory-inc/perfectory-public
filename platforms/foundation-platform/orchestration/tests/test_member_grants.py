@@ -69,6 +69,8 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (unsent_at) ON TABLE member.conversation_message TO foundation_member",
     "GRANT UPDATE (state, agreed_at, told_day_at, told_hour_at) ON TABLE member.conversation_visit TO foundation_member",
 }
+# A pass opens a member's news once, within a minute: using it, or signing out, deletes it.
+MEMBER_DELETES = {"GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member"}
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing but that a
 # leaving ends the member's requests for help buying.
@@ -183,12 +185,15 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
                     *({role} for role in LISTING_GRANTS)):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
-    def test_on_it_the_member_role_adds_and_writes_again_only_what_is_named(self):
+    def test_on_it_the_member_role_adds_and_writes_again_or_deletes_only_what_is_named(self):
         rewrites = {statement.rstrip(";") for _name, statement in statements()
                     if grantees(statement) == {MEMBER_ROLE} and "UPDATE" in statement}
         self.assertEqual(rewrites, MEMBER_REWRITES)
+        deletes = {statement.rstrip(";") for _name, statement in statements()
+                   if grantees(statement) == {MEMBER_ROLE} and "DELETE" in statement}
+        self.assertEqual(deletes, MEMBER_DELETES)
         for name, statement in statements():
-            if on_member(statement) and grantees(statement) == {MEMBER_ROLE} and statement.rstrip(";") not in rewrites:
+            if on_member(statement) and grantees(statement) == {MEMBER_ROLE} and statement.rstrip(";") not in rewrites | deletes:
                 # Its audit door appends an audit event, as INSERT does.
                 self.assertRegex(statement, r"^GRANT ((USAGE|SELECT|INSERT) ON |EXECUTE ON FUNCTION member\.audit\()",
                                  f"{name}: {statement}")

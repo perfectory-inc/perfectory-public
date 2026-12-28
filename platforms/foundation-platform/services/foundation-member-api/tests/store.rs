@@ -964,6 +964,8 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             "consent",
             "left_identity",
             "conversation_report",
+            // It lives a minute.
+            "stream_pass",
             // The mark of a test member, no person's.
             "synthetic_member",
             // They go with the newest version or answer they are.
