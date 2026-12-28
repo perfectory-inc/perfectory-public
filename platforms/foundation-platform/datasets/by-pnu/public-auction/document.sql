@@ -10,13 +10,13 @@ WITH named AS (
 )
 SELECT
   place_id,
-  '{"rounds":[' || string_agg(entry_json, ',' ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no)
+  personal_numbers_hidden('{"rounds":[' || string_agg(entry_json, ',' ORDER BY ends_us, cltr_mng_no, pbct_cdtn_no)
   || '],"items":['
   || coalesce(string_agg(item_json, ',' ORDER BY cltr_mng_no) FILTER (WHERE first_item AND item_json IS NOT NULL), '')
   || '],"announcements":['
   || coalesce(string_agg(announcement_json, ',' ORDER BY onbid_pbanc_no NULLS FIRST, pbct_no NULLS FIRST)
        FILTER (WHERE first_announcement AND announcement_json IS NOT NULL), '')
-  || '],"source_datasets":["data.go.kr:15157207","data.go.kr:15157254","data.go.kr:15157247","data.go.kr:15157251","data.go.kr:15157216","data.go.kr:15157222","data.go.kr:15157218"]}'
+  || '],"source_datasets":["data.go.kr:15157207","data.go.kr:15157254","data.go.kr:15157247","data.go.kr:15157251","data.go.kr:15157216","data.go.kr:15157222","data.go.kr:15157218"]}')
     AS public_auction_json
 FROM named
 GROUP BY place_id

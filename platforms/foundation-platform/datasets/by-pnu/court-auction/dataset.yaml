@@ -4,6 +4,8 @@ key: [place_id]
 split: sido
 contracts:
   court_site: datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json
+functions:
+  personal_numbers_hidden: datasets/functions/personal_numbers_hidden.sql
 steps:
   rounds:
     reads:

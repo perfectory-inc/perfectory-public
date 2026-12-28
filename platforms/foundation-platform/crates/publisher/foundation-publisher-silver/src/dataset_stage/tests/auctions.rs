@@ -534,6 +534,59 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A person's numbers in what a site wrote lose their digits. A day, another number, an office's telephone and the digest of a
+/// file stay.
+#[test]
+fn a_document_hides_the_numbers_of_a_person() -> anyhow::Result<()> {
+    let digest = format!("01099999999{}01099999999", "a".repeat(42));
+    let lines = [
+        ("주민번호 999999-9******", "주민번호 ○○○○○○-○******"),
+        ("홍길동(999999-9999999)", "홍길동(○○○○○○-○○○○○○○)"),
+        (
+            "홍길동(990909), 홍**(990909,여)",
+            "홍길동(○○○○○○), 홍**(○○○○○○,여)",
+        ),
+        (
+            "홍길동(99년생,여)과 1999. 9. 9.생",
+            "홍길동(○○년생,여)과 ○○○○. ○. ○.생",
+        ),
+        (
+            "010-9999-9999,010 9999 ****로 통화",
+            "○○○-○○○○-○○○○,○○○ ○○○○ ****로 통화",
+        ),
+        // A number right after another, one character between them.
+        (
+            "홍길순(990908,010-9999-9998)",
+            "홍길순(○○○○○○,○○○-○○○○-○○○○)",
+        ),
+        ("전입일 1999. 9. 9., 설정등기(1999.09.09.)", ""),
+        ("매각기일(200909), 과수목(20년생) 9주", ""),
+        ("문의 02-9999-9999, 사업자 999-99-99999", ""),
+        ("사건 2099타경999999, 비율 0.01099999999", ""),
+        (digest.as_str(), ""),
+    ];
+    let written = lines.map(|(said, _)| said).join("\n");
+    let shown = lines
+        .map(|(said, shown)| if shown.is_empty() { said } else { shown })
+        .join("\n");
+    for (auction, change, at) in [
+        (
+            &COURT,
+            "UPDATE silver_court_auction_survey SET possession_summary",
+            "/cases/0/survey/possession_summary",
+        ),
+        (
+            &PUBLIC,
+            "UPDATE silver_onbid_announcement_detail SET anncm_al_cont",
+            "/announcements/0/anncm_al_cont",
+        ),
+    ] {
+        let [own, _] = said(auction, &format!("{change} = '{written}';"))?;
+        assert_eq!(own.pointer(at), Some(&json!(shown)), "{}", auction.lane);
+    }
+    Ok(())
+}
+
 #[test]
 fn a_document_holds_the_registry_s_fields_and_no_other() -> anyhow::Result<()> {
     for auction in [&PUBLIC, &COURT] {
