@@ -244,7 +244,7 @@ class ACodeChange(unittest.TestCase):
         _, _, env = lane_run(module, "changed", None, tags=several)
         self.assertIsNone(env, "a run of several waits for its approval too, and none of them speaks for the others")
         _, _, env = lane_run(module, "changed", None, tags=approved | several, on=base.dagster.DagsterInstance.ephemeral())
-        self.assertEqual(env[partitions], "11,26,27")
+        self.assertEqual(env[partitions], "11,12,26,27")
         lane_run(module, "changed", other, tags=approved)
         with mock.patch.object(collect_lane, "asset_code_version", lambda *a, **k: "new-code"):
             module, _ = base.load()
