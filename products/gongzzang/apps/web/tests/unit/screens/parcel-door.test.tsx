@@ -111,7 +111,7 @@ function answer(path: string): Response {
     return Response.json({ schema_version: "1", pnu, characteristics: { area_m2: land.area } });
   }
   return Response.json({
-    schema_version: "foundation-platform.building_by_pnu_profile.v6",
+    schema_version: "foundation-platform.building_by_pnu_profile.v7",
     pnu,
     source: { table: "gold.building_panel", iceberg_snapshot_id: "1" },
     buildings: [FACTORY],

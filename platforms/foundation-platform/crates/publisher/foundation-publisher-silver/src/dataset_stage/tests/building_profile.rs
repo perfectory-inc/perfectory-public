@@ -289,9 +289,9 @@ fn a_document_says_what_the_registers_say() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A unit's building is called what the register calls it, and never by a person's name.
+/// A building and its units are called what the register calls them, and never by a person's name.
 #[test]
-fn a_unit_s_building_is_never_called_by_a_person_s_name() -> anyhow::Result<()> {
+fn a_building_is_called_by_its_own_name_and_never_by_a_person_s() -> anyhow::Result<()> {
     for (written, shown) in [
         (" 창고동 ", Some("창고동")),
         ("전기실", Some("전기실")),
@@ -311,11 +311,12 @@ fn a_unit_s_building_is_never_called_by_a_person_s_name() -> anyhow::Result<()> 
         ("우리주님의교회", Some("우리주님의교회")),
     ] {
         let change = format!(
-            "{SPELLED} UPDATE silver_building_register_unit SET dong_name_raw = '{written}', \
-             dong_join_name = trim('{written}');"
+            "{SPELLED} UPDATE silver_building_register_title SET dong_name_raw = '{written}'; \
+             UPDATE silver_building_register_unit SET dong_name_raw = '{written}', dong_join_name = trim('{written}');"
         );
         let built = documents(folder()?, &[], &change)?;
         let building: Value = serde_json::from_str::<Value>(&built[&place(1)].0)?[0].take();
+        assert_eq!(building["dong_name"], json!(shown), "{written}");
         let unit = &building["units"][0];
         assert_eq!(unit["building_name"], shown.unwrap_or(""), "{written}");
         let raw = if shown.is_some() { written } else { "" };
@@ -329,13 +330,15 @@ fn a_unit_s_building_is_never_called_by_a_person_s_name() -> anyhow::Result<()> 
 fn the_rows_that_name_a_person_are_counted() -> anyhow::Result<()> {
     let connection = open_engine(None, None)?;
     let change = format!(
-        "{SPELLED} UPDATE silver_building_register_unit SET dong_name_raw = '홍길순주택', dong_join_name = '합성공장';"
+        "{SPELLED} UPDATE silver_building_register_title SET dong_name_raw = '홍길순'; \
+         UPDATE silver_building_register_unit SET dong_name_raw = '홍길순주택', dong_join_name = '합성공장';"
     );
     setup(&connection, &[], &change)?;
     read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(
         json!(folder()?.emptied(&connection, &Source::Local)?),
-        json!({"silver.building_register_unit.dong_join_name": 0,
+        json!({"silver.building_register_title.dong_name_raw": 2,
+               "silver.building_register_unit.dong_join_name": 0,
                "silver.building_register_unit.dong_name_raw": 3})
     );
     Ok(())
