@@ -10,7 +10,10 @@ use std::{str::FromStr as _, sync::Arc, time::Duration};
 
 use anyhow::{anyhow, Context as _};
 use foundation_identity_token::IdentityTokenVerifier;
-use foundation_shared_kernel::settings::{names, non_blank};
+use foundation_shared_kernel::{
+    industry_codes::{industry_codes, IndustryCodes},
+    settings::{names, non_blank},
+};
 use service_shell::{Identities, Problem};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -59,6 +62,8 @@ pub struct AppState {
     pub pool: PgPool,
     /// What a listing says.
     pub contract: Arc<Contract>,
+    /// What an industry's code is called.
+    pub industries: Arc<IndustryCodes>,
     /// What a filter may name.
     pub properties: Arc<Properties>,
     /// The member service.
@@ -217,6 +222,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         .context("the listing store does not connect")?;
     let state = AppState {
         contract: Arc::new(Contract::load()?),
+        industries: Arc::new(industry_codes()?),
         properties: Arc::new(Properties::declared(&fields::schema()?)?),
         members: Arc::new(MemberService::new(
             &settings.member_api_url,
