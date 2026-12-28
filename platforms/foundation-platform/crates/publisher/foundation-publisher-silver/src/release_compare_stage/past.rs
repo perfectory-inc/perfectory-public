@@ -13,8 +13,7 @@ use super::{
     CompareRule, Stamp,
 };
 use crate::{
-    data_go_kr_file_data_stage::{column_names, literal},
-    duckdb_parquet_stage::DuckDbParquetStage,
+    duckdb_parquet_stage::{column_names, literal, DuckDbParquetStage},
     row_fold::changed_keys_sql,
 };
 

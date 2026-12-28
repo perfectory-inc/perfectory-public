@@ -19,6 +19,7 @@ use foundation_shared_kernel::settings;
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context};
+use chrono::{DateTime, Utc};
 use duckdb::{Config, Connection};
 use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
 use lakehouse_domain::LakehouseTableContract;
@@ -1457,6 +1458,31 @@ pub(crate) fn contract_table(
 
 #[cfg(test)]
 mod tests;
+
+/// `'text'` as a SQL literal.
+pub(crate) fn literal(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "''"))
+}
+
+/// `instant` as a SQL expression.
+pub(crate) fn epoch(instant: DateTime<Utc>) -> String {
+    format!("to_timestamp({})", instant.timestamp())
+}
+
+pub(crate) fn column_names(contract: &LakehouseTableContract) -> Vec<&'static str> {
+    contract.columns.iter().map(|column| column.name).collect()
+}
+
+/// The rows of `query` (a relation, or one with its `WHERE`).
+pub(crate) fn count(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<u64> {
+    let value: i64 =
+        stage
+            .connection()
+            .query_row(&format!("SELECT count(*) FROM {query}"), [], |row| {
+                row.get(0)
+            })?;
+    Ok(u64::try_from(value)?)
+}
 
 /// A path as `DuckDB` SQL text: forward slashes, and no quote that would end the literal.
 ///

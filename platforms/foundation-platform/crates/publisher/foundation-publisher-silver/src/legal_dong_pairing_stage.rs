@@ -25,9 +25,8 @@ use foundation_publisher_core::{
     pipes,
 };
 
-use crate::{
-    data_go_kr_file_data_stage::{column_names, count, literal},
-    duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
+use crate::duckdb_parquet_stage::{
+    column_names, count, literal, with_contract_columns, DuckDbParquetStage,
 };
 
 /// The full-table snapshots the pairing reads one of.

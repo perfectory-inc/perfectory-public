@@ -19,8 +19,7 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::json;
 
 use crate::{
-    data_go_kr_file_data_stage::{column_names, epoch, literal},
-    duckdb_parquet_stage::{sql_path, DuckDbParquetStage},
+    duckdb_parquet_stage::{column_names, epoch, literal, sql_path, DuckDbParquetStage},
     silver_changes::REMOVED,
 };
 
