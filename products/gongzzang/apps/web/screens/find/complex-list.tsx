@@ -20,7 +20,7 @@ import { HeartRoom, Seen, Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
 import { Failed } from "./listing-list";
 
-export type Complex = ComplexIndex["complexes"][number];
+type Complex = ComplexIndex["complexes"][number];
 type Cards = NonNullable<PanelProps["cards"]>;
 type CardMore = { readonly onPress?: () => void; readonly side?: ReactNode };
 
@@ -139,7 +139,10 @@ export function useComplexCards(): { readonly cards: Cards; readonly failed: boo
       const none = <Result title={t("noComplexes")} description={t("noComplexesWhat")} />;
       return [{ id: "none", children: none }];
     }
-    const cards = complexes.slice(0, shown).map((one) => cardOf(one));
+    const cards = complexes.slice(0, shown).map((one) =>
+      // 지도에 보이는 단지라 지도는 그대로 둬요.
+      cardOf(one, { onPress: () => useMapStore.setState({ pressed: { id: one.complex_id } }) }),
+    );
     if (complexes.length <= shown) return cards;
     const more = (
       <Seen key={shown} onSeen={() => setShown(shown + STEP)}>

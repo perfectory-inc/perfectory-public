@@ -166,6 +166,9 @@ export function lotTarget(hit: LotHit): HitTarget {
   return panel && { panel, ...(!hit.now_at && { pnu: hit.pnu }) };
 }
 
+/** Where a complex stands, told by the search that found it or asked for by the map (`lib/map/use-opened-parcel.ts`). */
+export const complexPointKey = (id: string) => ["map", "complex-point", id] as const;
+
 /** A complex opens its panel, and the map goes to it; a name on a parcel opens the parcel; any other name moves the map to it, or, a factory without a place, says what its register does. */
 export function nameTarget(hit: NameHit): HitTarget {
   const at = hit.lat != null && hit.lon != null ? { lat: hit.lat, lon: hit.lon } : null;

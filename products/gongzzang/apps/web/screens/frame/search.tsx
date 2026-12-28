@@ -13,6 +13,7 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { tellNumber } from "@/lib/parcels/place";
 import { ROUTES } from "@/lib/routes";
 import {
+  complexPointKey,
   type HitTarget,
   lotsFound,
   lotTarget,
@@ -85,7 +86,7 @@ export function Search(): React.ReactElement {
       if (!onMap) router.push(ROUTES.listings.index as Route);
       return;
     }
-    if (target.at) focusMap(target.at);
+    if (target.at) client.setQueryData(complexPointKey(target.panel.id), target.at);
     if (target.pnu) tellNumber(client, target.panel.id, target.pnu);
     if (onMap) return open(target.panel);
     const opened = new URLSearchParams({ p: g1Codec.serialize({ v: 1, entries: [target.panel] }) });

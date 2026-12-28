@@ -1,10 +1,14 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
+import { complexQuery } from "@/lib/api/complexes";
+import { dongQuery } from "@/lib/api/parcels";
+import { PARCEL_ZOOM as DEALS_ZOOM } from "@/lib/map/deal-prices";
 import { markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
+import type { PanelStackEntry } from "@/lib/panel/types";
 import { parcelPlaceQuery } from "@/lib/parcels/place";
-import { type Place, standingAt } from "@/lib/search/data-api";
-import { useMapStore } from "@/stores/map";
+import { complexPointKey, fetchSearch, type Place, standingAt } from "@/lib/search/data-api";
+import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
 
 /** Close enough to see a parcel's shape: a 1,000㎡ one is some 70 pixels wide. */
 const PARCEL_ZOOM = 18;
@@ -50,6 +54,45 @@ export function useOpenedParcel(
   return pressed;
 }
 
+/**
+ * Where a complex stands. The complexes' own index has no points until it is next built: the search answers them, by name.
+ */
+const complexPointQuery = (id: string) =>
+  queryOptions({
+    queryKey: complexPointKey(id),
+    queryFn: async ({ client, signal }) => {
+      const complex = await client.fetchQuery(complexQuery(id));
+      const found = complex && (await fetchSearch(complex.name, signal));
+      const hits = (found?.groups ?? []).flatMap(({ hits }) => hits);
+      const { lat, lon } = hits.find((hit) => hit.complex_id === id) ?? {};
+      return { lat, lon };
+    },
+    staleTime: 60 * 60_000,
+  });
+
+/**
+ * Brings the map to the complex or the 읍면동 whose panel is open, as `useOpenedParcel` does to a parcel. One pressed, on
+ * the map or among what it shows, is where the visitor looks already; one opened over a parcel or a listing stands around it.
+ */
+export function useOpenedRegion(
+  first: PanelStackEntry | undefined,
+  mapbox: MapboxGLLike | null,
+  bring: (at: { lat: number; lon: number }, zoom: number) => void,
+): void {
+  const { kind, id = "" } = first ?? {};
+  const complex = useQuery({ ...complexPointQuery(id), enabled: kind === "complex" });
+  const town = useQuery({ ...dongQuery(id.padEnd(10, "0")), enabled: kind === "town" });
+  const { lat, lon } = (kind === "complex" ? complex : town).data ?? {};
+  const pressed = useRef(false);
+  useEffect(() => {
+    pressed.current = useMapStore.getState().pressed?.id === id;
+  }, [id]);
+  useEffect(() => {
+    if (!mapbox || !id || pressed.current || lat == null || lon == null) return;
+    bring({ lat, lon }, kind === "complex" ? FOCUS_ZOOM : DEALS_ZOOM - 1);
+  }, [mapbox, kind, id, lat, lon, bring]);
+}
+
 /** Moves the map once when `opened`, the panel a press on it opened, stands over where it was pressed. */
 export function usePressInSight(
   opened: string | undefined,
@@ -58,6 +101,6 @@ export function usePressInSight(
   useEffect(() => {
     const { pressed } = useMapStore.getState();
     useMapStore.setState({ pressed: null });
-    if (pressed && pressed.id === opened) bring(pressed.at);
+    if (pressed?.at && pressed.id === opened) bring(pressed.at);
   }, [opened, bring]);
 }
