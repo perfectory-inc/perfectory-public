@@ -22,9 +22,8 @@ use uuid::Uuid;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::input_source::Source;
-use crate::lineage_carry::NOT_IN_EFFECT;
 use crate::lineage_steward_read::{
-    fingerprint, newest_derivations, standing_decision, LineageRow, STEWARD,
+    fingerprint, newest_derivations, standing_decision, LineageRow, NOT_IN_EFFECT, STEWARD,
 };
 
 /// The version of the rows this module shapes.
