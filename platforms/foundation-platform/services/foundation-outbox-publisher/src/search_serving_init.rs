@@ -24,17 +24,11 @@ use foundation_outbox::object_storage::{
 use foundation_publisher_core::serving_edition;
 use foundation_shared_kernel::settings;
 use hmac::{Hmac, Mac as _};
-use serde::{de::DeserializeOwned, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::Sha256;
 
-use crate::{
-    deals_sync::YearAbout,
-    factory_points_sync::PointsAbout,
-    nearby_facilities_sync::NearbyAbout,
-    search_name_index_sync::{
-        index_contract, run_scope, serving_store, CopyAbout, NamesAbout, ENGINE_IMAGE_ENV, KEY_ENV,
-    },
+use crate::search_name_index_sync::{
+    index_contract, run_scope, serving_store, CopyAbout, NamesAbout, ENGINE_IMAGE_ENV, KEY_ENV,
 };
 
 /// The volume the service reads.
@@ -51,12 +45,9 @@ pub fn search_only_key(master_key: &str, uid: &str) -> anyhow::Result<String> {
 }
 
 /// Leaves the nation's file of `kind` at `path` with its record beside it, and says what the record says about it and its
-/// size; none when its lane has written none yet.
-async fn take_file<T: DeserializeOwned + Serialize + Send + Sync>(
-    kind: ServingFileKind,
-    path: &Path,
-) -> anyhow::Result<Option<(T, u64)>> {
-    let store = serving_store::<T>(&[], kind).await?;
+/// size; none when its lane has written none yet. What a record says is its lane's own ([`Value`]): it is only told on.
+async fn take_file(kind: ServingFileKind, path: &Path) -> anyhow::Result<Option<(Value, u64)>> {
+    let store = serving_store::<Value>(&[], kind).await?;
     let Some(record) = store.record().await? else {
         return Ok(None);
     };
@@ -67,8 +58,8 @@ async fn take_file<T: DeserializeOwned + Serialize + Send + Sync>(
 
 /// Leaves the nation's deals by year at `kind` in `dir` with their record, and says how many they are and their size; none
 /// when their lane has written none yet.
-async fn take_deals(kind: ServingFileKind, dir: &Path) -> anyhow::Result<Option<(usize, u64)>> {
-    let store = serving_store::<YearAbout>(&[], kind).await?;
+async fn take_deals(kind: ServingFileKind, dir: &Path) -> anyhow::Result<Option<(u64, u64)>> {
+    let store = serving_store::<Value>(&[], kind).await?;
     let Some(record) = store.parts().await? else {
         return Ok(None);
     };
@@ -76,7 +67,9 @@ async fn take_deals(kind: ServingFileKind, dir: &Path) -> anyhow::Result<Option<
     settle_parts(dir, &record)?;
     let parts = || record.parts.values();
     Ok(Some((
-        parts().map(|part| part.about.deals).sum(),
+        parts()
+            .filter_map(|part| part.about["deals"].as_u64())
+            .sum(),
         parts().map(|part| part.bytes).sum(),
     )))
 }
@@ -114,10 +107,10 @@ pub async fn run() -> anyhow::Result<()> {
     let years = place(DEAL_YEARS)?;
     let years_dir = dir.join(years.file_as(&DEAL_YEARS, &files.deals_by_year));
     let deals = take_deals(years, &years_dir).await?;
-    let nearby = take_file::<NearbyAbout>(NEARBY_COPY, &dir.join(&files.nearby)).await?;
+    let nearby = take_file(NEARBY_COPY, &dir.join(&files.nearby)).await?;
     let points = place(FACTORY_POINTS)?;
     let points_path = dir.join(points.file_as(&FACTORY_POINTS, &files.factory_points));
-    let points = take_file::<PointsAbout>(points, &points_path).await?;
+    let points = take_file(points, &points_path).await?;
 
     let kind = names_snapshot(&settings::required(ENGINE_IMAGE_ENV)?)?;
     let snapshots = serving_store::<NamesAbout>(&scope, kind).await?;
@@ -150,8 +143,8 @@ pub async fn run() -> anyhow::Result<()> {
         json!({"edition": edition.map(|edition| edition.name), "scope": scope,
                "copy": copy.key, "parcels": copy.about.parcels,
                "snapshot": names_key, "names": names_held, "indexes": said.keys().collect::<Vec<_>>(),
-               "deals_by_year": deals.map(|(deals, _)| deals), "nearby": nearby.as_ref().map(|(nearby, _)| &nearby.rows),
-               "factory_points": points.as_ref().map(|(points, _)| points.points),
+               "deals_by_year": deals.map(|(deals, _)| deals), "nearby": nearby.as_ref().map(|(nearby, _)| &nearby["rows"]),
+               "factory_points": points.as_ref().map(|(points, _)| &points["points"]),
                // What the task's volume holds: twice the edition's while the next one is open beside it.
                "bytes": {"parcels": copy.bytes, "snapshot": names_bytes, "deals_by_year": deals.map(|(_, bytes)| bytes),
                          "nearby": nearby.map(|(_, bytes)| bytes), "factory_points": points.map(|(_, bytes)| bytes)}})
