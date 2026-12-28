@@ -29,6 +29,7 @@ MEDIA_FORMS = json.loads((PLATFORM / "config" / "naming.contract.json").read_tex
 # A customer's listing photos are the listing service's, never a collector's.
 MEDIA = tuple(sorted(form.split("sha256/")[0] for name, form in MEDIA_FORMS.items()
                      if "/sha256/" in form and name != "listing_photo"))
+LISTING_PHOTOS = MEDIA_FORMS["listing_photo"].split("{sha256}")[0]
 
 
 def handoff_prefixes():
@@ -102,7 +103,7 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
     def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
         # W135: the tile lanes connect as the publisher, which alone may write the
         # publication revisions, and so do the map-edit folds, which read the publication ledger for the
-        # release each edit was saved over; the two that write members' or listings' tables each as its own; every other
+        # release each edit was saved over; those that write listings or members' tables each as its own; every other
         # lane as the runtime role. The choice is the contract's lane `database`.
         local = aws_stack.stack()["locals"]
         self.assertIn('local.lane_database_secrets[try(lane.database, "runtime")]', local["lane_database_secret"])
@@ -112,7 +113,8 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         lanes = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))["collect"]["lanes"]
         self.assertEqual({job_id: lane["database"] for job_id, lane in lanes.items()
                           if lane.get("database", "publisher") != "publisher"},
-                         {"gongzzang_listing_import": "listing_import", "real_estate_broker_lookup_load": "broker_roster"})
+                         {"gongzzang_listing_import": "listing_import", "gongzzang_member_import": "listing_import",
+                          "real_estate_broker_lookup_load": "broker_roster"})
         self.assertEqual({job_id for job_id, lane in lanes.items() if lane.get("database") == "publisher"},
                          {job_id for job_id, lane in lanes.items() if "tiles" in lane or (
                              lane["command"] == "run-map-edit-fold" and lane["environment"]["STEP"] == "ledger")})
@@ -216,8 +218,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         for name, lane in lanes().items():
             # A load lane may write tables only (W121: the lineage stewardship lane), and so may a beat lane the catalog
             # grants a table to write (W135: the map-edit folds append to their ledger); a collector writes objects.
-            # A lane a person alone starts (started_by hand: the old members' schema, read off a restored copy) writes nothing.
-            if lane.get("started_by") not in ("inputs", "hand") and not declaration["lanes"].get(name, {}).get("write"):
+            if lane.get("started_by") != "inputs" and not declaration["lanes"].get(name, {}).get("write"):
                 self.assertTrue(lane["write_prefixes"], f"{name} has no write prefix")
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
             owned = ({handoffs[table] for table in declaration["lanes"].get(name, {}).get("write", []) if table in handoffs}
@@ -236,10 +237,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # history only (W129; W134 2026-12-10: without the index folder every run's HEAD of the index was 403).
             if lane["command"] == "export-industrial-complex-gold-profiles":
                 owned |= {serving_root("profile_gateway"), complex_index_prefix()}
-            # The old Gongzzang's listing photos are customers' photos: the one-off import stores them where a confirmed
+            # The old Gongzzang's listing photos are customers' photos: the one-off imports store them where a confirmed
             # upload lands, the listing photo form's content-keyed head.
-            if lane["command"] == "import-gongzzang-listings":
-                owned |= {MEDIA_FORMS["listing_photo"].split("{sha256}")[0]}
+            if lane["command"] in ("import-gongzzang-listings", "import-gongzzang-members"):
+                owned |= {LISTING_PHOTOS}
             for prefix in lane["write_prefixes"]:
                 self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in accepts
                                 or prefix in owned, f"{name}: {prefix}")
@@ -254,7 +255,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                                 or (prefix == MEDIA_FORMS["received"].split("{sha256}")[0]
                                     and name in ("complex_document_facts", "media_paper_check"))
                                 or (prefix == MEDIA_FORMS["display"].split("{sha256}")[0] and name == "media_paper_check")
-                                or (prefix == MEDIA_FORMS["listing_photo"].split("{sha256}")[0]
+                                or (prefix == LISTING_PHOTOS
                                     and name == aws_stack.contract()["customer_photos"]["lane"]),
                                 f"{name} reads {prefix}")
         self.assertIn(parcel["prefix"], lanes()[parcel["writer_lane"]]["write_prefixes"])
@@ -263,7 +264,8 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         seen = {}
         for name, lane in lanes().items():
             for prefix in lane["write_prefixes"]:
-                if prefix in MEDIA:
+                # A photo is keyed by its content: two that store one store the same bytes.
+                if prefix in (*MEDIA, LISTING_PHOTOS):
                     continue
                 self.assertNotIn(prefix, seen, f"{name} and {seen.get(prefix)}")
                 seen[prefix] = name

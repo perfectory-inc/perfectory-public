@@ -9,8 +9,9 @@
 //! loads lazily), the members' profile: counts by group the mapping is written from (`PROFILE`), and the logins':
 //! how many hold each form of password hash and each social link (`LOGIN_PROFILE`), and how many members' logins are
 //! theirs and why a login is no member's ([`matched`]). No hash, id or e-mail leaves the command.
-//! It reads the published listings too, those for business members alone among them, which the old API only counts, and
-//! says by field name how the copy tells them otherwise than the API (`gongzzang_listing_import::compared`).
+//! It reads the published listings too, and says by field name how the copy tells them otherwise than the old API. Those
+//! for business members alone, which that API only counts, come from here (`gongzzang_listing_import::from_copy`): written
+//! before the run hands the copies on ([`HANDS_ON`]), else rehearsed.
 //! Names and numbers are no person's values, and only they reach the run's metadata (prod-check asset-checks); the mapping into the member schema (config/gongzzang-member-import.contract.json) reads
 //! rows once it names their columns.
 
@@ -26,6 +27,8 @@ use crate::gongzzang_listing_import;
 /// Where the run's restored copies answer.
 const SOURCE: &str = "FOUNDATION_PLATFORM_GONGZZANG_MEMBER_IMPORT_SOURCE_DATABASE_URL";
 const LOGINS: &str = "FOUNDATION_PLATFORM_GONGZZANG_MEMBER_IMPORT_LOGINS_DATABASE_URL";
+/// Set by the run that hands its copies on to the members' import after this command (`restored_database.py`).
+const HANDS_ON: &str = "FOUNDATION_PLATFORM_GONGZZANG_MEMBER_IMPORT_HANDS_ON";
 
 /// Every column of every table outside PostgreSQL's own schemas, in order.
 const COLUMNS: &str =
@@ -80,7 +83,7 @@ const PROFILE: [(&str, &str); 8] = [
     (
         "published_listings",
         "SELECT count(*) AS listings, count(DISTINCT author_user_id) AS authors FROM gz_core.sale_property \
-         WHERE active AND review_status::text = 'APPROVED' AND business_member_only IS NOT TRUE",
+         WHERE active AND review_status::text = 'APPROVED'",
     ),
     (
         "shared_emails",
@@ -179,7 +182,7 @@ const MEMBERS: &str = "SELECT u.id::text, lower(nullif(btrim(u.email_address), '
      coalesce((SELECT nullif(btrim(p.ci), '') IS NOT NULL FROM gz_core.user_pass_verification p \
                WHERE p.user_id = u.id ORDER BY p.version DESC LIMIT 1), false) AS ci, \
      EXISTS (SELECT FROM gz_core.sale_property s WHERE s.author_user_id = u.id AND s.active \
-             AND s.review_status::text = 'APPROVED' AND s.business_member_only IS NOT TRUE) AS publishes, \
+             AND s.review_status::text = 'APPROVED') AS publishes, \
      (extract(epoch FROM u.last_modified_at) * 1000)::bigint AS changed FROM gz_core.users u ORDER BY 1";
 const LOGIN_USERS: &str = "SELECT e.id::text, lower(nullif(btrim(e.email), '')) AS email, \
      CASE WHEN NOT e.enabled THEN 'disabled' WHEN NOT e.email_verified THEN 'unconfirmed' \
@@ -445,10 +448,10 @@ async fn read(
     })
 }
 
-/// Reports the restored copies' schemas and counts.
+/// Reports the restored copies' schemas and counts, and imports the listings the old API does not give.
 ///
 /// # Errors
-/// A copy's address is not given, it does not connect, or it cannot be read.
+/// A copy's address is not given, it does not connect, or it cannot be read; or the listings are not imported.
 pub async fn run() -> anyhow::Result<()> {
     let members = read(
         &settings::required(SOURCE)?,
@@ -484,7 +487,8 @@ pub async fn run() -> anyhow::Result<()> {
         people(rows(&mut conn, "gz_core", gongzzang_listing_import::COPIED).await?)?
     };
     let mut summary = members.report;
-    summary["listings"] = Box::pin(gongzzang_listing_import::compared(listings)).await?;
+    let hands_on = settings::one_switch(HANDS_ON)?.unwrap_or(false);
+    summary["listings"] = Box::pin(gongzzang_listing_import::from_copy(listings, hands_on)).await?;
     summary["profile"] = Value::Object(members.profile);
     summary["logins"] = logins.report;
     summary["logins"]["profile"] = counts;
@@ -619,10 +623,9 @@ mod tests {
                 "CREATE SCHEMA gz_core;
                 CREATE TABLE gz_core.users (id int, active boolean, realm text, last_name text, first_name text,
                     email_address text, last_modified_at timestamptz DEFAULT '2026-12-18T00:00:00Z');
-                CREATE TABLE gz_core.sale_property (author_user_id int, active boolean, review_status text,
-                    business_member_only boolean);
-                INSERT INTO gz_core.sale_property VALUES (2, true, 'APPROVED', false), (2, true, 'APPROVED', NULL),
-                    (1, true, 'PENDING', false), (3, false, 'APPROVED', false), (4, true, 'APPROVED', true);
+                CREATE TABLE gz_core.sale_property (author_user_id int, active boolean, review_status text);
+                INSERT INTO gz_core.sale_property VALUES (2, true, 'APPROVED'), (2, true, 'APPROVED'),
+                    (1, true, 'PENDING'), (3, false, 'APPROVED');
                 CREATE TABLE gz_core.user_pass_verification (user_id int, version int, ci text, verified_name text,
                     phone_number text);
                 INSERT INTO gz_core.users (id, active, realm, last_name, first_name) VALUES (1, true, 'GongzzangPlatform', 'a', 'b'),

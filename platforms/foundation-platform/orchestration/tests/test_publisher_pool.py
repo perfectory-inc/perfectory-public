@@ -50,8 +50,10 @@ LANE_COMMANDS = {
     "load-real-estate-broker-lookup": {f"{SERVICE}/real_estate_broker_lookup_load.rs": {"connect"}},
     # The one-off listing import writes the listing store through the listing API's own append.
     "import-gongzzang-listings": {f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
-    # The one-off member import reads the copy restored for its run (not the ledger), one step at a time.
-    "import-gongzzang-members": {f"{SERVICE}/gongzzang_member_import.rs": {"connect"}},
+    # The one-off member import reads the copy restored for its run (not the ledger), then writes the copy's listings for
+    # business members alone as the listing import does, one step at a time.
+    "import-gongzzang-members": {f"{SERVICE}/gongzzang_member_import.rs": {"connect"},
+                                 f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
     # The listing versions' Silver load reads the store's outbox events, one query, and commits to the catalog.
     # It reads the accepted editions, not the ledger: no database work.
     "run-parcel-boundaries-silver": {},
