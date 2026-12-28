@@ -3,6 +3,7 @@ it). Its numbers are synthetic."""
 
 import json
 import unittest
+from unittest import mock
 
 try:
     import duckdb
@@ -18,6 +19,10 @@ def number(lot, ledger=1):
     return f"{DONG}{ledger}{lot:04d}0000"
 
 
+# A lot whose dong had another code until this year; its former page has an entry the new one has not.
+FORMER = f"9999910109{number(20)[10:]}"
+
+
 # Lots 1, 2, 13, 14 and 14-1 stand. {the lot a title writes: the entries of its ledger page, oldest first}.
 ENTRIES = {number(3): [("40", "지목변경", "2001-01-01"), ("31", "2번과 합병되어 말소", "2010-01-01"),
                        ("50", "옛군에서 행정구역명칭변경", "2015-01-01")],
@@ -25,7 +30,9 @@ ENTRIES = {number(3): [("40", "지목변경", "2001-01-01"), ("31", "2번과 합
            number(5, 2): [("11", "1번으로 등록전환되어 말소", "2010-01-01")],
            number(1): [("10", "산 5번에서 등록전환", "2010-01-01"), ("20", "분할되어 본번에 -1을 부함", "2010-01-01")],
            number(2): [("30", "10, 산 11번과 합병", "2011-01-01"), ("10", "산 12번에서 등록전환", "2012-01-01")],
-           number(7): [("51", "옛군에서 행정관할구역변경", "2015-01-01")], number(8): [("63", "구획정리되어 폐쇄", "2015-01-01")]}
+           number(7): [("51", "옛군에서 행정관할구역변경", "2015-01-01")], number(8): [("63", "구획정리되어 폐쇄", "2015-01-01")],
+           FORMER: [("40", "지목변경", "2001-01-01"), ("40", "지목변경", "2002-01-01")],
+           number(20): [("40", "지목변경", "2002-01-01"), ("50", "옛군에서 행정구역명칭변경", "2026-07-01")]}
 # (key, the lot it writes, purpose, floor area, approval, the road address it carries)
 TITLES = [("t2", number(2), "17000", 100.0, "20000101", "합성도 옛군 가나로 1"), ("t2b", number(2), "01000", 500.0, "20200101", None),
           ("t1", number(1), "02000", 5.0, "20200101", "합성도 옛군 새읍 다라로 22번길 5-1 (가나동)"),
@@ -62,11 +69,14 @@ CREATE TABLE lakehouse.silver.juso_road_address (road_address_management_no VARC
   building_sub_no INTEGER, underground BOOLEAN, row_state VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP);
 CREATE TABLE lakehouse.silver.juso_related_lot AS SELECT 'a2' AS road_address_management_no, '{number(2)}' AS pnu, '1' AS source_snapshot_id,
   NULL::TIMESTAMP AS ingested_at_utc, NULL::VARCHAR AS row_state;
-CREATE TABLE lakehouse.gold.place_number AS SELECT unnest(['{number(1)}', '{number(2)}', '{number(13)}', '{number(14)}', '{number(14)[:-1]}1']) AS pnu, pnu AS place_id,
+CREATE TABLE lakehouse.gold.place_number AS SELECT unnest(['{number(1)}', '{number(2)}', '{number(13)}', '{number(14)}', '{number(14)[:-1]}1', '{FORMER}']) AS pnu, pnu AS place_id,
   1 AS version_seq, NULL::VARCHAR AS row_state;
 CREATE TABLE lakehouse.silver.land_transfer_history (pnu VARCHAR, reason_code VARCHAR, reason VARCHAR, moved_at VARCHAR,
-  transfer_history_seq BIGINT, erased_at VARCHAR, row_state VARCHAR);
-CREATE TABLE lakehouse.silver.legal_dong_code_current AS SELECT '{DONG}' AS code, code AS current_code, 'current' AS status, 0 AS hops;
+  transfer_history_seq BIGINT, parcel_history_seq BIGINT, erased_at VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR);
+CREATE TABLE lakehouse.silver.land_right_registration AS SELECT '{FORMER}' AS pnu, 1 AS right_serial_no, '' AS dong_name, '1' AS floor_name,
+  '101' AS ho_name, '' AS room_name, '1' AS source_snapshot_id, NULL::TIMESTAMP AS ingested_at_utc, NULL::VARCHAR AS row_state;
+CREATE TABLE lakehouse.silver.legal_dong_code_current AS SELECT * FROM (VALUES ('{DONG}', 0, NULL), ('{FORMER[:10]}', 1, '20260701'))
+  AS r(code, hops, last_hop_effective), (SELECT '{DONG}' AS current_code, 'current' AS status);
 CREATE TABLE lakehouse.silver.building_register_closed_main AS SELECT 't6' AS mgmt_key, '{number(6)}' AS pnu, '01000' AS main_purps_cd,
   '10' AS tot_area, '19900101' AS use_apr_day, '1' AS vintage, NULL::TIMESTAMP AS ingested_at_utc, NULL::VARCHAR AS row_state;
 CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (VALUES
@@ -77,8 +87,8 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
         engine.executemany("INSERT INTO lakehouse.silver.juso_road_address VALUES (?, ?, ?, ?, ?, ?, ?, '1', NULL)", ADDRESSES)
         for lot, entries in ENTRIES.items():
             for seq, (code, reason, moved) in enumerate(entries):
-                engine.execute("INSERT INTO lakehouse.silver.land_transfer_history VALUES (?, ?, ?, ?, ?, ?, NULL)",
-                               [lot, code, reason, moved, seq, "2015-01-01" if lot == number(7) else ""])
+                engine.execute("INSERT INTO lakehouse.silver.land_transfer_history VALUES (?, ?, ?, ?, ?, ?, ?, '1', NULL, NULL)",
+                               [lot, code, reason, moved, seq, seq, "2015-01-01" if lot == number(7) else ""])
 
         engine.execute(f"""CREATE TABLE lakehouse.gold.parcel_factory AS SELECT * FROM (VALUES ('{number(1)}', 'A', 2, 3, NULL),
           ('{number(1)}', 'A', 1, 9, NULL), ('{number(2)}', 'A', 1, 4, NULL)) AS r(pnu, place_id, version_seq, factory_total, row_state)""")
@@ -93,7 +103,8 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
             return [{"table": table, "rows": [json.loads(row) for row, in found.fetchall()]}]
 
         lines = []
-        contract_check.ONCE["silver.building_register_title"](read, log=lines.append)
+        with mock.patch.object(unplaced_titles, "ONE_IN", 1):
+            contract_check.ONCE["silver.building_register_title"](read, log=lines.append)
         rows = [json.loads(line.removeprefix("unplaced_titles: ")) for line in lines]
 
         def told(part, *keys):
@@ -134,6 +145,10 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
         self.assertEqual(told("placed", "found", "wider", "took_in", "road_says"), {
             ("one lot", False, True, "the same lot", "factory"): 1, ("one lot", True, True, "the same lot", "other"): 1,
             ("one lot", False, False, "the same main number", "other"): 1, ("none written", None, True, None, "other"): 1})
+        self.assertEqual([tuple(row.values())[1:] for row in rows if row["part"] == "pages"], [
+            ("land_transfer_history", "reason_code, moved_at", 99, True, 1, 2, 1, 1, ["40"]),
+            ("land_right_registration", "right_serial_no", 99, False, 1, 1, 1, 1, ["1"]),
+            ("land_right_registration", "dong_name, floor_name, ho_name, room_name", 99, False, 1, 1, 1, 1, [""])])
         self.assertEqual([row for row in rows if row["part"] == "factories"], [
             {"part": "factories", "built": "by number", "documents": 2, "factories": 7},
             {"part": "factories", "built": "by place", "documents": 1, "factories": 3}])
