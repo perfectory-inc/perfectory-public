@@ -38,7 +38,7 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
   const queries = useQueryClient();
   const key = ["talk", id];
   const held = () => queries.getQueryData<Held>(key);
-  const heard = useConversationNews(client.conversationNews(), (changed) => {
+  const heard = useConversationNews((...stream) => client.conversationNews(...stream), (changed) => {
     if (!changed || changed === id) void talk.refetch();
   });
   const talk = useQuery({
