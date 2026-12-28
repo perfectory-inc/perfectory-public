@@ -38,9 +38,9 @@ pub use requests::{
 };
 
 pub use serving_file::{
-    names_snapshot, part_path, settle_parts, settled_parts, write_record, ServingFile,
-    ServingFileKind, ServingFileStore, ServingParts, DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY,
-    PARCEL_COPY,
+    keep_editions_in, names_index, names_snapshot, part_path, settle_parts, settled_parts,
+    write_record, ServingFile, ServingFileKind, ServingFileStore, ServingParts, DEAL_YEARS,
+    FACTORY_POINTS, NEARBY_COPY, PARCEL_COPY,
 };
 
 // Pure helpers exercised by the unit tests via `super::`. Brought into the

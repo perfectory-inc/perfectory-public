@@ -22,10 +22,11 @@ const PLACED_SQL: &str = include_str!("placed.sql");
 const FIELDS: &str = "kind, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
                       building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type";
 
-/// The tables it is written from.
-pub(super) fn inputs(contract: &IndexContract) -> [&str; 5] {
+/// The tables it is written from; the registry's snapshot also says which edition the files are of (`edition_place`).
+pub(super) fn inputs(contract: &IndexContract) -> [&str; 6] {
     let placed = &contract.deals_by_year.placed;
     [
+        &contract.parcels.registry,
         &placed.documents,
         &placed.zonings,
         &contract.complexes.shapes,

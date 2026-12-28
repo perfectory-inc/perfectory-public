@@ -51,6 +51,83 @@ pub const FACTORY_POINTS: ServingFileKind = ServingFileKind {
     extension: "duckdb",
 };
 
+/// How many digits the place registry's snapshot in a file's name has at most: a sha256 has 64 characters.
+const MOST_SNAPSHOT_DIGITS: usize = 19;
+
+impl ServingFileKind {
+    /// The files of this kind in an edition of the parcels whose list names `record`; those at the place the kind always
+    /// had when it names none.
+    ///
+    /// # Errors
+    /// `record` is no record of this kind.
+    pub fn at(&self, record: Option<&str>) -> Result<Self, PublishError> {
+        let Some(record) = record else {
+            return Ok(self.clone());
+        };
+        let file = record.rsplit('/').next().unwrap_or_default();
+        let name = file
+            .strip_suffix(".json")
+            .filter(|name| {
+                let edition = name.strip_prefix(&*self.name);
+                edition.is_some() && edition == edition_in(&self.name, file)
+            })
+            .ok_or_else(|| refused(format!("{record:?} is no record of {}", self.name)))?;
+        Ok(Self {
+            name: name.to_owned().into(),
+            extension: self.extension,
+        })
+    }
+
+    /// The files of this kind in the edition built from the place registry's snapshot `registry`: a record and objects
+    /// of their own, which no reader of another edition's takes.
+    #[must_use]
+    pub fn of_registry(&self, registry: i64) -> Self {
+        Self {
+            name: format!("{}-{registry}", self.name).into(),
+            extension: self.extension,
+        }
+    }
+
+    /// What follows the name of `kind` in this one's, the same kind in an edition: nothing at the place it always had.
+    #[must_use]
+    pub fn edition_of(&self, kind: &Self) -> &str {
+        self.name.strip_prefix(&*kind.name).unwrap_or_default()
+    }
+
+    /// What a task calls this one's copy on its volume, where it calls that of `kind`, of no edition, `file`: two editions
+    /// lie there side by side.
+    #[must_use]
+    pub fn file_as(&self, kind: &Self, file: &str) -> String {
+        let (stem, extension) = file.split_at(file.find('.').unwrap_or(file.len()));
+        format!("{stem}{}{extension}", self.edition_of(kind))
+    }
+}
+
+/// What follows the name of `kind` in the name of `file`, a record or an object of it, by the edition it is of: `-` and
+/// the registry's snapshot, or nothing at the place the kind always had. `None` when it is another kind's.
+fn edition_in<'a>(kind: &str, file: &'a str) -> Option<&'a str> {
+    let ends = |rest: &str| rest.is_empty() || rest.starts_with('.');
+    let rest = file.strip_prefix(kind)?;
+    if ends(rest) {
+        return Some("");
+    }
+    let after = rest.strip_prefix('-')?;
+    let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let left = &after[digits..];
+    let snapshot =
+        (1..=MOST_SNAPSHOT_DIGITS).contains(&digits) && (ends(left) || left.starts_with('-'));
+    Some(if snapshot { &rest[..=digits] } else { "" })
+}
+
+/// The search engine's index of the names in the edition whose copy is `parcels`.
+///
+/// It is `index` where the copy always was, with the same ending as the copy's in another. One engine holds the index
+/// of every edition still read.
+#[must_use]
+pub fn names_index(index: &str, parcels: &ServingFileKind) -> String {
+    format!("{index}{}", parcels.edition_of(&PARCEL_COPY))
+}
+
 /// What the record of a names snapshot starts with, before its engine's release.
 const NAMES: &str = "names-";
 
@@ -145,6 +222,34 @@ pub fn settle_parts<T: Serialize>(dir: &Path, parts: &ServingParts<T>) -> Result
             let file = file?;
             if !kept.contains(&file.file_name()) {
                 std::fs::remove_file(file.path())?;
+            }
+        }
+        Ok(())
+    };
+    clear().map_err(|error| refused(format!("failed to clear {}: {error}", dir.display())))
+}
+
+/// Removes from `dir`, a task's volume, the copies of one kind in every edition `kept` does not name.
+///
+/// The kind is called `file` there ([`ServingFileKind::file_as`]) and an edition as [`ServingFileKind::edition_of`]
+/// names it. What lies beside a copy goes with it.
+///
+/// # Errors
+/// The directory does not read, or a file is not removed.
+pub fn keep_editions_in(dir: &Path, file: &str, kept: &[&str]) -> Result<(), PublishError> {
+    let stem = file.split('.').next().unwrap_or(file);
+    let clear = || -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let edition = name.to_str().and_then(|name| edition_in(stem, name));
+            if edition.is_none_or(|edition| kept.contains(&edition)) {
+                continue;
+            }
+            if entry.file_type()?.is_dir() {
+                std::fs::remove_dir_all(entry.path())?;
+            } else {
+                std::fs::remove_file(entry.path())?;
             }
         }
         Ok(())
@@ -349,6 +454,34 @@ impl<T: DeserializeOwned + Serialize + Send + Sync> ServingFileStore<T> {
         Ok(())
     }
 
+    /// Deletes every file of `kind` in the scope but those of the editions `kept` names, each by what follows the kind's
+    /// name ([`ServingFileKind::edition_of`]). Returns how many.
+    ///
+    /// # Errors
+    /// The store refuses.
+    pub async fn keep_editions(
+        &self,
+        kind: &ServingFileKind,
+        kept: &[String],
+    ) -> Result<usize, PublishError> {
+        let named = format!("{}{}", self.prefix, kind.name);
+        let request = R2InventoryRequest::new(Some(&named), None)?;
+        let objects = self.storage.inventory_audit(request).await?;
+        let stale: Vec<String> = objects
+            .objects()
+            .iter()
+            .filter(|object| {
+                let file = object.key.strip_prefix(&self.prefix).unwrap_or_default();
+                edition_in(&kind.name, file)
+                    .is_some_and(|edition| !kept.iter().any(|kept| kept == edition))
+            })
+            .map(|object| object.key.clone())
+            .collect();
+        let count = stale.len();
+        self.retire(stale).await?;
+        Ok(count)
+    }
+
     /// Takes the `parts` that `dir` does not hold yet; the ones it holds stay until [`settle_parts`].
     ///
     /// # Errors
@@ -494,6 +627,89 @@ fn names_record_key(objects: &[R2InventoryObject], prefix: &str) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_says_which_edition_it_is_of() -> Result<(), PublishError> {
+        let sha256 = "4".repeat(64);
+        for (file, edition) in [
+            ("parcels.json", Some("")),
+            ("parcels-4fa0.duckdb", Some("")),
+            (&*format!("parcels-{sha256}.duckdb"), Some("")),
+            ("parcels-31.json", Some("-31")),
+            (&*format!("parcels-31-{sha256}.duckdb"), Some("-31")),
+            ("parcels-land-to-2097-4fa0.duckdb", Some("")),
+            ("parcels-31-land-to-2097-4fa0.duckdb", Some("-31")),
+            ("parcels", Some("")),
+            ("parcels-31", Some("-31")),
+            ("parcelsets.json", None),
+            ("names-v9.9.9.json", None),
+        ] {
+            assert_eq!(edition_in("parcels", file), edition, "{file}");
+        }
+        let new = PARCEL_COPY.of_registry(31);
+        assert_eq!(
+            (&*new.name, new.edition_of(&PARCEL_COPY)),
+            ("parcels-31", "-31")
+        );
+        assert_eq!(names_index("names", &new), "names-31");
+        assert_eq!(names_index("names", &PARCEL_COPY), "names");
+        assert_eq!(PARCEL_COPY.at(None)?.name, "parcels");
+        for record in ["copies/all/parcels.json", "copies/all/parcels-31.json"] {
+            let name = PARCEL_COPY.at(Some(record))?.name;
+            assert_eq!(format!("copies/all/{name}.json"), record);
+        }
+        for other in [
+            "copies/all/parcels-31-4fa0.duckdb",
+            "copies/all/parcels-4fa0.json",
+            "copies/all/names.json",
+        ] {
+            assert!(PARCEL_COPY.at(Some(other)).is_err(), "{other}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_volume_holds_the_copies_of_the_editions_kept() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let new = PARCEL_COPY.of_registry(31);
+        let copy = |kind: &ServingFileKind| kind.file_as(&PARCEL_COPY, "parcels.duckdb");
+        assert_eq!(copy(&PARCEL_COPY), "parcels.duckdb");
+        assert_eq!(copy(&new), "parcels-31.duckdb");
+        let years = DEAL_YEARS.of_registry(31);
+        assert_eq!(
+            years.file_as(&DEAL_YEARS, "deals-by-year"),
+            "deals-by-year-31"
+        );
+        for file in [
+            "parcels.duckdb",
+            "parcels.json",
+            "parcels.4fa0.next",
+            "parcels-31.duckdb",
+            "nearby.duckdb",
+        ] {
+            std::fs::write(dir.path().join(file), "")?;
+        }
+        for years in ["deals-by-year", "deals-by-year-31"] {
+            std::fs::create_dir(dir.path().join(years))?;
+            std::fs::write(dir.path().join(years).join("parts.json"), "")?;
+        }
+        let left = || -> std::io::Result<Vec<String>> {
+            let mut left = std::fs::read_dir(dir.path())?
+                .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+                .collect::<std::io::Result<Vec<_>>>()?;
+            left.sort();
+            Ok(left)
+        };
+        keep_editions_in(dir.path(), "parcels.duckdb", &["", "-31"])?;
+        keep_editions_in(dir.path(), "deals-by-year", &["-31"])?;
+        assert_eq!(left()?.len(), 6);
+        keep_editions_in(dir.path(), "parcels.duckdb", &["-31"])?;
+        assert_eq!(
+            left()?,
+            ["deals-by-year-31", "nearby.duckdb", "parcels-31.duckdb"]
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_new_file_keeps_the_one_before_and_retires_the_one_before_that() {

@@ -3,8 +3,8 @@
 //!
 //! The Dagster asset `search/name_index` runs it after each commit of the table, on an engine of its own
 //! (`search_engine`) that starts from the lane's last snapshot. The index remembers the table's `version_seq` it last
-//! applied (the sync index's one document); a run reads the keys appended after it, upserts their current rows by the
-//! contract's rule and deletes the keys whose current row is gone. With no snapshot, or another scope, it builds the
+//! applied (its document in the sync index); a run reads the keys appended after it, upserts their current rows by the
+//! contract's rule and deletes the keys whose current row is gone. With no such document, or another scope, it builds the
 //! index from the current rows. The settings are `config/search-index.contract.json`'s and the words said for the
 //! regions (`search_said_names`), applied with every change. A run whose index then holds another count than the
 //! table's current rows fails.
@@ -15,16 +15,20 @@
 //! It leaves the data API's task two files in the work store, one of each per scope: the engine's snapshot, and the
 //! service's `DuckDB` copy (`write_parcel_copy`) when the snapshots it is written from moved or a code change asks it
 //! whole: written once here, not by every start of the task (`search_serving_init`).
+//!
+//! A run on a newer place registry than the edition's in service builds another edition (`edition_place`): a copy at a place
+//! of its own and an index of its own, both beside those in service, which stand as they are until the switch. The one
+//! snapshot holds the index of every edition still read, so a task has the next one's names before it is asked for them.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     time::Duration,
 };
 
 use anyhow::{bail, ensure, Context};
 use foundation_outbox::object_storage::{
-    names_snapshot, ServingFileKind, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
+    names_index, names_snapshot, ServingFileKind, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
 };
 use foundation_publisher_core::{acceptance_gates, code_change};
 use foundation_publisher_silver::duckdb::Connection;
@@ -45,6 +49,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::{
+    edition_place::EditionPlace,
     gold_versions_support::{
         contract as table_contract, fewest_rows, max_row_loss_fraction_of, ROW_LOSS_GATE,
     },
@@ -83,6 +88,8 @@ pub struct IndexContract {
     primary_key: String,
     batch_documents: usize,
     pub search_only_uid: String,
+    /// The indexes that key may ask: the names' of every edition.
+    search_only_indexes: String,
     pub serving_files: ServingFiles,
     pub parcels: ParcelCopy,
     places: PlaceCopy,
@@ -100,6 +107,7 @@ pub struct IndexContract {
 pub struct ServingFiles {
     pub search_key: String,
     pub said_names: String,
+    pub edition: String,
     pub parcels: String,
     pub deals_by_year: String,
     pub nearby: String,
@@ -109,7 +117,7 @@ pub struct ServingFiles {
 /// Which registry rows the parcel copy holds, the table their points are read from, and its table.
 #[derive(Debug, Deserialize)]
 pub struct ParcelCopy {
-    registry: String,
+    pub registry: String,
     unit: String,
     status: String,
     pub markers: String,
@@ -271,15 +279,28 @@ pub struct CopyRows {
     places: usize,
 }
 
-/// What the names' snapshot says about itself: the table's commit it holds, how many names, and the words said for
-/// the regions as its engine holds them (none in a record written before the lane said them).
+/// What the names' snapshot says about itself: the table's commit the index the run filled holds, how many names, and the
+/// words said for the regions as its engine holds them (none in a record written before the lane said them).
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct NamesAbout {
     version_seq: i64,
     snapshot_id: i64,
     pub names: usize,
     #[serde(default)]
-    pub said: SaidNames,
+    said: SaidNames,
+    /// Those words of each index of names it holds, by the index (none in a record of the days it held one).
+    #[serde(default)]
+    indexes: BTreeMap<String, SaidNames>,
+}
+
+impl NamesAbout {
+    /// The words said for the regions in each index the snapshot holds, `index` being the one of no edition.
+    pub fn said_by_index(self, index: &str) -> BTreeMap<String, SaidNames> {
+        if self.indexes.is_empty() {
+            return BTreeMap::from([(index.to_owned(), self.said)]);
+        }
+        self.indexes
+    }
 }
 
 /// Where the lane leaves the `kind` of file of its scope.
@@ -938,15 +959,19 @@ fn write_roads(
     Ok(())
 }
 
-/// The engine's search-only key over the index: made once with the contract's uid, found after.
+/// The engine's search-only key over the names' indexes: made once with the contract's uid, found after.
 pub async fn search_key(client: &Client, contract: &IndexContract) -> anyhow::Result<String> {
     if let Ok(key) = client.get_key(&contract.search_only_uid).await {
-        return Ok(key.key);
+        if key.indexes == [contract.search_only_indexes.as_str()] {
+            return Ok(key.key);
+        }
+        // The indexes of a key cannot be changed; the one made next with its uid is the same to who holds it.
+        client.delete_key(&key).await?;
     }
     let mut builder = KeyBuilder::new();
     builder
         .with_action(Action::Search)
-        .with_index(&contract.index)
+        .with_index(&contract.search_only_indexes)
         .with_name("domain-1 search");
     builder.uid = Some(contract.search_only_uid.clone());
     Ok(client
@@ -1002,6 +1027,31 @@ async fn state(client: &Client, contract: &IndexContract) -> Option<SyncState> {
         .get_document::<SyncState>(&contract.sync_document)
         .await
         .ok()
+}
+
+/// Deletes the names' indexes `kept` does not list, each with its sync record, and returns the words said for the regions
+/// in each that stays.
+async fn keep_indexes(
+    client: &Client,
+    contract: &IndexContract,
+    kept: &[String],
+) -> anyhow::Result<BTreeMap<String, SaidNames>> {
+    let records = client.index(&contract.sync_index);
+    let mut said = BTreeMap::new();
+    for index in client.list_all_indexes().await?.results {
+        let uid = index.uid.clone();
+        if uid == contract.sync_index {
+            continue;
+        }
+        if kept.contains(&uid) {
+            said.insert(uid, index.get_synonyms().await?.into_iter().collect());
+            continue;
+        }
+        let task = records.delete_document(&uid).await?;
+        finished(client, task, "the record of an edition's names").await?;
+        finished(client, index.delete().await?, "an edition's names").await?;
+    }
+    Ok(said)
 }
 
 /// What a run does to the index, read from the table before the engine is touched.
@@ -1328,7 +1378,7 @@ pub fn run_scope() -> anyhow::Result<Vec<String>> {
 /// A setting is missing or malformed, the lakehouse, the engine or the work store refuses, or the index then holds
 /// another count than the table's current rows.
 pub async fn run() -> anyhow::Result<()> {
-    let contract = index_contract()?;
+    let mut contract = index_contract()?;
     let scope = run_scope()?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     let Some(head) = table_head(&catalog, &contract).await? else {
@@ -1342,33 +1392,6 @@ pub async fn run() -> anyhow::Result<()> {
     // A run under a code change builds both files whole: neither records a code version (code_change::whole).
     let whole = code_change::whole(code_change::rebuild()?.as_deref());
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
-    let engine_image = settings::required(ENGINE_IMAGE_ENV)?;
-    let snapshots = serving_store::<NamesAbout>(&scope, names_snapshot(&engine_image)?).await?;
-    let last = snapshots.record().await?;
-    let home = work.join("engine");
-    std::fs::create_dir_all(&home)?;
-    let import = match &last {
-        Some(last) if !whole => {
-            let path = home.join("last.snapshot");
-            snapshots.take(last, &path).await?;
-            Some(path)
-        }
-        _ => None,
-    };
-    let (engine, client) = OwnEngine::start(
-        &engine_image,
-        &settings::required(KEY_ENV)?,
-        &home,
-        import.as_deref(),
-    )
-    .await?;
-    let held = if import.is_some() {
-        state(&client, &contract).await
-    } else {
-        None
-    };
-    let store = serving_store::<CopyAbout>(&scope, PARCEL_COPY).await?;
-    let record = store.record().await?;
     let heads = CopyHeads {
         registry: copy_pin(&catalog, &contract.parcels.registry, "parcel codes").await?,
         bridge: copy_pin(&catalog, &contract.places.bridge, "places").await?,
@@ -1381,6 +1404,44 @@ pub async fn run() -> anyhow::Result<()> {
         factories: copy_pin(&catalog, &contract.complexes.factories, "complex factories").await?,
         rule: COPY_RULE,
     };
+    let place = if scope.is_empty() {
+        EditionPlace::of(PARCEL_COPY, heads.registry).await?
+    } else {
+        EditionPlace::always(PARCEL_COPY)
+    };
+    // The index of the edition this run builds, and its record under that name.
+    let of_no_edition = contract.index;
+    contract.index = names_index(&of_no_edition, &place.own);
+    contract.sync_document.clone_from(&contract.index);
+    let engine_image = settings::required(ENGINE_IMAGE_ENV)?;
+    let snapshots = serving_store::<NamesAbout>(&scope, names_snapshot(&engine_image)?).await?;
+    let last = snapshots.record().await?;
+    let home = work.join("engine");
+    std::fs::create_dir_all(&home)?;
+    // Whatever this run builds, the other editions' names stay in the snapshot; a new engine release takes them over from
+    // the release before's, as a task does.
+    let import = match snapshots.names_to_serve().await? {
+        Some(held) => {
+            let path = home.join("last.snapshot");
+            snapshots.take(&held, &path).await?;
+            Some(path)
+        }
+        None => None,
+    };
+    let (engine, client) = OwnEngine::start(
+        &engine_image,
+        &settings::required(KEY_ENV)?,
+        &home,
+        import.as_deref(),
+    )
+    .await?;
+    let held = if whole {
+        None
+    } else {
+        state(&client, &contract).await
+    };
+    let store = serving_store::<CopyAbout>(&scope, place.own.clone()).await?;
+    let record = store.record().await?;
     // A new copy when the store's is of other snapshots or a code change asks it whole.
     let copy_path = (whole
         || record
@@ -1397,12 +1458,13 @@ pub async fn run() -> anyhow::Result<()> {
         copy_path.as_deref().map(|path| (path, heads)),
     )
     .await?;
-    let (last_names, last_copy) = (last.as_ref(), record.as_ref());
+    let last_copy = place.before(record.clone()).await?;
+    let last_copy = last_copy.as_ref();
     let mut counts = vec![(
         "names",
         contract.table.as_str(),
         filled.names,
-        last_names.map(|last| last.about.names),
+        last.as_ref().map(|last| last.about.names),
     )];
     if let Some(copied) = copied {
         let registry = contract.parcels.registry.as_str();
@@ -1441,17 +1503,19 @@ pub async fn run() -> anyhow::Result<()> {
     // may have moved, and the first of an engine release.
     let snapshot = if filled.mode != "unchanged" || last.is_none() {
         search_key(&client, &contract).await?;
+        let kept = place.kept().await?;
+        let kept: Vec<String> = kept
+            .iter()
+            .map(|kind| names_index(&of_no_edition, kind))
+            .collect();
+        let said = keep_indexes(&client, &contract, &kept).await?;
         finished(&client, client.create_snapshot().await?, "the snapshot").await?;
         let about = NamesAbout {
             version_seq: filled.version_seq,
             snapshot_id: head,
             names: filled.names,
-            said: client
-                .index(&contract.index)
-                .get_synonyms()
-                .await?
-                .into_iter()
-                .collect(),
+            said: said.get(&contract.index).cloned().unwrap_or_default(),
+            indexes: said,
         };
         Some(
             snapshots
@@ -1462,8 +1526,9 @@ pub async fn run() -> anyhow::Result<()> {
         None
     };
     engine.stop().await?;
+    place.clear().await?;
     let summary = json!({
-        "table": contract.table, "snapshot_id": head, "version_seq": filled.version_seq, "scope": scope,
+        "table": contract.table, "index": contract.index, "snapshot_id": head, "version_seq": filled.version_seq, "scope": scope,
         "mode": filled.mode, "upserted": filled.upserted, "deleted": filled.deleted, "names": filled.names,
         "parcels": copied.map(|copied| copied.parcels), "beside_the_last": beside, "copy": copy, "snapshot": snapshot,
     });

@@ -4,8 +4,12 @@
 //!
 //! A day's reports are of the two newest years, so a run writes the files whose rows moved since the last one and keeps
 //! the others' as they are; the record puts them in service together, and a running data API task takes them by itself.
-//! A file is named by the years it holds: the first deal of a new year leaves the last year's as it is. A deal lies under the 법정동 code its report was given: the data API reads it under the one in force,
-//! so a code's change writes nothing here. No deal is left out for its parcel: whether one was found is not looked at.
+//! A file is named by the years it holds: the first deal of a new year leaves the last year's as it is. A deal lies
+//! under the 법정동 code its report was given: the data API reads it under the one in force, so a code's change writes
+//! nothing here. No deal is left out for its parcel: whether one was found is not looked at.
+//!
+//! The files are of one edition of the parcels ([`edition_place`](crate::edition_place)). While another is made ready a
+//! run writes both, for the reports come every day.
 //!
 //! Two more kinds of part say where: [`placed`] holds the deals on parcels inside the industrial complexes, and is
 //! written again when one of the tables it is read from moved; [`mapped`] holds the deals whose lot number is whole at
@@ -20,7 +24,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context as _};
-use foundation_outbox::object_storage::{ServingFile, ServingParts, DEAL_YEARS};
+use foundation_outbox::object_storage::{ServingFile, ServingFileKind, ServingParts, DEAL_YEARS};
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
@@ -32,9 +36,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
+    edition_place::EditionPlace,
     gold_versions_support::contract as table_contract,
     search_name_index_sync::{
-        beside_the_last, copy_pin, index_contract, serving_store, DealYears, RegionCopy, WORK_ENV,
+        beside_the_last, copy_pin, index_contract, serving_store, DealYears, IndexContract,
+        RegionCopy, WORK_ENV,
     },
 };
 
@@ -142,119 +148,206 @@ impl KindYears {
     }
 }
 
-/// Writes the files whose years moved.
+/// Writes the files whose years moved, in the edition of the place registry the run read (`edition_place`).
 ///
 /// # Errors
 /// A setting is missing, the lakehouse or the work store refuses, or the files would hold fewer deals of a kind than the
 /// last ones allow.
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
-    let copy = &contract.deals_by_year;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
-    let head = copy_pin(&catalog, &copy.source, "deals").await?;
+    let head = copy_pin(&catalog, &contract.deals_by_year.source, "deals").await?;
     let mut placed_from = ReadFrom::new();
     for table in placed::inputs(&contract) {
         let head = copy_pin(&catalog, table, "the deals inside complexes").await?;
         placed_from.insert(table.to_owned(), head);
     }
-    let codes_head = placed_from[&contract.regions.codes];
-    let store = serving_store::<YearAbout>(&[], DEAL_YEARS).await?;
-    let last = store.parts().await?;
-    let whole = code_change::whole(code_change::rebuild()?.as_deref());
-    let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
-    let mut kept = BTreeMap::new();
-    let mut moved = Vec::new();
-    let mut sold = BTreeMap::new();
-    {
-        let duck = DuckDbParquetStage::open_reading_lakehouse(&work, &LakehouseRead::from_env()?)?;
-        let connection = duck.connection();
-        let pinned = |table: &str, head: i64| -> anyhow::Result<String> {
-            let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(head))?;
-            with_contract_columns(connection, table_contract(table)?, &at)
-        };
-        let source = pinned(&copy.source, head)?;
-        let divided = divided(
-            &pinned(&contract.regions.codes, codes_head)?,
-            &contract.regions,
-        );
-        let mut to_map = Vec::new();
-        for years in years(connection, copy, &source)? {
-            let of_kind = sold.entry(years.kind.clone()).or_insert([0; 4]);
-            for (all, of_years) in of_kind.iter_mut().zip(years.sold) {
-                *all += of_years;
-            }
-            if years.whole_lots {
-                let mut years = years.clone();
-                for table in [&contract.parcels.markers, &contract.regions.codes] {
-                    years.from.insert(table.clone(), placed_from[table]);
+    let place = EditionPlace::of(DEAL_YEARS, placed_from[&contract.parcels.registry]).await?;
+    let reads = Reads {
+        contract,
+        head,
+        placed_from,
+        whole: code_change::whole(code_change::rebuild()?.as_deref()),
+        work: settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from),
+    };
+    // A year's file says no parcel's number: the edition in service has each day's deals while another is built.
+    let in_service = match &place.in_service {
+        Some(kind) => reads.write(kind, None, false).await?,
+        None => None,
+    };
+    let own = reads
+        .write(&place.own, place.in_service.as_ref(), true)
+        .await?;
+    place.clear().await?;
+    let outcome = if own.is_some() || in_service.is_some() {
+        "changed"
+    } else {
+        "unchanged"
+    };
+    let mut summary = own.unwrap_or_else(|| json!({"written": []}));
+    summary["head"] = json!(head);
+    if let Some(in_service) = in_service {
+        summary["in_service"] = in_service;
+    }
+    println!("deals {summary}");
+    foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
+    Ok(())
+}
+
+/// What a run reads: the deals at `head`, and the tables the deals on parcels are read from at the snapshots of
+/// `placed_from`.
+struct Reads {
+    contract: IndexContract,
+    head: i64,
+    placed_from: ReadFrom,
+    /// Whether every file is written, moved or not.
+    whole: bool,
+    work: PathBuf,
+}
+
+impl Reads {
+    /// Brings the files at `place` up to what the run reads and says what it wrote; none when nothing moved. The parts that
+    /// say where a deal is stay as they are unless `on_parcels`. The first files there are held beside those at `before`.
+    async fn write(
+        &self,
+        place: &ServingFileKind,
+        before: Option<&ServingFileKind>,
+        on_parcels: bool,
+    ) -> anyhow::Result<Option<Value>> {
+        let Self {
+            contract,
+            head,
+            placed_from,
+            whole,
+            work,
+        } = self;
+        let copy = &contract.deals_by_year;
+        let store = serving_store::<YearAbout>(&[], place.clone()).await?;
+        let last = store.parts().await?;
+        let mut kept = BTreeMap::new();
+        let mut moved = Vec::new();
+        let mut sold = BTreeMap::new();
+        {
+            let duck =
+                DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
+            let connection = duck.connection();
+            let pinned = |table: &str, head: i64| -> anyhow::Result<String> {
+                let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(head))?;
+                with_contract_columns(connection, table_contract(table)?, &at)
+            };
+            let source = pinned(&copy.source, *head)?;
+            let divided = divided(
+                &pinned(
+                    &contract.regions.codes,
+                    placed_from[&contract.regions.codes],
+                )?,
+                &contract.regions,
+            );
+            let mut to_map = Vec::new();
+            for years in years(connection, copy, &source)? {
+                let of_kind = sold.entry(years.kind.clone()).or_insert([0; 4]);
+                for (all, of_years) in of_kind.iter_mut().zip(years.sold) {
+                    *all += of_years;
                 }
-                let part = mapped::part(&contract, &years);
+                if on_parcels && years.whole_lots {
+                    let mut years = years.clone();
+                    for table in mapped::inputs(contract) {
+                        years.from.insert(table.to_owned(), placed_from[table]);
+                    }
+                    let part = mapped::part(contract, &years);
+                    let held = last.as_ref().and_then(|last| last.parts.get(&part));
+                    if let Some(held) = held.filter(|held| !whole && held.about.from == years.from)
+                    {
+                        kept.insert(part, held.clone());
+                    } else {
+                        to_map.push(years);
+                    }
+                }
+                let part = years.part();
                 let held = last.as_ref().and_then(|last| last.parts.get(&part));
                 if let Some(held) = held.filter(|held| !whole && held.about.from == years.from) {
                     kept.insert(part, held.clone());
-                } else {
-                    to_map.push(years);
+                    continue;
+                }
+                let path = work.join(format!("{part}.duckdb"));
+                let about = write_file(connection, copy, &source, &divided, years, &path)?;
+                if about.deals > 0 {
+                    moved.push((part, path, about));
                 }
             }
-            let part = years.part();
-            let held = last.as_ref().and_then(|last| last.parts.get(&part));
-            if let Some(held) = held.filter(|held| !whole && held.about.from == years.from) {
-                kept.insert(part, held.clone());
-                continue;
-            }
-            let path = work.join(format!("{part}.duckdb"));
-            let about = write_file(connection, copy, &source, &divided, years, &path)?;
-            if about.deals > 0 {
-                moved.push((part, path, about));
+            if on_parcels {
+                let read = |table: &str| {
+                    let head = placed_from.get(table).copied().unwrap_or(*head);
+                    pinned(table, head)
+                };
+                moved.extend(mapped::write_files(
+                    connection, contract, &read, to_map, work,
+                )?);
+                let part = copy.placed.table.clone();
+                let held = last.as_ref().and_then(|last| last.parts.get(&part));
+                if let Some(held) = held.filter(|held| !whole && held.about.from == *placed_from) {
+                    kept.insert(part, held.clone());
+                } else {
+                    let path = work.join(format!("{part}.duckdb"));
+                    let about = placed::write_file(
+                        connection,
+                        contract,
+                        &read,
+                        placed_from.clone(),
+                        &path,
+                    )?;
+                    // The documents, the boundaries and the points each keep to their rows; this only tells a broken reading.
+                    ensure!(
+                        about.deals > 0 || held.is_none(),
+                        "no deal is inside a complex: the last file serves"
+                    );
+                    if about.deals > 0 {
+                        moved.push((part, path, about));
+                    }
+                }
+            } else {
+                let where_they_are = [&copy.mapped, &copy.placed.table];
+                let held = last.iter().flat_map(|last| &last.parts);
+                kept.extend(
+                    held.filter(|(part, _)| {
+                        where_they_are.iter().any(|table| of_table(part, table))
+                    })
+                    .map(|(part, file)| (part.clone(), file.clone())),
+                );
             }
         }
-        let read = |table: &str| {
-            let head = placed_from.get(table).copied().unwrap_or(head);
-            pinned(table, head)
+        if moved.is_empty()
+            && last
+                .as_ref()
+                .is_some_and(|last| last.parts.len() == kept.len())
+        {
+            return Ok(None);
+        }
+        let before = match (&last, before) {
+            (None, Some(kind)) => {
+                serving_store::<YearAbout>(&[], kind.clone())
+                    .await?
+                    .parts()
+                    .await?
+            }
+            _ => last.clone(),
         };
-        moved.extend(mapped::write_files(
-            connection, &contract, &read, to_map, &work,
-        )?);
-        let part = copy.placed.table.clone();
-        let held = last.as_ref().and_then(|last| last.parts.get(&part));
-        if let Some(held) = held.filter(|held| !whole && held.about.from == placed_from) {
-            kept.insert(part, held.clone());
-        } else {
-            let path = work.join(format!("{part}.duckdb"));
-            let about =
-                placed::write_file(connection, &contract, &read, placed_from.clone(), &path)?;
-            // The documents, the boundaries and the points each keep to their rows; this only tells a broken reading.
-            ensure!(
-                about.deals > 0 || held.is_none(),
-                "no deal is inside a complex: the last file serves"
-            );
-            if about.deals > 0 {
-                moved.push((part, path, about));
-            }
+        let mut summary = told(copy, &kept, &moved, before.as_ref())?;
+        // Every version of a deal the source holds is in these counts; the files' own are in `beside_the_last`.
+        for (kind, [rows, share, unknown, no_area]) in sold {
+            summary["sold"][kind] =
+                json!({"rows": rows, "share": share, "unknown": unknown, "no_area": no_area});
         }
+        store
+            .publish_parts(moved, kept, last.as_ref(), &work.join("deals.json"))
+            .await?;
+        Ok(Some(summary))
     }
-    if moved.is_empty()
-        && last
-            .as_ref()
-            .is_some_and(|last| last.parts.len() == kept.len())
-    {
-        println!("deals {}", json!({"head": head, "written": []}));
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"head": head})));
-        return Ok(());
-    }
-    let mut summary = told(copy, &kept, &moved, last.as_ref())?;
-    summary["head"] = json!(head);
-    // Every version of a deal the source holds is in these counts; the files' own are in `beside_the_last`.
-    for (kind, [rows, share, unknown, no_area]) in sold {
-        summary["sold"][kind] =
-            json!({"rows": rows, "share": share, "unknown": unknown, "no_area": no_area});
-    }
-    store
-        .publish_parts(moved, kept, last.as_ref(), &work.join("deals.json"))
-        .await?;
-    println!("deals {summary}");
-    foundation_publisher_core::pipes::outcome("changed", Some(&summary));
-    Ok(())
+}
+
+/// Whether `part` is one of `table`'s: its name is the table's, alone or before the years it holds.
+fn of_table(part: &str, table: &str) -> bool {
+    part.split('-').next() == Some(table)
 }
 
 /// What the run says of the files it would leave, `kept` as they were and `moved` written: of each kind and of the mapped
@@ -268,17 +361,16 @@ fn told(
     moved: &[(String, PathBuf, YearAbout)],
     last: Option<&ServingParts<YearAbout>>,
 ) -> anyhow::Result<Value> {
-    let of_kind = |kind: &str, part: &str| part.split_once('-').is_some_and(|(of, _)| of == kind);
     let (mut left_out, mut no_dong) = (BTreeMap::new(), BTreeMap::new());
     let mut counts = Vec::new();
     for kind in copy.kinds.keys().chain([&copy.mapped]) {
         let abouts = || {
             let kept = kept.iter().map(|(part, file)| (part, &file.about));
             let moved = moved.iter().map(|(part, _, about)| (part, about));
-            kept.chain(moved).filter(|(part, _)| of_kind(kind, part))
+            kept.chain(moved).filter(|(part, _)| of_table(part, kind))
         };
         let before = last.map(|last| {
-            let held = last.parts.iter().filter(|(part, _)| of_kind(kind, part));
+            let held = last.parts.iter().filter(|(part, _)| of_table(part, kind));
             held.map(|(_, file)| file.about.deals).sum::<usize>()
         });
         counts.push((

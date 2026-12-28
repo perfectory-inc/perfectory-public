@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
+    edition_place::EditionPlace,
     gold_versions_support::contract as table_contract,
     search_name_index_sync::{
         beside_the_last, copy_pin, index_contract, serving_store, IndexContract, WORK_ENV,
@@ -44,9 +45,10 @@ pub struct PointsAbout {
     heads: BTreeMap<String, i64>,
 }
 
-/// The tables it is written from.
-fn inputs(contract: &IndexContract) -> [&str; 4] {
+/// The tables it is written from; the registry's snapshot also says which edition it is of (`edition_place`).
+fn inputs(contract: &IndexContract) -> [&str; 5] {
     [
+        &contract.parcels.registry,
         &contract.factory_points.factories,
         &contract.factory_points.parcels,
         &contract.parcels.markers,
@@ -69,7 +71,8 @@ pub async fn run() -> anyhow::Result<()> {
             copy_pin(&catalog, table, "factory points").await?,
         );
     }
-    let store = serving_store::<PointsAbout>(&[], FACTORY_POINTS).await?;
+    let place = EditionPlace::of(FACTORY_POINTS, heads[&contract.parcels.registry]).await?;
+    let store = serving_store::<PointsAbout>(&[], place.own.clone()).await?;
     let last = store.record().await?;
     if !code_change::whole(code_change::rebuild()?.as_deref())
         && last.as_ref().is_some_and(|last| last.about.heads == heads)
@@ -96,9 +99,13 @@ pub async fn run() -> anyhow::Result<()> {
         "factories",
         contract.factory_points.factories.as_str(),
         about.factories,
-        last.as_ref().map(|last| last.about.factories),
+        place
+            .before(last.clone())
+            .await?
+            .map(|before| before.about.factories),
     )])?;
     let key = store.publish(&path, about.clone(), last.as_ref()).await?;
+    place.clear().await?;
     let summary = json!({"about": about, "beside_the_last": beside, "copy": key});
     println!("factory-points {summary}");
     foundation_publisher_core::pipes::outcome("changed", Some(&summary));

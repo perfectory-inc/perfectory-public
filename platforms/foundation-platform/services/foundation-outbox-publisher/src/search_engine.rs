@@ -9,6 +9,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use foundation_outbox::object_storage::{names_index, PARCEL_COPY};
 use meilisearch_sdk::client::Client;
 use serde_json::json;
 use tokio::process::{Child, Command};
@@ -127,12 +128,13 @@ impl OwnEngine {
     }
 }
 
-/// `verify-search-engine`: the engine as the lane runs it, on one synthetic name, by the image's own user with no
-/// network: filled with the contract's settings, left as a snapshot, started again from it, and asked with the
-/// search-only key the snapshot carries. The image build runs it (`scripts/deploy/aws-images-build.py`).
+/// `verify-search-engine`: the engine as the lane runs it, on one synthetic name in the index of no edition of the parcels
+/// and in an edition's, by the image's own user with no network: filled with the contract's settings, left as a snapshot,
+/// started again from it, and asked for both with the search-only key the snapshot carries. The image build runs it
+/// (`scripts/deploy/aws-images-build.py`).
 ///
 /// # Errors
-/// Any step fails, or the engine started from the snapshot does not find the name.
+/// Any step fails, or the engine started from the snapshot does not find the name in both.
 pub async fn verify() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let engine_image = foundation_shared_kernel::settings::required(ENGINE_IMAGE_ENV)?;
@@ -142,19 +144,19 @@ pub async fn verify() -> anyhow::Result<()> {
     std::fs::create_dir_all(&first)?;
     std::fs::create_dir_all(&second)?;
     let (engine, client) = OwnEngine::start(&engine_image, master_key, &first, None).await?;
-    let index = client.index(&contract.index);
     let said = SaidNames::from([("나라남도".to_owned(), vec!["가상도".to_owned()])]);
-    let task = index
-        .set_settings(&settings_saying(&contract, said))
-        .await?;
-    finished(&client, task, "the settings").await?;
-    let task = index
-        .add_or_replace(
-            &[json!({"id": "a", "kind": "region", "name": "가상동", "display_name": "가상도 가상동"})],
-            Some("id"),
-        )
-        .await?;
-    finished(&client, task, "a name").await?;
+    let settings = settings_saying(&contract, said);
+    let name =
+        json!({"id": "a", "kind": "region", "name": "가상동", "display_name": "가상도 가상동"});
+    let indexes =
+        [PARCEL_COPY, PARCEL_COPY.of_registry(31)].map(|copy| names_index(&contract.index, &copy));
+    for index in &indexes {
+        let index = client.index(index);
+        let task = index.set_settings(&settings).await?;
+        finished(&client, task, "the settings").await?;
+        let task = index.add_or_replace(&[&name], Some("id")).await?;
+        finished(&client, task, "a name").await?;
+    }
     search_key(&client, &contract).await?;
     finished(&client, client.create_snapshot().await?, "the snapshot").await?;
     let snapshot = engine.snapshot()?;
@@ -164,19 +166,21 @@ pub async fn verify() -> anyhow::Result<()> {
     // As the data API asks: with the key its init works out, not the one this engine answered.
     let key = search_only_key(master_key, &contract.search_only_uid)?;
     let reader = Client::new(client.get_host(), Some(key))?;
-    let found = reader
-        .index(&contract.index)
-        .search()
-        // By a former name of the 시도 above it.
-        .with_query("나라남도 가상동")
-        .execute::<serde_json::Value>()
-        .await?
-        .hits
-        .len();
-    ensure!(
-        found == 1,
-        "the engine started from its snapshot found {found} names"
-    );
+    for index in &indexes {
+        let found = reader
+            .index(index)
+            .search()
+            // By a former name of the 시도 above it.
+            .with_query("나라남도 가상동")
+            .execute::<serde_json::Value>()
+            .await?
+            .hits
+            .len();
+        ensure!(
+            found == 1,
+            "the engine started from its snapshot found {found} names in {index}"
+        );
+    }
     engine.stop().await?;
     println!("search-engine {engine_image}: filled, left as a snapshot and started again from it");
     Ok(())

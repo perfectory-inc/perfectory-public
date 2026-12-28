@@ -12,7 +12,7 @@ use axum::{
 };
 use tower::ServiceExt;
 
-use super::{validate, validate_edition};
+use super::{validate, validate_edition, validate_in};
 
 fn app() -> Router {
     Router::new()
@@ -99,5 +99,31 @@ async fn an_answer_of_a_held_edition_is_not_made_again() -> anyhow::Result<()> {
         assert_eq!(status, StatusCode::OK, "{edition} {uri}");
         assert_ne!(other, tag);
     }
+    Ok(())
+}
+
+/// The edge answers a 304 with the headers of the body it keeps: they would name the edition before.
+#[tokio::test]
+async fn the_same_body_in_another_edition_is_another_answer() -> anyhow::Result<()> {
+    let ask = |edition: &'static str, held: Option<String>| async move {
+        let app = Router::new()
+            .route("/page", get(|| async { "the same" }))
+            .layer(from_fn(move |request, next| async move {
+                validate_in(edition, request, next).await
+            }));
+        let mut request = Request::get("/page");
+        if let Some(held) = held {
+            request = request.header(header::IF_NONE_MATCH, held);
+        }
+        let answer = app.oneshot(request.body(Body::empty())?).await?;
+        let tag = answer.headers()[header::ETAG].to_str()?.to_owned();
+        anyhow::Ok((answer.status(), tag))
+    };
+    let (_, first) = ask("209911-30", None).await?;
+    let again = ask("209911-30", Some(first.clone())).await?;
+    assert_eq!(again, (StatusCode::NOT_MODIFIED, first.clone()));
+    let (status, second) = ask("209912-31", Some(first.clone())).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(second, first);
     Ok(())
 }
