@@ -6,3 +6,4 @@
 !intelligence-platform/jobs/document_text/document_text
 intelligence-platform/jobs/document_text/document_text/**/__pycache__
 !foundation-platform/config/land-categories.contract.json
+!foundation-platform/config/person-name-words.contract.json
