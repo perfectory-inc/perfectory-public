@@ -42,6 +42,7 @@ const KEYED_BY_PLACE: &[&str] = &[
     "gold.parcel_court_auction",
     "gold.parcel_demolitions",
     "gold.parcel_factories",
+    "gold.parcel_public_auction",
     "gold.parcel_sub_parcels",
     "gold.unit_price",
 ];

@@ -166,16 +166,12 @@ pub mod place_identity_stage;
 #[cfg(test)]
 mod shared_read_parts;
 
-/// Where the 공매 rounds are served.
-pub mod auction_placement_stage;
 /// The parcel lineage's carry walk every placing producer shares.
 pub mod lineage_carry;
-/// That walk over the `lineage` rows a placing stage loaded, in `DuckDB` (실거래, 공매).
+/// That walk over the `lineage` rows a placing stage loaded, in `DuckDB` (실거래).
 pub mod lineage_carry_stage;
 /// The steward queue's items.
 pub mod lineage_review_queue_stage;
-/// The 공매 kind's Gold in `DuckDB`.
-pub mod onbid_kind_stage;
 
 /// The parcel lineage as every consumer reads it: steward decisions in force.
 pub mod lineage_steward_read;
