@@ -10,7 +10,7 @@
           "silver.building_register_title",
           "silver.building_register_unit"
         ],
-        "reason": "A unit's price is served under the PNU its building document carries it, so both documents must place each unit from the same register snapshots: a unit relinked to another title between two separate pins would be under one PNU in the building document and another in the price document. The rebuild pins these inputs to the snapshots the current building Gold was built from (it runs after the building panel in `all`), never to their heads."
+        "reason": "A unit's price is served under the parcel its building document carries it on, so both documents must place each unit from the same register snapshots: a unit relinked to another title between two separate pins would be on one parcel in the building document and on another in the price document. The rebuild pins these inputs to the snapshots the current building Gold was built from (it runs after the building panel in `all`), never to their heads."
       }
     }
   },
