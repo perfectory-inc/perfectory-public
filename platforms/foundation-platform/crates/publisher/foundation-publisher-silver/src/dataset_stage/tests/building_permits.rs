@@ -1,6 +1,6 @@
 //! The 건축인허가 rules on synthetic inputs (PNUs under `99999`): permits newest first by their five
-//! dates, a tied repeat once, blanks null, a permit's parking by key, an unserved or unplaced permit
-//! left out, the bound, a renumbered code on the served parcel, each other file a `{total, records}`
+//! dates, a tied repeat once, blanks null, a permit's parking by key, a permit of no number or of one no
+//! place holds left out, the bound, a former number on its place, each other file a `{total, records}`
 //! list or null, an inspection on the parcel of the one 표제부 its key names, the bytes Spark writes,
 //! the partial diff a changed parking row or 표제부 reaches, and the document's fields as the schema
 //! registry records them. The national judgement against the Spark job was its takeover verdict.
@@ -13,13 +13,14 @@ use sha2::{Digest, Sha256};
 use crate::{
     dataset_stage::DatasetStage,
     kind_versions_stage::{read_for_test, KindVersionsStage},
+    place_door::test_places,
 };
 
 const EDITION: &str = "synthetic__parcel-209906";
 const FACTORY: &str = "9999910100100010000";
 const WAREHOUSE: &str = "9999910100100020000";
 const UNSERVED: &str = "9999910100100030000";
-/// A served parcel under the code a reorganization renumbered 10200 into.
+/// The number of a place a reorganization renumbered from 10200.
 const MOVED: &str = "9999910300100040000";
 
 const PERMIT_SOURCE: &str = "silver.building_permit_basis_outline";
@@ -188,15 +189,11 @@ impl Inputs {
     }
 
     fn load(&self, connection: &Connection) -> anyhow::Result<()> {
-        connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
-        let places = crate::place_id_join::test_places(&[FACTORY, WAREHOUSE, MOVED], &[UNSERVED]);
-        connection.execute_batch(&format!(
-            "{places} \
-             CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
-               new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-             INSERT INTO silver_legal_dong_code_change VALUES \
-               ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x');"
-        ))?;
+        connection.execute_batch(&test_places(&[
+            ("P-FACTORY", "9999910100", &[FACTORY]),
+            ("P-WAREHOUSE", "9999910100", &[WAREHOUSE]),
+            ("P-MOVED", "9999910200", &[MOVED, "9999910200100040000"]),
+        ]))?;
         let mut tables: Vec<(&str, Vec<&str>, &str)> = vec![
             (
                 PERMIT_SOURCE,
@@ -387,7 +384,7 @@ fn a_parcel_s_permits_are_spark_s_bytes_newest_first_with_their_parking() -> any
             PERMIT_SOURCE,
             permit("k2", Some(FACTORY), "창고/시설", "", "20990505", ""),
         )
-        // An unserved parcel and an unplaced permit: no document.
+        // A number no place holds and a permit without one: no document.
         .with(
             PERMIT_SOURCE,
             permit("k3", Some(UNSERVED), "공장", "1", "", "20990101"),
@@ -439,9 +436,10 @@ fn a_parcel_s_permits_are_spark_s_bytes_newest_first_with_their_parking() -> any
     );
     assert_eq!(rows[0].1, factory);
     assert_eq!(rows[0].2, 2);
-    // Spark's row_digest: to_json of the content columns, the null attached_via left out.
+    // The digest is of the content columns, the null attached_via left out.
     let content = format!(
-        "{{\"pnu\":\"{FACTORY}\",\"building_permits_json\":{},\"building_permit_total\":2}}",
+        "{{\"building_permits_json\":{},\"building_permit_total\":2,\"place_id\":\"P-FACTORY\",\
+         \"pnu\":\"{FACTORY}\",\"place_unit\":\"9999910100\"}}",
         serde_json::to_string(&factory)?
     );
     assert_eq!(
@@ -493,7 +491,7 @@ fn a_parcel_with_more_permits_than_the_bound_keeps_the_newest_and_counts_all() -
 }
 
 #[test]
-fn a_row_under_a_renumbered_code_lands_on_the_served_parcel() -> anyhow::Result<()> {
+fn a_row_under_a_former_number_is_its_place_s() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     let inputs = Inputs::default()
         .with(
@@ -607,7 +605,7 @@ fn a_partial_run_follows_a_changed_parking_row_and_a_moved_title() -> anyhow::Re
     assert_eq!(rows.len(), 1);
     let factory: serde_json::Value = serde_json::from_str(&rows[0].1)?;
     assert_eq!(factory["records"][0]["indoor_self_parking_count"], "4");
-    // Nothing changed: no PNU to rebuild.
+    // Nothing changed: no place to rebuild.
     read_for_test(folder()?, &connection, EDITION, "_old")?;
     assert_eq!(
         crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,

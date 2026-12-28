@@ -1,12 +1,14 @@
 //! The ownership kind's rules on synthetic inputs (PNUs under `99999`): the newest release's rows
 //! with their ties, owners sorted on their fields with a null first, the page bound, unit owners
-//! counted per 소유구분명, a renumbered code on the served parcel, an unserved PNU and a removed one
-//! left out, the bytes Spark writes, and the partial diff.
+//! counted per 소유구분명, a former number on its place, a PNU no place holds and a removed row left
+//! out, the bytes Spark writes, and the partial diff.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
-use crate::{dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage};
+use crate::{
+    dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage, place_door::test_places,
+};
 
 const EDITION: &str = "synthetic__parcel-209906";
 const FACTORY: &str = "9999910100100010000";
@@ -85,16 +87,15 @@ fn row(pnu: &'static str, serial: Option<&'static str>, co_owner: &str) -> Row {
 }
 
 fn load(connection: &Connection, rows: &[Row]) -> anyhow::Result<()> {
-    let places =
-        crate::place_id_join::test_places(&[FACTORY, COMPLEX, MANY, REMOVED, MOVED], &[UNSERVED]);
-    connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
+    connection.execute_batch(&test_places(&[
+        ("P-FACTORY", "9999910100", &[FACTORY]),
+        ("P-COMPLEX", "9999910100", &[COMPLEX]),
+        ("P-MANY", "9999910100", &[MANY]),
+        ("P-REMOVED", "9999910100", &[REMOVED]),
+        ("P-MOVED", "9999910200", &[MOVED, OLD_CODE]),
+    ]))?;
     connection.execute_batch(&format!(
-        "{places} \
-         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
-           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         INSERT INTO silver_legal_dong_code_change VALUES \
-           ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
-         CREATE OR REPLACE TABLE silver_land_ownership (pnu VARCHAR, collective_building_serial_no VARCHAR, \
+        "CREATE OR REPLACE TABLE silver_land_ownership (pnu VARCHAR, collective_building_serial_no VARCHAR, \
            base_year_month VARCHAR, ownership_kind_code VARCHAR, ownership_kind_name VARCHAR, \
            state_agency_kind_code VARCHAR, \
            state_agency_kind_name VARCHAR, ownership_change_reason_code VARCHAR, \
@@ -154,9 +155,9 @@ fn rows() -> Vec<Row> {
             state: Some("removed"),
             ..row(REMOVED, None, "000001")
         },
-        // Under the code a reorganization renumbered into the served 10300.
+        // Under the number the moved place had before a reorganization.
         row(OLD_CODE, None, "000001"),
-        // A PNU the served edition does not hold.
+        // A PNU no standing place holds.
         row(UNSERVED, None, "000001"),
     ];
     for serial in 1..=OWNER_PAGE_BOUND + 5 {
@@ -195,10 +196,11 @@ fn document(owners: &[String], unit_total: i64, kinds: &str, latest: &str) -> St
     )
 }
 
-fn digest(pnu: &str, document: &str, total: i64) -> anyhow::Result<String> {
-    // Spark's row_digest: to_json of the content columns, the null attached_via left out.
+fn digest(place: &str, pnu: &str, document: &str, total: i64) -> anyhow::Result<String> {
+    // The digest is of the content columns, the null attached_via left out.
     let content = format!(
-        "{{\"pnu\":\"{pnu}\",\"ownership_json\":{},\"owner_total\":{total}}}",
+        "{{\"ownership_json\":{},\"owner_total\":{total},\"place_id\":\"{place}\",\"pnu\":\"{pnu}\",\
+         \"place_unit\":\"9999910100\"}}",
         serde_json::to_string(document)?
     );
     Ok(format!("{:x}", Sha256::digest(content.as_bytes())))
@@ -227,7 +229,7 @@ fn a_document_is_spark_s_bytes_with_owners_sorted_null_first() -> anyhow::Result
     );
     let rows = build_all(&connection)?;
     let pnus: Vec<&str> = rows.iter().map(|row| row.0.as_str()).collect();
-    // The removed and the unserved parcels have none; the old code lands on the served one.
+    // The parcel of the removed row has none, nor a number of no place; the former number's row is its place's.
     assert_eq!(pnus, [FACTORY, COMPLEX, MANY, MOVED]);
 
     let (_, factory, total, row_digest) = &rows[0];
@@ -243,7 +245,29 @@ fn a_document_is_spark_s_bytes_with_owners_sorted_null_first() -> anyhow::Result
     );
     assert_eq!(factory, &expected);
     assert_eq!(*total, 3);
-    assert_eq!(row_digest, &digest(FACTORY, &expected, 3)?);
+    assert_eq!(row_digest, &digest("P-FACTORY", FACTORY, &expected, 3)?);
+    Ok(())
+}
+
+/// While a source keeps a lot under both its numbers, the owners are those under the one it shows.
+#[test]
+fn a_place_written_under_two_numbers_has_the_owners_of_the_one_it_shows() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    load(
+        &connection,
+        &[row(OLD_CODE, None, "000001"), row(MOVED, None, "000002")],
+    )?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
+    let rows = build_all(&connection)?;
+    let documents: Vec<_> = rows
+        .iter()
+        .map(|row| (row.0.as_str(), row.1.as_str()))
+        .collect();
+    let owners = [owner("000002", Some("01"), "20200101", 1)];
+    assert_eq!(
+        documents,
+        [(MOVED, document(&owners, 0, "", "20200101").as_str())]
+    );
     Ok(())
 }
 
@@ -372,10 +396,18 @@ fn the_parts_of_a_sido_build_the_documents_one_statement_would() -> anyhow::Resu
     crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
     let whole = build_all(&connection)?;
     assert_eq!(whole.len(), 4);
+    let views = || -> anyhow::Result<i64> {
+        Ok(connection.query_row(
+            "SELECT count(*) FROM duckdb_views() WHERE NOT internal",
+            [],
+            |row| row.get(0),
+        )?)
+    };
+    let of_the_read = views()?;
     let stamps = ("999990000000000001", "2099-03-01T00:00:00Z");
-    // One part (every synthetic PNU starts with 99999), its two 동 (99999101, 99999103) once it
-    // holds more rows than a part may, and a part a parcel.
-    for (digits, rows, parts) in [(5, u64::MAX, 1), (5, 1, 2), (19, 1, 5)] {
+    // One part (every synthetic place was born under 99999), and its two 동 of birth once it holds more rows than a
+    // part may, or is cut by them.
+    for (digits, rows, parts) in [(5, u64::MAX, 1), (5, 1, 2), (10, 1, 2)] {
         folder()?.create_built(&connection)?;
         let cut = Cut { digits, rows };
         let built_parts = build_cut(folder()?, &connection, true, stamps.0, stamps.1, &cut)?;
@@ -389,12 +421,7 @@ fn the_parts_of_a_sido_build_the_documents_one_statement_would() -> anyhow::Resu
         [],
         |row| row.get(0),
     )?;
-    let views: i64 = connection.query_row(
-        "SELECT count(*) FROM duckdb_views() WHERE NOT internal",
-        [],
-        |row| row.get(0),
-    )?;
-    assert_eq!((left, views), (0, 0));
+    assert_eq!((left, views()?), (0, of_the_read));
     Ok(())
 }
 
@@ -404,9 +431,9 @@ fn a_partial_run_builds_only_the_parts_its_targets_name() -> anyhow::Result<()> 
     let connection = Connection::open_in_memory()?;
     load(&connection, &rows())?;
     crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE targets AS SELECT '{MOVED}' AS pnu;"
-    ))?;
+    connection.execute_batch(
+        "CREATE OR REPLACE TABLE targets AS SELECT 'P-MOVED' AS place_id, '9999910200' AS place_unit;",
+    )?;
     let parts = build_cut(
         folder()?,
         &connection,
@@ -443,16 +470,14 @@ fn the_largest_sigungu_builds_inside_a_gibibyte() -> anyhow::Result<()> {
             .to_string_lossy()
             .replace(std::path::MAIN_SEPARATOR, "/")
     ))?;
-    // The stage joins the place ids a read leaves; none of these parcels is placed.
-    let place_ids = crate::kind_versions_stage::PLACE_IDS;
+    // A place id as long as production's.
     connection.execute_batch(&format!(
-        "CREATE TABLE {place_ids} (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
-           place_code_until VARCHAR); \
-         CREATE TABLE served AS \
-           SELECT '99999' || lpad(CAST(parcel AS VARCHAR), 14, '0') AS pnu \
+        "CREATE TABLE served AS \
+           SELECT lpad(CAST(parcel AS VARCHAR), 36, '0') AS place_id, '9999910100' AS place_unit, \
+             '9999910100' || lpad(CAST(parcel AS VARCHAR), 9, '0') AS pnu \
            FROM range({PARCELS}) t(parcel); \
          CREATE TABLE owners AS \
-           SELECT s.pnu, CAST(NULL AS VARCHAR) AS collective_building_serial_no, \
+           SELECT s.place_id, s.place_unit, CAST(NULL AS VARCHAR) AS collective_building_serial_no, \
              '202610' AS base_year_month, '20261001' AS data_reference_date, \
              lpad(CAST(owner AS VARCHAR), 6, '0') AS co_owner_serial_no, \
              '01' AS ownership_kind_code, '개인' AS ownership_kind_name, \

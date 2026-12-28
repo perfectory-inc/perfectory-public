@@ -1,6 +1,6 @@
 # 필지 문서의 토지 부분. 부분마다 SQL 을 따로 저장하지 않고 문서를 지을 때 함께 센다: 부분 하나만 읽는 곳이 없다.
 table: gold.parcel_profile
-key: [pnu]
+key: [place_id]
 split: sido
 reads:
   parcels:
@@ -18,10 +18,10 @@ reads:
     columns: [region_cd, full_name, lowest_name, status]
     # 필지의 지금 공식 번호가 가리키는 법정동. 이름이나 번호가 바뀌면 그 동의 필지만 다시 짓는다.
     lookup: {key: legal_dong_code, sql: legal_dongs.sql}
-  # 필지마다 해마다 한 줄, 7월 1일에 다시 매긴 해는 두 줄.
+  # 필지마다 해마다 한 줄, 7월 1일에 다시 매긴 해는 두 줄. 지난 해의 값은 그 해의 번호로 적혀 있어 번호도 읽는다.
   prices:
     table: silver.land_individual_price
-    columns: [base_year, base_month, price_per_m2, announced_date]
+    columns: [pnu, base_year, base_month, price_per_m2, announced_date]
   characteristics:
     table: silver.land_characteristic
     columns: [land_category, area_m2, land_use_situation, terrain_height, terrain_shape, road_contact]
@@ -49,5 +49,3 @@ steps:
     sql: road_addresses.sql
     columns: [road_address_management_no, road_name, underground, building_main_no, building_sub_no, representative_lot]
 sql: document.sql
-# SQL 은 읽지 않는다. 필지 묶음의 번호 목록을 문서와 같은 발행에서 굽도록 커밋에 스냅숏만 적어 둔다.
-pins: [gold.place_number]

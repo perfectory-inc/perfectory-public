@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "필지마다 용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권·법정동 이름·도로명주소를 담는 필지 패널을 판을 쌓는 표로: gold.parcel_panel 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 이름은 필지 프로필이다(사장 12-10, 산업단지 프로필과 같은 말). AWS 에서 입력의 머리로 짓고(B5 W136), 필지 레인의 AWS 굽기(by_pnu_parcel_bake)가 이 표를 읽는다(W129). 첫 굽기는 Basin 의 Spark 표 gold.parcel_panel 에서 구운 묶음을 넘겨받는다. 여섯 종류는 W148 의 종류별 판 표로 옮긴다."
+  purpose: "용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권·법정동 이름·도로명주소를 담는 필지 문서를 장소마다 한 줄로 쌓는 표. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 바뀐 장소의 행만 덧붙인다. 현재 행은 장소마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 장소의 문서는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다: 입력의 머리로 짓는다. 땅의 지금 상태를 적은 자료(토지특성·임야대장·용도지역·이동이력·대지권)는 한 장소가 두 번호로 적혀 있으면 지금 번호의 행만 읽고, 공시지가는 지난 해의 번호로 적힌 해도 같은 장소에 싣는다."
 team:
   name: "foundation-platform"
 servers:
@@ -25,8 +25,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
-        primaryKey: true
-        primaryKeyPosition: 1
       - name: "kind"
         physicalType: "string"
         logicalType: "string"
@@ -87,6 +85,8 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "place_unit"
         physicalType: "string"
         logicalType: "string"
@@ -119,7 +119,7 @@ schema:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "(pnu, version_seq) unique"
+        description: "(place_id, version_seq) unique"
       - type: "text"
         description: "of the current rows: one row per pnu"
       - type: "text"
@@ -136,7 +136,7 @@ schema:
         metric: "duplicateValues"
         arguments:
           properties:
-            - "pnu"
+            - "place_id"
         mustBe: 0
         description: "one current row per key"
       - type: "custom"
@@ -165,7 +165,6 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
-      - "gold.place_id_bridge"
       - "gold.place_id_registry"
       - "gold.place_number"
       - "silver.juso_related_lot"
@@ -178,6 +177,6 @@ customProperties:
       - "silver.land_use_plan"
       - "silver.land_use_zone_code"
       - "silver.legal_dong_code"
-      - "silver.legal_dong_code_change"
+      - "silver.legal_dong_code_current"
   - property: "currentRowsSql"
-    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

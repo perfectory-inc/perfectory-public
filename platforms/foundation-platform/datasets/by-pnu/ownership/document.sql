@@ -10,7 +10,7 @@ marked AS (
   SELECT *, coalesce(regexp_matches(collective_building_serial_no, '^0*$'), true) AS of_land FROM each_owner
 ),
 land AS (
-  SELECT pnu, count(*) AS owner_total, list({
+  SELECT place_id, count(*) AS owner_total, list({
     'co_owner_serial_no': co_owner_serial_no,
     'ownership_kind_code': ownership_kind_code,
     'ownership_kind_name': ownership_kind_name,
@@ -33,29 +33,29 @@ land AS (
   ) AS owners
   FROM marked
   WHERE of_land
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 units AS (
-  SELECT pnu, sum(owners)::BIGINT AS unit_owner_total, list(
+  SELECT place_id, sum(owners)::BIGINT AS unit_owner_total, list(
     {'ownership_kind_name': ownership_kind_name, 'count': owners}
     ORDER BY owners DESC, ownership_kind_name NULLS FIRST
   ) AS unit_owner_kinds
   FROM (
-    SELECT pnu, ownership_kind_name, count(*) AS owners FROM marked WHERE NOT of_land GROUP BY pnu, ownership_kind_name
+    SELECT place_id, ownership_kind_name, count(*) AS owners FROM marked WHERE NOT of_land GROUP BY place_id, ownership_kind_name
   )
-  GROUP BY pnu
+  GROUP BY place_id
 ),
 newest AS (
   SELECT
-    pnu,
+    place_id,
     max(ownership_changed_on) AS latest_changed_on,
     max(base_year_month) AS base_year_month,
     max(data_reference_date) AS data_reference_date
   FROM owners
-  GROUP BY pnu
+  GROUP BY place_id
 )
 SELECT
-  pnu,
+  place_id,
   to_json({
     'owners': coalesce(list_slice(land.owners, 1, 100), []),
     'unit_owner_total': coalesce(unit_owner_total, 0),
@@ -65,4 +65,4 @@ SELECT
     'data_reference_date': data_reference_date
   })::VARCHAR AS ownership_json,
   coalesce(owner_total, 0) AS owner_total
-FROM newest LEFT JOIN land USING (pnu) LEFT JOIN units USING (pnu)
+FROM newest LEFT JOIN land USING (place_id) LEFT JOIN units USING (place_id)
