@@ -241,6 +241,7 @@ async fn a_member_lists_what_they_answer_for_and_what_their_organizations_have()
         let office = stage
             .office(&[(broker, "broker"), (colleague, "representative")])
             .await?;
+        stage.placed(OTHER_PNU, "p2").await;
         let first = stage.draft(broker, office, &land()).await?;
         let second = stage
             .shown(
@@ -638,8 +639,8 @@ fn in_a_query(filter: &Value) -> String {
     })
 }
 
-/// What was known of a listing's land stays, and the listing is found by it still, when the registry does not answer and
-/// when it has no land standing today for the place.
+/// A listing is where it was with what was known of its land, when the registry does not answer and when it has no land
+/// standing today for the place nor on its spot.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn what_was_known_of_the_land_stays_when_the_registry_tells_none() -> TestResult {
@@ -650,8 +651,9 @@ async fn what_was_known_of_the_land_stays_when_the_registry_tells_none() -> Test
         Mock::given(method("GET"))
             .and(path(format!("/v1/parcels/by-pnu/{PNU}")))
             .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(json!({ "characteristics": { "area_m2": 500.0 } })),
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "characteristics": { "area_m2": 500.0 },
+                    "zonings": [{ "zone_code": "UQA320", "zone_name": "일반공업지역", "inclusion_code": "1" }] })),
             )
             .mount(others)
             .await;
@@ -659,8 +661,12 @@ async fn what_was_known_of_the_land_stays_when_the_registry_tells_none() -> Test
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         let shown = stage.shown(broker, office, &land()).await?;
-        let large = in_a_query(&json!({ "op": ">=", "args": [{ "property": "area_m2" }, 100] }));
-        let stands = json!({ "current_code": PNU, "document": "there" });
+        // By an area and a region.
+        let known = in_a_query(&json!({ "op": "and", "args": [
+            { "op": ">=", "args": [{ "property": "area_m2" }, 100] },
+            { "op": "like", "args": [{ "property": "admin_code" }, "99999%"] }] }));
+        let stands = json!({ "status": "current", "current_code": PNU, "document": "there", "now_at": "p1",
+            "lon": 127.1231, "lat": 36.123 });
         for (answer, read) in [
             (ResponseTemplate::new(200).set_body_json(stands), true),
             (ResponseTemplate::new(503), false),
@@ -674,10 +680,119 @@ async fn what_was_known_of_the_land_stays_when_the_registry_tells_none() -> Test
             let done = values::read(&places, &stage.pool, shown).await;
             assert_eq!(done.is_ok(), read);
             let found = stage
-                .get(As::Guest, &format!("/v1/listings?filter={large}"))
+                .get(As::Guest, &format!("/v1/listings?filter={known}"))
                 .await?;
             assert_eq!(found.listed(), [shown]);
+            let there = stage
+                .get(As::Guest, &format!("/v1/listings?pnu={PNU}"))
+                .await?;
+            if read {
+                assert_eq!(there.listed(), [shown]);
+            } else {
+                assert_eq!(there.refused(), (503, "land_untold"), "none is not said");
+            }
+            let map = stage
+                .get(As::Guest, "/v1/listings/tiles/14/13977/6426")
+                .await?;
+            assert!(holds(&map.bytes, &shown.to_string()));
+            let opened = stage
+                .get(As::Guest, &format!("/v1/listings/{shown}"))
+                .await?;
+            assert_eq!(
+                (&opened.body["area"]["land_m2"], &opened.body["zone_name"]),
+                (&json!(500.0), &json!("일반공업지역"))
+            );
         }
+        Ok(())
+    })
+    .await
+}
+
+/// Whether the map tile `tile` tells `value`.
+fn holds(tile: &[u8], value: &str) -> bool {
+    tile.windows(value.len())
+        .any(|bytes| bytes == value.as_bytes())
+}
+
+/// A listing is found by every number its land has or had, at each of its parcels. Once the land is divided or merged it
+/// is at the parcel standing on its spot, one point with the others there, and says the number it was written with still.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() -> TestResult {
+    run_in_production_database("listing_now_at", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let number = |at: u32| format!("999991010010{at:03}0000");
+        // 7 is what 8 was called before; no place has 9.
+        let place = |at: u32| format!("p{}", if at == 7 { 8 } else { at });
+        for at in 1..=8 {
+            stage.placed(&number(at), &place(at)).await;
+        }
+        let stands = |at: u32| {
+            json!({ "status": "current", "current_code": number(at), "document": "there", "now_at": place(at),
+                "lon": 127.123 + f64::from(at) / 10_000.0, "lat": 36.123 })
+        };
+        let ended = |there: u32| json!({ "status": "historic", "now_at": place(there) });
+        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let mut listed = Vec::new();
+        // Then 1 and 2 are merged into 3, and 4 is divided into 5, which its spot is in, and 6.
+        for (priority, registry, offered) in [
+            (
+                2,
+                vec![(1, stands(1)), (2, stands(2)), (4, stands(4)), (8, stands(8))],
+                vec![vec![1], vec![2], vec![4], vec![7, 2]],
+            ),
+            (
+                1,
+                vec![(1, ended(3)), (2, ended(3)), (3, stands(3)), (4, ended(5)), (5, stands(5)), (6, stands(6)), (8, stands(8))],
+                vec![vec![3]],
+            ),
+        ] {
+            for (at, answer) in registry {
+                Mock::given(method("GET"))
+                    .and(path(format!("/v1/places/{}", place(at))))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+                    .with_priority(priority)
+                    .mount(&stage.others)
+                    .await;
+            }
+            for parcels in offered {
+                let parcels: Value = parcels.into_iter().map(|at| json!({ "pnu": number(at) })).collect();
+                let fields = land_but(&json!({ "parcels": parcels }));
+                listed.push(stage.shown(broker, office, &fields).await?);
+            }
+            // Before its land is read again too, by the number it was written with.
+            let first = stage.get(As::Guest, &format!("/v1/listings?pnu={}", number(1))).await?;
+            assert!(first.listed().contains(&listed[0]));
+            for listing in &listed {
+                values::read(&places, &stage.pool, *listing).await?;
+            }
+        }
+        let [one, two, four, both, three] = listed[..] else {
+            return Err("not every listing is out".into());
+        };
+        for (at, found) in [
+            (1, vec![three, both, two, one]),
+            (2, vec![three, both, two, one]),
+            (3, vec![three, both, two, one]),
+            (4, vec![four]),
+            (5, vec![four]),
+            (6, vec![]),
+            (7, vec![both]),
+            (8, vec![both]),
+            (9, vec![]),
+        ] {
+            let there = stage.get(As::Guest, &format!("/v1/listings?pnu={}", number(at))).await?;
+            assert_eq!(there.listed(), found, "{at}");
+        }
+        let map = stage.get(As::Guest, "/v1/listings/tiles/14/13977/6426").await?;
+        let told: Vec<u32> = (1..=8).filter(|at| holds(&map.bytes, &number(*at))).collect();
+        assert_eq!(told, [3, 5, 8], "a point is of the land there now");
+        let alone: Vec<bool> = listed.iter().map(|one| holds(&map.bytes, &one.to_string())).collect();
+        assert_eq!(alone, [false, false, true, true, false]);
+        let opened = stage.get(As::Guest, &format!("/v1/listings/{one}")).await?;
+        assert_eq!(opened.body["listing"]["parcels"][0]["pnu"], json!(number(1)));
         Ok(())
     })
     .await
@@ -692,8 +807,8 @@ async fn says(stage: &Stage, place: &str, answer: ResponseTemplate) -> wiremock:
         .await
 }
 
-/// Land that ended keeps its values when its lister changes what of it is offered; other land has its own, and none until
-/// they are read.
+/// Land that ended keeps its values when its lister changes what of it is offered, or names it by its other number; other
+/// land has its own, and none until they are read.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult {
@@ -724,8 +839,9 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
         }
         let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
         let stands = |pnu: &str| {
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "current_code": pnu, "document": "there" }))
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "status": "current", "current_code": pnu, "document": "there" }),
+            )
         };
         let factory = |pnu: &str, scope: &str, space: Value| {
             let mut space = space;
@@ -753,11 +869,17 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
         drop(here);
         let ended = ResponseTemplate::new(200).set_body_json(json!({ "status": "historic" }));
         let _ended = says(&stage, "p1", ended).await;
+        let renumbered = "9999910100100030000";
+        stage.placed(renumbered, "p1").await;
         let floor = json!({ "building_register_key": "8",
             "floors": [{ "floor_kind": "above_ground", "floor_number": 2 }] });
         for (fields, area) in [
             (
                 factory(PNU, "all", json!({ "building_register_key": "8" })),
+                Some(500.0),
+            ),
+            (
+                factory(renumbered, "all", json!({ "building_register_key": "8" })),
                 Some(500.0),
             ),
             // A part of a building offers no land, so its listing has no land's area.

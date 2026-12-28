@@ -10,7 +10,6 @@ use axum::extract::State as Shared;
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::is_pnu;
 use serde::Deserialize;
-use serde_json::json;
 use service_shell::{Caller, GuestOrMember, Json, Page, PageQuery, Query};
 use sqlx::{Postgres, QueryBuilder};
 use utoipa::{IntoParams, ToSchema};
@@ -133,7 +132,8 @@ pub(crate) struct Asked {
     /// 공개된 매물의 차례. 없으면 `newest`. `view` 와 같이 쓰지 않는다.
     #[param(inline)]
     sort: Option<Sort>,
-    /// 이 필지에 있는 매물.
+    /// 이 땅에 있는 매물. 옛 번호로 물어도 지금 번호로 물어도 같고, 나뉘거나 합쳐져 끝난 땅의 매물은 지금 그 자리에 선
+    /// 필지에 있다.
     #[param(pattern = "^[0-9]{19}$")]
     pnu: Option<String>,
     /// CQL2-JSON. 매물의 칸(계약의 `x-listing.filter`)과 땅의 칸(필터 목록의 `places`)을 쓴다.
@@ -157,21 +157,16 @@ fn in_box(within: Option<[f64; 4]>, sql: &mut QueryBuilder<'_, Postgres>) {
     }
 }
 
-/// Narrows the listings `l` to those at the parcel `pnu`, by the number the listing says or today's, in the box `within`,
-/// that `filter` keeps.
+/// Narrows the listings `l` to those with a parcel at one of `places`, in the box `within`, that `filter` keeps.
 fn narrowed(
-    pnu: Option<&str>,
+    places: Option<Vec<String>>,
     within: Option<[f64; 4]>,
     filter: Option<&Filter>,
     sql: &mut QueryBuilder<'_, Postgres>,
 ) {
     in_box(within, sql);
-    if let Some(pnu) = pnu {
-        sql.push(" AND (l.body->'parcels' @> ")
-            .push_bind(json!([{ "pnu": pnu }]))
-            .push(" OR l.pnu = ")
-            .push_bind(pnu.to_owned())
-            .push(")");
+    if let Some(places) = places {
+        sql.push(" AND l.now_at && ").push_bind(places);
     }
     if let Some(filter) = filter {
         sql.push(" AND ");
@@ -234,20 +229,24 @@ pub(crate) async fn list(
 ) -> Answer<Json<Page<ListingView>>> {
     let reader = caller.member.as_ref().map(|member| member.member_id);
     let filter = read(asked.filter.as_deref(), &state.properties)?;
-    let pnu = asked.pnu.as_deref();
-    if pnu.is_some_and(|pnu| !is_pnu(pnu)) {
-        return Err(Reason::BadFilter("pnu 는 숫자 19자리입니다.".to_owned()).into());
-    }
     let within = bounds(asked.bbox.as_deref())?;
     if asked.view.is_some() && asked.sort.is_some() {
         return Err(Reason::BadFilter("sort 는 공개된 매물의 차례입니다.".to_owned()).into());
     }
+    let places = match &asked.pnu {
+        Some(pnu) if is_pnu(pnu) => {
+            let registry = state.places.as_ref().ok_or(Reason::LandUntold)?;
+            Some(registry.at(pnu).await.ok_or(Reason::LandUntold)?)
+        }
+        Some(_) => return Err(Reason::BadFilter("pnu 는 숫자 19자리입니다.".to_owned()).into()),
+        None => None,
+    };
     let mut sql = QueryBuilder::new("");
     if let Some(whose) = asked.view {
         let member = reader.ok_or(Reason::NotAMember)?;
         view::select_own(Some(member), &mut sql);
         of_member(whose, member, page.after_as(read_time)?, &mut sql);
-        narrowed(pnu, within, filter.as_ref(), &mut sql);
+        narrowed(places, within, filter.as_ref(), &mut sql);
         sql.push(" ORDER BY l.updated_at DESC, l.listing_id DESC LIMIT ")
             .push_bind(page.read());
         let rows: Vec<OwnRow> = sql.build_query_as().fetch_all(&state.pool).await?;
@@ -264,7 +263,7 @@ pub(crate) async fn list(
     view::select_public(&mut sql);
     sql.push("WHERE ");
     visible::to(reader, visible::OUT_ONE_BY_ONE, &mut sql);
-    narrowed(pnu, within, filter.as_ref(), &mut sql);
+    narrowed(places, within, filter.as_ref(), &mut sql);
     let sort = asked.sort.unwrap_or_default();
     let (by, way) = sort.by();
     let past = format!(

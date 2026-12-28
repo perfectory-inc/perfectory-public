@@ -1026,7 +1026,8 @@ async fn a_card_says_its_hoists_and_the_agent_what_else_is_on_the_parcel() -> Te
             (elsewhere, "place-2", json!([])),
         ] {
             sqlx::query(
-                "UPDATE listing.listing SET place_id = $2, body = body || jsonb_build_object('spaces', $3::jsonb, \
+                "UPDATE listing.listing SET place_id = $2, now_at = ARRAY[$2::text], \
+                     body = body || jsonb_build_object('spaces', $3::jsonb, \
                      'parcels', jsonb_build_array(jsonb_build_object('place_id', $2::text))) WHERE listing_id = $1",
             )
             .bind(listing)

@@ -98,9 +98,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 지도 한 칸의 매물: 층 `listings` 에 점마다 `count`, 하나면 `listing_id`, 모두 한 필지면 `pnu`.
-         * @description 확대 14부터는 필지마다 점 하나, 그 전에는 칸을 4×4 로 나눠 묶는다. 매물 하나는 한 확대에서 한 칸에만 있어 보이는
-         *     칸의 수를 더하면 맞는다. 매물이 없는 칸은 빈 답이다.
+         * 지도 한 칸의 매물: 층 `listings` 에 점마다 `count`, 하나면 `listing_id`, 모두 한 땅에 있으면 그 땅의 지금 번호 `pnu`.
+         * @description 확대 14부터는 땅마다 점 하나, 그 전에는 칸을 4×4 로 나눠 묶는다. 번호가 달라도 지금 한 자리에 선 땅이면 한 점이다.
+         *     매물 하나는 한 확대에서 한 칸에만 있어 보이는 칸의 수를 더하면 맞는다. 매물이 없는 칸은 빈 답이다.
          *
          *     값표에 적을 것은 매물이 하나인 점에는 어느 확대에서나, 여럿인 점에는 확대 14부터 가장 새로 공개한 매물의 것으로
          *     있다: `category`, `deal_type`, `sale_price_krw`, `deposit_krw`, `monthly_rent_krw`, `area_m2` 와 그것이 땅인지
@@ -1570,7 +1570,10 @@ export interface operations {
                 bbox?: string;
                 /** @description 공개된 매물의 차례. 없으면 `newest`. `view` 와 같이 쓰지 않는다. */
                 sort?: "newest" | "price_asc" | "price_desc" | "area_desc" | "unit_price_asc";
-                /** @description 이 필지에 있는 매물. */
+                /**
+                 * @description 이 땅에 있는 매물. 옛 번호로 물어도 지금 번호로 물어도 같고, 나뉘거나 합쳐져 끝난 땅의 매물은 지금 그 자리에 선
+                 *     필지에 있다.
+                 */
                 pnu?: string;
                 /** @description CQL2-JSON. 매물의 칸(계약의 `x-listing.filter`)과 땅의 칸(필터 목록의 `places`)을 쓴다. */
                 filter?: string;

@@ -357,7 +357,7 @@ pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
          l.listing_id, l.version, l.published_at, l.updated_at, v.body, l.publication, l.revision, \
          l.closed_reason, l.published_version, l.organization_id, l.organization_kind, l.co_brokerage, \
          member.in_charge(l.organization_id, l.owner_member_id) AS owner_member_id, \
-         v.body #> '{parcels,0,pnu}' IS DISTINCT FROM l.body #> '{parcels,0,pnu}' AS moves, ",
+         v.body #>> '{parcels,0,place_id}' IS DISTINCT FROM l.place_id AS moves, ",
     )
     .push(PLACED)
     .push(", rejection.reason AS rejection_reason, rejection.to_mend, CASE WHEN l.publication = 'published' \

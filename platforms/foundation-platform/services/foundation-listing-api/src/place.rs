@@ -1,6 +1,9 @@
 //! Where a listing is: each parcel it names asked of the data API's `GET /v1/places:lookup`, the one lookup of the place
 //! registry, and written with it as its `place_id`.
 //!
+//! A parcel number is turned into its place here, as a listing is written and as one is asked for ([`Places::at`]): past
+//! this door listings are found, told apart and joined by place alone.
+//!
 //! A write asks once, briefly ([`ON_WRITE`]): a parcel no place had is written with the reason `no_place_id`, and one
 //! not answered in time with `pending`. [`ask_again`] asks in the background for every listing whose newest version
 //! waits, and writes what it learns as its next version (`place`, by the service itself), what is out and what is being
@@ -24,12 +27,14 @@ use uuid::Uuid;
 
 use crate::{
     audit::Actor,
-    fields::{lines, lines_mut, Contract, Fields},
+    fields::{self, lines, lines_mut, Contract, Fields},
     listing::store::{self, commit_in, Write},
 };
 
 /// How long a write waits: a lookup takes milliseconds, and a save does not wait on a slow one; the background asks again.
 const ON_WRITE: Duration = Duration::from_millis(300);
+/// How long one who asks for the listings of a parcel waits for where it is.
+const ON_READ: Duration = Duration::from_secs(2);
 /// How long the background waits for one answer.
 const IN_BACKGROUND: Duration = Duration::from_secs(5);
 /// How often a parcel no place had is asked for again: the registry grows.
@@ -60,6 +65,30 @@ enum Found {
     Place(String),
     NoPlace,
     NotNow,
+}
+
+/// What the registry says of a place today.
+#[derive(Debug, Deserialize)]
+struct Place {
+    status: String,
+    /// The parcel standing on its spot, itself while it stands: where to look, and not the same land. None when the map
+    /// draws none there.
+    now_at: Option<String>,
+    current_code: Option<String>,
+    /// Of a parcel standing today alone.
+    document: Option<String>,
+    lat: Option<f64>,
+    lon: Option<f64>,
+    enclosing_complex_id: Option<String>,
+}
+
+impl Place {
+    /// The number of a parcel standing today.
+    fn number(&self) -> Option<String> {
+        self.current_code
+            .clone()
+            .filter(|_| self.document.is_some())
+    }
 }
 
 impl Places {
@@ -142,21 +171,37 @@ impl Places {
     /// What the land `pnu` names is now, as the registry says it (`current`, `historic`: divided, merged or closed,
     /// `redirected`); [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
     pub async fn standing(&self, pnu: &str) -> String {
-        #[derive(Deserialize)]
-        struct Place {
-            status: String,
-        }
         match self.look_up(pnu, IN_BACKGROUND).await {
-            Found::Place(id) => {
-                let url = format!("{}/v1/places/{id}", self.data_api);
-                match self.read::<Place>(&url).await {
-                    Ok(Some(place)) => place.status,
-                    Ok(None) | Err(_) => PENDING.to_owned(),
-                }
-            }
+            Found::Place(id) => match self.today(&id).await {
+                Ok(Some(place)) => place.status,
+                Ok(None) | Err(_) => PENDING.to_owned(),
+            },
             Found::NoPlace => NO_PLACE.to_owned(),
             Found::NotNow => PENDING.to_owned(),
         }
+    }
+
+    /// The places the listings at the parcel `pnu` are at: the one that has or had the number, and the one standing on
+    /// its spot today. A listing keeps the first until its land is read again under a new edition of the map. None of a
+    /// number no place ever had, and no answer when the data API gives none in time.
+    pub(crate) async fn at(&self, pnu: &str) -> Option<Vec<String>> {
+        let asked = async {
+            match self.look_up(pnu, ON_READ).await {
+                Found::Place(id) => {
+                    let now_at = self.today(&id).await.ok()?.and_then(|place| place.now_at);
+                    Some(now_at.into_iter().chain([id]).collect())
+                }
+                Found::NoPlace => Some(Vec::new()),
+                Found::NotNow => None,
+            }
+        };
+        tokio::time::timeout(ON_READ, asked).await.ok()?
+    }
+
+    /// The place `id` as it is today; none when the registry has none.
+    async fn today(&self, id: &str) -> anyhow::Result<Option<Place>> {
+        self.read(&format!("{}/v1/places/{id}", self.data_api))
+            .await
     }
 
     /// The document at `url`; none when there is none (404).
@@ -181,14 +226,7 @@ async fn place(
     fields: &mut Fields,
     before: Option<&Fields>,
 ) {
-    let mut known: BTreeMap<String, String> = before
-        .into_iter()
-        .flat_map(|before| lines(before, "parcels"))
-        .filter_map(|parcel| {
-            let text = |name: &str| parcel.get(name)?.as_str().map(str::to_owned);
-            Some((text("pnu")?, text("place_id")?))
-        })
-        .collect();
+    let mut known = fields::places(before);
     let unplaced: BTreeSet<String> = lines(fields, "parcels")
         .filter_map(|parcel| parcel.get("pnu")?.as_str())
         .filter(|pnu| is_pnu(pnu) && !known.contains_key(*pnu))

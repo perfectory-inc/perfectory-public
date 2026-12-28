@@ -5,7 +5,8 @@
 //! data API gathers them (`GET /v1/places/{place_id}/building-sites`). Each parcel's values are its served documents'.
 //! They are read when the listing is written, and of a published one once a day after. A value one parcel does not tell is left out, never
 //! guessed from the others; a document that did not answer leaves the listing's values as they were, to be read again. So
-//! does a parcel the registry names no land of today for: what was known of the land stays.
+//! does a parcel the registry names no land of today for: what was known of the land stays, and the listing is found at
+//! the parcel standing on its spot now (`now_at`), at its own place still when none does.
 
 use std::{
     cmp::Ordering,
@@ -21,7 +22,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::Places;
+use super::{Place, Places};
 use crate::{
     fields::{lines, Fields},
     AppState,
@@ -32,7 +33,7 @@ const AT_ONCE: usize = 4;
 /// The most listings one round reads.
 const MOST_A_ROUND: i64 = 100;
 /// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
-const READING: i32 = 3;
+const READING: i32 = 4;
 /// A listing that is not over: out, or being made or changed.
 const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
 /// The one table of 지목: a category's legal name and its code.
@@ -59,15 +60,6 @@ static CATEGORY: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
         })
         .unwrap_or_default()
 });
-
-#[derive(Deserialize)]
-struct Place {
-    current_code: Option<String>,
-    document: Option<String>,
-    lat: Option<f64>,
-    lon: Option<f64>,
-    enclosing_complex_id: Option<String>,
-}
 
 #[derive(Deserialize)]
 struct BuildingSites {
@@ -246,23 +238,21 @@ struct Values {
     has_building: Option<bool>,
 }
 
-/// A listing's land, by today's numbers.
+/// A listing's land.
 #[derive(Debug, Default)]
 struct Land {
+    /// The numbers its places have today, which the documents are opened by.
     pnus: BTreeSet<String>,
     /// Whether these are all of it: no parcel it may have is missing.
     whole: bool,
     /// Whether the registry has land standing today for every place the listing names.
     stands: bool,
-    first: Option<First>,
-}
-
-/// Where a listing's first parcel is.
-#[derive(Debug)]
-struct First {
-    pnu: String,
-    point: Option<[f64; 2]>,
-    enclosing_complex_id: Option<String>,
+    /// Of each parcel the listing names, the place on its spot now; none of one that has no place yet.
+    now_at: Vec<Option<String>>,
+    /// The first parcel, while it stands.
+    first: Option<Place>,
+    /// While it does not, the number of the one on its spot now.
+    number_there: Option<String>,
 }
 
 /// The address of the parcel `pnu` of the legal dong named `dong`: its lot number as its register writes it, a parcel of
@@ -420,33 +410,31 @@ impl Places {
         for (at, parcel) in lines(fields, "parcels").enumerate() {
             let Some(place_id) = text(parcel, "place_id") else {
                 land.whole = false;
+                land.now_at.push(None);
                 continue;
             };
-            let url = format!("{}/v1/places/{place_id}", self.data_api);
-            // `document` is there for a parcel standing today alone.
-            let place = self.read::<Place>(&url).await?;
-            let Some(first) = place.and_then(|place| {
-                Some(First {
-                    pnu: place.document.and(place.current_code)?,
-                    point: place.lon.zip(place.lat).map(Into::into),
-                    enclosing_complex_id: place.enclosing_complex_id,
-                })
-            }) else {
+            let place = self.today(&place_id).await?;
+            let there = place.as_ref().and_then(|place| place.now_at.clone());
+            land.now_at
+                .push(Some(there.clone().unwrap_or_else(|| place_id.clone())));
+            let Some(pnu) = place.as_ref().and_then(Place::number) else {
                 land.whole = false;
                 land.stands = false;
+                if let Some(there) = there.filter(|_| at == 0) {
+                    let there = self.today(&there).await?;
+                    land.number_there = there.and_then(|place| place.number());
+                }
                 continue;
             };
-            land.pnus.insert(first.pnu.clone());
+            land.pnus.insert(pnu);
             if at == 0 {
-                land.first = Some(first);
+                land.first = place;
             }
             if !builds {
                 continue;
             }
-            let Some(sites) = self
-                .read::<BuildingSites>(&format!("{url}/building-sites"))
-                .await?
-            else {
+            let url = format!("{}/v1/places/{place_id}/building-sites", self.data_api);
+            let Some(sites) = self.read::<BuildingSites>(&url).await? else {
                 land.whole = false;
                 continue;
             };
@@ -604,11 +592,12 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         .buffer_unordered(AT_ONCE)
         .try_collect()
         .await?;
-    let (address, zone_name) = match &land.first {
-        Some(first) => (
-            places.address(&first.pnu).await?,
-            read.get_mut(&first.pnu)
-                .and_then(|parcel| parcel.zone_name.take()),
+    let first = land.first.as_ref();
+    let pnu = first.and_then(Place::number);
+    let (address, zone_name) = match &pnu {
+        Some(pnu) => (
+            places.address(pnu).await?,
+            read.get_mut(pnu).and_then(|parcel| parcel.zone_name.take()),
         ),
         None => (None, None),
     };
@@ -621,10 +610,6 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     // One that never said is read as offering its land.
     let land_offered = fields.get("scope").is_none_or(|scope| scope == "all");
     let values = together(&parcels, land.whole, land_offered);
-    let (pnu, point, complex) = match land.first {
-        Some(first) => (Some(first.pnu), first.point, first.enclosing_complex_id),
-        None => (None, None, None),
-    };
     // Of land that does not stand, what was known stays.
     let columns: String = [
         ("land_category_codes", 6),
@@ -644,7 +629,7 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     })
     .concat();
     sqlx::query(&format!(
-        "UPDATE listing.listing SET {columns} pnu = coalesce($3, pnu), \
+        "UPDATE listing.listing SET {columns} now_at = $21, pnu = coalesce($3, $22, pnu), \
              point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), \
              address = coalesce($12, address), \
              enclosing_complex_id = CASE WHEN $3 IS NULL THEN enclosing_complex_id ELSE $14 END, \
@@ -654,8 +639,8 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     .bind(listing_id)
     .bind(version)
     .bind(pnu)
-    .bind(point.map(|[lon, _]| lon))
-    .bind(point.map(|[_, lat]| lat))
+    .bind(first.and_then(|place| place.lon))
+    .bind(first.and_then(|place| place.lat))
     .bind(values.land_category_codes)
     .bind(values.area_m2)
     .bind(values.zone_codes)
@@ -664,13 +649,15 @@ pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::R
     .bind(values.has_building)
     .bind(address)
     .bind(offer.floor_area_m2)
-    .bind(complex)
+    .bind(first.and_then(|place| place.enclosing_complex_id.as_deref()))
     .bind(zone_name)
     .bind(offer.built_year)
     .bind(offer.building_name)
     .bind(offer.floor_label)
     .bind(READING)
     .bind(land.stands)
+    .bind(&land.now_at)
+    .bind(&land.number_there)
     .execute(pool)
     .await?;
     Ok(())
