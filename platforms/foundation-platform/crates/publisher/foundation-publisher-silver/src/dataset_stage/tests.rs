@@ -7,6 +7,7 @@ use super::DatasetStage;
 mod auctions;
 mod building_permits;
 mod building_profile;
+mod demolitions;
 mod energy;
 mod factories;
 mod ownership;

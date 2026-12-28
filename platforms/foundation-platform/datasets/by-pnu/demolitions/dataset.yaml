@@ -1,6 +1,6 @@
 # 없어진 건물: 철거·멸실 신고와 건축물대장 말소. 신고에는 관리번호가 없어 칸이 모두 같은 줄을 한 건으로 본다.
 table: gold.parcel_demolition
-key: [pnu]
+key: [place_id]
 split: sido
 reads:
   reports:
