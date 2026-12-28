@@ -378,7 +378,8 @@ describe("신호", () => {
       "conversation",
       changed([said(2, "합성: 아직 있어요"), said(3, "합성: 방금 온 글")], 1),
     );
-    expect((await screen.findAllByText("합성: 방금 온 글")).length).toBe(2);
+    // 목록과 대화에 하나씩이에요.
+    await waitFor(() => expect(screen.getAllByText("합성: 방금 온 글")).toHaveLength(2));
     await waitFor(() => expect(sent(READ).at(-1)).toEqual({ number: 3 }));
     news.tell("conversation", changed([said(3, "", false)], 0, { unsent: [3] }));
     await waitFor(() => expect(screen.queryByText("합성: 방금 온 글")).toBeNull());
@@ -402,13 +403,12 @@ describe("신호", () => {
     const news = await hear();
     news.tell("still");
     const key = "00000000-0000-4000-8000-000000000001";
-    vi.spyOn(crypto, "randomUUID").mockReturnValue(key);
+    vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(key);
     await writes("합성: 내가 쓴 글");
     const mine = { ...(said(3, "합성: 내가 쓴 글", true) as object), idempotency_key: key };
     await waitFor(() => expect(sent("POST /me/conversations/c1/messages")).toHaveLength(1));
     news.tell("conversation", changed([mine], 0));
-    // 목록과 대화에 하나씩이에요.
-    expect(screen.getAllByText(/내가 쓴 글/)).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText(/내가 쓴 글/)).toHaveLength(2));
     await act(async () => answer(Response.json(mine)));
     expect(screen.getAllByText(/내가 쓴 글/)).toHaveLength(2);
     expect([sent(LIST).length, sent(SAID).length, sent(READ).length]).toEqual([2, 0, 1]);
