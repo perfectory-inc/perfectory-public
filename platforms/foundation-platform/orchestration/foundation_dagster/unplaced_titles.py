@@ -1,105 +1,139 @@
-"""One question of production, asked once and deleted with this file (contract_check.ONCE): how many rows of the building
-registers' titles hang on no lot, and why: what the row wrote, what became of its dong, whether the lot stands where the
-dong's lots went, and of a number no lot holds, whether a lot of the map held it once and how the land ledger says it
-ended. The door and its second look are door_comparison.py's; the answer is counts alone."""
+"""One question of production, asked once and deleted with this file (contract_check.ONCE): of the building registers'
+titles whose number no lot holds, how the land history says that lot ended, the lot its land went to, whether that lot
+has the building already, and whether a closure or demolition record tells of it. The door and its second look are
+door_comparison.py's; the answer is counts alone."""
 
 import json
+import tempfile
 
 from foundation_dagster import door_comparison
 
 NAME = "unplaced_titles"
 TITLES = "silver.building_register_title"
-SQL = """-- 어느 땅에도 못 붙은 표제부 줄과 까닭(표는 silver.building_register_title). 번호·주소·이름은 내지 않는다.
--- 문(gold.place_number, 그다음 같은 동의 다른 번호)이 찾는 줄은 attached 한 줄로만 센다.
-WITH RECURSIVE titles AS MATERIALIZED (
-  SELECT written, pnu, use, count(*) AS n FROM (
-    SELECT TRY_CAST(pnu AS UBIGINT) AS pnu, CASE left(trim(purpose_code_raw), 2)
-        WHEN '17' THEN 'factory' WHEN '18' THEN 'warehouse' ELSE 'other' END AS use, CASE
-        WHEN regexp_full_match(pnu, '[0-9]{10}[1289][0-9]{8}') THEN
-          CASE WHEN substr(pnu, 12, 4) = '0000' THEN 'lot zero' ELSE 'a number' END
-        WHEN coalesce(trim(pnu), '') <> '' THEN 'malformed'
-        WHEN substr(register_parcel_key, 11, 1) = '2' THEN 'a block'
-        ELSE 'nothing' END AS written
-    FROM (SELECT *, rank() OVER (PARTITION BY mgm_bldrgst_pk ORDER BY valid_from_utc DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source})
-    WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed'))
-  GROUP BY ALL),
-numbers AS MATERIALIZED (SELECT TRY_CAST(pnu AS UBIGINT) AS pnu, hash(place_id) AS place
-  FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM lakehouse.gold.place_number)
-  WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')),
-registered AS MATERIALIZED (SELECT DISTINCT pnu // 1000000000 AS code FROM numbers),
-codes AS MATERIALIZED (SELECT TRY_CAST(code AS UBIGINT) AS code, TRY_CAST(current_code AS UBIGINT) AS current_code, status, hops
-  FROM lakehouse.silver.legal_dong_code_current),
-former AS MATERIALIZED (SELECT code, current_code, hops FROM codes WHERE status = 'current' AND hops > 0
-  QUALIFY count(*) OVER (PARTITION BY current_code ORDER BY hops) = hops),
-dong AS (FROM former UNION ALL SELECT DISTINCT current_code, current_code, 0 FROM former),
-known AS MATERIALIZED (SELECT code AS held, current_code, hops AS held_hops FROM dong WHERE code IN (FROM registered)),
-other_codes AS MATERIALIZED (SELECT code, held FROM dong JOIN known USING (current_code)
-  WHERE hops > held_hops OR code NOT IN (SELECT held FROM known)),
-missed AS MATERIALIZED (SELECT written, pnu, use, n, pnu // 1000000000 AS code FROM titles ANTI JOIN numbers USING (pnu)
-  WHERE written IN ('a number', 'lot zero')),
-again AS (SELECT asked, count(DISTINCT place) AS places FROM (
-    SELECT missed.pnu AS asked, held * 1000000000 + missed.pnu % 1000000000 AS pnu
-    FROM missed JOIN other_codes ON other_codes.code = missed.code) JOIN numbers USING (pnu) GROUP BY asked),
-lost AS MATERIALIZED (SELECT written, pnu, use, n, code, places FROM missed LEFT JOIN again ON asked = pnu
-  WHERE places IS DISTINCT FROM 1),
-moves AS MATERIALIZED (SELECT DISTINCT TRY_CAST(old_code AS UBIGINT) AS old_code, TRY_CAST(new_code AS UBIGINT) AS new_code
-  FROM lakehouse.silver.legal_dong_code_change c
-  WHERE kind = 'pair' AND coalesce(old_code, '') <> '' AND coalesce(new_code, '') <> '' AND old_code <> new_code
-    AND (starts_with(coalesce(source, ''), 'steward:') OR NOT EXISTS (SELECT 1 FROM lakehouse.silver.legal_dong_code_change w
-      WHERE w.kind = 'supersession' AND w.old_code = c.old_code AND w.new_code = c.new_code))),
-onward(start, code) AS (SELECT DISTINCT code, code FROM lost
-  UNION SELECT start, new_code FROM onward JOIN moves ON old_code = onward.code),
-back(start, code) AS (SELECT DISTINCT code, code FROM lost WHERE code NOT IN (FROM registered)
-  UNION SELECT start, old_code FROM back JOIN moves ON new_code = back.code),
-elsewhere AS MATERIALIZED (SELECT pnu, w.code * 1000000000 + pnu % 1000000000 AS there
-  FROM lost JOIN (FROM onward UNION FROM back) w ON w.start = lost.code WHERE written = 'a number'),
-standing AS (SELECT elsewhere.pnu, count(DISTINCT place) AS lots FROM elsewhere JOIN numbers ON numbers.pnu = there GROUP BY 1),
-ledger AS (SELECT DISTINCT elsewhere.pnu FROM elsewhere JOIN (SELECT TRY_CAST(pnu AS UBIGINT) AS there
-    FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank
-      FROM lakehouse.silver.land_forest_ledger WHERE TRY_CAST(pnu AS UBIGINT) IN (SELECT there FROM elsewhere))
-    WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')) USING (there)),
-listed AS (SELECT TRY_CAST(region_cd AS UBIGINT) AS code, bool_or(status = '존재') AS stands FROM lakehouse.silver.legal_dong_code
-  WHERE snapshot_date = (SELECT max(snapshot_date) FROM lakehouse.silver.legal_dong_code) GROUP BY 1),
-fates AS (SELECT asked.code, CASE
-    WHEN former.code IS NOT NULL THEN 'renamed'
-    WHEN codes.status = 'current' AND codes.hops > 0 THEN 'merged'
-    WHEN codes.status IN ('split', 'cycle') THEN codes.status
-    WHEN registered.code IS NOT NULL THEN 'stands'
-    WHEN codes.code IS NOT NULL THEN 'newer than the map'
-    WHEN stands THEN 'stands, no lot on the map'
-    WHEN NOT stands THEN 'ended, successor unknown'
-    ELSE 'unknown code' END AS dong
-  FROM (SELECT DISTINCT code FROM lost) asked LEFT JOIN former USING (code) LEFT JOIN codes USING (code)
-    LEFT JOIN registered USING (code) LEFT JOIN listed USING (code)),
-judged AS MATERIALIZED (SELECT written, dong, CASE WHEN written = 'lot zero' THEN NULL
-      WHEN places > 1 OR lots > 1 THEN 'two lots' WHEN lots = 1 THEN 'one lot'
-      WHEN ledger.pnu IS NOT NULL THEN 'in the land ledger only' ELSE 'none' END AS lot, use, n, lost.pnu
-  FROM lost JOIN fates USING (code) LEFT JOIN standing USING (pnu) LEFT JOIN ledger USING (pnu)),
--- 어느 필지도 갖지 않은 번호: 지도에 있던 적이 있는지, 토지대장의 마지막 사유가 무엇인지, 그 사유가 적은 필지가 지금 서 있는지.
-missing AS MATERIALIZED (SELECT DISTINCT pnu FROM judged WHERE lot = 'none'),
-mapped AS (SELECT DISTINCT pnu FROM (SELECT TRY_CAST(code AS UBIGINT) AS pnu FROM lakehouse.gold.place_id_bridge
-    WHERE unit = 'parcel') SEMI JOIN missing USING (pnu)),
-events AS (SELECT pnu, reason_code, trim(reason) AS reason,
-    regexp_extract(trim(reason), '^(산)? ?([0-9]{1,4})(?:-([0-9]{1,4}))? ?번', ['hill', 'main', 'sub']) AS named
-  FROM (SELECT * REPLACE (TRY_CAST(pnu AS UBIGINT) AS pnu) FROM lakehouse.silver.land_transfer_history
-    WHERE row_state IS DISTINCT FROM 'removed') SEMI JOIN missing USING (pnu)
-  QUALIFY row_number() OVER (PARTITION BY pnu
-    ORDER BY moved_at DESC NULLS LAST, transfer_history_seq DESC, source_snapshot_id DESC) = 1),
-past AS (SELECT missing.pnu, mapped.pnu IS NOT NULL AS once_on_the_map, coalesce(reason_code, 'no event') AS ended_by,
-    regexp_replace(reason, '(산 ?)?-?[0-9]+(-[0-9]+)?', '', 'g') AS sentence,
-    CASE WHEN named.main <> '' THEN there.pnu IS NOT NULL END AS the_lot_it_names_stands
-  FROM missing LEFT JOIN mapped USING (pnu) LEFT JOIN events USING (pnu) LEFT JOIN numbers there
-    ON there.pnu = missing.pnu // 1000000000 * 1000000000 + if(named.hill = '산', 200000000, 100000000)
-      + coalesce(TRY_CAST(named.main AS UBIGINT), 0) * 10000 + coalesce(TRY_CAST(named.sub AS UBIGINT), 0))
-SELECT written, dong, lot, once_on_the_map, ended_by, min(sentence) AS sentence, the_lot_it_names_stands, use,
-  CAST(sum(n) AS BIGINT) AS rows, count(DISTINCT pnu) AS numbers
-FROM (SELECT judged.*, past.* EXCLUDE (pnu) FROM judged LEFT JOIN past ON lot = 'none' AND past.pnu = judged.pnu
-  UNION ALL BY NAME SELECT 'attached' AS written, use, n, pnu FROM titles
-    WHERE written IN ('a number', 'lot zero') AND pnu NOT IN (SELECT pnu FROM lost)
-  UNION ALL BY NAME SELECT written, use, n FROM titles WHERE written NOT IN ('a number', 'lot zero'))
-GROUP BY written, dong, lot, once_on_the_map, ended_by, the_lot_it_names_stands, use ORDER BY ALL"""
+CLOSED, RAZED = "silver.building_register_closed_main", "silver.building_permit_demolition_loss"
+HISTORY = "(SELECT *, TRY_CAST(pnu AS UBIGINT) AS lot FROM lakehouse.silver.land_transfer_history " \
+          "WHERE row_state IS DISTINCT FROM 'removed')"
+# When an entry was made, as one number to order the entries of a lot by.
+MADE = "coalesce(date_diff('day', DATE '1900-01-01', TRY_CAST(moved_at AS DATE)), 0)"
+# The lot an entry names, in its own dong: a conversion goes from the forest ledger (2) to the land ledger (1), and
+# lots of two ledgers are never merged.
+NAMED = """(lot // 1000000000 * 1000000000 + coalesce(TRY_CAST(named.main AS UBIGINT), 0) * 10000
+    + coalesce(TRY_CAST(named.sub AS UBIGINT), 0) + 100000000 * CASE WHEN named.hill = '산' OR reason_code = '10' THEN 2
+      WHEN reason_code = '11' THEN 1 ELSE lot // 100000000 % 10 END)"""
+SENTENCE = "regexp_extract(trim(reason), '^(산)? ?([0-9]{1,4})(?:-([0-9]{1,4}))? ?번', ['hill', 'main', 'sub']) AS named"
+DIGITS = "nullif(regexp_replace(coalesce({}, ''), '[^0-9]', '', 'g'), '')"
+
+
+def statements():
+    current = door_comparison.current_rows
+    yield f"""CREATE TABLE numbers AS SELECT TRY_CAST(pnu AS UBIGINT) AS pnu, hash(place_id) AS place
+  FROM ({current(door_comparison.NUMBERS, 'pnu, place_id', 'TRUE', f'lakehouse.{door_comparison.NUMBERS}')})"""
+    yield f"""CREATE TABLE titles AS SELECT mgm_bldrgst_pk AS pk, TRY_CAST(pnu AS UBIGINT) AS pnu,
+    trim(coalesce(purpose_code_raw, '')) AS use, round(floor_area_m2, 2) AS area, {DIGITS.format('approval_date_raw')} AS approved
+  FROM ({current(TITLES, 'mgm_bldrgst_pk, pnu, purpose_code_raw, floor_area_m2, approval_date_raw', 'TRUE', '{source}')})
+  WHERE regexp_full_match(pnu, '[0-9]{{10}}[1289][0-9]{{8}}') AND substr(pnu, 12, 4) <> '0000'"""
+    yield "CREATE TABLE registered AS SELECT DISTINCT pnu // 1000000000 AS code FROM numbers"
+    yield """CREATE TABLE other_codes AS WITH former AS (
+    SELECT TRY_CAST(code AS UBIGINT) AS code, TRY_CAST(current_code AS UBIGINT) AS current_code, hops
+    FROM lakehouse.silver.legal_dong_code_current WHERE status = 'current' AND hops > 0
+    QUALIFY count(*) OVER (PARTITION BY current_code ORDER BY hops) = hops),
+  dong AS (FROM former UNION ALL SELECT DISTINCT current_code, current_code, 0 FROM former),
+  known AS (SELECT code AS held, current_code, hops AS held_hops FROM dong WHERE code IN (FROM registered))
+  SELECT code, held FROM dong JOIN known USING (current_code) WHERE hops > held_hops OR code NOT IN (SELECT held FROM known)"""
+    yield """CREATE TABLE lost AS WITH missed AS (SELECT * FROM titles ANTI JOIN numbers USING (pnu)),
+  again AS (SELECT asked, count(DISTINCT place) AS places FROM (
+      SELECT DISTINCT missed.pnu AS asked, held * 1000000000 + missed.pnu % 1000000000 AS pnu
+      FROM missed JOIN other_codes ON code = missed.pnu // 1000000000) JOIN numbers USING (pnu) GROUP BY asked)
+  SELECT missed.* FROM missed LEFT JOIN again ON asked = pnu WHERE places IS DISTINCT FROM 1"""
+    # A number and the other spellings of its dong: the history is written again under the code in force.
+    yield """CREATE TABLE spelled AS SELECT pnu AS asked, pnu AS lot FROM lost
+  UNION SELECT pnu, held * 1000000000 + pnu % 1000000000 FROM lost JOIN other_codes ON code = pnu // 1000000000"""
+    # Every lot's last closing entry, and the lot it names with the place that one is today.
+    yield f"""CREATE TABLE steps AS WITH entries AS (SELECT lot, reason_code, moved_at, {MADE} * 1000000
+      + least(coalesce(transfer_history_seq, 0), 999999) AS made, {SENTENCE}
+    FROM {HISTORY} WHERE contains(reason, '말소') OR contains(reason, '폐쇄')),
+  closings AS (SELECT lot, max(made) // 1000000 AS day, arg_max(coalesce(TRY_CAST(reason_code AS INTEGER), 0), made) AS code,
+      nullif(arg_max(CASE WHEN named.main <> '' THEN {NAMED} ELSE 0 END, made), 0) AS went
+    FROM entries WHERE lot IS NOT NULL GROUP BY lot)
+  SELECT closings.*, place FROM closings LEFT JOIN numbers ON pnu = went"""
+    yield """CREATE TABLE ends AS WITH RECURSIVE walk(asked, start, first_code, day, first_went, lot, hops, merged, place) AS (
+    SELECT asked, lot, NULL::INTEGER, NULL::BIGINT, NULL::UBIGINT, lot, 0, FALSE, NULL::UBIGINT FROM spelled
+    UNION ALL SELECT asked, start, coalesce(first_code, code), coalesce(walk.day, steps.day), coalesce(first_went, went), went,
+      hops + 1, merged OR code <> 11, steps.place
+    FROM walk JOIN steps USING (lot) WHERE walk.place IS NULL AND went IS NOT NULL AND hops < 20)
+  SELECT walk.*, steps.code AS closed_by FROM walk LEFT JOIN steps ON steps.lot = walk.start
+  QUALIFY row_number() OVER (PARTITION BY asked ORDER BY walk.place IS NULL, hops DESC, closed_by NULLS LAST, start) = 1"""
+    yield f"""CREATE TABLE heard AS SELECT asked, bool_or(coalesce(erased_at, '') <> '') AS erased,
+    arg_max(coalesce(reason_code, ''), {MADE} * 1000000 + least(coalesce(transfer_history_seq, 0), 999999)) AS last_code
+  FROM {HISTORY} JOIN spelled USING (lot) GROUP BY asked"""
+    # Why the door does not take a conversion of one lot into one: place_id_release_stage/former_numbers.sql's rules.
+    yield f"""CREATE TABLE conversions AS WITH pairs AS (SELECT asked, start AS old, first_went AS new, day FROM ends
+      WHERE first_code = 11),
+  entries AS (SELECT lot, reason_code, {MADE} AS day, {SENTENCE} FROM {HISTORY}
+    WHERE lot IN (SELECT old FROM pairs UNION SELECT new FROM pairs)),
+  told AS (SELECT lot, reason_code, day, CASE WHEN named.main <> '' THEN {NAMED} END AS other FROM entries),
+  linked AS (SELECT DISTINCT TRY_CAST(predecessor_pnu AS UBIGINT) AS lot FROM lakehouse.silver.parcel_lineage WHERE grade = 'official'),
+  kept AS (SELECT asked FROM pairs JOIN (SELECT TRY_CAST(pnu AS UBIGINT) AS old,
+        max(date_diff('day', DATE '1900-01-01', TRY_CAST(data_reference_date AS DATE))) AS seen
+      FROM lakehouse.silver.land_forest_ledger WHERE TRY_CAST(pnu AS UBIGINT) IN (SELECT old FROM pairs) GROUP BY 1) USING (old)
+    WHERE seen > day)
+  SELECT asked, concat_ws(', ', if(any_value(old) IN (FROM linked), 'linked', 'not linked'),
+      CASE WHEN asked IN (FROM kept) THEN 'on the ledger since' END,
+      CASE WHEN NOT coalesce(bool_or(told.lot = new AND reason_code = '10' AND other = old), FALSE) THEN 'one side says so' END,
+      CASE WHEN count(DISTINCT other) FILTER (WHERE told.lot = new AND reason_code = '10') > 1
+        OR any_value(new) IN (SELECT went FROM steps WHERE code = 11 GROUP BY went HAVING count(*) > 1) THEN 'several into one' END,
+      CASE WHEN bool_or(reason_code = '20' AND told.day >= pairs.day) THEN 'split that day or later' END,
+      CASE WHEN bool_or(reason_code IN ('30', '31') AND told.day >= pairs.day) THEN 'merged that day or later' END,
+      CASE WHEN bool_or(told.lot = old AND told.day > pairs.day AND reason_code NOT IN ('20', '30', '31', '50', '51', '52'))
+        THEN 'given again' END) AS why
+  FROM (SELECT *, unnest([old, new]) AS lot FROM pairs) AS pairs LEFT JOIN told USING (lot) GROUP BY asked"""
+    yield """CREATE TABLE there AS SELECT DISTINCT place, use, area, approved FROM titles
+  JOIN (SELECT * FROM numbers WHERE place IN (SELECT place FROM ends WHERE place IS NOT NULL)) USING (pnu)"""
+    closed = "mgmt_key, pnu, main_purps_cd, tot_area, use_apr_day"
+    yield f"""CREATE TABLE closed AS SELECT DISTINCT mgmt_key AS pk, TRY_CAST(pnu AS UBIGINT) AS pnu,
+    trim(coalesce(main_purps_cd, '')) AS use, round(TRY_CAST(tot_area AS DOUBLE), 2) AS area, {DIGITS.format('use_apr_day')} AS approved
+  FROM ({current(CLOSED, closed, 'TRUE', f'lakehouse.{CLOSED}')})"""
+    razed = "pnu, total_floor_area_m2, demolition_loss_date, demolition_end_date"
+    yield f"""CREATE TABLE razed AS SELECT DISTINCT TRY_CAST(pnu AS UBIGINT) AS pnu, round(TRY_CAST(total_floor_area_m2 AS DOUBLE), 2) AS area,
+    coalesce({DIGITS.format('demolition_loss_date')}, {DIGITS.format('demolition_end_date')}) AS razed_on
+  FROM ({current(RAZED, razed, 'TRUE', f'lakehouse.{RAZED}')})"""
+    yield """CREATE TABLE judged AS WITH
+  beside AS (SELECT pk, bool_or(coalesce(lost.area > 0 AND there.area = lost.area AND there.approved = lost.approved AND there.use = lost.use, FALSE)) AS same,
+      bool_or(coalesce(lost.area > 0 AND there.area = lost.area AND (there.approved = lost.approved OR there.use = lost.use), FALSE)) AS alike
+    FROM lost JOIN ends ON asked = pnu JOIN there USING (place) GROUP BY pk),
+  shut AS (SELECT pk, bool_or(itself) AS itself FROM (SELECT pk, TRUE AS itself FROM lost SEMI JOIN closed USING (pk)
+      UNION ALL SELECT pk, FALSE FROM lost SEMI JOIN closed USING (pnu, use, area, approved) WHERE area > 0) GROUP BY pk),
+  gone AS (SELECT pk, bool_or(coalesce(razed.area = lost.area AND lost.area > 0, FALSE)) AS same, bool_or(here) AS here FROM lost JOIN (
+      SELECT asked, razed.*, TRUE AS here FROM spelled JOIN razed ON pnu = lot
+      UNION ALL SELECT asked, razed.*, FALSE FROM ends JOIN numbers USING (place) JOIN razed USING (pnu)) razed ON asked = lost.pnu
+    WHERE (here OR (razed.area = lost.area AND lost.area > 0)) AND (razed_on >= approved) IS DISTINCT FROM FALSE GROUP BY pk)
+  SELECT lost.pk, lost.pnu, ends.place,
+    CASE left(use, 2) WHEN '17' THEN 'factory' WHEN '18' THEN 'warehouse' ELSE 'other' END AS use,
+    CASE WHEN registered.code IS NOT NULL THEN 'stands' WHEN lost.pnu // 1000000000 IN (SELECT code FROM other_codes) THEN 'renamed'
+      ELSE 'other' END AS dong,
+    CASE WHEN hops > 0 THEN if(merged, 'merged', 'converted') WHEN closed_by IS NOT NULL THEN 'closed, names no lot'
+      WHEN last_code IS NULL THEN 'no entry' WHEN erased THEN 'erased, no closing entry' ELSE 'entries, none closes it' END AS ended,
+    hops > 1 AS in_steps, coalesce(last_code IN ('50', '51', '52'), FALSE) AS renamed_last, conversions.why AS conversion,
+    CASE WHEN hops = 0 THEN coalesce(lpad(closed_by::VARCHAR, 2, '0'), last_code) END AS entry,
+    CASE WHEN ends.place IS NULL THEN 'no lot reached' WHEN beside.pk IS NULL THEN 'no building there' WHEN beside.same THEN 'the same building'
+      WHEN coalesce(area, 0) = 0 OR approved IS NULL OR use = '' THEN 'cannot be told' WHEN alike THEN 'nearly the same'
+      ELSE 'another building' END AS there,
+    CASE WHEN itself THEN 'closed itself' WHEN shut.pk IS NOT NULL THEN 'the same one closed' END AS closed,
+    CASE WHEN gone.same AND here THEN 'razed, the same area' WHEN gone.same THEN 'razed after it went, the same area'
+      WHEN gone.pk IS NOT NULL THEN 'something razed on the lot' END AS razed
+  FROM lost JOIN ends ON asked = pnu LEFT JOIN registered ON registered.code = pnu // 1000000000 LEFT JOIN heard USING (asked)
+    LEFT JOIN conversions USING (asked) LEFT JOIN beside USING (pk) LEFT JOIN shut USING (pk) LEFT JOIN gone USING (pk)"""
+
+
+COUNTS = "count(*) AS rows, count(DISTINCT pnu) AS numbers, count(DISTINCT place) AS places"
+ANSWER = f"""SELECT 'why' AS part, dong, ended, entry, renamed_last, in_steps, conversion, place IS NOT NULL AS reached, use, {COUNTS}
+FROM judged GROUP BY ALL
+UNION ALL BY NAME SELECT 'there' AS part, ended, there, closed, razed, use, {COUNTS} FROM judged GROUP BY ALL
+UNION ALL BY NAME SELECT 'all' AS part, use, {COUNTS} FROM judged GROUP BY ALL ORDER BY ALL"""
 
 
 def ask(read, log):
-    for row in door_comparison.answered(read, NAME, TITLES, SQL):
-        log(f"{NAME}: " + json.dumps(row, ensure_ascii=False))
+    with tempfile.TemporaryDirectory(prefix=f"{NAME}-") as work:
+        kept = [f"ATTACH IF NOT EXISTS '{work}/kept.duckdb' AS kept", "USE kept", *statements()]
+        for row in door_comparison.answered(read, NAME, TITLES, door_comparison.script(kept, ANSWER)):
+            log(f"{NAME}: " + json.dumps({key: value for key, value in row.items() if value is not None}, ensure_ascii=False))

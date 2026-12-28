@@ -14,39 +14,49 @@ from foundation_dagster import contract_check
 DONG = "9999910101"
 
 
-def number(lot):
-    return f"{DONG}1{lot:04d}0000"
+def number(lot, ledger=1):
+    return f"{DONG}{ledger}{lot:04d}0000"
 
 
-# The lots of the dong that stand are 1 and 2. {lot a title writes: (its purpose, how its ledger page ended, newest last)}
-TITLES = {1: ("17000", []), 3: ("17000", [("40", "지목변경", "2001-01-01"), ("31", "2번에 합병되어 말소", "2010-01-01")]),
-          4: (" 18000", [("31", "9-1번에 합병되어 말소", "2010-01-01")]), 5: ("01000", [("20", "분할되어 본번에 -1을 부함", "2010-01-01")]),
-          6: ("01000", []), 7: ("01000", [])}
+# Lots 1 and 2 stand. {the lot a title writes: the entries of its ledger page, oldest first}.
+ENTRIES = {number(3): [("40", "지목변경", "2001-01-01"), ("31", "2번과 합병되어 말소", "2010-01-01"),
+                       ("50", "옛군에서 행정구역명칭변경", "2015-01-01")],
+           number(4): [("31", "9번과 합병되어 말소", "2010-01-01")], number(9): [("31", "1번과 합병되어 말소", "2012-01-01")],
+           number(5, 2): [("11", "1번으로 등록전환되어 말소", "2010-01-01")],
+           number(1): [("10", "산 5번에서 등록전환", "2010-01-01"), ("20", "분할되어 본번에 -1을 부함", "2010-01-01")],
+           number(7): [("51", "옛군에서 행정관할구역변경", "2015-01-01")], number(8): [("63", "구획정리되어 폐쇄", "2015-01-01")]}
+# (key, the lot it writes, purpose, floor area, approval)
+TITLES = [("t2", number(2), "17000", 100.0, "20000101"), ("t3", number(3), " 17000", 100.0, "2000-01-01"),
+          ("t3b", number(3), "18000", 50.0, "20000101"), ("t4", number(4), "18000", 30.0, "19900101"),
+          ("t5", number(5, 2), "01000", 0.0, ""), ("t6", number(6), "01000", 10.0, "19900101"),
+          ("t7", number(7), "01000", 70.0, "19900101"), ("t8", number(8), "01000", 80.0, "19900101")]
 
 
 @unittest.skipIf(duckdb is None, "duckdb is not installed")
-class ATitleNoLotHoldsSaysHowItsLotEnded(unittest.TestCase):
-    def test_a_number_the_map_held_once_is_told_from_one_nothing_knows(self):
+class ATitleNoLotHoldsSaysWhereItsLandWent(unittest.TestCase):
+    def test_a_title_follows_its_lot_to_the_one_that_stands(self):
         engine = duckdb.connect()
         engine.execute(f"""ATTACH ':memory:' AS lakehouse; CREATE SCHEMA lakehouse.gold; CREATE SCHEMA lakehouse.silver;
-CREATE TABLE lakehouse.silver.building_register_title (mgm_bldrgst_pk VARCHAR, pnu VARCHAR, register_parcel_key VARCHAR,
-  purpose_code_raw VARCHAR, valid_from_utc TIMESTAMP, ingested_at_utc TIMESTAMP, row_state VARCHAR);
+CREATE TABLE lakehouse.silver.building_register_title (mgm_bldrgst_pk VARCHAR, pnu VARCHAR, purpose_code_raw VARCHAR,
+  floor_area_m2 DOUBLE, approval_date_raw VARCHAR, valid_from_utc TIMESTAMP, ingested_at_utc TIMESTAMP, row_state VARCHAR);
 CREATE TABLE lakehouse.gold.place_number AS SELECT unnest(['{number(1)}', '{number(2)}']) AS pnu, pnu AS place_id,
   1 AS version_seq, NULL::VARCHAR AS row_state;
-CREATE TABLE lakehouse.gold.place_id_bridge AS SELECT 'parcel' AS unit, unnest(['{number(1)}', '{number(3)}', '{number(6)}']) AS code;
 CREATE TABLE lakehouse.silver.land_transfer_history (pnu VARCHAR, reason_code VARCHAR, reason VARCHAR, moved_at VARCHAR,
-  transfer_history_seq BIGINT, source_snapshot_id VARCHAR, row_state VARCHAR);
+  transfer_history_seq BIGINT, erased_at VARCHAR, row_state VARCHAR);
 CREATE TABLE lakehouse.silver.legal_dong_code_current AS SELECT '{DONG}' AS code, code AS current_code, 'current' AS status, 0 AS hops;
-CREATE TABLE lakehouse.silver.legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, source VARCHAR);
-CREATE TABLE lakehouse.silver.land_forest_ledger (pnu VARCHAR, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP,
-  row_state VARCHAR);
-CREATE TABLE lakehouse.silver.legal_dong_code AS SELECT '{DONG}' AS region_cd, '존재' AS status, '20260101' AS snapshot_date;""")
-        for lot, (purpose, events) in TITLES.items():
-            engine.execute("INSERT INTO lakehouse.silver.building_register_title VALUES (?, ?, NULL, ?, NULL, NULL, NULL)",
-                           [str(lot), number(lot), purpose])
-            for seq, (code, reason, moved) in enumerate(events):
-                engine.execute("INSERT INTO lakehouse.silver.land_transfer_history VALUES (?, ?, ?, ?, ?, 's', NULL)",
-                               [number(lot), code, reason, moved, seq])
+CREATE TABLE lakehouse.silver.parcel_lineage AS SELECT '{number(5, 2)}' AS predecessor_pnu, 'official' AS grade;
+CREATE TABLE lakehouse.silver.land_forest_ledger AS SELECT '{number(5, 2)}' AS pnu, '2009-01-01' AS data_reference_date;
+CREATE TABLE lakehouse.silver.building_register_closed_main AS SELECT 't6' AS mgmt_key, '{number(6)}' AS pnu, '01000' AS main_purps_cd,
+  '10' AS tot_area, '19900101' AS use_apr_day, '1' AS vintage, NULL::TIMESTAMP AS ingested_at_utc, NULL::VARCHAR AS row_state;
+CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (VALUES
+  ('r7', '{number(7)}', '70', '2020-01-01'), ('r1', '{number(1)}', '30', '2020-01-01'), ('r8', '{number(8)}', '80', '1980-01-01'))
+  AS r(mgmt_key, pnu, total_floor_area_m2, demolition_loss_date), (SELECT NULL::VARCHAR AS demolition_end_date, '1' AS vintage,
+  NULL::TIMESTAMP AS ingested_at_utc, NULL::VARCHAR AS row_state);""")
+        engine.executemany("INSERT INTO lakehouse.silver.building_register_title VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL)", TITLES)
+        for lot, entries in ENTRIES.items():
+            for seq, (code, reason, moved) in enumerate(entries):
+                engine.execute("INSERT INTO lakehouse.silver.land_transfer_history VALUES (?, ?, ?, ?, ?, ?, NULL)",
+                               [lot, code, reason, moved, seq, "2015-01-01" if lot == number(7) else ""])
 
         def read(queries):
             [(table, sql, _)] = queries
@@ -56,14 +66,25 @@ CREATE TABLE lakehouse.silver.legal_dong_code AS SELECT '{DONG}' AS region_cd, '
         lines = []
         contract_check.ONCE["silver.building_register_title"](read, log=lines.append)
         rows = [json.loads(line.removeprefix("unplaced_titles: ")) for line in lines]
-        self.assertEqual({(row["written"], row["once_on_the_map"], row["ended_by"], row["sentence"],
-                           row["the_lot_it_names_stands"], row["use"]): (row["rows"], row["numbers"]) for row in rows}, {
-            ("attached", None, None, None, None, "factory"): (1, 1),
-            ("a number", True, "31", "번에 합병되어 말소", True, "factory"): (1, 1),
-            ("a number", False, "31", "번에 합병되어 말소", False, "warehouse"): (1, 1),
-            ("a number", False, "20", "분할되어 본번에 을 부함", None, "other"): (1, 1),
-            ("a number", True, "no event", None, None, "other"): (1, 1),
-            ("a number", False, "no event", None, None, "other"): (1, 1)})
+        told = {tuple(row.get(key) for key in ("ended", "entry", "renamed_last", "in_steps", "conversion", "reached", "use")):
+                row["rows"] for row in rows if row["part"] == "why"}
+        self.assertEqual(told, {
+            ("merged", None, True, False, None, True, "factory"): 1, ("merged", None, True, False, None, True, "warehouse"): 1,
+            ("merged", None, False, True, None, True, "warehouse"): 1,
+            ("converted", None, False, False, "linked, split that day or later", True, "other"): 1,
+            ("no entry", None, False, False, None, False, "other"): 1,
+            ("erased, no closing entry", "51", True, False, None, False, "other"): 1,
+            ("closed, names no lot", "63", False, False, None, False, "other"): 1})
+        told = {tuple(row.get(key) for key in ("ended", "there", "closed", "razed", "use")): (row["rows"], row["places"])
+                for row in rows if row["part"] == "there"}
+        self.assertEqual(told, {
+            ("merged", "the same building", None, None, "factory"): (1, 1),
+            ("merged", "another building", None, None, "warehouse"): (1, 1),
+            ("merged", "no building there", None, "razed after it went, the same area", "warehouse"): (1, 1),
+            ("converted", "no building there", None, None, "other"): (1, 1),
+            ("no entry", "no lot reached", "closed itself", None, "other"): (1, 0),
+            ("erased, no closing entry", "no lot reached", None, "razed, the same area", "other"): (1, 0),
+            ("closed, names no lot", "no lot reached", None, None, "other"): (1, 0)})
 
 
 if __name__ == "__main__":
