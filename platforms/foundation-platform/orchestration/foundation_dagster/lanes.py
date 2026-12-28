@@ -1028,6 +1028,10 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 *reached(None, {"not run": str(waiting)}), *unstopped(True, {"not run": str(waiting)})],
                 {}, unchanged if materializes else None), unjudged=str(waiting))
             code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, f"it waits for {waiting}")
+            # The lane that switches the edition is asked for once more when the edition's parts are built
+            # (approved_rebuilds.SWITCH), so its own run may wait for them.
+            if not context.run.tags.get(collect_lane.PLAN_TAG, "").startswith(f"{platform['collect']['serving_edition_lane']}@"):
+                code_change.refuse_in_plan(context, job_id, f"it waits for {waiting}")
             # A load waits too: its failed ready check starts it again at the waiting cron's tick (start_condition,
             # contract collect.waiting_load_reason); a collector waits for its beat.
             return
@@ -1187,6 +1191,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         context.log.info(f"{job_id}: {word}" + (f"; held, waiting for an approval or the probe: {', '.join(left)}" if left else ""))
         if word in (HELD, code_change.NOT_REBUILT):
             code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, text)
+            code_change.refuse_in_plan(context, job_id, text)
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = None if hand else AutomationConditionSensorDefinition(

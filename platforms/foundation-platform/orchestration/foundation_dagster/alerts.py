@@ -393,7 +393,7 @@ def settles(record, partition):
     """Whether materialization `record` settled partition `partition` (None: the whole table)."""
     metadata = record.asset_materialization.metadata or {}
     outcome = metadata.get("outcome")
-    return ((outcome is None or outcome.value not in (collect_lane.WAITING, collect_lane.HELD, code_change.NOT_REBUILT))
+    return ((outcome is None or outcome.value not in code_change.BUILT_NOTHING)
             and sido_partitions.ONE_SIDO not in metadata and CANDIDATE not in metadata
             and record.partition_key == partition)
 

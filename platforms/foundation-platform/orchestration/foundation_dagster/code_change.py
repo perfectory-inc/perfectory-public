@@ -15,6 +15,8 @@ from foundation_dagster import collect_lane
 
 REBUILD_ENV = collect_lane.env_name("REBUILD_CODE_VERSION")
 NOT_REBUILT = "not_rebuilt"
+# The outcomes of a run that built nothing, though Dagster takes its tables as materialized (alerts.settled).
+BUILT_NOTHING = (NOT_REBUILT, collect_lane.WAITING, collect_lane.HELD)
 # The summary field a command names the version in when it read it and the version owed nothing to write.
 REBUILT_UNDER = "rebuilt_under"
 # The summary field a commit names the edition in that it stopped before, for want of its export (silver_refresh.rs).
@@ -78,10 +80,11 @@ def held(lane, approved, versions):
 
 
 def refuse_in_plan(context, job_id, text):
-    """Ends a held run of the approved plan as a failure: the plan takes a run's success for its lane rebuilt
-    (approved_rebuilds.owed) and asks for the next, which would read rows the old code built."""
+    """Ends a run of the approved plan that built nothing, being held or waiting for an input, as a failure: the plan
+    takes a run's success for its lane rebuilt (approved_rebuilds.owed) and asks for the next, which would read rows the
+    old code built."""
     if collect_lane.PLAN_TAG in context.run.tags:
-        raise collect_lane.deterministic_failure(context, f"{job_id}: in the approved plan, not approved itself: {text}")
+        raise collect_lane.deterministic_failure(context, f"{job_id}: in the approved plan, and built nothing: {text}")
 
 
 def environment(lane, versions):

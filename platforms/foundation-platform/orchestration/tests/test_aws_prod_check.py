@@ -743,7 +743,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         # 2026-12-20: a new lane's sensor was stopped by default, it never ran, and nobody saw it.
         ran, never, idle, *rest = sorted(CONTRACT["collect"]["lanes"])
         nodes = [{"assetKey": {"path": ["a"]}, "jobNames": [f"{ran}_job"], "assetMaterializations": [{"timestamp": "1"}]},
-                 {"assetKey": {"path": ["b"]}, "jobNames": [f"{never}_job"], "assetMaterializations": []},
+                 {"assetKey": {"path": ["b"]}, "jobNames": [f"{never}_job"], "assetMaterializations": [
+                     {"metadataEntries": [{"label": "outcome", "text": "waiting"}]}]},
                  {"assetKey": {"path": ["c"]}, "jobNames": [f"{idle}_job"], "assetMaterializations": [{"timestamp": "2"}]},
                  *({"assetKey": {"path": [lane]}, "jobNames": [f"{lane}_job"], "assetMaterializations": [{"timestamp": "3"}]} for lane in rest)]
         repository = {"name": "__repository__", "location": {"name": "foundation-aws"}, "schedules": [], "sensors": [
