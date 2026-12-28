@@ -7,16 +7,17 @@ principal, which selects every declared table and writes none, and records each 
 its next load finds it. It is an op's job and no run of a lane's assets: it settles nothing and starts no lane."""
 
 import json
+import subprocess
 from functools import partial
 
-from foundation_dagster import collect_lane, door_comparison, shape_comparison, unplaced_titles
+from foundation_dagster import collect_lane, deals_comparison, door_comparison, shape_comparison, unplaced_titles
 
 NAME = "contract_check"
 OP = f"{NAME}_judge"
 # {table: what a run that names it asks once beside its checks, as ask(read, log)}. Each goes with its module once its
 # answer is read.
 ONCE = {door_comparison.NUMBERS: door_comparison.ask, unplaced_titles.TITLES: unplaced_titles.ask,
-        shape_comparison.EDITIONS: shape_comparison.ask}
+        shape_comparison.EDITIONS: shape_comparison.ask, **deals_comparison.ONCE}
 
 
 def writers():
@@ -73,8 +74,10 @@ def contract_check_job(platform, latest_of):
                                                      settings=collect_lane.engine_log_environment(),
                                                      principal=platform["checks"]["catalog_principal"],
                                                      beside=once and partial(once, log=context.log.info))
-            except contract_judge.NotCounted as error:
-                raise collect_lane.deterministic_failure(context, str(error)) from None
+            except (contract_judge.NotCounted, subprocess.CalledProcessError) as error:
+                # The next table is judged all the same, and the run fails at its end.
+                refused.append(f"{table}: {error}")
+                continue
             if not found:
                 refused.append(f"{table}: the catalog has no such table")
             for _, check, passed, severity, metadata in found:
