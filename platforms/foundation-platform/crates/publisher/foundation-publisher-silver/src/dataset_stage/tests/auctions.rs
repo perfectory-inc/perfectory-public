@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use anyhow::Context;
 use duckdb::Connection;
 use foundation_publisher_core::schema_registry::lane_document_schema;
+use foundation_shared_kernel::{decode_provider_html_text, entity_references};
 use serde_json::{json, Value};
 
 use super::{json_paths, schema_paths};
@@ -583,6 +584,47 @@ fn a_document_hides_the_numbers_of_a_person() -> anyhow::Result<()> {
     ] {
         let [own, _] = said(auction, &format!("{change} = '{written}';"))?;
         assert_eq!(own.pointer(at), Some(&json!(shown)), "{}", auction.lane);
+    }
+    Ok(())
+}
+
+/// A source writes some texts in HTML and escapes others, once or twice: a document holds the words, a line where the
+/// markup ends one.
+#[test]
+fn a_document_holds_the_words_of_a_text_written_in_html() -> anyhow::Result<()> {
+    let html = "<div class=\"x\"><p>합성<span style=\"y\">공고</span>&nbsp;글<BR/>다음 줄</br>&lt;제시외 건물&gt;</p>\
+                <table><tr><td>가</td><td>나</td></tr></table></div>";
+    let words = "합성공고 글\n다음 줄\n<제시외 건물>\n가 나";
+    let escaped =
+        "&amp;lt;제시외 건물&amp;gt; <기타> <A동> 1 < 2 & 3, R&D; &nope; &#10112;&#55296;";
+    let read = "<제시외 건물> <기타> <A동> 1 < 2 & 3, R&D; &nope; \u{2780}&#55296;";
+    // Every name the platform reads (provider_text.rs), as its decoder reads it, a space for the one that joins words.
+    let every_name =
+        "&amp;-&apos;-&gt;-&ldquo;-&lsquo;-&lt;-&middot;-&nbsp;-&quot;-&rdquo;-&rsquo;-&sim;-&#39;";
+    let decoded = decode_provider_html_text(every_name).replace('\u{a0}', " ");
+    assert!(entity_references(&decoded).is_empty());
+    for (said_as, shown) in [
+        (html, words),
+        (escaped, read),
+        (every_name, decoded.as_str()),
+        ("줄\n\n  글", "줄\n\n  글"),
+    ] {
+        let written = said_as.replace('\'', "''");
+        for (auction, column, at) in [
+            (
+                &COURT,
+                "silver_court_auction_appraisal_point SET content",
+                "/cases/0/appraisal_points/0/content",
+            ),
+            (
+                &PUBLIC,
+                "silver_onbid_announcement_detail SET anncm_al_cont",
+                "/announcements/0/anncm_al_cont",
+            ),
+        ] {
+            let [own, _] = said(auction, &format!("UPDATE {column} = '{written}';"))?;
+            assert_eq!(own.pointer(at), Some(&json!(shown)), "{}", auction.lane);
+        }
     }
     Ok(())
 }

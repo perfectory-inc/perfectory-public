@@ -327,7 +327,7 @@ item_blocks AS (
 ),
 -- 공고를 고칠 때마다 상세가 한 줄씩 는다. 목록이 가리키는 판을, 없으면 가장 늦게 받은 판을 쓴다.
 announcement_detail AS (
-  SELECT announcement_details.*
+  SELECT announcement_details.* REPLACE (html_plain(announcement_details.anncm_al_cont) AS anncm_al_cont)
   FROM announcement_details LEFT JOIN announcements AS listed USING (onbid_pbanc_no, pbct_no)
   QUALIFY row_number() OVER (
     PARTITION BY announcement_details.onbid_pbanc_no, announcement_details.pbct_no
