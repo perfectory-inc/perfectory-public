@@ -303,21 +303,28 @@ pub(crate) fn leave_door(
     ))?)
 }
 
-/// `load_region` (`kind_versions_stage`) of a kind kept per place: `served<suffix>(place_id, place_unit, pnu)`, the
-/// places born in `sido` with the number each shows, and each row set as `<name><suffix>`, its rows on those places by
-/// `place_id` in the column's place ([`one_number_a_place`]). A set that reads its own `pnu` keeps it: the number its
-/// source wrote. `numbers<suffix>` stays for what [`KindVersionsStage::load_more`] places.
+/// Loads the places born in `sido` of what `spool` (`kind_versions_stage`) left in `dir` under `suffix`, with their rows.
+///
+/// It leaves `served<suffix>(place_id, place_unit, pnu)`, the places with the number each shows, and each row set as
+/// `<name><suffix>`, its rows on those places by `place_id` in the column's place ([`one_number_a_place`]); with an empty
+/// suffix also an empty `built`. A set that reads its own `pnu` keeps it: the number its source wrote. `numbers<suffix>`
+/// stays for what [`KindVersionsStage::load_more`] places. Returns the row sets' rows. A 시도 the spool holds nothing of
+/// loads empty.
 ///
 /// # Errors
-/// Returns an error when a standing place's own number is not among the numbers (the two tables are of two releases) or
-/// `DuckDB` cannot read a spool.
-pub(crate) fn load_region(
+/// Returns an error when `sido` is not two digits, a standing place's own number is not among the numbers (the two tables
+/// are of two releases) or `DuckDB` cannot read a spool.
+pub fn load_region(
     stage: &dyn KindVersionsStage,
     connection: &Connection,
     dir: &Path,
     suffix: &str,
     sido: &str,
 ) -> anyhow::Result<u64> {
+    ensure!(
+        sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
+        "the 시도 {sido:?} is not two digits"
+    );
     let dir_text = sql_dir(dir)?;
     // The parts of the spool `name` that hold the 시도 `of`; none for one no row was written to.
     let read = |name: &str, of: &BTreeSet<String>| -> Option<String> {
@@ -522,12 +529,20 @@ fn none_of(dir: &Path, dir_text: &str, name: &str, columns: &[&str]) -> String {
     format!("SELECT {} WHERE FALSE", columns.join(", "))
 }
 
-/// `targets_from_spools` (`kind_versions_stage`) of a kind kept per place: leaves `targets(place_id, place_unit)`, the
-/// places of either side one of whose rows, numbers or its own label changed; returns how many.
+/// Leaves `targets(place_id, place_unit)`: the places a partial run rebuilds, found once from the two sides' spools.
+///
+/// For each spool of `compared` (`<name>` and `<name>_old` under `dir`) and each 시도 either side holds, the numbers of
+/// the rows one side has and the other has not, as a multiset (a row twice is another total); a 시도 only one side holds
+/// gives every number of it. The two sides of a 시도 are compared by [`crate::row_fold::changed_keys_sql`]; one whose two
+/// sides hold the same rows gives none, and the build never loads it. The stage's own rule
+/// ([`KindVersionsStage::changed_keys_sql`]) adds its numbers. A place is named when a number it has on either side is,
+/// or when its own label or numbers changed. For a kind whose current rows a 시도's load chooses the spools hold every
+/// version, so the set may be more than the changed places: one named for nothing builds the document it had and appends
+/// nothing. Returns the places named.
 ///
 /// # Errors
 /// Returns an error when a spool cannot be listed or `DuckDB` cannot read it.
-pub(crate) fn targets_from_spools(
+pub fn targets_from_spools(
     stage: &dyn KindVersionsStage,
     connection: &Connection,
     dir: &Path,

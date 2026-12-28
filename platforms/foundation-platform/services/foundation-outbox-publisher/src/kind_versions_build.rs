@@ -30,8 +30,8 @@ use foundation_publisher_silver::{
     input_source::{InputPins, Source},
     kind_versions_spool_store::{self, Exported, Manifest, SpoolStore},
     kind_versions_stage::{
-        build_in_parts, ensure_no_commit_tables, laid_by, load_ranged, load_region, spool,
-        spool_base, targets_from_spools, KindVersionsStage, ResultCheck, Spooled, PLACES_SOURCE,
+        build_in_parts, ensure_no_commit_tables, load_ranged, load_region, spool, spool_base,
+        targets_from_spools, KindVersionsStage, ResultCheck, Spooled, PLACES_SOURCE,
     },
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_marker_stage,
@@ -41,6 +41,7 @@ use foundation_publisher_silver::{
     whole_table_stage::WholeTableStage,
 };
 use foundation_shared_kernel::settings;
+use lakehouse_domain::{PLACE_ID_COLUMN, PLACE_UNIT_COLUMN};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
@@ -237,18 +238,6 @@ async fn run_by_sido(
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let versions_contract = contract(table.as_str())?;
     let content_columns = content_columns(versions_contract);
-    // The kind line's `place_identity` gave the table its place id; the stage must carry it.
-    ensure!(
-        content_columns.contains(&"place_id") == stage.carries_place_id(),
-        "{} has {}a place_id column but its stage {} it",
-        kind.replaced,
-        if stage.carries_place_id() { "no " } else { "" },
-        if stage.carries_place_id() {
-            "carries"
-        } else {
-            "does not carry"
-        }
-    );
     let Plan {
         rehearsal,
         catalog,
@@ -476,7 +465,7 @@ async fn run_by_sido(
         sidos.extend(head_sidos(
             connection,
             table.as_str(),
-            laid_by(stage).0,
+            PLACE_UNIT_COLUMN,
             head,
         )?);
     }
@@ -561,7 +550,7 @@ async fn run_by_sido(
                 let count: i64 = connection.query_row(
                     &format!(
                         "SELECT count(*) FROM targets WHERE {}",
-                        sido_range(laid_by(stage).0, sido)?
+                        sido_range(PLACE_UNIT_COLUMN, sido)?
                     ),
                     [],
                     |row| row.get(0),
@@ -574,7 +563,7 @@ async fn run_by_sido(
                 // What the stage reads by its ranges: the 시도's, or the 시군구 that hold a changed
                 // key.
                 if !ranged.is_empty() {
-                    let range = built_range(connection, laid_by(stage), sido, named.is_some())?;
+                    let range = built_range(connection, sido, named.is_some())?;
                     rows += load_ranged(stage, connection, &source, &edition, &range)?;
                 }
                 phases.add("load", at);
@@ -611,11 +600,10 @@ async fn run_by_sido(
             phases.add("build", at);
             let at = Instant::now();
             ensure_no_commit_tables(connection)?;
-            let (unit, key) = laid_by(stage);
             let invalid: i64 = connection.query_row(
                 &format!(
-                    "SELECT count(*) FROM built WHERE NOT is_pnu(pnu) OR {key} IS NULL \
-                     OR substr({unit}, 1, 2) IS DISTINCT FROM '{sido}' OR {} IS NULL",
+                    "SELECT count(*) FROM built WHERE NOT is_pnu(pnu) OR {PLACE_ID_COLUMN} IS NULL \
+                     OR substr({PLACE_UNIT_COLUMN}, 1, 2) IS DISTINCT FROM '{sido}' OR {} IS NULL",
                     stage.section_column()
                 ),
                 [],
@@ -623,10 +611,10 @@ async fn run_by_sido(
             )?;
             ensure!(
                 invalid == 0,
-                "{invalid} built rows of 시도 {sido} have a malformed PNU, no {key}, another 시도's {unit} or no \
-                 section: nothing was appended"
+                "{invalid} built rows of 시도 {sido} have a malformed PNU, no {PLACE_ID_COLUMN}, another 시도's {PLACE_UNIT_COLUMN} \
+                 or no section: nothing was appended"
             );
-            let range = built_range(connection, (unit, key), sido, named.is_some())?;
+            let range = built_range(connection, sido, named.is_some())?;
             let sido_diff = versions::diff(connection, &commit, &range)?;
             let sido_renumbered = versions::renumbered(
                 connection,
@@ -820,7 +808,7 @@ async fn run_by_sido(
         newest = Some(snapshot);
         state_owed = false;
     }
-    if stage.by_place() && every_pnu && requested.is_none() && current_sidos.is_empty() {
+    if every_pnu && requested.is_none() && current_sidos.is_empty() {
         let door = place_door::account(stage, duck.connection(), spool_dir.path())?;
         println!("gold-versions {table} door {door}");
     }
@@ -1077,31 +1065,30 @@ fn serves_itself(table: &str) -> bool {
     })
 }
 
-/// The rows of `sido` a build reads and replaces, of a kind laid by `unit` and told apart by `key`
-/// ([`laid_by`]): the whole 시도's, or when `changed` those of its changed keys in `targets`.
+/// The rows of `sido` a build reads and replaces: the whole 시도's, or when `changed` those of its changed places in
+/// `targets`.
 ///
-/// Changed keys are read by the literal ranges of the 시군구 (the first five digits) that hold one, so a scan
+/// Changed places are read by the literal ranges of the 시군구 (the first five digits) that hold one, so a scan
 /// skips every other row group; `IN (subquery)` alone is a semi-join the scan does not see, and read the
 /// whole 시도 from the lakehouse.
 fn built_range(
     connection: &foundation_publisher_silver::duckdb::Connection,
-    (unit, key): (&str, &str),
     sido: &str,
     changed: bool,
 ) -> anyhow::Result<String> {
-    let whole = sido_range(unit, sido)?;
+    let whole = sido_range(PLACE_UNIT_COLUMN, sido)?;
     if !changed {
         return Ok(whole);
     }
     let parts = connection
         .prepare(&format!(
-            "SELECT DISTINCT substr({unit}, 1, 5) FROM targets WHERE {whole} ORDER BY 1"
+            "SELECT DISTINCT substr({PLACE_UNIT_COLUMN}, 1, 5) FROM targets WHERE {whole} ORDER BY 1"
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(format!(
-        "({}) AND {key} IN (SELECT {key} FROM targets)",
-        part_ranges(unit, &parts)?
+        "({}) AND {PLACE_ID_COLUMN} IN (SELECT {PLACE_ID_COLUMN} FROM targets)",
+        part_ranges(PLACE_UNIT_COLUMN, &parts)?
     ))
 }
 

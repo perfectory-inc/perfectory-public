@@ -29,11 +29,10 @@ const PARCEL_HOST: &str = "parcel_by_pnu_gateway";
 /// The join columns a parcel kind line may name in `place_identity`, in the order they are
 /// added: the place id, a string. The 본번 group's went with the group.
 pub const PLACE_IDENTITY_COLUMNS: [&str; 1] = ["place_id"];
-/// What the resolver adds beside `place_id` in every table that carries one.
+/// What rides beside `place_id` in every table that carries one, named by no lane line.
 ///
-/// `place_id_join::fill_place_units`: the pack unit of the code the place was born under, where
-/// the by-PNU bake packs it, and the end of the row's own code's period (null while open), by which
-/// the bake answers a place's newest code. No lane line names or sets them.
+/// The pack unit of the code the place was born under, where the by-PNU bake packs it, and a column no row fills: the
+/// period of a row's own code, from when a row was a number's and not its place's.
 pub const PLACE_RESOLVER_COLUMNS: [&str; 2] = ["place_unit", "place_code_until"];
 
 #[derive(Deserialize)]
@@ -158,8 +157,6 @@ fn table(
             if joins.iter().any(|join| join == name) {
                 columns.push(column(name, "string", false));
             }
-            // The resolver's columns ride with the id, never named by a lane line
-            // (`place_id_join::fill_place_units`).
             if name == "place_id" {
                 for resolved in PLACE_RESOLVER_COLUMNS {
                     columns.push(column(resolved, "string", false));
@@ -281,7 +278,7 @@ mod tests {
         let tables = derive(
             r#"{"by_pnu_lanes": {
                 "parcel-example": {"host": "parcel_by_pnu_gateway", "columns": ["things_json"],
-                                   "versions_table": true},
+                                   "place_identity": ["place_id"], "versions_table": true},
                 "parcel-other": {"host": "parcel_by_pnu_gateway", "columns": ["others_json"]}}}"#,
         )?;
         assert_eq!(
