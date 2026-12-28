@@ -428,6 +428,23 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
       // Rung by the store, or asked for by the screen itself five seconds later.
       await expect(to.getByText(text, { exact: true }).first()).toBeVisible({ timeout: 10_000 });
     }
+    // What is said comes with the news of it: neither screen reads the list or the messages again for each.
+    let reads = 0;
+    for (const who of [buyer, seller])
+      who.on("request", (asked) => {
+        if (asked.method() === "GET" && /\/me\/conversations(\/[^/]+\/messages)?(\?|$)/.test(asked.url())) reads += 1;
+      });
+    const took: number[] = [];
+    for (let nth = 0; nth < 20; nth += 1) {
+      const [from, to] = nth % 2 ? [buyer, seller] : [seller, buyer];
+      const said = `합성 주고받기 ${nth}`;
+      const start = Date.now();
+      await write(from, said);
+      await to.getByText(said, { exact: true }).first().waitFor({ timeout: 10_000 });
+      took.push(Date.now() - start);
+    }
+    took.sort((a, b) => a - b);
+    console.log(`글 20번: 가운데 ${took[10]}ms, 95% ${took[18]}ms, 가장 늦은 것 ${took[19]}ms, 다시 읽기 ${reads}번`);
   });
 
   expect(refused, "what a page's security policy refused").toEqual([]);
