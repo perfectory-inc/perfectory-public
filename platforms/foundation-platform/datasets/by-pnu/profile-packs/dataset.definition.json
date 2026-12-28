@@ -62,6 +62,16 @@
       "description": "공개 직전 검사가 사라진 번호의 까닭(합병·분할·말소)을 그 번호의 마지막 이동 연혁 문장에서 읽는다."
     },
     {
+      "from": "silver-parcel-boundary",
+      "to": "parcel-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_number_gate.rs"
+      ],
+      "description": "판을 바꾸기 직전의 견주기가, 필지 문서는 있는데 그 판의 지도가 그리지 않은 땅을 시도마다 센다. 필지 번호만 읽고, 이 수로 판을 막지는 않는다. 이 표의 새 스냅숏이 굽기를 깨우지는 않는다."
+    },
+    {
       "from": "gold-place-id-registry",
       "to": "parcel-by-pnu-section-packs",
       "relation": "validates",
@@ -235,6 +245,7 @@
         "gold-place-number-to-parcel-by-pnu-section-packs",
         "gold-place-id-bridge-to-parcel-by-pnu-section-packs",
         "silver-land-transfer-history-to-parcel-by-pnu-section-packs",
+        "silver-parcel-boundary-to-parcel-by-pnu-section-packs",
         "gold-building-profile-to-parcel-by-pnu-section-packs",
         "gold-unit-official-price-to-parcel-by-pnu-section-packs",
         "gold-parcel-building-permit-to-parcel-by-pnu-section-packs",

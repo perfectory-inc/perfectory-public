@@ -21,9 +21,11 @@ use foundation_publisher_silver::{
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{
     LakehouseTableContract, TableName, GOLD_PLACE_ID_BRIDGE, GOLD_PLACE_ID_REGISTRY,
-    GOLD_PLACE_NUMBER, SILVER_LAND_TRANSFER_HISTORY,
+    GOLD_PLACE_NUMBER, SILVER_LAND_TRANSFER_HISTORY, SILVER_PARCEL_BOUNDARIES,
 };
 use lakehouse_infrastructure::{reader_tag, IcebergRestCatalog, SnapshotPin};
+
+use crate::gold_versions_support::served_edition;
 
 pub(crate) const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_GATE_";
 /// What says which parcel a row is of: the number it stands under, its place, and the 법정동 the place was born in.
@@ -65,7 +67,7 @@ pub(crate) struct Door {
     pub(crate) at: SnapshotPin,
 }
 
-/// What became of a 시도's numbers since the served bundle.
+/// What became of a 시도's numbers since the served bundle, and its parcels one of the map and the ledger lacks.
 #[derive(Debug, Default, Eq, PartialEq, serde::Serialize)]
 struct Moved {
     added: u64,
@@ -73,6 +75,10 @@ struct Moved {
     /// They find another place.
     changed: u64,
     same: u64,
+    /// The served parcel edition does not draw them: they show the shape last drawn.
+    undrawn: u64,
+    /// The land ledger has no line of them: the ledger's part of their document is empty.
+    unrecorded: u64,
 }
 
 /// What the comparison found.
@@ -199,8 +205,8 @@ fn compare(
     })
 }
 
-/// 시도 -> what became of its numbers between `before` and `numbers`. A bundle served before the documents named their
-/// place says none, and its numbers count as they are.
+/// 시도 -> what became of its numbers between `before` and `numbers`, and its `documents` that are not `drawn` or are
+/// `unrecorded`. A bundle served before the documents named their place says none, and its numbers count as they are.
 fn moved(connection: &Connection) -> anyhow::Result<BTreeMap<String, Moved>> {
     let mut statement = connection.prepare(
         "SELECT substr(coalesce(n.pnu, b.pnu), 1, 2) AS sido, \
@@ -216,7 +222,7 @@ fn moved(connection: &Connection) -> anyhow::Result<BTreeMap<String, Moved>> {
             [row.get::<_, i64>(1)?, row.get(2)?, row.get(3)?, row.get(4)?],
         ))
     })?;
-    let mut moved = BTreeMap::new();
+    let mut moved: BTreeMap<String, Moved> = BTreeMap::new();
     for row in rows {
         let (sido, counts) = row?;
         let [added, removed, changed, same] = counts.map(i64::unsigned_abs);
@@ -227,10 +233,30 @@ fn moved(connection: &Connection) -> anyhow::Result<BTreeMap<String, Moved>> {
                 removed,
                 changed,
                 same,
+                ..Moved::default()
             },
         );
     }
+    for (sido, parcels) in by_sido(connection, "documents ANTI JOIN drawn USING (pnu)")? {
+        moved.entry(sido).or_default().undrawn = parcels;
+    }
+    for (sido, parcels) in by_sido(connection, "documents WHERE unrecorded")? {
+        moved.entry(sido).or_default().unrecorded = parcels;
+    }
     Ok(moved)
+}
+
+/// How many `parcels` each 시도 has, by the number they stand under.
+fn by_sido(connection: &Connection, parcels: &str) -> anyhow::Result<Vec<(String, u64)>> {
+    connection
+        .prepare(&format!(
+            "SELECT substr(pnu, 1, 2) AS sido, count(*) FROM {parcels} GROUP BY sido"
+        ))?
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get::<_, i64>(1)?.unsigned_abs()))
+        })?
+        .collect::<Result<_, _>>()
+        .context("DuckDB failed to count the parcels of each sido")
 }
 
 /// How many numbers of `rows` (the columns `by`) are not of the bundle's `documents`, and the first [`NAMED`].
@@ -271,7 +297,24 @@ impl Door {
     }
 }
 
-/// The query of `columns` of `table`'s rows as they stand at `snapshot`.
+/// `source` with those of `columns` that are made of others (`… AS name`), and the names of all: they are made before the
+/// newest rows are chosen, so a wide column one reads is not carried through that.
+fn made<'a>(source: &str, columns: &[&'a str]) -> (String, Vec<&'a str>) {
+    let mut source = source.to_owned();
+    let mut names = Vec::new();
+    for &column in columns {
+        match column.split_once(" AS ") {
+            Some((_, name)) => {
+                source = format!("(SELECT *, {column} FROM {source})");
+                names.push(name);
+            }
+            None => names.push(column),
+        }
+    }
+    (source, names)
+}
+
+/// The query of `columns` ([`made`]) of `table`'s rows as they stand at `snapshot`.
 fn current(
     connection: &Connection,
     table: TableName,
@@ -285,11 +328,11 @@ fn current(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} keeps no row versions"))?;
-    Ok(latest.current_rows_sql(
+    let (source, names) = made(
         &with_contract_columns(connection, contract, &source)?,
         columns,
-        filter,
-    ))
+    );
+    Ok(latest.current_rows_sql(&source, &names, filter))
 }
 
 fn setting(name: &str) -> anyhow::Result<String> {
@@ -369,27 +412,38 @@ pub(crate) async fn check(
         GOLD_PLACE_ID_BRIDGE.table_name,
     );
     let (registry_at, bridge_at) = (pinned(registry)?, pinned(bridge)?);
+    let head = async |table: TableName| -> anyhow::Result<Option<i64>> {
+        let commits = catalog.load_main_snapshot_history(table).await?;
+        Ok(commits.and_then(|commits| commits.first().map(|commit| commit.snapshot_id)))
+    };
     let moves = SILVER_LAND_TRANSFER_HISTORY.table_name;
-    let moves_at = catalog
-        .load_main_snapshot_history(moves)
-        .await?
-        .and_then(|commits| commits.first().map(|commit| commit.snapshot_id));
+    let moves_at = head(moves).await?;
+    // What the switch alone says is read for it alone: the parcels its edition draws, and the served places.
+    let drawn = if doors.is_empty() {
+        None
+    } else {
+        let parcels = SILVER_PARCEL_BOUNDARIES.table_name;
+        let at = head(parcels)
+            .await?
+            .with_context(|| format!("{parcels} has no snapshot"))?;
+        Some((served_edition(catalog).await?, SnapshotPin::head(at)))
+    };
 
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let connection = stage.connection();
-    let place = if doors.is_empty() {
-        "NULL::VARCHAR AS place_id"
-    } else {
-        "place_id"
-    };
+    let (mut documents, mut before) = (PLACED.to_vec(), vec!["pnu"]);
+    if drawn.is_some() {
+        documents.push("forest_ledger_json IS NULL AS unrecorded");
+        before.push("place_id");
+    }
     let served = match bundle.before {
-        Some((table, at)) => current(connection, table, at, &["pnu", place], "TRUE")?,
+        Some((table, at)) => current(connection, table, at, &before, "TRUE")?,
         None => "SELECT NULL::VARCHAR AS pnu, NULL::VARCHAR AS place_id WHERE FALSE".to_owned(),
     };
     connection.execute_batch(&format!(
         "CREATE TABLE numbers AS {}; CREATE TABLE documents AS {}; CREATE TABLE before AS {served};",
         current(connection, GOLD_PLACE_NUMBER.table_name, bundle.numbers, &PLACED, "TRUE")?,
-        current(connection, gold, gold_at, &PLACED, "TRUE")?,
+        current(connection, gold, gold_at, &documents, "TRUE")?,
     ))?;
     let mut found = compare(connection, |connection| {
         let bridge = current(
@@ -434,7 +488,14 @@ pub(crate) async fn check(
         found.documents,
         serde_json::to_string(&found.gone)?
     );
-    if !doors.is_empty() {
+    if let Some((edition, at)) = drawn {
+        connection.execute_batch(&format!(
+            "CREATE TABLE drawn AS SELECT pnu FROM {} WHERE source_snapshot_id = '{edition}' AND ({});",
+            table_at(SILVER_PARCEL_BOUNDARIES.table_name.as_str(), at)?,
+            SILVER_PARCEL_BOUNDARIES
+                .current_row_predicate
+                .context("the parcels name their current rows by a predicate")?,
+        ))?;
         found.moved = moved(connection)?;
     }
     for door in doors {
@@ -520,25 +581,41 @@ mod tests {
 
     #[test]
     fn what_became_of_each_sido_s_numbers_is_counted() -> anyhow::Result<()> {
+        // `98-1` the edition does not draw, and the ledger has no line of either parcel of 98.
         let connection = stage(
             "INSERT INTO numbers VALUES ('98-1', 'd', '98'), ('98-2', 'e', '98'); \
+             INSERT INTO documents VALUES ('98-1', 'd', '98'), ('98-2', 'e', '98'); \
              INSERT INTO before VALUES ('9999900000100010000', 'a'), ('9999900000100020000', 'b'), \
-               ('9999900000100030000', 'c'), ('98-1', NULL);",
+               ('9999900000100030000', 'c'), ('98-1', NULL); \
+             ALTER TABLE documents ADD COLUMN unrecorded BOOLEAN; \
+             UPDATE documents SET unrecorded = place_unit = '98'; \
+             CREATE TABLE drawn AS SELECT unnest(['9999900000100010000', '98-2', '98-9']) AS pnu;",
         )?;
-        let counts = |added, removed, changed, same| Moved {
+        let counts = |added, removed, changed, same, undrawn, unrecorded| Moved {
             added,
             removed,
             changed,
             same,
+            undrawn,
+            unrecorded,
         };
         assert_eq!(
             moved(&connection)?,
             BTreeMap::from([
                 // Served by documents that named no place yet.
-                ("98".to_owned(), counts(1, 0, 0, 1)),
-                ("99".to_owned(), counts(0, 1, 1, 1)),
+                ("98".to_owned(), counts(1, 0, 0, 1, 1, 2)),
+                ("99".to_owned(), counts(0, 1, 1, 1, 0, 0)),
             ])
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_made_column_is_read_by_its_name() -> anyhow::Result<()> {
+        let (source, names) = made("documents", &["pnu", "place_id = 'a' AS known"]);
+        assert_eq!(names, ["pnu", "known"]);
+        assert_eq!(count(&stage("")?, &format!("{source} WHERE known"))?, 1);
+        assert_eq!(made("documents", &["pnu"]).0, "documents");
         Ok(())
     }
 
