@@ -1131,6 +1131,22 @@ pub(in crate::remote_lakehouse_job) async fn read_measured(
     Ok(objects.into_values().collect())
 }
 
+/// The changes' files as their export takes them: a list in the work directory, one key a line
+/// (`silver_handoff_io::listed_objects`).
+pub(in crate::remote_lakehouse_job) fn change_list(
+    work: &Path,
+    changes: &[LedgerObject],
+) -> anyhow::Result<(&'static str, String)> {
+    let keys: Vec<&str> = changes
+        .iter()
+        .map(|file| file.object_key.as_str())
+        .collect();
+    let list = work.join("changes.txt");
+    std::fs::write(&list, keys.join("\n"))
+        .with_context(|| format!("cannot write {}", list.display()))?;
+    Ok(("CHANGE_LIST_PATH", list.to_string_lossy().into_owned()))
+}
+
 /// Exports one edition: every region's object to its handoff in the work store, one after another, each
 /// export reading with every thread of the task. The editions are Dagster's dynamic partitions, each run in its own
 /// task (orchestration/foundation_dagster/edition_lane.py), and the commit takes them in order ([`load`]): no run holds two
@@ -1165,12 +1181,7 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
             })
             .collect()
     } else {
-        let keys: Vec<&str> = release
-            .changes
-            .iter()
-            .map(|file| file.object_key.as_str())
-            .collect();
-        vec![("changes", ("CHANGE_OBJECT_KEYS", keys.join("\n")))]
+        vec![("changes", change_list(&work, &release.changes)?)]
     };
     let mut handoffs = Vec::with_capacity(exports.len());
     let mut evidence = Vec::with_capacity(exports.len());
@@ -1179,8 +1190,7 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
         let summary = work.join(&name);
         println!(
             "silver-refresh lane={lane} release={} region={region}: exporting {} to {handoff}",
-            release.vintage,
-            input.1.replace('\n', " ")
+            release.vintage, input.1
         );
         let mut environment = export_environment(env_prefix, input, &handoff, &identity, &summary);
         if let Some((vintage, _)) = release.vintage.split_once('n') {

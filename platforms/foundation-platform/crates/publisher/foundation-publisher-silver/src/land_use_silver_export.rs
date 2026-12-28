@@ -34,7 +34,7 @@ use crate::duckdb_parquet_stage::{literal, sql_path, DuckDbParquetStage};
 use crate::juso_road_address_silver_export as juso;
 use crate::provider_csv;
 use crate::silver_handoff_io::{
-    already_exported_in, bronze_reader, one_of_path_or_key, open_sink, open_source,
+    already_exported_in, bronze_reader, listed_objects, one_of_path_or_key, open_sink, open_source,
     refuse_existing_outputs, HandoffSink, InputSource, OutputSink, PathOrKey, SeekableSource,
 };
 use foundation_shared_kernel::settings::{self, setting};
@@ -748,7 +748,7 @@ impl ExportConfig {
             [
                 "INPUT_PATH",
                 "INPUT_OBJECT_KEY",
-                "CHANGE_OBJECT_KEYS",
+                "CHANGE_LIST_PATH",
                 "OUTPUT_PATH",
                 "OUTPUT_OBJECT_KEY",
                 "SOURCE_SNAPSHOT_ID",
@@ -757,12 +757,9 @@ impl ExportConfig {
             .map(|suffix| setting(&name(suffix))),
         )?;
         let changes: Vec<InputSource> = given
-            .optional(&name("CHANGE_OBJECT_KEYS"))
-            .map(|keys| {
-                keys.lines()
-                    .map(|key| InputSource::R2Object(key.to_owned()))
-                    .collect()
-            })
+            .optional(&name("CHANGE_LIST_PATH"))
+            .map(|list| listed_objects(Path::new(&list)))
+            .transpose()?
             .unwrap_or_default();
         let input = match changes.last() {
             Some(last) => last.clone(),
