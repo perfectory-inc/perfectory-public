@@ -5,6 +5,8 @@
 //! model (SSOT item 1, `silver.legal_dong_code_current`) says moved, and those moves: a parent asked
 //! for by a renumbered code answers with the children of the code it became.
 
+use std::collections::HashMap;
+
 use axum::{
     extract::{Query, State},
     http::StatusCode,
@@ -377,35 +379,40 @@ pub fn in_force(
     state: &AppState,
     codes: Vec<String>,
 ) -> anyhow::Result<Vec<FoundRegion>> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT r.code, r.name, r.full_name, r.lat, r.lon, \
-           (SELECT CASE WHEN count(*) = 1 THEN min(m.code) END \
-              FROM {moves} m WHERE m.current_code = r.code AND m.status = $2) \
-         FROM {regions} r \
-         WHERE r.code = coalesce( \
-           (SELECT CASE WHEN m.status = $2 THEN m.current_code ELSE '' END \
-              FROM {moves} m WHERE m.code = $1), $1)",
-        regions = state.regions.table,
-        moves = state.regions.moves_table,
-    ))?;
-    codes
+    // One statement for them all: asked one by one, 200 codes took the request's whole time limit.
+    let mut found: HashMap<String, (Region, Option<String>)> = connection
+        .prepare(&format!(
+            "WITH asked AS (SELECT unnest(string_split($1, ',')) AS code), \
+                  today AS (SELECT a.code AS asked, CASE WHEN m.code IS NULL THEN a.code \
+                              WHEN m.status = $2 THEN coalesce(m.current_code, a.code) END AS code \
+                            FROM asked a LEFT JOIN {moves} m ON m.code = a.code), \
+                  former AS (SELECT current_code, min(code) AS code FROM {moves} WHERE status = $2 \
+                             GROUP BY current_code HAVING count(*) = 1) \
+             SELECT r.code, r.name, r.full_name, r.lat, r.lon, former.code, today.asked \
+             FROM today JOIN {regions} r ON r.code = today.code \
+             LEFT JOIN former ON former.current_code = r.code",
+            regions = state.regions.table,
+            moves = state.regions.moves_table,
+        ))?
+        .query_map([&codes.join(","), &state.regions.current_status], |row| {
+            let code: String = row.get(0)?;
+            Ok((
+                row.get(6)?,
+                (region(row, Level::of_code(&code))?, row.get(5)?),
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(codes
         .into_iter()
         .map(|asked| {
-            let region = statement
-                .query_map([&asked, &state.regions.current_status], |row| {
-                    let code: String = row.get(0)?;
-                    Ok((region(row, Level::of_code(&code))?, row.get(5)?))
-                })?
-                .next()
-                .transpose()?;
-            let (region, former_code) = region.unzip();
-            Ok(FoundRegion {
+            let (region, former_code) = found.remove(&asked).unzip();
+            FoundRegion {
                 asked,
                 region,
                 former_code: former_code.flatten(),
-            })
+            }
         })
-        .collect()
+        .collect())
 }
 
 #[cfg(test)]
