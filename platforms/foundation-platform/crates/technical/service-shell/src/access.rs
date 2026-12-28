@@ -67,6 +67,16 @@ pub trait Members: Send + Sync {
     async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>>;
 }
 
+/// Knows who holds a pass: a word the service gave a member for one opening, for where their token does not go.
+#[async_trait]
+pub trait Passes: Send + Sync {
+    /// Who may open something with `pass`, or `None` when it was used, is over, or was never given.
+    ///
+    /// # Errors
+    /// The passes could not be read.
+    async fn holder(&self, pass: &str) -> anyhow::Result<Option<PassHolder>>;
+}
+
 /// What the doors know callers by. A service gives what its doors ask; [`Api::router`](crate::Api::router) fails when
 /// one is missing.
 #[derive(Clone, Default)]
@@ -77,6 +87,8 @@ pub struct Identities {
     pub staff_tokens: Option<Arc<dyn Tokens>>,
     /// Knows the members.
     pub members: Option<Arc<dyn Members>>,
+    /// Knows who holds a pass.
+    pub passes: Option<Arc<dyn Passes>>,
     /// The secret each of our services sends, by the service's name.
     pub services: BTreeMap<&'static str, String>,
 }
@@ -325,6 +337,44 @@ impl Door for MemberEvenSuspended {
     }
 }
 
+/// A member by the pass they were given, not by their token. The route uses the pass up.
+#[derive(Clone, Copy, Debug)]
+pub struct WithPass;
+
+/// The caller behind [`WithPass`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PassHolder {
+    /// The member it was given to.
+    pub member: ActingMember,
+    /// What the service keeps the pass by, never the pass.
+    pub pass: Vec<u8>,
+}
+
+impl sealed::Sealed for WithPass {}
+
+impl Door for WithPass {
+    type Who = PassHolder;
+
+    async fn admit(&self, request: &Parts, identities: &Identities) -> Result<PassHolder, Problem> {
+        let pass = bearer(&request.headers).ok_or_else(signed_out)?;
+        let passes = identities.passes.as_ref().ok_or_else(unready)?;
+        passes.holder(pass).await?.ok_or_else(signed_out)
+    }
+
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        ensure!(identities.passes.is_some(), "a pass's door needs passes");
+        Ok(())
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        Some(("memberPass", Vec::new()))
+    }
+
+    fn name(who: &PassHolder) -> Option<String> {
+        Member::name(&who.member)
+    }
+}
+
 /// Anyone, and which member they are when they are one who may act.
 ///
 /// For what the public reads, and a member reads more of. One who signed in and is no member yet, or may not act, is a
@@ -520,7 +570,8 @@ async fn verified(request: &Parts, tokens: Option<&dyn Tokens>) -> Result<Verifi
 }
 
 /// The one refusal of a caller who is not signed in: it does not say what was wrong with the token.
-fn signed_out() -> Problem {
+#[must_use]
+pub fn signed_out() -> Problem {
     Problem::new(
         StatusCode::UNAUTHORIZED,
         "signed_out",
