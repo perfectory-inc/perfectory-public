@@ -122,6 +122,7 @@ pub(crate) fn spool_places(
             born,
             dir_text,
             &format!("{name}{suffix}"),
+            "data",
         )?;
         read_millis.insert(table.to_string(), elapsed(at));
     }
@@ -166,16 +167,18 @@ pub(crate) fn keep_other_numbers(
     if written.is_empty() {
         return Ok(());
     }
-    // Beside the registry's own numbers, under a file name of its own.
-    connection
-        .execute_batch(&format!(
-            "COPY (SELECT *, substr(place_unit, 1, 2) AS sido FROM {OTHER_NUMBERS}{read} WHERE pnu IN (\
-               SELECT pnu FROM ({written}) WHERE substr(pnu, 1, 10) IN (SELECT code FROM {OTHER_CODES}{read}))) \
-             TO '{dir_text}/{NUMBERS}{side}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), \
-               OVERWRITE_OR_IGNORE, FILENAME_PATTERN 'other_{{i}}');",
+    spool_by(
+        connection,
+        &format!(
+            "SELECT * FROM {OTHER_NUMBERS}{read} WHERE pnu IN (\
+               SELECT pnu FROM ({written}) WHERE substr(pnu, 1, 10) IN (SELECT code FROM {OTHER_CODES}{read}))",
             written = written.join(" UNION ALL ")
-        ))
-        .context("the numbers written under another code of their 동")
+        ),
+        "place_unit",
+        &dir_text,
+        &format!("{NUMBERS}{side}"),
+        "other",
+    )
 }
 
 /// Leaves [`DOOR`] over the spools of [`spool_places`]. A row's own number needs none of it: the 시도's load places it.

@@ -28,9 +28,10 @@ pub const RENUMBERED_INTO_SQL: &str =
 /// (SSOT item 1, `silver.legal_dong_code_current`).
 pub const CODE_CURRENT_SQL: &str = include_str!("legal_dong_code_change_stage/code_current.sql");
 
-/// `(old_code, current_code, hops)`: the codes a code in force had before, of `codes`
-/// (`silver.legal_dong_code_current`'s rows), each where every change from it on took one whole 동: of two 동 made into
-/// one, each had a lot of the number.
+/// `(old_code, current_code, hops)`: the codes a code in force had before.
+///
+/// Of `codes` (`silver.legal_dong_code_current`'s rows), each where every change from it on took one whole 동: of two 동
+/// made into one, each had a lot of the number.
 #[must_use]
 pub fn former_codes_sql(codes: &str) -> String {
     format!(

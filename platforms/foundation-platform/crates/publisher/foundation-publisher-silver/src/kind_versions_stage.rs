@@ -457,22 +457,26 @@ pub fn spool_by_sido(
     dir_text: &str,
     name: &str,
 ) -> anyhow::Result<()> {
-    spool_by(connection, query, "pnu", dir_text, name)
+    spool_by(connection, query, "pnu", dir_text, name, "data")
 }
 
 /// [`spool_by_sido`] of a query whose `column` begins with the 시도: the one split of every spool.
+///
+/// Its files are named by `file`, so a second read adds its rows to a spool under a name of its own.
 pub(crate) fn spool_by(
     connection: &Connection,
     query: &str,
     column: &str,
     dir_text: &str,
     name: &str,
+    file: &str,
 ) -> anyhow::Result<()> {
     ensure!(is_plain(name), "{name:?} is not a plain spool name");
     connection
         .execute_batch(&format!(
             "COPY (SELECT *, substr({column}, 1, 2) AS sido FROM ({query})) TO '{dir_text}/{name}' \
-             (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), OVERWRITE_OR_IGNORE);"
+             (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), OVERWRITE_OR_IGNORE, \
+              FILENAME_PATTERN '{file}_{{i}}');"
         ))
         .with_context(|| format!("spooling {name} by the 시도 of its {column}"))
 }

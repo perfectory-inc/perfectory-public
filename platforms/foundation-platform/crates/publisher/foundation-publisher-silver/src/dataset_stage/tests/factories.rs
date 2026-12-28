@@ -261,6 +261,7 @@ fn a_number_under_another_code_of_its_dong_is_the_same_lot_s() -> anyhow::Result
     };
     let of = |place: &str, names: &str| (place.to_owned(), names.to_owned());
     read_for_test(folder()?, &connection, EDITION, "_old")?;
+    read_for_test(folder()?, &connection, EDITION, "")?;
     build(&connection, true)?;
     assert_eq!(factories_of()?, [of("P-HELD", "라")]);
     // The codes come to be known: the two places they give a factory are all that is built again.
