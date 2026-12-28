@@ -161,9 +161,14 @@ describe("목록", () => {
       press(T.landEnded.go);
       expect(router.push).toHaveBeenLastCalledWith("/me/listings/one?edit=address");
     }
-    // 확인하는 동안과 맡긴 동안에는 말만 해요.
-    for (const state of [{ revision: "in_review" }, { ...out, can_edit: false }]) {
+    // 확인하는 동안과 맡긴 동안에는 무엇을 기다리는지 말해요.
+    const { review, inCharge } = T.landEnded.wait;
+    for (const [state, wait] of [
+      [{ revision: "in_review" }, review],
+      [{ ...out, can_edit: false }, inCharge],
+    ] as const) {
       await card(gone("one", state));
+      expect(screen.getByText(wait)).toBeTruthy();
       expect(screen.getByText(T.landEnded.title)).toBeTruthy();
       expect(screen.queryByRole("button", { name: T.landEnded.go })).toBeNull();
     }
@@ -322,6 +327,7 @@ describe("매물 하나", () => {
     cleanup();
     await open(["published", "in_review"], { view });
     expect(screen.getByText(T.landEnded.title)).toBeTruthy();
+    expect(screen.getByText(T.landEnded.wait.review)).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.landEnded.go })).toBeNull();
   });
 

@@ -37,6 +37,7 @@ import { CoBrokerage, Entrust, StillOffered, useDealOf } from "./brokered";
 import { usePeople } from "./in-charge";
 import {
   canChange,
+  landWaitOf,
   mainOf,
   mendsOf,
   needsLand,
@@ -392,7 +393,14 @@ function LandEnded({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell.landEnded");
   const router = useRouter();
   const to = ROUTES.me.listingEdit(held.listing.listing_id, "address");
-  if (!needsLand(held)) return <Alert color="yellow">{t("title")}</Alert>;
+  const wait = landWaitOf(held);
+  if (!needsLand(held)) {
+    return (
+      <Alert color="yellow" title={t("title")}>
+        {wait && t(`wait.${wait}`)}
+      </Alert>
+    );
+  }
   return (
     <Stack gap="8" align="start">
       <Alert color="red" icon="warning" title={t("title")}>

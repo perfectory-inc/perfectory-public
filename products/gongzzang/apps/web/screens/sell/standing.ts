@@ -43,6 +43,12 @@ export const canChange = ({ state }: Pick<MyListing, "state">): boolean =>
 export const needsLand = (held: Pick<MyListing, "state" | "land_ended">): boolean =>
   !!held.land_ended && canChange(held);
 
+/** 지금 다시 고를 수 없으면, 무엇을 기다리는지: 고칠 수 없는 사람에게는 담당자를, 심사하는 동안에는 심사를. */
+export function landWaitOf({ state }: Pick<MyListing, "state">): "inCharge" | "review" | null {
+  if (!state.can_edit) return "inCharge";
+  return state.revision === "in_review" ? "review" : null;
+}
+
 /** 되돌리거나 내리는 일: 누르면 한 번 더 물어요. */
 export type Taking = "close" | "withdraw" | "discard" | "revert";
 

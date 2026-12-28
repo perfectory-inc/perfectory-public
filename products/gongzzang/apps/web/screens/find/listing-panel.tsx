@@ -247,6 +247,18 @@ function Pictures({ view, name }: { readonly view: ListingView; readonly name: s
   return <Photos store={store} photos={photos} name={name} />;
 }
 
+/** 나뉘거나 합쳐져 지번이 없어진 땅: 주소와 면적은 없어지기 전 값이에요. */
+function LandEnded({ view: { listing, land_ended: ended } }: { readonly view: ListingView }) {
+  const t = useTranslations("find.listing");
+  if (!ended) return null;
+  const all = listing.parcels.every(({ pnu }) => ended.pnus.includes(pnu));
+  return (
+    <Text typography="caption" color="tertiary">
+      {t(all ? "landEnded" : "landEndedSome")}
+    </Text>
+  );
+}
+
 function Head({
   view,
   address,
@@ -277,11 +289,7 @@ function Head({
         <Text typography="body-small" color="secondary">
           {address}
         </Text>
-        {view.land_ended && (
-          <Text typography="caption" color="tertiary">
-            {t("landEnded")}
-          </Text>
-        )}
+        <LandEnded view={view} />
         <Text as="h2" typography="title">
           {words(`DealType.${listing.deal_type}`)} {priceOf(listing)}
         </Text>

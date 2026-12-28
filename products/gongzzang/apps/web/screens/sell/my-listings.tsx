@@ -35,6 +35,7 @@ import { AskingBoard } from "./asking-board";
 import { usePeople, useRepresented } from "./in-charge";
 import {
   isAsked,
+  landWaitOf,
   needsLand,
   nextOf,
   STANDING_COLORS,
@@ -318,6 +319,7 @@ function useMyCard(
     // 내린 매물의 땅은 다시 올릴 때 골라요.
     const ended = at !== "down" && held.land_ended;
     const todo = todoOf(held, at);
+    const wait = ended && landWaitOf(held);
     return {
       id,
       label: `${kind} ${price}, ${said}`,
@@ -343,6 +345,11 @@ function useMyCard(
             {ended && (
               <Text typography="caption" color="danger">
                 {t("landEnded.title")}
+              </Text>
+            )}
+            {wait && (
+              <Text typography="caption" color="tertiary">
+                {t(`landEnded.wait.${wait}`)}
               </Text>
             )}
             {name && (

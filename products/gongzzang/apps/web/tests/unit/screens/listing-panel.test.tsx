@@ -114,13 +114,14 @@ it("is remembered short enough for the menu: its kind, town and lot, and its pri
 });
 
 it("says the land's number is no more, when it is", async () => {
-  const told = /지번이 없어진 땅이 있어요/;
-  const { unmount } = open(
-    {},
-    { view: { land_ended: { at: "2026-12-28T00:00:00Z", pnus: [PNU] } } },
-  );
-  expect(await screen.findByText(told)).toBeVisible();
+  const land_ended = { at: "2026-12-28T00:00:00Z", pnus: [PNU] };
+  const told = /없어진 옛 지번 기준/;
+  const { unmount } = open({}, { view: { land_ended } });
+  expect(await screen.findByText("없어진 옛 지번 기준의 주소와 면적이에요.")).toBeVisible();
   unmount();
+  const some = open({ parcels: [{ pnu: PNU }, { pnu: LOT }] }, { view: { land_ended } });
+  expect(await screen.findByText("일부 땅은 없어진 옛 지번 기준이에요.")).toBeVisible();
+  some.unmount();
   open();
   await screen.findByRole("heading", { name: /^매매 / });
   expect(screen.queryByText(told)).toBeNull();
