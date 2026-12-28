@@ -173,8 +173,8 @@ pub(super) fn older_places(
 
 /// Why the rows a Gold holds at its snapshot `at` are not all built from the last place release: `None` when they are.
 ///
-/// `history` is the Gold's lineage, newest first. One that commits a 시도 at a time holds each as the last build of it
-/// left it, so every 시도 is asked ([`older_places`]), and not its last commit alone.
+/// `history` is the Gold's lineage, newest first, `main`'s or the past of `at`. One that commits a 시도 at a time holds
+/// each as the last build of it left it, so every 시도 is asked ([`older_places`]), and not its last commit alone.
 ///
 /// # Errors
 /// The registry holds no release, or the lineage does not hold `at` or says nothing of what a 시도 was built from.
@@ -186,7 +186,7 @@ pub(super) fn older_rows(
     let from = history
         .iter()
         .position(|commit| commit.snapshot_id == at)
-        .with_context(|| format!("main does not hold snapshot {at}"))?;
+        .with_context(|| format!("the table no longer holds snapshot {at}"))?;
     let states = PartitionStates::of(&history[from..])?;
     if states.sidos.is_empty() {
         return older_places(releases, &pins_at(history, at)?);
