@@ -154,7 +154,7 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it, and a table built anew on a branch is held to it, whole and by 시도, at the step that would make it the served one (lakehouse-rebuild-publish). The search's served files (the names' snapshot, and the copy's parcels and places) are held to the bound of the table each is read from, against the file they would replace.",
+      "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it, and a table built anew on a branch is held to it, whole and by 시도, at the step that would make it the served one (lakehouse-rebuild-publish): to the threshold <table>@<branch> when the loss of that one rebuild is explained, else to the table's. The search's served files (the names' snapshot, and the copy's parcels and places) are held to the bound of the table each is read from, against the file they would replace.",
       "businessImpact": "A rebuild past it is refused before it writes, and the served Gold stays: an input that lost a region or a broken join never reaches the bake.",
       "authoritativeDefinitions": [
         {
@@ -211,6 +211,12 @@
             "mustBeLessOrEqualTo": 0.01,
             "unit": "share",
             "reason": "One row per PNU that has a building title or unit. Building registers grow; a monthly refresh moves the count by far less than 1% of about 6 million. Losing more means an input lost a region or a join broke, which must not reach the bake."
+          },
+          "gold.building_profile@rebuild-2026-12-28-place-in-key": {
+            "measure": "the share of the served Gold's current rows this one rebuild would no longer hold",
+            "mustBeLessOrEqualTo": 0.06,
+            "unit": "share",
+            "reason": "The served table holds a document for every number a title register writes; the rebuild holds one for every place. Counted 2026-12-29 over the November title file and the place numbers: of 5,945,980 numbers 282,399 are of no lot, and at most 3,131 former numbers join the document of the present one, 4.8% together. No screen opens a document of a number no lot has. This rebuild's alone: the table's next loads keep the bound of its kind."
           },
           "gold.unit_price": {
             "measure": "the share of the served Gold's current rows a rebuild would no longer hold",

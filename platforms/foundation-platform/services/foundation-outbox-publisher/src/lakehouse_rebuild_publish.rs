@@ -50,7 +50,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let mut line = json!({ "table": table, "branch": branch, "published": null });
         if states.settled() {
             let served = catalog.load_served_snapshot_history(name).await?;
-            keeps_the_rows(table, &rows_of(&served)?, &rows_of(&built)?)?;
+            keeps_the_rows(table, branch, &rows_of(&served)?, &rows_of(&built)?)?;
             if let Some(published) = catalog.publish_rebuild(name, branch).await? {
                 line = json!({ "published": published });
             }
@@ -82,22 +82,26 @@ fn rows_of(history: &[IcebergSnapshotSummary]) -> anyhow::Result<BTreeMap<String
     Ok(rows)
 }
 
-/// Refuses the rebuild of `table` that holds fewer rows than its bound of [`ROW_LOSS_GATE`] admits beside
-/// the `served` ones. A 시도 may also lose what is its count's own noise, so that one of a few dozen
-/// rows is not refused for one of them. A table the gate does not name is not held to it.
+/// Refuses the rebuild of `table` on `branch` that holds fewer rows than [`ROW_LOSS_GATE`] admits beside the
+/// `served` ones: what it admits of this one rebuild (`<table>@<branch>`, a loss that is explained; a branch
+/// is never named twice), else of the table. A 시도 may also lose what is its count's own noise, so that one
+/// of a few dozen rows is not refused for one of them. A table the gate does not name is not held to it.
 ///
 /// # Errors
 /// The rebuild lacks more than the gate admits, or the gate's bounds are unreadable.
 #[allow(clippy::cast_precision_loss)] // row counts far below 2^52
 fn keeps_the_rows(
     table: &str,
+    branch: &str,
     served: &BTreeMap<String, u64>,
     built: &BTreeMap<String, u64>,
 ) -> anyhow::Result<()> {
     if !acceptance_gates::judges(ROW_LOSS_GATE, table)? {
         return Ok(());
     }
-    let max_loss = max_row_loss_fraction_of(table)?;
+    let own = format!("{table}@{branch}");
+    let max_loss = acceptance_gates::threshold(ROW_LOSS_GATE, &own)
+        .map_or_else(|_| max_row_loss_fraction_of(table), |bound| Ok(bound.value))?;
     let sigmas = acceptance_gates::argument("parcel_source_resolution", "noise_sigmas")?;
     let lost: Vec<String> = served
         .iter()
@@ -116,7 +120,7 @@ fn keeps_the_rows(
         lost.is_empty(),
         "{table}: the rebuild is not published and readers keep the rows they have, for it holds fewer \
          (the acceptance gate {ROW_LOSS_GATE} admits a loss of {max_loss}): {}. A loss that is explained \
-         is admitted by the table's own threshold in acceptance-gates.contract.json",
+         is admitted by the threshold {own} in acceptance-gates.contract.json",
         lost.join("; ")
     );
     Ok(())
@@ -124,7 +128,7 @@ fn keeps_the_rows(
 
 #[cfg(test)]
 mod tests {
-    use super::{keeps_the_rows, rows_of, WHOLE};
+    use super::{fewest_rows, keeps_the_rows, max_row_loss_fraction_of, rows_of, WHOLE};
     use foundation_publisher_core::partition_states::{
         BuiltFrom, PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
     };
@@ -134,6 +138,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     const TABLE: &str = "gold.parcel_factory";
+    const BRANCH: &str = "rebuild-2026-12-28-place-in-key";
 
     /// A table's history as the catalog shows it: a compaction after the commit that records `sidos`.
     fn history(sidos: &[(&str, u64)]) -> anyhow::Result<Vec<IcebergSnapshotSummary>> {
@@ -170,6 +175,7 @@ mod tests {
     fn judged(table: &str, served: &[(&str, u64)], built: &[(&str, u64)]) -> anyhow::Result<()> {
         keeps_the_rows(
             table,
+            BRANCH,
             &rows_of(&history(served)?)?,
             &rows_of(&history(built)?)?,
         )
@@ -193,8 +199,17 @@ mod tests {
         }
         // A Silver table's rebuild is held to its editions (`publish_rebuild`), not to this gate.
         judged("silver.land_right_registration", &served, &[("41", 1)])?;
+        // What is admitted of one rebuild is admitted of no other, nor of the table's own commits.
+        let (built, table) = (
+            [("36", 42), ("41", 35_000), ("50", 600)],
+            "gold.building_profile",
+        );
+        judged(table, &served, &built)?;
+        let rows = |sidos: &[(&str, u64)]| rows_of(&history(sidos)?);
+        assert!(keeps_the_rows(table, "rebuild-next", &rows(&served)?, &rows(&built)?).is_err());
+        assert!(fewest_rows(37_355, max_row_loss_fraction_of(table)?) > 35_642.0);
         // The first rows of a table have none to be held to.
-        keeps_the_rows(TABLE, &rows_of(&[])?, &rows_of(&history(&served)?)?)?;
+        keeps_the_rows(TABLE, BRANCH, &rows_of(&[])?, &rows(&served)?)?;
         assert_eq!(rows_of(&history(&served)?)?.get(WHOLE), Some(&37_355));
         Ok(())
     }
