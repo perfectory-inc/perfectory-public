@@ -61,10 +61,15 @@ const STEWARD: &str = "steward";
 
 /// The part of `step.sql` named `name`.
 fn step(name: &str) -> anyhow::Result<&'static str> {
+    sql_step(STEP_SQL, name)
+}
+
+/// The part named `name` of an SQL text whose parts are split by `-- step:` lines.
+pub(crate) fn sql_step(text: &'static str, name: &str) -> anyhow::Result<&'static str> {
     let marker = format!("\n-- step: {name}\n");
-    let (_, rest) = STEP_SQL
+    let (_, rest) = text
         .split_once(&marker)
-        .with_context(|| format!("step.sql has no {name} step"))?;
+        .with_context(|| format!("the SQL has no {name} step"))?;
     Ok(rest
         .split_once("\n-- step: ")
         .map_or(rest, |(body, _)| body))

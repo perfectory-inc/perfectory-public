@@ -674,6 +674,11 @@ export interface components {
             label: string;
             /** @description Exact: the dong or road the words name. Similar: a near one under the regions typed. */
             matched: components["schemas"]["LotMatch"];
+            /**
+             * @description Of a parcel that ended: the place standing on its spot today (`GET /v1/places/{place_id}` `now_at`), where to
+             *     look and not the same land; none when the map draws no parcel there now.
+             */
+            now_at?: string | null;
             /** @description Its place. */
             place_id: string;
             /** @description The parcel's PNU. */
@@ -774,6 +779,12 @@ export interface components {
              * @description The longitude of that point.
              */
             lon?: number | null;
+            /**
+             * @description The parcel standing on its spot today: itself while it stands; for one that ended by a split or a merger the
+             *     one the map draws there now, which is where to look and not the same land (no price, area or history of the one
+             *     is the other's). None when the map draws no parcel there now, and for a place that is no parcel.
+             */
+            now_at?: string | null;
             /** @description The place's id. */
             place_id: string;
             /** @description The place it became, when redirected. */

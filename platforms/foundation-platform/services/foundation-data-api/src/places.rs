@@ -40,6 +40,10 @@ pub struct Place {
     pub current_code: Option<String>,
     /// The place it became, when redirected.
     pub redirect_to: Option<String>,
+    /// The parcel standing on its spot today: itself while it stands; for one that ended by a split or a merger the
+    /// one the map draws there now, which is where to look and not the same land (no price, area or history of the one
+    /// is the other's). None when the map draws no parcel there now, and for a place that is no parcel.
+    pub now_at: Option<String>,
     /// The baked document of a current parcel, on the parcel edge.
     pub document: Option<String>,
     /// A current parcel's latitude (WGS 84): the point inside it a map marker stands on; none when it has none.
@@ -218,6 +222,50 @@ fn current_row(
         .transpose()?)
 }
 
+/// The parcel standing today on the spot of the parcel place `place_id` ([`Place::now_at`]), read from `places`, the
+/// places' current rows, whose standing parcels are of `unit` and `status`: the one rule the place, the lookup by
+/// number and the search answer by.
+///
+/// # Errors
+/// The copy cannot be read.
+pub(crate) fn now_at(
+    connection: &duckdb::Connection,
+    places: &str,
+    (unit, status): (&str, &str),
+    place_id: &str,
+) -> anyhow::Result<Option<String>> {
+    // The service is deployed before the lane writes a copy with the column: until then only a standing one answers.
+    let ended = if holds_column(connection, places, "now_at")? {
+        "now_at"
+    } else {
+        "NULL::VARCHAR"
+    };
+    let mut statement = connection.prepare(&format!(
+        "SELECT status, redirect_to, {ended} FROM {places} WHERE place_id = ? AND unit = ?"
+    ))?;
+    let mut asked = place_id.to_owned();
+    // A redirect leads to a place that stands or ended itself; a second is not followed.
+    for _ in 0..2 {
+        let found = statement
+            .query_map([&asked, unit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })?
+            .next()
+            .transpose()?;
+        match found {
+            Some((now, ..)) if now == status => return Ok(Some(asked)),
+            Some((_, Some(to), _)) => asked = to,
+            Some((_, None, there)) => return Ok(there),
+            None => return Ok(None),
+        }
+    }
+    Ok(None)
+}
+
 /// Whether a place of `unit` and `status` is a parcel standing today.
 fn stands(state: &AppState, unit: &str, status: &str) -> bool {
     unit == state.parcel_unit.as_ref() && status == state.parcel_status.as_ref()
@@ -290,8 +338,15 @@ pub fn place_of(
         Some(point) => complex_of(connection, state, point)?,
         None => None,
     };
+    let now_at = now_at(
+        connection,
+        &state.places.current_table,
+        (&state.parcel_unit, &state.parcel_status),
+        place_id,
+    )?;
     Ok(Some(Place {
         place_id: place_id.to_owned(),
+        now_at,
         unit,
         scope,
         status,

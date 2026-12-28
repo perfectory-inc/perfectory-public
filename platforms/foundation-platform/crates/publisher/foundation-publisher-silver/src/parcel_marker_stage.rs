@@ -30,7 +30,7 @@ pub const TABLE: lakehouse_domain::TableName = GOLD_PARCEL_MARKER.table_name;
 /// extension. The circle is found to a hundredth of the shape's larger side: the search starts at a
 /// point inside, so a coarser answer is still inside, and it took half the time of the default, a
 /// thousandth (60,000 shapes, 2026-12-22).
-const MARKER_POINT_MACRO: &str = "CREATE OR REPLACE TEMP MACRO marker_point(shape) AS \
+pub(crate) const MARKER_POINT_MACRO: &str = "CREATE OR REPLACE TEMP MACRO marker_point(shape) AS \
     CASE WHEN ST_IsEmpty(shape) THEN NULL ELSE ST_MaximumInscribedCircle(shape, \
     0.01 * greatest(ST_XMax(shape) - ST_XMin(shape), ST_YMax(shape) - ST_YMin(shape))).center END;";
 

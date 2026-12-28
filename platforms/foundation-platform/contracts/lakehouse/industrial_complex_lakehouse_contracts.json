@@ -16590,6 +16590,21 @@
           "required": false
         },
         {
+          "name": "last_lon",
+          "logical_type": "double",
+          "required": false
+        },
+        {
+          "name": "last_lat",
+          "logical_type": "double",
+          "required": false
+        },
+        {
+          "name": "now_at",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "release_id",
           "logical_type": "string",
           "required": true
@@ -16629,6 +16644,7 @@
         "of the current rows: one row per (unit, scope, place_id)",
         "of the current rows: status is current, historic or redirected",
         "of the current rows: redirect_to is set only for redirected",
+        "of the current rows: last_lon, last_lat and now_at are set only for a parcel that is historic",
         "of the current rows: row_digest contains content only"
       ],
       "load": {

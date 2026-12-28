@@ -646,6 +646,24 @@ pub(super) const GOLD_PLACE_ID_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    // A parcel that ended: the point its marker stood on in its last shape, none for a place that stands.
+    LakehouseColumn {
+        name: "last_lon",
+        logical_type: "double",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "last_lat",
+        logical_type: "double",
+        required: false,
+    },
+    // The place standing on that spot today, none where the served edition draws no lot. Where to look, not the same
+    // land.
+    LakehouseColumn {
+        name: "now_at",
+        logical_type: "string",
+        required: false,
+    },
     LakehouseColumn {
         name: "release_id",
         logical_type: "string",
@@ -677,6 +695,7 @@ pub const GOLD_PLACE_ID_REGISTRY: LakehouseTableContract = LakehouseTableContrac
         "one row per (unit, scope, place_id)",
         "status is current, historic or redirected",
         "redirect_to is set only for redirected",
+        "last_lon, last_lat and now_at are set only for a parcel that is historic",
     ],
     // silver.parcel_registry · silver.administrative_boundary 에서 발행마다 (unit, scope) 단위로 다시 쓴다.
     load: LakehouseLoadUnit::Derived,
