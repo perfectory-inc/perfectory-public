@@ -14,6 +14,7 @@
         "silver-subway-station-to-nearby-facility-file",
         "silver-school-location-to-nearby-facility-file",
         "silver-university-to-nearby-facility-file",
+        "gold-place-number-to-nearby-facility-file",
         "gold-parcel-marker-to-nearby-facility-file",
         "silver-commercial-district-to-nearby-facility-file",
         "silver-highway-access-point-to-nearby-facility-file",
@@ -93,6 +94,16 @@
       "description": "가장 가까운 대학(학교명·학교구분명)의 이름을 싣는다. 파일에 좌표가 없어 주소가 이른 필지의 점에 둔다."
     },
     {
+      "from": "gold-place-number",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "번호가 장소가 되는 하나뿐인 문. 대학의 주소가 이른 번호를 장소로 바꾼다."
+    },
+    {
       "from": "gold-parcel-marker",
       "to": "nearby-facility-file",
       "relation": "feeds",
@@ -100,7 +111,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
       ],
-      "description": "대학이 선 필지의 점을 읽는다."
+      "description": "대학이 선 장소의 점을 읽는다."
     },
     {
       "from": "silver-commercial-district",
@@ -130,7 +141,7 @@
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
       ],
-      "description": "옮겨진 법정동의 필지와 출입시설을 지금 코드로 읽는다."
+      "description": "옮겨진 법정동의 출입시설을 지금 코드로 읽고, 등록부에 없는 동 코드로 적힌 대학의 번호를 등록부가 아는 코드의 같은 지번으로 찾는다."
     }
   ]
 }

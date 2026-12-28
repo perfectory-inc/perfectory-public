@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "필지마다 지도에 표시를 세울 점(경도·위도) 한 줄. 점은 필지 안에 들어가는 가장 큰 원의 중심이라 굽거나 뚫린 필지에서도 늘 필지 안이다. 어느 경계로 계산했는지 경계의 지문(row_digest, gold.parcel_boundary 와 같은 값)을 함께 적고, 경계가 바뀐 필지만 다시 계산해 덧붙인다. 읽는 쪽은 도형을 읽지 않고 점만 읽는다."
+  purpose: "장소마다 지도에 표시를 세울 점(경도·위도) 한 줄. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표다. 점은 필지 안에 들어가는 가장 큰 원의 중심이라 굽거나 뚫린 필지에서도 늘 필지 안이다. 어느 경계로 계산했는지 경계의 지문(row_digest, gold.parcel_boundary 와 같은 값)을 함께 적고, 경계가 바뀐 필지만 다시 계산해 덧붙인다. 읽는 쪽은 도형을 읽지 않고 점만 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -21,12 +21,20 @@ schema:
     logicalType: "object"
     physicalType: "table"
     properties:
+      - name: "place_id"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: "place_unit"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "pnu"
         physicalType: "string"
         logicalType: "string"
         required: true
-        primaryKey: true
-        primaryKeyPosition: 1
       - name: "marker_lon"
         physicalType: "double"
         logicalType: "number"
@@ -63,7 +71,7 @@ schema:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "(pnu, version_seq) unique"
+        description: "(place_id, version_seq) unique"
       - type: "text"
         description: "of the current rows: one row per pnu"
       - type: "text"
@@ -74,7 +82,7 @@ schema:
         metric: "duplicateValues"
         arguments:
           properties:
-            - "pnu"
+            - "place_id"
         mustBe: 0
         description: "one current row per key"
       - type: "custom"
@@ -87,8 +95,8 @@ schema:
         engine: "foundation"
         implementation:
           check: "resolution"
-          identity: "pnu"
-        description: "the rows with a pnu and those placed by an inferred method do not worsen"
+          identity: "place_id"
+        description: "the rows with a place_id and those placed by an inferred method do not worsen"
 customProperties:
   - property: "pipelineGraphNode"
     value: "gold-parcel-marker"
@@ -104,9 +112,9 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.parcel_boundary"
-      - "gold.place_id_bridge"
       - "gold.place_id_registry"
-      - "silver.legal_dong_code_change"
+      - "gold.place_number"
+      - "silver.legal_dong_code_current"
       - "silver.parcel_boundary"
   - property: "currentRowsSql"
-    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

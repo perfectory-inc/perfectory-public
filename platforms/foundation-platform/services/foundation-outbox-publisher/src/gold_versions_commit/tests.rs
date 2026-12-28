@@ -1185,7 +1185,7 @@ fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Resul
         .find(|contract| contract.table_name == "gold.parcel_marker")
         .context("the marker points' versions table")?;
     let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
-    let columns = "pnu VARCHAR, marker_lon DOUBLE, marker_rule VARCHAR, row_digest VARCHAR";
+    let columns = "place_id VARCHAR, marker_lon DOUBLE, marker_rule VARCHAR, row_digest VARCHAR";
     connection.execute_batch(&format!(
         "CREATE TABLE built ({columns}, size DOUBLE); \
          INSERT INTO built VALUES ('a', NULL, 'r2', '01', 1), ('b', NULL, 'r2', '02', 2), \
@@ -1197,7 +1197,7 @@ fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Resul
     let commit = Commit {
         table: versions.table_name,
         versions,
-        content_columns: vec!["pnu", "marker_lon", "marker_rule", "row_digest"],
+        content_columns: vec!["place_id", "marker_lon", "marker_rule", "row_digest"],
         head: Some(1),
         base: None,
         version_seq: 2,
@@ -1210,7 +1210,7 @@ fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Resul
     };
     connection.execute_batch(&appended_sql(&commit)?)?;
     let appended = connection
-        .prepare("SELECT pnu, change, marker_lon, row_digest FROM appended ORDER BY pnu")?
+        .prepare("SELECT place_id, change, marker_lon, row_digest FROM appended ORDER BY place_id")?
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -1220,8 +1220,13 @@ fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Resul
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let row = |pnu: &str, change: &str, value: f64, digest: &str| {
-        (pnu.to_owned(), change.to_owned(), value, digest.to_owned())
+    let row = |place: &str, change: &str, value: f64, digest: &str| {
+        (
+            place.to_owned(),
+            change.to_owned(),
+            value,
+            digest.to_owned(),
+        )
     };
     assert_eq!(
         appended,
