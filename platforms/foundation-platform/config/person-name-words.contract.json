@@ -1,10 +1,7 @@
 {
-  "$comment": "How a text is told to name a person by its letters alone: a word in the shape of a whole name, a surname and two letters, that is known for no ordinary word. An appraisal's pages (the document job's appraisal.py) are read by `surnames`, `given`, `not_an_end` and `ordinary`; what a register calls a building (datasets/functions/names_a_person.sql) by `surnames`, `not_an_end`, `ordinary` and `building`. The ordinary words are what stands in that shape in 4 or more of 885 appraisals, and those of `building` what stands so in the names of the building register and of the court's auctions; both lists were read for names. `columns` are those a source may write a person's name in: a dataset folder that reads one is given it empty in such a row.",
+  "$comment": "How a text is told to name a person by its letters alone: a word in the shape of a whole name, a surname and two letters, that is known for no ordinary word. An appraisal's pages (the document job's appraisal.py) are read by `surnames`, `given`, `not_an_end` and `ordinary`; what a register calls a building (datasets/functions/names_a_person.sql) by `surnames`, `not_an_end`, `ordinary` and `building`. The ordinary words are what stands in that shape in 4 or more of 885 appraisals, and those of `building` what stands so in the names of the building register and of the court's auctions; both lists were read for names. `columns` are those a dataset folder is given empty in a row where they name a person.",
   "columns": {
-    "silver.building_permit_site_location": ["main_building_name"],
-    "silver.building_register_title": ["dong_name_raw"],
-    "silver.building_register_unit": ["dong_join_name", "dong_name_raw"],
-    "silver.land_right_registration": ["building_name", "dong_name"]
+    "silver.building_register_title": ["dong_name_raw"]
   },
   "surnames": "김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국은봉사부편용예경",
   "given": "가갑강건걸결겸경곤공관광교구국권규균극근금기길나난남녀년노님다달담대덕도돈돌동두득등라란람랑래량련렬령례로록룡루류륜률름리린림립마만말명모목무묵문미민발배백번범별병보복봉부분비빈빛산삼상샘생서석선설섭성세소솔송수숙순술슬승시식신실심쌍씨아안암애양언업여연열염엽영예오옥온완요용우욱운웅원월위유육윤율은을읍의이익인일임자장재전점정제조종주준중지직진찬창채천철청초춘충치칠탁태택판팔평표필하학한함해향헌혁현협형혜호홍화환황회효후훈훤휘휴흥희히",

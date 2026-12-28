@@ -116,14 +116,6 @@ static FOLDERS: [Folder; 46] = [
                     "../../../../datasets/by-pnu/building-permits/regular_inspections.sql"
                 ),
             ),
-            (
-                "datasets/functions/names_a_person.sql",
-                include_str!("../../../../datasets/functions/names_a_person.sql"),
-            ),
-            (
-                "config/person-name-words.contract.json",
-                PERSON_NAME_WORDS,
-            ),
         ],
     ),
     Folder::new(
@@ -257,14 +249,6 @@ static FOLDERS: [Folder; 46] = [
             (
                 "zone_anchors.sql",
                 include_str!("../../../../datasets/by-pnu/parcel-land/zone_anchors.sql"),
-            ),
-            (
-                "datasets/functions/names_a_person.sql",
-                include_str!("../../../../datasets/functions/names_a_person.sql"),
-            ),
-            (
-                "config/person-name-words.contract.json",
-                PERSON_NAME_WORDS,
             ),
         ],
     ),

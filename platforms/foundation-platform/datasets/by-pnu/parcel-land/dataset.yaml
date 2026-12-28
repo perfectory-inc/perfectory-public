@@ -2,10 +2,6 @@
 table: gold.parcel_profile
 key: [place_id]
 split: sido
-contracts:
-  person_name_words: config/person-name-words.contract.json
-functions:
-  names_a_person: datasets/functions/names_a_person.sql
 reads:
   parcels:
     table: gold.place_id_registry
