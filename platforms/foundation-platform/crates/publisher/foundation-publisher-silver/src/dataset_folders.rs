@@ -201,6 +201,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/by-pnu/court-auction/sale_results.sql"),
             ),
             (
+                "datasets/functions/personal_numbers_hidden.sql",
+                include_str!("../../../../datasets/functions/personal_numbers_hidden.sql"),
+            ),
+            (
                 "datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json",
                 include_str!("../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"),
             ),
@@ -283,6 +287,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/functions/onbid_paper_kind.sql",
                 include_str!("../../../../datasets/functions/onbid_paper_kind.sql"),
+            ),
+            (
+                "datasets/functions/personal_numbers_hidden.sql",
+                include_str!("../../../../datasets/functions/personal_numbers_hidden.sql"),
             ),
             (
                 "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
