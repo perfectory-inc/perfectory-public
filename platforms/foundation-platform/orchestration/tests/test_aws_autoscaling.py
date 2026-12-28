@@ -21,14 +21,14 @@ from aws_stack import body, references
 
 CONTRACT = aws_stack.contract()
 SCALED = {process["name"]: process["scaling"] for process in CONTRACT["dagster"]["services"].values() if "scaling" in process}
-for block in ("identity", "gongzzang_app", "data_api", "listing_api"):
+for block in ("identity", "gongzzang_app", "data_api", "listing_api", "member_api"):
     SCALED[CONTRACT[block]["service"]["name"]] = CONTRACT[block]["service"]["scaling"]
 
 
 class CountFollowsTheLoad(unittest.TestCase):
     def test_each_scaling_is_bounded_and_aims_below_saturation(self):
         self.assertEqual(sorted(SCALED), ["dagster-webserver", "perfectory-platform-data-api", "perfectory-platform-gongzzang",
-                                          "perfectory-platform-identity", "perfectory-platform-listing-api"])
+                                          "perfectory-platform-identity", "perfectory-platform-listing-api", "perfectory-platform-member-api"])
         for name, scaling in SCALED.items():
             self.assertEqual(set(scaling) - {"memory_target_percent"}, {"min_tasks", "max_tasks", "cpu_target_percent"}, name)
             self.assertLessEqual(1, scaling["min_tasks"], name)
@@ -47,8 +47,9 @@ class CountFollowsTheLoad(unittest.TestCase):
         for service, running in (("gongzzang", "aws_ecs_service.gongzzang"), ("data_api", "local.data_api_running")):
             self.assertIn(f"local.{service}_service.scaling", references(scaled), service)
             self.assertIn(running, references(scaled), service)
-        # The listing API always runs (coordinator 2026-12-22).
-        self.assertIn("local.listing_api_service.scaling", references(scaled))
+        # The listing and the member API always run.
+        for service in ("listing_api", "member_api"):
+            self.assertIn(f"local.{service}_service.scaling", references(scaled), service)
         target = body("aws_appautoscaling_target.service")
         self.assertEqual(target["for_each"], "${local.scaled_services}")
         self.assertEqual((target["service_namespace"], target["scalable_dimension"]), ("ecs", "ecs:service:DesiredCount"))
@@ -68,7 +69,8 @@ class CountFollowsTheLoad(unittest.TestCase):
 
     def test_a_service_whose_connections_fill_its_memory_grows_on_memory_and_tells_when_it_stays_grown(self):
         # Load test 2026-12-27: 500 listening screens filled 82 % of the web's memory at 47 % CPU.
-        self.assertEqual([name for name, scaling in SCALED.items() if "memory_target_percent" in scaling], ["perfectory-platform-gongzzang"])
+        self.assertEqual([name for name, scaling in SCALED.items() if "memory_target_percent" in scaling],
+                         ["perfectory-platform-gongzzang", "perfectory-platform-member-api"])
         self.assertIn("local.scaled_services", references(body("local.memory_scaled_services")))
         policy, cpu = body("aws_appautoscaling_policy.service_memory"), body("aws_appautoscaling_policy.service_cpu")
         self.assertEqual(policy["for_each"], "${local.memory_scaled_services}")
@@ -87,13 +89,14 @@ class CountFollowsTheLoad(unittest.TestCase):
         self.assertEqual(identity["desired_count"], "${local.identity_service.scaling.min_tasks}")
         for address, start in (("aws_ecs_service.gongzzang", "${local.gongzzang_service.scaling.min_tasks}"),
                                ("aws_ecs_service.data_api", "${local.data_api_service.scaling.min_tasks}"),
-                               ("aws_ecs_service.listing_api", "${local.listing_api_service.scaling.min_tasks}")):
+                               ("aws_ecs_service.listing_api", "${local.listing_api_service.scaling.min_tasks}"),
+                               ("aws_ecs_service.member_api", "${local.member_api_service.scaling.min_tasks}")):
             self.assertEqual(body(address)["desired_count"], start, address)
         self.assertEqual(body("aws_ecs_service.data_api")["lifecycle"][0]["enabled"], "${local.data_api_running}")
         self.assertEqual(body("local.data_api_running"), "${local.data_api_service.scaling.min_tasks > 0}")
         self.assertEqual(body("local.gongzzang_running"), "${local.gongzzang_service.scaling.min_tasks > 0}")
         for address in ("aws_ecs_service.identity", "aws_ecs_service.dagster", "aws_ecs_service.gongzzang", "aws_ecs_service.data_api",
-                        "aws_ecs_service.listing_api"):
+                        "aws_ecs_service.listing_api", "aws_ecs_service.member_api"):
             [lifecycle] = body(address)["lifecycle"]
             self.assertEqual(lifecycle["ignore_changes"], ["${desired_count}"], address)
 

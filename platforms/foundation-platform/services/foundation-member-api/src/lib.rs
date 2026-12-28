@@ -1012,7 +1012,7 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
 pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let pool = PgPoolOptions::new()
         // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
-        .max_connections(5)
+        .max_connections(4)
         .connect(&settings.database_url)
         .await
         .context("the member store does not connect")?;

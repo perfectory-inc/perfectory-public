@@ -91,11 +91,10 @@ class EveryLoginInOneBudget(unittest.TestCase):
                           f'{name}.per_task) }}', (PLATFORM / "infra" / "aws" / stack).read_text(encoding="utf-8"), name)
         # A client counted at one task runs as one: no autoscaling entry gives it more.
         platform = load()[1].contract()
-        for name in ("member_api", "staff"):
-            self.assertNotIn("scaling", platform[name].get("service", {}), name)
+        self.assertNotIn("scaling", platform["staff"].get("service", {}))
         # A client that scales is counted at its scaling's most.
         clients = platform["database"]["connection_budget"]["clients"]
-        for name, block in (("gongzzang_web", "gongzzang_app"), ("listing_api", "listing_api")):
+        for name, block in (("gongzzang_web", "gongzzang_app"), ("listing_api", "listing_api"), ("member_api", "member_api")):
             self.assertEqual(clients[name]["tasks"], f"{block}.service.scaling.max_tasks", name)
 
 
