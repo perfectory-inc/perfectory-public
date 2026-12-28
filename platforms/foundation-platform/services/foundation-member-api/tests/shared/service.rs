@@ -409,7 +409,9 @@ impl Screen {
             Ok(Some(event)) => {
                 let event = String::from_utf8(event?.to_vec())?;
                 // The last one, that it is over, has none.
-                let (event, id) = event.split_once("id: ").unwrap_or((event.trim_end(), ""));
+                let (event, id) = event
+                    .split_once("id: ")
+                    .unwrap_or_else(|| (event.trim_end(), ""));
                 id.trim().clone_into(&mut self.heard_to);
                 Ok(Some(event.to_owned()))
             }
@@ -426,7 +428,8 @@ impl Screen {
     /// The change of `conversation` rings it next, the screen of `who`, and holds what they read of it themselves.
     pub async fn reads(&mut self, rig: &Rig, who: &str, conversation: &str) -> TestResult {
         let rung = self.rung(Duration::from_secs(10)).await?.ok_or("nothing")?;
-        let data = (rung.strip_prefix("event: conversation\ndata: ")).ok_or(rung.clone())?;
+        let data =
+            (rung.strip_prefix("event: conversation\ndata: ")).ok_or_else(|| rung.clone())?;
         let news: Value = serde_json::from_str(data)?;
         let of = format!("/v1/me/conversations/{conversation}");
         let now = json!({

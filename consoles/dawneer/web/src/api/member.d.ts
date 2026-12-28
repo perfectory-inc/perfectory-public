@@ -840,8 +840,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 나의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 글은 싣지 않는다. 신호가 오면 화면이 그 대화를 다시 읽는다.
-         * @description `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `{"conversation_id"}`. `again`: 놓친 신호가 있을 수
+         * 나의 대화가 바뀔 때마다 오는 신호(`text/event-stream`).
+         * @description `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
+         *     실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `again`: 놓친 신호가 있을 수
          *     있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
          *     그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
          *     화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
@@ -1892,7 +1893,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/me/stream`)과 같다. */
+        /**
+         * 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/me/stream`)과 같다.
+         *     다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다.
+         */
         get: operations["staffStream"];
         put?: never;
         post?: never;
@@ -2394,6 +2398,11 @@ export interface components {
             author: null | components["schemas"]["ConversationAuthor"];
             /** @description 바로 내가 썼다. 같은 쪽의 동료가 쓴 글이면 false 다. 지우기는 내가 쓴 글에만 된다. */
             by_me: boolean;
+            /**
+             * Format: uuid
+             * @description 바로 내가 쓴 글이면 보낼 때의 `Idempotency-Key`. 화면은 이것으로 아직 답을 기다리는 제 글과 맞춘다. 아니면 null.
+             */
+            idempotency_key: string | null;
             listing: null | components["schemas"]["ConversationListing"];
             /** @description 우리 쪽이 썼다. */
             mine: boolean;
@@ -2437,6 +2446,24 @@ export interface components {
             unsent: number[];
             /** @description 이 대화의 약속 모두의 지금 상태, 제안한 차례대로. 화면은 이미 받아 둔 글의 것도 이것을 보고 고친다. */
             visits: components["schemas"]["ConversationVisit"][];
+        };
+        /** @description 신호 `conversation` 의 자료. */
+        ConversationNews: {
+            /**
+             * Format: uuid
+             * @description 바뀐 대화.
+             */
+            conversation_id: string;
+            /** @description 그 대화를 지금 읽은 것. 회원의 신호에만 있고, 읽지 못했으면 없다. 없으면 화면이 다시 읽는다. */
+            now?: components["schemas"]["ConversationNow"];
+        };
+        /** @description 바뀐 대화를 지금 읽은 것. 열린 화면은 이것으로 가진 값을 고치고, 다시 읽지 않는다. */
+        ConversationNow: {
+            /** @description 대화, 목록의 한 줄 그대로. */
+            conversation: components["schemas"]["Conversation"];
+            /** @description 가장 새 글 몇 개. 화면이 가진 마지막 글과 맨 앞 글 사이의 순번이 비면 화면이 그 사이를 읽는다. */
+            messages: components["schemas"]["ConversationMessages"];
+            unread: null | components["schemas"]["UnreadNotifications"];
         };
         /** @description 대화의 상대. */
         ConversationOther: {
@@ -7859,13 +7886,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 신호들. */
+            /** @description 신호들. `conversation` 의 자료. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": string;
+                    "text/event-stream": components["schemas"]["ConversationNews"];
                 };
             };
             /** @description 이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다. */
