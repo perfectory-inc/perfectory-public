@@ -172,7 +172,7 @@ function ClaimView({ client, claimId }: { client: DawneerClient; claimId: string
     return (
       <Stack as="section" gap="16">
         {back}
-        <div aria-busy="true" aria-label="인증을 불러오는 중">
+        <div role="progressbar" aria-busy="true" aria-label="인증을 불러오는 중">
           <Skeleton size="block" />
         </div>
       </Stack>

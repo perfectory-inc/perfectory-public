@@ -50,7 +50,7 @@ export function Console({ first, children }: { first: SessionInfo | null | undef
     if (another) window.location.reload();
   }, [another]);
   const { csrf } = held ?? {};
-  // A session's CSRF value is its identity; the time it has left is not.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a session's CSRF value is its identity; the time it has left is not
   const client = useMemo(() => (held ? new DawneerClient(held) : null), [csrf]);
   useEffect(() => {
     // What was refused while signed out is asked again.

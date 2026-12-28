@@ -80,7 +80,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
     return (
       <Stack as="section" gap="16">
         {back}
-        <div aria-busy="true" aria-label="신고를 불러오는 중">
+        <div role="progressbar" aria-busy="true" aria-label="신고를 불러오는 중">
           <Skeleton size="block" />
         </div>
       </Stack>

@@ -202,7 +202,7 @@ export function DocumentView({ client, documentId }: { client: DawneerClient; do
   });
   if (document.isPending)
     return (
-      <div aria-busy="true" aria-label="서류를 불러오는 중">
+      <div role="progressbar" aria-busy="true" aria-label="서류를 불러오는 중">
         <Skeleton size="block" />
       </div>
     );

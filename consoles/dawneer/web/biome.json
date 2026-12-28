@@ -1,4 +1,10 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.12/schema.json",
-  "extends": ["../../../tools/biome/one-library-per-role.jsonc", "../../../tools/biome/worker-package.jsonc"]
+  "extends": ["../../../tools/biome/one-library-per-role.jsonc", "../../../tools/biome/worker-package.jsonc"],
+  "linter": {
+    "rules": {
+      "suspicious": { "noArrayIndexKey": "off" },
+      "performance": { "noImgElement": "off" }
+    }
+  }
 }

@@ -90,7 +90,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
     return (
       <Stack as="section" gap="16">
         {back}
-        <div aria-busy="true" aria-label="매물을 불러오는 중">
+        <div role="progressbar" aria-busy="true" aria-label="매물을 불러오는 중">
           <Skeleton size="block" />
         </div>
       </Stack>

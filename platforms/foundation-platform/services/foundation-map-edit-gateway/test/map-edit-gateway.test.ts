@@ -73,9 +73,16 @@ function upsert(featureId: string, key: string, code = "SYN-0001") {
   });
 }
 
+type Overlay = {
+  hidden_feature_ids: string[];
+  features: { features: unknown[] };
+  latest_change_seq: number;
+  folded_through_change_seq: number;
+};
+
 async function overlay(headers: Record<string, string> = {}) {
   const response = await call("/overlay/complex", { headers: { Origin: origin, ...headers } });
-  return { response, body: response.status === 200 ? await response.json() as Record<string, any> : null };
+  return { response, body: response.status === 200 ? await response.json() as Overlay : null };
 }
 
 describe("overlay of unfolded edits", () => {
