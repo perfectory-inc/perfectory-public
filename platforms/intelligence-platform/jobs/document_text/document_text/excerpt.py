@@ -1,7 +1,7 @@
 """The pages of a notice that a reader opens, cut out as a small PDF of their own: the notice itself stays private.
 
-A page that lists lots with what they are, names a person with an address, or carries a notice served on someone is
-not cut out: `withheld`.
+A page that lists lots with what they are, tells a person's home or birth date, or carries a notice served on someone
+is not cut out: `withheld`. A name alone does not keep a page back: the notice itself names who develops a complex.
 """
 
 from __future__ import annotations
@@ -30,16 +30,13 @@ LOT = re.compile(
 HOME = re.compile(r"\d{2,4}\s?동\s?\d{3,4}\s?호")
 # A gazette prints the next notice on the same page; a plan only says how it would serve one (공시송달방법).
 SERVED = re.compile(r"공\s*시\s*송\s*달\s*공\s*고|청\s*문\s*통\s*지")
-# 성명 is asked of an official, a company or a city too: what follows is a person's when it is a name and nothing else.
-PERSON = re.compile(r"성\s*명\s*[:：]\s*[가-힣]\s?[가-힣]\s?(?![시군])[가-힣]\s*(?:$|[(,·])(?!.*(?:시장|군수|지사|구청장))", re.MULTILINE)
-
 # A gazette's next notice may be a table of people by the year they were born in, the day masked.
 BORN = re.compile(r"생\s*년\s*월\s*일|(?:19|20)\d\d\s?[.\-]\s?\*")
 
 
 def withheld(text: str) -> bool:
     lots = sum(LOT.search(line) is not None for line in text.split("\n"))
-    return lots >= 2 or any(rule.search(text) for rule in (HOME, PERSON, SERVED, BORN)) or person.named(text)
+    return lots >= 2 or any(rule.search(text) for rule in (HOME, SERVED, BORN)) or person.named(text)
 
 
 def lines(text: str) -> list[str]:
