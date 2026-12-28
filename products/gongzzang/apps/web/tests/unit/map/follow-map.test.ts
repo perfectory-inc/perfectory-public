@@ -7,6 +7,8 @@ vi.mock("@/lib/listings/use-find", () => ({ changeFind: vi.fn() }));
 
 let settle = () => {};
 let stop = () => {};
+/** Whether we moved the map, not the visitor. */
+const quiet = { current: false };
 const at = { x: 127.123, y: 36.123 };
 /** Where the corner of the map stands in its own offsets: a map of pictures leaves it behind in a drag. */
 const corner = { x: 0, y: 0 };
@@ -18,6 +20,7 @@ class Point {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  quiet.current = false;
   useMapStore.setState({ me: null, spot: null, box: undefined });
   vi.stubGlobal("naver", {
     maps: {
@@ -48,7 +51,7 @@ beforeEach(() => {
   stop = followMap(
     map,
     document.createElement("div"),
-    { current: false },
+    quiet,
     { lat: 36.123, lon: 127.123, zoom: 15 },
     { current: true },
   );
@@ -72,6 +75,24 @@ it("asks for the listings in sight once the map rests, not before", () => {
   expect(useMapStore.getState().box).toBeUndefined();
   settle();
   expect(useMapStore.getState().box).toBe("127.1230,36.1230,127.1230,36.1230");
+});
+
+it("keeps the list through a move of ours, however often the map says it rests", () => {
+  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+  box.mockReturnValue(new DOMRect(0, 0, 1000, 800));
+  settle();
+  const asked = useMapStore.getState().box;
+  quiet.current = true;
+  // Said again before the move begins.
+  settle();
+  Object.assign(at, { x: 127.123 + 0.2 });
+  settle();
+  settle();
+  expect(useMapStore.getState().box).toBe(asked);
+  Object.assign(at, { x: 127.123 + 0.3 });
+  settle();
+  expect(useMapStore.getState().box).not.toBe(asked);
+  box.mockRestore();
 });
 
 it("counts from the corner the map shows, wherever a drag left its offsets", () => {

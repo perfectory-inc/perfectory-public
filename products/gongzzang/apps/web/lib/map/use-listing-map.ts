@@ -94,14 +94,21 @@ export function followMap(
   addressed: RefObject<boolean>,
 ) {
   let box: Box | null = null;
+  let stood = "";
   const settled = () => {
-    const now = boxOf(map, container);
-    if (!quiet.current || !holds(box, now)) {
-      box = now;
-      useMapStore.setState({ box: textOf(now) });
-    }
-    quiet.current = false;
     const center = map.getCenter() as naver.maps.LatLng;
+    const { clientWidth, clientHeight } = container;
+    const stands = [center.y, center.x, map.getZoom(), clientWidth, clientHeight].join();
+    // It may say so again where it stood: the one move of ours is not forgotten for that, nor taken for the visitor's.
+    if (stands !== stood) {
+      stood = stands;
+      const now = boxOf(map, container);
+      if (!quiet.current || !holds(box, now)) {
+        box = now;
+        useMapStore.setState({ box: textOf(now) });
+      }
+      quiet.current = false;
+    }
     const spot = { lat: center.y, lon: center.x, zoom: map.getZoom() };
     const before = useMapStore.getState();
     if (spot.zoom === start.zoom && near(spot, start) && !before.spot) return;
