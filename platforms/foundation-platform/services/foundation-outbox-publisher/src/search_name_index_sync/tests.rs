@@ -579,14 +579,15 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
 
     write_parcel_copy(&connection, &contract, &source, &[], &at("parcels"))?;
     let land = &contract.deals_by_year;
-    let deals = source(&land.source)?;
+    crate::deals_sync::tests::empty_inputs(&connection, &contract)?;
     connection.execute_batch(&format!(
-        "INSERT INTO {deals} (dataset_slug, deal_ym, row_key, source_record_id, source_line_number, source_snapshot_id, \
-                              ingested_at_utc) VALUES ('{}', '209901', 'a', 'r', 1, '1', '2099-01-01');",
+        "INSERT INTO silver_real_transaction (dataset_slug, deal_ym, row_key, source_record_id, source_line_number, \
+                                              source_snapshot_id, ingested_at_utc) \
+         VALUES ('{}', '209901', 'a', 'r', 1, '1', '2099-01-01');",
         land.kinds["land"]
     ))?;
-    crate::deals_sync::tests::write_years(&connection, land, &deals, dir.path())?;
-    crate::deals_sync::tests::write_mapped(&connection, &contract, &deals, &source, dir.path())?;
+    crate::deals_sync::tests::write_years(&connection, land, dir.path())?;
+    crate::deals_sync::tests::write_mapped(&connection, &contract, dir.path())?;
     crate::deals_sync::tests::write_no_placed(&connection, &contract, &at("placed"))?;
     let refused = crate::nearby_facilities_sync::FacilityFile {
         connection: &connection,
@@ -640,9 +641,9 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             DEAL_YEARS,
             "mapped-land-2099.duckdb",
             "deals-by-year",
-            "mapped: kind VARCHAR, pnu VARCHAR, legal_dong_code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, \
-             land_area_m2 DOUBLE, building_area_m2 DOUBLE, building_type VARCHAR, share_dealing_type VARCHAR, lat DOUBLE, lon DOUBLE, \
-             x INTEGER, y INTEGER, price_basis VARCHAR, sold VARCHAR, price_10k_krw_per_m2 DOUBLE",
+            "mapped: kind VARCHAR, pnu VARCHAR, place_id VARCHAR, legal_dong_code VARCHAR, deal_date DATE, \
+             deal_amount_10k_krw BIGINT, lat DOUBLE, lon DOUBLE, x INTEGER, y INTEGER, price_basis VARCHAR, \
+             sold VARCHAR, price_10k_krw_per_m2 DOUBLE",
         ),
         (
             DEAL_YEARS,

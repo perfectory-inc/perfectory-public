@@ -23,21 +23,20 @@ use anyhow::{bail, ensure, Context};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     input_source::{InputPins, Source},
+    place_door,
+    place_id_join::PLACES_SOURCE,
     real_transaction_placement_stage as placement, real_transaction_versions_stage as versions,
 };
 use foundation_shared_kernel::settings;
 use serde_json::json;
 
-use crate::{
-    gold_versions_commit::current_pins, gold_versions_support::served_edition,
-    kind_versions_build::sido_range,
-};
+use crate::{gold_versions_commit::current_pins, kind_versions_build::sido_range};
 
 /// The tables the export writes, each the query that gives it.
 const WRITTEN: [(&str, &str); 4] = [
     ("masked", "SELECT * FROM masked"),
     ("titles", "SELECT * FROM titles"),
-    ("sub_parcels", "SELECT * FROM sub_parcels"),
+    ("sub_parcels", "SELECT lot, sub_lot FROM sub_parcels"),
     ("pairs", "SELECT * FROM training_pairs"),
 ];
 
@@ -118,7 +117,8 @@ async fn export(
     let mut pins = BTreeMap::new();
     for input in [
         placement::RT_SOURCE,
-        placement::PARCEL_SOURCE,
+        PLACES_SOURCE,
+        place_door::NUMBERS_SOURCE,
         placement::LAND_SOURCE,
         placement::TITLE_SOURCE,
         placement::OWNERSHIP_SOURCE,
@@ -139,8 +139,6 @@ async fn export(
         Err(unbuilt) => bail!("{unbuilt}: a history is not read in its place"),
     }
 
-    let edition = served_edition(&catalog).await?;
-
     // DuckDB's own files beside the export, not in it.
     let work = output
         .parent()
@@ -153,13 +151,14 @@ async fn export(
         catalog: LAKEHOUSE_CATALOG,
         pins: &pins,
     };
-    versions::code_tables_into(connection, &source)?;
+    placement::code_tables_into(connection, &source)?;
     // shortcut: [scale-ledger S45] every deal of the nation is read (a deal names no PNU before it is placed); a deal
     // outside the 시도 meets no candidate. Narrow by its address's code if the read outgrows the task.
     placement::deal_rows_into(connection, &source, "deals_raw")?;
     for (at, (sido, rows)) in ranges.iter().enumerate() {
+        place_door::place_numbers_into(connection, &source, rows)?;
         for (input, table) in placement::PNU_INPUTS {
-            placement::pnu_rows_into(connection, &source, input, table, &edition, rows)?;
+            placement::pnu_rows_into(connection, &source, input, table, rows)?;
         }
         versions::candidates(connection)?;
         if at == 0 {
@@ -203,9 +202,7 @@ async fn export(
         shares.insert(dataset, json!(share));
     }
     let sido: Vec<&str> = ranges.iter().map(|(sido, _)| sido.as_str()).collect();
-    Ok(
-        json!({"scoring_pairs": {"sido": sido, "edition": edition, "rows": counts, "kept_share": shares}}),
-    )
+    Ok(json!({"scoring_pairs": {"sido": sido, "rows": counts, "kept_share": shares}}))
 }
 
 #[cfg(test)]

@@ -46,7 +46,7 @@ pub(crate) const NUMBERS: &str = "numbers";
 
 /// [`other_codes_sql`] of the read, and the numbers it adds: each no place has held as written, with the place that has it
 /// under the 동's code the registry knows (the columns of [`NUMBERS`]).
-const OTHER_CODES: &str = "other_codes";
+pub(crate) const OTHER_CODES: &str = "other_codes";
 const OTHER_NUMBERS: &str = "other_numbers";
 
 /// The numbers of the places that have held more than one, each with its place and whether the place shows it.
@@ -76,6 +76,75 @@ pub fn other_codes_sql(codes: &str, numbers: &str) -> String {
     )
 }
 
+/// The rows of `numbers` under the other codes of their 동, as SQL in the columns of `numbers`.
+///
+/// Each `pnu` is one no place has held as written, on the row of the place that has it under the code the registry knows;
+/// `codes` holds [`other_codes_sql`]'s rows.
+pub(crate) fn other_numbers_sql(numbers: &str, codes: &str) -> String {
+    format!(
+        "SELECT o.* FROM (\
+           SELECT n.* REPLACE (c.code || substr(n.pnu, 11, 9) AS pnu) \
+           FROM {numbers} n JOIN {codes} c ON c.held = substr(n.pnu, 1, 10)) o \
+         ANTI JOIN (\
+           SELECT pnu FROM {numbers} WHERE substr(pnu, 1, 10) IN (SELECT code FROM {codes})) held \
+         ON held.pnu = o.pnu"
+    )
+}
+
+/// `place_id, pnu, scope` of the standing places at `source`, `pnu` the number each shows, as SQL.
+fn standing_sql(connection: &Connection, source: &Source<'_>) -> anyhow::Result<String> {
+    let places = current_lines_sql(
+        connection,
+        source,
+        PLACES_SOURCE,
+        &["scope", "place_id", "status", "current_code"],
+        "unit = 'parcel'",
+    )?;
+    Ok(format!(
+        "SELECT place_id, current_code AS pnu, scope FROM ({places}) \
+         WHERE status = 'current' AND current_code IS NOT NULL"
+    ))
+}
+
+/// `pnu, place_id, place_unit` of every number at `source`, as SQL.
+fn every_number_sql(connection: &Connection, source: &Source<'_>) -> anyhow::Result<String> {
+    current_lines_sql(
+        connection,
+        source,
+        NUMBERS_SOURCE,
+        &["pnu", "place_id", "place_unit"],
+        "TRUE",
+    )
+}
+
+/// Leaves `place_numbers`, the lines of [`DOOR`] that `within` keeps (a condition on `pnu` and `place_id`), for what
+/// reads a few numbers and builds no table by itself.
+///
+/// # Errors
+/// Returns an error when `source` does not pin a table or `DuckDB` cannot read it.
+pub fn place_numbers_into(
+    connection: &Connection,
+    source: &Source<'_>,
+    within: &str,
+) -> anyhow::Result<()> {
+    let numbers = format!("({})", every_number_sql(connection, source)?);
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE asked_codes AS {codes}; \
+             CREATE OR REPLACE TABLE place_numbers AS \
+               SELECT n.pnu, n.place_id, s.pnu AS shown_pnu FROM (\
+                 SELECT * FROM (\
+                   SELECT pnu, place_id FROM {numbers} UNION ALL SELECT pnu, place_id FROM ({others})) \
+                 WHERE {within}) n \
+               JOIN ({standing}) s USING (place_id); \
+             DROP TABLE asked_codes;",
+            codes = other_codes_sql(&source.of(CODES_SOURCE.as_str())?, &numbers),
+            others = other_numbers_sql(&numbers, "asked_codes"),
+            standing = standing_sql(connection, source)?,
+        ))
+        .context("the places of the numbers asked")
+}
+
 /// Every file of the spool `name` under `dir_text`.
 fn spooled(dir_text: &str, name: &str) -> String {
     format!("read_parquet('{dir_text}/{name}/*/*.parquet', hive_partitioning = false)")
@@ -92,24 +161,8 @@ pub(crate) fn spool_places(
     suffix: &str,
     dir_text: &str,
 ) -> anyhow::Result<BTreeMap<String, u64>> {
-    let places = current_lines_sql(
-        connection,
-        source,
-        PLACES_SOURCE,
-        &["scope", "place_id", "status", "current_code"],
-        "unit = 'parcel'",
-    )?;
-    let places = format!(
-        "SELECT place_id, current_code AS pnu, scope FROM ({places}) \
-         WHERE status = 'current' AND current_code IS NOT NULL"
-    );
-    let numbers = current_lines_sql(
-        connection,
-        source,
-        NUMBERS_SOURCE,
-        &["pnu", "place_id", "place_unit"],
-        "TRUE",
-    )?;
+    let places = standing_sql(connection, source)?;
+    let numbers = every_number_sql(connection, source)?;
     let mut read_millis = BTreeMap::new();
     for (table, name, query, born) in [
         (PLACES_SOURCE, SERVED, places, "scope"),
@@ -132,14 +185,9 @@ pub(crate) fn spool_places(
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE {codes} AS {other}; \
-             CREATE OR REPLACE TEMP VIEW {OTHER_NUMBERS}{suffix} AS \
-               SELECT o.pnu, o.place_id, o.place_unit FROM (\
-                 SELECT c.code || substr(n.pnu, 11, 9) AS pnu, n.place_id, n.place_unit \
-                 FROM {numbers} n JOIN {codes} c ON c.held = substr(n.pnu, 1, 10)) o \
-               ANTI JOIN (\
-                 SELECT pnu FROM {numbers} WHERE substr(pnu, 1, 10) IN (SELECT code FROM {codes})) held \
-               ON held.pnu = o.pnu;",
-            other = other_codes_sql(&source.of(CODES_SOURCE.as_str())?, &numbers)
+             CREATE OR REPLACE TEMP VIEW {OTHER_NUMBERS}{suffix} AS {others};",
+            other = other_codes_sql(&source.of(CODES_SOURCE.as_str())?, &numbers),
+            others = other_numbers_sql(&numbers, &codes),
         ))
         .context("the other codes of the 동 the registry knows")?;
     read_millis.insert(CODES_SOURCE.to_string(), elapsed(at));
