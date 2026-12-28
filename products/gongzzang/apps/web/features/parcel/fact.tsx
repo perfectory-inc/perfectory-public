@@ -31,6 +31,9 @@ export type Said = {
 /** The parcel the panel is open on: its number, its own document, and the place its number stands for once read, or null. */
 export type Parcel = { pnu: string; data: ParcelDocument; place: Place | null | undefined };
 
+/** The same with what several of its reads say together. */
+export type ReadParcel = Parcel & { floorArea: number | undefined };
+
 /** The names of a fact's words. */
 type WordOf<Id extends keyof ParcelWords> = Parameters<
   ReturnType<typeof useTranslations<`parcel.${Id}`>>["has"]
@@ -57,7 +60,7 @@ export interface ParcelFact<Answer = unknown, Id extends keyof ParcelWords = key
   fold?: {
     under: (typeof FOLDS)[number];
     /** Null when the parcel has nothing of it. `answer` is undefined when the read failed; `t` reads its own words. */
-    say(answer: Answer | undefined, parcel: Parcel, t: Words<Id>): Said | null;
+    say(answer: Answer | undefined, parcel: ReadParcel, t: Words<Id>): Said | null;
   };
 }
 
