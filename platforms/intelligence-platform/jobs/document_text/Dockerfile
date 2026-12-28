@@ -37,8 +37,6 @@ COPY intelligence-platform/config/ksic-divisions.json /opt/intelligence/config/k
 COPY intelligence-platform/jobs/document_text/document_text /opt/intelligence/jobs/document_text/document_text
 # The 지목 table the fact rules read (SSOT 14), at the path it has beside this platform in the repo.
 COPY foundation-platform/config/land-categories.contract.json /opt/foundation-platform/config/land-categories.contract.json
-# What a person's name is written with, which the appraisal's pages are read by.
-COPY foundation-platform/config/person-name-words.contract.json /opt/foundation-platform/config/person-name-words.contract.json
 
 USER intelligence
 WORKDIR /opt/intelligence/jobs/document_text

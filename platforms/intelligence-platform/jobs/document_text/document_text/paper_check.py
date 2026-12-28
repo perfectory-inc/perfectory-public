@@ -3,7 +3,7 @@
     python -m document_text.paper_check --plan plan.jsonl --out checked.jsonl --cut folder [--jobs N]
 
 A plan line is one file: its hash, its format, whether its sale calls it an appraisal and the address its bytes are fetched
-from. An appraisal names its owner and is bound with the debtor's papers, so the pages of it that may be shown
+from. An appraisal is bound with the debtor's papers, so the pages of it that may be shown
 (`appraisal.py`) are cut into `folder` as a file of their own. An output line says `shown` with the file that is, `withheld` (a page tells who a person is; the reading ends there), `unread` (a page could not be read, so nothing is
 known of it) or `unreachable` (it did not download, which says nothing of the file).
 """
