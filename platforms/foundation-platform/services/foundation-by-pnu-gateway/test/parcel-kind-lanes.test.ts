@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { Miniflare } from "miniflare";
 import { afterEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
-import { LANES, resolveLane } from "../src/lane";
+import { LANES, PAUSED, resolveLane } from "../src/lane";
 import { subjectOfLane } from "../src/schemas";
 import { startGateway } from "./miniflare";
 import { placesKey, placesPack } from "./places";
@@ -118,6 +118,25 @@ describe("a kind lane on the parcel host", () => {
     expect((await read(PARCEL.request_path.prefix)).status).toBe(404);
     const capabilities = await runtime.dispatchFetch(`https://catalog.example.test${ENERGY!.capabilities}`);
     expect(((await capabilities.json()) as { unit: string }).unit).toBe("parcel-energy-by-pnu");
+  });
+
+  it.each([...PAUSED])("refuses the paused %s with an answer nobody keeps, whatever its packs hold", async (name) => {
+    const lane = LANES.find((one) => one.name === name)!;
+    for (const preview of [false, true]) {
+      runtime = await start(preview);
+      await places();
+      await put(lane.manifestObject, manifest(lane.unit, true));
+      await put(packKey(lane.packRoot), await pack());
+      for (const query of ["", "?packs=g1", "?packs=g1-ra1"]) {
+        const answer = await runtime.dispatchFetch(`https://catalog.example.test${lane.prefix}${PNU}${query}`);
+        expect(answer.status).toBe(403);
+        expect(answer.headers.get("Cache-Control")).toBe("no-store");
+        expect(answer.headers.get(PACK_POLICY.read_path.outage_header)).toBe("paused");
+        expect(await answer.text()).toBe("");
+      }
+      await runtime.dispose();
+      runtime = undefined;
+    }
   });
 
   it("a preview serves a lane's unpublished generation before the lane has any manifest", async () => {
