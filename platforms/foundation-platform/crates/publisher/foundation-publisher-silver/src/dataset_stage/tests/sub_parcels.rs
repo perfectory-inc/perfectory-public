@@ -1,9 +1,8 @@
 //! The sub-parcel rules on synthetic inputs (PNUs under `99999`): a link reaches both of its
-//! parcels, an unserved end has no document, a row naming its own parcel is no link, a null PNU keeps
-//! the provider's 지번, a row with no 대지 PNU still reaches its 부속 지번, only a register's newest
-//! vintage counts, the bound, a renumbered code at either end, the bytes Spark writes, and the
-//! partial diff that reaches a parcel a register left, and the document's fields as the schema
-//! registry records them. The national judgement against the Spark job was its takeover verdict.
+//! parcels, an end no place holds has no document and is shown by the number its source wrote, a row naming its own
+//! parcel by any of its numbers is no link, a null PNU keeps the provider's 지번, a row with no 대지 PNU still reaches
+//! its 부속 지번, only a register's newest vintage counts, the bound, a former number at either end, the bytes, the
+//! partial diff that reaches a parcel a register left, and the document's fields as the schema registry records them.
 
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
@@ -11,12 +10,14 @@ use sha2::{Digest, Sha256};
 use crate::{
     dataset_stage::DatasetStage,
     kind_versions_stage::{read_for_test, KindVersionsStage},
+    place_door::test_places,
 };
 
 const EDITION: &str = "synthetic__parcel-209906";
 const DONG: &str = "9999910100";
-/// A served parcel under the code a reorganization renumbered 10200 into.
+/// The number a renumbered place shows, and the one it had before.
 const MOVED: &str = "9999910300100040000";
+const MOVED_BEFORE: &str = "9999910200100040000";
 
 /// The entries a direction lists.
 const ENTRY_BOUND: u32 = 100;
@@ -42,15 +43,15 @@ fn row(site: Option<&str>, sub: Option<&str>, key: &str, sub_bon: &str, vintage:
 }
 
 fn load(connection: &Connection, rows: &[String]) -> anyhow::Result<()> {
-    connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
-    let (site, annex, unserved) = (pnu(1), pnu(2), pnu(3));
-    let places = crate::place_id_join::test_places(&[&site, &annex, MOVED], &[&unserved]);
+    let (site, annex) = (pnu(1), pnu(2));
+    // Lot 3 is no standing place's.
+    let places = test_places(&[
+        ("P-SITE", DONG, &[&site]),
+        ("P-ANNEX", DONG, &[&annex]),
+        ("P-MOVED", "9999910200", &[MOVED, MOVED_BEFORE]),
+    ]);
     connection.execute_batch(&format!(
         "{places} \
-         CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
-           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
-         INSERT INTO silver_legal_dong_code_change VALUES \
-           ('pair', '9999910200', '9999910300', 'eupmyeondong', '2099-01-01', 'official:x'); \
          CREATE OR REPLACE TABLE silver_building_register_sub_parcel (mgmt_key VARCHAR, \
            register_kind_name VARCHAR, sigungu_cd VARCHAR, bjdong_cd VARCHAR, san_gubun VARCHAR, \
            bonbeon VARCHAR, bubeon VARCHAR, sub_sigungu_cd VARCHAR, sub_bjdong_cd VARCHAR, \
@@ -77,7 +78,7 @@ fn entry(key: &str, other: Option<&str>, jibun: &str) -> String {
     )
 }
 
-/// Reads `rows` as a new build does and builds every PNU.
+/// Reads `rows` as a new build does and builds every place.
 fn build_all(
     connection: &Connection,
     rows: &[String],
@@ -94,7 +95,7 @@ fn build_all(
 }
 
 #[test]
-fn a_link_reaches_both_parcels_in_spark_s_bytes() -> anyhow::Result<()> {
+fn a_link_reaches_both_parcels() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     let (site, annex, unserved) = (pnu(1), pnu(2), pnu(3));
     load(
@@ -117,8 +118,8 @@ fn a_link_reaches_both_parcels_in_spark_s_bytes() -> anyhow::Result<()> {
         ],
     )?;
     let read = read_for_test(folder()?, &connection, EDITION, "")?;
-    // Served PNUs; the entries on them: four on the 대지 as the 대지 (the self link among them), and
-    // two on a served 부속 지번 (the annex, and the self link's other end, the 대지 again). The
+    // The places; the entries on them: four on the 대지 as the 대지 (the self link among them), and
+    // two on a standing 부속 지번 (the annex, and the self link's other end, the 대지 again). The
     // build leaves the self link out.
     assert_eq!((read.served_parcels, read.rows), (3, 6));
     folder()?.build(
@@ -146,9 +147,8 @@ fn a_link_reaches_both_parcels_in_spark_s_bytes() -> anyhow::Result<()> {
         entry("synthetic-1", Some(&site), "99999-10100-0-0001-0000"),
     );
     assert_eq!(rows[1].1, annex_document);
-    // Spark's row_digest: to_json of the content columns, the null attached_via left out.
     let content = format!(
-        "{{\"pnu\":\"{site}\",\"sub_parcels_json\":{}}}",
+        "{{\"sub_parcels_json\":{},\"place_id\":\"P-SITE\",\"pnu\":\"{site}\",\"place_unit\":\"{DONG}\"}}",
         serde_json::to_string(&site_document)?
     );
     assert_eq!(
@@ -264,26 +264,33 @@ fn more_links_than_the_bound_keep_the_bound_and_count_all() -> anyhow::Result<()
     Ok(())
 }
 
-/// Either end keyed under 10200 is read under the served 10300: the 부속 지번 here, the 대지 in the
-/// second row (whose own 부속 지번 is the served 대지 of the first).
+/// Either end written by a former number is its place's: the 부속 지번 here, the 대지 in the second row (whose own
+/// 부속 지번 is the annex). The third names one place by two of its numbers.
 #[test]
-fn both_ends_of_a_row_follow_a_renumbering() -> anyhow::Result<()> {
+fn a_former_number_at_either_end_is_its_place() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     let rows = build_all(
         &connection,
         &[
             row(
                 Some(&pnu(1)),
-                Some("9999910200100040000"),
+                Some(MOVED_BEFORE),
                 "synthetic-1",
                 "0004",
                 "202610",
             ),
             row(
-                Some("9999910200100040000"),
+                Some(MOVED_BEFORE),
                 Some(&pnu(2)),
                 "synthetic-2",
                 "0002",
+                "202610",
+            ),
+            row(
+                Some(MOVED_BEFORE),
+                Some(MOVED),
+                "synthetic-3",
+                "0004",
                 "202610",
             ),
         ],
@@ -340,7 +347,7 @@ fn a_partial_run_reaches_the_parcel_a_register_left() -> anyhow::Result<()> {
     // The annex is rebuilt and has no document left: the diff marks it removed.
     let pnus: Vec<String> = built(&connection)?.into_iter().map(|row| row.0).collect();
     assert_eq!(pnus, [site, MOVED.to_owned()]);
-    // Nothing changed: no PNU to rebuild.
+    // Nothing changed: no place to rebuild.
     read_for_test(folder()?, &connection, EDITION, "_old")?;
     assert_eq!(
         crate::kind_versions_stage::changed_for_test(folder()?, &connection)?,
@@ -349,8 +356,8 @@ fn a_partial_run_reaches_the_parcel_a_register_left() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The base side of a partial run is the Silver that moved and nothing else (the served parcels and
-/// the code changes are the new side's), and the changed PNUs are found once, from the two spools.
+/// The base side of a partial run is the Silver that moved and nothing else (the places and their numbers are the new
+/// side's), and the changed places are found once, from the two spools.
 #[test]
 fn a_partial_run_reads_the_base_of_the_moved_silver_only() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
@@ -377,7 +384,7 @@ fn a_partial_run_reads_the_base_of_the_moved_silver_only() -> anyhow::Result<()>
         &base,
         &new,
     )?;
-    // The step of the one Silver, and no second read of the served parcels.
+    // The step of the one Silver, and no second read of the places.
     assert_eq!(read.compared, ["links"]);
     assert!(read.sidos.is_empty());
     assert_eq!(targets, 3);
@@ -389,7 +396,7 @@ fn a_partial_run_reads_the_base_of_the_moved_silver_only() -> anyhow::Result<()>
     )?;
     let pnus: Vec<String> = built(&connection)?.into_iter().map(|row| row.0).collect();
     assert_eq!(pnus, [site, MOVED.to_owned()]);
-    // The same rows on both sides: no PNU is named.
+    // The same rows on both sides: no place is named.
     let (_, unchanged) = crate::kind_versions_stage::partial_for_test(
         folder()?,
         &connection,

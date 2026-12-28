@@ -40,6 +40,7 @@ pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
 const KEYED_BY_PLACE: &[&str] = &[
     "gold.building_panel",
     "gold.parcel_factories",
+    "gold.parcel_sub_parcels",
     "gold.unit_price",
 ];
 /// The partition column a replaced Gold has per commit, which its versions table drops.

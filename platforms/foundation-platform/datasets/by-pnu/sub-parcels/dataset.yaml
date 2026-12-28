@@ -1,6 +1,6 @@
 # 부속지번. 대장 한 줄이 두 필지에 걸린다: 대장의 대지와, 그 건물이 함께 선 다른 필지.
 table: gold.parcel_sub_parcel
-key: [pnu]
+key: [place_id]
 split: sido
 steps:
   links:
@@ -23,5 +23,5 @@ steps:
           - sub_bonbeon
           - sub_bubeon
     sql: links.sql
-    columns: [direction, mgmt_key, register_kind_name, other_pnu, other_jibun]
+    columns: [direction, mgmt_key, register_kind_name, other_place_id, other_pnu, other_jibun]
 sql: document.sql

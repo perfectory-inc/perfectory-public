@@ -62,7 +62,7 @@ fn sql_that_reads_what_the_definition_does_not_give_is_refused() {
 }
 
 #[test]
-fn a_step_reads_the_columns_it_names_and_how_parcels_were_renumbered_alone() {
+fn a_step_reads_the_columns_it_names_and_the_door_to_another_lot_alone() {
     let definition = include_str!("../../../../../datasets/by-pnu/sub-parcels/dataset.yaml");
     let of = |definition: &str, step: &'static str| {
         DatasetStage::of(
@@ -70,20 +70,25 @@ fn a_step_reads_the_columns_it_names_and_how_parcels_were_renumbered_alone() {
             &[("document.sql", "SELECT * FROM links"), ("links.sql", step)],
         )
     };
-    let taken = "SELECT * FROM sub_parcels LEFT JOIN renumbering ON src = pnu";
+    let taken = "SELECT * FROM sub_parcels LEFT JOIN door ON door.pnu = sub_pnu";
     assert!(of(definition, taken).is_ok());
-    let follows = "SELECT * FROM sub_parcels LEFT JOIN relabelled USING (pnu)";
-    assert!(of(definition, follows).is_ok());
+    for refused in [
+        "SELECT * FROM sub_parcels LEFT JOIN renumbering ON src = pnu",
+        "SELECT * FROM sub_parcels LEFT JOIN relabelled USING (pnu)",
+        "SELECT * FROM links",
+        "SELECT * FROM served",
+    ] {
+        assert!(of(definition, refused).is_err(), "{refused}");
+    }
+    let document = "SELECT * FROM links LEFT JOIN door USING (pnu)";
     assert!(
         DatasetStage::of(
             definition,
-            &[("document.sql", follows), ("links.sql", taken)]
+            &[("document.sql", document), ("links.sql", taken)]
         )
         .is_err(),
-        "the document's SQL reads no parcel's other number"
+        "the document's SQL reads no lot's other number"
     );
-    assert!(of(definition, "SELECT * FROM links").is_err());
-    assert!(of(definition, "SELECT * FROM served").is_err());
     for (from, to) in [
         ("  links:", "  renumbering:"),
         ("      sub_parcels:", "      source:"),
