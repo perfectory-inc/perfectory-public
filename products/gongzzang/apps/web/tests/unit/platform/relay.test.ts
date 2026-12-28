@@ -166,6 +166,35 @@ describe("a call that is let by", () => {
     }
   });
 
+  it("ends the news of a browser that signed out before another word of it is let by", async () => {
+    const still = "event: still\ndata: {}\nid: 1\n\n";
+    const word = 'event: conversation\ndata: {"conversation_id":"x"}\nid: 2\n\n';
+    let say = (_: string) => {};
+    const left = vi.fn();
+    const body = new ReadableStream({
+      start: (out) => {
+        say = (text) => out.enqueue(new TextEncoder().encode(text));
+      },
+      cancel: left,
+    });
+    upstream.mockResolvedValue(
+      new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    );
+    const heard = (await ask("GET", "/v1/me/stream")).body?.getReader();
+    const next = async (text: string) => {
+      say(text);
+      const { done, value } = (await heard?.read()) ?? {};
+      return done ? "over" : new TextDecoder().decode(value);
+    };
+    expect(await next(word)).toBe(word);
+    expect(web.read.mock.calls).toEqual([["cookie_1"]]);
+    signedInAs(null);
+    expect(await next(still)).toBe(still);
+    expect(web.read).toHaveBeenCalledTimes(1);
+    expect(await next(still + word)).toBe("over");
+    await vi.waitFor(() => expect(left).toHaveBeenCalled());
+  });
+
   it("gives a file back as it came, and lets nothing in it run", async () => {
     upstream.mockResolvedValue(
       new Response(new Uint8Array([1, 2, 3]), {
