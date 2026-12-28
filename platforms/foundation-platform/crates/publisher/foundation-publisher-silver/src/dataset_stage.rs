@@ -28,7 +28,7 @@ use crate::{
         current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX,
         CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
     },
-    place_door::{CODES_SOURCE, DOOR, NUMBERS_SOURCE},
+    place_door::{CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
     place_id_join::{official_pnus_sql, BRIDGE_SOURCE},
     row_fold::{changed_keys_sql, content_columns},
 };
@@ -41,11 +41,8 @@ pub const CODE_VERSION: &str = "1";
 const WRITTEN_HERE: [&str; 4] = ["attached_via", "place_id", "place_unit", "place_code_until"];
 
 /// The tables the driver and this module leave beside the inputs: no input takes one's name.
-const TAKEN_NAMES: [&str; 10] = [
+const TAKEN_NAMES: [&str; 7] = [
     "source",
-    "served",
-    "numbers",
-    DOOR,
     "document",
     "places",
     "built",
@@ -456,8 +453,9 @@ pub(crate) fn is_free(name: &str) -> anyhow::Result<()> {
         name.bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
             && name.starts_with(|first: char| first.is_ascii_lowercase())
-            && !TAKEN_NAMES.contains(&name),
-        "the input name {name:?} is not lowercase letters and _, or is one of {TAKEN_NAMES:?}"
+            && !TAKEN_NAMES.contains(&name)
+            && !DOOR_NAMES.contains(&name),
+        "the input name {name:?} is not lowercase letters and _, or is one of {TAKEN_NAMES:?} and {DOOR_NAMES:?}"
     );
     Ok(())
 }
