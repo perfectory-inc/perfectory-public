@@ -483,7 +483,7 @@ impl ObjectDataset {
     /// (`crate::silver_load_pass::PassRows::current`): the rows whose key is new or whose content changed, and of a whole
     /// list a marker for each current key it does not hold; of a table that appends whole lists, every row of a list that
     /// is new or changed ([`changed_editions_of`]). `rederived`: the object is read again under a new code
-    /// version, so a row the table holds a newer answer of is not one ([`changed_of`]).
+    /// version, so a row or a list the table holds a newer answer of is not one.
     ///
     /// # Errors
     /// The table keeps neither a newest row per key nor the newest list, or a `DuckDB` failure.
@@ -511,7 +511,13 @@ impl ObjectDataset {
             return Ok(ObjectChanges { rows, removed });
         }
         if lists_per(self.contract).is_some() {
-            let rows = changed_editions_of(stage, self.contract, Some(current), ROWS, CHANGES)?;
+            let rows = changed_editions_of(
+                stage,
+                self.contract,
+                Some(current),
+                (ROWS, CHANGES),
+                rederived,
+            )?;
             return Ok(ObjectChanges { rows, removed: 0 });
         }
         let mut compared = table_key(self.contract)?;

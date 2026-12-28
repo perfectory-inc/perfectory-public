@@ -68,8 +68,8 @@ fn a_table_named_with_a_clause_after_it_gives_only_the_groups_whose_list_moved(
         // As the load names the table: a clause after the name (`AT (VERSION => n)` there), which
         // takes no alias.
         Some("table_rows TABLESAMPLE (100 PERCENT)"),
-        "staged_rows",
-        "changed_rows",
+        ("staged_rows", "changed_rows"),
+        false,
     )?;
     assert_eq!(changed, 3);
     let cases: Vec<String> = stage
@@ -78,6 +78,45 @@ fn a_table_named_with_a_clause_after_it_gives_only_the_groups_whose_list_moved(
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     assert_eq!(cases, ["2099타경99997", "2099타경99998"]);
+    Ok(())
+}
+
+/// A re-derivation reads A's older list again, and B's, which the table holds twice, the second load a row shorter.
+#[test]
+fn a_list_read_again_is_appended_only_where_it_is_the_newest_and_differs() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    table(
+        &stage,
+        "table_rows",
+        "('2099타경99999', 1, '2099타경99991', 'e1'), ('2099타경99999', 1, '2099타경99992', 'e2'), \
+         ('2099타경99998', 1, '2099타경99993', 'e1'), ('2099타경99998', 2, '2099타경99994', 'e1')",
+    )?;
+    stage.connection().execute_batch(
+        "INSERT INTO table_rows SELECT * REPLACE (TIMESTAMPTZ '2099-01-02 00:00:00+00' AS ingested_at_utc) \
+         FROM table_rows WHERE related_case_no = '2099타경99993'",
+    )?;
+    let appended = |rows: &str, rederived: bool| -> anyhow::Result<u64> {
+        table(&stage, "staged_rows", rows)?;
+        changed_editions_of(
+            &stage,
+            contract()?,
+            Some("table_rows"),
+            ("staged_rows", "changed_rows"),
+            rederived,
+        )
+    };
+    let older = "('2099타경99999', 1, '2099타경99991', 'e1')";
+    assert_eq!(appended(older, true)?, 0);
+    assert_eq!(appended(older, false)?, 1, "a late read is history");
+    assert_eq!(
+        appended("('2099타경99998', 1, '2099타경99993', 'e1')", true)?,
+        0
+    );
+    assert_eq!(
+        appended("('2099타경99998', 1, '2099타경99995', 'e1')", true)?,
+        1
+    );
     Ok(())
 }
 
