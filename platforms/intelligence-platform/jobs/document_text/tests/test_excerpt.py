@@ -22,7 +22,7 @@ class ExcerptTest(unittest.TestCase):
         self.addCleanup(drawn.stop)
 
     def test_a_page_is_withheld_for_what_is_drawn_on_it_and_not_in_its_text(self) -> None:
-        said = {1: "제조업", 2: LEDGER + "\n3 99-3 답 89 합성인", 3: "주소 999동 9999호", 4: "중로 10 도로 37\n소로 10 도로 37"}
+        said = {1: "제조업", 2: LEDGER + "\n3 99-3 답 89 합성인", 3: "주소 999동 9999호", 4: "중로 10 도로 37\n" * 3}
         with unittest.mock.patch.object(excerpt, "read_scan", said.get):
             self.assertEqual(list(excerpt.kept(Path("x"), ["제조업"] * 4, [1, 2, 3, 4])), [(1, True), (2, False), (3, False), (4, True)])
 
