@@ -10,8 +10,8 @@ import json
 import subprocess
 from functools import partial
 
-from foundation_dagster import (collect_lane, deals_comparison, document_comparison, door_comparison, shape_comparison,
-                                unplaced_titles)
+from foundation_dagster import (building_comparison, collect_lane, deals_comparison, document_comparison, door_comparison,
+                                shape_comparison, unplaced_titles)
 
 NAME = "contract_check"
 OP = f"{NAME}_judge"
@@ -19,7 +19,7 @@ OP = f"{NAME}_judge"
 # answer is read.
 ONCE = {door_comparison.NUMBERS: door_comparison.ask, unplaced_titles.TITLES: unplaced_titles.ask,
         shape_comparison.EDITIONS: shape_comparison.ask, document_comparison.ASKED_WITH: document_comparison.ask,
-        **deals_comparison.ONCE}
+        **deals_comparison.ONCE, **building_comparison.ONCE}
 
 
 def writers():
