@@ -6,12 +6,13 @@
 //! document admits no kind is the record that the complex's facts left the panel, so it yields no
 //! entry here and the profile carries no `document_facts`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::{ensure, Context};
+use foundation_shared_kernel::Sha256Hex;
 use lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS;
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
 use foundation_publisher_silver::duckdb_parquet_stage::rows_at;
@@ -45,6 +46,29 @@ pub(super) fn current(
     )
 }
 
+/// The front's own list of the files it serves nobody: the first twelve digits of the SHA-256 of each one's name.
+#[derive(Deserialize)]
+struct Unserved {
+    files: HashSet<String>,
+}
+
+const UNSERVED: &str = include_str!("../../../foundation-by-pnu-gateway/src/originals.json");
+
+/// Takes an excerpt the front serves nobody out of `kind`: a link to it opens nothing.
+fn without_unserved(kind: &mut JsonMap<String, JsonValue>, unserved: &Unserved) {
+    let closed = kind
+        .get("excerpt")
+        .and_then(|excerpt| excerpt["sha256"].as_str())
+        .is_some_and(|name| {
+            unserved
+                .files
+                .contains(&Sha256Hex::of(name.as_bytes()).as_str()[..12])
+        });
+    if closed {
+        kind.remove("excerpt");
+    }
+}
+
 /// The newest row per complex, decoded; complexes whose newest row admits no kind are left out.
 pub(super) fn newest_per_complex(
     rows: &[JsonMap<String, JsonValue>],
@@ -57,6 +81,8 @@ pub(super) fn newest_per_complex(
     }
     // Two rows of one complex from one run tie, and the rule refuses them.
     let current = GOLD_COMPLEX_DOCUMENT_FACTS.current_rows(rows)?;
+    let unserved: Unserved =
+        serde_json::from_str(UNSERVED).context("the front's list of files it serves nobody")?;
     let mut facts = HashMap::with_capacity(current.len());
     for row in current {
         let code = text(row, "official_complex_code")?.to_owned();
@@ -75,13 +101,17 @@ pub(super) fn newest_per_complex(
         if kinds.is_empty() {
             continue;
         }
+        let mut kinds = kinds.clone();
+        for kind in kinds.values_mut().filter_map(JsonValue::as_object_mut) {
+            without_unserved(kind, &unserved);
+        }
         facts.insert(
             code,
             DocumentFacts {
                 table: table.to_owned(),
                 iceberg_snapshot_id: iceberg_snapshot_id.to_owned(),
                 run_id: text(row, "run_id")?.to_owned(),
-                kinds: kinds.clone(),
+                kinds,
             },
         );
     }
@@ -362,6 +392,18 @@ mod tests {
             assert_eq!(unread["notice"]["notice_number"], "n");
             assert!(unread.get("total_m2").is_none() && unread.get("excerpt").is_none());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_excerpt_the_front_serves_nobody_is_not_named() -> anyhow::Result<()> {
+        let mut read = read();
+        // The entry the front's list keeps for tests.
+        read["industry_page"]["excerpt"]["sha256"] = json!("9".repeat(64));
+        let kinds = given(&read, "1100.00", "p-210001")?;
+        assert!(kinds["industries"].get("excerpt").is_none());
+        assert_eq!(kinds["industries"]["notice"]["notice_number"], "n");
+        assert_eq!(kinds["land_use"]["excerpt"]["first_page"], 4);
         Ok(())
     }
 
