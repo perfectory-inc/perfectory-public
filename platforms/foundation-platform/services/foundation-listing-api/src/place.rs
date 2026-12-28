@@ -82,8 +82,6 @@ struct Place {
     /// draws none there.
     now_at: Option<String>,
     current_code: Option<String>,
-    /// Of a parcel standing today alone.
-    document: Option<String>,
     lat: Option<f64>,
     lon: Option<f64>,
     enclosing_complex_id: Option<String>,
@@ -94,7 +92,7 @@ impl Place {
     fn number(&self) -> Option<String> {
         self.current_code
             .clone()
-            .filter(|_| self.document.is_some())
+            .filter(|_| self.status == "current")
     }
 }
 

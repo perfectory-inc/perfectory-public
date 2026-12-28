@@ -373,7 +373,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             Mock::given(method("GET"))
                 .and(path(format!("/v1/places/{place}")))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "place_id": place, "status": "current", "current_code": pnu, "document": "there",
+                    "place_id": place, "status": "current", "current_code": pnu,
                     "lon": lon, "lat": 36.123, "enclosing_complex_id": complex })))
                 .mount(&stage.others)
                 .await;
@@ -665,7 +665,7 @@ async fn what_was_known_of_the_land_stays_when_the_registry_tells_none() -> Test
         let known = in_a_query(&json!({ "op": "and", "args": [
             { "op": ">=", "args": [{ "property": "area_m2" }, 100] },
             { "op": "like", "args": [{ "property": "admin_code" }, "99999%"] }] }));
-        let stands = json!({ "status": "current", "current_code": PNU, "document": "there", "now_at": "p1",
+        let stands = json!({ "status": "current", "current_code": PNU, "now_at": "p1",
             "lon": 127.1231, "lat": 36.123 });
         for (answer, read) in [
             (ResponseTemplate::new(200).set_body_json(stands), true),
@@ -728,7 +728,7 @@ async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() 
             stage.placed(&number(at), &place(at)).await;
         }
         let stands = |at: u32| {
-            json!({ "status": "current", "current_code": number(at), "document": "there", "now_at": place(at),
+            json!({ "status": "current", "current_code": number(at), "now_at": place(at),
                 "lon": 127.123 + f64::from(at) / 10_000.0, "lat": 36.123 })
         };
         let ended = |there: u32| json!({ "status": "historic", "now_at": place(there) });
@@ -740,12 +740,20 @@ async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() 
         for (priority, registry, offered) in [
             (
                 2,
-                vec![(1, stands(1)), (2, stands(2)), (4, stands(4)), (8, stands(8))],
+                Vec::from([1, 2, 4, 8].map(|at| (at, stands(at)))),
                 vec![vec![1], vec![2], vec![4], vec![7, 2]],
             ),
             (
                 1,
-                vec![(1, ended(3)), (2, ended(3)), (3, stands(3)), (4, ended(5)), (5, stands(5)), (6, stands(6)), (8, stands(8))],
+                vec![
+                    (1, ended(3)),
+                    (2, ended(3)),
+                    (3, stands(3)),
+                    (4, ended(5)),
+                    (5, stands(5)),
+                    (6, stands(6)),
+                    (8, stands(8)),
+                ],
                 vec![vec![3]],
             ),
         ] {
@@ -758,12 +766,17 @@ async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() 
                     .await;
             }
             for parcels in offered {
-                let parcels: Value = parcels.into_iter().map(|at| json!({ "pnu": number(at) })).collect();
+                let parcels: Value = parcels
+                    .into_iter()
+                    .map(|at| json!({ "pnu": number(at) }))
+                    .collect();
                 let fields = land_but(&json!({ "parcels": parcels }));
                 listed.push(stage.shown(broker, office, &fields).await?);
             }
             // Before its land is read again too, by the number it was written with.
-            let first = stage.get(As::Guest, &format!("/v1/listings?pnu={}", number(1))).await?;
+            let first = stage
+                .get(As::Guest, &format!("/v1/listings?pnu={}", number(1)))
+                .await?;
             assert!(first.listed().contains(&listed[0]));
             for listing in &listed {
                 values::read(&places, &stage.pool, *listing).await?;
@@ -783,16 +796,28 @@ async fn a_listing_is_found_by_every_number_of_its_land_and_where_that_is_now() 
             (8, vec![both]),
             (9, vec![]),
         ] {
-            let there = stage.get(As::Guest, &format!("/v1/listings?pnu={}", number(at))).await?;
+            let there = stage
+                .get(As::Guest, &format!("/v1/listings?pnu={}", number(at)))
+                .await?;
             assert_eq!(there.listed(), found, "{at}");
         }
-        let map = stage.get(As::Guest, "/v1/listings/tiles/14/13977/6426").await?;
-        let told: Vec<u32> = (1..=8).filter(|at| holds(&map.bytes, &number(*at))).collect();
+        let map = stage
+            .get(As::Guest, "/v1/listings/tiles/14/13977/6426")
+            .await?;
+        let told: Vec<u32> = (1..=8)
+            .filter(|at| holds(&map.bytes, &number(*at)))
+            .collect();
         assert_eq!(told, [3, 5, 8], "a point is of the land there now");
-        let alone: Vec<bool> = listed.iter().map(|one| holds(&map.bytes, &one.to_string())).collect();
+        let alone: Vec<bool> = listed
+            .iter()
+            .map(|one| holds(&map.bytes, &one.to_string()))
+            .collect();
         assert_eq!(alone, [false, false, true, true, false]);
         let opened = stage.get(As::Guest, &format!("/v1/listings/{one}")).await?;
-        assert_eq!(opened.body["listing"]["parcels"][0]["pnu"], json!(number(1)));
+        assert_eq!(
+            opened.body["listing"]["parcels"][0]["pnu"],
+            json!(number(1))
+        );
         Ok(())
     })
     .await
@@ -815,7 +840,7 @@ async fn a_listing_is_read_again_in_the_edition_that_came_out_and_in_one_alone()
         let both = json!({ "parcels": [{ "pnu": PNU }, { "pnu": OTHER_PNU }] });
         let shown = stage.shown(broker, office, &land_but(&both)).await?;
         let stands = |pnu: &str, place: &str| {
-            json!({ "status": "current", "current_code": pnu, "document": "there", "now_at": place })
+            json!({ "status": "current", "current_code": pnu, "now_at": place })
         };
         // In the second edition the first parcel is merged into another; the documents come to it last.
         for (priority, edition, documents, read_in) in
@@ -902,9 +927,8 @@ async fn an_edit_keeps_what_was_known_of_the_same_parcels_alone() -> TestResult 
         }
         let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
         let stands = |pnu: &str| {
-            ResponseTemplate::new(200).set_body_json(
-                json!({ "status": "current", "current_code": pnu, "document": "there" }),
-            )
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "status": "current", "current_code": pnu }))
         };
         let factory = |pnu: &str, scope: &str, space: Value| {
             let mut space = space;
