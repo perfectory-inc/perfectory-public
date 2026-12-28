@@ -13,10 +13,10 @@ use anyhow::ensure;
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
+use crate::input_source::Source;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, RangedRead, RowSet, CODE_CHANGE_SOURCE,
 };
-use crate::parcel_nearby_stage::Source;
 use crate::parcel_shape;
 
 /// The unit the tiles serve the parcels as.
@@ -61,7 +61,7 @@ pub const ROW_DIGEST_SQL: &str = "sha256(pnu || chr(31) || geometry_checksum_sha
      CAST(geometry_srid AS VARCHAR) || chr(31) || origin || chr(31))";
 
 /// The cadastral editions the boundaries are served from.
-pub const PARCEL_SOURCE: &str = crate::parcel_nearby_stage::PARCEL_SOURCE.as_str();
+pub const PARCEL_SOURCE: &str = crate::parcel_shape::PARCEL_SOURCE.as_str();
 /// A 시도's shapes, read by its ranges (never spooled: 39,861,511 geometries).
 const EDITION_ROWS: &str = "edition_rows";
 

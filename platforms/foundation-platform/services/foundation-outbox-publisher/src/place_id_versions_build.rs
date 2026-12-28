@@ -44,8 +44,8 @@ use foundation_publisher_core::{
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{in_any_order, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
+    input_source::{InputPins, Source},
     kind_versions_stage::ensure_no_commit_tables,
-    parcel_nearby_stage::{NearbyPins, Source},
     parcel_registry_stage::{self as registry_stage, BOUNDARY_TABLE},
     place_id_release_stage::{
         self as release, ADMIN_SOURCE, ADMIN_UNIT, CODE_CURRENT_SOURCE, HISTORY_SOURCE,
@@ -461,7 +461,7 @@ async fn build() -> anyhow::Result<()> {
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
-    let new_pins = NearbyPins(pins.clone().into_iter().chain(currents).collect());
+    let new_pins = InputPins(pins.clone().into_iter().chain(currents).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins: &new_pins,

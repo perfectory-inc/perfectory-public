@@ -39,12 +39,13 @@ use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 
+use crate::input_source::Source;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, spool_by_sido, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE,
     PART_DIGITS, PLACES_SOURCE,
 };
-use crate::parcel_nearby_stage::{Source, PARCEL_SOURCE};
 use crate::parcel_shape;
+use crate::parcel_shape::PARCEL_SOURCE;
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The version of the rows this module shapes.

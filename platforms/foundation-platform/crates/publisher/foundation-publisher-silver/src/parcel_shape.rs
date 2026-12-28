@@ -13,8 +13,8 @@ use duckdb::Connection;
 use foundation_shared_kernel::pnu::sido_range;
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 
+use crate::input_source::Source;
 use crate::kind_versions_stage::{is_plain, served_sidos};
-use crate::parcel_nearby_stage::{Source, PARCEL_SOURCE};
 use crate::place_id_join::{leave_codes_of_places, BRIDGE_SOURCE, PLACES_SOURCE};
 
 /// The version of the rows this module shapes.
@@ -23,6 +23,10 @@ use crate::place_id_join::{leave_codes_of_places, BRIDGE_SOURCE, PLACES_SOURCE};
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
 pub const CODE_VERSION: &str = "1";
+
+/// The parcels of every edition, with their shapes.
+pub const PARCEL_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_PARCEL_BOUNDARIES.table_name;
 
 /// The tables a stage that reads shapes names among its inputs.
 pub const INPUTS: [lakehouse_domain::TableName; 3] = [PLACES_SOURCE, BRIDGE_SOURCE, PARCEL_SOURCE];

@@ -855,7 +855,7 @@ fn write_place_of_code(
     for part in parts {
         let rule = foundation_publisher_silver::place_id_join::place_ids_sql(
             connection,
-            &foundation_publisher_silver::parcel_nearby_stage::Source::Local,
+            &foundation_publisher_silver::input_source::Source::Local,
             &in_part("code", &part),
         )?;
         connection.execute_batch(&format!(

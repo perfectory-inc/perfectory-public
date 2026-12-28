@@ -328,18 +328,6 @@
           "user_agent": "perfectory-edge-probe/1",
           "scan_documents": 20,
           "scan_documents_reason": "the probe reads a lane's gate sample (written on the host at the cut-over, so no PNU enters the repository) in order and holds the first entry the edge does not answer 404: a public auction ends and its PNU's document goes, so the first entry alone would alert on a lane that serves. At most this many single reads before the lane is a failure",
-          "content": {
-            "parcel-nearby": {
-              "any_of": [
-                "airport",
-                "railway_station",
-                "subway_station",
-                "school",
-                "university"
-              ],
-              "reason": "an answer of the lane's section in which every one of these is null is a document built from empty facility files, not a parcel with nothing near it: every parcel in Korea has a nearest 공항, 초중등학교 and 대학 once their files hold rows. 2026-11-10 a failed data.go.kr load left six of its Silver tables empty, and only their missing snapshot stopped the Gold then; a load that commits empty files would build all-null documents that a 200 answer passes (spatial relations review 2026-11-20 §5 item 2). Only a lane named here is held to its content; the others to a non-empty JSON object"
-            }
-          },
           "media": {
             "documents_lane": "parcel-public-auction",
             "reason": "the blobs the parcel edge serves (parcel_media) are named by the served public auction documents (rounds[].photos[], sha256 and media_format); the probe takes the first one the lane's sample documents name, read from the edge within scan_documents, so no hash enters the repository. A sample that names none has no blob a user can reach, and the media read is skipped and said so"
@@ -661,6 +649,7 @@
         "foundation-platform.parcel_characteristics_by_pnu",
         "foundation-platform.parcel_forest_ledger_by_pnu",
         "foundation-platform.parcel_land_rights_by_pnu",
+        "foundation-platform.parcel_nearby_by_pnu",
         "foundation-platform.parcel_price_by_pnu",
         "foundation-platform.parcel_transfer_history_by_pnu",
         "foundation-platform.parcel_zoning_by_pnu"
@@ -952,7 +941,6 @@
           "gold.parcel_demolitions",
           "gold.parcel_energy",
           "gold.parcel_factories",
-          "gold.parcel_nearby",
           "gold.parcel_panel",
           "gold.parcel_register_masters",
           "gold.parcel_regulation_zones",

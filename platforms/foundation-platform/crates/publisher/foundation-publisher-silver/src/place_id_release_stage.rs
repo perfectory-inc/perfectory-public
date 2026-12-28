@@ -40,7 +40,7 @@ use lakehouse_domain::{
     LakehouseTableContract, SILVER_LAND_FOREST_LEDGER, SILVER_LAND_TRANSFER_HISTORY,
 };
 
-use crate::{duckdb_parquet_stage::with_contract_columns, parcel_nearby_stage::Source};
+use crate::{duckdb_parquet_stage::with_contract_columns, input_source::Source};
 
 /// The parcel id registry.
 pub const REGISTRY_SOURCE: lakehouse_domain::TableName =

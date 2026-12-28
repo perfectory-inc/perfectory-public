@@ -30,6 +30,7 @@ use duckdb::Connection;
 use serde_json::Value;
 
 use crate::auction_placement_stage as placement;
+use crate::input_source::Source;
 use crate::kind_versions_stage::{
     elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
     CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
@@ -38,7 +39,6 @@ use crate::onbid_kind_stage::{
     column_type, contract, load_current, load_shown_papers, name_the_shown, value,
     PAPER_CHECK_SOURCE,
 };
-use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The items (the 물건 search).

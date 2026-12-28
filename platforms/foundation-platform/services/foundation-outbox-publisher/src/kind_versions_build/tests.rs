@@ -36,7 +36,7 @@ fn a_run_is_asked_for_sido_by_their_two_digits_or_for_none() -> anyhow::Result<(
 }
 
 /// Every lane on the shared driver.
-const LANES: [&KindBuild; 16] = [
+const LANES: [&KindBuild; 15] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -49,7 +49,6 @@ const LANES: [&KindBuild; 16] = [
     &PUBLIC_AUCTION_BUILD,
     &REAL_TRANSACTION_BUILD,
     &UNIT_PRICE_BUILD,
-    &NEARBY_BUILD,
     &COURT_AUCTION_BUILD,
     &BOUNDARY_SERVED_BUILD,
     &PARCEL_MARKER_BUILD,
@@ -73,30 +72,6 @@ fn every_lane_s_stage_carries_the_place_id_its_table_has() -> anyhow::Result<()>
     Ok(())
 }
 
-/// The cases the driver decides: an explanation is judged only on a run with a base
-/// in which exactly its inputs moved and the code did not.
-#[test]
-fn an_explanation_is_judged_only_where_it_alone_can_explain() {
-    let stores = foundation_publisher_silver::parcel_nearby_stage::STORE_SOURCE.to_string();
-    let declared = || NEARBY.change_explanation();
-    assert!(explaining(declared(), &BTreeSet::from([stores.clone()]), true).is_some());
-    assert!(
-        explaining(
-            declared(),
-            &BTreeSet::from([stores.clone(), PLACES_SOURCE.to_string()]),
-            true
-        )
-        .is_none(),
-        "the parcels moved too"
-    );
-    assert!(
-        explaining(declared(), &BTreeSet::from([stores]), false).is_none(),
-        "the code moved, or there is no base"
-    );
-    assert!(explaining(None, &BTreeSet::new(), true).is_none());
-}
-
-/// An explanation of a change holds only for a table committed whole (the run refuses the rest at its start).
 #[test]
 fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<()> {
     for kind in LANES {
@@ -111,31 +86,15 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
                     ..
                 }
         );
-        if per_sido_commits {
-            assert!(stage.change_explanation().is_none(), "{}", kind.table);
-        } else {
+        if !per_sido_commits {
             // W143: a table committed whole holds every 시도's staged files on the task's disk until
             // its one commit, and a run that dies keeps nothing (the parcel profile's partial runs
-            // filled the disk, 2026-12-12..15). Only what judges every 시도 together keeps a lane
-            // whole, or a kind that places its national inputs itself: a run of one 시도 would
-            // read them all.
+            // filled the disk, 2026-12-12..15). Only a kind that places its national inputs
+            // itself stays whole: a run of one 시도 would read them all.
             assert!(
-                stage.change_explanation().is_some()
-                    || stage.whole_table_inputs() == stage.inputs()
+                stage.whole_table_inputs() == stage.inputs()
                     || stage.row_sets().iter().any(|set| set.prepared.is_some()),
-                "{} is committed whole with nothing that judges every 시도 together: it commits a \
-                 시도 at a time",
-                kind.table
-            );
-        }
-        if let Some(explanation) = stage.change_explanation() {
-            assert!(
-                explanation
-                    .moved
-                    .iter()
-                    .all(|input| stage.inputs().contains(input)
-                        && !stage.whole_table_inputs().contains(input)),
-                "{} explains a move a partial run never sees",
+                "{} is committed whole though its inputs are split by 시도: it commits a 시도 at a time",
                 kind.table
             );
         }

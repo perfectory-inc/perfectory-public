@@ -17,8 +17,8 @@ use duckdb::Connection;
 use lakehouse_domain::LakehouseRowVersions;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
+use crate::input_source::Source;
 use crate::legal_dong_code_change_stage::{PAIR_ROWS_SQL, RENUMBERED_INTO_SQL};
-use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::{leave_current_places, place_ids_sql, BRIDGE_SOURCE};
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
@@ -34,7 +34,7 @@ pub const CODE_VERSION: &str = "2";
 pub use crate::place_id_join::PLACES_SOURCE;
 /// The code change table a renumbering is read from.
 pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
-    crate::parcel_nearby_stage::CODE_CHANGE_SOURCE;
+    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 
 /// What one [`spool`] left behind: the served parcels, the 시도 they lie in, and each input's read
 /// time.
@@ -201,33 +201,6 @@ pub fn load_ranged(
     Ok(rows)
 }
 
-/// What explains a change of any size when the code did not move.
-///
-/// A rule the kind's own inputs give, judged over every 시도's diff
-/// before anything is appended. The commit records it, as it records a moved code version, and
-/// the bake reads it; without it a change past the bound on changed keys is refused.
-///
-/// The nearby Gold's stores: a store file's move changes the store counts near the stores that
-/// moved and nothing else. It belongs to a table committed whole (one that commits a 시도 at a time has
-/// appended its first before the last is built), and is gathered and judged only on a run in which
-/// exactly `moved` moved.
-#[derive(Clone)]
-pub struct ChangeExplanation {
-    /// The inputs whose move alone it explains.
-    pub moved: Vec<&'static str>,
-    /// Statements run once, before the first 시도: the tables it gathers into.
-    pub setup_sql: String,
-    /// Statements run after each 시도's diff, over its `appended`, `current_rows` and loaded tables.
-    pub gather_sql: String,
-    /// Why the run's change is explained, or `None`, from what was gathered, the run's `(added,
-    /// changed, removed)` keys and the table's bound on lost rows.
-    pub explain: Explain,
-}
-
-/// How a [`ChangeExplanation`] judges: the connection after the last 시도, the run's `(added,
-/// changed, removed)` keys and the bound on lost rows; `Some` is why the change is explained.
-pub type Explain = fn(&Connection, (u64, u64, u64), f64) -> anyhow::Result<Option<String>>;
-
 /// Columns of a row that follow from its others and cost too much to work out for every row a run
 /// reads.
 ///
@@ -364,11 +337,6 @@ pub trait KindVersionsStage: Sync {
     /// refusals. None by default.
     fn result_checks(&self) -> Vec<ResultCheck> {
         Vec::new()
-    }
-    /// What explains a change of the kind's documents beyond a moved code version.
-    /// `None` by default.
-    fn change_explanation(&self) -> Option<ChangeExplanation> {
-        None
     }
     /// The inputs a 시도's load reads by its key ranges instead of a spool ([`load_ranged`]). None by
     /// default.

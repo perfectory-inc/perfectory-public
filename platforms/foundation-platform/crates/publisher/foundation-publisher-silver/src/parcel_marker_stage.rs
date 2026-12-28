@@ -13,11 +13,11 @@ use anyhow::ensure;
 use duckdb::Connection;
 use lakehouse_domain::GOLD_PARCEL_MARKER;
 
+use crate::input_source::Source;
 use crate::kind_versions_stage::{
     fill, is_plain, AppendedColumns, KindVersionsStage, RangedRead, RowSet,
 };
 use crate::parcel_boundary_served_stage::{GEOMETRY_SRID, ROW_DIGEST_SQL, SERVED_BOUNDARIES};
-use crate::parcel_nearby_stage::Source;
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = GOLD_PARCEL_MARKER.table_name;
