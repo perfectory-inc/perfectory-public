@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
-use super::super::{data_head, lineage, main_history, IcebergTableMetadata};
+use super::super::{data_head, lineage, main_history, summaries, IcebergTableMetadata};
 use super::{
     onto_branch, publication, stale_copies, start_body, started, view_branch, RebuildBranches,
     RebuildStart, REBUILD_BRANCH_KEEPS,
@@ -265,6 +265,18 @@ fn readers_wait_for_the_branch_and_go_on_with_its_rows_once_it_is_published() ->
         data_head(&main_history(&metadata)).map(|head| head.snapshot_id),
         Some(LOADED)
     );
+    // What was built from the old rows still finds the commits they are of, which `main` no longer comes from.
+    let past = |at| -> Vec<i64> {
+        summaries(&metadata, Some(at))
+            .iter()
+            .map(|commit| commit.snapshot_id)
+            .collect()
+    };
+    assert_eq!(past(OLD), [OLD]);
+    assert!(!main_history(&metadata)
+        .iter()
+        .any(|commit| commit.snapshot_id == OLD));
+    assert!(past(99).is_empty(), "expired");
     Ok(())
 }
 
