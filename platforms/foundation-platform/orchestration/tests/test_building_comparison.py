@@ -134,6 +134,16 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
         self.assertIn("dong_name", alike["added"])
         self.assertNotRegex("".join(lines), r"99999\d|홍길순|호\"")
 
+    def test_a_building_is_read_once_however_many_units_it_has(self):
+        buildings = [{"register_pk": pk, "units": [told_of(f"{pk}-{at}", A, ho_name="가" * 300) for at in range(1000)]}
+                     for pk in ("t1", "t2")]
+        with duckdb.connect(config={"memory_limit": "200MB", "threads": 1}) as engine:
+            engine.execute("CREATE TABLE kept AS SELECT 'A' AS place_id, ? AS buildings_json, '[]' AS unlinked_units_json",
+                           [json.dumps(buildings, ensure_ascii=False)])
+            entries = building_comparison.ENTRIES[BUILDINGS].replace("{documents}", "kept")
+            told = engine.execute(f"SELECT holder, count(DISTINCT pk) FROM ({entries}) WHERE holder <> '' GROUP BY ALL ORDER BY ALL")
+            self.assertEqual(told.fetchall(), [("t1", 1000), ("t2", 1000)])
+
     def test_what_the_engine_says_of_a_value_leaves_the_value_out(self):
         def read(queries):
             return [{"table": table, "rows": [], "error": f"Could not convert string '홍길순' of {A} to INT32"}
