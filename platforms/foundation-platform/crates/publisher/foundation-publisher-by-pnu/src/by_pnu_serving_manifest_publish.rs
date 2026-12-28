@@ -325,23 +325,20 @@ async fn settle_failed_write(
     false
 }
 
-/// Releases the lane's pins older than the one the live manifest names, read now: when another
-/// publish moved the manifest since this one wrote it, its pin is the one kept.
+/// Releases the lane's pins older than any its manifests name, read now: when another publish moved
+/// this one since it was written, its pin is the one kept, and each edition's next change set starts
+/// from its own.
 pub async fn release_behind_live(store: &ByPnuServingStore, snapshot_pins: &SnapshotPins) {
     let lane = store.lane();
-    let live = match store.read_manifest().await {
-        Ok((bytes, _)) => ServedManifest::parse(lane, &bytes),
-        Err(error) => Err(error),
-    };
-    let live_tag = match live {
-        Ok(live) => oldest_live_tag(lane, &live),
+    let live_tag = match oldest_tag_kept(store).await {
+        Ok(tag) => tag,
         Err(error) => {
-            tracing::warn!(error = %format!("{error:#}"), "the live manifest cannot be read; older pins stay until the next publish");
+            tracing::warn!(error = %format!("{error:#}"), "a live manifest cannot be read; older pins stay until the next publish");
             return;
         }
     };
     let Some(live_tag) = live_tag else {
-        tracing::warn!("the live manifest names no pin; older pins stay until the next publish");
+        tracing::warn!("a live manifest names no pin; older pins stay until the next publish");
         return;
     };
     let numbers = numbers::table(lane).ok().flatten();
@@ -357,6 +354,25 @@ pub async fn release_behind_live(store: &ByPnuServingStore, snapshot_pins: &Snap
         let bakes = pins::release_bake_pins(snapshot_pins, lane, table).await;
         tracing::info!(table = table.as_str(), released = ?bakes, "the lane's bake pins are released");
     }
+}
+
+/// The oldest pin of every manifest a door may read; none when one of them names none.
+async fn oldest_tag_kept(store: &ByPnuServingStore) -> anyhow::Result<Option<String>> {
+    let lane = store.lane();
+    let mut oldest: Option<String> = None;
+    for key in store.kept_manifests().await? {
+        let Some(bytes) = store.read_optional_bytes(key).await? else {
+            continue;
+        };
+        let Some(tag) = oldest_live_tag(lane, &ServedManifest::parse(lane, &bytes)?) else {
+            return Ok(None);
+        };
+        oldest = oldest
+            .into_iter()
+            .chain([tag])
+            .min_by_key(|tag| pins::tag_order(lane, tag));
+    }
+    Ok(oldest)
 }
 
 /// The oldest pin the live manifest names: the object lane's and the pack lane's reflected
@@ -389,7 +405,7 @@ async fn read_existing(store: &ByPnuServingStore) -> anyhow::Result<StoredManife
 }
 
 /// Stores the replaced manifest in the history, then writes the new one over exactly the version
-/// read at the start (or, on a first publication, only where none exists).
+/// read at the start (or, on a lane's or an edition's first publication, only where none exists).
 pub async fn commit(
     store: &ByPnuServingStore,
     existing: Option<&StoredManifest>,
@@ -418,10 +434,10 @@ pub async fn commit(
     let checksum = format!("{:x}", Sha256::digest(body));
     store
         .write_manifest(
-            by_pnu::manifest_key(lane)?,
+            store.manifest().await?,
             body,
             &checksum,
-            existing.map(|stored| stored.version.as_str()),
+            existing.and_then(|stored| stored.version.as_deref()),
         )
         .await
 }

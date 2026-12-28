@@ -16,7 +16,7 @@ use super::{R2InventoryObject, R2InventoryRequest, R2ObjectStorage, WorkStoreSet
 use crate::errors::PublishError;
 
 /// What a kind of serving file is called: its record is `<name>.json`, its object `<name>-<sha256>.<extension>`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ServingFileKind {
     /// The name every file of the kind starts with. A change of a file's tables takes a new name: a data API that finds
     /// a file without a table it reads does not start, and its deployment is rolled back.

@@ -128,11 +128,24 @@ pub(super) fn differing(
     Ok(differ)
 }
 
+/// The last commit of the place registry's lineage `releases` (newest first) that changed a place.
+///
+/// A compaction changes none, nor a release that found every place as it was. It is the one a Gold
+/// and a copy of the data API pin, so every door names an edition by the same release.
+///
+/// # Errors
+/// The registry holds no release.
+pub(super) fn last_release(releases: &[IcebergSnapshotSummary]) -> anyhow::Result<i64> {
+    lakehouse_infrastructure::data_head(releases)
+        .map(|release| release.snapshot_id)
+        .with_context(|| format!("{} holds no release", GOLD_PLACE_ID_REGISTRY.table_name))
+}
+
 /// Why a Gold whose commit pinned `mine` is built from older places than those served: `None` when it
 /// is not.
 ///
-/// `releases` is the place registry's lineage, newest first. A compaction moves its head and no
-/// place, so the Gold is held to the last commit that released places, not to the head.
+/// `releases` is the place registry's lineage, newest first. The Gold is held to its last release
+/// ([`last_release`]), not to the head.
 ///
 /// # Errors
 /// The registry holds no release.
@@ -141,9 +154,7 @@ pub(super) fn older_places(
     mine: &BTreeMap<String, i64>,
 ) -> anyhow::Result<Option<String>> {
     let table = GOLD_PLACE_ID_REGISTRY.table_name;
-    let served = crate::gold_versions_commit::base(releases)?
-        .with_context(|| format!("{table} holds no release"))?
-        .snapshot_id;
+    let served = last_release(releases)?;
     let Some(pinned) = mine.get(table.as_str()).copied() else {
         return Ok(Some(format!("was built before it read {table}")));
     };
@@ -162,9 +173,6 @@ mod tests {
     use foundation_publisher_by_pnu::by_pnu_serving_pins::pins_at;
 
     use super::*;
-    use crate::gold_versions_commit::{
-        CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY, FINGERPRINT_PROPERTY, VERSION_SEQ_PROPERTY,
-    };
 
     fn commit(snapshot_id: i64, pins: &[(&str, i64)]) -> IcebergSnapshotSummary {
         let mut summary = BTreeMap::from([("operation".to_owned(), "append".to_owned())]);
@@ -203,32 +211,42 @@ mod tests {
         Ok(())
     }
 
-    /// A Gold built from the served release bakes, also when the registry was compacted after it; one
-    /// built from an earlier release, or before Golds read the places, waits.
+    /// A Gold built from the served release bakes, also when the registry was compacted after it or
+    /// released again with every place as it was; one built from an earlier release, or before Golds
+    /// read the places, waits.
     #[test]
     fn a_gold_of_an_older_place_release_waits() -> anyhow::Result<()> {
-        let release = |snapshot_id: i64| {
+        let of = |snapshot_id: i64, operation: &str, added: Option<&str>| {
             let mut commit = commit(snapshot_id, &[]);
             commit.summary.extend(
                 [
-                    (VERSION_SEQ_PROPERTY, "2"),
-                    (CODE_VERSION_PROPERTY, "c"),
-                    (CURRENT_RECORDS_PROPERTY, "1"),
-                    (FINGERPRINT_PROPERTY, "rows:1;digest_sum:1"),
+                    ("operation", operation),
+                    ("total-records", "2"),
+                    ("total-data-files", "2"),
+                    ("total-delete-files", "0"),
                 ]
+                .into_iter()
+                .chain(added.map(|rows| ("added-records", rows)))
                 .map(|(key, value)| (key.to_owned(), value.to_owned())),
             );
             commit
         };
-        let releases = [commit(9, &[]), release(7), commit(5, &[]), release(3)];
+        let releases = [
+            of(9, "replace", Some("2")),
+            of(8, "append", None),
+            of(7, "append", Some("1")),
+            of(5, "replace", Some("1")),
+            of(3, "append", Some("1")),
+        ];
         let built_from = |snapshot: i64| {
             older_places(
                 &releases,
                 &BTreeMap::from([(GOLD_PLACE_ID_REGISTRY.table_name.to_string(), snapshot)]),
             )
         };
-        assert_eq!(built_from(9)?, None);
-        assert_eq!(built_from(7)?, None);
+        for same in [9, 8, 7] {
+            assert_eq!(built_from(same)?, None, "{same}");
+        }
         for older in [5, 3, 1] {
             let why = built_from(older)?.unwrap_or_default();
             assert!(why.contains("before the release 7"), "{older}: {why}");

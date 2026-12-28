@@ -1,14 +1,20 @@
 //! `retire-<lane>-superseded-pack-generations`: deletes the packs of every section
-//! generation older than the one the manifest serves, once that one has been live for the
+//! generation older than the newest one served, once that one has been live for the
 //! contract's `superseded_generation_keep_days`. Until then the older generation is the rollback.
 //!
+//! A lane has a manifest for every edition of the parcels a door may read (`by_pnu_serving_store`), and
+//! what any of them serves stays. The manifest of an edition nobody names any more goes first, so a
+//! manifest that is there always has its packs.
+//!
 //! "Went live" is read from the manifests themselves: the earliest `published_at_utc` among the
-//! live manifest and every replaced one in the manifest history that names the served generation.
-//! A generation the manifest serves, or a newer one (a rollback serves an older generation while a
+//! live manifests and every replaced one in the manifest history that names the served generation.
+//! A generation a manifest serves, or a newer one (a rollback serves an older generation while a
 //! newer one waits), is never touched. Every key under a retired generation must be one of its
 //! packs or its parts index; one that is not stops the run before anything is deleted.
 //!
 //! Without `<LANE>_PACK_RETIRE_EXECUTE=true` the command only says what it would delete.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Duration, Utc};
@@ -66,11 +72,19 @@ pub struct Superseded {
     pub keys: Vec<String>,
 }
 
+/// What a run deletes, or would.
+#[derive(Debug)]
+pub struct Plan {
+    /// The objects of editions nobody names any more.
+    pub editions: Vec<String>,
+    pub generations: Vec<Superseded>,
+}
+
 /// Runs the command for `lane`.
 ///
 /// # Errors
-/// Refuses an unreadable manifest or history, a key under a retired generation that is not one of
-/// its packs, and a delete the store rejects.
+/// Refuses an unreadable manifest or history, a key under a retired generation or edition that is not
+/// one of its own, and a delete the store rejects.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     let env =
         |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
@@ -83,16 +97,17 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     let execute =
         env("PACK_RETIRE_EXECUTE")?.is_some_and(|value| value.eq_ignore_ascii_case("true"));
     let store = ByPnuServingStore::open(lane, &output)?;
-    let superseded = plan(&store, Utc::now()).await?;
+    let plan = plan(&store, Utc::now()).await?;
     if execute {
-        retire(&store, &superseded).await?;
+        retire(&store, &plan).await?;
     }
     println!(
         "{}",
         serde_json::to_string(&serde_json::json!({
             "lane": lane.unit(),
             "executed": execute,
-            "generations": superseded.iter().map(|one| serde_json::json!({
+            "editions": plan.editions,
+            "generations": plan.generations.iter().map(|one| serde_json::json!({
                 "section": one.section,
                 "generation": one.generation,
                 "superseded_by": one.superseded_by,
@@ -105,25 +120,41 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Every section generation older than the served one, with what retiring it at `now` deletes.
+/// The editions nobody names, and every section generation older than the newest one served that no
+/// manifest serves, with what retiring it at `now` deletes.
 ///
 /// # Errors
-/// Refuses an unreadable manifest or history, and a key under a retired generation that is not
-/// one of its packs.
-pub async fn plan(
-    store: &ByPnuServingStore,
-    now: DateTime<Utc>,
-) -> anyhow::Result<Vec<Superseded>> {
+/// Refuses an unreadable manifest or history, and a key under a retired generation or edition that is
+/// not one of its own.
+pub async fn plan(store: &ByPnuServingStore, now: DateTime<Utc>) -> anyhow::Result<Plan> {
     let lane = store.lane();
-    let manifest = by_pnu::manifest_key(lane)?;
-    if !store.exists(manifest).await? {
-        return Ok(Vec::new());
+    let editions = unnamed_editions(store).await?;
+    let mut live: Vec<Served> = Vec::new();
+    for key in store.kept_manifests().await? {
+        if let Some(bytes) = store.read_optional_bytes(key).await? {
+            live.push(
+                serde_json::from_slice(&bytes)
+                    .with_context(|| format!("{key} is not a manifest"))?,
+            );
+        }
     }
-    let live: Served = serde_json::from_slice(&store.read_bytes(manifest).await?)
-        .with_context(|| format!("{manifest} is not a manifest"))?;
-    let Some(packs) = &live.section_packs else {
-        return Ok(Vec::new());
-    };
+    let mut serving: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
+    for section in live
+        .iter()
+        .filter_map(|manifest| manifest.section_packs.as_ref())
+        .flat_map(|packs| &packs.sections)
+    {
+        serving
+            .entry(section.name.clone())
+            .or_default()
+            .insert(section.generation);
+    }
+    if serving.is_empty() {
+        return Ok(Plan {
+            editions,
+            generations: Vec::new(),
+        });
+    }
     let mut served = Vec::new();
     for key in store
         .list_all(&by_pnu::manifest_history_prefix(lane)?)
@@ -137,11 +168,12 @@ pub async fn plan(
     }
     let keep = Duration::days(section_pack_policy()?.superseded_generation_keep_days);
     let mut superseded = Vec::new();
-    for section in &packs.sections {
+    for (section, named) in &serving {
+        let newest = *named.last().context("a served section has a generation")?;
         let live_since = served
             .iter()
-            .chain(std::iter::once(&live))
-            .filter(|manifest| manifest.serves(&section.name, section.generation))
+            .chain(&live)
+            .filter(|manifest| manifest.serves(section, newest))
             .map(|manifest| {
                 DateTime::parse_from_rfc3339(&manifest.published_at_utc)
                     .map(|at| at.with_timezone(&Utc))
@@ -151,28 +183,55 @@ pub async fn plan(
             .into_iter()
             .min()
             .context("the live manifest names a generation no manifest published")?;
-        let (generations, _) = store.list_pack_numbers(&section.name).await?;
+        let (generations, _) = store.list_pack_numbers(section).await?;
         for generation in generations
             .into_iter()
-            .filter(|older| *older < section.generation)
+            .filter(|older| *older < newest && !named.contains(older))
         {
             let kept_until = (now < live_since + keep).then_some(live_since + keep);
             let keys = if kept_until.is_some() {
                 Vec::new()
             } else {
-                generation_keys(store, lane, &section.name, generation).await?
+                generation_keys(store, lane, section, generation).await?
             };
             superseded.push(Superseded {
-                section: section.name.clone(),
+                section: section.clone(),
                 generation,
-                superseded_by: section.generation,
+                superseded_by: newest,
                 successor_live_since: live_since,
                 kept_until,
                 keys,
             });
         }
     }
-    Ok(superseded)
+    Ok(Plan {
+        editions,
+        generations: superseded,
+    })
+}
+
+/// The objects of every edition whose manifest no door may read: the manifest and the state kept
+/// before a change of it. Anything else there stops the retirement before anything is deleted.
+async fn unnamed_editions(store: &ByPnuServingStore) -> anyhow::Result<Vec<String>> {
+    let lane = store.lane();
+    let kept = store.kept_manifests().await?;
+    let prefix = by_pnu::editions_prefix(lane)?;
+    let mut unnamed = Vec::new();
+    for key in store.list_all(&prefix).await? {
+        let manifest = key
+            .rsplit_once('/')
+            .map(|(folder, _)| format!("{folder}/manifest.json"))
+            .filter(|manifest| by_pnu::is_manifest_key(lane, manifest))
+            .with_context(|| format!("{key} is under no edition; nothing was deleted"))?;
+        ensure!(
+            key == manifest || key == by_pnu::manifest_before_change_key(lane, &manifest)?,
+            "{key} is not an edition's; nothing was deleted"
+        );
+        if !kept.contains(&manifest) {
+            unnamed.push(key);
+        }
+    }
+    Ok(unnamed)
 }
 
 /// Every key under one section generation, each one of its packs (base or patch) or its parts
@@ -199,10 +258,15 @@ async fn generation_keys(
     Ok(keys)
 }
 
-/// Deletes what `plan` found past its window.
-async fn retire(store: &ByPnuServingStore, superseded: &[Superseded]) -> anyhow::Result<()> {
+/// Deletes what `plan` found nobody reads, and past its window.
+async fn retire(store: &ByPnuServingStore, plan: &Plan) -> anyhow::Result<()> {
+    // Before any pack: a manifest never stands without one it names.
+    for key in &plan.editions {
+        store.delete(key).await?;
+    }
     // Owned keys: a stream borrowing them would make the command's future not `Send`.
-    let keys = superseded
+    let keys = plan
+        .generations
         .iter()
         .filter(|one| one.kept_until.is_none())
         .flat_map(|one| one.keys.clone())
@@ -220,6 +284,8 @@ async fn retire(store: &ByPnuServingStore, superseded: &[Superseded]) -> anyhow:
 
 #[cfg(test)]
 mod tests {
+    use foundation_publisher_core::serving_edition::ServingEdition;
+
     use super::*;
 
     const LANE_NAME: &str = "parcel";
@@ -317,7 +383,8 @@ mod tests {
             &store,
             went_live + Duration::days(keep) - Duration::seconds(1),
         )
-        .await?;
+        .await?
+        .generations;
         assert_eq!(early.len(), 1);
         assert_eq!((early[0].generation, early[0].superseded_by), (1, 2));
         assert_eq!(
@@ -328,8 +395,8 @@ mod tests {
 
         // Past it: g1's base, its patch and its parts index go; g2 (served) and g3 (newer) stay.
         let late = plan(&store, went_live + Duration::days(keep)).await?;
-        assert_eq!(late[0].kept_until, None);
-        assert_eq!(late[0].keys.len(), 3);
+        assert_eq!(late.generations[0].kept_until, None);
+        assert_eq!(late.generations[0].keys.len(), 3);
         retire(&store, &late).await?;
         let left = store
             .list_all(&format!("{}/{SECTION}/", lane.section_packs()?.root))
@@ -370,11 +437,57 @@ mod tests {
             by_pnu::manifest_key(lane)?,
             &manifest("2026-02-01T00:00:00Z", 1),
         )?;
-        let planned = plan(&store, at("2027-01-01T00:00:00Z")?).await?;
+        let planned = plan(&store, at("2027-01-01T00:00:00Z")?).await?.generations;
         assert!(
             planned.is_empty(),
             "nothing is older than the served g1: {planned:?}"
         );
+        std::fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    /// The next edition serves g3 and the one in service g2: neither goes, and g1 does. An edition
+    /// the file names no more goes with what was kept beside it, and its g1 is no reason to keep one.
+    #[tokio::test]
+    async fn what_any_named_edition_serves_stays_and_an_unnamed_one_goes() -> anyhow::Result<()> {
+        let (root, store) = lane_root("editions")?;
+        let lane = store.lane();
+        let (next, unnamed) = (
+            by_pnu::edition_manifest_key(lane, 33)?,
+            by_pnu::edition_manifest_key(lane, 32)?,
+        );
+        let beside = by_pnu::manifest_before_change_key(lane, &unnamed)?;
+        put(&root, &next, &manifest("2026-03-01T00:00:00Z", 3))?;
+        put(&root, &unnamed, &manifest("2026-02-01T00:00:00Z", 1))?;
+        put(&root, &beside, &manifest("2026-02-01T00:00:00Z", 1))?;
+        let file = ServingEdition::parse(
+            br#"{"schema_version": 1, "edition": "209912-31", "files": {}, "switched_at_utc": "",
+                "next": null, "previous": null}"#,
+        )?;
+        let store = store.of_edition(&next, &file)?;
+
+        let planned = plan(&store, at("2027-01-01T00:00:00Z")?).await?;
+        let editions: BTreeSet<_> = planned.editions.iter().cloned().collect();
+        assert_eq!(editions, BTreeSet::from([beside, unnamed]));
+        let gone: Vec<_> = planned
+            .generations
+            .iter()
+            .map(|one| (one.generation, one.superseded_by))
+            .collect();
+        assert_eq!(gone, [(1, 3)], "g2 is what the edition in service serves");
+        retire(&store, &planned).await?;
+        assert!(store.exists(&next).await? && store.exists(by_pnu::manifest_key(lane)?).await?);
+        assert!(plan(&store, at("2027-01-01T00:00:00Z")?)
+            .await?
+            .editions
+            .is_empty());
+
+        put(
+            &root,
+            &format!("{}notes.txt", by_pnu::editions_prefix(lane)?),
+            b"no manifest",
+        )?;
+        assert!(plan(&store, at("2027-01-01T00:00:00Z")?).await.is_err());
         std::fs::remove_dir_all(root)?;
         Ok(())
     }
