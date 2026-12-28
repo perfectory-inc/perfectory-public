@@ -1,18 +1,9 @@
--- The registers (`land`, `titles`, `ownership`) on the served parcels: a register row
--- on a PNU the served edition does not hold, whose code's served form (`served_forms`) names exactly one
--- served parcel, is read on that parcel. A register can move to a new code before the served edition
--- does: the land register of 2026-11-20 holds 전남광주통합특별시's parcels under its 12 codes and marks
--- their 29/46 rows removed, while the served parcels still carry 29/46, so no masked deal there found a
--- candidate and no 공장용지 there found its comparables. A served parcel's own row wins over a carried
--- one, and two rows carried to one parcel are carried neither; a row no served parcel takes stays as it is.
-CREATE OR REPLACE TEMP TABLE rt_served_pnus AS SELECT DISTINCT pnu FROM parcels WHERE pnu IS NOT NULL;
-CREATE OR REPLACE TEMP TABLE rt_carried_@table@ AS
-SELECT t.pnu AS src, min(f._form10 || substr(t.pnu, 11)) AS dst
-FROM (SELECT DISTINCT pnu FROM @table@ WHERE pnu IS NOT NULL) t
-JOIN served_forms f ON f._code10 = substr(t.pnu, 1, 10)
-JOIN rt_served_pnus s ON s.pnu = f._form10 || substr(t.pnu, 11)
-WHERE t.pnu NOT IN (SELECT pnu FROM rt_served_pnus)
-GROUP BY t.pnu HAVING count(DISTINCT f._form10) = 1;
-DELETE FROM rt_carried_@table@ WHERE dst IN (SELECT pnu FROM @table@ WHERE pnu IS NOT NULL)
-  OR dst IN (SELECT dst FROM rt_carried_@table@ GROUP BY dst HAVING count(*) > 1);
-UPDATE @table@ SET pnu = c.dst FROM rt_carried_@table@ c WHERE @table@.pnu = c.src;
+-- A register's rows by the parcel each is of: `@lot@` is the place that had the number `@number@` the row is written under,
+-- or, where no parcel standing today had it, that number under the code in force. A parcel gone since stays a lot, for a
+-- deal may have been on it: left out, the one parcel left would look like the only one the deal could be on.
+--
+-- `@number@` stays as the register writes it: a masked lot is matched by the digits its number had, not by today's.
+CREATE OR REPLACE TABLE @table@ AS
+SELECT t.*, coalesce(n.place_id, coalesce(x.current_code, substr(t.@number@, 1, 10)) || substr(t.@number@, 11)) AS @lot@
+FROM @table@ t LEFT JOIN place_numbers n ON n.pnu = t.@number@
+LEFT JOIN crosswalk x ON x.old_code = substr(t.@number@, 1, 10);
