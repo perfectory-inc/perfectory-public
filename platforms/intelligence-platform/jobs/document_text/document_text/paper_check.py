@@ -19,7 +19,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 from . import household, person
-from .appraisal import FRONT, is_table, shown_pages
+from .appraisal import FRONT, MOBILE, is_table, shown_pages
 from .area_run import Unreachable, download
 from .excerpt import cut_out
 from .extract import drawn, pages_needing_ocr, pdf_page_words, read_scan
@@ -68,7 +68,12 @@ SPEAKS_OF_BIRTH = re.compile(r"생\s?년\s?\S\s?일|주\s?민\s?(?:\S\s?법\s?�
 
 
 def named(text: str) -> bool:
-    return person.named(text) or person.beside_a_name(text) or household.names_a_resident(text)
+    return person.named(text) or person.beside_a_name(text) or household.names_a_resident(text) or _own_telephone(text)
+
+
+def _own_telephone(text: str) -> bool:
+    """A number that is a person's own. A form's blank and the tax office's code have zeros where its first figures stand."""
+    return any(re.sub(r"\D", "", found.group())[3:6] != "000" for found in MOBILE.finditer(text))
 
 
 def scan_named(text: str) -> bool:
