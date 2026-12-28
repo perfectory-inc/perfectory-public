@@ -99,6 +99,7 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 - 모든 503 은 원인을 `Foundation-Outage`(계약 `read_path.outage_header`)에 적는다: `manifest-unavailable`,
   `manifest-invalid`, `no-section-packs`, `r2-unavailable`, `pack-inconsistent`, `edition-unavailable`, `unexpected`. 감시와 카나리아는
   실패를 `http-503:<원인>` 으로 기록한다(2026-10-18 감시의 503 한 건은 원인이 남지 않았다).
+- 다시 짓는 동안 닫은 레인(`lane.ts` 의 `PAUSED`)은 403 에 `Foundation-Outage: paused`, `no-store` 로 답한다. 404 는 "없음"이라는 뜻이라 쓰지 않는다.
 - 모든 답은 자기를 만든 버전 id 를 계약 `version_header`(`Foundation-Worker-Version`)에 적는다. 값은 버전
   메타데이터 바인딩(`version_metadata_binding`)에서 오고, 카나리아 단계가 고정 읽기의 도달을 이것으로 센다.
 - PNU 부재(툼스톤 포함)는 CORS 헤더를 포함한 404 `public, max-age=60`이다. "없음"도 서빙 상태의 답이라 공유 캐시가 문서를 두는 만큼(manifest 캐시와 같은 1분) 둔다. 웹은 이를 `BuildingNotServedError`로 구분한다.

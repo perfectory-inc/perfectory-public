@@ -143,6 +143,11 @@ def decoded(answer: Answer) -> Answer:
         return 0, {}, f"a gzip-encoded body that does not decode ({error})".encode()
 
 
+# What a lane that is not served names in its outage header: never published (503), or paused on purpose (403; PAUSED,
+# lane.ts).
+NOT_SERVED = {"manifest-absent": "never published", "paused": "paused"}
+
+
 class Probe:
     def __init__(self, contract: dict[str, Any], base_url: str):
         self.contract = contract
@@ -213,21 +218,31 @@ class Probe:
         self.probed.append(lane)
         for key in sample[: self.policy["scan_documents"]]:
             path = f"{prefix}{request_path_of(key)}"
-            if self.get(path)[0] != 404:
+            answer = self.get(path)
+            if self.outage(answer) == "paused":
+                self.log(f"{lane}: paused; nothing to read")
+                return []
+            if answer[0] != 404:
                 self.hold(path, content_type, lambda answer: json_document(answer)[1])
                 return sample
         self.fail(f"{lane}: none of the first {self.policy['scan_documents']} entries of its gate sample is served")
         return sample
+
+    def outage(self, answer: Answer) -> str | None:
+        """The outage a failing answer names."""
+
+        return answer[1].get(self.contract["by_pnu_section_packs"]["read_path"]["outage_header"].lower())
 
     def unsampled(self, lane: str, prefix: str) -> None:
         """A lane without a gate sample: whether the Worker reads its manifest at all."""
 
         suffix = self.contract["by_pnu_lanes"].get(lane, {}).get("document_key_suffix")
         path = f"{prefix}{UNBAKED_PNU}" + (f"/{uuid.UUID(int=0)}" if suffix else "")
-        status, headers, body = self.get(path)
-        outage = headers.get(self.contract["by_pnu_section_packs"]["read_path"]["outage_header"].lower())
-        if status == 503 and outage == "manifest-absent":
-            self.log(f"{lane}: never published; nothing to read")
+        answer = self.get(path)
+        status, _headers, body = answer
+        outage = self.outage(answer)
+        if outage in NOT_SERVED:
+            self.log(f"{lane}: {NOT_SERVED[outage]}; nothing to read")
             return
         self.probed.append(lane)
         if status != 404:
