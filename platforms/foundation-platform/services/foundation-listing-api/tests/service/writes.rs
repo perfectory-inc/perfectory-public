@@ -230,7 +230,7 @@ async fn a_new_listing_names_its_organization_says_what_it_must_and_is_made_once
         for (wrong, field) in [
             (json!({ "category": "castle" }), "category"),
             (json!({ "scope": "part" }), "scope"),
-            (json!({ "contact_phone": "010-0000-0000" }), ""),
+            (json!({ "contact_phone": "010-0000-0000" }), "contact_phone"),
             (
                 json!({ "parcels": [{ "pnu": PNU }, { "pnu": PNU }] }),
                 "parcels[1].pnu",
