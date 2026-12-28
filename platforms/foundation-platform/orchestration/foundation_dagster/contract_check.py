@@ -10,14 +10,16 @@ import json
 import subprocess
 from functools import partial
 
-from foundation_dagster import collect_lane, deals_comparison, door_comparison, shape_comparison, unplaced_titles
+from foundation_dagster import (collect_lane, deals_comparison, document_comparison, door_comparison, shape_comparison,
+                                unplaced_titles)
 
 NAME = "contract_check"
 OP = f"{NAME}_judge"
 # {table: what a run that names it asks once beside its checks, as ask(read, log)}. Each goes with its module once its
 # answer is read.
 ONCE = {door_comparison.NUMBERS: door_comparison.ask, unplaced_titles.TITLES: unplaced_titles.ask,
-        shape_comparison.EDITIONS: shape_comparison.ask, **deals_comparison.ONCE}
+        shape_comparison.EDITIONS: shape_comparison.ask, document_comparison.ASKED_WITH: document_comparison.ask,
+        **deals_comparison.ONCE}
 
 
 def writers():
@@ -71,7 +73,9 @@ def contract_check_job(platform, latest_of):
             once = ONCE.get(table)
             try:
                 found = collect_lane.contract_checks(writer[table], [table], parameters, latest_of(context.instance),
-                                                     settings=collect_lane.engine_log_environment(),
+                                                     settings={**collect_lane.engine_log_environment(), **(
+                                                         document_comparison.settings()
+                                                         if table == document_comparison.ASKED_WITH else {})},
                                                      principal=platform["checks"]["catalog_principal"],
                                                      beside=once and partial(once, log=context.log.info))
             except (contract_judge.NotCounted, subprocess.CalledProcessError) as error:
