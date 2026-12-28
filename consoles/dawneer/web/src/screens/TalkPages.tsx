@@ -42,7 +42,7 @@ export function TalksPage({ client, me }: { client: DawneerClient; me: SessionIn
   };
   const filter = { unread: shown.unread === "yes", mine: shown.mine === "yes", q: shown.q || undefined, after: cursors.at(-1) };
   const page = useQuery({ queryKey: ["conversations", filter], queryFn: () => client.conversations(filter) });
-  useConversationNews(client.conversationNews(), () => void page.refetch());
+  useConversationNews((...stream) => client.conversationNews(...stream), () => void page.refetch());
   const next = page.data?.next_page_token;
   return (
     <Stack as="section" gap="16">
