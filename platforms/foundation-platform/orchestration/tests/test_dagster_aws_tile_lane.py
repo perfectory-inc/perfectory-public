@@ -100,7 +100,7 @@ class TheFourAssets(unittest.TestCase):
     def test_a_change_of_the_prefix_shape_re_materializes_every_prefix(self):
         """the prefixes' code version is the digest of what a prefix keeps beside its archive, of the recipe it is baked
         under and of the handoff its step writes, so a release that renames the summary (#2370) or changes a tippecanoe
-        argument runs every prefix again by itself; the code location's image holds every file, or its digest would
+        argument asks for every prefix again, baked once approved (lanes.tile_hold); the code location's image holds every file, or its digest would
         never move (served_handoff.rs was only in the code-versions stage until 2026-12-22)."""
         partitions = self.graph.get(self.key("partitions"))
         self.assertEqual(partitions.code_version, self.collect_lane.files_version(self.tile_lane.PARTITION_SHAPE))
@@ -130,6 +130,24 @@ class TheFourAssets(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(name, shape)
                 self.assertEqual(named, {"lakehouse_tile_bake_cache.rs"})
+
+    def test_a_prefix_settled_under_the_new_code_frees_no_other_and_no_merge(self):
+        instance, key = dagster.DagsterInstance.ephemeral(), self.key("partitions")
+        now = self.graph.get(key).code_version
+
+        def settle(prefix, version):
+            instance.report_runless_asset_event(dagster.AssetMaterialization(
+                asset_key=key, partition=prefix, tags={"dagster/code_version": version}))
+
+        context = mock.Mock(instance=instance, run=mock.Mock(tags={}))
+        hold = self.module.tile_hold(JOB_ID, self.lane, CONTRACT)
+        settle("98", "the code before")
+        settle("99", "the code before")
+        self.assertEqual([hold(context, key, each) for each in (["98"], ["99"], ["98", "99"])], [now, now, now])
+        settle("98", now)
+        self.assertEqual([hold(context, key, each) for each in (["98"], ["99"], ["98", "99"])], [None, now, now])
+        settle("99", now)
+        self.assertIsNone(hold(context, key, ["98", "99"]))
 
     def test_only_the_merge_and_the_release_are_in_the_lane_s_pool(self):
         pool = self.collect_lane.pool(JOB_ID, self.lane)

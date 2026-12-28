@@ -8,6 +8,17 @@ from unittest import mock
 import test_dagster_aws_collectors as base
 from fake_aws import fake_boto3
 from foundation_dagster import prod_check
+from foundation_dagster import task_lane
+
+
+# The jobs of a load that run under new code with no approval, by what their name ends in: why.
+UNHELD = {
+    "_rehearsal": "a person alone starts it, and it commits nothing",
+    "_rollback": "a person alone starts it, and it names what an earlier bake published",
+    "_inputs": "a tile lane's read of catalog metadata",
+    "_manifest": "it names the releases already served",
+    "_address": "the same tiles under another address: held, the map would be empty the day the address changes",
+}
 
 
 @unittest.skipIf(base.dagster is None, "Dagster is not installed here")
@@ -56,6 +67,47 @@ class ACodeChange(unittest.TestCase):
         self.assertTrue(national.success)
         self.assertEqual({module.alerts.settled(instance, each).run_id for each in asset.keys}, {national.run_id})
         self.assertEqual(prod_check.UNSETTLING_LABELS, (module.sido_partitions.ONE_SIDO, module.alerts.CANDIDATE))
+
+    def test_no_job_of_a_load_under_new_code_launches_anything_without_its_approval(self):
+        # Every kind of lane, found from the definitions: a new kind is held here or names itself in UNHELD. As the
+        # approved plan asks for a lane below an approved one, and a lane cut into 시도 for the probe's.
+        module, collect_lane = base.load()
+        platform = collect_lane.contract()
+        loads = {name for name, lane in base.switched(collect_lane, platform["collect"]["lanes"]).items()
+                 if module.code_change.rebuilds(lane)}
+        repository = module.defs.get_repository_def()
+        jobs = [job for job in map(repository.get_job, repository.job_names)
+                if job.run_tags.get(collect_lane.LANE_TAG) in loads and not job.name.endswith(tuple(UNHELD))]
+        self.assertEqual({job.run_tags[collect_lane.LANE_TAG] for job in jobs}, loads)
+        instance, launched = base.dagster.DagsterInstance.ephemeral(), []
+
+        def launch(*args, **kwargs):
+            launched.append(1)
+            raise RuntimeError("the command ran")
+
+        # A merge judges the prefixes there are.
+        dynamic = {job.partitions_def.name for job in jobs
+                   if isinstance(job.partitions_def, base.dagster.DynamicPartitionsDefinition)}
+        sido = platform["collect"]["probe"]["sido"]
+        for name in dynamic:
+            instance.add_dynamic_partitions(name, [sido])
+
+        def run(job, tag):
+            partition = sido if job.partitions_def is not None else None
+            launched.clear()
+            result = job.execute_in_process(instance=instance, partition_key=partition, tags={tag: "given"},
+                                            raise_on_error=False)
+            return result.success, len(launched), len(result.get_asset_materialization_events())
+
+        with mock.patch.object(module, "settled_code_version", lambda *a, **k: "the code before"), \
+                mock.patch.object(collect_lane, "collect", launch), \
+                mock.patch.object(task_lane, "run", launch), fake_boto3():
+            for job in jobs:
+                with self.subTest(job=job.name):
+                    self.assertEqual(run(job, collect_lane.PLAN_TAG), (True, 0, 0))
+            for name in ("zoning_tile_bake_prefixes", "silver_refresh_land_use_plan_editions", "search_name_index_sync_job"):
+                with self.subTest(approved=name):
+                    self.assertEqual(run(repository.get_job(name), collect_lane.APPROVED_TAG), (False, 1, 0))
 
     def test_the_approved_plan_s_run_may_fill_a_large_table_first_and_still_waits_under_new_code(self):
         # A load whose own code stands is asked for by the plan alone: nothing else hands it the owner's approval.

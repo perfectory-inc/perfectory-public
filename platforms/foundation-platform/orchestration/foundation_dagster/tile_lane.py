@@ -33,6 +33,7 @@ from dagster import (AllPartitionMapping, AssetCheckResult, AssetCheckSeverity, 
                      DataVersionsByPartition, DynamicPartitionsDefinition, MaterializeResult, RunRequest, asset,
                      define_asset_job, multi_asset_sensor, observable_source_asset)
 
+from foundation_dagster import alerts
 from foundation_dagster import code_change
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
@@ -193,13 +194,20 @@ def downstream_condition(lane):
     return (AutomationCondition.eager() | retry).with_label("eager_or_failed_retry_deps_ready")
 
 
-def definitions(job_id, lane, platform, job_list, code_changed, upstream):
+def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
     """The four assets of tile lane `job_id`, its automation sensor, its jobs and the sensor observing its inputs once
     an `upstream` asset (the tables it reads) was materialized: [assets], sensor, [jobs], inputs sensor. A prefix starts
-    again on `code_changed` (partition_condition)."""
+    again on `code_changed` (partition_condition), and like a merge of it waits for the owner's approval of its new
+    code (`held`, lanes.tile_hold): it then materializes nothing, so the prefix stays owed and the served map as it is."""
     partitions_def = prefixes(job_id)
     inputs_key, partitions_key, merged_key, release_key, address_key = keys(lane)
     description = collect_lane.description(job_id, lane, job_list)
+
+    def waits(context, baked):
+        version = held(context, partitions_key, baked)
+        if version is not None:
+            context.log.warning(f"{job_id}: held: code version {version} needs the owner's approval")
+        return version is not None
 
     def run_task(context, step, **settings):
         """The step in the lane's tiles task (task_lane.run): its outcome, its report's summary and its memory beside
@@ -232,26 +240,32 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream):
 
     @asset(key=partitions_key, partitions_def=partitions_def, group_name=GROUP, deps=[inputs_key],
            kinds={"pmtiles"}, automation_condition=partition_condition(lane, code_changed),
-           code_version=collect_lane.files_version(PARTITION_SHAPE),
+           code_version=collect_lane.files_version(PARTITION_SHAPE), output_required=False,
            description="One prefix's archive, cached on R2 by its rows and the recipe.")
     def partitions(context):
+        if waits(context, [context.partition_key]):
+            return  # yields nothing: a None returned for an optional output materializes the asset (1.13.27)
         outcome, partition, facts = run_task(context, "partition", prefix=context.partition_key)
         if partition.get("prefix") != context.partition_key or not partition.get("key"):
             raise collect_lane.deterministic_failure(context, f"{job_id}: the partition step reported {partition!r}")
         # Every bake materializes (§2: eager() asks a merge only once every prefix has); the archive's name is its
         # content, so the same rows are the same version.
-        return MaterializeResult(data_version=DataVersion(partition["key"]),
-                                 metadata={"partition": partition, "outcome": outcome, **facts})
+        yield MaterializeResult(data_version=DataVersion(partition["key"]),
+                                metadata={"partition": partition, "outcome": outcome, **facts})
 
     @asset(key=merged_key, group_name=GROUP, pool=collect_lane.pool(job_id, lane, platform), kinds={"pmtiles"},
            deps=[AssetDep(partitions_key, partition_mapping=AllPartitionMapping())],
-           automation_condition=downstream_condition(lane),
+           automation_condition=downstream_condition(lane), output_required=False,
            check_specs=[AssetCheckSpec(GATED, asset=merged_key, blocking=True, description=(
                "Every gate of a release passed over the merge, and every prefix was baked at the served head's "
                "version."))],
            description="The prefixes' archives merged and gated for the served head.")
     def merged(context):
         wanted = context.instance.get_dynamic_partitions(partitions_def.name)
+        if waits(context, wanted):
+            yield AssetCheckResult(check_name=GATED, passed=False, severity=AssetCheckSeverity.WARN,
+                                   metadata={alerts.NOT_JUDGED: "held: its new code version needs the owner's approval"})
+            return
         listed = latest_partitions(context, lane, wanted)
         _, evidence, facts = run_task(context, "merge", partitions=compact(listed))
         if not evidence.get("evidence_key"):

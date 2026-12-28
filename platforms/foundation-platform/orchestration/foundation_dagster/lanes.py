@@ -723,13 +723,24 @@ def settled_versions(instance, lane, keys, partition=None):
 
 
 def edition_rebuild(job_id, lane, platform, tables):
-    """`rebuild(context)` of edition_lane.definitions: what the lane's own run is given (code_change.environment) once
-    the owner approved it. Without the approval the editions step lists what is new, as every day."""
+    """`rebuild(context)` of edition_lane.definitions: what the lane's own run is given (code_change.environment), None
+    while it is held (code_change.held): its commit would hold too, so nothing is listed or exported for it."""
     def rebuild(context):
         versions = settled_versions(context.instance, lane, tables)
         approved = code_change.approval(platform, job_id, context.run.tags, versions)
-        return code_change.environment(lane, versions) if approved else {}
+        return None if code_change.held(lane, bool(approved), versions) else code_change.environment(lane, versions)
     return rebuild
+
+
+def tile_hold(job_id, lane, platform):
+    """`held(context, key, prefixes)` of tile_lane.definitions: the code version a bake or a merge of `prefixes` of asset
+    `key` is held at (code_change.held), judged by what each prefix last settled, None to run."""
+    def held(context, key, prefixes):
+        now = collect_lane.files_version(tile_lane.PARTITION_SHAPE)
+        versions = [(now, settled_code_version(context.instance, key, prefix)) for prefix in prefixes]
+        approved = code_change.approval(platform, job_id, context.run.tags, versions)
+        return code_change.held(lane, bool(approved), versions)
+    return held
 
 
 def lane_definitions(job_id, lane, platform, job_list, declaration=None):
@@ -1560,7 +1571,7 @@ def definitions():
             # A tile lane is its five assets (tile_lane.py), not one lane asset.
             tile_assets, tile_sensor, tile_jobs, inputs_sensor = tile_lane.definitions(
                 job_id, lane, platform, job_list, CODE_CHANGED,
-                [table_key(table) for table in declaration["lanes"][job_id]["select"]])
+                [table_key(table) for table in declaration["lanes"][job_id]["select"]], tile_hold(job_id, lane, platform))
             assets.extend(tile_assets)
             sensors.extend([tile_sensor, inputs_sensor])
             jobs.extend(tile_jobs)
