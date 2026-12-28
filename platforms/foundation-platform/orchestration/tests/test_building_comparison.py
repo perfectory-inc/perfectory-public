@@ -53,7 +53,8 @@ ROWS = {
         title("t6", A), title("t6", A, row_state="removed", ingested_at_utc=SINCE)],
     "silver.building_register_master": [
         {"mgmt_key": "m1", "pnu": C, "plot_area_m2": "1000", "building_area_m2": "300", "total_floor_area_m2": "500",
-         "building_coverage_ratio": "30", "floor_area_ratio": "50", "parking_count": "0"}],
+         "building_coverage_ratio": "30", "floor_area_ratio": "50", "parking_count": "0"},
+        {"mgmt_key": "m2", "pnu": B, "building_area_m2": "300", "total_floor_area_m2": "123456789"}],
     "silver.building_register_unit": [unit("u1", A, "t1"), unit("u2", C)],
     "silver.building_register_unit_area": [], "silver.building_register_floor": [],
     "silver.building_register_sewage_facility": [],
@@ -141,6 +142,8 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             (BUILDINGS, "document", "gone", "its document is of no place"): (1, 0),
             (BUILDINGS, "whole site", "came", None): (3, 3),
             (BUILDINGS, "card of a whole site", "as its areas say", None): (1, 1),
+            (BUILDINGS, "card of a whole site in the nation", "its area is kept", "500 to 500"): (1, 1),
+            (BUILDINGS, "card of a whole site in the nation", "its area is left out", "123456789 to 123456789"): (1, 1),
             (BUILDINGS, "building", "same", None): (2, 1),
             (BUILDINGS, "building", "differs", "purpose_name", None): (1, 1),
             (BUILDINGS, "building", "differs", "purpose_name", "a register row of it is newer"): (1, 1),
