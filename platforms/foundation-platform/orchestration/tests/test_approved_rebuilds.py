@@ -81,6 +81,12 @@ class EachLaneOnce(unittest.TestCase):
         self.assertEqual(self.asked(Instance(self.done("a"), self.done("b"), self.done("c", "11")), partitions),
                          [("c_job", "c", "26")])
 
+    def test_a_lane_whose_one_run_builds_every_sido_is_asked_for_them_all_once(self):
+        left = self.rebuilds.owed([], self.plan, {})
+        [one] = self.rebuilds.requests(left, self.plan, UPSTREAM, JOBS, whole={"a": {"range": "all"}, "b": {"range": "all"}})
+        self.assertEqual((one.job_name, one.partition_key, one.tags),
+                         ("a_job", None, {self.rebuilds.PLAN_TAG: self.plan["a"], "range": "all"}))
+
     def test_a_lane_waits_until_its_collection_was_read_to_the_end_under_the_collector_s_code(self):
         key, instance = dagster.AssetKey(["collect", "x_collect"]), dagster.DagsterInstance.ephemeral()
 
@@ -194,6 +200,21 @@ class InTheCodeLocation(unittest.TestCase):
             dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(), definitions=module.defs))
         self.assertEqual(result.run_requests, [])
         self.assertIn(f"{deals} waits for data_go_kr_rtms_collect", result.skip_message)
+
+        # Of the lanes cut into 시도, one is asked for every 시도 in one run and the one that hands on what it read for each.
+        cut = {"gold_parcel_factories_versions_build": "parcel_factory",
+               "gold_parcel_real_transaction_versions_build": "parcel_real_transaction"}
+        approvals = {lane: graph.get(dagster.AssetKey(["iceberg", "gold", table])).code_version
+                     for lane, table in cut.items() if graph.has(dagster.AssetKey(["iceberg", "gold", table]))}
+        module, collect_lane = collectors.load(contract=lambda: approving(approvals))
+        asked = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR).evaluate_tick(
+            dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(), definitions=module.defs)).run_requests
+        codes = collect_lane.contract()["collect"]["sido_partitions"]["codes"]
+        ranges = {request.job_name: (request.partition_key_range.start, request.partition_key_range.end)
+                  for request in asked if request.partition_key is None}
+        self.assertEqual(ranges, {module.lane_job_name("gold_parcel_factories_versions_build"): (codes[0], codes[-1])})
+        self.assertEqual({request.job_name for request in asked if request.partition_key}, {
+            module.lane_job_name(lane) for lane in approvals if lane != "gold_parcel_factories_versions_build"})
 
         module, collect_lane = collectors.load(contract=lambda: approving({job_id: version, "parcel_tile_bake": recipe}))
         ask = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR)

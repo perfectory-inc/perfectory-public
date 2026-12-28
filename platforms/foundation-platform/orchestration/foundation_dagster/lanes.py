@@ -496,7 +496,7 @@ def commanded(gate):
 def data_version(instance, key, wrote, run_id, partition=None):
     """The data version a run whose command ran gives asset `key`: the run's id when
     it wrote something new or the asset has none yet; otherwise the asset's previous one (of its partition `partition`,
-    sido_partitions), so nothing downstream starts."""
+    sido_partitions; the newest of any for a run of several), so nothing downstream starts."""
     if not wrote:
         previous = version_of(sido_partitions.latest(instance, key, partition))
         if previous:
@@ -535,14 +535,15 @@ EFFECTIVE = "perfectory-platform/effective-code-version"
 PROBE = "perfectory-platform/probe"
 
 
-def code_environment(instance, key, versions, partition=None):
-    """The code version a run gives its build when its tables (partition `partition`) settled under their current code
-    by a probe that changed nothing: the one they were built under (EFFECTIVE); nothing otherwise."""
+def code_environment(instance, key, versions, partitions=()):
+    """The code version a run gives its build when its tables (partitions `partitions`) settled under their current code
+    by a probe that changed nothing: the one they were all built under (EFFECTIVE); nothing otherwise."""
     if not versions or any(now != before for now, before in versions):
         return {}
-    record = alerts.settled(instance, key, partition)
-    effective = (record.asset_materialization.metadata or {}).get(EFFECTIVE) if record is not None else None
-    return {collect_lane.CODE_VERSION_ENV: effective.value} if effective is not None else {}
+    records = [alerts.settled(instance, key, each) for each in partitions or [None]]
+    under = {getattr((record.asset_materialization.metadata or {}).get(EFFECTIVE), "value", None) if record is not None
+             else None for record in records}
+    return {collect_lane.CODE_VERSION_ENV: under.pop()} if len(under) == 1 and None not in under else {}
 
 
 def candidate_facts(wrote_before, root, candidates, key, heads, first_build=None):
@@ -764,7 +765,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         f"Bronze holds every file the lane lists within {unfetched_hours} hours of its provider date: "
         "a failure fails the run, which the run failure alarm reports."))] if unfetched_hours else []
 
-    parts = sido_partitions.definition(platform) if sido_partitions.partitioned(job_id, lane, job_list) else None
+    parts = sido_partitions.definition(platform) if collect_lane.cut_into_sido(job_id, lane, job_list) else None
     # The checks a condition reads are cut as the tables are: Dagster takes an unpartitioned check for the partition that
     # materialized last alone (AssetCheckExecutionRecord.targets_latest_materialization), so a 시도 a rule or its budget
     # stopped would be asked for again at every waiting tick.
@@ -852,10 +853,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         root = context.run.root_run_id or run_id
         candidates = collect_lane.candidate_setting(job_id, root, granted)
         launch = pipes_launcher(context, platform, key, done)
-        partition, probe_sido = sido_partitions.run_partition(context), platform["collect"]["probe"]["sido"]
+        partitions, probe_sido = sido_partitions.run_partitions(context), platform["collect"]["probe"]["sido"]
+        # The one 시도 of the run; None for a run of none, or of several, which none of them speaks for.
+        partition = partitions[0] if len(partitions) == 1 else None
         def versions_in(part):
             return settled_versions(context.instance, lane, [each for each in keys if each in context.selected_asset_keys], part)
-        versions = versions_in(partition)
+        versions = [each for part in partitions or [None] for each in versions_in(part)]
         approved = code_change.approval(platform, job_id, context.run.tags, versions)
         hold = code_change.held(lane, bool(approved), versions)
         # A run of the approved plan holds here too: a lane below an approved one, itself not approved yet, writes nothing.
@@ -864,7 +867,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         probe = partition if hold is not None and built and partition == probe_sido \
             and collect_lane.PLAN_TAG not in context.run.tags else None
         # Another held 시도 builds under the code its tables were built under once the probe's 시도 changed nothing.
-        probed = code_environment(context.instance, key, versions_in(probe_sido), probe_sido) \
+        probed = code_environment(context.instance, key, versions_in(probe_sido), [probe_sido]) \
             if hold is not None and built and partition is not None and probe is None else {}
         if hold is not None and probe is None and not probed:
             # A load under a code version it has not settled waits for the owner's approved national run
@@ -904,8 +907,8 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                      **edition_lane.commit_environment(context.instance, job_id, lane,
                                                        lane_code_version(job_id, lane, granted))}
             extra[collect_lane.CANDIDATE_BRANCHES_ENV] = candidates
-            extra.update(sido_partitions.environment(lane, partition, config.sido))
-            extra.update(probed or code_environment(context.instance, key, versions, partition))
+            extra.update(sido_partitions.environment(lane, partitions, config.sido))
+            extra.update(probed or code_environment(context.instance, key, versions, partitions))
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
                 # image), which reports back to this run through Pipes (task_lane.py).
@@ -925,6 +928,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                             boto3.client("secretsmanager", region_name=platform["region"]),
                             boto3.client("stepfunctions", region_name=platform["region"]))
             refuse_unsaid(job_id, result, keys, context.retry_number > 0 or context.run.parent_run_id is not None)
+            sido_partitions.refuse_held(job_id, result["report"], partitions)
         except collect_lane.NotReady as waiting:
             context.log.warning(f"{job_id}: not ready: {waiting}")
             # A lane whose command ran and said it waits is materialized at its unchanged version, as every run whose
@@ -1395,14 +1399,15 @@ def published_materialization(event, head):
     return AssetMaterialization(asset_key=load.asset_key, partition=load.partition, metadata=metadata, tags=tags)
 
 
-def rebuilt_loads(instance, load):
-    """The materializations a rebuild's publish makes what readers read: `load`'s and, of a table built a 시도 a run, the
-    newest of every 시도 whose rows stood on the branch until its last 시도 was built (alerts.CANDIDATE)."""
+def published_loads(instance, load, waited):
+    """The materializations a publish makes what readers read: `load`'s and, of a table cut into 시도, the newest of every
+    시도 that `waited` for it: the run's own, or for a rebuild's every one whose rows stood on the branch until its last
+    시도 was built (alerts.CANDIDATE)."""
     key, partition = load.asset_materialization.asset_key, load.asset_materialization.partition
     if partition is None:
         return [load]
     newest = [sido_partitions.latest(instance, key, sido) for sido in sorted(instance.get_materialized_partitions(key))]
-    return [event for event in newest if alerts.CANDIDATE in (event.asset_materialization.metadata or {})]
+    return [event for event in newest if waited(event)]
 
 
 def row_accounts(instance, tables, root):
@@ -1537,7 +1542,8 @@ def contract_definitions(job_id, lane, platform, declaration):
         else:
             heads = {record["published"]["table"]: record["published"]["head"] for record in settled if "published" in record}
             for table in sorted(loads.keys() - rebuilt):
-                context.op_execution_context.log_event(published_materialization(loads[table], heads.get(table)))
+                for each in published_loads(context.instance, loads[table], lambda event: changed_in(event, root)):
+                    context.op_execution_context.log_event(published_materialization(each, heads.get(table)))
         told = {alerts.REFUSED_CANDIDATE: MetadataValue.json(refusals)} if refusals else {}
         yield from in_selection([*(AssetCheckResult(
             asset_key=table_key(table), check_name=check, passed=passed, severity=AssetCheckSeverity(severity),
@@ -1557,8 +1563,9 @@ def contract_definitions(job_id, lane, platform, declaration):
                 # A publish is a lakehouse write as a load is: its own exit is not retried in the run (W145).
                 raise collect_lane.step_failure(context, job_id, "publish", error, load=True) from None
             for table in sorted((rebuilt.keys() & loads) - waiting):
-                for load in rebuilt_loads(context.instance, loads[table]):
-                    context.op_execution_context.log_event(published_materialization(load, None))
+                for each in published_loads(context.instance, loads[table], lambda event: alerts.CANDIDATE in (
+                        event.asset_materialization.metadata or {})):
+                    context.op_execution_context.log_event(published_materialization(each, None))
 
     return contract
 
@@ -1632,7 +1639,7 @@ def definitions():
     if any(restored_database.spec(lane) for lane in lanes.values()):
         sensors.append(restored_database.sweep_sensor(platform))
     # The console's run-now requests start the lane jobs here (operator_requests.py).
-    sensors.extend(operator_requests.sensors(jobs, platform))
+    sensors.extend(operator_requests.sensors(jobs, platform, collect_lane.in_one_run(platform, lanes, job_list)))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
                              jobs=[*jobs, contract_check.contract_check_job(platform, latest_evaluations),
                                    *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
