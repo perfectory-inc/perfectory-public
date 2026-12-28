@@ -54,16 +54,15 @@ sewage_entries AS (
   FROM sewage GROUP BY register_pk
 ),
 -- 땅 전체의 값은 총괄표제부가 말하고, 그것이 없는 땅은 주건축물의 카드가 말한다. 주건축물의 연면적에는 부속건축물의 것이
--- 들어 있어 부속은 더하지 않는다. 0 과 있을 수 없는 비율은 적지 않은 것이다.
+-- 들어 있어 부속은 더하지 않는다. 0 과, 0.01% 에도 못 미치거나 있을 수 없는 비율은 적지 않은 것이다.
 site_cards AS (
   SELECT
     place_id,
     turn,
     CASE WHEN floor_area_m2 > 0 THEN floor_area_m2 END AS floor_area_m2,
     CASE WHEN parking_count > 0 THEN parking_count END AS parking_count,
-    CASE WHEN building_coverage_ratio > 0 AND building_coverage_ratio <= 100 THEN building_coverage_ratio END
-      AS building_coverage_ratio,
-    CASE WHEN floor_area_ratio > 0 AND floor_area_ratio <= 1500 THEN floor_area_ratio END AS floor_area_ratio
+    CASE WHEN building_coverage_ratio BETWEEN 0.01 AND 100 THEN building_coverage_ratio END AS building_coverage_ratio,
+    CASE WHEN floor_area_ratio BETWEEN 0.01 AND 1500 THEN floor_area_ratio END AS floor_area_ratio
   FROM (
     -- 카드가 한 장도 없는 시도는 모든 칸이 글자인 빈 표로 온다. 그래서 수로 바꿔 읽는다.
     SELECT
