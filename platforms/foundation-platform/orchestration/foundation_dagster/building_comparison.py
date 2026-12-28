@@ -16,6 +16,7 @@ NAME = "building_comparison"
 FOLDERS = {"gold.building_profile": "by-pnu/building-profile", "gold.unit_official_price": "by-pnu/unit-price"}
 CODES = "silver.legal_dong_code_current"
 TITLES, UNITS = "silver.building_register_title", "silver.building_register_unit"
+SITES = "silver.building_register_master"
 # A 시도's documents are made and compared a slice of its places at a time: 인천's do not fit the task's memory at once.
 SLICES = 16
 
@@ -35,6 +36,10 @@ ENTRIES = {"gold.building_profile": """
   SELECT 'document' AS part, place_id, building_id AS holder, '' AS pk, CAST('{}' AS JSON) AS entry FROM {documents}
   UNION ALL SELECT 'priced unit', place_id, building_id, u ->> 'id', u
     FROM (SELECT place_id, building_id, unnest(CAST(units_json AS JSON[])) AS u FROM {documents})"""}
+
+# What the documents read today say nothing of.
+NEW = {"gold.building_profile": """
+  UNION ALL SELECT 'whole site', place_id, '', '', CAST(site_json AS JSON) FROM {documents} WHERE site_json IS NOT NULL"""}
 
 # What an entry read today says in the words of the new ones: its lot by its place.
 RENAMED = {"gold.building_profile": """CASE WHEN part = 'building' THEN
@@ -129,9 +134,12 @@ def script(table, sido):
     reads = {}
     for step in folder["steps"].values():
         for given in step["reads"].values():
-            reads.setdefault(given["table"], {"mgm_bldrgst_pk": None}).update(dict.fromkeys(given["columns"]))
+            reads.setdefault(given["table"], {}).update(dict.fromkeys(given["columns"]))
+    if SITES in reads:
+        reads[SITES] |= dict.fromkeys(("plot_area_m2", "building_area_m2"))
     for source, columns in reads.items():
-        rows = of(source, ", ".join(columns), "mgm_bldrgst_pk IN (SELECT pk FROM wanted)")
+        rows = of(source, ", ".join(columns), "mgm_bldrgst_pk IN (SELECT pk FROM wanted)"
+                  if "mgm_bldrgst_pk" in columns else f"{trimmed('pnu')} IN (SELECT pnu FROM numbers)")
         yield f"CREATE TEMP TABLE {source.replace('.', '_')} AS SELECT * FROM {rows}"
     # A unit's own lot may be one of another 시도.
     others = f"pnu IN (SELECT {trimmed('pnu')} FROM {units}) AND pnu NOT IN (SELECT pnu FROM numbers)"
@@ -154,7 +162,7 @@ def script(table, sido):
         for name in folder["steps"]:
             yield f"CREATE OR REPLACE TEMP VIEW {name} AS SELECT * FROM {name}_of WHERE {within}"
         yield f"""CREATE OR REPLACE TEMP TABLE now_told AS WITH made AS (SELECT * FROM (\n{sql[folder['sql']]}\n)
-          WHERE place_id IN (SELECT place_id FROM served)) {entries.replace('{documents}', 'made')}"""
+          WHERE place_id IN (SELECT place_id FROM served)) {(entries + NEW.get(table, '')).replace('{documents}', 'made')}"""
         yield f"""CREATE OR REPLACE TEMP TABLE was_told AS
           WITH e AS (WITH kept AS (SELECT * FROM today WHERE {within}) {entries.replace('{documents}', 'kept')})
           SELECT part, e.place_id, holder, pk, {RENAMED[table]} AS entry
@@ -162,26 +170,37 @@ def script(table, sido):
         yield f"""{'CREATE TEMP TABLE told AS' if at == 0 else 'INSERT INTO told'} WITH pairs AS (
             SELECT part, place_id, pk, was.entry AS was, now.entry AS now
             FROM was_told was FULL JOIN now_told now USING (part, place_id, holder, pk)),
-          compared AS (SELECT *, [k FOR k IN json_keys(was)
-              IF json_extract(was, '$.' || k) IS DISTINCT FROM json_extract(now, '$.' || k)] AS differs,
-              [k FOR k IN json_keys(now) IF NOT list_contains(json_keys(was), k)] AS added
+          compared AS (SELECT *, [k FOR k IN json_keys(was) IF json_extract_string(was, '$.' || k) IS NOT NULL
+              AND json_extract(was, '$.' || k) IS DISTINCT FROM json_extract(now, '$.' || k)] AS differs
             FROM pairs WHERE was IS NOT NULL AND now IS NOT NULL),
+          newly AS (SELECT part, place_id, unnest([k FOR k IN json_keys(now) IF json_extract_string(now, '$.' || k)
+              IS NOT NULL AND json_extract_string(was, '$.' || k) IS NULL]) AS said
+            FROM pairs WHERE now IS NOT NULL AND (was IS NOT NULL OR part = 'whole site')),
           apart AS (SELECT p.*, CASE WHEN p.place_id IS NULL THEN 'its document is of no place'
-              WHEN part = 'document' THEN NULL WHEN w.pnu IS NULL THEN 'no register row'
+              WHEN part IN ('document', 'whole site') THEN NULL WHEN w.pnu IS NULL THEN 'no register row'
               WHEN d.place_id IS NULL THEN 'its number has no place'
               WHEN d.place_id <> p.place_id THEN 'its number is of another place'
               WHEN d.pnu <> s.pnu THEN 'its number is a former one of this place'
               ELSE 'its number is the one in force' END AS why
             FROM pairs p LEFT JOIN written w USING (pk) LEFT JOIN door d ON d.pnu = w.pnu
               LEFT JOIN served s ON s.place_id = p.place_id WHERE was IS NULL OR now IS NULL),
-          every AS (SELECT part, place_id, if(differs = [], 'same', 'differs') AS what, differs, added, NULL AS why
-              FROM compared
-            UNION ALL SELECT part, place_id, if(was IS NULL, 'came', 'gone'), NULL, NULL, why FROM apart)
-          SELECT part, what, differs, added, why, count(*) AS entries, count(DISTINCT place_id) AS places
+          every AS (SELECT part, place_id, if(differs = [], 'same', 'differs') AS what, differs, NULL AS why FROM compared
+            UNION ALL SELECT part, place_id, 'newly says', [said], NULL FROM newly
+            UNION ALL SELECT part, place_id, if(was IS NULL, 'came', 'gone'), NULL, why FROM apart)
+          SELECT part, what, differs, why, count(*) AS entries, count(DISTINCT place_id) AS places
           FROM every GROUP BY ALL"""
+    if SITES in reads:
+        # A card's own areas say whether its two ratios were read from where they stand.
+        numbers = [f"TRY_CAST({column} AS DOUBLE)" for column in (
+            "plot_area_m2", "building_area_m2", "total_floor_area_m2", "building_coverage_ratio", "floor_area_ratio")]
+        plot, built, floors, coverage, ratio = numbers
+        yield f"""INSERT INTO told SELECT 'card of a whole site', if(abs({coverage} - 100 * {built} / {plot}) < 1
+              AND {ratio} < 100 * {floors} / {plot} + 1, 'as its areas say', 'not as its areas say'), NULL, NULL, count(*),
+            count(DISTINCT pnu)
+          FROM {SITES.replace(".", "_")} WHERE {" AND ".join(f"{number} > 0" for number in numbers)} GROUP BY ALL"""
 
 
-ANSWER = """SELECT part, what, differs, added, why, sum(entries)::BIGINT AS entries, sum(places)::BIGINT AS places
+ANSWER = """SELECT part, what, differs, why, sum(entries)::BIGINT AS entries, sum(places)::BIGINT AS places
   FROM told GROUP BY ALL ORDER BY ALL"""
 
 

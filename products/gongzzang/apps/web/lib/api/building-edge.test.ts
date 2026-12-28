@@ -104,6 +104,27 @@ describe("building edge document mappings", () => {
     expect([named("가동"), named(" "), named(null)]).toEqual(["가동", "", ""]);
   });
 
+  it("says what the registers wrote of the whole site and of each building, and nothing they left out", () => {
+    const whole = document();
+    const said = (site: object | undefined, fields: object) =>
+      toBuildingsResponse(
+        EdgeBuildingProfileSchema.parse({
+          ...whole,
+          schema_version: "foundation-platform.building_by_pnu_profile.v8",
+          site,
+          buildings: whole.buildings.map((building) => ({ ...building, ...fields })),
+        }),
+      );
+    const site = { floor_area_m2: 1250.5, parking_count: 31 };
+    const facts = { is_annex: true, height_m: 9.5, passenger_elevator_count: 2 };
+    const told = said(site, { ...facts, approval_date: "2020-06-30" });
+    expect(told.site).toEqual(site);
+    expect(told.buildings[0]).toMatchObject({ ...facts, approved_at: "2020-06-30" });
+    const silent = said(undefined, {});
+    expect([silent.site, silent.buildings[0]?.is_annex]).toEqual([undefined, undefined]);
+    expect(() => said(undefined, { approval_date: "2020" })).toThrow();
+  });
+
   it("keeps an explicitly empty served document distinct from a missing object", () => {
     const profile = EdgeBuildingProfileSchema.parse({
       ...document(),
@@ -161,6 +182,7 @@ describe("building edge transport", () => {
       pnu,
       source: whole.source,
       page: { index, count: 2 },
+      site: { parking_count: 31 },
       ...rest,
     });
     return {
@@ -172,7 +194,8 @@ describe("building edge transport", () => {
       }),
       joined: {
         ...whole,
-        schema_version: "foundation-platform.building_by_pnu_profile.v7",
+        schema_version: "foundation-platform.building_by_pnu_profile.v8",
+        site: { parking_count: 31 },
         buildings: [{ ...building, units: [firstUnit, secondUnit] }],
       },
     };

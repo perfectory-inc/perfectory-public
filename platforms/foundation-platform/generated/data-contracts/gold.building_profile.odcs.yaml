@@ -25,6 +25,10 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
+      - name: "site_json"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
       - name: "buildings_json"
         physicalType: "string"
         logicalType: "string"
@@ -120,6 +124,7 @@ customProperties:
       - "gold.place_id_registry"
       - "gold.place_number"
       - "silver.building_register_floor"
+      - "silver.building_register_master"
       - "silver.building_register_sewage_facility"
       - "silver.building_register_title"
       - "silver.building_register_unit"

@@ -53,12 +53,68 @@ sewage_entries AS (
   } ORDER BY capacity_persons DESC NULLS LAST, capacity_m3 DESC NULLS LAST, mgmt_key)) AS sewage_facilities
   FROM sewage GROUP BY register_pk
 ),
+-- 땅 전체의 값은 총괄표제부가 말하고, 그것이 없는 땅은 주건축물의 카드가 말한다. 주건축물의 연면적에는 부속건축물의 것이
+-- 들어 있어 부속은 더하지 않는다. 0 과 있을 수 없는 비율은 적지 않은 것이다.
+site_cards AS (
+  SELECT
+    place_id,
+    turn,
+    CASE WHEN floor_area_m2 > 0 THEN floor_area_m2 END AS floor_area_m2,
+    CASE WHEN parking_count > 0 THEN parking_count END AS parking_count,
+    CASE WHEN building_coverage_ratio > 0 AND building_coverage_ratio <= 100 THEN building_coverage_ratio END
+      AS building_coverage_ratio,
+    CASE WHEN floor_area_ratio > 0 AND floor_area_ratio <= 1500 THEN floor_area_ratio END AS floor_area_ratio
+  FROM (
+    -- 카드가 한 장도 없는 시도는 모든 칸이 글자인 빈 표로 온다. 그래서 수로 바꿔 읽는다.
+    SELECT
+      place_id,
+      1 AS turn,
+      CAST(floor_area_m2 AS DOUBLE) AS floor_area_m2,
+      CAST(parking_count AS INTEGER) AS parking_count,
+      CAST(building_coverage_ratio AS DOUBLE) AS building_coverage_ratio,
+      CAST(floor_area_ratio AS DOUBLE) AS floor_area_ratio
+    FROM sites
+    UNION ALL
+    SELECT
+      place_id,
+      2 AS turn,
+      CAST(floor_area_m2 AS DOUBLE) AS floor_area_m2,
+      CAST(parking_count AS INTEGER) AS parking_count,
+      CAST(building_coverage_ratio AS DOUBLE) AS building_coverage_ratio,
+      CAST(floor_area_ratio AS DOUBLE) AS floor_area_ratio
+    FROM buildings WHERE NOT is_annex
+  )
+),
+-- 연면적은 카드마다 제 것이라 더한다. 주차와 비율은 카드마다 땅 전체의 것을 되풀이하기도 해, 카드가 하나일 때만 안다.
+site_words AS (
+  SELECT
+    place_id,
+    turn,
+    CASE
+      WHEN count(floor_area_m2) = count(*) THEN CAST(sum(CAST(floor_area_m2 AS DECIMAL(38, 6))) AS DOUBLE)
+    END AS floor_area_m2,
+    CASE WHEN count(*) = 1 THEN any_value(parking_count) END AS parking_count,
+    CASE WHEN count(*) = 1 THEN any_value(building_coverage_ratio) END AS building_coverage_ratio,
+    CASE WHEN count(*) = 1 THEN any_value(floor_area_ratio) END AS floor_area_ratio
+  FROM site_cards GROUP BY place_id, turn
+),
+-- 총괄표제부가 연면적을 적지 않으면 주건축물의 합이지만, 나머지는 비운다: 대지가 다른 필지에도 걸쳐 있을 수 있다.
+site_entries AS (
+  SELECT place_id, to_json({
+    'floor_area_m2': any_value(floor_area_m2 ORDER BY turn),
+    'parking_count': first(parking_count ORDER BY turn),
+    'building_coverage_ratio': first(building_coverage_ratio ORDER BY turn),
+    'floor_area_ratio': first(floor_area_ratio ORDER BY turn)
+  }) AS site
+  FROM site_words GROUP BY place_id
+),
 parcel_buildings AS (
   SELECT buildings.place_id, to_json(list({
     'register_pk': buildings.register_pk,
     'id': catalog_id('building', buildings.register_pk),
     'parcel_id': buildings.place_id,
     'register_division_name': register_division_name,
+    'is_annex': is_annex,
     'dong_name': dong_name,
     'purpose_code': purpose_code,
     'purpose_name': purpose_name,
@@ -71,6 +127,10 @@ parcel_buildings AS (
     'rooftop_area_m2': rooftop_area_m2,
     'rooftop_usage': rooftop_usage,
     'built_year': built_year,
+    'approval_date': approval_date,
+    'height_m': height_m,
+    'passenger_elevator_count': passenger_elevator_count,
+    'emergency_elevator_count': emergency_elevator_count,
     'sewage_facilities': coalesce(sewage_facilities, CAST('[]' AS JSON)),
     'floors': coalesce(floors, CAST('[]' AS JSON)),
     'units': coalesce(units, CAST('[]' AS JSON))
@@ -83,8 +143,10 @@ parcel_buildings AS (
 )
 SELECT
   place_id,
+  CAST(site AS VARCHAR) AS site_json,
   CAST(coalesce(buildings, '[]') AS VARCHAR) AS buildings_json,
   CAST(coalesce(units, '[]') AS VARCHAR) AS unlinked_units_json
 FROM (SELECT place_id FROM buildings UNION SELECT place_id FROM unit_parcels) AS places
+LEFT JOIN site_entries USING (place_id)
 LEFT JOIN parcel_buildings USING (place_id)
 LEFT JOIN (SELECT place_id, units FROM unit_entries WHERE title_pk IS NULL) AS unlinked USING (place_id)
