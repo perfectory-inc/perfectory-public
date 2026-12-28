@@ -22,8 +22,9 @@ class ExcerptTest(unittest.TestCase):
         self.addCleanup(drawn.stop)
 
     def test_a_page_is_withheld_for_what_is_drawn_on_it_and_not_in_its_text(self) -> None:
-        with unittest.mock.patch.object(excerpt, "read_scan", lambda page: LEDGER if page == 2 else "제조업"):
-            self.assertEqual(list(excerpt.kept(Path("x"), ["제조업"] * 3, [1, 2, 3])), [(1, True), (2, False), (3, True)])
+        said = {1: "제조업", 2: LEDGER + "\n3 99-3 답 89 합성인", 3: "주소 999동 9999호", 4: "중로 10 도로 37\n소로 10 도로 37"}
+        with unittest.mock.patch.object(excerpt, "read_scan", said.get):
+            self.assertEqual(list(excerpt.kept(Path("x"), ["제조업"] * 4, [1, 2, 3, 4])), [(1, True), (2, False), (3, False), (4, True)])
 
     def test_a_page_of_lots_a_home_or_a_birth_date_is_withheld_and_a_name_alone_is_not(self) -> None:
         for text in (LEDGER, "합성시 합성로 9 합성아파트 999동 9999호", "주민등록번호 990101-1******", "청문통지서 공시송달 공고", "합성인 2099.**.** 남 합성시", "한국명 생년월일 성별"):
