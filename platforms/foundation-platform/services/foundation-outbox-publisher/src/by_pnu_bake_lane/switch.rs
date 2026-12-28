@@ -8,7 +8,8 @@
 //!
 //! By hand (`switch-parcel-edition`) it writes the first file, before which every list is where it always was, once every
 //! door has answered from here as the switch will need (its dry run also compares the tables as the switch will: as they
-//! stand, and one being built again as far as it is built), and goes back to the edition before the one in service. The
+//! stand, and one being built again as far as it is built; that alone once there is a file, so the next edition's are
+//! compared before anything is baked from them), and goes back to the edition before the one in service. The
 //! lane then leaves the one it went back from alone, and says it is held, until a person lets it go, after which it is
 //! compared as any newer one, or the next release comes.
 
@@ -331,22 +332,36 @@ fn mapped() -> anyhow::Result<TableName> {
 }
 
 /// Where a table stands: what its rebuild under way (`rebuilt`, the past of its branch) holds once it holds a row, and
-/// whether some 시도 are not built there yet; else the last whole build of `main`.
+/// whether some 시도 are not built there yet; else the last whole build of `main`. Else why it has no part in the next
+/// edition: nothing is built whole, or what is, is of older places than the last of `releases`.
 fn standing(
+    releases: &[IcebergSnapshotSummary],
     rebuilt: &[IcebergSnapshotSummary],
     main: &[IcebergSnapshotSummary],
-) -> anyhow::Result<Option<(SnapshotPin, bool)>> {
-    if let Some(head) = data_head(rebuilt) {
-        let partial = !PartitionStates::of(rebuilt)?.missing().is_empty();
-        return Ok(Some((SnapshotPin::head(head.snapshot_id), partial)));
-    }
-    Ok(settled_snapshot(main)?.map(|head| (SnapshotPin::head(head), false)))
+) -> anyhow::Result<Result<(SnapshotPin, bool), String>> {
+    let (past, at) = if let Some(head) = data_head(rebuilt) {
+        if !PartitionStates::of(rebuilt)?.missing().is_empty() {
+            return Ok(Ok((SnapshotPin::head(head.snapshot_id), true)));
+        }
+        (rebuilt, head.snapshot_id)
+    } else if let Some(head) = settled_snapshot(main)? {
+        (main, head)
+    } else {
+        return Ok(Err("nothing built whole".to_owned()));
+    };
+    let older = follow::older_rows(releases, past, at)?;
+    Ok(older.map_or_else(
+        || Ok((SnapshotPin::head(at), false)),
+        |why| Err(format!("{at} {why}")),
+    ))
 }
 
 /// Compares every table as it stands now ([`standing`]), as a switch does the parts of an edition, and says what is apart:
-/// the switch's own is else the first of them, after everything is built. Nothing is refused.
-async fn rehearse(catalog: &IcebergRestCatalog) -> anyhow::Result<()> {
+/// the switch's own is else the first of them, after everything is built. `before` is the numbers the edition in service
+/// answers, once there is one. Nothing is refused.
+async fn rehearse(catalog: &IcebergRestCatalog, before: Option<SnapshotPin>) -> anyhow::Result<()> {
     let policy = policy()?;
+    let releases = history(catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
     let stands = async |table: TableName| -> anyhow::Result<Option<(SnapshotPin, bool)>> {
         let refs = catalog.load_snapshot_refs(table).await?;
         let refs = refs
@@ -358,37 +373,44 @@ async fn rehearse(catalog: &IcebergRestCatalog) -> anyhow::Result<()> {
             Some((_, branch)) => past_of(catalog, table, branch.snapshot_id).await?,
             None => Vec::new(),
         };
-        let stands = standing(&rebuilt, &history(catalog, table).await?)?;
-        let said = match stands {
-            Some((at, true)) => format!("{at}, built in part"),
-            Some((at, false)) => at.to_string(),
-            None => "nothing built whole, not compared".to_owned(),
+        let stands = standing(&releases, &rebuilt, &history(catalog, table).await?)?;
+        let said = match &stands {
+            Ok((at, true)) => format!("{at}, built in part"),
+            Ok((at, false)) => at.to_string(),
+            Err(why) => format!("{why}, not compared"),
         };
         println!("{table}: {said}");
-        Ok(stands)
+        Ok(stands.ok())
     };
+    // The numbers are written with the release itself.
     let (table, gold) = (
         GOLD_PLACE_NUMBER.table_name,
         ByPnuLane::Parcel.gold().table_name,
     );
-    let (numbers, _) = stands(table).await?.context("no numbers to compare")?;
-    let (documents, partial) = stands(gold).await?.context("no documents to compare")?;
+    let numbers = settled_snapshot(&history(catalog, table).await?)?;
+    let numbers = SnapshotPin::head(numbers.context("no numbers to compare")?);
+    println!("{table}: {numbers}");
+    let Some((documents, partial)) = stands(gold).await? else {
+        println!("there is nothing to compare yet");
+        return Ok(());
+    };
     let bundle = Bundle {
         gold: (gold, documents),
         numbers,
-        before: Some(numbers),
+        before: Some(before.unwrap_or(numbers)),
         partial,
     };
-    let mut doors = vec![
-        ("search".to_owned(), GOLD_PLACE_ID_REGISTRY.table_name),
-        (policy.tiles().to_owned(), mapped()?),
-    ];
+    let mut parts = vec![Door {
+        name: "search".to_owned(),
+        table: GOLD_PLACE_ID_REGISTRY.table_name,
+        at: SnapshotPin::head(follow::last_release(&releases)?),
+    }];
+    let mut doors = vec![(policy.tiles().to_owned(), mapped()?)];
     for lane in ByPnuLane::all()? {
         if lane != ByPnuLane::Parcel {
             doors.push((policy.documents(lane), lane.gold().table_name));
         }
     }
-    let mut parts = Vec::new();
     for (name, table) in doors {
         if let Some((at, _)) = stands(table).await? {
             parts.push(Door { name, table, at });
@@ -780,7 +802,7 @@ async fn unopened(
 
 /// `switch-parcel-edition`: what a person asks of the edition file (`EDITION_TO`: [`FIRST`], the name of the edition
 /// before the one in service, which a dry run to [`PREVIOUS`] says, or [`RELEASE`]). Without `EDITION_DRY_RUN` false it
-/// only says what it would write, and of the first file what a switch would find ([`rehearse`]).
+/// only says what it would write, and of the first file, written or not, what a switch would find ([`rehearse`]).
 ///
 /// # Errors
 /// There is no such edition, or a door is not ready for it.
@@ -808,7 +830,7 @@ pub(super) async fn by_hand() -> anyhow::Result<()> {
             )?;
             stores.reach(&catalog, &file, &map).await?;
             if dry_run {
-                rehearse(&catalog).await?;
+                rehearse(&catalog, None).await?;
             } else {
                 // Only the first switch reads them, and a snapshot is let go 30 days after its commit: this one was made
                 // before the file is written, and the switch comes once everything is built.
@@ -823,10 +845,16 @@ pub(super) async fn by_hand() -> anyhow::Result<()> {
             }
             file
         }
-        (FIRST, Some(held)) => bail!(
-            "there is an edition file: {} is in service",
-            held.file.in_service.name
-        ),
+        (FIRST, Some(held)) => {
+            let in_service = &held.file.in_service.name;
+            ensure!(
+                dry_run,
+                "there is an edition file: {in_service} is in service"
+            );
+            let before = stores.numbers(&catalog, &held.file).await?;
+            rehearse(&catalog, Some(before)).await?;
+            held.file
+        }
         (_, None) => bail!("there is no edition file, so none to go back to"),
         (to, Some(mut held)) => {
             let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
@@ -968,16 +996,22 @@ mod tests {
         Ok(())
     }
 
-    /// Until a rebuild's branch holds a row the table stands on `main`, and only where every 시도 of it is of one build.
+    /// Until a rebuild's branch holds a row the table stands on `main`, and only where every 시도 of it is of one build. What
+    /// is whole has a part in the next edition when it is built from the last release.
     #[test]
     fn a_table_being_built_again_stands_at_what_is_built_of_it() -> anyhow::Result<()> {
-        let from = BuiltFrom {
-            pins: BTreeMap::new(),
-            code_version: "code".to_owned(),
-            served_edition: "edition".to_owned(),
-            editions: BTreeMap::new(),
-        };
-        let commit = |snapshot_id, rows: &str, built: &[&str]| -> anyhow::Result<_> {
+        let releases = [7, 5].map(|snapshot_id| IcebergSnapshotSummary {
+            snapshot_id,
+            timestamp_ms: None,
+            summary: BTreeMap::from([("operation".to_owned(), "append".to_owned())]),
+        });
+        let built_from = |release, snapshot_id, rows: &str, built: &[&str]| -> anyhow::Result<_> {
+            let from = BuiltFrom {
+                pins: BTreeMap::from([(GOLD_PLACE_ID_REGISTRY.table_name.to_string(), release)]),
+                code_version: "code".to_owned(),
+                served_edition: "edition".to_owned(),
+                editions: BTreeMap::new(),
+            };
             let mut states = PartitionStates {
                 owed: ["98", "99"].map(str::to_owned).into(),
                 ..PartitionStates::default()
@@ -996,7 +1030,10 @@ mod tests {
                 summary: summary.map(|(key, text)| (key.to_owned(), text)).into(),
             })
         };
-        let head = |at, partial| Some((SnapshotPin::head(at), partial));
+        let commit =
+            |snapshot_id, rows: &str, built: &[&str]| built_from(7, snapshot_id, rows, built);
+        let standing = |rebuilt: &[_], main: &[_]| standing(&releases, rebuilt, main);
+        let head = |at, partial| Ok((SnapshotPin::head(at), partial));
         let (main, mark) = ([commit(1, "2", &["98", "99"])?], commit(2, "0", &[])?);
         assert_eq!(standing(&[], &main)?, head(1, false));
         assert_eq!(
@@ -1009,7 +1046,11 @@ mod tests {
             standing(&[commit(4, "2", &["98", "99"])?], &main)?,
             head(4, false)
         );
-        assert_eq!(standing(&[], &part)?, None);
+        let none =
+            |main: &[_]| Ok::<_, anyhow::Error>(standing(&[], main)?.err().unwrap_or_default());
+        assert_eq!(none(&part)?, "nothing built whole");
+        let older = none(&[built_from(5, 8, "2", &["98", "99"])?])?;
+        assert!(older.contains("before the release 7"), "{older}");
         Ok(())
     }
 
