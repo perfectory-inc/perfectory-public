@@ -381,6 +381,10 @@ async function packResponse(
   allowed: ReadonlySet<string>,
   timing: { started: number } | null,
 ): Promise<Response> {
+  const paused = PAUSED.get(plan.lane.name) ?? 0;
+  if (plan.sections.some((section) => section.generation <= paused)) {
+    return withCors(outageResponse("paused", 403), origin, allowed);
+  }
   const timed = (response: Response, outcome: string): Response => {
     if (timing !== null) response.headers.set("Server-Timing", serverTiming(reads.trace, timing.started, outcome));
     return response;
@@ -705,7 +709,6 @@ async function answerByPnu(
   const origin = request.headers.get("Origin");
   if (origin !== null && !allowed.has(origin)) return new Response(null, { status: 403 });
   if (request.method === "OPTIONS") return preflight(request, origin, allowed);
-  if (PAUSED.has(lane.name)) return withCors(outageResponse("paused", 403), origin, allowed);
   // Each visitor's allowance (contract visitor_rate_limit, W139b): counted before any manifest or pack read.
   // A lane no load test asks (unit-price) has no token: every request it gets is counted.
   const loadToken = "load_token_binding" in policy ? env[policy.load_token_binding] : undefined;
