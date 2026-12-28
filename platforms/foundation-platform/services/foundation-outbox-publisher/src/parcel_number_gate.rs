@@ -74,7 +74,7 @@ struct Moved {
     /// They find another place.
     changed: u64,
     same: u64,
-    /// The served parcel edition does not draw them: they show the shape last drawn.
+    /// The served parcel edition draws them under none of their numbers: they show the shape last drawn.
     undrawn: u64,
     /// The land ledger has no line of them: the ledger's part of their document is empty.
     unrecorded: u64,
@@ -237,7 +237,11 @@ fn moved(connection: &Connection) -> anyhow::Result<BTreeMap<String, Moved>> {
             },
         );
     }
-    for (sido, parcels) in by_sido(connection, "documents ANTI JOIN drawn USING (pnu)")? {
+    let drawn = "SELECT place_id FROM numbers SEMI JOIN drawn USING (pnu)";
+    for (sido, parcels) in by_sido(
+        connection,
+        &format!("documents ANTI JOIN ({drawn}) USING (place_id)"),
+    )? {
         moved.entry(sido).or_default().undrawn = parcels;
     }
     for (sido, parcels) in by_sido(connection, "documents WHERE unrecorded")? {
@@ -578,7 +582,8 @@ mod tests {
 
     #[test]
     fn what_became_of_each_sido_s_numbers_is_counted() -> anyhow::Result<()> {
-        // `98-1` the edition does not draw, and the ledger has no line of either parcel of 98.
+        // `98-1` the edition does not draw, the parcel of 99 it draws under its former number, and the ledger has no
+        // line of either parcel of 98.
         let connection = stage(
             "INSERT INTO numbers VALUES ('98-1', 'd', '98'), ('98-2', 'e', '98'); \
              INSERT INTO documents VALUES ('98-1', 'd', '98'), ('98-2', 'e', '98'); \
@@ -586,7 +591,7 @@ mod tests {
                ('9999900000100030000', 'c'), ('98-1', 'd'); \
              ALTER TABLE documents ADD COLUMN unrecorded BOOLEAN; \
              UPDATE documents SET unrecorded = place_unit = '98'; \
-             CREATE TABLE drawn AS SELECT unnest(['9999900000100010000', '98-2', '98-9']) AS pnu;",
+             CREATE TABLE drawn AS SELECT unnest(['9999900000100020000', '98-2', '98-9']) AS pnu;",
         )?;
         let counts = |added, removed, changed, same, undrawn, unrecorded| Moved {
             added,
