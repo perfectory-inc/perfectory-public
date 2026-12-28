@@ -36,6 +36,11 @@ class PaperCheckTest(unittest.TestCase):
         # Drawn as lines, beside a text that does not say it.
         self.assertEqual(checked([PLAIN, PLAIN], [PLAIN, PLAIN + PERSON]), ({"outcome": "withheld", "page_count": 2, "scan_count": 0}, 2))
 
+    def test_a_persons_own_telephone_is_withheld_and_a_forms_blank_is_not(self):
+        self.assertEqual(checked([PLAIN + " 관리소장 010-9999-9999"])[0]["outcome"], "withheld")
+        self.assertEqual(checked([PLAIN], [PLAIN + " HP. 010-9999-9999"])[0]["outcome"], "withheld")
+        self.assertEqual(checked([PLAIN + " 임차인 연락처 010-0000-0000, 문의 02-999-9999"])[0]["outcome"], "shown")
+
     def test_a_scanned_register_is_withheld_though_its_numbers_are_misread(self):
         self.assertEqual(checked([""], [REGISTER])[0]["outcome"], "withheld")
         # A text page is read as it is written, so its words alone say nothing of a person.
