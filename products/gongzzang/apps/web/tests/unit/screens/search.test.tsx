@@ -41,3 +41,41 @@ it("땅을 못 찾은 공장은 지도를 움직이지 않고 등록부에 적�
   expect(push).not.toHaveBeenCalled();
   expect(useMapStore.getState()).toBe(before);
 });
+
+it("적은 주소의 땅이 맨 위에 있고, 고르지 않고 Enter 를 치면 그 땅이 열려요", async () => {
+  const named = (kind: string, name: string) => ({
+    kind,
+    hits: [{ name_id: `${kind}:1`, name, display_name: name }],
+  });
+  const lot = (dong: number, label: string, matched: string) => ({
+    pnu: `999990000${dong}100010002`,
+    place_id: `00000000-0000-5000-8000-00000000000${dong}`,
+    label,
+    matched,
+  });
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      query: "가상동 1-2",
+      groups: [named("complex", "가상일반산업단지"), named("region", "가상시 가상동")],
+      lots: [lot(1, "가상시 가상동 1-2", "exact"), lot(2, "가상시 나상동 1-2", "similar")],
+      ended_lots: [],
+    }),
+  );
+  show(<Search />);
+  const box = screen.getByRole("combobox");
+  act(() => box.focus());
+  fireEvent.change(box, { target: { value: "가상동 1-2" } });
+  await screen.findByRole("option", { name: "가상시 가상동 1-2" });
+  expect(screen.getAllByRole("option").map(({ textContent }) => textContent)).toEqual([
+    "가상시 가상동 1-2",
+    "가상일반산업단지",
+    "가상시 가상동",
+    "가상시 나상동 1-2",
+  ]);
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(open).toHaveBeenCalledWith({
+    kind: "parcel",
+    id: "00000000-0000-5000-8000-000000000001",
+    view: "summary",
+  });
+});
