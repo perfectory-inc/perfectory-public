@@ -14,7 +14,6 @@ export function NumberField({
   label,
   unit,
   whole = false,
-  row = false,
   value,
   onChange,
 }: {
@@ -22,7 +21,6 @@ export function NumberField({
   readonly unit?: string | undefined;
   /** 소수가 없는 수. */
   readonly whole?: boolean;
-  readonly row?: boolean;
   readonly value: number | undefined;
   readonly onChange: (value: number | null) => void;
 }): React.ReactElement {
@@ -32,7 +30,6 @@ export function NumberField({
   return (
     <TextField
       label={label}
-      row={row}
       {...(unit && { unit })}
       inputMode={whole ? "numeric" : "decimal"}
       value={text}

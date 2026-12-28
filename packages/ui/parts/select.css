@@ -10,10 +10,23 @@
   max-width: 100%;
 }
 
+.select--above {
+  display: flex;
+  width: 100%;
+  align-items: stretch;
+}
+
 .select__value {
   overflow: hidden;
   min-width: 0;
   text-overflow: ellipsis;
+}
+
+/* 이름이 위로 간 칸은 끝까지 넓고, 펼치는 표시는 오른쪽 끝에 선다. */
+.select--above .select__value,
+.select--above .date-picker__input {
+  flex: 1;
+  text-align: left;
 }
 
 .select__list {
