@@ -38,6 +38,7 @@
       "OccupancyKind": {
         "owner_occupied": "자가 사용",
         "tenant_occupied": "임차인 사용",
+        "partly_occupied": "일부 공실",
         "vacant": "공실"
       },
       "MoveInType": {
@@ -62,6 +63,8 @@
       "warehouse_purposes": {
         "general_storage": "일반 보관",
         "distribution_center": "물류센터",
+        "frozen_storage": "냉동창고",
+        "refrigerated_storage": "냉장창고",
         "warehouse_type_store": "창고형 매장",
         "warehouse_type_factory": "창고형 공장"
       },

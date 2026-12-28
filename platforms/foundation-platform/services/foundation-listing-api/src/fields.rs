@@ -486,6 +486,10 @@ mod tests {
                 None,
             ),
             (
+                json!({ "occupancy": { "kind": "partly_occupied", "deposit_krw": 1, "monthly_rent_krw": 1 } }),
+                None,
+            ),
+            (
                 json!({ "leaseback": { "months": 12 }, "whole_company": true }),
                 None,
             ),
