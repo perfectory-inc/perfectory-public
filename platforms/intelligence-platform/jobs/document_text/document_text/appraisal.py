@@ -19,7 +19,7 @@ from pathlib import Path
 from .extract import draw_page, pdf_page_words, read_image
 from .household import names_a_resident
 from .ordinary_words import ORDINARY_WORDS
-from .person import named
+from .person import beside_a_name, named
 
 # A title stands within this many letters of the page's head.
 HEAD = 160
@@ -127,6 +127,7 @@ def is_the_appraisers(text: str, picture: float) -> bool:
         and AFFAIRS.search(letters) is None
         and not is_table(text)
         and not named(text)
+        and not beside_a_name(text)
         and not names_a_resident(text)
     )
 
