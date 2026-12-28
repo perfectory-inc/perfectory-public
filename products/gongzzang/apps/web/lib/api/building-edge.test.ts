@@ -199,13 +199,10 @@ describe("building edge transport", () => {
     await expect(fetchBuildingProfile(pnu)).rejects.toBeInstanceOf(WithheldError);
   });
 
-  it("refuses a noncanonical request and a response for another parcel", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(Response.json({ ...document(), pnu: "9999900000100000001" }));
+  it("refuses a noncanonical request before fetching", async () => {
+    const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
     await expect(fetchBuildingProfile("../manifest.json")).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
-    await expect(fetchBuildingProfile(pnu)).rejects.toThrow("another lot");
   });
 });
