@@ -10,7 +10,10 @@ use std::{str::FromStr as _, sync::Arc, time::Duration};
 
 use anyhow::{anyhow, Context as _};
 use foundation_identity_token::IdentityTokenVerifier;
-use foundation_shared_kernel::settings::{names, non_blank};
+use foundation_shared_kernel::{
+    panics::in_background,
+    settings::{names, non_blank},
+};
 use service_shell::{Identities, Problem};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -168,7 +171,7 @@ async fn photo_purge(settings: &ListingApiSettings) -> Option<Arc<purge::Purge>>
         Ok(purge) => {
             let purge = Arc::new(purge);
             let taking = Arc::clone(&purge);
-            tokio::spawn(async move { taking.run().await });
+            in_background(async move { taking.run().await });
             Some(purge)
         }
         Err(error) => {
@@ -232,11 +235,11 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
     };
     if let Some(places) = state.places.clone() {
         place::values::first_round(&places, &pool, FIRST_ROUND).await;
-        tokio::spawn(place::keep(state.clone()));
-        tokio::spawn(place::values::keep(places, pool.clone()));
+        in_background(place::keep(state.clone()));
+        in_background(place::values::keep(places, pool.clone()));
     }
     if let Some(photos) = state.photos.clone() {
-        tokio::spawn(photo::keep(photos, pool.clone()));
+        in_background(photo::keep(photos, pool.clone()));
     }
     let router = router(&state, identities(settings, &pool)?)?;
     service_shell::serve(&settings.at.listen, router).await

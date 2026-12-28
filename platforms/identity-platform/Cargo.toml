@@ -98,4 +98,3 @@ service-identity-infrastructure = { path = "crates/service-identity/service-iden
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"

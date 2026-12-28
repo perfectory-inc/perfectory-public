@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, MethodRouter};
 use axum::{Json, Router};
 use serde::Serialize;
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::request_id::{
     MakeRequestUuid, PropagateRequestIdLayer, RequestId, SetRequestIdLayer,
@@ -53,6 +54,7 @@ pub fn router_with_traffic(state: Arc<AppState>, traffic: TrafficConfig) -> Rout
     application_routes(&state)
         .with_state(state)
         .layer(DefaultBodyLimit::max(traffic.body_limit_bytes))
+        .layer(CatchPanicLayer::new())
         .layer(middleware::from_fn_with_state(
             runtime,
             enforce_concurrency_limit,

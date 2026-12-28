@@ -40,7 +40,7 @@ use foundation_publisher_silver::industry_codes::{industry_codes, IndustryCodes}
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
-use tower_http::timeout::TimeoutLayer;
+use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer};
 use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
@@ -582,6 +582,7 @@ pub fn router(state: AppState) -> Router {
             get(building_sites::building_sites),
         )
         .with_state(state)
+        .layer(CatchPanicLayer::new())
         .layer(TimeoutLayer::with_status_code(
             StatusCode::SERVICE_UNAVAILABLE,
             REQUEST_LIMIT,

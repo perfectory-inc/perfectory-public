@@ -21,6 +21,7 @@ use foundation_outbox::object_storage::{
 };
 use foundation_publisher_core::serving_edition::{self, Edition, ServingEdition};
 use foundation_publisher_silver::process_memory::ecs_task_headroom;
+use foundation_shared_kernel::panics::in_background;
 use tokio::{sync::watch, task::AbortHandle};
 use tower::ServiceExt as _;
 
@@ -61,7 +62,7 @@ pub fn follow(state: AppState, store: Option<copy::Store>) -> anyhow::Result<Rou
         editions.take_newer(copy, source);
     }
     if of_editions {
-        tokio::spawn(editions.keep());
+        in_background(editions.keep());
     }
     Ok(app)
 }
@@ -195,7 +196,7 @@ impl Editions {
             return;
         };
         let place = source.kind.name.clone().into_owned();
-        let following = tokio::spawn(copy::follow(copy, store, source));
+        let following = in_background(copy::follow(copy, store, source));
         self.following.insert(place, following.abort_handle());
     }
 

@@ -69,7 +69,7 @@ pub async fn run() -> anyhow::Result<()> {
             secret,
             state.audit_events.clone(),
         )?;
-        tokio::spawn(rights.run());
+        foundation_shared_kernel::panics::in_background(rights.run());
     }
 
     let addr = bind_addr_from_env()?;
