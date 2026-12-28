@@ -29,7 +29,10 @@ for run in main apart; do
   scenario "$steps"
   web 0.25 512m "$run"
   [[ $run == main ]] || K6_SCRIPT="$RUN/many/apart.js"
+  docker restart --time 1 e2e-member-api-1 >/dev/null; sleep 10
+  while sleep 15; do echo "$run $(docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' e2e-member-api-1 e2e-gongzzang-web-1 e2e-edge-1 | tr '\n' ' ')"; done & sizes=$!
   screens "$run" || true
+  kill "$sizes" || true
   docker kill --signal WINCH e2e-gongzzang-web-1 >/dev/null; sleep 25
   docker logs e2e-gongzzang-web-1 2>&1 | grep '^W ' >"$RUN/many/$run.log" || true
   docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' | grep -E 'web|member'
