@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "필지마다 건물(표제부·층·옥탑·오수 처리)과 호(전유 면적·공시가격·연결 근거), 건물에 연결되지 못한 호를 담는 건물 패널을 판을 쌓는 표로: gold.building_panel 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 발행기 안의 DuckDB 가 짓고 발행기가 추가 커밋으로 붙인다. PNU 는 필지가 지금 선 번호다. 이름은 건물 프로필이다(사장 12-10, 필지 프로필과 같은 말). 건물 레인의 AWS 굽기(by_pnu_building_bake)가 이 표를 읽는다(W129). 첫 굽기는 Basin 의 Spark 표 gold.building_panel 에서 구운 묶음을 넘겨받는다."
+  purpose: "건물(표제부·층·옥탑·오수 처리)과 호(전유 면적·공시가격·연결 근거), 건물에 연결되지 못한 호를 장소마다 한 줄로 쌓는 표. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 바뀐 장소의 행만 덧붙인다. 현재 행은 장소마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 장소의 문서는 없다. 발행기 안의 DuckDB 가 짓고 발행기가 추가 커밋으로 붙인다. 건물 레인의 AWS 굽기(by_pnu_building_bake)가 이 표를 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -25,8 +25,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
-        primaryKey: true
-        primaryKeyPosition: 1
       - name: "buildings_json"
         physicalType: "string"
         logicalType: "string"
@@ -39,6 +37,8 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+        primaryKey: true
+        primaryKeyPosition: 1
       - name: "place_unit"
         physicalType: "string"
         logicalType: "string"
@@ -71,7 +71,7 @@ schema:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "(pnu, version_seq) unique"
+        description: "(place_id, version_seq) unique"
       - type: "text"
         description: "of the current rows: one row per pnu"
       - type: "text"
@@ -88,7 +88,7 @@ schema:
         metric: "duplicateValues"
         arguments:
           properties:
-            - "pnu"
+            - "place_id"
         mustBe: 0
         description: "one current row per key"
       - type: "custom"
@@ -117,14 +117,14 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
-      - "gold.place_id_bridge"
       - "gold.place_id_registry"
+      - "gold.place_number"
       - "silver.building_register_floor"
       - "silver.building_register_sewage_facility"
       - "silver.building_register_title"
       - "silver.building_register_unit"
       - "silver.building_register_unit_area"
-      - "silver.legal_dong_code_change"
+      - "silver.legal_dong_code_current"
       - "silver.unit_official_price"
   - property: "currentRowsSql"
-    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
+    value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY place_id ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"

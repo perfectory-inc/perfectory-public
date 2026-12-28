@@ -10,11 +10,11 @@ WITH histories AS (
   FROM prices GROUP BY register_pk
 ),
 unit_entries AS (
-  SELECT pnu, title_pk, to_json(list({
+  SELECT place_id, title_pk, to_json(list({
     'dong_name': dong_name,
     'ho_name': ho_name,
     'id': catalog_id('building_unit', register_pk),
-    'parcel_id': catalog_id('parcel', unit_pnu),
+    'parcel_id': coalesce(unit_place_id, place_id),
     'building_id': catalog_id('building', title_pk),
     'register_pk': register_pk,
     'building_register_pk': building_register_pk,
@@ -24,11 +24,10 @@ unit_entries AS (
     'usage_name': usage_name,
     'structure_name': structure_name,
     'official_price_history': coalesce(official_price_history, CAST('[]' AS JSON)),
-    'building_link_evidence': CAST(building_link_evidence AS JSON),
-    'unit_pnu': unit_pnu
+    'building_link_evidence': CAST(building_link_evidence AS JSON)
   } ORDER BY dong_name, ho_name, catalog_id('building_unit', register_pk))) AS units
   FROM units LEFT JOIN histories USING (register_pk)
-  GROUP BY pnu, title_pk
+  GROUP BY place_id, title_pk
 ),
 floor_entries AS (
   SELECT
@@ -55,10 +54,10 @@ sewage_entries AS (
   FROM sewage GROUP BY register_pk
 ),
 parcel_buildings AS (
-  SELECT buildings.pnu, to_json(list({
+  SELECT buildings.place_id, to_json(list({
     'register_pk': buildings.register_pk,
     'id': catalog_id('building', buildings.register_pk),
-    'parcel_id': catalog_id('parcel', buildings.pnu),
+    'parcel_id': buildings.place_id,
     'register_division_name': register_division_name,
     'purpose_code': purpose_code,
     'purpose_name': purpose_name,
@@ -79,12 +78,12 @@ parcel_buildings AS (
   LEFT JOIN floor_entries ON floor_entries.register_pk = buildings.register_pk
   LEFT JOIN sewage_entries ON sewage_entries.register_pk = buildings.register_pk
   LEFT JOIN unit_entries ON title_pk = buildings.register_pk
-  GROUP BY buildings.pnu
+  GROUP BY buildings.place_id
 )
 SELECT
-  pnu,
+  place_id,
   CAST(coalesce(buildings, '[]') AS VARCHAR) AS buildings_json,
   CAST(coalesce(units, '[]') AS VARCHAR) AS unlinked_units_json
-FROM (SELECT pnu FROM buildings UNION SELECT pnu FROM unit_parcels) AS parcels
-LEFT JOIN parcel_buildings USING (pnu)
-LEFT JOIN (SELECT pnu, units FROM unit_entries WHERE title_pk IS NULL) AS unlinked USING (pnu)
+FROM (SELECT place_id FROM buildings UNION SELECT place_id FROM unit_parcels) AS places
+LEFT JOIN parcel_buildings USING (place_id)
+LEFT JOIN (SELECT place_id, units FROM unit_entries WHERE title_pk IS NULL) AS unlinked USING (place_id)

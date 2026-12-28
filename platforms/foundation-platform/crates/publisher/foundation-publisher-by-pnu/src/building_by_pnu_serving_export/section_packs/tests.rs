@@ -17,7 +17,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::super::building_document::{
-    self, GoldSnapshotProvenance, BUILDING_DOCUMENT_SCHEMA_VERSION,
+    self, tests::place_of, GoldSnapshotProvenance, BUILDING_DOCUMENT_SCHEMA_VERSION,
 };
 use super::bake::{self, BakeConfig, PackExportSummary};
 use super::live;
@@ -61,13 +61,6 @@ impl Drop for Lane {
         let _ = std::fs::remove_dir_all(&self.root);
         let _ = std::fs::remove_dir_all(&self.work);
     }
-}
-
-/// The place of a test PNU.
-///
-/// One synthetic place a PNU, named by its last 12 digits.
-fn place_of(pnu: &str) -> String {
-    format!("99999999-9999-5999-9999-{}", &pnu[7..])
 }
 
 /// The pack key of a test PNU's document: its dong, then its place.

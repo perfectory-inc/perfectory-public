@@ -214,7 +214,7 @@ AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 
 ## Gold와 웹 계약 검증
 
 Gold 는 AWS 판 표 `gold.building_profile`(`gold_building_profile_versions_build`)이다.
-다섯 Silver 원천의 판을 고정하고 자연키를 검증해 PNU당 건물·층·호를 묶는다.
+다섯 Silver 원천의 판을 고정하고 자연키를 검증해 장소마다 건물·층·호를 묶는다.
 
 Foundation 디렉터리에서 기존 Python CI 스위트로 순수 계약을 검증한다. `cargo xtask verify
 foundation`의 `scripts/lakehouse/tests` 디렉터리 커버리지는 필지와 건물 검사를 함께

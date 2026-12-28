@@ -1,3 +1,3 @@
-SELECT DISTINCT coalesce(official_pnu, trim(units.pnu, ' ')) AS pnu
-FROM units LEFT JOIN relabelled ON relabelled.pnu = trim(units.pnu, ' ')
+SELECT DISTINCT trim(units.pnu, ' ') AS pnu
+FROM units
 WHERE trim(units.pnu, ' ') <> ''

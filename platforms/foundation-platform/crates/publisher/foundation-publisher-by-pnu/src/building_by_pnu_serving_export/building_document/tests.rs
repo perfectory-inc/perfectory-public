@@ -3,15 +3,19 @@ use serde_json::json;
 
 const PNU: &str = "9999900000100000000";
 
-pub fn unit(building_id: Option<uuid::Uuid>) -> anyhow::Result<JsonValue> {
-    // The reserved fixture PNU is parsed fallibly in tests that use this helper.
-    Ok(json!({"register_pk": "UNIT-1", "unit_pnu": PNU,
+/// The place of a test PNU: one synthetic place a PNU, named by its last 12 digits.
+pub fn place_of(pnu: &str) -> String {
+    format!("99999999-9999-5999-9999-{}", &pnu[7..])
+}
+
+fn unit(building_id: Option<uuid::Uuid>) -> JsonValue {
+    json!({"register_pk": "UNIT-1",
         "building_register_pk": building_id.map(|_| "BLDG-1"),
         "building_link_evidence": crate::building_link_evidence::source_fixture(),
         "id": building_unit_id_for_register_pk("UNIT-1"),
-        "parcel_id": parcel_id_for_pnu(&Pnu::parse(PNU.to_owned())?).as_uuid(), "building_id": building_id,
+        "parcel_id": place_of(PNU), "building_id": building_id,
         "building_name": "", "dong_name": "", "ho_name": "101", "floor_label": "1",
-        "exclusive_area_m2": null, "usage_name": "", "structure_name": "", "official_price_history": []}))
+        "exclusive_area_m2": null, "usage_name": "", "structure_name": "", "official_price_history": []})
 }
 
 fn provenance() -> GoldSnapshotProvenance {
@@ -33,6 +37,7 @@ fn build(
 fn row() -> JsonMap<String, JsonValue> {
     JsonMap::from_iter([
         ("pnu".to_owned(), json!(PNU)),
+        ("place_id".to_owned(), json!(place_of(PNU))),
         ("buildings_json".to_owned(), json!("[]")),
         ("unlinked_units_json".to_owned(), json!("[]")),
     ])
@@ -44,7 +49,7 @@ fn row_with_building(unit: JsonValue) -> anyhow::Result<JsonMap<String, JsonValu
         "buildings_json".to_owned(),
         json!(serde_json::to_string(&json!([{
             "register_pk": "BLDG-1", "id": building_id_for_register_pk("BLDG-1"),
-            "parcel_id": parcel_id_for_pnu(&Pnu::parse(PNU.to_owned())?).as_uuid(),
+            "parcel_id": place_of(PNU),
             "purpose_code": "03000", "structure_code": null, "floor_area_m2": null,
             "stories": null, "below_ground_floors": 0, "has_rooftop": false,
             "rooftop_area_m2": null, "rooftop_usage": "", "built_year": null,
@@ -55,28 +60,36 @@ fn row_with_building(unit: JsonValue) -> anyhow::Result<JsonMap<String, JsonValu
 }
 
 #[test]
-fn nested_unit_keeps_its_source_parcel_even_when_the_parent_pnu_differs() -> anyhow::Result<()> {
-    let mut raw = unit(Some(building_id_for_register_pk("BLDG-1")))?;
-    let other_pnu = "9999900000200000000";
-    let own_parcel = parcel_id_for_pnu(&Pnu::parse(other_pnu.to_owned())?).as_uuid();
-    raw["unit_pnu"] = json!(other_pnu);
-    raw["parcel_id"] = json!(own_parcel);
-    let artifact = build(&provenance(), &row_with_building(raw.clone())?)?;
-    let document: JsonValue = serde_json::from_slice(&artifact)?;
+fn a_unit_may_stand_on_another_parcel_than_its_building_and_no_other_part_may() -> anyhow::Result<()>
+{
+    let elsewhere = json!(place_of("9999900000200000000"));
+    let mut linked = unit(Some(building_id_for_register_pk("BLDG-1")));
+    linked["parcel_id"] = elsewhere.clone();
+    let mut row = row_with_building(linked)?;
+    let document: JsonValue = serde_json::from_slice(&build(&provenance(), &row)?)?;
     assert_eq!(document["pnu"], PNU);
-    assert_eq!(
-        document["buildings"][0]["units"][0]["parcel_id"],
-        json!(own_parcel)
+    let building = &document["buildings"][0];
+    assert_eq!(building["parcel_id"], json!(place_of(PNU)));
+    assert_eq!(building["units"][0]["parcel_id"], elsewhere);
+
+    // The building, and a unit no building holds, are of the place the row stands on.
+    row.insert("place_id".to_owned(), elsewhere.clone());
+    assert!(build(&provenance(), &row).is_err());
+    let mut unlinked = unit(None);
+    unlinked["parcel_id"] = elsewhere;
+    let mut row = self::row();
+    row.insert(
+        "unlinked_units_json".to_owned(),
+        json!(serde_json::to_string(&vec![unlinked])?),
     );
-    raw["parcel_id"] = json!(parcel_id_for_pnu(&Pnu::parse(PNU.to_owned())?).as_uuid());
-    assert!(build(&provenance(), &row_with_building(raw)?).is_err());
+    assert!(build(&provenance(), &row).is_err());
     Ok(())
 }
 
 #[test]
 fn nested_unit_requires_explicit_parent_and_complete_relationship_evidence() -> anyhow::Result<()> {
-    let source = unit(Some(building_id_for_register_pk("BLDG-1")))?;
-    for key in ["unit_pnu", "building_register_pk", "building_link_evidence"] {
+    let source = unit(Some(building_id_for_register_pk("BLDG-1")));
+    for key in ["building_register_pk", "building_link_evidence"] {
         let mut bad = source.clone();
         bad.as_object_mut().expect("unit").remove(key);
         assert!(
@@ -106,7 +119,7 @@ fn nested_unit_requires_explicit_parent_and_complete_relationship_evidence() -> 
 
 #[test]
 fn proven_parent_without_a_visible_title_remains_an_unlinked_unit() -> anyhow::Result<()> {
-    let mut raw = unit(None)?;
+    let mut raw = unit(None);
     raw["building_register_pk"] = json!("MISSING-TITLE");
     let mut gold = row();
     gold.insert(
@@ -184,8 +197,7 @@ fn spark_fixture_matches_catalog_identity_and_public_dtos() -> anyhow::Result<()
 
 #[test]
 fn a_building_shows_the_registers_names_beside_its_codes() -> anyhow::Result<()> {
-    let unit = unit(Some(building_id_for_register_pk("BLDG-1")))?;
-    let plain = row_with_building(unit.clone())?;
+    let plain = row_with_building(unit(Some(building_id_for_register_pk("BLDG-1"))))?;
     let mut named = plain.clone();
     let mut buildings: JsonValue = serde_json::from_str(
         named
@@ -254,25 +266,24 @@ pub fn large_row(
     unlinked: usize,
     noise_bytes: usize,
 ) -> anyhow::Result<JsonMap<String, JsonValue>> {
-    let parcel = parcel_id_for_pnu(&Pnu::parse(pnu.to_owned())?).as_uuid();
-    let unit_of = |pk: String, parent: Option<&str>, seed: usize| -> anyhow::Result<JsonValue> {
-        let mut value = unit(parent.map(building_id_for_register_pk))?;
-        value["unit_pnu"] = json!(pnu);
-        value["parcel_id"] = json!(parcel);
+    let place = place_of(pnu);
+    let unit_of = |pk: String, parent: Option<&str>, seed: usize| {
+        let mut value = unit(parent.map(building_id_for_register_pk));
+        value["parcel_id"] = json!(place);
         value["building_register_pk"] = json!(parent);
         value["id"] = json!(building_unit_id_for_register_pk(&pk));
         value["register_pk"] = json!(pk);
         value["building_name"] = json!(noise(seed, noise_bytes));
-        Ok(value)
+        value
     };
     let mut built = Vec::new();
     for b in 0..buildings {
         let pk = format!("BLDG-{b}");
         let units = (0..units)
             .map(|u| unit_of(format!("UNIT-{b}-{u}"), Some(&pk), b * units + u))
-            .collect::<anyhow::Result<Vec<_>>>()?;
+            .collect::<Vec<_>>();
         built.push(json!({
-            "register_pk": pk, "id": building_id_for_register_pk(&pk), "parcel_id": parcel,
+            "register_pk": pk, "id": building_id_for_register_pk(&pk), "parcel_id": place,
             "purpose_code": "03000", "structure_code": null, "floor_area_m2": null,
             "stories": null, "below_ground_floors": 0, "has_rooftop": false,
             "rooftop_area_m2": null, "rooftop_usage": "", "built_year": null,
@@ -283,9 +294,10 @@ pub fn large_row(
     }
     let loose = (0..unlinked)
         .map(|u| unit_of(format!("LOOSE-{u}"), None, 1_000_000 + u))
-        .collect::<anyhow::Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
     let mut gold = row();
     gold.insert("pnu".to_owned(), json!(pnu));
+    gold.insert("place_id".to_owned(), json!(place));
     gold.insert(
         "buildings_json".to_owned(),
         json!(serde_json::to_string(&built)?),
@@ -422,7 +434,10 @@ fn refuses_missing_sections_bad_pnu_and_foreign_identity() -> anyhow::Result<()>
     let mut bad = row();
     bad.insert("pnu".to_owned(), json!("../outside"));
     assert!(build(&provenance(), &bad).is_err());
-    let mut foreign = unit(None)?;
+    let mut placeless = row();
+    placeless.remove("place_id");
+    assert!(build(&provenance(), &placeless).is_err());
+    let mut foreign = unit(None);
     foreign["id"] = json!(uuid::Uuid::nil());
     let mut bad = row();
     bad.insert(
@@ -442,7 +457,7 @@ fn refuses_annual_malformed_negative_and_duplicate_reference_dates() -> anyhow::
         json!([{"base_date": "20100101", "price_won": 36_000_000},
                {"base_date": "20100101", "price_won": 35_000_000}]),
     ] {
-        let mut priced = unit(None)?;
+        let mut priced = unit(None);
         priced["official_price_history"] = history;
         let mut bad = row();
         bad.insert(

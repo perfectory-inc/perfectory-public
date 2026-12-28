@@ -1,5 +1,5 @@
 SELECT
-  coalesce(official_pnu, placed.pnu) AS pnu,
+  placed.pnu,
   register_pk,
   base_date,
   price_won
@@ -10,4 +10,3 @@ FROM (
   WHERE trim(units.pnu, ' ') <> ''
 ) AS placed
 JOIN unit_prices ON unit_prices.mgm_bldrgst_pk = register_pk
-LEFT JOIN relabelled ON relabelled.pnu = placed.pnu

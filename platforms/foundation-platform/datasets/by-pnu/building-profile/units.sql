@@ -12,7 +12,8 @@ WITH exclusives AS (
   FROM areas WHERE area_kind = 'exclusive'
   GROUP BY mgm_bldrgst_pk
 ),
-placed AS (
+-- 두 번 읽는데, 담아 두면 전국의 호를 한 벌 더 쥔다.
+placed AS NOT MATERIALIZED (
   SELECT
     register_units.* REPLACE (trim(register_units.pnu, ' ') AS pnu),
     titles.mgm_bldrgst_pk AS title_pk,
@@ -21,14 +22,18 @@ placed AS (
   FROM register_units
   LEFT JOIN titles ON titles.mgm_bldrgst_pk = evidenced_building(register_units) AND trim(titles.pnu, ' ') <> ''
   WHERE trim(register_units.pnu, ' ') <> ''
-    AND (SELECT checked_register('전유부', mgm_bldrgst_pk, pnu) FROM register_units WHERE trim(pnu, ' ') <> '')
+),
+-- 호의 대지가 건물의 필지와 다른 때만 문을 더 지난다.
+elsewhere AS (
+  SELECT door.pnu, door.place_id FROM door
+  WHERE door.pnu IN (SELECT placed.pnu FROM placed WHERE placed.pnu <> document_pnu)
 )
 SELECT
-  coalesce(document_place.official_pnu, document_pnu) AS pnu,
+  document_pnu AS pnu,
   placed.mgm_bldrgst_pk AS register_pk,
   title_pk,
   building_register_pk,
-  coalesce(own_place.official_pnu, renumbering.dst || substr(placed.pnu, 11, 9), placed.pnu) AS unit_pnu,
+  elsewhere.place_id AS unit_place_id,
   coalesce(dong_name_raw, '') AS dong_name,
   coalesce(unit_label_ko, unit_name_raw, '') AS ho_name,
   coalesce(dong_join_name, '') AS building_name,
@@ -57,6 +62,5 @@ SELECT
   }) AS VARCHAR) AS building_link_evidence
 FROM placed
 LEFT JOIN exclusives USING (mgm_bldrgst_pk)
-LEFT JOIN relabelled AS document_place ON document_place.pnu = document_pnu
-LEFT JOIN relabelled AS own_place ON own_place.pnu = placed.pnu
-LEFT JOIN renumbering ON renumbering.src = substr(placed.pnu, 1, 10)
+LEFT JOIN elsewhere ON elsewhere.pnu = placed.pnu AND placed.pnu <> document_pnu
+WHERE (SELECT checked_register('전유부', mgm_bldrgst_pk, pnu) FROM register_units WHERE trim(pnu, ' ') <> '')
