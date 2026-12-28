@@ -356,6 +356,17 @@ describe("중개 맡기기", () => {
     );
   });
 
+  it("꼭 말할 것이 빠진 매물은 그것부터 채우러 가요", async () => {
+    const missing = [{ field: "move_in_type", detail: "합성" }];
+    mine = [held({}, { publication: "published", revision: "none", missing })];
+    see(<Agent />);
+    await asked(T.agent.which.title);
+    fireEvent.click(screen.getAllByRole("radio")[0] as HTMLElement);
+    press(G.next);
+    expect(router.push).toHaveBeenLastCalledWith("/me/listings/one?edit=advertised");
+    expect(sent("POST /me/deal-requests")).toEqual([]);
+  });
+
   it("맡긴 매물에 고치던 것이 있으면 무엇을 해야 담당자가 맡는지 말해요", async () => {
     deals = [detailOf({ side: "sell", listing_id: "one", contract: null })];
     mine = [held({}, { publication: "published", revision: "draft" })];

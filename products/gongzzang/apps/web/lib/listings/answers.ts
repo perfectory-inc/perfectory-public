@@ -12,6 +12,7 @@ export const STEPS = [
   "scope",
   "part",
   "price",
+  "advertised",
   "photo",
   "text",
   "open",
@@ -34,15 +35,27 @@ export const BLANK: Answers = {
   photos: [],
   description: "",
   visibility: "public",
+  advertises: null,
 };
 
+/** 중개 매물로 나가는 건물인가: 올린 사람만 아는 것 셋을 꼭 말해야 해요(계약의 `advertised`). */
+export const isAdvertised = ({ advertises, category }: Answers): boolean =>
+  advertises !== null && category !== "land";
+
+/** 물음을 부르는 말의 이름. 중개 매물은 들어갈 수 있는 날을 앞에서 말해, 남은 것은 시설뿐이에요. */
+export const wordedAs = <S extends Step>(step: S, answers: Answers): S | "facilityOnly" =>
+  step === "facility" && isAdvertised(answers) ? "facilityOnly" : step;
+
 /** 이 답에서 물을 것들. 토지는 무엇을 파는지 묻지 않고, 어디인지는 일부일 때만 물어요. */
-export const stepsOf = ({ category, scope }: Answers): readonly Step[] =>
-  STEPS.filter(
+export const stepsOf = (answers: Answers): readonly Step[] => {
+  const { category, scope } = answers;
+  return STEPS.filter(
     (step) =>
       !(step === "scope" && category === "land") &&
-      !(step === "part" && (category === "land" || scope !== "part")),
+      !(step === "part" && (category === "land" || scope !== "part")) &&
+      !(step === "advertised" && !isAdvertised(answers)),
   );
+};
 
 /** 빠진 칸과 그 칸에 보일 말(`sell.lacks`). */
 export type Lack =
@@ -55,7 +68,11 @@ export type Lack =
   | "sale_price"
   | "deposit"
   | "monthly_rent"
-  | "lease_free";
+  | "lease_free"
+  | "move_in"
+  | "available_from"
+  | "directions"
+  | "toilet_count";
 export type LackField =
   | "category"
   | "deal_type"
@@ -64,7 +81,11 @@ export type LackField =
   | "part"
   | "sale_price_krw"
   | "deposit_krw"
-  | "monthly_rent_krw";
+  | "monthly_rent_krw"
+  | "move_in_type"
+  | "available_from"
+  | "directions"
+  | "toilet_count";
 export type Lacks = Readonly<Partial<Record<LackField, Lack>>>;
 
 /** 꼭 있어야 하는데 빠진 것. 건축물대장을 아직 못 읽은 주소는 빠진 것이 아니라 기다리는 것이에요. */
@@ -85,6 +106,28 @@ export function lacksOf(answers: Answers): Lacks {
     ...(lease && rent === null && { monthly_rent_krw: "monthly_rent" }),
     // 전세나 보증금 없는 월세는 있어도, 둘 다 없는 임대는 없어요.
     ...(lease && deposit === 0 && rent === 0 && { deposit_krw: "lease_free" }),
+    ...(isAdvertised(answers) && advertisedLacks(answers)),
+  };
+}
+
+/** 중개 매물이 꼭 말할 것 가운데 빠진 것. 건물이 여럿이면 하나만 말해도 돼요. */
+function advertisedLacks({ terms, places, scope }: Answers): Lacks {
+  const spaces = places.flatMap((place) => place.spaces ?? []);
+  const unread = places.some((place) => place.spaces === null);
+  const says = (field: "directions" | "toilet_count") =>
+    unread ||
+    spaces.some((space) => {
+      const said = facilitiesOf(space)[field];
+      return Array.isArray(said) ? said.length > 0 : said !== undefined;
+    });
+  return {
+    // 건물을 적지 않은 옛 매물: 무엇을 내놓는지 고르면 대장이 채워요.
+    ...(scope === "unsaid" && !unread && spaces.length === 0 && { scope: "scope" }),
+    ...(!terms.move_in_type && { move_in_type: "move_in" }),
+    ...(terms.move_in_type === "date_specified" &&
+      !terms.available_from && { available_from: "available_from" }),
+    ...(!says("directions") && { directions: "directions" }),
+    ...(!says("toilet_count") && { toilet_count: "toilet_count" }),
   };
 }
 
@@ -97,6 +140,10 @@ const ASKED_AT: Readonly<Record<LackField, Step>> = {
   sale_price_krw: "price",
   deposit_krw: "price",
   monthly_rent_krw: "price",
+  move_in_type: "advertised",
+  available_from: "advertised",
+  directions: "advertised",
+  toilet_count: "advertised",
 };
 
 /** 아직 답하지 않은 첫 물음. */
@@ -105,9 +152,12 @@ export function firstLacking(answers: Answers): Step | undefined {
   return STEPS.find((step) => lacking.has(step));
 }
 
-/** 다 답했는가. 대장을 기다리는 주소가 있으면 아직이에요. */
+/**
+ * 보낼 수 있을 만큼 답했는가. 대장을 기다리는 주소가 있으면 아직이에요. 중개 매물이 꼭 말할 것은 없어도 저장돼요: 이미 나간
+ * 매물의 값은 그것 없이도 고쳐요.
+ */
 export const isSaid = (answers: Answers): answers is SaidAnswers =>
-  firstLacking(answers) === undefined && !isUnread(answers);
+  firstLacking({ ...answers, advertises: null }) === undefined && !isUnread(answers);
 
 /** 무엇이 서 있는지 대장이 아직 말하지 않은 주소가 있는가. */
 export const isUnread = ({ category, scope, places }: Answers): boolean =>

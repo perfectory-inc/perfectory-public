@@ -48,6 +48,12 @@ export const refusal = (status: number, code: string): Response =>
 export const press = (name: string | RegExp): boolean =>
   fireEvent.click(screen.getByRole("button", { name }));
 
+/** 펼치는 칸에서 하나를 골라요. */
+export function choose(field: string, option: string): void {
+  press(new RegExp(field));
+  fireEvent.click(screen.getByRole("option", { name: option }));
+}
+
 /** 시험의 브라우저는 그림을 열지 못해요. 「photo」로 시작하는 파일만 사진으로 열어요, 이름과 형식이 무엇이든. */
 export function openPhotos(): void {
   vi.stubGlobal("createImageBitmap", async (file: Blob) => {

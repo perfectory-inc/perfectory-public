@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { dealNoticeQuery, useDeals, useNewDeal } from "@/lib/data/deals";
 import { usePostPage } from "@/lib/http/post-page";
 import { kindOf, type ListingView } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { API, ROUTES } from "@/lib/routes";
@@ -68,11 +68,11 @@ export default function EntrustPanel({ id }: { readonly id: string }): React.Rea
 function Which({ view }: { readonly view: ListingView }) {
   const words = useTranslations("listings.values");
   const { open } = usePanelStack();
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const { listing, address } = view;
   const kind = words(kindOf(listing));
   const small = [address && lotOf(address), kind].filter(Boolean).join(" ");
-  const big = `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`;
+  const big = priceOf(listing);
   return (
     <PressCard
       flat

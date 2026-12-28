@@ -38,8 +38,9 @@ import {
   type Listing,
   type ListingView,
   listingPanelKey,
+  violatesOn,
 } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice, useDealWord } from "@/lib/listings/price";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { type MediaStore, type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -90,11 +91,15 @@ export default function ListingPanel({ id }: { readonly id: string }): React.Rea
 /** 「최근 본 매물」에 이 매물을 적어요. */
 function useSeen({ listing, address }: ListingView): void {
   const words = useTranslations("listings.values");
+  const dealOf = useDealWord();
   const id = listing.listing_id;
   // 메뉴는 좁아서 동네의 마지막 이름과 지번, 그리고 매매가나 월세만 적어요.
   const label = [words(kindOf(listing)), address && lotOf(address)].filter(Boolean).join(" ");
-  const won = listing.deal_type === "sale" ? listing.sale_price_krw : listing.monthly_rent_krw;
-  const note = `${words(`DealType.${listing.deal_type}`)} ${formatPriceShort(won ?? 0)}`;
+  const won =
+    listing.deal_type === "sale"
+      ? listing.sale_price_krw
+      : listing.monthly_rent_krw || listing.deposit_krw;
+  const note = `${dealOf(listing)} ${formatPriceShort(won ?? 0)}`;
   useEffect(() => sawListing({ id, label, note }), [id, label, note]);
 }
 
@@ -110,6 +115,7 @@ function Sheet({
 }) {
   const t = useTranslations("find.listing");
   const words = useTranslations("listings.values");
+  const dealOf = useDealWord();
   const { push } = usePanelStack();
   const { listing } = view;
   const id = listing.listing_id;
@@ -139,7 +145,7 @@ function Sheet({
   ].filter((tab) => typeof tab === "string");
   return (
     <Panel
-      title={t("titleOf", { kind, deal: words(`DealType.${listing.deal_type}`) })}
+      title={t("titleOf", { kind, deal: dealOf(listing) })}
       actions={
         <>
           {!button && <Heart head of="listing" id={id} />}
@@ -261,7 +267,7 @@ function Head({
 }) {
   const t = useTranslations("find.listing");
   const words = useTranslations("listings.values");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const perOf = usePer();
   const pyeong = useMapStore((state) => state.pyeong);
   const { listing, area } = view;
@@ -271,6 +277,7 @@ function Head({
   const zone = land && mainZoning(land)?.zone_name;
   const road = land?.characteristics?.road_contact;
   const direct = listing.transaction_method === "direct";
+  const violates = violatesOn(listing);
   const by = direct ? t("byMember") : office && t("byOffice", { office });
   return (
     <Stack gap="16">
@@ -279,7 +286,7 @@ function Head({
           {address}
         </Text>
         <Text as="h2" typography="title">
-          {words(`DealType.${listing.deal_type}`)} {priceOf(listing)}
+          {priceOf(listing)}
         </Text>
         <Text typography="body-small" color="tertiary">
           <Split
@@ -291,9 +298,10 @@ function Head({
           />
         </Text>
       </Stack>
-      {(direct || badges.length > 0 || listing.leaseback) && (
+      {(direct || violates || badges.length > 0 || listing.leaseback) && (
         <Stack row gap="8" wrap>
           {direct && <Badge color="blue">{words("TransactionMethod.direct")}</Badge>}
+          {violates && <Badge color="red">{t("violation")}</Badge>}
           {badges.map((badge) => (
             <Badge key={badge}>{badge}</Badge>
           ))}

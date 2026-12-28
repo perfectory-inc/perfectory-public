@@ -20,7 +20,7 @@ import {
   type Space,
   withSpaces,
 } from "@/lib/listings/schema";
-import { movesOn, termsAsked } from "@/lib/listings/terms";
+import { movesOn, termsAsked, withMoveIn } from "@/lib/listings/terms";
 
 const PARCEL = "9999900101100010000";
 const OTHER = "9999900101100020000";
@@ -44,6 +44,7 @@ const sale = {
   price_negotiable: false,
   terms: {},
   visibility: "public",
+  advertises: null,
   photos: [],
   description: "합성 설명",
 } satisfies SaidAnswers;
@@ -98,6 +99,47 @@ describe("what is lacking", () => {
     expect(stepAfter("price", sale, true)).toBe("check");
     expect(stepAfter("kind", ofDeal(sale, "lease"), true)).toBe("scope");
     expect(stepAfter("scope", ofScope(sale, "part"), true)).toBe("part");
+  });
+});
+
+describe("what an office's advertisement must say", () => {
+  const office: SaidAnswers = { ...sale, advertises: "office" };
+  const saying = (facilities: object, terms: SaidAnswers["terms"] = {}): SaidAnswers => ({
+    ...office,
+    terms,
+    places: [{ ...factory, spaces: [{ pnu: PARCEL }, { pnu: PARCEL, facilities }] }],
+  });
+
+  it("is when to move in, and of one building its entrance and toilets: none is said too", () => {
+    expect(Object.keys(lacksOf(office))).toEqual(["move_in_type", "directions", "toilet_count"]);
+    const told = saying({ directions: ["south"], toilet_count: 0 }, { move_in_type: "immediate" });
+    expect(lacksOf(told)).toEqual({});
+    expect(lacksOf(saying({}, { move_in_type: "date_specified" }))).toHaveProperty(
+      "available_from",
+    );
+  });
+
+  it("is not asked of land or of an owner's own listing, and does not hold an edit back", () => {
+    expect(lacksOf({ ...office, category: "land" })).toEqual({});
+    expect(lacksOf(sale)).toEqual({});
+    expect(isSaid(office)).toBe(true);
+  });
+
+  it("asks an old listing without its buildings what is offered, which names them", () => {
+    const old = { ...office, scope: "unsaid", places: [{ ...factory, spaces: [] }] } as const;
+    expect(firstLacking(old)).toBe("scope");
+  });
+
+  it("knows when to move in from who uses it, and leaves what the member wrote", () => {
+    const now = { move_in_type: "immediate" } as const;
+    const vacant = { occupancy: { kind: "vacant" } } as const;
+    const rented = { occupancy: { kind: "tenant_occupied", ends_on: "2099-01-01" } } as const;
+    expect(withMoveIn(vacant)).toMatchObject(now);
+    const until = { move_in_type: "date_specified", available_from: "2099-01-01" };
+    expect(withMoveIn(rented)).toMatchObject(until);
+    // What was filled in follows a changed answer; what was written does not.
+    expect(withMoveIn({ ...rented, ...now }, { ...vacant, ...now })).toMatchObject(until);
+    expect(withMoveIn({ ...rented, ...now }, { ...rented, ...now })).toMatchObject(now);
   });
 });
 
@@ -266,6 +308,7 @@ describe("editListingBody", () => {
   it("reads the listing back as its answers", () => {
     expect(answersOf(listing)).toEqual({
       ...sale,
+      advertises: "office",
       places: [{ pnu: PARCEL, utilities: { water_available: true }, spaces: listing.spaces }],
       description: "첫 줄\n둘째 줄",
     });

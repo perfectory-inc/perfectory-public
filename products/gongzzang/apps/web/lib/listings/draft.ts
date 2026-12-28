@@ -60,6 +60,7 @@ export const keptAnswers = z
     photos: z.array(z.object({ key: z.string(), src: z.string().catch("") })).catch([]),
     description: z.string().catch(""),
     visibility: z.enum(VISIBILITIES).catch(BLANK.visibility),
+    advertises: z.enum(["office", "owner"]).nullable().catch(null),
   })
   .transform((answers): Answers => ({ ...answers, places: answers.places as readonly Place[] }));
 

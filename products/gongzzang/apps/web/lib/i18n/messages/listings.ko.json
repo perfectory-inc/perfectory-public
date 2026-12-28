@@ -60,6 +60,9 @@
         "west": "서",
         "northwest": "북서"
       },
+      "toilet_count": {
+        "0": "없음"
+      },
       "warehouse_purposes": {
         "general_storage": "일반 보관",
         "distribution_center": "물류센터",
@@ -107,11 +110,12 @@
     },
     "card": {
       "leasePrice": "{deposit} / 월 {rent}",
+      "jeonse": "전세",
       "negotiable": "협의 가능",
       "noBuilding": "건물은 적지 않음"
     },
     "fields": {
-      "directions": "향",
+      "directions": "주된 출입구 기준 방향",
       "toilet_count": "화장실 (개)",
       "industry_codes": "업종 코드",
       "warehouse_purposes": "창고 용도",

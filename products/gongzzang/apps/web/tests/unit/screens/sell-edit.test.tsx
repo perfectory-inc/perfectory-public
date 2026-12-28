@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MyListing } from "@/lib/listings/mutations";
 import { EditStep } from "@/screens/sell/edit-step";
 import { Papers } from "@/screens/sell/papers";
-import { held, landAnswer } from "../../selling";
-import { answerPlatform, notPhoto, openPhotos, press, show, words } from "../../show";
+import { held, landAnswer, PNU } from "../../selling";
+import { answerPlatform, choose, notPhoto, openPhotos, press, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -97,6 +97,74 @@ describe("물음 하나 고치기", () => {
     cleanup();
     show(<EditStep held={held()} first="price" />);
     expect(amount()).toHaveProperty("value", expect.stringContaining("500,000,000"));
+  });
+});
+
+describe("중개 매물이 꼭 말할 것", () => {
+  const F = words.listings;
+  const MISSING = ["move_in_type", "spaces[0].facilities.directions"].map((field) => ({
+    field,
+    detail: "합성",
+  }));
+  const factory = (listing: object = {}, state: object = {}) =>
+    held(
+      {
+        category: "factory",
+        transaction_method: "brokerage",
+        spaces: [{ pnu: PNU, building_register_key: "99999-1", facilities: { toilet_count: 1 } }],
+        ...listing,
+      },
+      { publication: "published", revision: "none", missing: MISSING, ...state },
+    );
+  const fill = () => {
+    choose(T.terms.moveIn, F.values.MoveInType.immediate);
+    choose(F.fields.directions, F.values.directions.south);
+  };
+
+  it("전부터 빠진 매물도 값은 그대로 고쳐요", async () => {
+    show(<EditStep held={factory()} first="price" />);
+    fireEvent.change(screen.getByRole("textbox", { name: /^매매가/ }), {
+      target: { value: "500000000" },
+    });
+    press(T.go.fixed);
+    await waitFor(() => expect(calls).toEqual(["PUT /listings/one"]));
+  });
+
+  it("아직 내놓고 있는지 물은 매물은 빠진 것을 채운 저장 하나가 답이에요", async () => {
+    show(<EditStep held={factory({}, { asked_at: "2026-12-24T00:00:00Z" })} first="advertised" />);
+    await screen.findByRole("textbox", { name: /^화장실/ });
+    press(T.manage.still.yes);
+    expect(await screen.findByText(T.lacks.directions)).toBeTruthy();
+    expect(calls).toEqual([]);
+    fill();
+    press(T.manage.still.yes);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/listings/one"));
+    expect(calls).toEqual(["PUT /listings/one"]);
+    expect(sent("PUT /listings/one")).toEqual([
+      expect.objectContaining({
+        move_in_type: "immediate",
+        spaces: [
+          expect.objectContaining({ facilities: { directions: ["south"], toilet_count: 1 } }),
+        ],
+      }),
+    ]);
+  });
+
+  it("직거래 매물은 채우고 나면 맡기러 돌아가고, 위반건축물은 묻지 않아요", async () => {
+    show(<EditStep held={factory({ transaction_method: "direct" })} first="advertised" />);
+    fill();
+    expect(screen.queryByRole("checkbox", { name: T.advertised.violation })).toBeNull();
+    press(T.go.fixed);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/agent?listing=one"));
+  });
+
+  it("서버가 빠졌다고 하면 무엇인지 말하고 그 물음으로 데려가요", async () => {
+    write = () =>
+      Response.json({ code: "missing", detail: "합성", violations: MISSING }, { status: 422 });
+    show(<EditStep held={factory({}, { missing: [] })} first="text" />);
+    // 다른 창에서 지운 매물처럼, 읽은 뒤에 빠졌어요.
+    press(T.go.fixed);
+    expect(await screen.findByRole("heading", { name: T.step.advertised })).toBeTruthy();
   });
 });
 

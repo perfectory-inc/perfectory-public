@@ -28,6 +28,7 @@ import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useBusiness, useOffice } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { usePeople } from "./in-charge";
+import { isOfAdvertised, useMissing } from "./missing";
 import { isOf, Pick, useEveryListing, useLine } from "./pick";
 import { isAsked } from "./standing";
 
@@ -155,9 +156,11 @@ function Unfinished({
 }) {
   const t = useTranslations("sell.answerAll");
   const lineOf = useLine();
-  const left = read.listings.filter(({ listing }) =>
-    of.some(({ listing_id }) => listing_id === listing.listing_id),
-  );
+  const missing = useMissing();
+  const left = read.listings.flatMap((held) => {
+    const lacks = of.find(({ listing_id }) => listing_id === held.listing.listing_id);
+    return lacks ? [{ held, lacks: lacks.violations }] : [];
+  });
   return (
     <Panel title={t("title")} {...way}>
       <PanelSection
@@ -167,15 +170,20 @@ function Unfinished({
         asset={{ icon: "warning", color: "red" }}
       >
         <List>
-          {left.map((held) => {
+          {left.map(({ held, lacks }) => {
             const { what, where, price } = lineOf(held);
+            const id = held.listing.listing_id;
             return (
               <ListRow
-                key={held.listing.listing_id}
+                key={id}
                 icon="sell"
                 title={`${what} ${where}`}
-                note={price}
-                href={ROUTES.me.listing(held.listing.listing_id)}
+                note={`${price} · ${missing(lacks)}`}
+                href={
+                  lacks.some(isOfAdvertised)
+                    ? ROUTES.me.listingEdit(id, "advertised")
+                    : ROUTES.me.listing(id)
+                }
               />
             );
           })}

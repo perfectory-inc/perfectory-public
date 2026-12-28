@@ -24,6 +24,7 @@ const values: SaidAnswers = {
   scope: "all",
   kept: [],
   visibility: "public",
+  advertises: null,
   sale_price_krw: 100_000_000,
   deposit_krw: null,
   monthly_rent_krw: null,

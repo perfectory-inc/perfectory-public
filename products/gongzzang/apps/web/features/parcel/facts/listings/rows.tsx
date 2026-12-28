@@ -5,7 +5,7 @@ import { PressCard, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useOfferedParts } from "@/lib/listings/offered";
 import { kindOf, type Listing, type ListingView } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -15,7 +15,7 @@ import { Thumb } from "@/parts/photos";
 export function ListingRows({ views }: { views: readonly ListingView[] }) {
   const t = useTranslations("parcel.listings");
   const words = useTranslations("listings.values");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const { push } = usePanelStack();
   const spaces = views.flatMap(({ listing }) => listing.spaces);
   const partsOf = useOfferedParts(spaces);
@@ -33,7 +33,7 @@ export function ListingRows({ views }: { views: readonly ListingView[] }) {
             others.length > 0 ? t("andMore", { name: part.name, count: others.length }) : part.name,
             ...(others.length > 0 ? [] : part.facts),
           ];
-          const price = `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`;
+          const price = priceOf(listing);
           const kind = words(kindOf(listing));
           const photo = storedPhoto(listing.photos?.[0] ?? "");
           return (

@@ -22,7 +22,7 @@ import { TALKS_KEY, talkOfQuery } from "@/lib/data/talks";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useKeptText } from "@/lib/kept-text";
 import { kindOf, type ListingView } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { lotOf } from "../find/listing-card";
@@ -79,7 +79,7 @@ function First({
   const router = useRouter();
   const client = useQueryClient();
   const { open } = usePanelStack();
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const { listing, address, organization_id } = view;
   const { listing_id } = listing;
   const kept = `gongzzang:talk:new:${listing_id}` as const;
@@ -163,7 +163,7 @@ function First({
           >
             <Lines
               small={`${role} · ${what}`}
-              big={`${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`}
+              big={priceOf(listing)}
               photo={<Photo of={{ photo: view.photos ? null : (listing.photos?.[0] ?? null) }} />}
             />
           </PressCard>

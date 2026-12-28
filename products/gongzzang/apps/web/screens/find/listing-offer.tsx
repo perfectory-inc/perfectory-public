@@ -15,7 +15,7 @@ import { facilitiesOf } from "@/lib/listings/facilities";
 import { type Lot, useListingLand } from "@/lib/listings/land";
 import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
-import { type Listing, type ListingView, lacksBuilding } from "@/lib/listings/platform";
+import { type Listing, type ListingView, lacksBuilding, violatesOn } from "@/lib/listings/platform";
 import { isPart, isUnit } from "@/lib/listings/schema";
 import { movesOn } from "@/lib/listings/terms";
 
@@ -68,7 +68,8 @@ export function useDealRows(listing: Listing): {
     rows: [
       won("sale", listing.sale_price_krw),
       won("deposit", listing.deposit_krw),
-      won("rent", listing.monthly_rent_krw),
+      // 전세예요.
+      won("rent", listing.monthly_rent_krw || undefined),
       won("fee", listing.management_fee_krw),
       leaseback !== undefined && [t("leaseback"), leased(leaseback)],
       offered !== "" && [t("offered"), offered],
@@ -176,6 +177,7 @@ export function useOfferedThings({ spaces, parcels }: Listing): OfferedThing[] {
   const rowsOf = (options: object) =>
     optionRows({ ...options }, (key) => wordOf(t, key) ?? null, t("yes"));
 
+  const violation = useTranslations("find.listing")("violation");
   const units = spaces.filter(isUnit);
   const several = units.length > 1;
   const facilities = (unit: object) => JSON.stringify(unit);
@@ -187,7 +189,10 @@ export function useOfferedThings({ spaces, parcels }: Listing): OfferedThing[] {
       return {
         id: `units-${same}`,
         title: t("offered.units", { count: those.length }),
-        note: alike.length > 1 ? names.join(", ") : "",
+        note: said([
+          alike.length > 1 && names.join(", "),
+          violatesOn({ spaces: those }) && violation,
+        ]),
         rows: rowsOf(JSON.parse(same)),
       };
     }),
@@ -212,6 +217,7 @@ export function useOfferedThings({ spaces, parcels }: Listing): OfferedThing[] {
             part?.name,
             ...(part?.facts ?? []),
             partial && space.area_m2 === undefined && t("offered.areaUnsaid"),
+            space.violation_on_register && violation,
           ]),
           rows: rowsOf(facilitiesOf(space)),
         };

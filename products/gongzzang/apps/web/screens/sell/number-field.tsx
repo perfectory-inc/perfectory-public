@@ -16,6 +16,7 @@ export function NumberField({
   whole = false,
   value,
   onChange,
+  check,
 }: {
   readonly label: string;
   readonly unit?: string | undefined;
@@ -23,6 +24,8 @@ export function NumberField({
   readonly whole?: boolean;
   readonly value: number | undefined;
   readonly onChange: (value: number | null) => void;
+  /** 이대로는 안 되는 이유. */
+  readonly check?: string | undefined;
 }): React.ReactElement {
   const [typed, setTyped] = useState(String(value ?? ""));
   // 다른 데서 값을 바꾸면(「앞 건물과 같게」) 그 값을 보여요.
@@ -31,6 +34,7 @@ export function NumberField({
     <TextField
       label={label}
       {...(unit && { unit })}
+      {...(check && { check })}
       inputMode={whole ? "numeric" : "decimal"}
       value={text}
       onChange={(next) => {

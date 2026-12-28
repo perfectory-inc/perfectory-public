@@ -18,7 +18,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { usePostPage } from "@/lib/http/post-page";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import {
   REPORT_MEMO_MAX,
   REPORT_REASONS,
@@ -54,15 +54,14 @@ function useLogin() {
 
 /** 무엇을 신고하는지 한 줄로. */
 function useWhich(id: string): string {
-  const words = useTranslations("listings.values");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const view = useQuery({
     queryKey: listingPanelKey(id),
     queryFn: ({ signal }) => fetchListing(id, signal),
     staleTime: 60_000,
   }).data;
   if (!view) return "";
-  const price = `${words(`DealType.${view.listing.deal_type}`)} ${priceOf(view.listing)}`;
+  const price = priceOf(view.listing);
   return [price, view.address].filter(Boolean).join(" · ");
 }
 

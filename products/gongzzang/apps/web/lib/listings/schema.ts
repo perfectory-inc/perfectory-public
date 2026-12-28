@@ -149,6 +149,11 @@ export interface Answers {
   readonly photos: readonly Photo[];
   readonly description: string;
   readonly visibility: (typeof VISIBILITIES)[number];
+  /**
+   * Who must say what an office's advertisement says (the contract's `advertised`): the office listing it, or its owner
+   * about to hand it to one. Never sent.
+   */
+  readonly advertises: "office" | "owner" | null;
 }
 
 /** Answers that say what kind of listing it is: enough to write its body. */
@@ -262,6 +267,7 @@ export function answersOf(listing: Listing, photos: readonly Photo[] = []): Answ
     scope: listing.scope ?? "unsaid",
     kept: listing.excluded_place_ids ?? [],
     visibility: listing.visibility,
+    advertises: listing.transaction_method === "brokerage" ? "office" : null,
     sale_price_krw: listing.sale_price_krw ?? null,
     deposit_krw: listing.deposit_krw ?? null,
     monthly_rent_krw: listing.monthly_rent_krw ?? null,

@@ -7,8 +7,14 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { complexIndexQuery } from "@/lib/api/complexes";
 import { formatAreaRound, formatPricePerPyeong } from "@/lib/listings/format";
-import { descriptionText, kindOf, type Listing, type ListingView } from "@/lib/listings/platform";
-import { useListingPrice } from "@/lib/listings/price";
+import {
+  descriptionText,
+  kindOf,
+  type Listing,
+  type ListingView,
+  violatesOn,
+} from "@/lib/listings/platform";
+import { useDealPrice } from "@/lib/listings/price";
 import { isUnit } from "@/lib/listings/schema";
 import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
@@ -65,7 +71,7 @@ export function useListingCard({ inComplex = false } = {}): (
 ) => PressPanelCard {
   const t = useTranslations("find.card");
   const words = useTranslations("listings.values");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   useEffect(() => () => useMapStore.setState({ pointed: null }), []);
   return (view, { current = false, onPress, own }) => {
     const { listing, address } = view;
@@ -75,7 +81,7 @@ export function useListingCard({ inComplex = false } = {}): (
     ]
       .filter(Boolean)
       .join(" ");
-    const price = `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`;
+    const price = priceOf(listing);
     return {
       id: listing.listing_id,
       label: [`${kind} ${price}`, address].filter(Boolean).join(", "),
@@ -103,6 +109,7 @@ function Body({
   readonly inComplex: boolean;
   readonly own?: ReactNode;
 }) {
+  const t = useTranslations("find.listing");
   const words = useTranslations("listings.values");
   const { listing } = view;
   const where = useWhere(view, inComplex);
@@ -135,6 +142,7 @@ function Body({
           {listing.transaction_method === "direct" && (
             <Badge color="blue">{words("TransactionMethod.direct")}</Badge>
           )}
+          {violatesOn(listing) && <Badge color="red">{t("violation")}</Badge>}
           {as}
         </Stack>
       </Stack>

@@ -22,7 +22,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { REPLIES_MAX, REPLY_MAX, useSavedReplies } from "@/lib/data/saved-replies";
 import type { MyListing } from "@/lib/listings/mutations";
-import { useListingPrice } from "@/lib/listings/price";
+import { useDealPrice } from "@/lib/listings/price";
 import { phoneText } from "@/lib/members/phone-text";
 import { Seen } from "@/parts/card";
 import { useOffice } from "../me/use-business";
@@ -75,8 +75,7 @@ export function Offers({
   readonly onPick: (listing: ConversationListing) => void;
 }): React.ReactElement {
   const t = useTranslations("talks.offer");
-  const words = useTranslations("listings.values.DealType");
-  const priceOf = useListingPrice();
+  const priceOf = useDealPrice();
   const nameOf = useShortName();
   const read = useMyListings(useOffice() ? "office" : "own");
   const mine = (read.data?.pages.flatMap(({ items }) => items) ?? []).filter(
@@ -99,11 +98,7 @@ export function Offers({
             label={t("send", { what })}
             onPress={() => onPick(offered)}
           >
-            <Lines
-              small={what}
-              big={`${words(listing.deal_type)} ${priceOf(listing)}`}
-              photo={<Photo of={offered} />}
-            />
+            <Lines small={what} big={priceOf(listing)} photo={<Photo of={offered} />} />
           </PressCard>
         );
       })}

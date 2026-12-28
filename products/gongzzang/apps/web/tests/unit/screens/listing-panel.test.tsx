@@ -224,6 +224,27 @@ it("says its facilities once for units alike, and its description a line a parag
   expect((await part("설명")).getByText(/첫 줄/).textContent).toBe("첫 줄\n둘째 줄");
 });
 
+it("says a rentless lease is one, no toilet is none, and a building in violation", async () => {
+  open({
+    deal_type: "lease",
+    sale_price_krw: undefined,
+    deposit_krw: 200_000_000,
+    monthly_rent_krw: 0,
+    spaces: [
+      {
+        pnu: PNU,
+        violation_on_register: true,
+        facilities: { directions: ["south"], toilet_count: 0 },
+      },
+    ],
+  });
+  expect(await screen.findByRole("heading", { name: "전세 2억" })).toBeTruthy();
+  expect(screen.getAllByText("위반건축물").length).toBeGreaterThan(0);
+  await part("시설");
+  expect(beside("주된 출입구 기준 방향")).toBe("남");
+  expect(beside("화장실")).toBe("없음");
+});
+
 describe("a listing of an office", () => {
   const ORGANIZATION = "00000000-0000-7000-8000-0000000000aa";
   const brokered = { transaction_method: "brokerage" };

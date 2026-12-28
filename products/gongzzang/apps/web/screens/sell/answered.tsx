@@ -7,11 +7,19 @@ import { useTranslations } from "next-intl";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { wordOf } from "@/lib/i18n/word-of";
-import { firstLacking, STEPS, type Step, stepsOf } from "@/lib/listings/answers";
+import {
+  firstLacking,
+  isAdvertised,
+  STEPS,
+  type Step,
+  stepsOf,
+  wordedAs,
+} from "@/lib/listings/answers";
 import { facilitiesOf, type Options } from "@/lib/listings/facilities";
 import { useListingLand } from "@/lib/listings/land";
 import { useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
+import { useDealWord } from "@/lib/listings/price";
 import { type Answers, DEAL_AMOUNTS, keepsLand } from "@/lib/listings/schema";
 import { movesOn, termsOf } from "@/lib/listings/terms";
 import { unitOf } from "./number-field";
@@ -60,7 +68,7 @@ export function Answered({
         return (
           <ListRow
             key={step}
-            name={t(`names.${step}`)}
+            name={t(`names.${wordedAs(step, answers)}`)}
             title={value || none}
             empty={!value}
             current={step === at}
@@ -74,37 +82,46 @@ export function Answered({
   );
 }
 
-/** 가격 말고 적은 조건들: 짧은 말로. */
-function useTerms(answers: Answers): readonly string[] {
+/** 가격 말고 적은 조건들, 짧은 말로: 언제 들어갈 수 있는지(`moves`)와 나머지(`deal`). */
+function useTerms(answers: Answers): Readonly<Record<"moves" | "deal", readonly string[]>> {
   const t = useTranslations("sell");
   const words = useTranslations("listings.values");
   const { occupancy, leaseback, equipment_included: equipment, ...terms } = termsOf(answers);
   const from = movesOn(terms);
-  return [
-    occupancy && words(`OccupancyKind.${occupancy.kind}`),
-    leaseback && t("terms.leaseback"),
-    from &&
-      (from === "now" ? words("MoveInType.immediate") : t("answers.from", { day: dayLabel(from) })),
-    terms.move_in_negotiable && t("terms.moveInAsk"),
-    equipment && t("terms.equipment"),
-  ].filter((term) => typeof term === "string");
+  const said = (some: readonly unknown[]) => some.filter((term) => typeof term === "string");
+  return {
+    moves: said([
+      occupancy && words(`OccupancyKind.${occupancy.kind}`),
+      from &&
+        (from === "now"
+          ? words("MoveInType.immediate")
+          : t("answers.from", { day: dayLabel(from) })),
+      terms.move_in_negotiable && t("terms.moveInAsk"),
+    ]),
+    deal: said([leaseback && t("terms.leaseback"), equipment && t("terms.equipment")]),
+  };
 }
 
-/** 적은 시설들, 같은 것은 한 번만. */
-function useFacts({ places }: Answers): readonly string[] {
+/** 적은 시설들, 같은 것은 한 번만: 중개 매물이 꼭 말할 것(`entrance`)과 나머지(`rest`). */
+function useFacts({ places }: Answers): Readonly<Record<"entrance" | "rest", readonly string[]>> {
   const words = useTranslations("listings");
   const yes = words("yes");
   const facilities = places.flatMap((place) => [
     ...(place.spaces ?? []).map(facilitiesOf),
     place.utilities as Options,
   ]);
-  const facts = facilities.flatMap((options) =>
+  const factsOf = (options: Options) =>
     optionRows(options, (key) => wordOf(words, key) ?? null, yes).map(([label, value]) => {
       const { name, unit = "" } = unitOf(label);
       return value === yes ? name : `${name} ${value}${unit}`;
-    }),
-  );
-  return [...new Set(facts)];
+    });
+  const all = (some: (options: Options) => Options) => [
+    ...new Set(facilities.flatMap((options) => factsOf(some(options)))),
+  ];
+  return {
+    entrance: all(({ directions, toilet_count }) => ({ directions, toilet_count })),
+    rest: all(({ directions: _direction, toilet_count: _toilets, ...rest }) => rest),
+  };
 }
 
 /** 적은 값: 매매가, 또는 보증금과 월세. 하나만 적었거나 없다고 한 것은 이름을 붙여 말해요. */
@@ -129,6 +146,20 @@ type Said = Partial<Record<Step, { readonly value: string; readonly note?: strin
 
 const when = (yes: boolean, word: string) => (yes ? word : "");
 
+/** 중개 매물이 꼭 말하는 것과 나머지 조건·시설. */
+function useTold(answers: Answers): Readonly<Record<"advertised" | "facts", readonly string[]>> {
+  const t = useTranslations("sell.advertised");
+  const terms = useTerms(answers);
+  const told = useFacts(answers);
+  const must = [...terms.moves, ...told.entrance];
+  const rest = [...terms.deal, ...told.rest];
+  if (!isAdvertised(answers)) return { advertised: [], facts: [...must, ...rest] };
+  const violates = answers.places.some(({ spaces }) =>
+    spaces?.some((space) => space.violation_on_register),
+  );
+  return { advertised: [...(violates ? [t("violation")] : []), ...must], facts: rest };
+}
+
 function useSaid(answers: Answers): Said {
   const t = useTranslations("sell");
   const words = useTranslations("listings");
@@ -144,13 +175,14 @@ function useSaid(answers: Answers): Said {
   const [part = "", ...parts] = useOfferedParts(spaces)(spaces).map(({ name }) => name);
   const landToo = category === "land" || keepsLand(answers);
   const price = usePrice(answers);
-  const facts = [...useTerms(answers), ...useFacts(answers)];
+  const dealOf = useDealWord();
+  const { advertised, facts } = useTold(answers);
   const fee = termsOf(answers).management_fee_krw;
   return {
     kind: {
       value: [
         category && words(`values.Category.${category}`),
-        deal_type && words(`values.DealType.${deal_type}`),
+        deal_type && dealOf({ deal_type, monthly_rent_krw: answers.monthly_rent_krw }),
       ]
         .filter(Boolean)
         .join(" · "),
@@ -182,6 +214,7 @@ function useSaid(answers: Answers): Said {
         .filter(Boolean)
         .join(" · "),
     },
+    advertised: { value: advertised.join(" · ") },
     photo: { value: photos.length > 0 ? t("answers.photos", { count: photos.length }) : "" },
     text: { value: description.trim() },
     // 처음부터 골라 둔 답이라, 바로 앞에서 꼭 답할 것까지 답한 뒤에 보여요.
