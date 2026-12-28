@@ -247,9 +247,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 9,
+        "revision": 10,
         "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-        "reason": "the photos of a round are its item's, said once with the item every round of it names",
+        "reason": "an appraisal names its appraiser as well as its firm (apsl_appr_nm), as its source does",
         "aliases": [
           "foundation-platform.parcel_public_auction_by_pnu.v2"
         ]
@@ -558,6 +558,10 @@
             },
             {
               "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_evl_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_appr_nm",
               "required": false
             },
             {

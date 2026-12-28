@@ -248,7 +248,7 @@ const HISTORY = [
   "rtrcn_rsn_cont",
   "afsb_rtrcn_rsn_cont",
 ] as const;
-const APPRAISALS = ["apsl_evl_org_nm", "apsl_evl_ymd", "apsl_evl_amt"] as const;
+const APPRAISALS = ["apsl_evl_org_nm", "apsl_appr_nm", "apsl_evl_ymd", "apsl_evl_amt"] as const;
 const ANNOUNCEMENT = [
   "onbid_pbanc_nm",
   "pbanc_mng_no",

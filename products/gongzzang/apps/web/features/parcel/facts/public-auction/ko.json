@@ -59,6 +59,7 @@
     },
     "apsl": {
       "apsl_evl_org_nm": "감정평가기관",
+      "apsl_appr_nm": "감정평가사",
       "apsl_evl_ymd": "평가일자",
       "apsl_evl_amt": "감정평가금액"
     },

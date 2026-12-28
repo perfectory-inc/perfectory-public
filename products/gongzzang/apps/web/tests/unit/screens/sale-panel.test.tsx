@@ -312,6 +312,7 @@ describe("what Onbid sells", () => {
           apsl_evl_clg_list: [
             {
               apsl_evl_org_nm: "합성 감정평가법인",
+              apsl_appr_nm: "합성 평가사",
               apsl_evl_amt: "100000000",
               sha256: sha("e"),
               media_format: "pdf",
@@ -344,6 +345,7 @@ describe("what Onbid sells", () => {
     }
     expect(screen.getByText("전자보증서가능여부")).toBeVisible(); // Y: shown as a mark
     expect(screen.queryByText("공동입찰가능여부")).toBeNull(); // N: not
+    expect(screen.getByText("합성 평가사")).toBeVisible(); // who appraised it, beside the firm
     expect(screen.getByText("1,000만")).toBeVisible(); // a deposit of won, as won
     expect(screen.getAllByText("2099.01.01").length).toBeGreaterThan(0); // the provider's yyyyMMdd, as a date
     unfold("이전 회차 입찰결과");
