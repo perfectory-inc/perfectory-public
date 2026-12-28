@@ -7,6 +7,7 @@ import { afterEach, vi } from "vitest";
 import { FactWords } from "@/features/parcel/fact-words";
 import { FACTS } from "@/features/parcel/facts";
 import { type ParcelDocument, parcelQuery, parseParcelDocument } from "@/lib/api/parcels";
+import { useParcel } from "@/lib/parcels/place";
 import BuildingPanel from "@/screens/find/building-panel";
 import ParcelPanel from "@/screens/find/parcel-panel";
 import SalePanel from "@/screens/find/sale-panel";
@@ -21,6 +22,7 @@ vi.mock("@/lib/panel/use-panel-stack", () => ({
     push: (entry: (typeof opened)[number]) => opened.push(entry),
     pop: () => {},
     truncate: () => {},
+    rename: () => {},
   }),
 }));
 
@@ -52,6 +54,12 @@ const PANELS = {
   trades: TradesPanel,
 };
 
+/** The panel as its door opens it (`screens/find/opened.tsx`): its place read beside it. */
+function Opened({ panel, id }: { panel: keyof typeof PANELS; id: string }) {
+  const One = PANELS[panel];
+  return <One id={id} place={useParcel(PNU).place} />;
+}
+
 type Fetcher = (url: string) => Promise<Response>;
 const MISSING: Fetcher = async () => new Response(null, { status: 404 });
 /** A 법정동 where nothing sold: what a test that says nothing of the deals is answered. */
@@ -67,7 +75,6 @@ export function renderFound(
   answers: Record<string, unknown> = {},
   { data = parcel(), fetcher = MISSING }: { data?: ParcelDocument; fetcher?: Fetcher } = {},
 ): void {
-  const One = PANELS[panel];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
     const answer = await fetcher(url);
@@ -87,7 +94,7 @@ export function renderFound(
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="ko" timeZone="Asia/Seoul" messages={words}>
         <FactWords>
-          <One id={id} />
+          <Opened panel={panel} id={id} />
         </FactWords>
       </NextIntlClientProvider>
     </QueryClientProvider>,

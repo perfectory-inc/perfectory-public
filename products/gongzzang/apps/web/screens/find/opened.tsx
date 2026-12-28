@@ -6,8 +6,11 @@ import { ErrorBoundary } from "@suspensive/react";
 import { useTranslations } from "next-intl";
 import { type ComponentType, lazy, Suspense } from "react";
 import { reportFault } from "@/lib/faults";
+import { OF_PARCEL_PATTERN } from "@/lib/identity/patterns";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
+import { type OfParcel, useParcel } from "@/lib/parcels/place";
+import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 
 type View = {
   [One in PanelStackEntry as One["kind"]]: `${One["kind"]}.${One["view"]}`;
@@ -15,14 +18,16 @@ type View = {
 type One = ComponentType<{ readonly id: string }>;
 
 /** 판과, 그 판이 읽는 필지 사실들의 말. */
-function told(load: () => Promise<{ default: One }>): One {
+function told<Props extends object>(
+  load: () => Promise<{ default: ComponentType<Props> }>,
+): ComponentType<Props> {
   return lazy(async () => {
     const [{ default: Told }, { FactWords }] = await Promise.all([
       load(),
       import("@/features/parcel/fact-words"),
     ]);
     return {
-      default: (props) => (
+      default: (props: Props) => (
         <FactWords>
           <Told {...props} />
         </FactWords>
@@ -31,12 +36,42 @@ function told(load: () => Promise<{ default: One }>): One {
   });
 }
 
+/**
+ * 땅의 판과, 그 땅의 건물이나 거기서 파는 물건의 판으로 들어가는 문. 지도, 찾기, 매물, 받은 링크가 모두 여기를 지나요.
+ * 주소는 땅을 장소로도 번호로도 부르고, 판은 번호로 문서를 열어요.
+ */
+function ofParcel(load: () => Promise<{ default: ComponentType<OfParcel> }>): One {
+  const Told = told(load);
+  return function Door({ id }) {
+    const t = useTranslations("find");
+    const way = usePanelWay();
+    const [, name = "", of] = OF_PARCEL_PATTERN.exec(id) ?? [];
+    const { pnu, place, read } = useParcel(name);
+    if (!pnu) {
+      return (
+        <WaitingPanel
+          title={t("opened.title")}
+          way={way}
+          read={waitOn(read, place === undefined)}
+          none={{ title: t("parcel.none"), what: t("parcel.noneWhat") }}
+        />
+      );
+    }
+    // 판의 코드는 문 안에서 기다려요. 밖에서 기다리면 코드가 다 온 뒤에야 땅을 물어요.
+    return (
+      <Suspense fallback={<Reading />}>
+        <Told id={of ? `${pnu}-${of}` : pnu} place={place} />
+      </Suspense>
+    );
+  };
+}
+
 /** 주소의 `?p=` 가 여는 판들. 연 것의 코드만 받아요. */
 export const PANELS: Record<View, One> = {
-  "parcel.summary": told(() => import("./parcel-panel")),
-  "parcel.trades": told(() => import("./trades-panel")),
-  "building.summary": told(() => import("./building-panel")),
-  "sale.summary": told(() => import("./sale-panel")),
+  "parcel.summary": ofParcel(() => import("./parcel-panel")),
+  "parcel.trades": ofParcel(() => import("./trades-panel")),
+  "building.summary": ofParcel(() => import("./building-panel")),
+  "sale.summary": ofParcel(() => import("./sale-panel")),
   "complex.summary": lazy(() => import("./complex-panel")),
   "town.summary": told(() => import("./town-panel")),
   "listing.summary": told(() => import("./listing-panel")),

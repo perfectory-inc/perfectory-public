@@ -26,6 +26,7 @@ import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
 import { useUnitWords } from "@/lib/listings/units";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
+import type { OfParcel } from "@/lib/parcels/place";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 
 const PNU_LENGTH = 19;
@@ -33,7 +34,7 @@ const PNU_LENGTH = 19;
 const UNITS = 20;
 
 /** 필지의 건물 하나와 그 호실. `…-loose` 는 어느 동인지 모르는 호실들이에요. */
-export default function BuildingPanel({ id }: { readonly id: string }): React.ReactElement {
+export default function BuildingPanel({ id, place }: OfParcel): React.ReactElement {
   const t = useTranslations("find.building");
   const mountain = useTranslations("panels.parcel.summary")("mountain");
   const pnu = id.slice(0, PNU_LENGTH);
@@ -45,7 +46,7 @@ export default function BuildingPanel({ id }: { readonly id: string }): React.Re
   const building = read.data?.buildings.find((one) => one.id === key);
   const title = t(loose ? "looseTitle" : "title");
   if (!read.data || (!building && !loose))
-    return <WaitingPanel title={title} way={way} read={waitOn(read)} />;
+    return <WaitingPanel title={title} way={way} read={waitOn(read, place === undefined)} />;
   const address = parcelAddress(pnu, dong, mountain);
   return (
     <Panel title={title} {...way}>

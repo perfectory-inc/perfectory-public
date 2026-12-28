@@ -2,6 +2,7 @@
 "use client";
 
 import { Dialog, type IconName, InfoList, SearchSuggest, Stack, Text, toast } from "@perfectory/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -9,15 +10,17 @@ import { useState } from "react";
 import { wordOf } from "@/lib/i18n/word-of";
 import { g1Codec } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import { tellNumber } from "@/lib/parcels/place";
 import { ROUTES } from "@/lib/routes";
 import {
   type HitTarget,
+  lotsFound,
   lotTarget,
   nameTarget,
   type SearchResponse,
   type Unplaced,
 } from "@/lib/search/data-api";
-import { targetOf, useSearch } from "@/lib/search/use-search";
+import { useSearch } from "@/lib/search/use-search";
 import { focusMap } from "@/stores/map";
 
 type Found = { id: string; icon: IconName; label: string; target: HitTarget };
@@ -27,7 +30,7 @@ const ICONS: Record<string, IconName> = { complex: "factory", region: "map", fac
 /** 찾은 것을 묶음으로: 산업단지와 지역이 먼저, 주소는 그다음이에요. */
 function groupsOf(found: SearchResponse, title: (kind: string) => string) {
   const lots = (matched: "exact" | "similar") =>
-    found.lots
+    lotsFound(found)
       .filter((lot) => lot.matched === matched)
       .map(
         (lot): Found => ({
@@ -60,14 +63,14 @@ export function Search(): React.ReactElement {
   const router = useRouter();
   const onMap = usePathname() === ROUTES.listings.index;
   const { open } = usePanelStack();
+  const client = useQueryClient();
   const { text, setText, found, loading, failed } = useSearch();
   const [unplaced, setUnplaced] = useState<Unplaced>();
   const groups = found ? groupsOf(found, (kind) => wordOf(t, `group.${kind}`) ?? kind) : [];
 
-  const pick = async (id: string) => {
-    const picked = groups.flatMap(({ items }) => items).find((item) => item.id === id)?.target;
+  const pick = (id: string) => {
+    const target = groups.flatMap(({ items }) => items).find((item) => item.id === id)?.target;
     setText("");
-    const target = await targetOf(picked ?? null);
     if (!target) return toast(t("unavailable"), { done: false });
     if ("unplaced" in target) return setUnplaced(target.unplaced);
     if ("focus" in target) {
@@ -76,6 +79,7 @@ export function Search(): React.ReactElement {
       return;
     }
     if (target.at) focusMap(target.at);
+    if (target.pnu) tellNumber(client, target.panel.id, target.pnu);
     if (onMap) return open(target.panel);
     const opened = new URLSearchParams({ p: g1Codec.serialize({ v: 1, entries: [target.panel] }) });
     router.push(`${ROUTES.listings.index}?${opened}` as Route);
@@ -90,7 +94,7 @@ export function Search(): React.ReactElement {
         groups={groups}
         loading={loading}
         none={t(failed ? "failed" : "empty")}
-        onPick={(id) => void pick(id)}
+        onPick={pick}
       />
       <Register of={unplaced} onClose={() => setUnplaced(undefined)} />
     </>

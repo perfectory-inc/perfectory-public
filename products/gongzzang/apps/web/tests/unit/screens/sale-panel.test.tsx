@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import platformHosts from "@/lib/platform-hosts.json";
 import { PNU, parcel, renderFound, unfold } from "@/tests/parcel-panel";
@@ -184,9 +184,11 @@ describe("what a court sells", () => {
     expect(screen.getByText("합성지방법원 2099타경1")).toBeVisible();
   });
 
-  it("says an item the list no longer has is gone", () => {
+  it("says an item the list no longer has is gone, once it knows the land stands", async () => {
     showCourt();
-    expect(screen.getByRole("region", { name: "경매" })).toHaveTextContent("없어요");
+    const panel = screen.getByRole("region", { name: "경매" });
+    expect(panel).not.toHaveTextContent("없어요");
+    await waitFor(() => expect(panel).toHaveTextContent("없어요"));
   });
 });
 

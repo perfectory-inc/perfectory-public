@@ -51,8 +51,8 @@ afterEach(() => {
 });
 
 /** Opens `pnu` on a map at `zoom`, its place answering `answer`; `press` is a press on the map before it. */
-function open(pnu: string, answer: () => Response, { zoom = 8, press = false } = {}) {
-  vi.stubGlobal("fetch", async () => answer());
+function open(pnu: string, answer: (url: string) => Response, { zoom = 8, press = false } = {}) {
+  vi.stubGlobal("fetch", async (url: string | URL) => answer(String(url)));
   const { map, told } = mapAt(zoom);
   const marked: unknown[] = [];
   const mapbox = {
@@ -85,6 +85,7 @@ const place = (at: object) => () =>
     ...at,
   });
 const at = { lat: 400, lon: 300 };
+const TODAY = { place_id: "p_2", current_code: null };
 
 it("comes to a parcel opened by the number it had before, in the part no panel covers, and marks it", async () => {
   const { told, marked } = open(BEFORE, place(at));
@@ -109,6 +110,23 @@ it("only marks one pressed on the map, and comes to it when it is opened again f
   rerender({ opened: undefined });
   expect(marked.at(-1)).toEqual([]);
   rerender({ opened: NOW });
+  await waitFor(() => expect(told).toHaveLength(1));
+});
+
+it.each([
+  ["by the number it has today", NOW, {}],
+  ["as the land on its spot today, for one that ended", "p_2", { now_at: "p_2" }],
+])("stays where the visitor pressed when what was pressed opens %s", async (_, name, over) => {
+  // The map draws the number it had before.
+  const answer = (url: string) => place({ ...at, ...(url.endsWith("p_2") ? TODAY : over) })();
+  const { told, rerender, client } = open(BEFORE, answer, { press: true });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  rerender({ opened: name });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(told).toEqual([]);
+  // Another one, then the same from elsewhere: the map comes to it.
+  rerender({ opened: undefined });
+  rerender({ opened: name });
   await waitFor(() => expect(told).toHaveLength(1));
 });
 

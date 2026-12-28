@@ -12,14 +12,17 @@ type Wait = {
   readonly error?: unknown;
 };
 
-/** 질의 하나를 기다리는 것으로. */
-export const waitOn = (read: {
-  isPending: boolean;
-  isError: boolean;
-  refetch: () => unknown;
-  error?: unknown;
-}): Wait => ({
-  loading: read.isPending,
+/** 질의 하나를 기다리는 것으로. 답이 없어도, 없다고 말해도 되는지를 아직 모르면(`unsure`) 더 기다려요. */
+export const waitOn = (
+  read: {
+    isPending: boolean;
+    isError: boolean;
+    refetch: () => unknown;
+    error?: unknown;
+  },
+  unsure = false,
+): Wait => ({
+  loading: read.isPending || unsure,
   failed: read.isError,
   again: () => void read.refetch(),
   error: read.error,
