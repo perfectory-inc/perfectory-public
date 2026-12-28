@@ -1545,6 +1545,16 @@ async fn an_answer_names_its_edition_and_is_another_in_another() -> Outcome {
                 *tag = answer.headers()[header::ETAG].to_str()?.to_owned();
             }
         }
+        // What a listing is placed by: an edition that has no such place says which one it is too.
+        for (uri, status) in [
+            ("/v1/places/none", StatusCode::NOT_FOUND),
+            ("/v1/regions:lookup?codes=9999910001", StatusCode::OK),
+        ] {
+            let request = Request::get(uri).body(Body::empty())?;
+            let answer = app.clone().oneshot(request).await?;
+            assert_eq!(answer.status(), status, "{uri} in {edition}");
+            assert_eq!(answer.headers()["Foundation-Parcel-Edition"], edition);
+        }
     }
     Ok(())
 }

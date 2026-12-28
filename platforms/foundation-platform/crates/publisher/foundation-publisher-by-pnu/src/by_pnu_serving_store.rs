@@ -11,9 +11,14 @@
 //! Every pack, parts index and history copy of a replaced manifest is create-only. The manifest is
 //! the one mutable object, and it is replaced only over the version the publish read
 //! (compare-and-swap).
+//!
+//! The edition of the parcels in service has one manifest of the lane, and the one being built has
+//! another (`Manifests`): its first publish starts from the one in service, so the packs that did
+//! not change are named by both and written once.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{ensure, Context};
 use foundation_outbox::{
@@ -24,21 +29,72 @@ use foundation_outbox::{
     },
     EvidenceByteReader, FileObjectStorage, ObjectStorageService, PublishError, R2ObjectStorage,
 };
+use foundation_publisher_core::serving_edition::{self, ServingEdition};
+use foundation_shared_kernel::settings;
+use tokio::sync::OnceCell;
 
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_serving_generations;
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::r2_layout::{by_pnu, by_pnu_packs};
 
+/// The setting, under the lane's prefix, that names the manifest a step of the lane's bake reads and
+/// writes: its run decides once which edition it bakes. A command without it is of the one in service.
+pub const MANIFEST_KEY: &str = "MANIFEST_KEY";
+
+/// Which of the lane's manifests a store is of, and the others.
+#[derive(Clone, Debug)]
+struct Manifests {
+    /// The one this store reads and writes.
+    own: String,
+    /// The one the doors read. An edition's own starts from it.
+    in_service: String,
+    /// Those a door may read: every edition's the edition file names, and the lane's one manifest,
+    /// which is read where there is no such file.
+    kept: BTreeSet<String>,
+}
+
+impl Manifests {
+    /// Of the manifest `own`, or without one of the one in service, by the edition file.
+    fn of(
+        lane: ByPnuLane,
+        own: Option<String>,
+        file: Option<&ServingEdition>,
+    ) -> anyhow::Result<Self> {
+        let always = by_pnu::manifest_key(lane)?.to_owned();
+        let in_service = match file {
+            Some(file) => file.in_service.documents(lane)?,
+            None => always.clone(),
+        };
+        let own = own.unwrap_or_else(|| in_service.clone());
+        ensure!(
+            by_pnu::is_manifest_key(lane, &own),
+            "{own} is no manifest of the {} lane",
+            lane.noun()
+        );
+        let mut kept = BTreeSet::from([always, own.clone()]);
+        for edition in file.into_iter().flat_map(ServingEdition::editions) {
+            kept.insert(edition.documents(lane)?);
+        }
+        Ok(Self {
+            own,
+            in_service,
+            kept,
+        })
+    }
+}
+
 /// An opened by-PNU serving object store of one lane.
 #[derive(Clone)]
 pub struct ByPnuServingStore {
     lane: ByPnuLane,
     backend: Backend,
+    /// Found at the first read of a manifest: the edition file is asked once.
+    manifests: Arc<OnceCell<Manifests>>,
     /// Stands in for another publish moving the manifest between this publish's read and its
     /// write (tests only).
     #[cfg(test)]
-    race_before_manifest_write: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    race_before_manifest_write: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Stands in for a manifest write whose answer was lost after the store accepted it: the
     /// write lands, and the call still fails (tests only).
     #[cfg(test)]
@@ -100,6 +156,7 @@ impl ByPnuServingStore {
         Ok(Self {
             lane,
             backend,
+            manifests: Arc::default(),
             #[cfg(test)]
             race_before_manifest_write: None,
             #[cfg(test)]
@@ -120,12 +177,70 @@ impl ByPnuServingStore {
         mut self,
         race: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        self.race_before_manifest_write = Some(std::sync::Arc::new(race));
+        self.race_before_manifest_write = Some(Arc::new(race));
         self
+    }
+
+    /// The store of the manifest `own` under the edition file `file` (tests only).
+    #[cfg(test)]
+    pub fn of_edition(mut self, own: &str, file: &ServingEdition) -> anyhow::Result<Self> {
+        let manifests = Manifests::of(self.lane, Some(own.to_owned()), Some(file))?;
+        self.manifests = Arc::new(OnceCell::new_with(Some(manifests)));
+        Ok(self)
     }
 
     pub const fn lane(&self) -> ByPnuLane {
         self.lane
+    }
+
+    async fn manifests(&self) -> anyhow::Result<&Manifests> {
+        self.manifests
+            .get_or_try_init(|| async {
+                match &self.backend {
+                    Backend::Local(..) => Manifests::of(self.lane, None, None),
+                    Backend::R2(..) => Manifests::of(
+                        self.lane,
+                        settings::one(&self.lane.env(MANIFEST_KEY))?,
+                        serving_edition::read().await?.as_ref(),
+                    ),
+                }
+            })
+            .await
+    }
+
+    /// The key of the manifest this store reads and writes.
+    ///
+    /// # Errors
+    /// Returns an error when the edition file does not answer or names no manifest of the lane.
+    pub async fn manifest(&self) -> anyhow::Result<&str> {
+        Ok(&self.manifests().await?.own)
+    }
+
+    /// Whether the doors read this store's manifest.
+    ///
+    /// # Errors
+    /// As [`Self::manifest`].
+    pub async fn is_in_service(&self) -> anyhow::Result<bool> {
+        let manifests = self.manifests().await?;
+        Ok(manifests.own == manifests.in_service)
+    }
+
+    /// Every manifest of the lane a door may read, this store's own with them: what stands in none of
+    /// them nobody reads.
+    ///
+    /// # Errors
+    /// As [`Self::manifest`].
+    pub async fn kept_manifests(&self) -> anyhow::Result<&BTreeSet<String>> {
+        Ok(&self.manifests().await?.kept)
+    }
+
+    /// Whether the lane has a manifest to read: this store's own, or the one it starts from.
+    ///
+    /// # Errors
+    /// As [`Self::manifest`], and when the provider rejects the question.
+    pub async fn has_manifest(&self) -> anyhow::Result<bool> {
+        let manifests = self.manifests().await?;
+        Ok(self.exists(&manifests.own).await? || self.exists(&manifests.in_service).await?)
     }
 
     /// The bucket this store reaches, when it is a bucket at all.
@@ -440,7 +555,7 @@ impl ByPnuServingStore {
     ) -> anyhow::Result<()> {
         let policy = self.lane.policy()?;
         self.put(PutObjectRequest {
-            key: by_pnu::manifest_before_change_key(self.lane)?,
+            key: by_pnu::manifest_before_change_key(self.lane, self.manifest().await?)?,
             body: body.to_vec(),
             content_type: policy.content_type.clone(),
             cache_control: policy.manifest_cache_control.clone(),
@@ -485,26 +600,34 @@ impl ByPnuServingStore {
     }
 
     /// Reads the serving manifest with the version a later [`Self::write_manifest`] must still
-    /// find: the R2 `ETag`, or locally the SHA-256 of the bytes.
+    /// find: the R2 `ETag`, or locally the SHA-256 of the bytes. An edition whose manifest is still to
+    /// be written reads the one in service, with no version: its own must not be there yet.
     ///
     /// # Errors
     /// Returns an error when the manifest is absent or the provider rejects the read.
-    pub async fn read_manifest(&self) -> anyhow::Result<(Vec<u8>, String)> {
-        let key = by_pnu::manifest_key(self.lane)?;
-        match &self.backend {
+    pub async fn read_manifest(&self) -> anyhow::Result<(Vec<u8>, Option<String>)> {
+        let manifests = self.manifests().await?;
+        let written = manifests.own == manifests.in_service || self.exists(&manifests.own).await?;
+        let key = if written {
+            &manifests.own
+        } else {
+            &manifests.in_service
+        };
+        let (bytes, version) = match &self.backend {
             Backend::Local(..) => {
                 let bytes = self.read_bytes(key).await?;
                 let version = local_version(&bytes);
-                Ok((bytes, version))
+                (bytes, version)
             }
             Backend::R2(storage, _) => storage
                 .get_object_bytes_and_e_tag(key)
                 .await
-                .with_context(|| format!("failed to read the serving manifest {key}")),
-        }
+                .with_context(|| format!("failed to read the serving manifest {key}"))?,
+        };
+        Ok((bytes, written.then_some(version)))
     }
 
-    /// Writes the serving manifest — the lane's one deliberately mutable object — as a
+    /// Writes a serving manifest, the lane's one deliberately mutable object, as a
     /// compare-and-swap: over the version `expected` names (R2 `If-Match`), or, with no
     /// expected version, only where no manifest exists yet (`If-None-Match: *`).
     ///
@@ -512,7 +635,7 @@ impl ByPnuServingStore {
     /// comparison is what its tests exercise.
     ///
     /// # Errors
-    /// Returns an error when the key is not the contract manifest key, the stored manifest is no
+    /// Returns an error when the key is not a manifest key of the lane, the stored manifest is no
     /// longer the expected version (another publish moved it), or the write fails.
     pub async fn write_manifest(
         &self,
@@ -523,7 +646,7 @@ impl ByPnuServingStore {
     ) -> anyhow::Result<()> {
         ensure!(
             by_pnu::is_manifest_key(self.lane, key),
-            "refusing to write {key} : it is not the {} by-PNU serving manifest key",
+            "refusing to write {key} : it is not a {} by-PNU serving manifest key",
             self.lane.noun()
         );
         #[cfg(test)]
@@ -734,7 +857,7 @@ pub fn local_root(raw: Option<String>) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::ByPnuServingStore;
+    use super::{ByPnuServingStore, ServingEdition};
     use crate::by_pnu_gateway_contract::ByPnuLane;
     use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
     use crate::r2_layout::{by_pnu, by_pnu_packs};
@@ -847,10 +970,10 @@ mod tests {
             .write_manifest(key, b"two\n", CHECKSUM, Some("not-the-version"))
             .await;
         store
-            .write_manifest(key, b"two\n", CHECKSUM, Some(&version))
+            .write_manifest(key, b"two\n", CHECKSUM, version.as_deref())
             .await?;
         let replayed = store
-            .write_manifest(key, b"three\n", CHECKSUM, Some(&version))
+            .write_manifest(key, b"three\n", CHECKSUM, version.as_deref())
             .await;
         let (last, _) = store.read_manifest().await?;
         std::fs::remove_dir_all(&root)?;
@@ -870,6 +993,48 @@ mod tests {
             );
         }
         assert_eq!(last, b"two\n");
+        Ok(())
+    }
+
+    /// An edition starts from the manifest in service and leaves it as it is; the edition in service is
+    /// written in place.
+    #[tokio::test]
+    async fn an_edition_starts_from_the_one_in_service_and_leaves_it_as_it_is() -> anyhow::Result<()>
+    {
+        let lane = ByPnuLane::Parcel;
+        let root = temporary_root("edition");
+        let open =
+            || ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() });
+        let file = ServingEdition::parse(
+            br#"{"schema_version": 1, "edition": "209912-31", "files": {}, "switched_at_utc": "",
+                "next": null, "previous": null}"#,
+        )?;
+        let always = by_pnu::manifest_key(lane)?;
+        let next = by_pnu::edition_manifest_key(lane, 32)?;
+        let (in_service, own) = (
+            open()?.of_edition(always, &file)?,
+            open()?.of_edition(&next, &file)?,
+        );
+        assert!(!own.has_manifest().await?, "the lane serves nothing yet");
+        in_service
+            .write_manifest(always, b"one\n", CHECKSUM, None)
+            .await?;
+
+        assert!(own.has_manifest().await?);
+        assert_eq!(own.read_manifest().await?, (b"one\n".to_vec(), None));
+        own.write_manifest(own.manifest().await?, b"two\n", CHECKSUM, None)
+            .await?;
+        let (bytes, version) = own.read_manifest().await?;
+        assert_eq!(bytes, b"two\n");
+        assert!(
+            version.is_some(),
+            "its own is replaced in place from now on"
+        );
+        assert_eq!(in_service.read_manifest().await?.0, b"one\n");
+        assert!(in_service.is_in_service().await? && !own.is_in_service().await?);
+        assert_eq!(own.kept_manifests().await?.len(), 2);
+        assert!(open()?.of_edition("serving/other.json", &file).is_err());
+        std::fs::remove_dir_all(&root)?;
         Ok(())
     }
 

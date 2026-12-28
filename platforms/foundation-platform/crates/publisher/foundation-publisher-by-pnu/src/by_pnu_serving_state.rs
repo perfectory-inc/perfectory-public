@@ -35,7 +35,6 @@ use crate::by_pnu_serving_manifest_publish::{
 };
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
-use crate::r2_layout::by_pnu;
 use foundation_shared_kernel::settings;
 
 const STATE_SCHEMA_VERSION: &str = "foundation-platform.by_pnu_serving_state.v2";
@@ -169,7 +168,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         local_root(settings::one(&lane.env("OUTPUT_ROOT"))?),
     )?;
     let store = ByPnuServingStore::open(lane, &output)?;
-    if lane.pack_lane().is_some() && !store.exists(by_pnu::manifest_key(lane)?).await? {
+    if lane.pack_lane().is_some() && !store.has_manifest().await? {
         return write_json(&NotCutOver {
             schema_version: STATE_SCHEMA_VERSION,
             unit: lane.unit(),
@@ -211,8 +210,8 @@ pub async fn read_state(
     gold_iceberg_snapshot_id: Option<String>,
 ) -> anyhow::Result<LaneState> {
     let lane = store.lane();
-    let raw = store
-        .read_bytes(by_pnu::manifest_key(lane)?)
+    let (raw, _) = store
+        .read_manifest()
         .await
         .with_context(|| format!("the {} serving manifest could not be read", lane.unit()))?;
     let manifest = ServedManifest::parse(lane, &raw)
@@ -352,6 +351,7 @@ fn write_state(state: &LaneState) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::r2_layout::by_pnu;
 
     const PNU: &str = "9999900000100000000";
 

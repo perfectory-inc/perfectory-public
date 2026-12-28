@@ -5,7 +5,8 @@
 //! - base object   `{root}/v{generation}/{pnu}{suffix}`
 //! - patch object  `{root}/v{generation}/p{patch}/{pnu}{suffix}` — a changed document or a
 //!   tombstone of one patch generation over base `generation`; only its directory is still named
-//! - manifest      `{manifest_object}` — the lane's one mutable object
+//! - manifest      `{manifest_object}` — the lane's one mutable object, or an edition's own of it,
+//!   `{root}/editions/{registry}/manifest.json`
 //! - history       `{manifest_history_dir}/{published}-{sha256}.json` — every manifest a publish
 //!   replaced, create-only, so a rollback names a stored record instead of a local file
 //!
@@ -178,9 +179,37 @@ pub fn manifest_key(lane: ByPnuLane) -> anyhow::Result<&'static str> {
     Ok(layout.manifest_object.as_str())
 }
 
-/// Whether `key` is the lane's manifest key.
+/// `{root}/editions/{registry}/manifest.json`: the manifest of the documents built from the snapshot
+/// `registry` of the place registry. No door reads it until the edition file names it
+/// (`serving_edition`); the packs it names lie with every other's of the lane.
+///
+/// # Errors
+/// Returns an error when the lane has no layout in the contract.
+pub fn edition_manifest_key(lane: ByPnuLane, registry: i64) -> anyhow::Result<String> {
+    Ok(format!(
+        "{}{registry}/manifest.json",
+        editions_prefix(lane)?
+    ))
+}
+
+/// The directory of the editions' own manifests, with its trailing `/`.
+///
+/// # Errors
+/// Returns an error when the lane has no layout in the contract.
+pub fn editions_prefix(lane: ByPnuLane) -> anyhow::Result<String> {
+    Ok(format!("{}/editions/", layout(lane)?.root))
+}
+
+/// Whether `key` is a manifest key of the lane: its one, or an edition's own.
 pub fn is_manifest_key(lane: ByPnuLane, key: &str) -> bool {
+    let of_an_edition = || {
+        let registry = key
+            .strip_prefix(&editions_prefix(lane).ok()?)?
+            .strip_suffix("/manifest.json")?;
+        edition_manifest_key(lane, registry.parse().ok()?).ok()
+    };
     manifest_key(lane).is_ok_and(|canonical| canonical == key)
+        || of_an_edition().is_some_and(|canonical| canonical == key)
 }
 
 /// `{manifest_history_dir}/{published}-{sha256}.json`: `published` is the replaced manifest's
@@ -218,18 +247,20 @@ pub fn manifest_history_key(
     ))
 }
 
-/// `{manifest_history_dir}/before-change.json`: the state served before the last change of pack
-/// format or document schema, which a Worker that does not read the change yet serves on
-/// (`src/index.ts` of foundation-by-pnu-gateway builds the same key). No history key: a rollback
-/// names the state by its own.
+/// `before-change.json`, in the history or beside an edition's own `manifest`: the state it had before
+/// the last change of pack format or document schema, which a Worker that does not read the change yet
+/// serves on (`src/lane.ts` of foundation-by-pnu-gateway builds the same key). No history key: a
+/// rollback names the state by its own.
 ///
 /// # Errors
 /// Returns an error when the lane has no layout in the contract.
-pub fn manifest_before_change_key(lane: ByPnuLane) -> anyhow::Result<String> {
-    Ok(format!(
-        "{}before-change.json",
-        manifest_history_prefix(lane)?
-    ))
+pub fn manifest_before_change_key(lane: ByPnuLane, manifest: &str) -> anyhow::Result<String> {
+    let of_an_edition = manifest != manifest_key(lane)?;
+    let folder = match manifest.rsplit_once('/') {
+        Some((folder, _)) if of_an_edition => format!("{folder}/"),
+        _ => manifest_history_prefix(lane)?,
+    };
+    Ok(format!("{folder}before-change.json"))
 }
 
 /// `control/by-pnu-gate-sample/{lane}/{published}-{sha256, 12 digits}.json`: keys of documents the
@@ -340,6 +371,32 @@ mod tests {
     }
 
     #[test]
+    fn an_edition_has_a_manifest_of_its_own_and_keeps_beside_it_what_it_was() -> anyhow::Result<()>
+    {
+        let lane = ByPnuLane::Parcel;
+        let own = edition_manifest_key(lane, 31)?;
+        assert_eq!(own, "serving/parcels/by-pnu/editions/31/manifest.json");
+        assert!(is_manifest_key(lane, &own) && is_manifest_key(lane, manifest_key(lane)?));
+        for other in [
+            "serving/parcels/by-pnu/editions/031/manifest.json",
+            "serving/parcels/by-pnu/editions/31/before-change.json",
+            "serving/buildings/by-pnu/editions/31/manifest.json",
+            "serving/parcels/by-pnu/v1/manifest.json",
+        ] {
+            assert!(!is_manifest_key(lane, other), "{other}");
+        }
+        assert_eq!(
+            manifest_before_change_key(lane, &own)?,
+            "serving/parcels/by-pnu/editions/31/before-change.json"
+        );
+        assert_eq!(
+            manifest_before_change_key(lane, manifest_key(lane)?)?,
+            "serving/parcels/by-pnu/manifest-history/before-change.json"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn history_keys_are_content_addressed_and_canonical() -> anyhow::Result<()> {
         let lane = ByPnuLane::Building;
         let key = manifest_history_key(lane, "20261003T101500Z", SHA)?;
@@ -350,7 +407,7 @@ mod tests {
         assert!(is_manifest_history_key(lane, &key));
         assert!(!is_manifest_history_key(
             lane,
-            &manifest_before_change_key(lane)?
+            &manifest_before_change_key(lane, manifest_key(lane)?)?
         ));
         assert!(!is_manifest_history_key(ByPnuLane::Parcel, &key));
         assert!(manifest_history_key(lane, "2026-10-03T10:15:00Z", SHA).is_err());

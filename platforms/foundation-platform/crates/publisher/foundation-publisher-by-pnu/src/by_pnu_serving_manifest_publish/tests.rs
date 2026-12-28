@@ -210,7 +210,7 @@ async fn a_publish_in_another_format_or_document_schema_keeps_the_state_before_i
         // Not `to_bytes`: it writes the contract's own format and sections only.
         Ok(serde_json::to_vec(&manifest)?)
     };
-    let kept = by_pnu::manifest_before_change_key(fx.lane)?;
+    let kept = by_pnu::manifest_before_change_key(fx.lane, by_pnu::manifest_key(fx.lane)?)?;
     let (other_format, other_schema) = (
         state(format + 1, schema, NEXT_SNAPSHOT)?,
         state(

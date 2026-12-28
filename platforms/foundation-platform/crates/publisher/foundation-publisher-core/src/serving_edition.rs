@@ -11,6 +11,9 @@ use anyhow::{ensure, Context as _};
 use foundation_outbox::object_storage::ServingFileKind;
 use serde::{Deserialize, Serialize};
 
+use crate::by_pnu_gateway_contract::ByPnuLane;
+use crate::r2_layout::by_pnu;
+
 const R2_CONNECTION_CONTRACT: &str =
     include_str!("../../../../config/r2-connections.contract.json");
 
@@ -45,6 +48,7 @@ pub struct EditionPolicy {
 /// The names of the lists in an edition's `files`.
 #[derive(Debug, Deserialize)]
 struct EditionFiles {
+    documents: String,
     data_api: String,
 }
 
@@ -87,9 +91,66 @@ impl Edition {
         let name = format!("{}{}", policy()?.files.data_api, kind.name);
         Ok(kind.at(self.files.get(&name).map(String::as_str))?)
     }
+
+    /// The manifest `lane`'s documents are read from: the one it always had when it names none.
+    ///
+    /// # Errors
+    /// The contract does not read, or what it names is no manifest of the lane.
+    pub fn documents(&self, lane: ByPnuLane) -> anyhow::Result<String> {
+        let name = format!("{}{}", policy()?.files.documents, lane.name());
+        let Some(key) = self.files.get(&name) else {
+            return Ok(by_pnu::manifest_key(lane)?.to_owned());
+        };
+        ensure!(
+            by_pnu::is_manifest_key(lane, key),
+            "the edition {} names {key:?}, no manifest of the {} lane",
+            self.name,
+            lane.name()
+        );
+        Ok(key.clone())
+    }
 }
 
 impl ServingEdition {
+    /// Where a run that read the place registry at `registry` leaves what `at` finds in an edition: in the place of the
+    /// edition of that registry, else at `new`, which no door reads until an edition names it.
+    ///
+    /// Two editions share a place while its list had nothing to change between them. A run of the one that is not in
+    /// service leaves its own at `new` too: in the shared place it would be served before its edition is.
+    ///
+    /// # Errors
+    /// An edition names no registry, or a place that is not of its kind.
+    pub fn place_of<P: PartialEq>(
+        &self,
+        registry: i64,
+        new: P,
+        at: impl Fn(&Edition) -> anyhow::Result<P>,
+    ) -> anyhow::Result<P> {
+        let in_service = at(&self.in_service)?;
+        if self.in_service.registry()? == registry {
+            return Ok(in_service);
+        }
+        for edition in self.next.iter().chain(&self.previous) {
+            let place = at(edition)?;
+            if edition.registry()? == registry && place != in_service {
+                return Ok(place);
+            }
+        }
+        Ok(new)
+    }
+
+    /// The manifest of `lane`'s documents for a run that read the place registry at `registry` ([`Self::place_of`]).
+    ///
+    /// # Errors
+    /// As [`Self::place_of`].
+    pub fn documents_of(&self, registry: i64, lane: ByPnuLane) -> anyhow::Result<String> {
+        self.place_of(
+            registry,
+            by_pnu::edition_manifest_key(lane, registry)?,
+            |edition| edition.documents(lane),
+        )
+    }
+
     /// Every edition it names: the one in service first.
     pub fn editions(&self) -> impl Iterator<Item = &Edition> {
         std::iter::once(&self.in_service)
@@ -200,6 +261,30 @@ mod tests {
         // Written as it was read: the switch puts one edition in the other's place.
         let written = serde_json::to_vec(&file)?;
         assert_eq!(ServingEdition::parse(&written)?, file);
+        Ok(())
+    }
+
+    /// The parcel documents' manifest a run that read the registry at each snapshot writes.
+    #[test]
+    fn an_edition_not_in_service_is_never_written_over_the_one_that_is() -> anyhow::Result<()> {
+        let file =
+            |next: &str| ServingEdition::parse(FILE.replace(r#""next": null"#, next).as_bytes());
+        let of = |file: &ServingEdition, registry| file.documents_of(registry, ByPnuLane::Parcel);
+        let (always, new) = (by_pnu::manifest_key(ByPnuLane::Parcel)?, |registry| {
+            by_pnu::edition_manifest_key(ByPnuLane::Parcel, registry)
+        });
+        // The edition in service names no manifest of the lane, and the one before it neither.
+        let first = file(r#""next": null"#)?;
+        assert_eq!(of(&first, 31)?, always);
+        assert_eq!(of(&first, 32)?, new(32)?);
+        assert_eq!(of(&first, 30)?, new(30)?);
+        // The next one names its own.
+        let named = r#""next": {"edition": "209912-32", "files": {
+            "documents/parcel": "serving/parcels/by-pnu/editions/7/manifest.json"}}"#;
+        assert_eq!(of(&file(named)?, 32)?, new(7)?);
+        // What is not a manifest of the lane is refused, not written over.
+        let foreign = named.replace("/editions/7/manifest", "/v1/9999900000100000000");
+        assert!(of(&file(&foreign)?, 32).is_err());
         Ok(())
     }
 

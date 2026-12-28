@@ -198,7 +198,7 @@
           "tiles": "tiles",
           "data_api": "data-api/"
         },
-        "files_reason": "The names in the file's `files`: documents/<by-PNU lane>, tiles, and data-api/<the copy's name>. Each holds the R2 key of a list. Those of the documents and the data API are replaced in place as today, so a daily bake never writes this file; the tiles' is one of the runtime manifest's immutable copies, whose parcels alone it decides (tiles_unit).",
+        "files_reason": "The names in the file's `files`: documents/<by-PNU lane>, tiles, and data-api/<the copy's name>. Each holds the R2 key of a list. Those of the documents and the data API are replaced in place as today, so a daily bake never writes this file; an edition being built has lists of its own (<by-PNU root>/editions/<registry snapshot>/manifest.json, <copy>-<registry snapshot>.json), which start from those in service and name the same packs where nothing changed; the tiles' is one of the runtime manifest's immutable copies, whose parcels alone it decides (tiles_unit).",
         "tiles_unit": "parcels",
         "tiles_unit_reason": "The publication unit whose tiles wait for the edition's list. Every other unit is shown as last released, so its new tiles never wait for a parcel edition; and so are the parcels while they are of the snapshot that list names (another address, other tiles of the same parcels)."
       },

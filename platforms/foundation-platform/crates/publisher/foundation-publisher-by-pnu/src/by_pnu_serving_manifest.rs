@@ -111,12 +111,13 @@ pub struct PatchEntry {
 }
 
 /// What the publish found in the bucket: the manifest, its exact bytes, and the version the
-/// replacing write must still find there.
+/// replacing write must still find there; none when it is the one an edition starts from, whose own is
+/// still to be written.
 #[derive(Clone, Debug)]
 pub struct StoredManifest {
     pub manifest: ServedManifest,
     pub bytes: Vec<u8>,
-    pub version: String,
+    pub version: Option<String>,
 }
 
 /// A manifest as read.

@@ -349,7 +349,10 @@ async fn the_previous_state_past_a_format_change_is_one_the_gateway_reads() -> a
     assert!(
         !lane
             .store
-            .exists(&by_pnu::manifest_before_change_key(super::LANE)?)
+            .exists(&by_pnu::manifest_before_change_key(
+                super::LANE,
+                by_pnu::manifest_key(super::LANE)?,
+            )?)
             .await?,
         "the rolled-back state was kept as the state before the change"
     );

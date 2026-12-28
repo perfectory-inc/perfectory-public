@@ -220,7 +220,12 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         None => BTreeSet::new(),
     };
     let state = publish(&config, &store, &gateway).await?;
-    let warmed = super::warm::after_publish(lane, &written).await;
+    // Only what the doors read is warmed: the hostname answers from the edition in service.
+    let warmed = if store.is_in_service().await? {
+        super::warm::after_publish(lane, &written).await
+    } else {
+        super::warm::Warmed::default()
+    };
     tracing::info!(
         heads_warmed = warmed.heads_warmed,
         heads_unwarmed = warmed.heads_unwarmed,
@@ -252,11 +257,7 @@ pub async fn publish(
     store: &ByPnuServingStore,
     gateway_base_url: &str,
 ) -> anyhow::Result<SectionPacksState> {
-    let stored = if config.lane.pack_lane().is_some()
-        && !store
-            .exists(crate::r2_layout::by_pnu::manifest_key(config.lane)?)
-            .await?
-    {
+    let stored = if config.lane.pack_lane().is_some() && !store.has_manifest().await? {
         None
     } else {
         Some(store.read_manifest().await.with_context(|| {

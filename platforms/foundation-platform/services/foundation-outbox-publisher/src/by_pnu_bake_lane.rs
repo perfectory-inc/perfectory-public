@@ -22,6 +22,9 @@
 //! - it bakes only a Gold built from the place release served now or a later one ([`follow::older_places`]):
 //!   every lane's documents and the number table then name one set of places, drawn from one parcel
 //!   edition. Until its Gold is rebuilt it waits, and what is served stays;
+//! - what it bakes is of the edition of that release ([`Lane::manifest_of`]): the one in service is replaced in
+//!   place, and a later one gets a manifest of its own, which no door reads until every door's part of
+//!   it is built and the edition file names it;
 //! - a lane whose documents are found by an index of numbers (`gold.place_number`) bakes a change set of
 //!   both tables, between the numbers the reflected Gold pins and those its Gold pins, and publishes
 //!   only a bundle whose every number finds a document (`check-parcel-numbers`);
@@ -49,12 +52,17 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::numbers;
-use foundation_publisher_by_pnu::{by_pnu_serving_manifest_publish, by_pnu_serving_pins::pins_at};
+use foundation_publisher_by_pnu::{
+    by_pnu_serving_manifest_publish, by_pnu_serving_pins::pins_at,
+    by_pnu_serving_store::MANIFEST_KEY,
+};
 use foundation_publisher_core::{
     by_pnu_gateway_contract::ByPnuLane,
     code_change,
     lakehouse_catalog::{CatalogSettings, TokenHandover},
     pipes,
+    r2_layout::by_pnu,
+    serving_edition::{self, ServingEdition},
 };
 use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
@@ -119,6 +127,7 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         rebuild: code_change::rebuild()?,
         prefixes: plan::prefixes(settings::one(&format!("{PREFIX}_PREFIXES"))?.as_deref())?,
         driver: (lane.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
+        edition: block_on(edition_of_the_last_release())?,
         tokens: block_on(async { TokenHandover::open(&CatalogSettings::from_env()?).await })
             .unwrap_or_else(|error| {
                 println!("by-pnu-bake {name}: no catalog token to hand down, each step asks its own: {error:#}");
@@ -167,6 +176,9 @@ struct Lane {
     prefixes: Vec<String>,
     /// [`STORAGE_DRIVER`] under the lane's name for it, set on every step.
     driver: (String, OsString),
+    /// The edition file and the place registry's last release, whose edition the run bakes; `None` while
+    /// there is no such file, and a lane has one manifest.
+    edition: Option<(ServingEdition, i64)>,
     /// The run's catalog token, handed to every step: each step is a process of its own, and each
     /// asked Cognito for a token, 20 to 35 a run (`CloudTrail` `Token_POST`, 2026-12-10, W136).
     tokens: TokenHandover,
@@ -175,6 +187,16 @@ struct Lane {
 /// `future` from this synchronous command, inside the publisher's multi-threaded runtime.
 fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future))
+}
+
+/// The edition file as it is now, and the last release of the place registry.
+async fn edition_of_the_last_release() -> anyhow::Result<Option<(ServingEdition, i64)>> {
+    let Some(file) = serving_edition::read().await? else {
+        return Ok(None);
+    };
+    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
+    Ok(Some((file, follow::last_release(&releases)?)))
 }
 
 /// The lineage of `table`'s `main`, newest first.
@@ -195,6 +217,14 @@ impl Lane {
 
     fn env(&self, name: &str) -> String {
         self.lane.env(name)
+    }
+
+    /// The manifest `lane` has in the edition this run bakes.
+    fn manifest_of(&self, lane: ByPnuLane) -> anyhow::Result<String> {
+        match &self.edition {
+            Some((file, release)) => file.documents_of(*release, lane),
+            None => Ok(by_pnu::manifest_key(lane)?.to_owned()),
+        }
     }
 
     /// The run, to its word: `changed` when it published, `unchanged` when there was nothing to.
@@ -574,6 +604,17 @@ impl Lane {
         block_on(async {
             let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
             let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
+            // The run writes into the edition of the release it found at its start, so it bakes no Gold of another.
+            let last = follow::last_release(&releases)?;
+            if let Some((_, release)) = self
+                .edition
+                .as_ref()
+                .filter(|(_, release)| *release != last)
+            {
+                return Ok(Some(format!(
+                    "{own_table} {gold} is of the places released at {last}, after this run started with those of {release}"
+                )));
+            }
             let own = history(&catalog, own_table).await?;
             let pins = pins_at(&own, gold.parse()?)?;
             let why = match (
@@ -602,6 +643,10 @@ impl Lane {
                     state_path.clone().into(),
                 ),
                 (followed.env("OUTPUT_STORAGE_DRIVER"), STORAGE_DRIVER.into()),
+                (
+                    followed.env(MANIFEST_KEY),
+                    self.manifest_of(followed)?.into(),
+                ),
             ]
             .into_iter()
             .chain(follow::reader_as_store_keys()?)
@@ -918,9 +963,15 @@ impl Lane {
     fn verify(&self, sido: &str) -> anyhow::Result<pipes::ServedVsGold> {
         let report = self.work.join("served-vs-gold.json");
         let subcommand = format!("verify-{}-served-against-gold", self.lane.name());
+        // What the hostname answers from, whichever edition is being built.
+        let in_service = match &self.edition {
+            Some((file, _)) => file.in_service.documents(self.lane)?,
+            None => by_pnu::manifest_key(self.lane)?.to_owned(),
+        };
         let env = [
             (self.env("PNU_PREFIX"), sido.into()),
             (self.env("VERIFY_REPORT_PATH"), report.clone().into()),
+            (self.env(MANIFEST_KEY), in_service.into()),
         ];
         let code = self.child(&subcommand, &env, &self.work.join("verify.log"))?;
         print_tail(
@@ -950,9 +1001,10 @@ impl Lane {
         Ok(())
     }
 
-    /// The running publisher's `subcommand` with `env` over this run's environment and the lane's
-    /// store driver, its output into `log`: its exit code. Every step starts here, so none runs
-    /// without the driver. A step sees no Pipes bootstrap: only this command reports to Dagster.
+    /// The running publisher's `subcommand` with `env` over this run's environment, the lane's store
+    /// driver and the manifest of the edition it bakes, its output into `log`: its exit code. Every
+    /// step starts here, so none runs without them. A step sees no Pipes bootstrap: only this command
+    /// reports to Dagster.
     fn child(
         &self,
         subcommand: &str,
@@ -964,6 +1016,7 @@ impl Lane {
             Command::new(std::env::current_exe().context("cannot locate the running publisher")?);
         command
             .arg(subcommand)
+            .env(self.env(MANIFEST_KEY), self.manifest_of(self.lane)?)
             .envs(env.iter().map(|(name, value)| (name, value)))
             .env(&self.driver.0, &self.driver.1)
             .stdin(Stdio::null())

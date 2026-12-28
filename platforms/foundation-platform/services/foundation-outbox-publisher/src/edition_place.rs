@@ -51,15 +51,12 @@ impl EditionPlace {
         let Some(file) = file else {
             return Ok(Self::always(kind));
         };
-        let mut own = kind.of_registry(registry);
-        for (edition, at) in file.editions().zip(named(file, &kind)?) {
-            if edition.registry()? == registry {
-                own = at;
-            }
-        }
+        let own = file.place_of(registry, kind.of_registry(registry), |edition| {
+            edition.place(&kind)
+        })?;
         let in_service = file.in_service.place(&kind)?;
         Ok(Self {
-            in_service: (in_service.name != own.name).then_some(in_service),
+            in_service: (in_service != own).then_some(in_service),
             own,
             kind,
             of_edition: true,
