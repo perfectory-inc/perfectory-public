@@ -7,9 +7,9 @@
 //! person approves it.
 //!
 //! By hand (`switch-parcel-edition`) it writes the first file, before which every list is where it always was, once every
-//! door has answered from here as the switch will need, and goes back to the edition before the one in service. The lane
-//! then leaves the one it went back from alone, and says it is held, until a person lets it go, after which it is compared
-//! as any newer one, or the next release comes.
+//! door has answered from here as the switch will need (its dry run also compares today's tables as the switch will), and
+//! goes back to the edition before the one in service. The lane then leaves the one it went back from alone, and says it
+//! is held, until a person lets it go, after which it is compared as any newer one, or the next release comes.
 
 use std::{
     collections::BTreeMap,
@@ -320,6 +320,52 @@ async fn compare(
     Ok(found)
 }
 
+/// The table the map's parcels are cut from.
+fn mapped() -> anyhow::Result<TableName> {
+    TableName::known(BOUNDARY_SERVED_BUILD.table)
+        .with_context(|| format!("no contract of {}", BOUNDARY_SERVED_BUILD.table))
+}
+
+/// Compares every table as it stands now, as a switch does the parts of an edition, and says what is apart: the switch's own
+/// is else the first of them, after everything is built. Nothing is refused.
+async fn rehearse(catalog: &IcebergRestCatalog) -> anyhow::Result<()> {
+    let policy = policy()?;
+    let stands = async |table: TableName| -> anyhow::Result<SnapshotPin> {
+        settled_snapshot(&history(catalog, table).await?)?
+            .map(SnapshotPin::head)
+            .with_context(|| format!("{table} holds no whole build"))
+    };
+    let numbers = stands(GOLD_PLACE_NUMBER.table_name).await?;
+    let gold = ByPnuLane::Parcel.gold().table_name;
+    let bundle = Bundle {
+        gold: (gold, stands(gold).await?),
+        numbers,
+        before: Some(numbers),
+    };
+    let mut doors = vec![
+        ("search".to_owned(), GOLD_PLACE_ID_REGISTRY.table_name),
+        (policy.tiles().to_owned(), mapped()?),
+    ];
+    for lane in ByPnuLane::all()? {
+        if lane != ByPnuLane::Parcel {
+            doors.push((policy.documents(lane), lane.gold().table_name));
+        }
+    }
+    let mut parts = Vec::new();
+    for (name, table) in doors {
+        let at = stands(table).await?;
+        parts.push(Door { name, table, at });
+    }
+    let (work, started) = (lane_env("OUTPUT_DIR")?, Instant::now());
+    let found = parcel_number_gate::check(catalog, Path::new(&work), &bundle, &parts).await?;
+    println!(
+        "the tables as they stand now, compared in {} s: {}",
+        started.elapsed().as_secs(),
+        serde_json::to_string(&found)?
+    );
+    Ok(())
+}
+
 /// The door the map's list `map` is, when its parcels are cut from the last rows of [`BOUNDARY_SERVED_BUILD`], all of the
 /// last release, and a tile of it opens; else what it lacks.
 async fn tiled(
@@ -328,8 +374,7 @@ async fn tiled(
     map: &Map,
 ) -> anyhow::Result<Result<Door, String>> {
     let name = policy()?.tiles();
-    let table = TableName::known(BOUNDARY_SERVED_BUILD.table)
-        .with_context(|| format!("no contract of {}", BOUNDARY_SERVED_BUILD.table))?;
+    let table = mapped()?;
     let history = history(catalog, table).await?;
     let Some(head) = settled_snapshot(&history)?.filter(|head| same_rows(&history, map.at, *head))
     else {
@@ -699,7 +744,7 @@ async fn unopened(
 
 /// `switch-parcel-edition`: what a person asks of the edition file (`EDITION_TO`: [`FIRST`], the name of the edition
 /// before the one in service, which a dry run to [`PREVIOUS`] says, or [`RELEASE`]). Without `EDITION_DRY_RUN` false it
-/// only says what it would write.
+/// only says what it would write, and of the first file what a switch would find ([`rehearse`]).
 ///
 /// # Errors
 /// There is no such edition, or a door is not ready for it.
@@ -726,7 +771,9 @@ pub(super) async fn by_hand() -> anyhow::Result<()> {
                 now(),
             )?;
             stores.reach(&catalog, &file, &map).await?;
-            if !dry_run {
+            if dry_run {
+                rehearse(&catalog).await?;
+            } else {
                 stores.write(&file, None).await?;
             }
             file
