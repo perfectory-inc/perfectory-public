@@ -65,8 +65,12 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
               ('{number(1)}', 2, NULL), ('{number(1)}', 1, NULL), ('{number(6)}', 1, NULL), ('{number(2)}', 1, 'removed'))
               AS r(pnu, version_seq, row_state)""")
 
+        engine.execute(f"""CREATE TABLE lakehouse.gold.parcel_factory AS SELECT * FROM (VALUES ('{number(1)}', 'A', 2, 3, NULL),
+          ('{number(1)}', 'A', 1, 9, NULL), ('{number(2)}', 'A', 1, 4, NULL)) AS r(pnu, place_id, version_seq, factory_total, row_state)""")
+
         def read(queries):
             [(table, sql, _)] = queries
+            sql = sql.replace(f" AT (VERSION => {unplaced_titles.BY_NUMBER_LAST})", "")  # which a table of the engine's own has not
             try:
                 found = engine.execute(f"SELECT to_json(q)::VARCHAR FROM ({sql.replace('{source}', f'lakehouse.{table}')}) AS q")
             except duckdb.CatalogException:
@@ -95,6 +99,9 @@ CREATE TABLE lakehouse.silver.building_permit_demolition_loss AS SELECT * FROM (
             ("no entry", "no lot reached", "closed itself", None, "other"): (1, 0),
             ("erased, no closing entry", "no lot reached", None, "razed, the same area", "other"): (1, 0),
             ("closed, names no lot", "no lot reached", None, None, "other"): (1, 0)})
+        self.assertEqual([row for row in rows if row["part"] == "factories"], [
+            {"part": "factories", "built": "by number", "documents": 2, "factories": 7},
+            {"part": "factories", "built": "by place", "documents": 1, "factories": 3}])
         self.assertEqual([row for row in rows if row["part"] == "documents"], [
             {"part": "documents", "table": table, "sido": 99, "documents": 2, "on_a_lot": 1, "lots": 1}
             for table in counted] + [{"part": "documents", "table": unread, "error": "not there"}])

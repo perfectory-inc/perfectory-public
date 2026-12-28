@@ -1,8 +1,8 @@
 """One question of production, asked once and deleted with this file (contract_check.ONCE): of the building registers'
 titles whose number no lot holds, how the land history says that lot ended, the lot its land went to, whether that lot
 has the building already, and whether a closure or demolition record tells of it. Beside it, how many of the documents
-made by number a lot keeps, which bounds what their rebuild by place may lose. The door and its second look are
-door_comparison.py's; the answer is counts alone."""
+made by number a lot keeps, which bounds what their rebuild by place may lose, and how many factories stand on lots
+before and after theirs. The door and its second look are door_comparison.py's; the answer is counts alone."""
 
 import json
 import tempfile
@@ -24,6 +24,8 @@ NAMED = """(lot // 1000000000 * 1000000000 + coalesce(TRY_CAST(named.main AS UBI
 # The tables served by number whose rebuild by place is still to come.
 BY_NUMBER = ("gold.building_profile", "gold.parcel_building_permit", "gold.parcel_demolition", "gold.parcel_energy_use",
              "gold.parcel_ownership", "gold.parcel_register_master", "gold.parcel_sub_parcel", "gold.unit_official_price")
+# The table already built by place, and its last snapshot by number.
+FACTORIES, BY_NUMBER_LAST = "gold.parcel_factory", 5_520_746_073_863_675_535
 SENTENCE = "regexp_extract(trim(reason), '^(산)? ?([0-9]{1,4})(?:-([0-9]{1,4}))? ?번', ['hill', 'main', 'sub']) AS named"
 DIGITS = "nullif(regexp_replace(coalesce({}, ''), '[^0-9]', '', 'g'), '')"
 
@@ -145,6 +147,15 @@ def on_a_lot(table):
 FROM (SELECT DISTINCT pnu FROM ({rows})) LEFT JOIN numbers USING (pnu) GROUP BY ALL ORDER BY sido"""
 
 
+def factories():
+    """The factories the documents by number told of, and those the documents by place do."""
+    rows = door_comparison.current_rows(FACTORIES, "factory_total", "TRUE", f"lakehouse.{FACTORIES}{{at}}")
+    by_number = rows.replace("{at}", f" AT (VERSION => {BY_NUMBER_LAST})").replace("PARTITION BY place_id", "PARTITION BY pnu")
+    return f"""SELECT 'factories' AS part, built, count(*) AS documents, CAST(sum(factory_total) AS BIGINT) AS factories
+FROM (SELECT 'by number' AS built, * FROM ({by_number}) UNION ALL SELECT 'by place', * FROM ({rows.replace("{at}", "")}))
+GROUP BY ALL ORDER BY built"""
+
+
 def ask(read, log):
     def tell(rows):
         for row in rows:
@@ -154,6 +165,6 @@ def ask(read, log):
         kept = [f"ATTACH IF NOT EXISTS '{work}/kept.duckdb' AS kept", "USE kept"]
         tell(door_comparison.answered(read, NAME, TITLES, door_comparison.script([*kept, *statements()], ANSWER)))
         # A table that is not counted is told, and leaves what was asked first answered.
-        for table in BY_NUMBER:
-            [answer] = read([(TITLES, door_comparison.script(kept, on_a_lot(table)), None)])
+        for table, answer in [(FACTORIES, factories()), *((table, on_a_lot(table)) for table in BY_NUMBER)]:
+            [answer] = read([(TITLES, door_comparison.script(kept, answer), None)])
             tell(answer["rows"] or [{"part": "documents", "table": table, "error": answer.get("error")}])
