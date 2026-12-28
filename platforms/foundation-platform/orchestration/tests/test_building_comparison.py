@@ -21,6 +21,7 @@ A, B, C, NOWHERE = f"{NOW}100010000", f"{NOW}100020000", f"{NOW}100030000", f"{N
 # B's title is written under the code its dong had, which the numbers do not hold: the codes in force say it.
 FORMER = f"{WAS}100020000"
 OF_A_PERSON = "홍길순씨 축사"
+SINCE = "2099-01-02"
 METHOD = json.loads((collect_lane.LAKEHOUSE_CONTRACTS / "building-unit-handoff.json").read_text(encoding="utf-8"))[
     "relationship_evidence_policy"]["source_method"]
 
@@ -45,7 +46,11 @@ ROWS = {
     "silver.legal_dong_code_current": [{"code": WAS, "current_code": NOW, "status": "current", "hops": 1}],
     "silver.building_register_title": [
         title("t1", A), title("t2", FORMER), title("t3", C, purpose_name_raw="창고시설"),
-        title("t4", A, approval_year=1999, approval_date_raw="1999", height_m=9.5)],
+        title("t4", A, approval_date_raw="1999"),
+        # Loaded since: what was not read before is no other building, and another purpose is.
+        title("t4", A, approval_date_raw="1999", approval_year=1999, height_m=9.5, ingested_at_utc=SINCE),
+        title("t5", A), title("t5", A, purpose_name_raw="창고시설", dong_name_raw="가동", ingested_at_utc=SINCE),
+        title("t6", A), title("t6", A, row_state="removed", ingested_at_utc=SINCE)],
     "silver.building_register_master": [
         {"mgmt_key": "m1", "pnu": C, "plot_area_m2": "1000", "building_area_m2": "300", "total_floor_area_m2": "500",
          "building_coverage_ratio": "30", "floor_area_ratio": "50", "parking_count": "0"}],
@@ -72,7 +77,8 @@ def lakehouse(path, rows):
             columns = {column["name"]: TYPES[column["logical_type"]] for column in contracts[table]["columns"]}
             typed = ", ".join(f"{name} {kind}" for name, kind in {**columns, "row_state": "VARCHAR"}.items())
             engine.execute(f"CREATE TABLE lakehouse.{table} ({typed})")
-            for row in written:
+            loaded = {"ingested_at_utc": "2026-12-16"} if "ingested_at_utc" in columns else {}
+            for row in (loaded | row for row in written):
                 engine.execute(f"INSERT INTO lakehouse.{table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
                                list(row.values()))
 
@@ -88,7 +94,7 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
         factory = {"purpose_name": "공장", "built_year": None, "units": []}
         documents = [
             (A, [{"register_pk": "t1", **factory, "units": [told_of("u1", A, **history)]},
-                 {"register_pk": "t4", **factory}], []),
+                 *({"register_pk": pk, **factory} for pk in ("t4", "t5", "t6"))], []),
             (C, [{"register_pk": pk, **factory} for pk in ("t3", "t9")], [told_of("u2", C, ho_name="2호")]),
             (NOWHERE, [{"register_pk": "t8", **factory}], [])]
         prices = [(A, ids["t1"], [{"id": ids["u1"], **history}]),
@@ -119,10 +125,11 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
 
             building_comparison.ask("silver.legal_dong_code_current", "99", read, lines.append)
         told = [json.loads(line.removeprefix("building_comparison: ")) for line in lines]
-        said = {(row["part"], *row["differs"]): (row["entries"], row["places"])
+        said = {(row["part"], *row["differs"], *([row["why"]] if row["why"] else [])): (row["entries"], row["places"])
                 for row in told if row["what"] == "newly says"}
         self.assertLessEqual({
             ("building", "built_year"): (1, 1), ("building", "height_m"): (1, 1), ("building", "is_annex"): (3, 2),
+            ("building", "dong_name", "a register row of it is newer"): (1, 1),
             ("whole site", "floor_area_m2"): (1, 1), ("whole site", "building_coverage_ratio"): (1, 1),
             ("whole site", "floor_area_ratio"): (1, 1)}.items(), said.items())
         self.assertNotIn(("whole site", "parking_count"), said)
@@ -136,6 +143,9 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             (BUILDINGS, "card of a whole site", "as its areas say", None): (1, 1),
             (BUILDINGS, "building", "same", None): (2, 1),
             (BUILDINGS, "building", "differs", "purpose_name", None): (1, 1),
+            (BUILDINGS, "building", "differs", "purpose_name", "a register row of it is newer"): (1, 1),
+            (BUILDINGS, "building", "gone", "a register row of it is newer"): (1, 1),
+            (BUILDINGS, "silver.building_register_title", "says otherwise since", None): (2, None),
             (BUILDINGS, "building", "came", "its number is a former one of this place"): (1, 1),
             (BUILDINGS, "building", "gone", "no register row"): (1, 1),
             (BUILDINGS, "building", "gone", "its document is of no place"): (1, 0),
@@ -145,7 +155,8 @@ class TheBuildingDocumentsReadTodayAndThoseMadeByPlace(unittest.TestCase):
             (PRICES, "document", "gone", "its document is of no place"): (1, 0),
             (PRICES, "priced unit", "same", None): (1, 1),
             (PRICES, "priced unit", "differs", "official_price_history", None): (1, 1),
-            (PRICES, "priced unit", "gone", "its document is of no place"): (1, 0)})
+            (PRICES, "priced unit", "gone", "its document is of no place"): (1, 0),
+            (PRICES, "silver.building_register_title", "says otherwise since", None): (1, None)})
         self.assertNotRegex("".join(lines), r"99999\d|홍길순|호\"")
 
     def test_a_building_is_read_once_however_many_units_it_has(self):

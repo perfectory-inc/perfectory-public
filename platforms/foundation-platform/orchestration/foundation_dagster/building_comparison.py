@@ -1,9 +1,9 @@
 """One question of production, asked once and deleted with this file: does each building and each unit say, in the
 documents the building and the unit price folders make under the place key, what it says in those read today? Both lanes
-build the nation in one run, so here the folders' own SQL makes the documents of one 시도. The registers hold no row
-newer than those read today were made of (2026-12-16), so what differs, the rules made. contract_check.py asks it beside
-the checks of a small table, as the reader principal, which writes nothing; the run's log holds counts and reasons,
-never a lot, an address or a name."""
+build the nation in one run, so here the folders' own SQL makes the documents of one 시도. Where no register row says
+otherwise since those read today were made, what differs, the rules made. contract_check.py asks it beside the checks of
+a small table, as the reader principal, which writes nothing; the run's log holds counts and reasons, never a lot, an
+address or a name."""
 
 import json
 import re
@@ -17,6 +17,11 @@ FOLDERS = {"gold.building_profile": "by-pnu/building-profile", "gold.unit_offici
 CODES = "silver.legal_dong_code_current"
 TITLES, UNITS = "silver.building_register_title", "silver.building_register_unit"
 SITES = "silver.building_register_master"
+# The documents read today were made of the rows loaded before this day, which said nothing yet in these columns.
+MADE = "2026-12-29"
+NEWLY_READ = {"approval_year", "building_coverage_ratio", "floor_area_ratio", "height_m", "passenger_elevator_count",
+              "emergency_elevator_count", "indoor_mechanical_parking_count", "outdoor_mechanical_parking_count",
+              "indoor_self_parking_count", "outdoor_self_parking_count"}
 # A 시도's documents are made and compared a slice of its places at a time: 인천's do not fit the task's memory at once.
 SLICES = 16
 
@@ -137,10 +142,19 @@ def script(table, sido):
             reads.setdefault(given["table"], {}).update(dict.fromkeys(given["columns"]))
     if SITES in reads:
         reads[SITES] |= dict.fromkeys(("plot_area_m2", "building_area_m2"))
+    yield "CREATE TEMP TABLE moved (source VARCHAR, mgm_bldrgst_pk VARCHAR)"
     for source, columns in reads.items():
-        rows = of(source, ", ".join(columns), "mgm_bldrgst_pk IN (SELECT pk FROM wanted)"
-                  if "mgm_bldrgst_pk" in columns else f"{trimmed('pnu')} IN (SELECT pnu FROM numbers)")
-        yield f"CREATE TEMP TABLE {source.replace('.', '_')} AS SELECT * FROM {rows}"
+        now = source.replace(".", "_")
+        rows = "mgm_bldrgst_pk IN (SELECT pk FROM wanted)"
+        if "mgm_bldrgst_pk" not in columns:
+            rows = f"{trimmed('pnu')} IN (SELECT pnu FROM numbers)"
+        yield f"CREATE TEMP TABLE {now} AS SELECT * FROM {of(source, ', '.join(columns), rows)}"
+        if source != SITES:
+            said = ", ".join(column for column in columns if column not in NEWLY_READ)
+            before = of(source, said, f"{rows} AND ingested_at_utc < '{MADE}'")
+            yield f"CREATE OR REPLACE TEMP TABLE before AS SELECT * FROM {before}"
+            yield f"""INSERT INTO moved SELECT DISTINCT '{source}', mgm_bldrgst_pk FROM (
+              (SELECT {said} FROM {now} EXCEPT FROM before) UNION ALL (FROM before EXCEPT SELECT {said} FROM {now}))"""
     # A unit's own lot may be one of another 시도.
     others = f"pnu IN (SELECT {trimmed('pnu')} FROM {units}) AND pnu NOT IN (SELECT pnu FROM numbers)"
     yield f"""CREATE TEMP TABLE door AS SELECT pnu, place_id FROM numbers
@@ -156,8 +170,13 @@ def script(table, sido):
     yield f"""CREATE TEMP TABLE written AS SELECT {pk} AS pk, {trimmed('coalesce(t.pnu, u.pnu)')} AS pnu
       FROM {units} u LEFT JOIN {titles} t ON t.mgm_bldrgst_pk = evidenced_building(u) AND {trimmed('t.pnu')} <> ''
       UNION ALL SELECT mgm_bldrgst_pk, {trimmed('pnu')} FROM {titles}"""
-    # Nothing reads the registers' rows from here on, and the slices need the memory.
-    yield from (f"DROP TABLE {read}" for read in ["titled", "linked", "wanted", *(name.replace(".", "_") for name in reads)])
+    # A unit says what its building's rows say of its lot, and a building what its units' say of its rooftop.
+    yield f"""CREATE TEMP TABLE newer AS SELECT {pk} AS pk FROM (SELECT mgm_bldrgst_pk FROM moved
+      UNION SELECT pk FROM linked WHERE title IN (SELECT mgm_bldrgst_pk FROM moved)
+      UNION SELECT title FROM linked WHERE pk IN (SELECT mgm_bldrgst_pk FROM moved)) u"""
+    # The slices need the memory, and nothing but the sites' cards is read of the registers' rows from here on.
+    done = ["titled", "linked", "wanted", "before", *(name.replace(".", "_") for name in reads if name != SITES)]
+    yield from (f"DROP TABLE {read}" for read in done)
     for at, within in enumerate(slices):
         for name in folder["steps"]:
             yield f"CREATE OR REPLACE TEMP VIEW {name} AS SELECT * FROM {name}_of WHERE {within}"
@@ -168,27 +187,31 @@ def script(table, sido):
           SELECT part, e.place_id, holder, pk, {RENAMED[table]} AS entry
           FROM e LEFT JOIN door own ON own.pnu = entry ->> 'unit_pnu'"""
         yield f"""{'CREATE TEMP TABLE told AS' if at == 0 else 'INSERT INTO told'} WITH pairs AS (
-            SELECT part, place_id, pk, was.entry AS was, now.entry AS now
+            SELECT part, place_id, pk, was.entry AS was, now.entry AS now,
+              if(pk IN (SELECT pk FROM newer), 'a register row of it is newer', NULL) AS newer
             FROM was_told was FULL JOIN now_told now USING (part, place_id, holder, pk)),
           compared AS (SELECT *, [k FOR k IN json_keys(was) IF json_extract_string(was, '$.' || k) IS NOT NULL
               AND json_extract(was, '$.' || k) IS DISTINCT FROM json_extract(now, '$.' || k)] AS differs
             FROM pairs WHERE was IS NOT NULL AND now IS NOT NULL),
-          newly AS (SELECT part, place_id, unnest([k FOR k IN json_keys(now) IF json_extract_string(now, '$.' || k)
+          newly AS (SELECT part, place_id, newer, unnest([k FOR k IN json_keys(now) IF json_extract_string(now, '$.' || k)
               IS NOT NULL AND json_extract_string(was, '$.' || k) IS NULL]) AS said
             FROM pairs WHERE now IS NOT NULL AND (was IS NOT NULL OR part = 'whole site')),
           apart AS (SELECT p.*, CASE WHEN p.place_id IS NULL THEN 'its document is of no place'
-              WHEN part IN ('document', 'whole site') THEN NULL WHEN w.pnu IS NULL THEN 'no register row'
+              WHEN part IN ('document', 'whole site') THEN NULL WHEN newer IS NOT NULL THEN newer
+              WHEN w.pnu IS NULL THEN 'no register row'
               WHEN d.place_id IS NULL THEN 'its number has no place'
               WHEN d.place_id <> p.place_id THEN 'its number is of another place'
               WHEN d.pnu <> s.pnu THEN 'its number is a former one of this place'
               ELSE 'its number is the one in force' END AS why
             FROM pairs p LEFT JOIN written w USING (pk) LEFT JOIN door d ON d.pnu = w.pnu
               LEFT JOIN served s ON s.place_id = p.place_id WHERE was IS NULL OR now IS NULL),
-          every AS (SELECT part, place_id, if(differs = [], 'same', 'differs') AS what, differs, NULL AS why FROM compared
-            UNION ALL SELECT part, place_id, 'newly says', [said], NULL FROM newly
+          every AS (SELECT part, place_id, if(differs = [], 'same', 'differs') AS what, differs,
+              if(differs = [], NULL, newer) AS why FROM compared
+            UNION ALL SELECT part, place_id, 'newly says', [said], newer FROM newly
             UNION ALL SELECT part, place_id, if(was IS NULL, 'came', 'gone'), NULL, why FROM apart)
           SELECT part, what, differs, why, count(*) AS entries, count(DISTINCT place_id) AS places
           FROM every GROUP BY ALL"""
+    yield "INSERT INTO told SELECT source, 'says otherwise since', NULL, NULL, count(*), NULL FROM moved GROUP BY ALL"
     if SITES in reads:
         # A card's own areas say whether its two ratios were read from where they stand.
         numbers = [f"TRY_CAST({column} AS DOUBLE)" for column in (
