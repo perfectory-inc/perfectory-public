@@ -719,7 +719,7 @@ export interface components {
             /** @description 진입 가능한 차량. */
             vehicle_access_types?: ("one_ton_or_less" | "five_ton" | "eleven_ton" | "twenty_five_ton")[];
             /** @description 창고 용도. */
-            warehouse_purposes?: ("general_storage" | "distribution_center" | "warehouse_type_store" | "warehouse_type_factory")[];
+            warehouse_purposes?: ("general_storage" | "distribution_center" | "frozen_storage" | "refrigerated_storage" | "warehouse_type_store" | "warehouse_type_factory")[];
             wastewater_treatment_facility?: boolean;
             wastewater_treatment_facility_capacity_ton?: number;
             wastewater_treatment_outsourced?: boolean;
@@ -1130,7 +1130,7 @@ export interface components {
              */
             size_bytes: number;
         };
-        /** @description 지금 누가 쓰고 있나. 보증금·월세·끝나는 날은 세입자가 있을 때만 적는다. */
+        /** @description 지금 누가 쓰고 있나. 보증금·월세·끝나는 날은 세입자가 있거나 일부를 쓰는 사람이 있을 때만 적는다. */
         Occupancy: {
             /** @description 세입자의 보증금 (원). */
             deposit_krw?: number;
@@ -1140,10 +1140,10 @@ export interface components {
              */
             ends_on?: string;
             /**
-             * @description 직접 사용·비어 있음·세입자 있음.
+             * @description 직접 사용·세입자 있음·부분 점유(쓰는 사람과 빈 곳이 함께 있음)·비어 있음.
              * @enum {unknown}
              */
-            kind: "owner_occupied" | "tenant_occupied" | "vacant";
+            kind: "owner_occupied" | "tenant_occupied" | "partly_occupied" | "vacant";
             /** @description 세입자의 월세 (원). */
             monthly_rent_krw?: number;
         };

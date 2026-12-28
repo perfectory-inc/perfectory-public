@@ -85,14 +85,14 @@
   "$defs": {
     "Direction": { "enum": ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"] },
     "Occupancy": {
-      "description": "지금 누가 쓰고 있나. 보증금·월세·끝나는 날은 세입자가 있을 때만 적는다.",
+      "description": "지금 누가 쓰고 있나. 보증금·월세·끝나는 날은 세입자가 있거나 일부를 쓰는 사람이 있을 때만 적는다.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind"],
       "if": { "properties": { "kind": { "enum": ["owner_occupied", "vacant"] } } },
       "then": { "properties": { "deposit_krw": false, "monthly_rent_krw": false, "ends_on": false } },
       "properties": {
-        "kind": { "description": "직접 사용·비어 있음·세입자 있음.", "enum": ["owner_occupied", "tenant_occupied", "vacant"] },
+        "kind": { "description": "직접 사용·세입자 있음·부분 점유(쓰는 사람과 빈 곳이 함께 있음)·비어 있음.", "enum": ["owner_occupied", "tenant_occupied", "partly_occupied", "vacant"] },
         "deposit_krw": { "description": "세입자의 보증금 (원).", "type": "integer", "minimum": 0 },
         "monthly_rent_krw": { "description": "세입자의 월세 (원).", "type": "integer", "minimum": 0 },
         "ends_on": { "description": "임대차가 끝나는 날.", "type": "string", "format": "date" }
@@ -175,7 +175,7 @@
       "properties": {
         "directions": { "description": "향.", "type": "array", "items": { "$ref": "#/$defs/Direction" } },
         "industry_codes": { "description": "업종 코드.", "type": "array", "items": { "type": "string" } },
-        "warehouse_purposes": { "description": "창고 용도.", "type": "array", "items": { "enum": ["general_storage", "distribution_center", "warehouse_type_store", "warehouse_type_factory"] } },
+        "warehouse_purposes": { "description": "창고 용도.", "type": "array", "items": { "enum": ["general_storage", "distribution_center", "frozen_storage", "refrigerated_storage", "warehouse_type_store", "warehouse_type_factory"] } },
         "has_floor_height": { "type": "boolean" },
         "floor_height_m": { "description": "층고 (m).", "type": "number", "minimum": 0 },
         "door_height_m": { "description": "출입문 높이 (m).", "type": "number", "minimum": 0 },
