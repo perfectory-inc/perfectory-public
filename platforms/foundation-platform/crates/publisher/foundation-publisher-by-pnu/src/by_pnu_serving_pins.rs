@@ -343,11 +343,27 @@ pub async fn load_baked_snapshot(
         .with_context(|| format!("{table} has no Iceberg snapshot to bake"))
 }
 
-/// The pins the commit `snapshot` records, from `history` (`main`'s lineage, newest first): its own,
+/// `snapshot` of `table` and the commits before it, newest first: what a list baked from it is of, also once a rebuild of
+/// the table gave `main` another past. The list's tag keeps the snapshot.
+///
+/// # Errors
+/// The catalog does not answer, or the table is gone.
+pub async fn past_of(
+    catalog: &IcebergRestCatalog,
+    table: lakehouse_domain::TableName,
+    snapshot: i64,
+) -> anyhow::Result<Vec<IcebergSnapshotSummary>> {
+    catalog
+        .load_snapshot_history(table, snapshot)
+        .await?
+        .with_context(|| format!("{table} does not exist"))
+}
+
+/// The pins the commit `snapshot` records, from `history` (newest first, [`past_of`] it or `main`'s): its own,
 /// or for a commit that records none (a compaction) the newest one before it that does.
 ///
 /// # Errors
-/// A snapshot `main` does not hold, or no commit at or before it that records pins.
+/// `history` does not hold the snapshot, or no commit at or before it that records pins.
 pub fn pins_at(
     history: &[IcebergSnapshotSummary],
     snapshot: i64,
@@ -355,7 +371,7 @@ pub fn pins_at(
     let at = history
         .iter()
         .position(|commit| commit.snapshot_id == snapshot)
-        .with_context(|| format!("main does not hold snapshot {snapshot}"))?;
+        .with_context(|| format!("the table no longer holds snapshot {snapshot}"))?;
     history[at..]
         .iter()
         .map(IcebergSnapshotSummary::source_snapshots)

@@ -54,7 +54,8 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::numbers;
 use foundation_publisher_by_pnu::{
-    by_pnu_serving_manifest_publish, by_pnu_serving_pins::pins_at,
+    by_pnu_serving_manifest_publish,
+    by_pnu_serving_pins::{past_of, pins_at},
     by_pnu_serving_store::MANIFEST_KEY,
 };
 use foundation_publisher_core::{
@@ -677,8 +678,8 @@ impl Lane {
                     "{own_table} {gold} is of the places released at {last}, after this run started with those of {release}"
                 )));
             }
-            let own = history(&catalog, own_table).await?;
-            let pins = pins_at(&own, gold.parse()?)?;
+            let at = gold.parse()?;
+            let pins = pins_at(&past_of(&catalog, own_table, at).await?, at)?;
             let why = match (
                 numbers::table(self.lane)?,
                 follow::older_places(&releases, &pins)?,
@@ -741,8 +742,9 @@ impl Lane {
         let own_table = self.lane.gold().table_name;
         let differ = block_on(async {
             let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
-            let mine = pins_at(&history(&catalog, own_table).await?, gold.parse()?)?;
-            let theirs_pins = pins_at(&history(&catalog, table).await?, theirs.parse()?)?;
+            let (own, served) = (gold.parse()?, theirs.parse()?);
+            let mine = pins_at(&past_of(&catalog, own_table, own).await?, own)?;
+            let theirs_pins = pins_at(&past_of(&catalog, table, served).await?, served)?;
             follow::differing(&follows.inputs, &mine, &theirs_pins)
         })?;
         Ok((!differ.is_empty()).then(|| {
@@ -875,29 +877,27 @@ impl Lane {
     }
 
     /// `check-parcel-numbers` over a bundle of `gold` about to be published, for a lane of an index:
-    /// an error when it would leave a number unanswered. Held against the bundle served now, but for a
-    /// takeover, which serves another table's.
+    /// an error when it would leave a number unanswered. Held against the numbers of the bundle served now, but for a
+    /// takeover, whose packs are of another table or format.
     fn every_number_answers(&self, served: &Served, gold: &str) -> anyhow::Result<()> {
         let Some(table) = numbers::table(self.lane)? else {
             return Ok(());
         };
-        let numbers = self
-            .numbers_of(Some(gold))?
-            .with_context(|| format!("Gold snapshot {gold} pins no {}", table.table_name))?;
+        let numbers = |gold: &str| -> anyhow::Result<OsString> {
+            let at = self.numbers_of(Some(gold))?;
+            let at =
+                at.with_context(|| format!("Gold snapshot {gold} pins no {}", table.table_name))?;
+            Ok(at.to_string().into())
+        };
         let set = |name: &str| format!("{}{name}", crate::parcel_number_gate::PREFIX);
         let mut env = vec![
             (set("GOLD_TABLE"), served.lane_gold_table.clone().into()),
             (set("GOLD_SNAPSHOT_ID"), gold.into()),
-            (set("NUMBERS_SNAPSHOT_ID"), numbers.to_string().into()),
+            (set("NUMBERS_SNAPSHOT_ID"), numbers(gold)?),
             (set("SUMMARY"), self.work.join("numbers.json").into()),
         ];
-        if let Some(reflected) = served.reflected.as_ref().filter(|_| !served.takeover()) {
-            let (before, at) = match self.numbers_of(Some(reflected))? {
-                Some(at) => (table.table_name.as_str(), at.to_string()),
-                None => (served.lane_gold_table.as_str(), reflected.clone()),
-            };
-            env.push((set("SERVED_TABLE"), before.into()));
-            env.push((set("SERVED_SNAPSHOT_ID"), at.into()));
+        if let Some(reflected) = served.reflected.as_deref().filter(|_| !served.takeover()) {
+            env.push((set("SERVED_SNAPSHOT_ID"), numbers(reflected)?));
         }
         self.step("check-parcel-numbers", &env, "numbers")
     }

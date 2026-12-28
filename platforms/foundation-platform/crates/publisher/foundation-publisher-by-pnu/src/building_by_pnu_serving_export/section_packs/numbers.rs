@@ -10,7 +10,7 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 
 use super::sections;
 use crate::by_pnu_gateway_contract::ByPnuLane;
-use crate::by_pnu_serving_pins::{self as pins, parse_snapshot, pins_at, SnapshotPins};
+use crate::by_pnu_serving_pins::{self as pins, parse_snapshot, past_of, pins_at, SnapshotPins};
 
 /// The table `lane`'s index section is baked from; `None` for a lane of documents alone.
 ///
@@ -33,18 +33,15 @@ pub fn table(lane: ByPnuLane) -> anyhow::Result<Option<&'static LakehouseTableCo
 /// pins; `None` for a Gold built before it read them.
 ///
 /// # Errors
-/// Refuses a Gold snapshot `main` does not hold, and an unreadable catalog.
+/// Refuses a Gold snapshot the table no longer holds, and an unreadable catalog.
 pub async fn pinned_by(
     catalog: &IcebergRestCatalog,
     lane: ByPnuLane,
     gold: &str,
 ) -> anyhow::Result<Option<i64>> {
-    let table = sections::gold_table(lane).table_name;
-    let history = catalog
-        .load_main_snapshot_history(table)
-        .await?
-        .with_context(|| format!("{table} has no snapshot"))?;
-    Ok(pins_at(&history, parse_snapshot(gold)?)?
+    let at = parse_snapshot(gold)?;
+    let past = past_of(catalog, sections::gold_table(lane).table_name, at).await?;
+    Ok(pins_at(&past, at)?
         .get(GOLD_PLACE_NUMBER.table_name.as_str())
         .copied())
 }
