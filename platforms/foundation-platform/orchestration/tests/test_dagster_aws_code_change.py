@@ -142,7 +142,7 @@ class ACodeChange(unittest.TestCase):
         sido = platform["collect"]["probe"]["sido"]
         other = next(code for code in platform["collect"]["sido_partitions"]["codes"] if code != sido)
 
-        def lane_run(module, outcome, partition, summary=None):
+        def lane_run(module, outcome, partition, summary=None, tags=None):
             asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                          and definition.node_def.name == job_id)
 
@@ -160,7 +160,8 @@ class ACodeChange(unittest.TestCase):
             with mock.patch.object(module, "pipes_launcher", launcher), \
                     mock.patch.object(collect_lane, "collect", collect), \
                     fake_boto3():
-                result = base.dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition)
+                result = base.dagster.materialize([asset], instance=instance, raise_on_error=False, partition_key=partition,
+                                                  tags=tags)
             self.assertTrue(result.success)
             return result, asset, envs[-1] if len(envs) > before else None
 
@@ -181,6 +182,9 @@ class ACodeChange(unittest.TestCase):
             held, asset, env = lane_run(module, "changed", other)
             self.assertIsNone(env, "another 시도 holds until the probe's settled")
             self.assertEqual(self.materialized(held), set())
+            planned, _, env = lane_run(module, "changed", sido, tags={collect_lane.PLAN_TAG: "a-lane-above@approved"})
+            self.assertIsNone(env, "below an approved lane, one not approved itself does not probe either")
+            self.assertEqual(self.materialized(planned), set())
             probe, asset, env = lane_run(module, "unchanged", sido, {"base_code_version": "built-under"})
             self.assertEqual(env[partitions], sido)
             self.assertNotIn(collect_lane.CODE_VERSION_ENV, env)
