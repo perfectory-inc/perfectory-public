@@ -27,7 +27,8 @@ use foundation_outbox::object_storage::{
 };
 use foundation_publisher_by_pnu::{
     building_by_pnu_serving_export::section_packs::numbers,
-    by_pnu_serving_manifest::ServedManifest, by_pnu_serving_pins::parse_snapshot,
+    by_pnu_serving_manifest::ServedManifest,
+    by_pnu_serving_pins::{parse_snapshot, past_of},
 };
 use foundation_publisher_core::{
     by_pnu_gateway_contract::ByPnuLane,
@@ -121,6 +122,20 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// The table a list names, one of ours: an edition is compared by the tables its lists were baked from.
+fn ours(table: &str) -> anyhow::Result<TableName> {
+    TableName::known(table).with_context(|| format!("a list names {table}, no table of ours"))
+}
+
+/// The newest of `commits` (newest first) made by the time `when`.
+fn stood(commits: &[IcebergSnapshotSummary], when: &str) -> anyhow::Result<Option<i64>> {
+    let when = chrono::DateTime::parse_from_rfc3339(when)?.timestamp_millis();
+    let stood = commits
+        .iter()
+        .find(|commit| commit.timestamp_ms.is_some_and(|made| made <= when));
+    Ok(stood.map(|commit| commit.snapshot_id))
+}
+
 fn client() -> anyhow::Result<reqwest::Client> {
     Ok(reqwest::Client::builder().timeout(ANSWER_LIMIT).build()?)
 }
@@ -176,7 +191,8 @@ async fn newer_edition(
             }
             continue;
         };
-        if let Some(why) = follow::older_rows(releases, &history(catalog, table).await?, at)? {
+        let table = ours(&table)?;
+        if let Some(why) = follow::older_rows(releases, &past_of(catalog, table, at).await?, at)? {
             missing.push(format!("{what}: {table} {at} {why}"));
         }
         files.insert(what.clone(), own);
@@ -220,10 +236,8 @@ async fn newer_edition(
         at: SnapshotPin::head(release),
     });
 
-    let before = stores
-        .list(ByPnuLane::Parcel, &in_service.documents(ByPnuLane::Parcel)?)
-        .await?;
-    let found = compare(catalog, work, parcels, before, &doors).await?;
+    let before = stores.numbers(catalog, &held.file).await?;
+    let found = compare(catalog, work, parcels, Some(before), &doors).await?;
     let edition = Edition { name, files };
     println!("by-pnu-bake parcel: every door has its part of edition {}, and none a parcel the documents lack; the data API opens it", edition.name);
     let file = take(
@@ -262,12 +276,8 @@ async fn newer_tiles(
     let Ok(at) = tiled(catalog, releases, &map).await? else {
         return Ok(Step::Nothing);
     };
-    let parcels = held.file.in_service.documents(ByPnuLane::Parcel)?;
-    let parcels = stores
-        .list(ByPnuLane::Parcel, &parcels)
-        .await?
-        .with_context(|| format!("the edition in service has no {parcels}"))?;
-    compare(catalog, work, parcels, None, &[at]).await?;
+    let (table, parcels) = stores.parcels(&held.file.in_service).await?;
+    compare(catalog, work, (ours(&table)?, parcels), None, &[at]).await?;
     held.file
         .in_service
         .files
@@ -283,31 +293,26 @@ fn served(at: i64) -> SnapshotPin {
     SnapshotPin::tagged(at, reader_tag!("served-"))
 }
 
+/// The numbers the list of the parcels baked from their Gold at `at` answers.
+async fn numbers_at(catalog: &IcebergRestCatalog, at: i64) -> anyhow::Result<SnapshotPin> {
+    numbers::pinned_by(catalog, ByPnuLane::Parcel, &at.to_string())
+        .await?
+        .map(served)
+        .with_context(|| format!("the parcels' {at} pins no {}", GOLD_PLACE_NUMBER.table_name))
+}
+
 /// Holds `parcels`, the documents' table at the snapshot their list reflects, and every one of `doors` to the same parcels,
-/// and the numbers of the list in service (`before`) to a reason when they are gone.
+/// and the numbers the edition in service answers (`before`) to a reason when they are gone.
 async fn compare(
     catalog: &IcebergRestCatalog,
     work: &Path,
     (gold, at): (TableName, i64),
-    before: Option<(TableName, i64)>,
+    before: Option<SnapshotPin>,
     doors: &[Door],
 ) -> anyhow::Result<Found> {
-    let numbers = numbers::pinned_by(catalog, ByPnuLane::Parcel, &at.to_string())
-        .await?
-        .with_context(|| format!("{gold} {at} pins no {}", GOLD_PLACE_NUMBER.table_name))?;
-    let before = match before {
-        // A list of the same table that was baked before its numbers were answers its documents' own.
-        Some((table, at)) if table == gold => {
-            match numbers::pinned_by(catalog, ByPnuLane::Parcel, &at.to_string()).await? {
-                Some(numbers) => Some((GOLD_PLACE_NUMBER.table_name, served(numbers))),
-                None => Some((table, served(at))),
-            }
-        }
-        other => other.map(|(table, at)| (table, served(at))),
-    };
     let bundle = Bundle {
         gold: (gold, served(at)),
-        numbers: served(numbers),
+        numbers: numbers_at(catalog, at).await?,
         before,
     };
     let found = parcel_number_gate::check(catalog, work, &bundle, doors).await?;
@@ -516,8 +521,9 @@ impl Stores {
         Ok(self.lists.object_exists(key).await?)
     }
 
-    /// The table `lane`'s list at `key` was baked from and the snapshot it reflects; `None` when there is no such list.
-    async fn list(&self, lane: ByPnuLane, key: &str) -> anyhow::Result<Option<(TableName, i64)>> {
+    /// The name of the table `lane`'s list at `key` was baked from and the snapshot it reflects; `None` when there is no
+    /// such list.
+    async fn list(&self, lane: ByPnuLane, key: &str) -> anyhow::Result<Option<(String, i64)>> {
         if !self.has(key).await? {
             return Ok(None);
         }
@@ -525,10 +531,35 @@ impl Stores {
         let packs = list
             .section_packs
             .with_context(|| format!("{key} serves no section packs"))?;
-        let table = TableName::known(&packs.gold_table)
-            .with_context(|| format!("{key} names {}, no table of ours", packs.gold_table))?;
         let at = parse_snapshot(&packs.reflected_gold_iceberg_snapshot_id)?;
-        Ok(Some((table, at)))
+        Ok(Some((packs.gold_table, at)))
+    }
+
+    /// [`Self::list`] of the parcels of `edition`.
+    async fn parcels(&self, edition: &Edition) -> anyhow::Result<(String, i64)> {
+        let key = edition.documents(ByPnuLane::Parcel)?;
+        self.list(ByPnuLane::Parcel, &key)
+            .await?
+            .with_context(|| format!("edition {} has no {key}", edition.name))
+    }
+
+    /// The numbers the edition in service of `file` answers, in the number table: those its list of the parcels was baked
+    /// with. The first edition's was baked before the table was, so for it what the table held when it was put in service.
+    async fn numbers(
+        &self,
+        catalog: &IcebergRestCatalog,
+        file: &ServingEdition,
+    ) -> anyhow::Result<SnapshotPin> {
+        if file.in_service.registry()? != BEFORE_EVERY_RELEASE {
+            return numbers_at(catalog, self.parcels(&file.in_service).await?.1).await;
+        }
+        let (table, when) = (GOLD_PLACE_NUMBER.table_name, &file.switched_at_utc);
+        let at = stood(&history(catalog, table).await?, when)?
+            .with_context(|| format!("{table} holds no commit made by {when}"))?;
+        Ok(SnapshotPin::unkept(
+            at,
+            "the first switch is refused: nothing else says what was answered before it",
+        ))
     }
 
     /// The record of the data API's files of `kind`, once a lane has written it.
@@ -541,13 +572,20 @@ impl Stores {
         Map::parse(&self.tiles.get_object_bytes(key).await?)
     }
 
-    /// Asks every door for what it has in the edition `first`, whose tiles are `map`'s: the switch is else the first to
-    /// ask them, after everything is built.
+    /// Asks every door for what it has in the edition of the `first` file, whose tiles are `map`'s, and the number table for
+    /// what it answers: the switch is else the first to ask them, after everything is built.
     ///
     /// # Errors
     /// A door is not reached from here, or its list does not read.
-    async fn reach(&self, first: &Edition, map: &Map) -> anyhow::Result<()> {
-        let policy = policy()?;
+    async fn reach(
+        &self,
+        catalog: &IcebergRestCatalog,
+        first: &ServingEdition,
+        map: &Map,
+    ) -> anyhow::Result<()> {
+        let numbers = self.numbers(catalog, first).await?;
+        println!("{}: {numbers}", GOLD_PLACE_NUMBER.table_name);
+        let (first, policy) = (&first.in_service, policy()?);
         let none = || "none yet".to_owned();
         for lane in ByPnuLane::all()? {
             let list = self.list(lane, &first.documents(lane)?).await?;
@@ -687,7 +725,7 @@ pub(super) async fn by_hand() -> anyhow::Result<()> {
                 },
                 now(),
             )?;
-            stores.reach(&file.in_service, &map).await?;
+            stores.reach(&catalog, &file, &map).await?;
             if !dry_run {
                 stores.write(&file, None).await?;
             }
@@ -805,6 +843,33 @@ mod tests {
         for other in ["", "9912", "vworld-2099-12", "vworld"] {
             assert!(name_of(other, 31).is_err(), "{other}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn what_stood_at_a_time_is_the_newest_commit_made_by_then() -> anyhow::Result<()> {
+        let at = |when: &str| -> anyhow::Result<i64> {
+            Ok(chrono::DateTime::parse_from_rfc3339(when)?.timestamp_millis())
+        };
+        let commit = |snapshot_id, timestamp_ms| IcebergSnapshotSummary {
+            snapshot_id,
+            timestamp_ms,
+            summary: BTreeMap::new(),
+        };
+        // Newest first; a rebuild's rows, made after, are not what was answered then.
+        let commits = [
+            commit(3, Some(at("2099-12-01T00:00:01Z")?)),
+            commit(2, Some(at("2099-11-30T09:00:00Z")?)),
+            commit(1, Some(at("2099-11-01T00:00:00Z")?)),
+        ];
+        assert_eq!(stood(&commits, "2099-12-01T00:00:00Z")?, Some(2));
+        assert_eq!(stood(&commits, "2099-12-01T00:00:01Z")?, Some(3));
+        assert_eq!(stood(&commits, "2099-10-31T00:00:00Z")?, None);
+        assert_eq!(
+            stood(&[commit(4, None)], "2099-12-01T00:00:00Z")?,
+            None,
+            "a commit that says no time is not taken for an older one"
+        );
         Ok(())
     }
 

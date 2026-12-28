@@ -132,17 +132,9 @@ impl PublishConfig {
     /// The day the published Gold reflects each source dataset through.
     async fn read_editions(&self) -> anyhow::Result<BTreeMap<String, Option<NaiveDate>>> {
         let gold = pins::parse_snapshot(&self.expected_gold_snapshot)?;
-        let history = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
-            .await?
-            .load_main_snapshot_history(gold_table(self.lane))
-            .await?
-            .unwrap_or_default();
-        let held = history
-            .iter()
-            .skip_while(|commit| commit.snapshot_id != gold)
-            .cloned()
-            .collect::<Vec<_>>();
-        Ok(PartitionStates::of(&held)?.reflected_editions())
+        let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+        let past = pins::past_of(&catalog, gold_table(self.lane), gold).await?;
+        Ok(PartitionStates::of(&past)?.reflected_editions())
     }
 
     /// The numbers the published Gold pins, and their change set when the publish names one.

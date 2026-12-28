@@ -692,6 +692,26 @@ impl IcebergRestCatalog {
             .map(|payload| main_history(&payload.metadata)))
     }
 
+    /// `snapshot` and its ancestors the metadata still holds, newest first, wherever `main` stands now: what was built
+    /// from a snapshot asks this, as a rebuild of the table gives `main` a past of its own ([`REBUILD_MARK`]). Empty when
+    /// the metadata no longer holds the snapshot.
+    ///
+    /// Returns `Ok(None)` when the table does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the catalog cannot be reached.
+    pub async fn load_snapshot_history(
+        &self,
+        table_name: lakehouse_domain::TableName,
+        snapshot: i64,
+    ) -> Result<Option<Vec<IcebergSnapshotSummary>>, LakehouseError> {
+        Ok(self
+            .load_table_response(table_name)
+            .await?
+            .map(|payload| summaries(&payload.metadata, Some(snapshot))))
+    }
+
     /// The snapshot a reader pins `table_name` to as an input.
     ///
     /// [`data_head`] of its `main` lineage. `Ok(None)` when the table does not exist,
