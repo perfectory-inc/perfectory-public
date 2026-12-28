@@ -29,7 +29,8 @@
         "gold-factory-industry-to-factory-point-file",
         "gold-parcel-factory-to-factory-point-file",
         "gold-parcel-marker-to-factory-point-file",
-        "silver-legal-dong-code-current-to-factory-point-file"
+        "silver-legal-dong-code-current-to-factory-point-file",
+        "gold-place-id-registry-to-factory-point-file"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -155,6 +156,16 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_points_sync.rs"
       ],
       "description": "옛 법정동 코드로 적힌 점을 지금 쓰는 코드로 잇는다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "factory-point-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/edition_place.rs"
+      ],
+      "description": "읽은 장소 등록부의 스냅샷이 파일이 속하는 판을 정한다 — 등록부가 새로 나오면 공장이 그대로여도 새 판의 자리에 쓴다."
     }
   ]
 }

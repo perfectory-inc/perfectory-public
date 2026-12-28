@@ -44,6 +44,7 @@ mod dataset_object_load;
 mod dbase_table;
 mod deals_sync;
 mod describe_checks;
+mod edition_place;
 mod industrial_complex_address_resolution_build;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_silver_export;

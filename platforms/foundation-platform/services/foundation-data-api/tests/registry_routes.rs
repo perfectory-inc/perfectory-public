@@ -43,7 +43,7 @@ fn state_over(
 ) -> Result<(AppState, tempfile::TempDir), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("search.key"), "synthetic")?;
-    std::fs::write(dir.path().join("said-names.json"), "{}")?;
+    std::fs::write(dir.path().join("said-names.json"), r#"{"names": {}}"#)?;
     write_copy(&dir.path().join("parcels.duckdb"), more)?;
     Ok((AppState::open(&settings_of(&dir, documents_url))?, dir))
 }
@@ -1519,6 +1519,32 @@ async fn an_answer_held_is_unchanged_until_a_copy_is_a_new_one() -> Outcome {
             StatusCode::NOT_MODIFIED
         );
         held = tag;
+    }
+    Ok(())
+}
+
+/// The same copies in another edition make another answer, for the edge gives the body it holds with the headers it came
+/// with; an unchanged one names its edition too.
+#[tokio::test]
+async fn an_answer_names_its_edition_and_is_another_in_another() -> Outcome {
+    let (_, dir) = state_with("")?;
+    write_record(&dir.path().join("parcels.duckdb"), "parcels-1")?;
+    // Tagged by its copies, and by its body.
+    let mut held = [("/v1/regions", "\"none\""), ("/healthz", "\"none\"")]
+        .map(|(uri, tag)| (uri, tag.to_owned()));
+    for edition in ["209911-30", "209912-31"] {
+        let left = serde_json::json!({"edition": edition, "files": {}});
+        std::fs::write(dir.path().join("edition.json"), left.to_string())?;
+        let app = router(AppState::open(&settings_of(&dir, None))?);
+        for (uri, tag) in &mut held {
+            for status in [StatusCode::OK, StatusCode::NOT_MODIFIED] {
+                let request = Request::get(*uri).header(header::IF_NONE_MATCH, tag.as_str());
+                let answer = app.clone().oneshot(request.body(Body::empty())?).await?;
+                assert_eq!(answer.status(), status, "{uri} in {edition}");
+                assert_eq!(answer.headers()["Foundation-Parcel-Edition"], edition);
+                *tag = answer.headers()[header::ETAG].to_str()?.to_owned();
+            }
+        }
     }
     Ok(())
 }

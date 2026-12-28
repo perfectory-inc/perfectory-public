@@ -5,6 +5,10 @@
 //! The deals' and the facilities' files are their own lanes' (`deals_sync`, `nearby_facilities_sync`,
 //! `factory_points_sync`); a task starts without one until its lane's first run.
 //!
+//! The copies are those of the edition of the parcels in service (`serving_edition`), which it leaves beside them: the
+//! service says it in every answer, and opens the next one itself. The gateway that tells it must answer: a task begun
+//! without knowing would answer from an edition the other doors no longer read.
+//!
 //! It takes the lane's files and writes none, and reads nothing of the lakehouse. A scope with no file yet (a new one)
 //! is answered from the one written last under another, until the lane's first run writes its own, and an engine
 //! release the lane has not run yet starts from the release before's. With none at all it fails, so the deployment
@@ -14,9 +18,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
 use foundation_outbox::object_storage::{
-    names_snapshot, settle_parts, write_record, ServingFileKind, DEAL_YEARS, FACTORY_POINTS,
-    NEARBY_COPY, PARCEL_COPY,
+    names_index, names_snapshot, settle_parts, write_record, ServingFileKind, DEAL_YEARS,
+    FACTORY_POINTS, NEARBY_COPY, PARCEL_COPY,
 };
+use foundation_publisher_core::serving_edition;
 use foundation_shared_kernel::settings;
 use hmac::{Hmac, Mac as _};
 use serde::{de::DeserializeOwned, Serialize};
@@ -45,57 +50,74 @@ pub fn search_only_key(master_key: &str, uid: &str) -> anyhow::Result<String> {
     Ok(format!("{:x}", mac.finalize().into_bytes()))
 }
 
-/// Leaves the nation's file of `kind` at `path` with its record beside it, and says what the record says about it; none
-/// when its lane has written none yet.
+/// Leaves the nation's file of `kind` at `path` with its record beside it, and says what the record says about it and its
+/// size; none when its lane has written none yet.
 async fn take_file<T: DeserializeOwned + Serialize + Send + Sync>(
     kind: ServingFileKind,
     path: &Path,
-) -> anyhow::Result<Option<T>> {
+) -> anyhow::Result<Option<(T, u64)>> {
     let store = serving_store::<T>(&[], kind).await?;
     let Some(record) = store.record().await? else {
         return Ok(None);
     };
     store.take(&record, path).await?;
     write_record(&record, &path.with_extension("json"))?;
-    Ok(Some(record.about))
+    Ok(Some((record.about, record.bytes)))
 }
 
-/// Leaves the nation's deals of each kind in `dir` with their record, and says how many they are; none when
-/// their lane has written none yet.
-async fn take_deals(dir: &Path) -> anyhow::Result<Option<usize>> {
-    let store = serving_store::<YearAbout>(&[], DEAL_YEARS).await?;
+/// Leaves the nation's deals by year at `kind` in `dir` with their record, and says how many they are and their size; none
+/// when their lane has written none yet.
+async fn take_deals(kind: ServingFileKind, dir: &Path) -> anyhow::Result<Option<(usize, u64)>> {
+    let store = serving_store::<YearAbout>(&[], kind).await?;
     let Some(record) = store.parts().await? else {
         return Ok(None);
     };
     store.take_parts(&record, dir).await?;
     settle_parts(dir, &record)?;
-    Ok(Some(
-        record.parts.values().map(|part| part.about.deals).sum(),
-    ))
+    let parts = || record.parts.values();
+    Ok(Some((
+        parts().map(|part| part.about.deals).sum(),
+        parts().map(|part| part.bytes).sum(),
+    )))
 }
 
 /// Fills one task's volume.
 ///
 /// # Errors
-/// A setting is missing, no scope has a copy or a snapshot, or the work store refuses.
+/// A setting is missing, no scope has a copy or a snapshot, or the parcel gateway or the work store refuses.
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let scope = run_scope()?;
     let dir = PathBuf::from(settings::required(SERVING_DIR_ENV)?);
-    let store = serving_store::<CopyAbout>(&scope, PARCEL_COPY).await?;
+    let files = &contract.serving_files;
+    // An edition is of the whole nation's copies.
+    let edition = if scope.is_empty() {
+        serving_edition::read().await?.map(|file| file.in_service)
+    } else {
+        None
+    };
+    let place = |kind: ServingFileKind| match &edition {
+        Some(edition) => edition.place(&kind),
+        None => Ok(kind),
+    };
+    let parcels = place(PARCEL_COPY)?;
+    let store = serving_store::<CopyAbout>(&scope, parcels.clone()).await?;
     let copy = store
         .record_to_serve()
         .await?
         .context("no scope has a copy in the work store: the index lane writes it")?;
-    let path = dir.join(&contract.serving_files.parcels);
+    let path = dir.join(parcels.file_as(&PARCEL_COPY, &files.parcels));
     store.take(&copy, &path).await?;
     // Which copy it is, for the service that follows the store's record from here.
     write_record(&copy, &path.with_extension("json"))?;
 
-    let files = &contract.serving_files;
-    let deals_by_year = take_deals(&dir.join(&files.deals_by_year)).await?;
+    let years = place(DEAL_YEARS)?;
+    let years_dir = dir.join(years.file_as(&DEAL_YEARS, &files.deals_by_year));
+    let deals = take_deals(years, &years_dir).await?;
     let nearby = take_file::<NearbyAbout>(NEARBY_COPY, &dir.join(&files.nearby)).await?;
-    let points = take_file::<PointsAbout>(FACTORY_POINTS, &dir.join(&files.factory_points)).await?;
+    let points = place(FACTORY_POINTS)?;
+    let points_path = dir.join(points.file_as(&FACTORY_POINTS, &files.factory_points));
+    let points = take_file::<PointsAbout>(points, &points_path).await?;
 
     let kind = names_snapshot(&settings::required(ENGINE_IMAGE_ENV)?)?;
     let snapshots = serving_store::<NamesAbout>(&scope, kind).await?;
@@ -105,23 +127,34 @@ pub async fn run() -> anyhow::Result<()> {
     snapshots
         .take(&names, Path::new(&settings::required(SNAPSHOT_ENV)?))
         .await?;
+    let (names_key, names_bytes, names_held) = (names.key, names.bytes, names.about.names);
     // The words of that snapshot: the service reads a typed address by the ones its engine was given.
+    let said = names.about.said_by_index(&contract.index);
+    let index = names_index(&contract.index, &parcels);
     ensure!(
-        !names.about.said.is_empty(),
-        "{} is of a run before the lane said the regions' words: the index lane writes a new one",
-        names.key
+        said.get(&index).is_some_and(|said| !said.is_empty()),
+        "{names_key} says no words for the regions in the index {index}: the index lane writes a new one"
     );
-    let said = dir.join(&contract.serving_files.said_names);
-    std::fs::write(&said, serde_json::to_vec(&names.about.said)?)
-        .with_context(|| format!("failed to leave the said names in {}", said.display()))?;
+    let leave = |file: &str, bytes: Vec<u8>| {
+        std::fs::write(dir.join(file), bytes)
+            .with_context(|| format!("failed to leave {file} in {}", dir.display()))
+    };
+    leave(&files.said_names, serde_json::to_vec(&said)?)?;
+    if let Some(edition) = &edition {
+        leave(&files.edition, serde_json::to_vec(edition)?)?;
+    }
     let key = search_only_key(&settings::required(KEY_ENV)?, &contract.search_only_uid)?;
-    std::fs::write(dir.join(&contract.serving_files.search_key), key)
-        .with_context(|| format!("failed to leave the search key in {}", dir.display()))?;
+    leave(&files.search_key, key.into_bytes())?;
     println!(
         "search-serving {}",
-        json!({"copy": copy.key, "parcels": copy.about.parcels, "snapshot": names.key, "names": names.about.names, "scope": scope,
-               "deals_by_year": deals_by_year, "nearby": nearby.map(|nearby| nearby.rows),
-               "factory_points": points.map(|points| points.points)})
+        json!({"edition": edition.map(|edition| edition.name), "scope": scope,
+               "copy": copy.key, "parcels": copy.about.parcels,
+               "snapshot": names_key, "names": names_held, "indexes": said.keys().collect::<Vec<_>>(),
+               "deals_by_year": deals.map(|(deals, _)| deals), "nearby": nearby.as_ref().map(|(nearby, _)| &nearby.rows),
+               "factory_points": points.as_ref().map(|(points, _)| points.points),
+               // What the task's volume holds: twice the edition's while the next one is open beside it.
+               "bytes": {"parcels": copy.bytes, "snapshot": names_bytes, "deals_by_year": deals.map(|(_, bytes)| bytes),
+                         "nearby": nearby.map(|(_, bytes)| bytes), "factory_points": points.map(|(_, bytes)| bytes)}})
     );
     Ok(())
 }

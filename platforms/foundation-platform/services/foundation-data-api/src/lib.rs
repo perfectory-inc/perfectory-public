@@ -11,6 +11,7 @@ mod copy;
 mod deal_map;
 mod deal_regions;
 mod deals;
+mod editions;
 mod factory_points;
 pub mod lot;
 mod nearby;
@@ -19,25 +20,22 @@ mod queryables;
 pub mod regions;
 mod search;
 
-use std::{
-    net::SocketAddr,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeMap, net::SocketAddr, path::Path, sync::Arc, time::Duration};
 
 use anyhow::Context;
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderName, HeaderValue, StatusCode},
     middleware::{from_fn, from_fn_with_state, map_response, Next},
     response::Response,
     routing::get,
     Router,
 };
 use foundation_outbox::object_storage::{
-    settled_parts, WorkStoreSettings, DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY, PARCEL_COPY,
+    names_index, ServingFileKind, WorkStoreSettings, DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY,
+    PARCEL_COPY,
 };
+use foundation_publisher_core::serving_edition::{self, Edition};
 use foundation_publisher_silver::industry_codes::{industry_codes, IndustryCodes};
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
@@ -135,8 +133,11 @@ struct RoadCopy {
 #[derive(Debug, Deserialize)]
 struct ServingFiles {
     search_key: String,
-    /// The words said for a region's names (`경북` for `경상북도`, a former name for the one in force).
+    /// The words said for a region's names (`경북` for `경상북도`, a former name for the one in force), by the index of
+    /// the engine that knows them.
     said_names: String,
+    /// The edition the files are of; no such file while none is named.
+    edition: String,
     parcels: String,
     deals_by_year: String,
     nearby: String,
@@ -201,7 +202,7 @@ pub struct DataApiSettings {
     /// The shared volume the init container wrote.
     #[arg(long = "serving-dir", env = "FOUNDATION_PLATFORM_DATA_API_SERVING_DIR", value_parser = non_blank)]
     pub serving_dir: String,
-    /// The work store the index lane leaves newer copies in; none (a local run) keeps the first copy.
+    /// The work store the lanes leave newer copies in; none (a local run) keeps the first ones, of one edition.
     #[arg(long = "copy-store", env = "FOUNDATION_PLATFORM_DATA_API_COPY_STORE", value_parser = non_blank, requires_all = ["copy_region", "copy_prefix"])]
     pub copy_store: Option<String>,
     /// The work store's Region.
@@ -222,10 +223,76 @@ pub struct DataApiSettings {
     pub release: Option<String>,
 }
 
-/// What every request reads.
+/// The words said for a region's names, by the name.
+type SaidNames = BTreeMap<String, Vec<String>>;
+
+/// Where the copies that hold a parcel's number come from: places of its own for each edition of the parcels.
+#[derive(Debug)]
+struct Places {
+    parcels: ServingFileKind,
+    deal_years: ServingFileKind,
+    factory_points: ServingFileKind,
+}
+
+impl Places {
+    /// Those of `edition`; without one, the places the kinds always had.
+    fn of(edition: Option<&Edition>) -> anyhow::Result<Self> {
+        let place = |kind: ServingFileKind| match edition {
+            Some(edition) => edition.place(&kind),
+            None => Ok(kind),
+        };
+        Ok(Self {
+            parcels: place(PARCEL_COPY)?,
+            deal_years: place(DEAL_YEARS)?,
+            factory_points: place(FACTORY_POINTS)?,
+        })
+    }
+}
+
+/// The names this task's search engine was given.
+struct Names {
+    /// The index of the names of no edition.
+    index: String,
+    /// Every index of names, an edition's each, with the words said for the regions in it.
+    said: BTreeMap<String, SaidNames>,
+}
+
+impl Names {
+    /// The index of the edition whose copies come from `places`, and its words.
+    fn of(&self, places: &Places) -> anyhow::Result<(Arc<str>, Arc<SaidNames>)> {
+        let index = names_index(&self.index, &places.parcels);
+        let words = self
+            .said
+            .get(&index)
+            .with_context(|| format!("this task's engine was given no index {index}"))?;
+        Ok((index.into(), Arc::new(words.clone())))
+    }
+}
+
+impl DataApiSettings {
+    /// The store newer copies come from; `None` when no work store is set.
+    fn store(&self) -> Option<copy::Store> {
+        Some(copy::Store {
+            settings: WorkStoreSettings {
+                bucket: self.copy_store.clone()?,
+                region: self.copy_region.clone()?,
+            },
+            prefix: self.copy_prefix.clone()?,
+        })
+    }
+}
+
+/// What every request reads: of one edition of the parcels.
 #[derive(Clone)]
 pub struct AppState {
+    /// The edition; none while the parcel gateway names none.
+    edition: Option<Arc<Edition>>,
+    /// The header every answer names it in.
+    named: Option<(HeaderName, HeaderValue)>,
+    copies_from: Arc<Places>,
     search: Client,
+    names: Arc<Names>,
+    /// The index of the edition's names.
     index: Arc<str>,
     kinds: Arc<[String]>,
     copy: copy::Copy,
@@ -236,10 +303,10 @@ pub struct AppState {
     /// The registered factories as points; none until their lane's first run.
     factory_points: copy::Copy,
     copy_tables: Arc<[String]>,
-    first_copy: Arc<Path>,
-    first_deal_years: Arc<Path>,
-    first_nearby: Arc<Path>,
-    first_factory_points: Arc<Path>,
+    /// The volume the copies lie on, what each is called there, and the 시도 the registry's holds.
+    dir: Arc<Path>,
+    files: Arc<ServingFiles>,
+    scope: Arc<[String]>,
     release: Option<Arc<str>>,
     parcel_table: Arc<str>,
     road_kind: Arc<str>,
@@ -260,7 +327,8 @@ pub struct AppState {
     document_base: Arc<str>,
     documents: building_sites::Documents,
     queryables: Arc<[u8]>,
-    synonyms: Arc<std::collections::BTreeMap<String, Vec<String>>>,
+    /// The words said for the regions in that index.
+    synonyms: Arc<SaidNames>,
 }
 
 impl AppState {
@@ -272,46 +340,36 @@ impl AppState {
     pub fn open(settings: &DataApiSettings) -> anyhow::Result<Self> {
         let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)
             .context("config/search-index.contract.json is not the index's shape")?;
-        let dir = PathBuf::from(&settings.serving_dir);
-        let key_path = dir.join(&contract.serving_files.search_key);
-        let key = std::fs::read_to_string(&key_path).with_context(|| {
-            format!(
-                "no search key at {}: the init container writes it",
-                key_path.display()
-            )
-        })?;
-        let said_path = dir.join(&contract.serving_files.said_names);
-        let said = std::fs::read(&said_path).with_context(|| {
-            format!(
-                "no said names at {}: the init container writes them",
-                said_path.display()
-            )
-        })?;
+        let dir = Path::new(&settings.serving_dir);
+        let left = |file: &str| {
+            let path = dir.join(file);
+            std::fs::read(&path)
+                .with_context(|| format!("the init container left no {}", path.display()))
+        };
+        let copy_tables = contract.copy_tables().map(str::to_owned);
+        let files = contract.serving_files;
+        let key = String::from_utf8(left(&files.search_key)?)?;
         let search = Client::new(&settings.search_url, Some(key.trim()))
             .context("the search engine's address is not usable")?;
-        let parcels_path = dir.join(&contract.serving_files.parcels);
-        let copy_tables: Arc<[String]> = contract.copy_tables().map(str::to_owned).into();
+        let names = Names {
+            index: contract.index,
+            said: serde_json::from_slice(&left(&files.said_names)?)
+                .context("the said names are not words and names by index")?,
+        };
+        let edition: Option<Edition> = dir
+            .join(&files.edition)
+            .exists()
+            .then(|| {
+                serde_json::from_slice(&left(&files.edition)?)
+                    .context("the copies' edition does not read")
+            })
+            .transpose()?;
+        let copies_from = Places::of(edition.as_ref())?;
+        let (index, synonyms) = names.of(&copies_from)?;
         let copy = copy::Copy::open()?;
-        if parcels_path.exists() {
-            copy.serve(&parcels_path, &contract.copy_tables())?;
-        } else {
-            tracing::warn!(path = %parcels_path.display(), "no registry copy: lot numbers, road addresses, places and regions are not answered");
-        }
-        let deal_years_dir = dir.join(&contract.serving_files.deals_by_year);
-        let deal_years = copy.beside();
-        let placed_table = contract.deals_by_year.placed.table.into();
-        let mapped_table = contract.deals_by_year.mapped.into();
-        let deal_kinds: Arc<[String]> = contract.deals_by_year.kinds.into_keys().collect();
-        if let Some(record) = settled_parts::<serde_json::Value>(&deal_years_dir) {
-            let kinds: Vec<&str> = deal_kinds.iter().map(String::as_str).collect();
-            deal_years.serve_parts(&deal_years_dir, &record, &kinds)?;
-        } else {
-            tracing::warn!(path = %deal_years_dir.display(), "no deals by year: none are answered");
-        }
-        let nearby_path = dir.join(&contract.serving_files.nearby);
-        let nearby = beside(&copy, &nearby_path, &contract.nearby.tables())?;
-        let points_path = dir.join(&contract.serving_files.factory_points);
-        let factory_points = beside(&copy, &points_path, &contract.factory_points.tables())?;
+        let mut scope = settings.sido.clone();
+        scope.sort();
+        scope.dedup();
         let connections: ConnectionsContract = serde_json::from_str(CONNECTIONS_CONTRACT)
             .context("config/r2-connections.contract.json has no parcel gateway")?;
         let gateway = connections.parcel_by_pnu_gateway;
@@ -320,28 +378,31 @@ impl AppState {
             settings.documents_url.as_deref().unwrap_or(&public_url),
             &gateway.request_path.prefix,
         )?;
-        Ok(Self {
+        let state = Self {
+            named: edition.as_ref().map(named).transpose()?,
+            edition: edition.map(Arc::new),
+            copies_from: Arc::new(copies_from),
             search,
-            index: contract.index.into(),
+            names: Arc::new(names),
+            index,
             kinds: contract.kinds.into(),
+            deal_years: copy.beside(),
+            nearby: copy.beside(),
+            factory_points: copy.beside(),
             copy,
-            deal_years,
-            nearby,
-            factory_points,
-            copy_tables,
-            first_copy: parcels_path.into(),
-            first_deal_years: deal_years_dir.into(),
-            first_nearby: nearby_path.into(),
-            first_factory_points: points_path.into(),
+            copy_tables: copy_tables.into(),
+            dir: dir.into(),
+            files: Arc::new(files),
+            scope: scope.into(),
             release: settings.release.as_deref().map(Into::into),
             parcel_table: contract.parcels.table.into(),
             road_kind: contract.roads.kind.into(),
             road_table: contract.roads.table.into(),
             complex_table: contract.complexes.table.into(),
             complex_region_table: contract.complexes.regions_table.into(),
-            deal_kinds,
-            placed_table,
-            mapped_table,
+            deal_kinds: contract.deals_by_year.kinds.into_keys().collect(),
+            placed_table: contract.deals_by_year.placed.table.into(),
+            mapped_table: contract.deals_by_year.mapped.into(),
             deal_zones: Arc::new(deals::DealZones::open()?),
             nearby_tables: Arc::new(contract.nearby),
             factory_point_tables: Arc::new(contract.factory_points),
@@ -353,14 +414,68 @@ impl AppState {
             document_base: format!("{public_url}{}", gateway.request_path.prefix).into(),
             documents,
             queryables: queryables::document()?,
-            synonyms: Arc::new(
-                serde_json::from_slice(&said).context("the said names are not words and names")?,
+            synonyms,
+        };
+        for (copy, source) in state.copies() {
+            if !copy.serve_first(&source)? {
+                tracing::warn!(path = %source.first.display(), "no such copy yet: nothing is answered from it");
+            }
+        }
+        Ok(state)
+    }
+
+    /// The state of `edition`, on the same engines: a copy both editions have at one place is shared, another is not open
+    /// yet ([`Self::copies`]).
+    ///
+    /// # Errors
+    /// It names a record that is not of its kind, or this task's search engine has no names of it.
+    fn of_edition(&self, edition: &Edition) -> anyhow::Result<Self> {
+        let copies_from = Places::of(Some(edition))?;
+        let (index, synonyms) = self.names.of(&copies_from)?;
+        let (now, then) = (&*self.copies_from, &copies_from);
+        let copy = self.copy.apart(now.parcels.name == then.parcels.name);
+        let beside = |held: &copy::Copy, now: &ServingFileKind, then: &ServingFileKind| {
+            if now.name == then.name {
+                copy.sharing(held)
+            } else {
+                copy.beside()
+            }
+        };
+        Ok(Self {
+            named: Some(named(edition)?),
+            edition: Some(Arc::new(edition.clone())),
+            index,
+            synonyms,
+            deal_years: beside(&self.deal_years, &now.deal_years, &then.deal_years),
+            nearby: copy.sharing(&self.nearby),
+            factory_points: beside(
+                &self.factory_points,
+                &now.factory_points,
+                &then.factory_points,
             ),
+            copy,
+            copies_from: Arc::new(copies_from),
+            ..self.clone()
         })
     }
 }
 
+/// The header an answer of `edition` names it in.
+fn named(edition: &Edition) -> anyhow::Result<(HeaderName, HeaderValue)> {
+    Ok((
+        HeaderName::from_bytes(serving_edition::policy()?.header.as_bytes())?,
+        HeaderValue::from_str(&edition.name)?,
+    ))
+}
+
 impl AppState {
+    /// The name of its edition, empty while there is none.
+    fn edition_name(&self) -> &str {
+        self.edition
+            .as_ref()
+            .map_or("", |edition| edition.name.as_str())
+    }
+
     /// Serves the copy at `path` from the next request on, as a newer one the lane left is; a request already reading
     /// ends on the copy it began with.
     ///
@@ -371,53 +486,58 @@ impl AppState {
         self.copy.serve(path, &tables)
     }
 
-    /// Where newer copies come from: the registry's of the settings' 시도, the deals' by year,
-    /// the facilities' and the factory points' of every one; `None` when the settings name no work store.
-    fn copy_sources(&self, settings: &DataApiSettings) -> Option<[copy::Source; 4]> {
-        let mut scope = settings.sido.clone();
-        scope.sort();
-        scope.dedup();
-        let registry = copy::Source {
-            store: WorkStoreSettings {
-                bucket: settings.copy_store.clone()?,
-                region: settings.copy_region.clone()?,
-            },
-            prefix: settings.copy_prefix.clone()?,
-            scope,
-            kind: PARCEL_COPY,
-            first: self.first_copy.to_path_buf(),
-            in_parts: false,
-        };
-        let nearby = copy::Source {
+    /// Each copy it answers from with where that comes from and lies: the registry's of its 시도, the deals' by year, the
+    /// facilities' and the factory points' of every one.
+    fn copies(&self) -> [(copy::Copy, copy::Source); 4] {
+        let Places {
+            parcels,
+            deal_years,
+            factory_points,
+        } = &*self.copies_from;
+        let files = &self.files;
+        let source = |kind: &ServingFileKind, first: String, tables: Vec<String>| copy::Source {
             scope: Vec::new(),
-            kind: NEARBY_COPY,
-            first: self.first_nearby.to_path_buf(),
-            ..registry.clone()
+            kind: kind.clone(),
+            first: self.dir.join(first),
+            in_parts: false,
+            tables,
         };
-        let deal_years = copy::Source {
-            kind: DEAL_YEARS,
-            first: self.first_deal_years.to_path_buf(),
+        let registry = copy::Source {
+            scope: self.scope.to_vec(),
+            ..source(
+                parcels,
+                parcels.file_as(&PARCEL_COPY, &files.parcels),
+                self.copy_tables.to_vec(),
+            )
+        };
+        let deals = copy::Source {
             in_parts: true,
-            ..nearby.clone()
+            ..source(
+                deal_years,
+                deal_years.file_as(&DEAL_YEARS, &files.deals_by_year),
+                self.deal_kinds.to_vec(),
+            )
         };
-        let factory_points = copy::Source {
-            kind: FACTORY_POINTS,
-            first: self.first_factory_points.to_path_buf(),
-            ..nearby.clone()
-        };
-        Some([registry, deal_years, nearby, factory_points])
+        let nearby = source(
+            &NEARBY_COPY,
+            files.nearby.clone(),
+            self.nearby_tables.tables().map(str::to_owned).to_vec(),
+        );
+        let points = source(
+            factory_points,
+            factory_points.file_as(&FACTORY_POINTS, &files.factory_points),
+            self.factory_point_tables
+                .tables()
+                .map(str::to_owned)
+                .to_vec(),
+        );
+        [
+            (self.copy.clone(), registry),
+            (self.deal_years.clone(), deals),
+            (self.nearby.clone(), nearby),
+            (self.factory_points.clone(), points),
+        ]
     }
-}
-
-/// The file at `path` with its `tables`, served beside `copy`; empty when its lane has written none yet.
-fn beside(copy: &copy::Copy, path: &Path, tables: &[&str]) -> anyhow::Result<copy::Copy> {
-    let file = copy.beside();
-    if path.exists() {
-        file.serve(path, tables)?;
-    } else {
-        tracing::warn!(path = %path.display(), "no such file yet: nothing is answered from it");
-    }
-    Ok(file)
 }
 
 /// Answers "unchanged" to who holds this release's answer from the copies in service, reading none of them.
@@ -425,15 +545,16 @@ async fn unless_changed(State(state): State<AppState>, request: Request, next: N
     let edition = state.release.as_deref().zip(state.copy.edition());
     match edition {
         Some((release, copies)) => {
-            let edition = format!("{release} {copies}");
+            let edition = format!("{release} {} {copies}", state.edition_name());
             foundation_http_validators::validate_edition(&edition, request, next).await
         }
         None => next.run(request).await,
     }
 }
 
-/// The routes.
+/// The routes, answered from one edition.
 pub fn router(state: AppState) -> Router {
+    let (edition, named): (Arc<str>, _) = (state.edition_name().into(), state.named.clone());
     Router::new()
         // Above the layer, the routes the copies alone answer; below it, those that ask something else too.
         .route("/v1/places/{place_id}", get(places::place))
@@ -472,7 +593,17 @@ pub fn router(state: AppState) -> Router {
             response
         }))
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
-        .layer(from_fn(foundation_http_validators::validate))
+        .layer(from_fn(move |request: Request, next: Next| {
+            let edition = Arc::clone(&edition);
+            async move { foundation_http_validators::validate_in(&edition, request, next).await }
+        }))
+        .layer(map_response(move |mut response: Response| {
+            let named = named.clone();
+            async move {
+                response.headers_mut().extend(named);
+                response
+            }
+        }))
 }
 
 /// The `OpenAPI` document of the routes (`generated/openapi/data.v1.json`).
@@ -561,33 +692,7 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the data API listens");
-    if let Some([registry, deal_years, nearby, factory_points]) = state.copy_sources(settings) {
-        tokio::spawn(copy::follow(
-            state.copy.clone(),
-            registry,
-            state.copy_tables.to_vec(),
-        ));
-        tokio::spawn(copy::follow(
-            state.deal_years.clone(),
-            deal_years,
-            state.deal_kinds.to_vec(),
-        ));
-        tokio::spawn(copy::follow(
-            state.nearby.clone(),
-            nearby,
-            state.nearby_tables.tables().map(str::to_owned).to_vec(),
-        ));
-        tokio::spawn(copy::follow(
-            state.factory_points.clone(),
-            factory_points,
-            state
-                .factory_point_tables
-                .tables()
-                .map(str::to_owned)
-                .to_vec(),
-        ));
-    }
-    axum::serve(listener, router(state))
+    axum::serve(listener, editions::follow(state, settings.store())?)
         .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
         .await?;
     Ok(())

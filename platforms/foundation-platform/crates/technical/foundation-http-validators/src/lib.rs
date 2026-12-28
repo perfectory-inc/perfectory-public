@@ -8,7 +8,8 @@
 //! `no-store` unless the handler said otherwise, so no error is kept.
 //!
 //! An answer decided by its address and by data whose edition is known needs no body to be tagged:
-//! under [`validate_edition`] a request that names the edition's tag is answered before the handler runs.
+//! under [`validate_edition`] a request that names the edition's tag is answered before the handler runs. An answer whose
+//! headers say which edition it is of goes under [`validate_in`]: with the edition's change its tag changes too.
 
 use axum::{
     body::{to_bytes, Body},
@@ -25,6 +26,12 @@ const MOST: usize = 32 * 1024 * 1024;
 
 /// The middleware (`axum::middleware::from_fn(validate)`).
 pub async fn validate(request: Request, next: Next) -> Response {
+    validate_in("", request, next).await
+}
+
+/// [`validate`] for answers that name `edition` in a header: the edge gives a body it keeps with the headers it came
+/// with, so the same body is another answer in another edition.
+pub async fn validate_in(edition: &str, request: Request, next: Next) -> Response {
     let get = request.method() == Method::GET;
     let asked = request.headers().get(header::IF_NONE_MATCH).cloned();
     let mut response = next.run(request).await;
@@ -46,7 +53,7 @@ pub async fn validate(request: Request, next: Next) -> Response {
         .headers
         .get(header::ETAG)
         .and_then(|tag| tag.to_str().ok())
-        .map_or_else(|| tag(&bytes), str::to_owned);
+        .map_or_else(|| tag(edition, &bytes), str::to_owned);
     set(&mut parts.headers, &tag);
     if asked.as_ref().is_some_and(|asked| names(asked, &tag)) {
         return not_modified(&tag);
@@ -63,7 +70,7 @@ pub async fn validate_edition(edition: &str, request: Request, next: Next) -> Re
     if request.method() != Method::GET {
         return next.run(request).await;
     }
-    let tag = tag(format!("{edition}\n{}", request.uri()).as_bytes());
+    let tag = tag(edition, format!("\n{}", request.uri()).as_bytes());
     let asked = request.headers().get(header::IF_NONE_MATCH);
     if asked.is_some_and(|asked| names(asked, &tag)) {
         return not_modified(&tag);
@@ -82,9 +89,12 @@ fn not_modified(tag: &str) -> Response {
     response
 }
 
-/// The strong tag of `body`: the first half of its SHA-256, quoted.
-fn tag(body: &[u8]) -> String {
-    let digest = Sha256::digest(body);
+/// The strong tag of `body` in `edition`: the first half of the SHA-256 of the two, quoted.
+fn tag(edition: &str, body: &[u8]) -> String {
+    let digest = Sha256::new()
+        .chain_update(edition)
+        .chain_update(body)
+        .finalize();
     let mut quoted = String::from("\"");
     for byte in &digest[..16] {
         let _ = write!(quoted, "{byte:02x}");

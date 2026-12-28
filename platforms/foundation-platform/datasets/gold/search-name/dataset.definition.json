@@ -55,7 +55,8 @@
         "gold-parcel-real-transaction-to-deal-year-files",
         "silver-land-use-plan-to-deal-year-files",
         "gold-industrial-complex-boundary-to-deal-year-files",
-        "gold-parcel-marker-to-deal-year-files"
+        "gold-parcel-marker-to-deal-year-files",
+        "gold-place-id-registry-to-deal-year-files"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -309,6 +310,14 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/mapped.sql"
       ],
       "description": "필지의 마커 점을 함께 싣는다 — 물은 단지의 경계 안인지 이 점으로 셈하고, 지도는 지번을 다 준 거래를 이 점에 놓는다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "deal-year-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/edition_place.rs"],
+      "description": "읽은 장소 등록부의 스냅샷이 파일이 속하는 판을 정한다 — 등록부가 새로 나오면 거래가 그대로여도 새 판의 자리에 쓴다."
     }
   ]
 }

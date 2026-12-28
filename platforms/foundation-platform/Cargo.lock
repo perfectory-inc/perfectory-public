@@ -2901,6 +2901,7 @@ dependencies = [
  "duckdb",
  "foundation-http-validators",
  "foundation-outbox",
+ "foundation-publisher-core",
  "foundation-publisher-silver",
  "foundation-shared-kernel",
  "foundation-workspace-hack",

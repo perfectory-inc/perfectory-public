@@ -7,6 +7,8 @@
 //!
 //! A kind kept in parts (`ServingParts`: the deals, by kind and contract years) is one copy too: views over the open
 //! files of its parts. A newer one opens the parts that moved and shares the others with the copy before it.
+//!
+//! Two editions of the parcels can be open at once (`editions`): each has copies of its own on the one engine.
 
 use std::{
     collections::BTreeMap,
@@ -180,6 +182,35 @@ impl Copy {
         }
     }
 
+    /// The first copy of another edition on the same engine, with that edition's kinds: this very copy when the two have
+    /// `same` one, else none yet.
+    #[must_use]
+    pub fn apart(&self, same: bool) -> Self {
+        let serving = if same {
+            Arc::clone(&self.serving)
+        } else {
+            Serving::default()
+        };
+        Self {
+            kinds: Arc::new(Mutex::new(vec![Arc::clone(&serving)])),
+            serving,
+            ..self.clone()
+        }
+    }
+
+    /// `copy`, of another edition, as one of this one's kinds too.
+    #[must_use]
+    pub fn sharing(&self, copy: &Self) -> Self {
+        self.kinds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Arc::clone(&copy.serving));
+        Self {
+            kinds: Arc::clone(&self.kinds),
+            ..copy.clone()
+        }
+    }
+
     /// A turn to read this copy, held to the read's end.
     pub async fn turn(&self) -> Result<OwnedSemaphorePermit, AcquireError> {
         Arc::clone(&self.turns).acquire_owned().await
@@ -211,6 +242,22 @@ impl Copy {
             })
             .collect();
         held.map(|held| held.join(" "))
+    }
+
+    /// Serves the copy that lies where `source` keeps it, and says whether one does.
+    pub fn serve_first(&self, source: &Source) -> anyhow::Result<bool> {
+        let tables = source.tables();
+        if source.in_parts {
+            let Some(record) = settled_parts::<About>(&source.first) else {
+                return Ok(false);
+            };
+            self.serve_parts(&source.first, &record, &tables)?;
+        } else if source.first.exists() {
+            self.serve(&source.first, &tables)?;
+        } else {
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     /// Opens the copy at `path`, the record beside it, and serves it from the next request on; the one in service
@@ -310,17 +357,31 @@ impl Copy {
     }
 }
 
-/// Where the service follows its copies.
+/// The work store the lanes leave their copies in, under one prefix.
+#[derive(Clone, Debug)]
+pub struct Store {
+    pub settings: WorkStoreSettings,
+    pub prefix: String,
+}
+
+/// Where one kind of copy comes from and lies.
 #[derive(Clone, Debug)]
 pub struct Source {
-    pub store: WorkStoreSettings,
-    pub prefix: String,
     pub scope: Vec<String>,
+    /// Its place in the store.
     pub kind: ServingFileKind,
     /// The copy the init left, if it had one to leave; its record is beside it. A directory for a kind `in_parts`.
     pub first: PathBuf,
     /// Whether the kind is kept in parts.
     pub in_parts: bool,
+    /// The tables the service reads of it: a copy without one is not served.
+    pub tables: Vec<String>,
+}
+
+impl Source {
+    fn tables(&self) -> Vec<&str> {
+        self.tables.iter().map(String::as_str).collect()
+    }
 }
 
 /// A copy the store's record names, taken beside the first.
@@ -373,25 +434,44 @@ impl Taken {
     }
 }
 
+/// Leaves the copy the store's record names where `source` keeps it, unless it lies there, and serves it.
+pub async fn take(copy: &Copy, store: Option<&Store>, source: &Source) -> anyhow::Result<()> {
+    if let Some(store) = store {
+        let held = first_edition(source);
+        if let Some(taken) = newer(store, source, held.as_deref()).await? {
+            taken.keep(&source.first)?;
+        }
+    }
+    let (copy, source) = (copy.clone(), source.clone());
+    tokio::task::spawn_blocking(move || {
+        anyhow::ensure!(
+            copy.serve_first(&source)?,
+            "no lane has left {}",
+            source.kind.name
+        );
+        Ok(())
+    })
+    .await?
+}
+
 /// Takes each newer copy the store's record names, for as long as the service runs. A copy that cannot be taken or
 /// opened is told and asked again; the one in service answers meanwhile.
-pub async fn follow(copy: Copy, source: Source, tables: Vec<String>) {
+pub async fn follow(copy: Copy, store: Store, source: Source) {
     let mut served = first_edition(&source);
     let mut asked = tokio::time::interval(ASK_EVERY);
     asked.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         asked.tick().await;
-        match newer(&source, served.as_deref()).await {
+        match newer(&store, &source, served.as_deref()).await {
             Ok(None) => {}
             Ok(Some(taken)) => {
                 let taken = Arc::new(taken);
                 let edition = taken.edition();
                 let swapped = {
                     let (taken, copy) = (Arc::clone(&taken), copy.clone());
-                    let (first, tables) = (source.first.clone(), tables.clone());
+                    let source = source.clone();
                     tokio::task::spawn_blocking(move || {
-                        let tables: Vec<&str> = tables.iter().map(String::as_str).collect();
-                        taken.serve(&copy, &first, &tables)
+                        taken.serve(&copy, &source.first, &source.tables())
                     })
                     .await
                     .map_err(anyhow::Error::from)
@@ -445,10 +525,14 @@ fn first_edition(source: &Source) -> Option<String> {
 }
 
 /// The copy the store's record names, taken beside the first, when it is not the `served` one.
-async fn newer(source: &Source, served: Option<&str>) -> anyhow::Result<Option<Taken>> {
+async fn newer(
+    store: &Store,
+    source: &Source,
+    served: Option<&str>,
+) -> anyhow::Result<Option<Taken>> {
     let store: ServingFileStore<About> = ServingFileStore::open(
-        &source.store,
-        &source.prefix,
+        &store.settings,
+        &store.prefix,
         &source.scope,
         source.kind.clone(),
     )
@@ -469,9 +553,10 @@ async fn newer(source: &Source, served: Option<&str>) -> anyhow::Result<Option<T
     if served == Some(record.key.as_str()) {
         return Ok(None);
     }
+    // The first one's name and the bytes': the engine takes no second file by the path of one it has open.
     let path = source
         .first
-        .with_file_name(format!("taken-{}.duckdb", record.sha256));
+        .with_extension(format!("{}.duckdb", record.sha256));
     store.take(&record, &path).await?;
     Ok(Some(Taken::File(record, path)))
 }

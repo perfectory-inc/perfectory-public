@@ -14,6 +14,15 @@ use crate::search_name_index_sync::IndexContract;
 
 const MAPPED_SQL: &str = include_str!("mapped.sql");
 
+/// The tables it is written from beside the deals'.
+pub(super) fn inputs(contract: &IndexContract) -> [&str; 3] {
+    [
+        &contract.parcels.registry,
+        &contract.parcels.markers,
+        &contract.regions.codes,
+    ]
+}
+
 /// The name of the part of `years`: its table's, which every kind's are of, and the years'.
 pub(super) fn part(contract: &IndexContract, years: &KindYears) -> String {
     format!("{}-{}", contract.deals_by_year.mapped, years.part())
