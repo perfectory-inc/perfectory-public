@@ -52,7 +52,8 @@ artifact, where a worker reads them with gh.
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
   (refetch.py), for a lane whose command reads that switch alone. `count_only` true asks a board's list alone, for a
   collector of posts: the run says how many it would read, reads none, and does not spend the day. An entry's `tables`
-  are the tables of the lane its run builds, and no other of them. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
+  are the tables of the lane its run builds, and no other of them. An entry's `bakes` true lets a by-PNU bake be started
+  whole, as a new generation that is published. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
   bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again, and of the lane that
   switches the edition writes the first edition file or puts the edition before back in service (by_pnu_rollback.py:
@@ -935,7 +936,8 @@ def launch_run(args, context):
         raise Refused(f"refetch is for a lane that collects the source {refetch.SOURCE}")
     if count_only and command != "collect":
         raise Refused(f"count_only is for a lane that collects posts; {lane} does not collect")
-    if command == collect_lane.BAKE_COMMAND and verify is None and back is None and one is None:
+    whole_bake = bool(entry.get("bakes")) and verify is None
+    if command == collect_lane.BAKE_COMMAND and verify is None and back is None and one is None and not whole_bake:
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing, or to bake one "
                       "(prefix), which publishes nothing: a bake starts by its inputs")
     try:
@@ -1010,6 +1012,8 @@ def launch_run(args, context):
         tags |= dict(zip(PARTITION_RANGE_TAGS, (args["release"], args["last_release"]), strict=True))
     if edition:
         tags[PARTITION_TAG] = edition
+    if whole_bake:  # a new generation, never a patch of the packs served now
+        tags[collect_lane.FULL_BAKE_REASON_TAG] = reason.strip()
     if "max_cost_usd" in entry:
         # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
         # retry would spend it again.

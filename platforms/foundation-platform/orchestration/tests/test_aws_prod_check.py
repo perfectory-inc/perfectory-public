@@ -971,6 +971,21 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": area},
                                          platform=platform)[0], prod_check.REFUSED, area)
 
+    def test_a_bake_whose_entry_says_so_is_started_whole(self):
+        lane, forced = "by_pnu_court_auction_bake", prod_check.collect_lane.FULL_BAKE_REASON_TAG
+        platform = json.loads(json.dumps(CONTRACT))
+        platform["checks"]["launch"]["lanes"][lane] = {"scope": "whole", "bakes": True, "max_cost_usd": 0.03, "approved": "x"}
+        for given, tag in (({}, "a new generation"), ({"verify_sido": "36"}, None)):
+            code, _, sent = self.launch({"lane": lane, "reason": "a new generation", **given}, platform=platform,
+                                        jobs=(f"{lane}_job",))
+            self.assertEqual(code, 0, given)
+            tags = {each["key"]: each["value"] for each in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
+            self.assertEqual(tags.get(forced), tag, given)
+        # One whose entry does not is verified alone, as before.
+        del platform["checks"]["launch"]["lanes"][lane]["bakes"]
+        code, _, sent = self.launch({"lane": lane, "reason": "x"}, platform=platform, jobs=(f"{lane}_job",))
+        self.assertEqual((code, sent), (prod_check.REFUSED, []))
+
     def test_a_by_pnu_lane_is_rolled_back_only_to_a_state_its_dry_run_named(self):
         # Any bake lane, listed or not; a dry run unless told otherwise.
         lane, key = "by_pnu_parcel_energy_bake", "serving/parcels/energy/by-pnu/manifest-history/x.json"
@@ -1338,7 +1353,9 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(entry["scope"] == "partition", cut, lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
-                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day", "tables"}, lane)
+                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day", "tables", "bakes"}, lane)
+                if "bakes" in entry:
+                    self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], prod_check.collect_lane.BAKE_COMMAND, lane)
                 if "tables" in entry:  # only a lane whose command reads the selection runs some of its tables
                     self.assertTrue(CONTRACT["collect"]["lanes"][lane]["selects_tables"], lane)
                     self.assertLessEqual(set(entry["tables"]), set(prod_check.collect_lane.judged_tables(
