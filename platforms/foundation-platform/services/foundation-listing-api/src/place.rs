@@ -335,16 +335,27 @@ pub async fn ask_again(
     places: &Places,
     asked: &mut BTreeMap<Uuid, Instant>,
 ) -> anyhow::Result<usize> {
-    let mut waiting: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT l.listing_id FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) \
+    let mut waiting: Vec<(Uuid, i32, i32)> = sqlx::query_as(&format!(
+        "SELECT l.listing_id, \
+                jsonb_array_length(jsonb_path_query_array(v.body, '$.parcels[*] ? (!exists(@.place_id))')), \
+                jsonb_array_length(jsonb_path_query_array(v.body, \
+                    '$.parcels[*] ? (@.place_unresolved_reason == \"{NO_PLACE}\")')) \
+         FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) \
          WHERE NOT (l.publication = 'closed' AND l.revision = 'none') \
-           AND v.body->'parcels' @? '$[*] ? (!exists(@.place_id))' ORDER BY l.listing_id",
-    )
+           AND v.body->'parcels' @? '$[*] ? (!exists(@.place_id))' ORDER BY l.listing_id"
+    ))
     .fetch_all(pool)
     .await?;
-    waiting.sort_by_key(|listing_id| asked.get(listing_id).copied());
+    // Said even when there is none: nothing else counts those of a listing that is not out. The rest wait for an answer.
+    tracing::info!(
+        parcels = waiting.iter().map(|(_, parcels, _)| parcels).sum::<i32>(),
+        no_place_id = waiting.iter().map(|(_, _, nowhere)| nowhere).sum::<i32>(),
+        listings = waiting.len(),
+        "parcels without a place"
+    );
+    waiting.sort_by_key(|(listing_id, ..)| asked.get(listing_id).copied());
     let (mut round, mut written) = (0, 0);
-    for listing_id in waiting {
+    for (listing_id, ..) in waiting {
         if round == MOST_A_ROUND {
             break;
         }
