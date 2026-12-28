@@ -12,6 +12,7 @@ pub mod report;
 pub mod saved;
 pub mod staff;
 pub mod store;
+pub mod typing;
 pub mod visit;
 
 use std::collections::BTreeMap;
@@ -680,6 +681,17 @@ async fn read(
         read_only: row.read_only,
     };
     Ok((row, answer))
+}
+
+/// Whether the member `member_id` may read `conversation_id` now.
+pub(crate) async fn may_read(
+    state: &AppState,
+    member_id: Uuid,
+    conversation_id: Uuid,
+) -> sqlx::Result<bool> {
+    let mut reads = state.pool.acquire().await?;
+    let row = store::one(&mut reads, Reader::Member(member_id), conversation_id).await?;
+    Ok(row.is_some())
 }
 
 /// What the member `member_id`, who may act or not, reads of `conversation_id` now: each part as its own read answers it.

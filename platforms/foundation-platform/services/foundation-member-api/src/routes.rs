@@ -118,6 +118,7 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::http::start))
         .route(Member, routes!(conversation::http::say))
         .route(Member, routes!(conversation::http::unsay))
+        .route(Member, routes!(conversation::typing::mine))
         .route(Member, routes!(conversation::report::file))
         .route(Member, routes!(conversation::visit::mine))
         .route(Member, routes!(conversation::visit::agree))
@@ -177,6 +178,7 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route(doors.deals.clone(), routes!(live::staff))
         .route(doors.agents.clone(), routes!(conversation::staff::say))
         .route(doors.agents.clone(), routes!(conversation::staff::unsay))
+        .route(doors.agents.clone(), routes!(conversation::typing::staffs))
         .route(doors.agents.clone(), routes!(conversation::saved::staffs))
         .route(
             doors.agents.clone(),
