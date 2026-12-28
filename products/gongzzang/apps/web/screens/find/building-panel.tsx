@@ -179,7 +179,8 @@ function Units({
       id: unit.id,
       title: words.unit(unit).name,
       summary: [
-        floorOf(unit) ?? tFloor("unknownFloor"),
+        // 호 번호도 층도 없는 것은 「경비실1」처럼 건물 하나를 통째로 적은 것이라, 모르는 층이 아니에요.
+        floorOf(unit) ?? (unit.ho_name.trim() !== "" && tFloor("unknownFloor")),
         own,
         latest && t("price", { price: formatPrice(latest.price_won) }),
       ]

@@ -78,7 +78,10 @@ export function useUnitWords(): {
   const unit = (of: BuildingUnit) => {
     const floor = unitFloorText(of, tFloor);
     const ho = of.ho_name.trim();
-    return words(ho ? named(ho) : t("unnamed"), floor, of.exclusive_area_m2, of.dong_name.trim());
+    const dong = of.dong_name.trim();
+    const said = words(ho ? named(ho) : t("unnamed"), floor, of.exclusive_area_m2, dong);
+    // One without a number is the whole of what the register calls its building: "경비실1".
+    return ho || !dong ? said : { ...said, name: dong };
   };
   return {
     unit,
