@@ -63,6 +63,11 @@ const ASKED: &str = "documents_asked";
 // acceptance-gates: what a prepared table may hold in memory, not a bound on data.
 const LOOKUP_BOUND: i64 = 100_000;
 
+/// The function that tells a text names a person, and the file of its words. That file also says which columns a source
+/// may write such a text in ([`Definition::name_columns`]): a folder is given them empty there.
+pub(crate) const NAMES_A_PERSON: &str = "names_a_person";
+const PERSON_NAME_WORDS: &str = "config/person-name-words.contract.json";
+
 /// A document is its place's, and the number it shows is the place's own.
 const BUILD_SQL: &str = "\
 INSERT INTO built BY NAME \
@@ -123,6 +128,34 @@ impl Definition {
     /// The text is no definition, or names a field that is none.
     pub(crate) fn read(text: &str) -> anyhow::Result<Self> {
         serde_saphyr::from_str(text).context("dataset.yaml")
+    }
+
+    /// The columns the folder reads, `<table>.<column>` each, that `words` ([`PERSON_NAME_WORDS`]) says may name a person.
+    ///
+    /// # Errors
+    /// `words` is not that file, or a lookup reads such a column: it is given its table's rows as they are.
+    pub(crate) fn name_columns(&self, words: &str) -> anyhow::Result<BTreeSet<String>> {
+        #[derive(Deserialize)]
+        struct Words {
+            columns: BTreeMap<String, BTreeSet<String>>,
+        }
+        let Words { columns } = serde_json::from_str(words).context(PERSON_NAME_WORDS)?;
+        let of_steps = self.steps.values().flat_map(|step| step.reads.values());
+        let mut named = BTreeSet::new();
+        for read in self.reads.values().chain(of_steps) {
+            let table = read.table.as_deref().unwrap_or_default();
+            let Some(held) = columns.get(table) else {
+                continue;
+            };
+            for column in read.columns.iter().filter(|column| held.contains(*column)) {
+                ensure!(
+                    read.lookup.is_none(),
+                    "{table}.{column} may name a person: no lookup reads it"
+                );
+                named.insert(format!("{table}.{column}"));
+            }
+        }
+        Ok(named)
     }
 }
 
@@ -219,6 +252,8 @@ pub struct DatasetStage {
     sql: String,
     renumbering_reissues: Vec<&'static str>,
     documents_of: Vec<String>,
+    /// The columns of [`Definition::name_columns`].
+    hidden: BTreeSet<String>,
 }
 
 /// The table functions a folder's SQL may call: those that read nothing from outside the statement.
@@ -463,6 +498,8 @@ impl DatasetStage {
     /// hold, and a
     /// SQL file the folder lacks or that reads what the definition does not give it ([`reads_only`]).
     pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
+        let definition = Definition::read(definition)?;
+        let hidden = hidden_of(&definition, files)?;
         let Definition {
             table,
             key,
@@ -476,7 +513,7 @@ impl DatasetStage {
             parcel,
             renumbering_reissues,
             documents_of,
-        } = Definition::read(definition)?;
+        } = definition;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
         ensure!(
@@ -516,7 +553,7 @@ impl DatasetStage {
                 );
                 parcels = Some(name);
             } else {
-                rows.push(row_set(name, source, columns));
+                rows.push(row_set(name, source, columns, &hidden));
             }
         }
         let mut made = Vec::new();
@@ -536,7 +573,8 @@ impl DatasetStage {
             .chain(held.keys().map(String::as_str))
             .collect();
         reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
-        let every_sql = made.iter().map(|step| step.sql).chain([sql]);
+        let hides = (!hidden.is_empty()).then_some("SELECT names_a_person('')");
+        let every_sql = made.iter().map(|step| step.sql).chain([sql]).chain(hides);
         let functions = functions_of(&functions, &literals, &given, every_sql, &file, "")?;
         let sql = beside(sql, &held.into_values().collect::<Vec<_>>());
         Ok(Self {
@@ -550,7 +588,33 @@ impl DatasetStage {
             sql,
             renumbering_reissues: renumbering_reissues.into_iter().map(kept).collect(),
             documents_of,
+            hidden,
         })
+    }
+
+    /// How many rows of `source` each hidden column names a person in.
+    fn emptied(
+        &self,
+        connection: &Connection,
+        source: &Source<'_>,
+    ) -> anyhow::Result<BTreeMap<&str, u64>> {
+        self.hidden
+            .iter()
+            .map(|name| {
+                let (table, column) = name.rsplit_once('.').context("a table's column")?;
+                let rows = newest_rows(connection, source, table, &[column])?;
+                // Asked once of what many rows say: the registers say few names in tens of millions of rows.
+                let count = connection.query_row(
+                    &format!(
+                        "SELECT coalesce(sum(held), 0)::UBIGINT FROM (SELECT {column}, count(*) AS held FROM ({rows}) \
+                         GROUP BY {column}) WHERE {NAMES_A_PERSON}({column})"
+                    ),
+                    [],
+                    |row| row.get(0),
+                )?;
+                Ok((name.as_str(), count))
+            })
+            .collect()
     }
 
     /// The places of the steps [`Definition::documents_of`] names; `None` when it names none.
@@ -569,6 +633,27 @@ impl DatasetStage {
             .into_iter()
             .filter(|column| !WRITTEN_HERE.contains(column))
             .collect()
+    }
+}
+
+/// The columns the SQL of `definition`'s folder is given empty where they name a person: of a folder with the function
+/// that tells so. Another that reads one is refused where the folders are read (`dataset_folders`).
+fn hidden_of(
+    definition: &Definition,
+    files: &[(&str, &'static str)],
+) -> anyhow::Result<BTreeSet<String>> {
+    if !definition.functions.contains_key(NAMES_A_PERSON) {
+        return Ok(BTreeSet::new());
+    }
+    definition.name_columns(folder_file(&definition.table, files, PERSON_NAME_WORDS)?)
+}
+
+/// `column` of `table`, read as `text`, as the SQL is given it: one of `hidden` is empty where it names a person.
+fn shown(hidden: &BTreeSet<String>, table: &str, column: &str, text: String) -> String {
+    if hidden.contains(&format!("{table}.{column}")) {
+        format!("CASE WHEN NOT {NAMES_A_PERSON}({text}) THEN {text} END")
+    } else {
+        text
     }
 }
 
@@ -667,7 +752,7 @@ fn step_of(
     let set = RowSet {
         prepared: Some(inputs.iter().map(|(_, table, _)| *table).collect()),
         distinct: true,
-        ..row_set(name.to_owned(), view, columns)
+        ..row_set(name.to_owned(), view, columns, &BTreeSet::new())
     };
     let contracts = contracts.values().cloned().collect();
     Ok((
@@ -712,7 +797,12 @@ fn kept(name: String) -> &'static str {
     Box::leak(name.into_boxed_str())
 }
 
-fn row_set(name: String, source: &'static str, columns: Vec<&'static str>) -> RowSet {
+fn row_set(
+    name: String,
+    source: &'static str,
+    columns: Vec<&'static str>,
+    hidden: &BTreeSet<String>,
+) -> RowSet {
     RowSet {
         name: kept(name),
         source,
@@ -720,7 +810,10 @@ fn row_set(name: String, source: &'static str, columns: Vec<&'static str>) -> Ro
         columns: columns
             .iter()
             .filter(|column| **column != "pnu")
-            .map(|column| (format!("m.{column}"), *column))
+            .map(|column| {
+                let read = shown(hidden, source, column, format!("m.{column}"));
+                (read, *column)
+            })
             .collect(),
         reads: columns,
         joins: Vec::new(),
@@ -864,6 +957,13 @@ impl KindVersionsStage for DatasetStage {
             let mut given = inputs
                 .iter()
                 .map(|(name, table, columns)| {
+                    let columns: Vec<_> = columns
+                        .iter()
+                        .map(|column| {
+                            let read = shown(&self.hidden, table, column, (*column).to_owned());
+                            format!("{read} AS {column}")
+                        })
+                        .collect();
                     let (columns, rows) = (columns.join(", "), step_table(table));
                     format!("{name} AS (SELECT {columns} FROM {rows}{suffix})")
                 })
@@ -879,6 +979,13 @@ impl KindVersionsStage for DatasetStage {
                     beside(sql, &given)
                 ))
                 .with_context(|| format!("the SQL of {view}"))?;
+        }
+        if suffix.is_empty() && !self.hidden.is_empty() {
+            tracing::info!(
+                "gold-versions {} rows emptied of a person's name {}",
+                self.contract.table_name,
+                json!(self.emptied(connection, source)?)
+            );
         }
         Ok(read_millis)
     }

@@ -7,15 +7,18 @@
 
 use std::sync::OnceLock;
 
-use anyhow::{bail, Context};
+use anyhow::{bail, ensure, Context};
 
 use crate::{
     dataset_object::ObjectDataset,
-    dataset_stage::{DatasetStage, Definition, Split},
+    dataset_stage::{DatasetStage, Definition, Split, NAMES_A_PERSON},
     dataset_whole::WholeDataset,
     kind_versions_stage::{KindVersionsStage, ResultCheck},
     whole_table_stage::WholeTableStage,
 };
+
+/// The words a person's name is told by, and the columns a source may write one in.
+const PERSON_NAME_WORDS: &str = include_str!("../../../../config/person-name-words.contract.json");
 
 /// A folder's stage, by how its `dataset.yaml` cuts the table.
 #[derive(Debug)]
@@ -29,8 +32,20 @@ pub enum Dataset {
 }
 
 impl Dataset {
-    fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
-        Ok(match Definition::read(definition)?.split {
+    /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
+    ///
+    /// # Errors
+    /// The stage of its cut refuses it, or it reads a column that may name a person and nothing empties it there.
+    pub(crate) fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
+        let read = Definition::read(definition)?;
+        let named = read.name_columns(PERSON_NAME_WORDS)?;
+        ensure!(
+            named.is_empty()
+                || (read.split == Split::Sido && read.functions.contains_key(NAMES_A_PERSON)),
+            "{named:?} may name a person: a folder split by 시도, with the function {NAMES_A_PERSON}, is given them \
+             empty there, and no other reads them"
+        );
+        Ok(match read.split {
             Split::Sido => Self::Sido(DatasetStage::of(definition, files)?),
             Split::Whole => Self::Whole(WholeDataset::of(definition, files)?),
             Split::Object => Self::Object(ObjectDataset::of(definition, files)?),
@@ -101,6 +116,14 @@ static FOLDERS: [Folder; 46] = [
                     "../../../../datasets/by-pnu/building-permits/regular_inspections.sql"
                 ),
             ),
+            (
+                "datasets/functions/names_a_person.sql",
+                include_str!("../../../../datasets/functions/names_a_person.sql"),
+            ),
+            (
+                "config/person-name-words.contract.json",
+                PERSON_NAME_WORDS,
+            ),
         ],
     ),
     Folder::new(
@@ -148,8 +171,16 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/functions/evidenced_building.sql"),
             ),
             (
+                "datasets/functions/names_a_person.sql",
+                include_str!("../../../../datasets/functions/names_a_person.sql"),
+            ),
+            (
                 "contracts/lakehouse/building-unit-handoff.json",
                 include_str!("../../../../contracts/lakehouse/building-unit-handoff.json"),
+            ),
+            (
+                "config/person-name-words.contract.json",
+                PERSON_NAME_WORDS,
             ),
         ],
     ),
@@ -226,6 +257,14 @@ static FOLDERS: [Folder; 46] = [
             (
                 "zone_anchors.sql",
                 include_str!("../../../../datasets/by-pnu/parcel-land/zone_anchors.sql"),
+            ),
+            (
+                "datasets/functions/names_a_person.sql",
+                include_str!("../../../../datasets/functions/names_a_person.sql"),
+            ),
+            (
+                "config/person-name-words.contract.json",
+                PERSON_NAME_WORDS,
             ),
         ],
     ),
