@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{anyhow, Context as _};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use service_shell::Violation;
 use uuid::Uuid;
@@ -30,6 +31,15 @@ pub fn schema() -> anyhow::Result<Value> {
     serde_json::from_str(CONTRACT).context("config/listing.contract.json is not JSON")
 }
 
+/// What an office's advertisement of a building must say that only its lister knows (`x-listing.advertised`).
+#[derive(Debug, Deserialize)]
+struct Advertised {
+    /// Where: `a`, or `a/*/b` of any line of a list.
+    field: String,
+    /// What its lister is asked to do about it.
+    ask: String,
+}
+
 /// The contract, ready to check a write.
 #[derive(Debug)]
 pub struct Contract {
@@ -50,6 +60,7 @@ pub struct Contract {
     filterable: BTreeSet<String>,
     /// The fields a review checks, and of a list what of each of its lines: nothing named is the whole line.
     review_again_on: BTreeMap<String, Vec<String>>,
+    advertised: Vec<Advertised>,
 }
 
 impl Contract {
@@ -110,6 +121,8 @@ impl Contract {
             set_by_service,
             filterable,
             review_again_on,
+            advertised: serde_json::from_value(declared["advertised"].clone())
+                .with_context(|| read("advertised"))?,
         })
     }
 
@@ -164,6 +177,29 @@ impl Contract {
         found.extend(twice(fields));
         found.dedup();
         found
+    }
+
+    /// What an office must say to advertise `fields` and they leave out (`x-listing.advertised`), each at the field to
+    /// write it in: of a list, its first line's. Of land nothing is asked.
+    #[must_use]
+    pub fn missing(&self, fields: &Fields) -> Vec<Violation> {
+        let is = |name: &str, value: &str| fields.get(name).is_some_and(|said| said == value);
+        if is("category", "land") {
+            return Vec::new();
+        }
+        // A day to come says nothing without the day.
+        let dayless =
+            is("move_in_type", "date_specified") && !fields.contains_key("available_from");
+        self.advertised
+            .iter()
+            .filter(|asked| {
+                !says(fields, &asked.field) || (dayless && asked.field == "move_in_type")
+            })
+            .map(|asked| Violation {
+                field: asked.field.replace("/*", "[0]").replace('/', "."),
+                detail: asked.ask.clone(),
+            })
+            .collect()
     }
 
     /// The values the filters read, and the form ([`form`]).
@@ -331,6 +367,29 @@ pub fn unsaid(before: Option<&Fields>, fields: &Fields) -> Vec<Violation> {
             detail: "골라 주세요.".to_owned(),
         })
         .collect()
+}
+
+/// Whether `fields` say anything at `path` (`a`, `a/*/b`): of a list's lines one that does is enough, and an empty list
+/// says nothing.
+fn says(fields: &Fields, path: &str) -> bool {
+    let mut parts = path.split('/');
+    let mut found: Vec<&Value> = parts
+        .next()
+        .and_then(|name| fields.get(name))
+        .into_iter()
+        .collect();
+    for part in parts {
+        found = found
+            .into_iter()
+            .flat_map(|value| match part {
+                "*" => value.as_array().into_iter().flatten().collect(),
+                name => value.get(name).into_iter().collect::<Vec<_>>(),
+            })
+            .collect();
+    }
+    found
+        .iter()
+        .any(|value| value.as_array().is_none_or(|lines| !lines.is_empty()))
 }
 
 /// Whether one of the spaces is a unit or a part of a building.
@@ -513,6 +572,53 @@ mod tests {
             let named: Vec<&str> = found.iter().map(|one| one.field.as_str()).collect();
             let as_said = at.map_or(named.is_empty(), |at| named.contains(&at));
             assert!(as_said, "{changed} {named:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn what_an_office_must_advertise_is_missing_until_one_of_its_buildings_says_it(
+    ) -> anyhow::Result<()> {
+        let contract = Contract::load()?;
+        let (toward, toilets) = (
+            "spaces[0].facilities.directions",
+            "spaces[0].facilities.toilet_count",
+        );
+        let bare = json!({ "pnu": PNU, "building_register_key": "8" });
+        let with = |facilities: Value| json!([bare, { "pnu": PNU, "building_register_key": "9", "facilities": facilities }]);
+        let all = with(json!({ "directions": ["south"], "toilet_count": 0 }));
+        let now = json!({ "move_in_type": "immediate", "spaces": all });
+        for (changed, missing) in [
+            (now, vec![]),
+            (json!({}), vec!["move_in_type", toward, toilets]),
+            (json!({ "spaces": all }), vec!["move_in_type"]),
+            (
+                json!({ "move_in_type": "date_specified", "spaces": all }),
+                vec!["move_in_type"],
+            ),
+            (
+                json!({ "move_in_type": "date_specified", "available_from": "2099-01-01", "spaces": all }),
+                vec![],
+            ),
+            (
+                json!({ "move_in_type": "immediate", "spaces": with(json!({ "directions": [], "toilet_count": 2 })) }),
+                vec![toward],
+            ),
+            (
+                json!({ "move_in_type": "immediate", "spaces": with(json!({ "directions": ["south"] })) }),
+                vec![toilets],
+            ),
+            (
+                json!({ "move_in_type": "immediate", "spaces": [] }),
+                vec!["spaces", toward, toilets],
+            ),
+            (json!({ "category": "land", "spaces": [] }), vec![]),
+        ] {
+            let said = fields(&changed);
+            assert_eq!(contract.violations(&said).len(), 0, "{changed}");
+            let found = contract.missing(&said);
+            let named: Vec<&str> = found.iter().map(|one| one.field.as_str()).collect();
+            assert_eq!(named, missing, "{changed}");
         }
         Ok(())
     }

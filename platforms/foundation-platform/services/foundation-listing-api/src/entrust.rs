@@ -131,7 +131,7 @@ async fn brokerage_for(tx: &mut PgConnection, listing: &Listing, request_id: Uui
     }
 }
 
-/// 매물을 의뢰를 받는 중개법인으로 옮기고 중개 계약의 기간을 적는다. 이미 옮긴 매물이면 새 기간이 앞의 것을 대신하고, 중개법인이 처음부터 올린 매물이면 기간만 적는다. 매물의 내용, 사진, 공개 범위는 그대로다.
+/// 매물을 의뢰를 받는 중개법인으로 옮기고 중개 계약의 기간을 적는다. 이미 옮긴 매물이면 새 기간이 앞의 것을 대신하고, 중개법인이 처음부터 올린 매물이면 기간만 적는다. 매물의 내용, 사진, 공개 범위는 그대로다. 중개 매물에 꼭 적어야 하는 것이 빠졌으면 옮기지 않고 무엇이 빠졌는지 돌려준다(`missing`).
 #[utoipa::path(
     post,
     path = "/v1/staff/listings/{listing_id}/entrust",
@@ -191,6 +191,7 @@ pub(crate) async fn entrust(
         if !violations.is_empty() {
             return Err(Reason::BadFields(violations).into());
         }
+        Reason::unless_said(state.contract.missing(&body))?;
         let next = Listing {
             organization: Some(Organization {
                 organization_id: brokerage,

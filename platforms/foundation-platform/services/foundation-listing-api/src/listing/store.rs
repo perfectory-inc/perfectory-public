@@ -429,7 +429,7 @@ pub async fn commit_in(
     .bind(key)
     .bind(same_land)
     .bind(now.shared())
-    .bind(contract.validity.starts_anew(write.action, before, now))
+    .bind(contract.starts_anew(write.action, before, now))
     .bind(same_parcels)
     .bind(places)
     .execute(&mut *tx)

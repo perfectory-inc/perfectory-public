@@ -286,7 +286,7 @@ fn accepted(state: &AppState, before: Option<&Fields>, body: &Fields) -> Result<
     }
 }
 
-/// 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다.
+/// 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`).
 #[utoipa::path(
     put,
     path = "/v1/listings/{listing_id}",
@@ -315,6 +315,13 @@ pub(crate) async fn edit(
         reviewed_fields: state.contract.reviews_again(before, &body),
     };
     let to = allowed(&mut tx, &listing, caller.member_id, step).await?;
+    if to == (Publication::Published, Revision::None) && listing.way() == Way::Brokered {
+        // One put out before it was asked may lack it still; none that is out loses what it had.
+        let lacked = state.contract.missing(before);
+        let mut missing = state.contract.missing(&body);
+        missing.retain(|one| !lacked.contains(one));
+        Reason::unless_said(missing)?;
+    }
     // An edit that leaves what review checked as it was keeps review's word on the owner's papers.
     if to == (Publication::Published, Revision::None) && listing.way() == Way::Direct {
         if let Some(verified) = before.get(OWNER_CHECKED) {
@@ -389,6 +396,9 @@ async fn take(
     let mut tx = state.pool.begin().await?;
     let (listing, written_as) = held(&mut tx, listing_id, member, headers).await?;
     let to = allowed(&mut tx, &listing, member, step).await?;
+    if step == Step::Publish {
+        Reason::unless_said(state.contract.missing(&listing.body))?;
+    }
     let next = listing.stepped(step, to);
     let write = by_member(action, caller, &written_as);
     commit_in(
@@ -444,7 +454,7 @@ pub(crate) async fn submit(
     .await
 }
 
-/// 사무소 매물의 고친 것을 바로 공개한다.
+/// 사무소 매물의 고친 것을 바로 공개한다. 중개 매물에 꼭 적어야 하는 것이 빠졌으면 공개하지 않고 무엇이 빠졌는지 돌려준다(`missing`).
 #[utoipa::path(
     post,
     path = "/v1/listings/{listing_id}/publish",

@@ -2,7 +2,7 @@
 //! more until they do ([`crate::visible`]).
 //!
 //! A listing holds the day it is asked next (`ask_on`), since when a question waits (`asked_at`) and the last day it is
-//! shown without an answer (`lapses_on`). [`Validity::starts_anew`] is what of a version begins them again; an answer does
+//! shown without an answer (`lapses_on`). [`Contract::starts_anew`] is what of a version begins them again; an answer does
 //! too, with no version: nothing the listing says changed.
 
 use axum::extract::State as Shared;
@@ -50,11 +50,12 @@ struct FirstAsk {
     brokerage: i32,
 }
 
-impl Validity {
+impl Contract {
     /// In how many days `now` is asked, when what `action` made of `before` begins the asking anew: none leaves it as it is.
     ///
-    /// It begins when a listing goes out, when who has it changes and when one who has it gives out what they changed. A
-    /// reviewer's word, another in charge and an agreement to share say nothing of whether it is offered still.
+    /// It begins when a listing goes out, when who has it changes and when one who has it gives out what they changed,
+    /// unless an office's lacks what it must say yet: that one is not answered for. A reviewer's word, another in charge
+    /// and an agreement to share say nothing of whether it is offered still.
     #[must_use]
     pub fn starts_anew(
         &self,
@@ -62,19 +63,23 @@ impl Validity {
         before: Option<&Listing>,
         now: &Listing,
     ) -> Option<i32> {
+        let asks = &self.validity;
         if now.state.publication != Publication::Published {
             return None;
         }
         if before.is_none_or(|before| before.state.publication != Publication::Published) {
             return Some(match now.way() {
-                Way::Direct => self.first_ask_days.direct,
-                Way::Brokered => self.first_ask_days.brokerage,
+                Way::Direct => asks.first_ask_days.direct,
+                Way::Brokered => asks.first_ask_days.brokerage,
             });
         }
         match action {
             "release" => Some(0),
-            "entrust" | "submit" | "publish" => Some(self.ask_again_days),
-            "edit" if now.state.revision != Revision::Draft => Some(self.ask_again_days),
+            "entrust" | "submit" | "publish" => Some(asks.ask_again_days),
+            "edit" if now.state.revision != Revision::Draft => {
+                let says_it = now.way() == Way::Direct || self.missing(&now.standing).is_empty();
+                says_it.then_some(asks.ask_again_days)
+            }
             _ => None,
         }
     }
@@ -193,7 +198,7 @@ async fn wanted(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Result<bool
     .await
 }
 
-/// 공개된 매물을 아직 내놓고 있다고 답한다. 답이 없어 안 보이던 매물은 바로 다시 보인다. 묻기 전에 답해도 된다.
+/// 공개된 매물을 아직 내놓고 있다고 답한다. 답이 없어 안 보이던 매물은 바로 다시 보인다. 묻기 전에 답해도 된다. 중개 매물에 꼭 적어야 하는 것이 빠졌으면 답을 받지 않고 무엇이 빠졌는지 돌려준다(`missing`). 그것을 채워 고치면 그 고침이 답이 된다.
 #[utoipa::path(
     post,
     path = "/v1/listings/{listing_id}/still-offered",
@@ -225,6 +230,7 @@ pub(crate) async fn still(
         if !violations.is_empty() {
             return Err(Reason::BadFields(violations).into());
         }
+        Reason::unless_said(state.contract.missing(&listing.standing))?;
     }
     answer(
         &mut tx,
@@ -283,7 +289,8 @@ pub(crate) async fn all_still(
         unfinished: Vec::new(),
     };
     for (listing_id, body) in listings {
-        let violations = state.contract.violations(&body);
+        let mut violations = state.contract.violations(&body);
+        violations.extend(state.contract.missing(&body));
         if violations.is_empty() {
             answer(
                 &mut tx,

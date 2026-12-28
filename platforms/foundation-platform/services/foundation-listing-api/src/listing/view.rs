@@ -11,7 +11,7 @@ use axum::{
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use service_shell::{Caller, GuestOrMember, Json, Path, Query};
+use service_shell::{Caller, GuestOrMember, Json, Path, Query, Violation};
 use sqlx::{types::Json as Stored, PgPool, Postgres, QueryBuilder};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -220,6 +220,8 @@ pub struct ListingState {
     pub contract: Option<ContractTerm>,
     /// 중개사무소가 의뢰를 받는 중개법인과 이 매물을 공동중개하기로 했나. 직거래 매물이나 비공개 매물은 늘 거짓이다.
     pub co_brokerage: bool,
+    /// 중개 매물에 꼭 적어야 하는데 이 판에 빠진 것. 남아 있으면 사무소의 매물은 공개할 수 없고, 이미 공개된 매물이면 아직 내놓고 있다는 답을 받지 않는다. 직거래 매물은 중개법인에 맡기려 할 때만 채운다.
+    pub missing: Vec<Violation>,
 }
 
 /// 중개 계약의 기간.
@@ -411,6 +413,7 @@ impl OwnRow {
     /// The photo store's keys cannot be had.
     pub async fn view(self, state: &AppState, most: usize) -> Answer<ListingView> {
         let photos = photo::signed(state, &self.body.0, most).await?;
+        let missing = state.contract.missing(&self.body.0);
         let listing = document(
             self.listing_id,
             self.version,
@@ -449,6 +452,7 @@ impl OwnRow {
                 can_edit: self.can_edit,
                 contract: self.contract.map(|contract| contract.0),
                 co_brokerage: self.co_brokerage,
+                missing,
             }),
             ..placed.view(listing, photos, out)
         })
