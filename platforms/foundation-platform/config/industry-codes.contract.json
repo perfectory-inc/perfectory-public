@@ -1,5 +1,5 @@
 {
-  "$comment": "한국표준산업분류 11차: every industry's code and name, two to five digits, and the words people say for an industry. The one table of industry codes: the factory points' lane (factory_points_sync) drops a reported code that is not in it, and the data API names and lists the industries from it. Source: 통계분류포털 (kssc.mods.go.kr), 통계청 고시 제2024-2호. A word is added here and nowhere else.",
+  "$comment": "한국표준산업분류 11차: every industry's code and name, two to five digits, and the words people say for an industry. The one table of industry codes: the factory points' lane (factory_points_sync) drops a reported code that is not in it, the data API names and lists the industries from it, and a listing's answer names its codes from it. Source: 통계분류포털 (kssc.mods.go.kr), 통계청 고시 제2024-2호. A word is added here and nowhere else.",
   "revision": 11,
   "popular": [
     { "term": "도금", "code": "25922" },

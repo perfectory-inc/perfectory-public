@@ -43,6 +43,7 @@ export function Seen({
               main: answers.category === "land" ? "land" : "floor",
             },
             building: { built_year: null, floor: null, name: null },
+            industries: [],
             enclosing_complex_id: null,
             zone_name: null,
             organization_id: null,

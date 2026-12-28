@@ -8,7 +8,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use foundation_publisher_silver::industry_codes::IndustryCodes;
+use foundation_shared_kernel::industry_codes::IndustryCodes;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 

@@ -183,7 +183,7 @@
       "properties": {
         "directions": { "description": "방향, 주된 출입구를 기준으로.", "type": "array", "items": { "$ref": "#/$defs/Direction" } },
         "toilet_count": { "description": "화장실 수. 없으면 0.", "type": "integer", "minimum": 0 },
-        "industry_codes": { "description": "업종 코드.", "type": "array", "items": { "type": "string" } },
+        "industry_codes": { "description": "한국표준산업분류의 업종 코드. 이름은 답의 `industries` 에 있다.", "type": "array", "items": { "type": "string" } },
         "warehouse_purposes": { "description": "창고 용도.", "type": "array", "items": { "enum": ["general_storage", "distribution_center", "frozen_storage", "refrigerated_storage", "warehouse_type_store", "warehouse_type_factory"] } },
         "has_floor_height": { "type": "boolean" },
         "floor_height_m": { "description": "층고 (m).", "type": "number", "minimum": 0 },

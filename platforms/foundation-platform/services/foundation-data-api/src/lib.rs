@@ -36,8 +36,10 @@ use foundation_outbox::object_storage::{
     PARCEL_COPY,
 };
 use foundation_publisher_core::serving_edition::{self, Edition};
-use foundation_publisher_silver::industry_codes::{industry_codes, IndustryCodes};
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{
+    industry_codes::{industry_codes, IndustryCodes},
+    settings::non_blank,
+};
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
 use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer};

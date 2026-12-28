@@ -703,7 +703,7 @@ export interface components {
             has_water_supply?: boolean;
             hoist_cranes?: components["schemas"]["HoistCrane"][];
             industrial_water_usage_ton?: number;
-            /** @description 업종 코드. */
+            /** @description 한국표준산업분류의 업종 코드. 이름은 답의 `industries` 에 있다. */
             industry_codes?: string[];
             insulation_ventilation_cooling?: ("insulation" | "heating_cooling" | "ventilation_system" | "sprinkler")[];
             parking_indoor?: number;
@@ -789,6 +789,13 @@ export interface components {
              * @enum {unknown}
              */
             structure_type?: "single" | "double";
+        };
+        /** @description 한국표준산업분류의 업종 하나. */
+        Industry: {
+            /** @description 코드, 두 자리부터 다섯 자리. */
+            code: string;
+            /** @description 이름. */
+            name: string;
         };
         /** @description 판 사람이 팔고 나서도 계속 빌려 쓴다. 매매만. */
         Leaseback: {
@@ -1052,6 +1059,8 @@ export interface components {
              *     그린 단지면 그 구역의 번호. 없으면 null.
              */
             enclosing_complex_id: string | null;
+            /** @description 내놓은 것에 적힌 업종 코드(`industry_codes`)와 그 이름, 코드 차례로 한 번씩. 적은 것이 없으면 비어 있다. */
+            industries: components["schemas"]["Industry"][];
             /** @description 매물에 적힌 것. */
             listing: components["schemas"]["Listing"];
             /**
@@ -1186,6 +1195,8 @@ export interface components {
                  *     그린 단지면 그 구역의 번호. 없으면 null.
                  */
                 enclosing_complex_id: string | null;
+                /** @description 내놓은 것에 적힌 업종 코드(`industry_codes`)와 그 이름, 코드 차례로 한 번씩. 적은 것이 없으면 비어 있다. */
+                industries: components["schemas"]["Industry"][];
                 /** @description 매물에 적힌 것. */
                 listing: components["schemas"]["Listing"];
                 /**

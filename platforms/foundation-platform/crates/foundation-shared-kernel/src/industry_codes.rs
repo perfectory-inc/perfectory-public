@@ -1,12 +1,13 @@
-//! 한국표준산업분류 11차 (`config/industry-codes.contract.json`): the codes a reported industry is held to and the words
-//! people say for one, for the factory points' lane and the data API that answers from its file.
+//! 한국표준산업분류 11차 (`config/industry-codes.contract.json`).
+//!
+//! The codes a reported industry is held to, their names and the words people say for one, for the factory points' lane,
+//! the data API that answers from its file and a listing's answer.
 
 use std::collections::BTreeMap;
 
-use anyhow::Context as _;
 use serde::Deserialize;
 
-const CONTRACT: &str = include_str!("../../../../config/industry-codes.contract.json");
+const CONTRACT: &str = include_str!("../../../config/industry-codes.contract.json");
 
 /// The industry codes and the words said for them.
 #[derive(Debug, Deserialize)]
@@ -40,9 +41,8 @@ impl IndustryCodes {
 ///
 /// # Errors
 /// It is not the contract's shape.
-pub fn industry_codes() -> anyhow::Result<IndustryCodes> {
+pub fn industry_codes() -> serde_json::Result<IndustryCodes> {
     serde_json::from_str(CONTRACT)
-        .context("config/industry-codes.contract.json is not the industry codes' shape")
 }
 
 #[cfg(test)]
@@ -50,7 +50,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_code_stands_under_its_division_and_every_word_names_a_code() -> anyhow::Result<()> {
+    fn every_code_stands_under_its_division_and_every_word_names_a_code() -> serde_json::Result<()>
+    {
         let codes = industry_codes()?;
         for (code, name) in &codes.codes {
             assert!(
