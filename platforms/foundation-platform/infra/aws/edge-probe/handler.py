@@ -9,7 +9,8 @@ Each run, for every enabled service, its health: a by-PNU Worker is read with th
   samples through the credential vendor's read-only alias, GET twice, as a user reads; a Worker with no sample is not
   cut over and gives no metric), any other service is asked its declared path and held to its declared status, then the
   path it answers PNUs at, when it declares one (probe_sampled), and the tile gateway's current tiles are read as the web
-  app reads them (probe_tiles).
+  app reads them (probe_tiles). Then a few towns whose code changed are opened the way a visitor opens a parcel, search
+  to place to document to tile (probe_renumbered), on the parcel documents' metric.
 It puts one metric per service (1 failing, 0 not) and the number it probed; CloudWatch alarms judge the change and tell
 the alarm topic. No state is kept here, and no PNU leaves this function (the metrics name services).
 """
@@ -17,7 +18,9 @@ the alarm topic. No state is kept here, and no PNU leaves this function (the met
 from __future__ import annotations
 
 import importlib.util
+import functools
 import json
+import math
 import os
 import pathlib
 import tempfile
@@ -33,6 +36,13 @@ GATE_SAMPLE_PREFIX = "control/by-pnu-gate-sample/"
 SERVICES = ROOT / "config/public-services.v1.json"
 # The service whose current tiles are read as well as its health (probe_tiles reads its block of the connection contract).
 TILE_GATEWAY = "vector_tile_gateway"
+# The service whose documents a visitor to a renumbered town ends at, and how many towns a run opens.
+PARCEL_DOCUMENTS = "parcel_by_pnu_gateway"
+TOWNS_A_RUN = 3
+# Codes one /v1/regions:lookup takes, and the lot numbers looked for in a town: not every town has a lot 1.
+LOOKUP_CODES = 200
+LOT_NUMBERS = (1, 10, 100, 200, 300)
+TILE_ZOOM = 16
 # The sign-in check's service (contract edge_probe.sign_in) and RFC 7636's example challenge: a public client must send
 # one, and the walk stops at the login page, so no code is ever redeemed.
 SIGN_IN = "identity.sign_in"
@@ -205,6 +215,99 @@ def probe_tiles(probe) -> list[str]:
     return tiles.failures
 
 
+def answered(one, path: str) -> dict:
+    """The JSON of a 200; anything else is a failure, named without its query."""
+
+    status, _, body = one.get(path)
+    if status != 200:
+        raise LookupError(f"GET {path.partition('?')[0]} answered {status or 'nothing'}, not 200")
+    return json.loads(body)
+
+
+@functools.lru_cache(maxsize=1)
+def renumbered_towns(probe, day: int) -> tuple[dict, ...]:
+    """Every town in force whose code was another town's, whole: the API's own list, read once a `day` for as long as
+    this process lives (some 300 reads), for no code says by itself that it is new."""
+
+    one = probe.Probe(probe.load(probe.CONTRACT), base_url())
+
+    def below(code):
+        return answered(one, f"/v1/regions?parent={code}")["regions"]
+
+    towns = [town for province in answered(one, "/v1/regions")["regions"] for district in below(province["code"])
+             for town in below(district["code"])]
+    codes = [town["legal_dong_code"] for town in towns]
+    changed = {found["asked"] for at in range(0, len(codes), LOOKUP_CODES)
+               for found in answered(one, f"/v1/regions:lookup?codes={','.join(codes[at:at + LOOKUP_CODES])}")["found"]
+               if found["former_code"]}
+    return tuple(town for town in towns if town["legal_dong_code"] in changed)
+
+
+def base_url() -> str:
+    return f"https://{enabled_services()[PARCEL_DOCUMENTS]['hostname']}"
+
+
+def tile_at(lat: float, lon: float, zoom: int) -> str:
+    across = 2**zoom
+    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
+    return f"{zoom}/{int((lon + 180) / 360 * across)}/{int(y * across)}"
+
+
+def open_as_a_visitor(one, town: dict, turn: int, tiles: str) -> bool:
+    """One parcel of `town` opened as a visitor does: the number a search says and the number the map's tile holds must
+    both end in a document. False when the town has none of the lots looked for. No parcel's number is in a failure."""
+
+    villages = answered(one, f"/v1/regions?parent={town['code']}")["regions"]
+    where = villages[turn % len(villages)] if villages else town
+    for lot in LOT_NUMBERS:
+        lots = [hit for hit in answered(one, f"/v1/search?q={urllib.parse.quote(where['full_name'] + ' ' + str(lot))}")["lots"]
+                if hit["pnu"].startswith(where["legal_dong_code"])]
+        if lots:
+            break
+    else:
+        return False
+    place = json.loads(one.get(f"/v1/places/{lots[0]['place_id']}")[2] or b"{}")
+    if not place.get("document"):
+        one.fail(f"{where['legal_dong_code']}: the place of a lot the search found names no document")
+        return True
+    for says, number in (("the search", lots[0]["pnu"]), ("the place", place["document"].rpartition("/")[2])):
+        status = one.get(f"/v1/parcels/by-pnu/{number}")[0]
+        if status != 200:
+            one.fail(f"{where['legal_dong_code']}: the document under the number {says} gives answered {status}, not 200")
+    status, _, tile = one.get(f"{tiles}/{tile_at(place['lat'], place['lon'], TILE_ZOOM)}")
+    held = [number for number in {place["current_code"], *(was["code"] for was in place["history"])}
+            if number and number.encode() in tile]
+    if status != 200 or not held:
+        one.fail(f"{where['legal_dong_code']}: the tile at the parcel answered {status} and holds none of its numbers")
+    for number in held:
+        status = one.get(f"/v1/parcels/by-pnu/{number}")[0]
+        if status != 200:
+            one.fail(f"{where['legal_dong_code']}: the document under the number the tile holds answered {status}, not 200")
+    return True
+
+
+def probe_renumbered(probe, now: float) -> list[str]:
+    """A few towns whose code changed, others each run (2026-12-28: the map gave such a parcel's old number, the page
+    asked under its new one, and each service answered its own health all along)."""
+
+    one = probe.Probe(probe.load(probe.CONTRACT), base_url())
+    try:
+        gateway = probe.load(probe.CONTRACT)[TILE_GATEWAY]
+        parcels = answered(one, gateway["runtime_manifest"]["path"])["publication_units"]["parcels"]
+        tiles = urllib.parse.urlsplit(parcels["source"]["tiles_url_template"].removesuffix("/{z}/{x}/{y}")).path
+        towns, turn, opened = renumbered_towns(probe, int(now // 86400)), int(now // 900), 0
+        # A town without the lots looked for gives its turn to the next.
+        for step in range(min(len(towns), TOWNS_A_RUN * 4)):
+            opened += open_as_a_visitor(one, towns[(turn * TOWNS_A_RUN * 7 + step * 31) % len(towns)], turn, tiles)
+            if opened == TOWNS_A_RUN:
+                break
+        if towns and not opened:
+            one.fail("a search finds no lot in any of the renumbered towns asked for")
+    except (LookupError, ValueError) as error:
+        one.fail(str(error))
+    return one.failures
+
+
 def service_data(results: dict[str, list[str]]) -> list[dict]:
     return [{"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": name}], "Value": 1.0 if failures else 0.0}
             for name, failures in sorted(results.items())]
@@ -256,6 +359,10 @@ def handler(event, context):
     with tempfile.TemporaryDirectory(prefix="edge-probe-") as directory:
         samples = fetch_samples(context.aws_request_id, pathlib.Path(directory))
         results = probe_services(probe, enabled_services(), samples)
+    renumbered = probe_renumbered(probe, time.time())
+    if renumbered:
+        print(json.dumps({"renumbered_towns": renumbered}, ensure_ascii=False), flush=True)
+        results.setdefault(PARCEL_DOCUMENTS, []).extend(renumbered)
     put_metrics(results)
     # The health failures are counted, not printed: a by-PNU read's path holds a PNU.
     for name, failures in sorted(results.items()):

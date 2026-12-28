@@ -237,6 +237,56 @@ class TheTileLane(unittest.TestCase):
                 self.assertEqual(len(handler.probe_tiles(TileProbe(answers))), 1)
 
 
+class ARenumberedTown(unittest.TestCase):
+    """A parcel of a town whose code changed opens from the search and from the map, whichever number each holds."""
+
+    OLD, NEW, TOWN = "9999910100100010000", "9999920100100010000", "9999920100"
+
+    def answers(self, tile=None, gone=(), found_at=10):
+        gateway = TileProbe.load(TileProbe.CONTRACT)["vector_tile_gateway"]
+        tiles = f"{gateway['request_path']['prefix']}/parcels-1"
+        place = {"document": f"https://api.example.test/v1/parcels/by-pnu/{self.NEW}", "lat": 37.5, "lon": 127.0,
+                 "current_code": self.NEW, "history": [{"code": self.OLD}, {"code": self.NEW}]}
+        town = {"code": "99999201", "legal_dong_code": self.TOWN, "full_name": "T"}
+        said = {
+            gateway["runtime_manifest"]["path"]: {"publication_units": {"parcels": {
+                "source": {"tiles_url_template": f"https://api.example.test{tiles}/{{z}}/{{x}}/{{y}}"}}}},
+            "/v1/regions": {"regions": [{"code": "99"}]},
+            "/v1/regions?parent=99": {"regions": [{"code": "99999"}]},
+            "/v1/regions?parent=99999": {"regions": [town, {"code": "99999301", "legal_dong_code": "9999930100", "full_name": "U"}]},
+            f"/v1/regions:lookup?codes={self.TOWN},9999930100": {"found": [
+                {"asked": self.TOWN, "former_code": "9999910100"}, {"asked": "9999930100", "former_code": None}]},
+            "/v1/regions?parent=99999201": {"regions": []},
+            **{f"/v1/search?q=T%20{lot}": {"lots": [{"pnu": self.NEW, "place_id": "p"}] if lot == found_at else []}
+               for lot in handler.LOT_NUMBERS},
+            "/v1/places/p": place,
+            f"/v1/parcels/by-pnu/{self.OLD}": {}, f"/v1/parcels/by-pnu/{self.NEW}": {},
+        }
+        answers = {handler.base_url() + path: (200, {}, json.dumps(body).encode())
+                   for path, body in said.items() if path.rpartition("/")[2] not in gone}
+        answers[f"{handler.base_url()}{tiles}/{handler.tile_at(37.5, 127.0, handler.TILE_ZOOM)}"] = (
+            200, {}, b"mvt " + (self.OLD if tile is None else tile).encode())
+        return answers
+
+    def failures(self, **given):
+        with mock.patch.object(handler, "SERVICES", PLATFORM / "config/public-services.v1.json"):
+            handler.renumbered_towns.cache_clear()
+            return handler.probe_renumbered(TileProbe(self.answers(**given)), 0.0)
+
+    def test_it_opens_under_the_number_of_the_search_and_of_the_tile(self):
+        self.assertEqual(self.failures(), [])
+        self.assertEqual(self.failures(tile=self.NEW), [])
+
+    def test_a_number_without_a_document_fails_and_no_parcel_is_named(self):
+        for given, why in (({"gone": (self.NEW,)}, "the search gives"), ({"gone": (self.OLD,)}, "the tile holds"),
+                           ({"tile": "another"}, "holds none"), ({"gone": ("p",)}, "names no document"),
+                           ({"found_at": None}, "finds no lot"), ({"gone": ("regions",)}, "answered 404")):
+            with self.subTest(given=given):
+                failures = self.failures(**given)
+                self.assertIn(why, " ".join(failures))
+                self.assertNotRegex(" ".join(failures), r"\d{19}")
+
+
 spec = importlib.util.spec_from_file_location("declared_definitions_for_edge_probe",
                                               PLATFORM.parents[1] / "scripts/catalog/declared_definitions.py")
 declared = importlib.util.module_from_spec(spec)
