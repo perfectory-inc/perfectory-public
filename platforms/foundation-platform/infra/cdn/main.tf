@@ -407,10 +407,23 @@ resource "aws_cloudfront_distribution" "front" {
   }
 }
 
-# Gongzzang's record is still its tunnel's (infra/identity-edge): the next landing brings it here, once its front has been
-# seen to work on the distribution's own name.
+# Gongzzang's record was its tunnel's (infra/identity-edge): taken as it is and changed in place. One-time: the block and
+# its lookup go once the state holds it.
+data "cloudflare_dns_records" "gongzzang" {
+  zone_id = data.cloudflare_zone.served[local.fronts.gongzzang.zone].zone_id
+  name = {
+    exact = local.fronts.gongzzang.public_hostname
+  }
+}
+
+import {
+  to = cloudflare_dns_record.front["gongzzang"]
+  id = "${data.cloudflare_zone.served[local.fronts.gongzzang.zone].zone_id}/${one(data.cloudflare_dns_records.gongzzang.result).id}"
+}
+
+# In gongzzang.app the exact name wins over the zone's wildcard, which serves another site.
 resource "cloudflare_dns_record" "front" {
-  for_each = { for name, front in local.fronts : name => front if name != "gongzzang" }
+  for_each = local.fronts
   zone_id  = data.cloudflare_zone.served[each.value.zone].zone_id
   name     = each.value.public_hostname
   type     = "CNAME"
