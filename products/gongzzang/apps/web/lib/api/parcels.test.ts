@@ -26,7 +26,6 @@ describe("parseParcelDocument", () => {
     expect(document.price?.announced_date).toBe("2026-04-30");
     // The ledger's code is not the panel's: only the source's name for it is read.
     expect(document.forest_ledger).toEqual({ co_owner_count: 0 });
-    expect(document.legal_dong).toBeUndefined();
   });
 
   it("tolerates a parcel whose optional sections are absent", () => {

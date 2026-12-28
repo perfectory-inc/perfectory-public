@@ -1,18 +1,44 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { folded, folds, opened, PNU, parcel, renderParcel } from "@/tests/parcel-panel";
+import {
+  folded,
+  folds,
+  opened,
+  PNU,
+  parcel,
+  renderFound,
+  renderParcel,
+} from "@/tests/parcel-panel";
 import { press } from "@/tests/show";
 
 /** The panel names itself; the parcel's own name is the heading under it. */
 const name = () => screen.getAllByRole("heading", { level: 2 })[1];
 
 describe("the parcel panel", () => {
-  it("names the legal dong from the document and spells the lot from the PNU", () => {
-    renderParcel(parcel({ legal_dong: { name: "가가시 나나구 다다동", lowest_name: "다다동" } }));
+  it("names the legal dong as the region registry does and spells the lot from the PNU", () => {
+    renderFound("parcel", PNU, {}, { dong: "가가시 나나구 다다동" });
     expect(screen.getByRole("region", { name: "필지" })).toBeVisible();
     expect(name()).toHaveTextContent(/^다다동 12-3$/);
     // The region above is not said twice.
     expect(screen.getByText("가가시 나나구")).toBeVisible();
+  });
+
+  it("is called by the number it has today, opened by one it had", async () => {
+    const [place_id, current_code] = [
+      "00000000-0000-5000-8000-0000000000aa",
+      "9999900001200450006",
+    ];
+    const place = { place_id, kind: "parcel", status: "current", current_code, now_at: place_id };
+    const fetcher = async (url: string) => {
+      if (url.includes("/v1/places:lookup"))
+        return Response.json({ ...place, lat: 36.123, lon: 127.123, document: null, history: [] });
+      if (url.endsWith(`regions:lookup?codes=${current_code.slice(0, 10)}`))
+        return Response.json({ found: [{ region: { full_name: "라라시 마마구 바바동" } }] });
+      return new Response(null, { status: 404 });
+    };
+    renderFound("parcel", PNU, {}, { dong: "가가시 나나구 다다동", fetcher });
+    expect(await screen.findByRole("heading", { name: "바바동 산 45-6" })).toBeVisible();
+    expect(screen.getByText("라라시 마마구")).toBeVisible();
   });
 
   it("leaves out the dong the document does not name, and never shows its code", () => {

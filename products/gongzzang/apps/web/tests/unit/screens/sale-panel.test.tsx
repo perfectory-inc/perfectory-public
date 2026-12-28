@@ -1,14 +1,14 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import platformHosts from "@/lib/platform-hosts.json";
-import { PNU, parcel, renderFound, unfold } from "@/tests/parcel-panel";
+import { PNU, renderFound, unfold } from "@/tests/parcel-panel";
 import { press } from "@/tests/show";
 
 // The parcel edge's default host (lib/public-env.ts), the connection contract's (SSOT item 7).
 const CATALOG = `https://${platformHosts.public.parcel_by_pnu_gateway}`;
 // Synthetic 64-hex content addresses only (public-repository-safety): no real media.
 const sha = (c: string) => c.repeat(64);
-const data = parcel({ legal_dong: { name: "가가시 나나구 다다동", lowest_name: "다다동" } });
+const dong = "가가시 나나구 다다동";
 
 // Made-up case and values: an item in progress with its 물건상세.
 const round = {
@@ -106,9 +106,9 @@ const round = {
 
 const COURT = `${PNU}-court-20990130000001-1`;
 const showCourt = (...rounds: object[]) =>
-  renderFound("sale", COURT, { courtAuction: { rounds, receivedOn: "2099-01-05" } }, { data });
+  renderFound("sale", COURT, { courtAuction: { rounds, receivedOn: "2099-01-05" } }, { dong });
 const showOnbid = (...rounds: object[]) =>
-  renderFound("sale", `${PNU}-onbid-X-0001`, { publicAuction: { rounds } }, { data });
+  renderFound("sale", `${PNU}-onbid-X-0001`, { publicAuction: { rounds } }, { dong });
 const part = (name: string) =>
   screen.getByRole("heading", { name }).closest("section") as HTMLElement;
 

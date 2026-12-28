@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { NO_BUILDING } from "@/features/parcel/facts/buildings/price-query";
-import { folds, PNU, parcel, renderFound, unfold } from "@/tests/parcel-panel";
+import { folds, PNU, renderFound, unfold } from "@/tests/parcel-panel";
 import { press } from "@/tests/show";
 
 const BUILDING = "00000000-0000-8000-8000-000000000003";
@@ -42,13 +42,13 @@ const building = (units: object[], extra: object = {}) => ({
   ...extra,
 });
 const price = (base_date: string, price_won: number) => ({ base_date, price_won });
-const data = parcel({ legal_dong: { name: "가가시 나나구 다다동", lowest_name: "다다동" } });
+const dong = "가가시 나나구 다다동";
 const show = (which: string, buildings: object[], unlinked_units: object[] = []) =>
   renderFound(
     "building",
     `${PNU}-${which}`,
     { buildings: { buildings, unlinked_units } },
-    { data },
+    { dong },
   );
 
 it("says what the register says of the building, and that no unit of it is registered", () => {

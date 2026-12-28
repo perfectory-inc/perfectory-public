@@ -21,8 +21,6 @@ const number = z.number().nullish();
 export const ParcelDocumentSchema = z.object({
   schema_version: z.string(),
   pnu: z.string(),
-  // The legal dong the PNU's first ten digits name, from `silver.legal_dong_code`.
-  legal_dong: z.object({ name: z.string(), lowest_name: text }).nullish(),
   // The other lines the 토지이용계획 holds of the parcel. Null when that data has no such parcel; left
   // out by a document baked before it carried them.
   regulations: z

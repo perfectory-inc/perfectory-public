@@ -6,7 +6,12 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, vi } from "vitest";
 import { FactWords } from "@/features/parcel/fact-words";
 import { FACTS } from "@/features/parcel/facts";
-import { type ParcelDocument, parcelQuery, parseParcelDocument } from "@/lib/api/parcels";
+import {
+  dongQuery,
+  type ParcelDocument,
+  parcelQuery,
+  parseParcelDocument,
+} from "@/lib/api/parcels";
 import { useParcel } from "@/lib/parcels/place";
 import BuildingPanel from "@/screens/find/building-panel";
 import ParcelPanel from "@/screens/find/parcel-panel";
@@ -67,13 +72,17 @@ const NOTHING_SOLD = { regions: [], years: [], zones: { groups: [] }, deals: [] 
 
 /**
  * One panel, open on `id`, with each fact of the parcel already answered: with `answers[<fact>]`, else with nothing. A fact answered
- * `undefined` is really read, from `fetcher`.
+ * `undefined` is really read, from `fetcher`. `dong` is what the region registry calls its 법정동 today.
  */
 export function renderFound(
   panel: keyof typeof PANELS,
   id: string,
   answers: Record<string, unknown> = {},
-  { data = parcel(), fetcher = MISSING }: { data?: ParcelDocument; fetcher?: Fetcher } = {},
+  {
+    data = parcel(),
+    dong,
+    fetcher = MISSING,
+  }: { data?: ParcelDocument; dong?: string; fetcher?: Fetcher } = {},
 ): void {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -87,6 +96,7 @@ export function renderFound(
   if (unknown.length > 0) throw new Error(`the panel has no fact ${unknown.join(", ")}`);
   const told = { ...NOTHING, ...answers };
   client.setQueryData(parcelQuery(PNU).queryKey, data);
+  if (dong) client.setQueryData(dongQuery(PNU).queryKey, dong);
   for (const { id, query } of FACTS) {
     client.setQueryData(query(PNU).queryKey, id in told ? told[id] : null);
   }

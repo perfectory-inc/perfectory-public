@@ -22,12 +22,14 @@ import { ListingRows } from "@/features/parcel/facts/listings/rows";
 import { publicAuction } from "@/features/parcel/facts/public-auction";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
-import { jibunOf, mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
+import { mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
+import { useAddresses } from "@/lib/api/use-addresses";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Deals, Folds, Lost, useFolded } from "./land-facts";
+import { lotOf } from "./listing-card";
 import { Sales } from "./sale-rows";
 import { ShareButton } from "./share";
 
@@ -45,6 +47,7 @@ export default function ParcelPanel({ id: pnu, place }: OfParcel): React.ReactEl
     useQuery(realTransaction.query(pnu)),
   ];
   const folded = useFolded(pnu);
+  const [address = ""] = useAddresses([place?.current_code ?? pnu]);
   if (!read.data)
     return (
       <WaitingPanel
@@ -58,7 +61,7 @@ export default function ParcelPanel({ id: pnu, place }: OfParcel): React.ReactEl
   return (
     <Panel title={t("title")} actions={<ShareButton />} {...way}>
       <PanelSection>
-        <Head pnu={pnu} data={read.data} complex={place?.enclosing_complex_id} />
+        <Head address={address} data={read.data} complex={place?.enclosing_complex_id} />
       </PanelSection>
       <Lost
         reads={[
@@ -115,20 +118,19 @@ export default function ParcelPanel({ id: pnu, place }: OfParcel): React.ReactEl
 }
 
 function Head({
-  pnu,
+  address,
   data,
   complex,
 }: {
-  readonly pnu: string;
+  readonly address: string;
   readonly data: ParcelDocument;
   readonly complex: string | null | undefined;
 }) {
   const t = useTranslations("find.parcel");
-  const jibun = jibunOf(pnu, useTranslations("panels.parcel.summary")("mountain"));
   const { push } = usePanelStack();
   const around = useQuery({ ...complexQuery(complex ?? ""), enabled: Boolean(complex) }).data;
-  const { name, lowest_name: lowest } = data.legal_dong ?? {};
-  const region = lowest && name?.endsWith(lowest) ? name.slice(0, -lowest.length).trim() : name;
+  const lot = lotOf(address);
+  const region = address.slice(0, -lot.length).trim();
   const area = data.characteristics?.area_m2;
   const price = data.price?.price_per_m2;
   return (
@@ -139,7 +141,7 @@ function Head({
             {region}
           </Text>
         )}
-        <PanelName>{lowest ? `${lowest} ${jibun}` : jibun}</PanelName>
+        <PanelName>{lot}</PanelName>
         {complex && around && (
           <TextButton
             size="body-small"
