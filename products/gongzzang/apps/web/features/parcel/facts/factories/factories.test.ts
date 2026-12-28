@@ -51,6 +51,6 @@ describe("fetchFactories", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(other), { status: 200 })),
     );
-    await expect(fetchFactories(pnu)).rejects.toThrow("disagrees");
+    await expect(fetchFactories(pnu)).rejects.toThrow("another lot");
   });
 });

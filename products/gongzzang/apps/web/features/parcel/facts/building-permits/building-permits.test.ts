@@ -58,6 +58,6 @@ describe("fetchBuildingPermits", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(other), { status: 200 })),
     );
-    await expect(fetchBuildingPermits(pnu)).rejects.toThrow("disagrees");
+    await expect(fetchBuildingPermits(pnu)).rejects.toThrow("another lot");
   });
 });

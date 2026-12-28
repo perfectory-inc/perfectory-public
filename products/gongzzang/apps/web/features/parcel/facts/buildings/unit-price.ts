@@ -4,7 +4,7 @@ import {
   OfficialPriceHistorySchema,
   PnuSchema,
 } from "@/lib/api/building-edge";
-import { edgeDocument } from "@/lib/api/edge-document";
+import { assertSameLot, edgeDocument } from "@/lib/api/edge-document";
 import { env } from "@/lib/public-env";
 import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 
@@ -36,8 +36,9 @@ export async function fetchUnitPrices(
   const body = await edgeDocument("unit price", url, signal);
   if (body === undefined) return new Map();
   const document = DocumentSchema.parse(body);
-  if (document.pnu !== pnu || document.building_id !== buildingId) {
-    throw new Error("unit price edge response PNU or building disagrees with request");
+  assertSameLot("unit price", document.pnu, pnu);
+  if (document.building_id !== buildingId) {
+    throw new Error("unit price edge response names another building");
   }
   return new Map(document.units.map((unit) => [unit.id, unit.official_price_history]));
 }

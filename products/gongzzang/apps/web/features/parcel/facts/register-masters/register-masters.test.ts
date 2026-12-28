@@ -58,6 +58,6 @@ describe("fetchRegisterMasters", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify(other), { status: 200 })),
     );
-    await expect(fetchRegisterMasters(pnu)).rejects.toThrow("disagrees");
+    await expect(fetchRegisterMasters(pnu)).rejects.toThrow("another lot");
   });
 });

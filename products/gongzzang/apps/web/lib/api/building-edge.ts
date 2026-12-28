@@ -121,7 +121,7 @@ export type ParcelBuildings = Pick<EdgeBuildingProfile, "buildings" | "unlinked_
  * The document its pages hold, joined in order: consecutive buildings of one id are one building,
  * its floors and units continued.
  */
-function joinBuildingPages(pnu: string, pages: EdgeBuildingPage[]): EdgeBuildingProfile {
+function joinBuildingPages(pages: EdgeBuildingPage[]): EdgeBuildingProfile {
   const first = pages[0];
   if (first === undefined) throw new Error("building edge document has no pages");
   const buildings: EdgeBuildingProfile["buildings"] = [];
@@ -144,7 +144,7 @@ function joinBuildingPages(pnu: string, pages: EdgeBuildingPage[]): EdgeBuilding
   // A page carries the v6 document's fields, cut; joined, it is that document.
   return {
     schema_version: "foundation-platform.building_by_pnu_profile.v6",
-    pnu,
+    pnu: first.pnu,
     source: first.source,
     buildings,
     unlinked_units: unlinked,
@@ -167,12 +167,7 @@ export async function fetchBuildingProfile(
   if (answer === undefined) return { buildings: [], unlinked_units: [] };
   const { pages } = answer;
   if (pages.length > 1) {
-    return joinBuildingPages(
-      pnu,
-      pages.map((page) => EdgeBuildingPageSchema.parse(page)),
-    );
+    return joinBuildingPages(pages.map((page) => EdgeBuildingPageSchema.parse(page)));
   }
-  const profile = EdgeBuildingProfileSchema.parse(pages[0]);
-  if (profile.pnu !== pnu) throw new Error("building edge response PNU disagrees with request");
-  return profile;
+  return EdgeBuildingProfileSchema.parse(pages[0]);
 }
