@@ -69,7 +69,6 @@ impl WholeDataset {
             removed_when,
             parcel,
             renumbering_reissues,
-            pins,
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
@@ -80,8 +79,7 @@ impl WholeDataset {
                 && steps.is_empty()
                 && removed_when.is_none()
                 && parcel.is_none()
-                && renumbering_reissues.is_empty()
-                && pins.is_empty(),
+                && renumbering_reissues.is_empty(),
             "{table} is built whole: it names its reads and its sql"
         );
         ensure!(

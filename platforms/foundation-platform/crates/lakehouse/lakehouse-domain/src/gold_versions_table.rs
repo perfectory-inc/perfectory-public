@@ -39,8 +39,13 @@ pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
 // shortcut: named one by one while the by-PNU tables move; the list and the PNU key go with the last of them.
 const KEYED_BY_PLACE: &[&str] = &[
     "gold.building_panel",
+    "gold.parcel_building_permits",
     "gold.parcel_demolitions",
+    "gold.parcel_energy",
     "gold.parcel_factories",
+    "gold.parcel_ownership",
+    "gold.parcel_panel",
+    "gold.parcel_register_masters",
     "gold.parcel_sub_parcels",
     "gold.unit_price",
 ];
@@ -428,13 +433,13 @@ mod tests {
         );
     }
 
-    /// Each one's key, the 시도 partition, its columns and the two of a version.
+    /// The key of each, the 시도 partition, its columns and the two of a version.
     #[test]
     fn the_lane_golds_have_their_versions_tables() -> Result<(), String> {
         for (name, key, replaced) in [
             (
                 "gold.parcel_profile",
-                ["pnu"].as_slice(),
+                ["place_id"].as_slice(),
                 &crate::parcel_panel::GOLD_PARCEL_PANEL,
             ),
             (

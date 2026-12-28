@@ -1,13 +1,13 @@
 -- 필지마다 에너지 문서 하나: 가장 새 열두 달의 전기와 가스 사용량.
 WITH readings AS (
   -- 사용량은 글자로 온다. 숫자가 아닌 줄은 더하지 않고 따로 센다.
-  SELECT pnu, use_ym, 'electricity' AS energy, usage_amount FROM electricity
+  SELECT place_id, use_ym, 'electricity' AS energy, usage_amount FROM electricity
   UNION ALL
-  SELECT pnu, use_ym, 'gas' AS energy, usage_amount FROM gas
+  SELECT place_id, use_ym, 'gas' AS energy, usage_amount FROM gas
 ),
 amounts AS (
   SELECT
-    pnu,
+    place_id,
     use_ym,
     energy,
     CASE WHEN regexp_matches(usage_amount, '^\s*-?[0-9]+(\.[0-9]+)?\s*$')
@@ -16,7 +16,7 @@ amounts AS (
 ),
 months AS (
   SELECT
-    pnu,
+    place_id,
     use_ym,
     sum(usage) FILTER (WHERE energy = 'electricity') AS electricity_usage,
     count(*) FILTER (WHERE energy = 'electricity') AS electricity_rows,
@@ -24,10 +24,10 @@ months AS (
     count(*) FILTER (WHERE energy = 'gas') AS gas_rows,
     count(*) FILTER (WHERE usage IS NULL) AS unread
   FROM amounts
-  GROUP BY pnu, use_ym
-  QUALIFY row_number() OVER (PARTITION BY pnu ORDER BY use_ym DESC NULLS LAST) <= 12
+  GROUP BY place_id, use_ym
+  QUALIFY row_number() OVER (PARTITION BY place_id ORDER BY use_ym DESC NULLS LAST) <= 12
 )
-SELECT pnu, to_json({
+SELECT place_id, to_json({
   'months': list({
     'use_ym': use_ym,
     'electricity_usage': electricity_usage,
@@ -40,4 +40,4 @@ SELECT pnu, to_json({
   'unparsed_usage_rows': sum(unread)::BIGINT
 })::VARCHAR AS energy_json
 FROM months
-GROUP BY pnu
+GROUP BY place_id
