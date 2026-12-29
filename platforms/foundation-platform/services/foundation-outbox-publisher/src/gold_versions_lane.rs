@@ -10,7 +10,10 @@
 //! The host's takeover verdict does not move: every lane that moves serves its versions table
 //! already.
 
-use std::path::PathBuf;
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{code_change, pipes};
@@ -35,8 +38,23 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         "{PREFIX}_BUILD is {build:?}: not a build-*-versions command"
     );
     let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
+    built(&build, &work, &[])?.map_or(Ok(()), |summary| report(&build, with_findings(summary)))
+}
+
+/// Runs `build` in `work`, `env` over this run's environment: its summary, or `None` once it is
+/// reported as waiting for an input that is not loaded yet.
+///
+/// # Errors
+/// The build fails, or its summary cannot be read.
+pub(crate) fn built(
+    build: &str,
+    work: &Path,
+    env: &[(&str, OsString)],
+) -> anyhow::Result<Option<Value>> {
     let summary_path = work.join("summary.json");
-    publisher(&build, &[(SUMMARY_ENV, summary_path.clone().into())])?;
+    let mut env = env.to_vec();
+    env.push((SUMMARY_ENV, summary_path.clone().into()));
+    publisher(build, &env)?;
     let summary = read_json(&summary_path)?;
     if summary["outcome"] == "waiting" {
         // An input is not loaded yet: not ready, as a Silver load whose input has not loaded.
@@ -47,18 +65,23 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
             crate::gold_versions_commit::NOT_LOADED
         ));
         pipes::outcome("waiting", Some(&summary));
-        return Ok(());
+        return Ok(None);
     }
+    Ok(Some(summary))
+}
+
+/// Reports what `build` came to by its `summary`.
+///
+/// # Errors
+/// The summary names no outcome.
+pub(crate) fn report(build: &str, summary: Value) -> anyhow::Result<()> {
     let word = outcome_word(&summary)?;
     println!("gold-versions-lane {build} {}", summary_line(&summary));
     // `unchanged`: what the build would make is at the run's code version already. A rehearsal left the table as it was.
     let rebuilt = code_change::rebuild()?.filter(|_| summary["outcome"] == "unchanged");
     pipes::outcome(
         word,
-        Some(&code_change::settled(
-            with_findings(summary),
-            rebuilt.as_deref(),
-        )),
+        Some(&code_change::settled(summary, rebuilt.as_deref())),
     );
     Ok(())
 }

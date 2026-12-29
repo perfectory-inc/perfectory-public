@@ -14,10 +14,10 @@
 //! `MERGE` kept it (`WHEN MATCHED AND t.evidence_etag <> v.evidence_etag`): its snapshot pair stays
 //! the one it was first found under.
 //!
-//! The steward cycle (the AWS lane's `run-lineage-stewardship`) runs it after it folds the
-//! stewards' decisions, at the heads of its inputs, and loads the steward database from the handoff
-//! files it writes: one per unit (`<unit>.json`, `stewardship_domain::handoff`, the type the load
-//! parses), from the table's current rows after the commit (the takeover). It
+//! Its lane (`run-lineage-review-queue`) runs it when the lineage or a source moved, at the heads of
+//! its inputs, and loads the steward database from the handoff files it writes: one per unit
+//! (`<unit>.json`, `stewardship_domain::handoff`, the type the load parses), from the table's current
+//! rows after the commit (the takeover). It
 //! took the queue over from the Spark jobs `lineage_review_queue_to_gold` and
 //! `place_reference_queue_to_gold` on the verdict `takeover_equal` of 2026-11-25 (651 items of 시도
 //! 47 and 22,580 nationally, the same on both engines). A run before the lineage exists waits.

@@ -56,6 +56,7 @@ NAMES = {"gongzzang_member_import": "옛 공짱 회원 옮기기", "gongzzang_li
          "industrial_complex_edge_export": "산업단지 화면에 싣기", "map_edit_ledger": "지도에서 고친 기록 모으기",
          "gold_place_id_versions_build": "장소 번호 모으기", "parcel_registry": "필지 번호 모으기",
          "search_name_index_sync": "검색에 싣기", "lineage_stewardship": "바뀐 법정동 코드 모으기",
+         "lineage_review_queue": "사람이 볼 필지·주소 목록 만들기",
          "gold_parcel_marker_versions_build": "필지 표시 자리 모으기", "number_without_place": "장소를 못 찾은 번호 모으기"}
 LIVE = ("implemented", "partial")
 SEOUL = datetime.timezone(datetime.timedelta(hours=9))
