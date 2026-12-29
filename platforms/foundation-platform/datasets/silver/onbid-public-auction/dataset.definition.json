@@ -4,16 +4,6 @@
   "group": "onbid-public-auction-silver",
   "dependencies": [
     {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-onbid-real-estate-item",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each item (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
-    },
-    {
       "from": "silver-legal-dong-code-current",
       "to": "silver-onbid-real-estate-item",
       "relation": "feeds",
@@ -99,7 +89,6 @@
         "source-data-go-kr-onbid-to-silver-onbid-announcement-detail",
         "source-data-go-kr-onbid-to-silver-onbid-real-estate-item-detail",
         "source-data-go-kr-onbid-to-silver-onbid-item-bid-info",
-        "silver-legal-dong-code-change-to-silver-onbid-real-estate-item",
         "silver-legal-dong-code-current-to-silver-onbid-real-estate-item",
         "silver-legal-dong-code-to-silver-onbid-real-estate-item",
         "silver-parcel-boundary-to-silver-onbid-real-estate-item",

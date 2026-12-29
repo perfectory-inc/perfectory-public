@@ -85,7 +85,6 @@ mod tests {
 
     fn pins() -> PlacePins {
         PlacePins {
-            code_changes: 1,
             code_current: 2,
             dong_names: 3,
             parcels: 4,
@@ -100,16 +99,15 @@ mod tests {
     fn a_move_of_an_input_asks_about_the_rows_placed_by_it_and_no_others() {
         type Move = fn(&mut PlacePins);
         let kinds = [PlacedBy::Area, PlacedBy::Lot, PlacedBy::Address];
-        let cases: [(Move, &[PlacedBy]); 8] = [
+        let cases: [(Move, &[PlacedBy]); 7] = [
             (|pins| pins.code_current = 9, &kinds),
             (|pins| pins.dong_names = 9, &kinds),
             (|pins| pins.administrative_dongs = 9, &kinds),
             (|pins| pins.served_snapshot_id.push('x'), &kinds[1..]),
             (|pins| pins.titles = 9, &kinds[2..]),
             (|pins| pins.road_addresses = 9, &kinds[2..]),
-            // Another edition beside the served one, and a recorded change the codes in force do not follow yet.
+            // Another edition beside the served one.
             (|pins| pins.parcels = 9, &[]),
-            (|pins| pins.code_changes = 9, &[]),
         ];
         for (case, (change, asked)) in cases.into_iter().enumerate() {
             let mut moved = pins();
