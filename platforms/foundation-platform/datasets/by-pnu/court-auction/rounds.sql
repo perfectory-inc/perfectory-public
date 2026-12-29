@@ -16,17 +16,18 @@ WITH names AS (
     AND codes.owner_code = coalesce(rules.owner, rules.system)
     AND codes.group_code = rules.group
 ),
--- 사이트가 진행 중으로 올려 둔 물건. 적재가 필지를 찾지 못한 물건은 사이트가 적은 번호로 싣는다.
+-- 사이트가 진행 중으로 올려 둔 물건. 적재가 필지를 찾지 못한 물건은 사이트가 적은 번호로 싣는다. 지금 싣지 않는 사건은 여기서 빠진다.
 placed AS (
   SELECT * REPLACE (coalesce(pnu, CASE WHEN is_pnu(source_code_pnu_raw) THEN source_code_pnu_raw END) AS pnu)
-  FROM items
+  FROM items ANTI JOIN (SELECT court_office_code, case_no FROM closings WHERE kind = 'case') USING (court_office_code, case_no)
   WHERE item_in_progress_yn = 'Y' AND sale_date IS NOT NULL
 ),
+closed_files AS (SELECT file_hash FROM closings WHERE file_hash IS NOT NULL),
 -- 서류는 검사 표가 보여 주는 파일로 적은 것만 부른다(감정평가서는 내도 되는 쪽만 모은 파일). 사진으로 온 PDF 도 서류다. 서류든 사진이든 앞문이
--- 내지 않는 파일은 부르지 않는다.
+-- 내지 않는 파일과 지금 싣지 않는 파일은 부르지 않는다.
 shown_papers AS (
   SELECT sha256, {'sha256': shown_sha256, 'size_bytes': CAST(shown_size_bytes AS BIGINT)} AS shown FROM paper_checks
-  WHERE shown_sha256 IS NOT NULL AND NOT not_served(shown_sha256)
+  WHERE shown_sha256 IS NOT NULL AND NOT not_served(shown_sha256) AND shown_sha256 NOT IN (FROM closed_files)
 ),
 case_photos AS (
   SELECT court_office_code, case_no, list({
@@ -39,7 +40,7 @@ case_photos AS (
     'title': photos.title
   } ORDER BY photo_kind_code NULLS FIRST, sequence NULLS FIRST, photos.sha256) AS photos
   FROM photos LEFT JOIN shown_papers ON shown_papers.sha256 = photos.sha256
-  WHERE (media_format <> 'pdf' AND NOT not_served(photos.sha256)) OR shown IS NOT NULL
+  WHERE (media_format <> 'pdf' AND NOT not_served(photos.sha256) AND photos.sha256 NOT IN (FROM closed_files)) OR shown IS NOT NULL
   GROUP BY ALL
 ),
 registered_blocks AS (

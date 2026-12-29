@@ -233,6 +233,13 @@ steps:
           - sha256
           - shown_sha256
           - shown_size_bytes
+      closings:
+        table: silver.public_closing
+        columns:
+          - kind
+          - court_office_code
+          - case_no
+          - file_hash
       filings:
         table: silver.court_auction_case_filing
         columns:
@@ -301,6 +308,12 @@ steps:
           - building_name
           - print_address_raw
           - pnu
+      closings:
+        table: silver.public_closing
+        columns:
+          - kind
+          - court_office_code
+          - case_no
     sql: sale_results.sql
     columns: [sale_date, court_office_code, case_no, property_seq, item_seq, entry_json]
 sql: document.sql
