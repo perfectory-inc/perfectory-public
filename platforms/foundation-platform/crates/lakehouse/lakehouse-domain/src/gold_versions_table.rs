@@ -32,28 +32,11 @@ pub const GOLD_VERSIONS_REMOVAL_COLUMN: &str = "row_state";
 /// other 시도's appended files by manifest bounds, and compaction merges files across versions,
 /// which a partition per commit (`source_snapshot_id`) would forbid.
 pub const GOLD_VERSIONS_PNU_PARTITION: &str = "truncate(2, pnu)";
-/// The replaced Golds whose versions are kept per place: `place_id` stands in the key where `pnu` stood.
-///
-/// A parcel number is the place's label and changes while the place stands, so a table keyed by it moves every row of
-/// a renumbered 동. `pnu` stays the label column, and with it the partition and the order of the files.
-// shortcut: named one by one while the by-PNU tables move; the list and the PNU key go with the last of them.
-const KEYED_BY_PLACE: &[&str] = &[
-    "gold.building_panel",
-    "gold.parcel_boundary_served",
-    "gold.parcel_building_permits",
-    "gold.parcel_court_auction",
-    "gold.parcel_demolitions",
-    "gold.parcel_energy",
-    "gold.parcel_factories",
-    "gold.parcel_marker",
-    "gold.parcel_ownership",
-    "gold.parcel_panel",
-    "gold.parcel_public_auction",
-    "gold.parcel_real_transaction",
-    "gold.parcel_register_masters",
-    "gold.parcel_sub_parcels",
-    "gold.unit_price",
-];
+/// A parcel table's place, by which its versions are kept: the number beside it is the place's label.
+pub const PLACE_ID_COLUMN: &str = "place_id";
+/// The 법정동 a parcel table's place was born in, which nothing moves: its leading digits say in which 시도 and part a row is
+/// built and packed.
+pub const PLACE_UNIT_COLUMN: &str = "place_unit";
 /// The partition column a replaced Gold has per commit, which its versions table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
 /// The replaced Golds whose versions table has no partition: not keyed by PNU, partitioned per
@@ -104,9 +87,20 @@ pub fn gold_versions_table(
     if replaced.layer != LakehouseLayer::Gold || key.is_empty() {
         return Err(format!("{name} is not a keyed Gold table"));
     }
+    // A parcel number is its place's label and changes while the place stands, so a table keyed by it would move every
+    // row of a renumbered 동: the place stands in the key where the number did. The number stays the label column, and with
+    // it the partition and the order of the files. Only the table that says whose place a number is, is the number's own.
     let by_pnu = key.first() == Some(&"pnu");
-    let key = if by_pnu && KEYED_BY_PLACE.contains(&name.as_str()) {
-        leak_slice([&["place_id"][..], &key[1..]].concat())
+    let key = if by_pnu && name != crate::lakehouse::GOLD_PLACE_NUMBER.table_name {
+        if let Some(missing) = [PLACE_ID_COLUMN, PLACE_UNIT_COLUMN]
+            .iter()
+            .find(|name| !replaced.columns.iter().any(|column| column.name == **name))
+        {
+            return Err(format!(
+                "{name} is keyed by the parcel number and has no {missing}: its versions are its place's"
+            ));
+        }
+        leak_slice([&[PLACE_ID_COLUMN][..], &key[1..]].concat())
     } else {
         key
     };
@@ -273,8 +267,7 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// constants, not by a kind line (`by_pnu_lanes`), as is the building panel, whose building lane
 /// names it. The steward queue is read by the steward database through its handoff, which the
 /// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
-/// id): every kind row's `place_id` is read from the bridge (`place_id_join`), so they switch with
-/// that one reader; the release's numbers are read by the parcel lane's index bake and, as the door of the place, by the kinds kept per place. The industrial-complex catalog is read whole by the canonical load and the
+/// id); its numbers are read by the parcel lane's index bake and, as the door of the place, by every table of the parcels. The industrial-complex catalog is read whole by the canonical load and the
 /// profile and edge exports. The served administrative and
 /// complex boundaries are read by their tile bakes and the map-edit fold lane. The search names are read by the search index's sync alone. The places' filter
 /// attributes are read by the place list and count, the parcels' marker points by the listings' map, and the
@@ -355,6 +348,8 @@ mod tests {
     const BY_PNU: &[LakehouseColumn] = &[
         column("pnu", "string", true),
         column("things_json", "string", true),
+        column("place_id", "string", false),
+        column("place_unit", "string", false),
         column("row_digest", "string", true),
         column("source_snapshot_id", "string", true),
     ];
@@ -367,7 +362,7 @@ mod tests {
         assert_eq!(
             table.current_row_latest(),
             Some(LakehouseCurrentRowLatest {
-                key: &["pnu"],
+                key: &["place_id"],
                 newest_first: &["version_seq"],
                 removal_column: Some("row_state"),
                 not_content: &[],
@@ -389,7 +384,7 @@ mod tests {
             table.quality_gates,
             [
                 "append_only",
-                "(pnu, version_seq) unique",
+                "(place_id, version_seq) unique",
                 "of the current rows: one row per key"
             ]
         );
@@ -398,10 +393,9 @@ mod tests {
 
     /// The number is a label of the row: the partition and the order of the files are still by it.
     #[test]
-    fn a_gold_kept_per_place_is_keyed_by_the_place_and_laid_out_by_its_number() -> Result<(), String>
-    {
-        let mut placed = replaced(&["pnu", "building_id"], BY_PNU, &["source_snapshot_id"]);
-        placed.table_name = crate::TableName::new(KEYED_BY_PLACE[0]);
+    fn a_parcels_gold_is_keyed_by_the_place_and_laid_out_by_its_number() -> Result<(), String> {
+        const NO_PLACE: &[LakehouseColumn] = &[column("pnu", "string", true)];
+        let placed = replaced(&["pnu", "building_id"], BY_PNU, &["source_snapshot_id"]);
         let table = gold_versions_table(&placed)?;
         assert_eq!(
             table.current_row_latest().map(|latest| latest.key),
@@ -412,6 +406,14 @@ mod tests {
         assert!(table
             .quality_gates
             .contains(&"(place_id, building_id, version_seq) unique"));
+        // One that does not carry its place is refused.
+        assert!(gold_versions_table(&replaced(&["pnu"], NO_PLACE, &[])).is_err());
+        // The table that says whose place a number is stays the number's.
+        let numbers = gold_versions_table(&crate::lakehouse::GOLD_PLACE_NUMBER)?;
+        assert_eq!(
+            numbers.current_row_latest().map(|latest| latest.key),
+            Some(["pnu"].as_slice())
+        );
         Ok(())
     }
 

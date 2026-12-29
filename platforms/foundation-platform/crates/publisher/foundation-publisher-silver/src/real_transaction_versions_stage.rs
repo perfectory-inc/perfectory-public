@@ -311,14 +311,6 @@ impl KindVersionsStage for RealTransactionKind {
         Vec::new()
     }
 
-    fn carries_place_id(&self) -> bool {
-        true
-    }
-
-    fn by_place(&self) -> bool {
-        true
-    }
-
     #[allow(clippy::too_many_lines)] // each input, once, in the order the placement reads them
     fn spool_more(
         &self,
