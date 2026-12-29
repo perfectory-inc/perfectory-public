@@ -330,7 +330,7 @@ class ACodeChange(unittest.TestCase):
 
             real = module.sido_partitions.environment
             with mock.patch.object(module.sido_partitions, "environment",
-                                   lambda lane, parts, only="": envs.append(parts) or real(lane, parts, only)):
+                                   lambda lane, parts, *asked: envs.append(parts) or real(lane, parts, *asked)):
                 result, *_ = base.ran_through_its_contract(job, collect, instance=on, tags=every,
                                                            patched={"rebuild_branches": lambda *_: {}})
             self.assertTrue(result.success)

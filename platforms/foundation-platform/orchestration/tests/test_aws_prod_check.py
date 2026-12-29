@@ -1381,6 +1381,22 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, _ = self.launch({"lane": "complex_document_facts", "reason": "the next 360"}, today=today, jobs=[job])
             self.assertEqual(code == 0, launched, before)
 
+    def test_the_closing_lane_is_told_one_thing_which_no_tag_names(self):
+        job, sale = "public_closing_job", {"cltr_mng_no": "9999-1"}
+        code, output, sent = self.launch({"lane": "public_closing", "close": sale, "reason": "asked"}, jobs=[job])
+        params = sent[-1]["variables"]["params"]
+        self.assertEqual((code, json.loads(params["runConfigData"]["ops"]["public_closing"]["config"]["request"])),
+                         (0, {"close": sale}))
+        tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
+        self.assertEqual(tags[prod_check.collect_lane.APPROVED_TAG], "asked")
+        self.assertNotIn("9999-1", json.dumps(tags) + str(output))
+        for wrong in ({"close": sale, "open": sale}, {"close": {}}, {"close": "9999-1"}, {"open": {"case": "9999-1"}},
+                      {"open": {"cltr_mng_no": 1}}):
+            code, _, sent = self.launch({"lane": "public_closing", "reason": "asked"} | wrong, jobs=[job])
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
+        code, _, _ = self.launch({"lane": "deals_sync", "close": sale, "reason": "asked"}, jobs=["deals_sync_job"])
+        self.assertEqual(code, prod_check.REFUSED)
+
     def test_an_entry_of_some_tables_asks_dagster_for_those_tables_alone(self):
         for lane, chosen in (("silver_refresh_hub_lane_family", [
                 {"path": ["iceberg", "silver", "building_register_closed_main"]},
