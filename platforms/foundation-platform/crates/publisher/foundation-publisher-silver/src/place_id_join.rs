@@ -63,47 +63,6 @@ pub fn leave_current_places(
     Ok(())
 }
 
-/// Leaves `into(pnu, code)`: every code the place standing under each `pnu` of the table `places`
-/// has held, its own among them.
-///
-/// # Errors
-/// As [`leave_current_places`], for the registry and the bridge.
-pub fn leave_codes_of_places(
-    connection: &Connection,
-    source: &Source<'_>,
-    places: &str,
-    into: &str,
-) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE {into} (pnu VARCHAR, code VARCHAR);"
-    ))?;
-    for region in regions(connection, source)? {
-        let registry = current_lines_sql(
-            connection,
-            source,
-            PLACES_SOURCE,
-            &["place_id", "status", "current_code"],
-            &region,
-        )?;
-        let lines = current_lines_sql(
-            connection,
-            source,
-            BRIDGE_SOURCE,
-            &["place_id", "code"],
-            &format!("{region} AND place_id IN (SELECT place_id FROM asked_places)"),
-        )?;
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE asked_places AS \
-               SELECT current_code AS pnu, place_id FROM ({registry}) \
-               WHERE status = 'current' AND current_code IN (SELECT pnu FROM {places}); \
-             INSERT INTO {into} SELECT DISTINCT p.pnu, l.code \
-               FROM ({lines}) l JOIN asked_places p USING (place_id); \
-             DROP TABLE asked_places;"
-        ))?;
-    }
-    Ok(())
-}
-
 /// The predicate of each region of the parcel unit the registry at `source` holds.
 fn regions(connection: &Connection, source: &Source<'_>) -> anyhow::Result<Vec<String>> {
     let scopes = connection

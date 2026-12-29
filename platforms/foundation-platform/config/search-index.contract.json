@@ -76,7 +76,6 @@
  "nearby_reason": "GET /v1/places/{place_id}/nearby answers what is near a parcel, computed when asked: twenty thousand points are a millisecond's work, and a document of them for each of 39.9 million parcels was 24 GB to bake again whenever one file of facilities moved. A file of its own (serving_files.nearby), written by the lane nearby_facilities_sync, holds the facilities at their points, the stores counted by the point they stand at and the highway access points by the 시군구 in force; the parcel's point is the parcels' copy's (parcels.markers). The stores counted are those within 500 metres of the parcel's point by distance, not those of a grid's cells, whose number jumped when the point moved three metres. The kinds, the distance, the tie and the reach are foundation-publisher-silver nearby_facilities', which the lane and the service both read.",
  "factory_points": {
   "factories": "gold.factory_industry",
-  "parcels": "gold.parcel_factory",
   "points_table": "factory_points",
   "regions_table": "factory_regions"
  },
