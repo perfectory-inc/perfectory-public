@@ -7,6 +7,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./index.ts",
+    "./again": "./again.ts",
     "./fake-issuer": "./fake-issuer.ts"
   },
   "scripts": {

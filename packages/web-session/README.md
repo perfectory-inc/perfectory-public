@@ -16,6 +16,9 @@ const opened = await members.open(cookie); // before every call to a service: op
 - `endAll(person)` ends every browser's session of one person. A turned-off account needs it: turned on again, Zitadel
   takes its old refresh tokens.
 
+`@perfectory/web-session/again` is apart from that and runs in a browser too: it asks once more, by the same
+`Idempotency-Key`, what got no whole answer because the network changed or the server it went to had started anew.
+
 `pnpm test` needs a PostgreSQL in `DATABASE_URL`, whose two tables it empties:
 
 ```bash

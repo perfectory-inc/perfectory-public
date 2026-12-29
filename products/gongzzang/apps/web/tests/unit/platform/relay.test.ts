@@ -247,6 +247,28 @@ describe("a call that is let by", () => {
     expect(web.end).not.toHaveBeenCalled();
   });
 
+  it("sends once more, whole, what has a key when the service gave no answer", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const body = JSON.stringify({ text: "합성" });
+    const say = (headers: Record<string, string>) =>
+      ask("POST", "/v1/me/conversations/x/messages", {
+        body,
+        headers: { ...headers, "content-length": String(Buffer.byteLength(body)) },
+      });
+    upstream.mockRejectedValueOnce(new TypeError("fetch failed"));
+    expect((await say({ "idempotency-key": "k" })).status).toBe(200);
+    for (const call of [0, 1]) {
+      expect(new TextDecoder().decode(await sentBody(call))).toBe(body);
+      expect(new Headers(upstream.mock.calls[call]?.[1]?.headers).get("idempotency-key")).toBe("k");
+    }
+    upstream.mockClear().mockRejectedValue(new TypeError("fetch failed"));
+    expect((await say({})).status).toBe(502);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    upstream.mockClear().mockRejectedValue(new DOMException("late", "TimeoutError"));
+    expect((await say({ "idempotency-key": "k" })).status).toBe(504);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
   it("ends the session whose new token is refused too", async () => {
     upstream.mockResolvedValue(new Response(null, { status: 401 }));
     expect((await ask("GET", "/v1/me")).status).toBe(401);

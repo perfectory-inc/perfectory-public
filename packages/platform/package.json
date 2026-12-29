@@ -23,6 +23,9 @@
   "peerDependencies": {
     "@tanstack/react-query": "^5.102.8"
   },
+  "dependencies": {
+    "@perfectory/web-session": "workspace:*"
+  },
   "devDependencies": {
     "@biomejs/biome": "2.5.12",
     "@hey-api/openapi-ts": "0.99.0",

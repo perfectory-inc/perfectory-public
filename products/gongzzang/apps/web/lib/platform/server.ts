@@ -1,5 +1,6 @@
 import { clientFor } from "@perfectory/platform";
 import type { Service } from "@perfectory/platform/relay";
+import { asked } from "@perfectory/web-session/again";
 import { env } from "@/lib/env";
 import { currentMember, type Member, members, renewed } from "@/lib/session/members";
 import { streamOf } from "./body";
@@ -42,14 +43,16 @@ async function send(address: string, { body, ...init }: Call, token?: string): P
     () => cut.abort(new DOMException("the service took too long", "TimeoutError")),
     TIMEOUT_MS,
   );
-  const answer = await fetch(address, {
-    ...init,
-    headers,
-    cache: "no-store",
-    redirect: "manual",
-    signal: cut.signal,
-    ...(body instanceof Uint8Array ? { body: streamOf(body), duplex: "half" } : { body }),
-  } as RequestInit);
+  const answer = await asked(headers, () =>
+    fetch(address, {
+      ...init,
+      headers,
+      cache: "no-store",
+      redirect: "manual",
+      signal: cut.signal,
+      ...(body instanceof Uint8Array ? { body: streamOf(body), duplex: "half" } : { body }),
+    } as RequestInit),
+  );
   if (isNews(answer)) clearTimeout(late);
   return answer;
 }
