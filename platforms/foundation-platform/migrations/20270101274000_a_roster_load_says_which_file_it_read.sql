@@ -1,6 +1,7 @@
 -- The newest file whose rows the load read, null before this. A file loaded again can add rows, which moves the
 -- watermark (when the rows were written): counted by it, one file was two, and an office it left out was closed.
--- The loads before this name no file and count for none: an office they left out waits for two files more.
+-- The loads before this name no file: they count by the watermark among themselves, as they did, and never with a named
+-- one, which may be the same file.
 SET LOCAL lock_timeout = '10s';
 
 ALTER TABLE member.real_estate_broker_lookup_load ADD COLUMN office_file text;
@@ -29,7 +30,9 @@ SELECT o.organization_id, o.kind, o.sigungu_code, o.registration_number, s.stand
                 WHEN r.closed THEN 'closed'
                 WHEN r.closed IS NOT NULL THEN 'paused'
                 -- Two files in a row have left it out, and it did not move to another district.
-                WHEN 2 <= (SELECT count(DISTINCT l.office_file) FROM member.real_estate_broker_lookup_load l
+                WHEN 2 <= (SELECT greatest(count(DISTINCT l.office_file),
+                                           count(DISTINCT l.office_watermark) FILTER (WHERE l.office_file IS NULL))
+                              FROM member.real_estate_broker_lookup_load l
                             WHERE l.completes_load AND l.id >= g.load_id)
                  AND NOT EXISTS (SELECT FROM member.real_estate_broker_office moved
                                   WHERE moved.registration_key = g.registration_key
