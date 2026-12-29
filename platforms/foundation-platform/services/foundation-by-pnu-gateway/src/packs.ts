@@ -72,6 +72,8 @@ export interface PackPlan {
   lane: ServedLane;
   /// The `DATA_THROUGH_HEADER` of the lane's answers; empty when no source dataset has a day.
   dataThrough: string;
+  /// The newest revision of the closed file whose cases none of the packs' documents names (`closedPlaces`).
+  closedRevision: number;
   /// Whether pack heads come from and go to the colo's edge cache: every published state, never
   /// a cut-over preview, whose gate measures first reads from R2
   /// (`cold_reads_not_from_r2_max_share`) and whose generation is not yet published.
@@ -183,6 +185,8 @@ export function parseSectionPacks(raw: unknown, patchCeiling: number, lane: Serv
     fingerprint: `${lane.cacheScope}packs-g${sections.map((section) => section.generation).join(".")}-p${named.join(".")}`,
     lane,
     dataThrough: dataThrough(block.reflected_editions),
+    // One that is no count opens nothing.
+    closedRevision: isCount(block.closed_revision) ? block.closed_revision : 0,
     edgeHeads: true,
   };
 }
@@ -227,6 +231,7 @@ export function previewPlan(
     }`,
     lane,
     dataThrough: "",
+    closedRevision: 0,
     edgeHeads: false,
   };
 }

@@ -65,6 +65,8 @@ pub struct PublishConfig {
     /// The day the Gold snapshot reflects each source dataset through
     /// (`PartitionStates::reflected_editions`).
     pub editions: BTreeMap<String, Option<NaiveDate>>,
+    /// What the bake counted (`SectionPacksState::closed_revision`).
+    pub closed_revision: Option<u64>,
 }
 
 /// The numbers the published Gold pins (`super::numbers`).
@@ -126,6 +128,13 @@ impl PublishConfig {
             change_set,
             numbers: None,
             editions: BTreeMap::new(),
+            closed_revision: env("CLOSED_REVISION")?
+                .map(|revision| {
+                    revision
+                        .parse()
+                        .context("CLOSED_REVISION is a whole number")
+                })
+                .transpose()?,
         })
     }
 
@@ -300,6 +309,8 @@ pub async fn publish(
             Some((dataset.clone(), day))
         })
         .collect();
+    // Never the live state's: what another Gold left out says nothing of this one.
+    state.closed_revision = config.closed_revision;
     let published_at_utc = manifest_publish::now();
     let snapshot_pins = SnapshotPins::for_output(&config.output).await?;
     state.reflected_gold_snapshot_tag = Some(
@@ -658,6 +669,7 @@ async fn base(
                 reflected_gold_iceberg_snapshot_id: snapshot.to_owned(),
                 reflected_gold_snapshot_tag: None,
                 reflected_editions: BTreeMap::new(),
+                closed_revision: None,
                 document_count: expected,
                 sections: contract
                     .iter()

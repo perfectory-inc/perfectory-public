@@ -54,6 +54,7 @@ struct Lane {
     release: PathBuf,
     /// The day the Gold of the next publish reflects each source dataset through.
     editions: std::collections::BTreeMap<String, Option<chrono::NaiveDate>>,
+    closed_revision: Option<u64>,
 }
 
 impl Drop for Lane {
@@ -223,6 +224,7 @@ impl Lane {
             work,
             release,
             editions: std::collections::BTreeMap::new(),
+            closed_revision: None,
         })
     }
 
@@ -282,6 +284,7 @@ impl Lane {
             change_set,
             numbers: None,
             editions: self.editions.clone(),
+            closed_revision: self.closed_revision,
         };
         publish::publish(&config, &self.store, &self.gateway.uri()).await
     }
@@ -757,7 +760,7 @@ async fn a_patch_must_hold_exactly_its_change_set() -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()> {
     let rows = vec![spark_row()?, empty_row(PNU_B)];
-    let lane = Lane::serving_objects("rebake", &rows).await?;
+    let mut lane = Lane::serving_objects("rebake", &rows).await?;
     lane.cut_over(&rows).await?;
     let documents = vec![sections::DOCUMENTS.to_owned()];
     let rebaked = lane
@@ -811,8 +814,10 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
     );
     assert!(matches!(lane.answer(PNU_B).await?, Resolved::Tombstone));
 
-    // An empty change set: no summaries, only the reflected snapshot moves.
+    // An empty change set: no summaries, only the reflected snapshot moves, and what this bake counted of the closings.
     let before = lane.live().await?.section_packs.context("packs")?;
+    assert_eq!(before.closed_revision, None);
+    lane.closed_revision = Some(7);
     let empty = write_change_set(
         &lane.work,
         (NEXT_SNAPSHOT, LATER_SNAPSHOT),
@@ -824,6 +829,7 @@ async fn a_new_generation_is_served_and_patches_follow_it() -> anyhow::Result<()
         .publish_with(None, LATER_SNAPSHOT, 1, Some(empty))
         .await?;
     assert_eq!(reflected.reflected_gold_iceberg_snapshot_id, LATER_SNAPSHOT);
+    assert_eq!(reflected.closed_revision, Some(7));
     assert_eq!(
         (reflected.sections.clone(), reflected.patches.clone()),
         (before.sections, before.patches)
