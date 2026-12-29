@@ -36,7 +36,7 @@ use crate::{
 pub(super) fn whole_table_bounds(
     table: &str,
     base: Option<&versions::Base>,
-    (current_records, keys_changed): (u64, u64),
+    (current_records, diff): (u64, &versions::Diff),
     max_loss: f64,
     renumbered: Option<&versions::Renumbered>,
     explain: impl FnOnce() -> anyhow::Result<Option<String>>,
@@ -48,7 +48,11 @@ pub(super) fn whole_table_bounds(
     match judge(
         table,
         None,
-        (base.current_records, current_records, keys_changed),
+        (
+            base.current_records.saturating_sub(diff.ended),
+            current_records,
+            diff.keys(),
+        ),
         max_loss,
         renumbered,
         explain,

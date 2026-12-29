@@ -41,7 +41,7 @@ pub const CODES_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT.table_name;
 
 /// The spool of the standing places, each with the number it shows, and the one of every number with its place.
-pub(crate) const SERVED: &str = "served";
+pub const SERVED: &str = "served";
 pub(crate) const NUMBERS: &str = "numbers";
 
 /// [`other_codes_sql`] of the read, and the numbers it adds: each no place has held as written, with the one place that has

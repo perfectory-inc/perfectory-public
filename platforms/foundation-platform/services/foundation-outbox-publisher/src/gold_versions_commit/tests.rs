@@ -208,6 +208,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         added: 1,
         changed: 1,
         removed: 1,
+        ended: 0,
         current_in_range: 3,
         by_group: BTreeMap::from([("99".to_owned(), [3, 3])]),
     };
@@ -215,6 +216,20 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
     // a (1) stays, b 2 -> 9, c (3) leaves, d (4) arrives: 1 + 9 + 4.
     assert_eq!((rows, sum, current), (3, 14, 3));
     assert_eq!(fingerprint_text((rows, sum)), "rows:3;digest_sum:14");
+    Ok(())
+}
+
+/// Of the rows a build no longer holds, those of a merged or closed lot went with it; one of a place that stands was lost.
+#[test]
+fn a_removed_row_is_ended_only_with_its_place() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    connection.execute_batch(
+        "CREATE TABLE standing AS SELECT * FROM (VALUES ('stands'), ('changes')) AS t(place_id);
+         CREATE TABLE appended AS SELECT * FROM (VALUES
+             ('merged', 'removed'), ('stands', 'removed'), (NULL, 'removed'), ('changes', 'changed'), ('new', 'added')
+         ) AS t(place_id, change);",
+    )?;
+    assert_eq!(ended(&connection, "standing")?, 1);
     Ok(())
 }
 
@@ -668,6 +683,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         added: 0,
         changed: 1,
         removed: 0,
+        ended: 0,
         current_in_range: 2,
         by_group: BTreeMap::from([("99".to_owned(), [2, 2])]),
     };
@@ -676,6 +692,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         added: 1,
         changed: 0,
         removed: 1,
+        ended: 0,
         current_in_range: 1,
         by_group: BTreeMap::from([("99".to_owned(), [1, 1])]),
     };
