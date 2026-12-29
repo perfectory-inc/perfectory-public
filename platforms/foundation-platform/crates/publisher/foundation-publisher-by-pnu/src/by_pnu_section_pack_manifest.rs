@@ -48,6 +48,10 @@ pub struct SectionPacksState {
     /// reflects. A dataset whose loads record no edition is not here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reflected_editions: BTreeMap<String, NaiveDate>,
+    /// The newest revision of `silver.public_closing` whose closed sales no served document names: the door shows again
+    /// the places a sale closed by then had closed. Only a lane of sales has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_revision: Option<u64>,
     /// PNUs that answer.
     pub document_count: u64,
     pub sections: Vec<SectionState>,
@@ -387,6 +391,7 @@ pub mod tests {
             reflected_gold_iceberg_snapshot_id: "999990000000000001".to_owned(),
             reflected_gold_snapshot_tag: None,
             reflected_editions: BTreeMap::new(),
+            closed_revision: None,
             document_count: 2,
             sections: lane
                 .section_packs()?
