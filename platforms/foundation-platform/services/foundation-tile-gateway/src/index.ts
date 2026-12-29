@@ -1,6 +1,6 @@
 import { Compression, PMTiles, ResolvedValueCache, TileType, type RangeResponse, type Source } from "pmtiles";
 import { corsHeaders, parseAllowedOrigins, preflight } from "@perfectory/edge-worker/cors";
-import { editionPolicy, servedEdition } from "@perfectory/edge-worker/edition";
+import { edition as editionFile, editionPolicy } from "@perfectory/edge-worker/edition";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
 
@@ -185,7 +185,7 @@ async function admit(request: Request, env: Env): Promise<Response | Admitted> {
 /// it throws where the edition or its list cannot be read.
 async function editionParcels(bucket: Admitted["bucket"], env: Env, ctx: ExecutionContext) {
   const lake = env[editionPolicy.r2_binding];
-  const edition = await servedEdition({
+  const edition = await editionFile.served({
     read: async () => {
       if (typeof lake !== "object" || !("get" in lake)) throw new Error("the edition's bucket is not bound");
       const file = await lake.get(editionPolicy.object_key);
