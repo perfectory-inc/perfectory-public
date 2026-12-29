@@ -1605,7 +1605,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         def urlopen(request, timeout):
             asked = json.loads(request.data)
             answer = {prod_check.STALE_QUERY: {"assetNodes": nodes},
-                      prod_check.INSTIGATORS_QUERY: {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": []}},
+                      prod_check.INSTIGATORS_QUERY: {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": [
+                          {"name": "r", "location": {"name": "l"}}]}},
                       prod_check.RUNS_QUERY: {"runsOrError": {"__typename": "Runs", "results": []}}}.get(asked["query"])
             if asked["query"] == prod_check.PARTITIONS_QUERY:
                 name = asked["variables"]["key"]["path"][0]
@@ -1618,6 +1619,15 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                   for line in lines if "lane" in line and "downstream_of" not in line}
         # A map's new prefix is a day's input, and no approval waits for a collector's first run.
         self.assertEqual(listed, {cut: (["cut"], "v5", None), mixed: (["moved", "new"], "v5", ["new"])})
+
+    def test_a_webserver_without_its_code_server_is_unfinished_not_a_deployment_that_owes_nothing(self):
+        away = {"assetNodes": [], "repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": []}}
+        for name in ("code-changed-lanes", "lanes-unproven", "instigators"):
+            with self.subTest(name):
+                code, lines = run([name, "{}"], clients={"ecs": Ecs()},
+                                  urlopen=lambda request, timeout: Answer(json.dumps({"data": away}).encode()))
+                self.assertEqual((code, len(lines), lines[0]["ok"]), (prod_check.FAILED, 1, False))
+                self.assertIn("unfinished", lines[0])
 
     def test_code_changed_lanes_lists_each_lane_stale_for_its_own_code_with_a_national_run_s_price(self):
         # Owner 2026-12-17: the January list, each lane a code change holds, priced from its newest successful run.

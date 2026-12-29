@@ -496,6 +496,15 @@ def graphql(context, query, variables, url=None):
     return answer.get("data") or {"errors": answer.get("errors")}
 
 
+def asset_nodes(context, query, url):
+    """Every asset `query` lists. While the code server is replaced the webserver lists none, without an error: read as
+    an answer, that says no lane is owed a build."""
+    nodes = graphql(context, query, {}, url).get("assetNodes")
+    if not nodes:
+        raise Unfinished("the Dagster webserver holds no asset: its code server is away; read again in a few minutes")
+    return nodes
+
+
 def runs_of(context, run_filter, limit, url=None):
     data = graphql(context, RUNS_QUERY, {"filter": run_filter, "limit": limit}, url)
     runs = data.get("runsOrError") or {}
@@ -650,7 +659,7 @@ def code_changed_lanes(args, context):
     plan's totals on the summary, and the deployment's sensors and schedules with their states (`instigators`)."""
     lanes = context.contract["collect"]["lanes"]
     url = webserver(context)
-    nodes = (graphql(context, STALE_QUERY, {}, url).get("assetNodes")) or []
+    nodes = asset_nodes(context, STALE_QUERY, url)
     # What starts a lane is its job's definition (collect_lane.contract fills it in; the contract does not state it).
     declared = collect_lane.contract()["collect"]["lanes"]
     changed, first, assets_of, partitions = {}, {}, {}, {}
@@ -1281,7 +1290,7 @@ def instigator_states(context, url):
     """(kind, name, its repository selector, its state id, status, code default, whether it can start a run) of each
     schedule and sensor in every repository the webserver holds: every schedule can, a sensor with a target can."""
     answer = graphql(context, INSTIGATORS_QUERY, {}, url).get("repositoriesOrError") or {}
-    if answer.get("__typename") != "RepositoryConnection":
+    if not answer.get("nodes"):  # an empty list too: its code server is away (asset_nodes)
         raise Unfinished(f"Dagster did not list its repositories: {answer.get('message') or answer}")
     for node in answer["nodes"]:
         where = {"repositoryLocationName": node["location"]["name"], "repositoryName": node["name"]}
@@ -1779,7 +1788,7 @@ CHECKS = {
                                 "retry", *public_closing.WORDS)),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
-    "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators, has_built), ()),
+    "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, asset_nodes, webserver, runnable_instigators, has_built), ()),
     "logs-query": (logs_query, ("log_group", "contains", "stream", "minutes", "limit")),
     "metric-stats": (metric_stats, ("namespace", "metric", "dimensions", "stats", "minutes", "period")),
     "asset-checks": (asset_checks, ("table", "lane", "check", "limit")),

@@ -3,7 +3,7 @@ by default, and nobody saw it until the data API that reads it was raised): each
 succeeded (no asset of its job was built, or Dagster holds no asset of it) or whose sensors that start it
 (LANE_SENSORS) are not all running, with their states and code defaults (dagster.automation.paused sets every default
 of a lane while it holds), then the lists of both. It reads; no arguments. Its own module because prod_check.py
-is at the file line limit; prod_check hands it its GraphQL and instigator readers."""
+is at the file line limit; prod_check hands it its asset and instigator readers."""
 
 # Each lane's newest materializations: the one query lanes-unproven reads.
 QUERY = """query Lanes {
@@ -14,11 +14,11 @@ QUERY = """query Lanes {
 LANE_SENSORS = ("_automation", "_files_automation", "_inputs")
 
 
-def rows(context, graphql, webserver, runnable_instigators, has_built):
+def rows(context, asset_nodes, webserver, runnable_instigators, has_built):
     url = webserver(context)
     lanes = context.contract["collect"]["lanes"]
     assets, done = {}, set()
-    for node in graphql(context, QUERY, {}, url).get("assetNodes") or []:
+    for node in asset_nodes(context, QUERY, url):
         for job in node.get("jobNames") or []:
             lane = job.removesuffix("_job")
             if job.endswith("_job") and lane in lanes:
