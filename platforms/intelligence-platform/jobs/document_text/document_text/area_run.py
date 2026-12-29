@@ -100,6 +100,12 @@ def changes(table: AreaTable, official: float) -> bool:
     return any(abs(total - official) <= 1.0 for total in table.replaced)
 
 
+def anothers(table: AreaTable, official: float, others: list[dict]) -> bool:
+    """Whether the table is of a complex whose notices hold this file too: its total is nearer that one's official area."""
+    off = abs(table.total - official)
+    return off > 1.0 and not changes(table, official) and any(abs(table.total - other["official_area_m2"]) < off for other in others)
+
+
 def wordless(texts: list[str]) -> bool:
     """Whether most pages gave no words: they are pictures, or their letters come out as others."""
 
@@ -123,17 +129,18 @@ def plan_of(texts: list[str], table: AreaTable, rows: re.Pattern[str]) -> str:
     return PLAN[rows if not titles else LAND_USE if titles[-1].startswith("토지이용계획") else ZONES]
 
 
-def read_table(pdf: Path, texts: list[str], official: float, rows: re.Pattern[str] = LAND_USE) -> dict:
+def read_table(pdf: Path, texts: list[str], official: float, others: list[dict], rows: re.Pattern[str] = LAND_USE) -> dict:
     """What one document's tables say of the complex: `read`, one of NEWER_PLAN, or why neither."""
     readings = page_tables(pdf, texts, rows)
     if rows is ZONES:
         readings = [[(page, list(map(upright, grids))) for page, grids in reading] for reading in readings]
     found, fallen = standing_tables(readings, rows)
     printed = any(says_the_whole(reading, official, rows) for reading in readings) or any(abs(table.total - official) <= 1.0 for table in fallen)
-    found.sort(key=lambda entry: (not changes(entry[1], official), abs(entry[1].total - official)))
-    nearest = found[0][1].total if found else 0.0
+    own = [entry for entry in found if not anothers(entry[1], official, others)]
+    own.sort(key=lambda entry: (not changes(entry[1], official), abs(entry[1].total - official)))
+    nearest = own[0][1].total if own else 0.0
     for outcome, total in (("read", official), ("newer_plan_other_area", nearest)):
-        whole = whole_complex(found, total)
+        whole = whole_complex(own, total)
         if whole and abs(total - official) <= official * NEARLY:
             page, table = whole
             listed = [asdict(row) for row in table.rows]
@@ -238,12 +245,12 @@ def read_complex(plan: dict, excerpts: Path) -> dict:
                         listed = bool(pages)
                         industries = {**note, "excerpt": excerpt_of(pdf, texts, pages, excerpts)}
                 if settled is None:
-                    found = read_table(pdf, texts, plan["official_area_m2"])
+                    found = read_table(pdf, texts, plan["official_area_m2"], attachment["others"])
                     of_zones = {"outcome": "no_table"}
                     if found.get("plan") == PLAN[ZONES] and found["outcome"] == "read":  # its 구역 are named as 용지
                         found, of_zones = of_zones, found
                     elif zones is None and found["outcome"] not in ("read", *NEWER_PLAN):
-                        of_zones = read_table(pdf, texts, plan["official_area_m2"], ZONES)
+                        of_zones = read_table(pdf, texts, plan["official_area_m2"], attachment["others"], ZONES)
                     if zones is None and of_zones["outcome"] in ("read", *NEWER_PLAN):
                         zones = {**note, **with_excerpt(of_zones, pdf, texts, excerpts)}
                     found = with_excerpt(found, pdf, texts, excerpts)

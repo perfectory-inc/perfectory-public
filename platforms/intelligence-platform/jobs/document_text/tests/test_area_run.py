@@ -73,6 +73,16 @@ class AreaRunTest(unittest.TestCase):
         self.assertEqual((line["before"][0]["outcome"], line["before"][0]["total_m2"]), ("newer_plan_other_area", 1100.0))
         self.assertEqual(line["before"][0]["replaced_m2"], [1000.0])
 
+    def test_a_table_nearer_another_complexs_area_is_not_its_newer_plan(self) -> None:
+        neighbours = [["구분", "면적"], ["합계", "1,100"], ["산업시설용지", "700"], ["공공시설용지", "400"]]
+        others = [{"name": "이웃산업단지", "official_area_m2": 1102.0, "kin": False}]
+        line = self.said(neighbours, TABLE, others=others)
+        self.assertEqual((line["outcome"], line["sha256"], line["newer_unread"]), ("read", "1", [{"notice_sequence": 9, "because": "other_area"}]))
+        # Nearer its own than theirs, or said to replace its own area, it is its newer plan.
+        for grid, area in ((neighbours, 1300.0), (ENLARGED, 1102.0)):
+            line = self.said(grid, TABLE, others=[{**others[0], "official_area_m2": area}])
+            self.assertEqual((line["outcome"], line["before"][0]["outcome"]), ("unread", "newer_plan_other_area"))
+
     def test_the_zones_are_a_table_of_their_own_beside_the_plan(self) -> None:
         zones = [["구분", "면적"], ["합계", "1,000"], ["산업시설구역", "700"], ["공공시설구역", "300"]]
         line = self.said(None, PART, zones=[None, zones])
