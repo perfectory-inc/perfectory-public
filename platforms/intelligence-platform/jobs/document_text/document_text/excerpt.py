@@ -100,11 +100,9 @@ def cut(pdf: Path, pages: list[int], to: Path, *way: str, coarse: Collection[int
     )
 
 
-def is_coarse(page) -> bool:
+def is_coarse(pictures) -> bool:
     """Whether every picture on a drawn page is as coarse as it was asked to be."""
-    from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
-
-    for picture in page.get_objects(filter=(FPDF_PAGEOBJ_IMAGE,)):
+    for picture in pictures:
         (left, bottom, right, top), (wide, high) = picture.get_bounds(), picture.get_px_size()
         if wide * high * 72**2 > STILL_COARSE * COARSE**2 * max(right - left, 1) * max(top - bottom, 1):
             return False
@@ -122,7 +120,7 @@ def come_out(pdf: Path, pages: list[int], cut_out: Path, coarse: Collection[int]
             return []
         for at, number in enumerate(pages):
             before, after = (page.render(scale=1, grayscale=True).to_pil() for page in (whole[number - 1], part[at]))
-            if before.size != after.size or (number in coarse and not is_coarse(part[at])):
+            if before.size != after.size or (number in coarse and not is_coarse(part[at].get_objects(filter=(pypdfium2.raw.FPDF_PAGEOBJ_IMAGE,)))):
                 continue
             if ImageChops.difference(before.reduce(LETTER_POINTS), after.reduce(LETTER_POINTS)).getextrema()[1] <= LOST_GREY:
                 same.append(number)
