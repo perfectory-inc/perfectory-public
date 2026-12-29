@@ -118,11 +118,12 @@ def draw_page(page):
     return page.render(scale=scale, grayscale=True).to_pil().convert("L")
 
 
-def read_image(image: Path, languages: str, layout: int) -> str:
-    """What Tesseract reads on one drawn page, its text taken to lie as `layout` (its page segmentation mode) says."""
+def read_image(image: Path, languages: str, layout: int, *output: str) -> str:
+    """What Tesseract reads on one drawn page, its text taken to lie as `layout` (its page segmentation mode) says; as
+    `output` (`tsv`, a line for each word with how sure it is) says."""
     # One thread each: the files are what is read at once.
     done = subprocess.run(
-        ["tesseract", str(image), "-", "-l", languages, "--psm", str(layout)],
+        ["tesseract", str(image), "-", "-l", languages, "--psm", str(layout), *output],
         check=True,
         timeout=120,
         capture_output=True,
