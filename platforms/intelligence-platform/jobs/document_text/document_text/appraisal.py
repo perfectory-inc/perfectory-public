@@ -1,9 +1,11 @@
-"""The pages of an appraisal that a screen may open: those whose every letter is known and that tell none of five things
-of a person: a resident number, a birth date, a telephone of their own, an account and the home they live in.
+"""The pages of a sale's paper that a screen may open: those known to be an appraiser's own, whose every letter is known, that
+speak of no one living there and tell none of four things of a person: a resident number, a birth date, a telephone of
+their own and an account.
 
-The debtor's papers are bound in with it, so what holds a page back is asked of every page whatever it is. What is known
+A page is shown for what it is known to be, never for want of a reason not to. The debtor's papers are bound in with an
+appraisal, and the appraiser copies what they say into a page of their own, so both are asked of every page. What is known
 of a page is what its text says, so a page on which letters stand that its text does not say, drawn as lines or as a
-picture, is left out as well.
+picture, is left out, and so is one whose text says letters that are not to be seen.
 """
 
 from __future__ import annotations
@@ -13,25 +15,18 @@ import ctypes
 import re
 import tempfile
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Iterator
 from pathlib import Path
 
-from .extract import draw_page, pdf_page_words, read_image
+from .extract import draw_page, read_image
+from .page_kind import NOTICE, TITLES, is_a_drawing, is_photographs, kinds, solid
 from .person import at_home, beside_a_name, named
 
-# A title stands within this many letters of the page's head.
-HEAD = 160
-# The valuation table is among the first pages.
-FRONT = 8
-PLAN = r"지적도|지적개황도|지적및건물|개황도|배치도|구조도|이용상태도|평면도|현황도"
-MAP = r"위치도|위치및주위환경도"
-PHOTOGRAPHS = r"사진용지|현장사진|현황사진|전경사진|사진대지"
-# What an appraiser heads a page of their own with.
-TITLES = re.compile(
-    r"명세표|산출근거|결정의견|감정평가개요|평가개요|감정평가액의?결정|기준시점결정|비교방식|거래사례비교|공시지가기준|원가법|감정평가방법|요항표|"
-    + PLAN
-    + "|"
-    + MAP
+# Who lives or holds a place is told in too many ways to tell a page that names them from one that does not. What a
+# neighbourhood is like to live in, and what is taken by a thing, is said in the same words.
+RESIDENTS = re.compile(
+    r"전입(?!니|시)|(?<!다)세대주(?!택)|동거인|주민등록|임차인|임차자|임차권"
+    r"|점유(?!및?사용|부분|현황|면적|율|비율|유무|형태|관계|상태)|거주(?!환경|된|여건|지역|부속|용|성|편의|밀도|인구|자의직업|수준)"
 )
 # The share of a page its pictures may cover (a picture comes in strips as well as whole): of a scan the text is a reading
 # with errors. A map, a plan or a sheet of photographs is pictures and nothing else (of 700 appraisals the scans are over 0.85
@@ -39,7 +34,8 @@ TITLES = re.compile(
 A_LITTLE = 0.02
 MOST_OF_A_PICTURE = 0.85
 # The words the numbers stand beside, where the number itself may be drawn.
-SPOKEN_OF = re.compile(r"생년월일|주민(?:등록)?번호|주민법인등록번호|계좌|예금주|통장|입금|송금처")
+SPOKEN_OF = re.compile(r"생년월일|주민(?:등록)?번호|주민법인등록번호")
+MONEY = re.compile(r"계좌|예금주|통장|입금|송금처")
 # An account with its bank before it and nothing that calls it one.
 ACCOUNT = re.compile(
     r"(?:은행|농협|신협|수협|금고|새마을|우체국|국민|우리|신한|하나|기업)[^\d가-힣]{0,6}\d{2,6}-\d{2,6}-\d{2,8}"
@@ -57,43 +53,36 @@ MARKS = re.compile(
 )
 # The lines of a table and the hatching of a plan are read as these.
 STROKES = re.compile(r"[에게네이기으그느어]+")
+# In a photograph of a place are the words of its signs; of a paper, more. Of 1,656 sheets of photographs all but five hold
+# fewer than these, and of 292 scanned pages one in five, most of them blank or drawings.
+WORDS_OF_A_PAPER = 10
+# How sure Tesseract is of a word it read, of 100.
+SURE = 60
+# The greys of a letter and what it stands on are further apart than this, of 255.
+SEEN = 40
 # A drawing's own picture is wider than this share of the page, each of its strips too; what is drawn beside it is not.
 WIDE = 0.3
 
 
-def solid(text: str) -> str:
-    """The letters alone: the forms space their titles and labels out."""
-    return re.sub(r"[\s\0·‧ㆍ․.,:：()（）\[\]【】〔〕<>《》_\-–—=|]+", "", text)
-
-
-def tells_of_a_person(text: str) -> bool:
+def tells_of_a_person(text: str, is_told_everyone: bool = False) -> bool:
+    """A notice says where its office takes the money, which is no one's own account."""
     return (
         named(text)
         or beside_a_name(text)
         or at_home(text)
-        or MOBILE.search(text) is not None
+        or RESIDENTS.search(re.sub(r"[^가-힣]", "", text)) is not None
+        or has_an_own_telephone(text)
         or ACCOUNT.search(text) is not None
         or SPOKEN_OF.search(solid(text)) is not None
+        or not is_told_everyone
+        and MONEY.search(solid(text)) is not None
     )
 
 
-def is_a_drawing(text: str) -> bool:
-    head = solid(text)[:HEAD]
-    # An opinion or a table has a small map in it beside photographs.
-    return (
-        re.search(PLAN + "|" + MAP, head) is not None
-        and re.search("의견|요항표|명세표|사진", head) is None
-    )
-
-
-def is_photographs(text: str) -> bool:
-    return re.search(PHOTOGRAPHS, solid(text)[:HEAD]) is not None
-
-
-def is_table(text: str) -> bool:
-    letters = solid(text)
-    return "감정평가표" in letters[:HEAD] or (
-        "의뢰인" in letters and "제출처" in letters
+def has_an_own_telephone(text: str) -> bool:
+    """A form's blank and the tax office's code have zeros where its first figures stand."""
+    return any(
+        re.sub(r"\D", "", found.group())[3:6] != "000" for found in MOBILE.finditer(text)
     )
 
 
@@ -129,42 +118,66 @@ def is_a_letter_read(letter: str) -> bool:
     )
 
 
-def unsaid(page, is_a_drawn_page: bool, to: Path) -> str:
-    """What Tesseract reads on the page once the letters its text says, and a drawing's picture, are painted over."""
+def unsaid(page, is_a_drawn_page: bool, to: Path) -> tuple[str, bool]:
+    """What Tesseract reads on the page once the letters its text says, and a drawing's picture, are painted over into `to`,
+    and whether its text says a word that is not to be seen: a name under a black box can still be copied."""
     import pypdfium2.raw as pdfium  # pdfplumber's own dependency; unit tests never reach here
     from PIL import ImageDraw
 
     image = draw_page(page)
+    as_drawn = image.copy()
     paint = ImageDraw.Draw(image)
 
-    def cover(box: tuple[float, float, float, float]) -> None:
-        corners = []
+    def corners(box: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
+        """Where a box of the page is on the image, with a pixel around it."""
+        ends = []
         for x, y in (box[:2], box[2:]):
             across, down = ctypes.c_int(), ctypes.c_int()
             pdfium.FPDF_PageToDevice(page, 0, 0, *image.size, 0, x, y, across, down)
-            corners.append((across.value, down.value))
-        (left, bottom), (right, top) = corners
-        paint.rectangle(
-            (
-                min(left, right) - 1,
-                min(top, bottom) - 1,
-                max(left, right) + 1,
-                max(top, bottom) + 1,
-            ),
-            fill=255,
+            ends.append((across.value, down.value))
+        (left, bottom), (right, top) = ends
+        return (
+            min(left, right) - 1,
+            min(top, bottom) - 1,
+            max(left, right) + 1,
+            max(top, bottom) + 1,
         )
 
+    # H for a letter not to be seen, one mark for each letter of the text.
+    seen = []
     with contextlib.closing(page.get_textpage()) as text:
         for at in range(text.count_chars()):
             letter = chr(pdfium.FPDFText_GetUnicode(text, at))
             if is_a_letter_read(letter) and letter != "\0":
-                cover(text.get_charbox(at, loose=True))
+                box = corners(text.get_charbox(at, loose=True))
+                if re.match("[가-힣]", letter):
+                    low, high = as_drawn.crop(box).getextrema()
+                    seen.append("H" if high - low < SEEN else "s")
+                elif not letter.isspace():
+                    seen.append("s")
+                paint.rectangle(box, fill=255)
     if is_a_drawn_page:
         for box in pictures_on(page):
             if box[2] - box[0] > page.get_width() * WIDE:
-                cover(box)
+                paint.rectangle(corners(box), fill=255)
     image.save(to)
-    return read_image(to, "kor", 11)
+    return read_image(to, "kor", 11), "HH" in "".join(seen)
+
+
+def turned(image: Path) -> Iterator[list[str]]:
+    """The words Tesseract is sure of on a drawn page, as it stands and on either side: a paper may be photographed lying."""
+    from PIL import Image
+
+    with Image.open(image) as page:
+        for turn in (0, 90, 270):
+            page.rotate(turn, expand=True).save(image)
+            yield [
+                cells[11]
+                for cells in (line.split("\t") for line in read_image(image, "kor", 11, "tsv").splitlines()[1:])
+                if len(cells) > 11
+                and float(cells[10]) >= SURE
+                and len(re.findall("[가-힣]", cells[11])) >= 2
+            ]
 
 
 def says_more(drawn: str) -> bool:
@@ -176,51 +189,50 @@ def says_more(drawn: str) -> bool:
     )
 
 
-def pages_to_show(
-    texts: list[str],
-    pictures: list[float],
-    tells: Callable[[str], bool] = tells_of_a_person,
-) -> list[int]:
+def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
     """The numbers of the pages that may be shown, as far as their texts say."""
     return [
         number
-        for number, (text, picture) in enumerate(zip(texts, pictures, strict=True), 1)
+        for number, (text, picture, kind) in enumerate(
+            zip(texts, pictures, kinds(texts), strict=True), 1
+        )
         # A page without a word in its text is a scan or is in a font that does not say its letters.
-        if re.search(r"[가-힣]{2}", solid(text))
+        if kind
+        and re.search(r"[가-힣]{2}", solid(text))
         and picture <= (
             MOST_OF_A_PICTURE
             if is_a_drawing(text) or is_photographs(text)
             else A_LITTLE
         )
-        and not tells(text)
+        and not tells_of_a_person(text, kind == NOTICE)
     ]
 
 
-def shown_pages(
-    pdf: Path, tells: Callable[[str], bool] = tells_of_a_person
-) -> list[int]:
-    """The numbers of the pages that may be shown; `tells` says whether a text tells who a person is."""
+def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
+    """The numbers of the pages that may be shown of a paper whose pages say `texts`."""
     import pypdfium2  # pdfplumber's own dependency; unit tests never reach here
 
-    texts = pdf_page_words(pdf)
     with pypdfium2.PdfDocument(pdf) as document:
         pictures = [picture_share(page) for page in document]
+        of = kinds(texts)
         with tempfile.TemporaryDirectory(prefix="unsaid-") as scratch:
+            image = Path(scratch) / "page.png"
 
-            def is_known(number: int) -> bool:
+            def may_be_shown(number: int) -> bool:
                 text = texts[number - 1]
-                drawn = unsaid(
-                    document[number - 1],
-                    is_a_drawing(text),
-                    Path(scratch) / "page.pgm",
-                )
-                # The words in a photograph are those on signs.
-                return not tells(drawn) and (
-                    is_photographs(text) or not says_more(drawn)
+                drawn, is_hiding = unsaid(document[number - 1], is_a_drawing(text), image)
+                if is_hiding or tells_of_a_person(drawn, of[number - 1] == NOTICE):
+                    return False
+                if not is_photographs(text):
+                    return not says_more(drawn)
+                # The words in a photograph of a place are those on signs.
+                return not any(
+                    len(words) >= WORDS_OF_A_PAPER or tells_of_a_person(" ".join(words))
+                    for words in turned(image)
                 )
 
             return [
                 number
-                for number in pages_to_show(texts, pictures, tells)
-                if is_known(number)
+                for number in pages_to_show(texts, pictures)
+                if may_be_shown(number)
             ]

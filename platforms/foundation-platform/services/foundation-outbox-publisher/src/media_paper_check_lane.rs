@@ -5,8 +5,8 @@
 //! reports of the court auctions still to be held; a PDF among the photos of either is a paper too. One is owed a check when `silver.media_paper_check` has no row of it
 //! by these rules, the soonest sale first. The intelligence platform's reader (`document_text.paper_check`, a child
 //! process of this image) reads every page. What it lets through is put where the edge serves from before the row says so:
-//! the paper itself, or the pages of it that may be shown, cut out as a file of their own (`shown_sha256`).
-//! Any other stays where it was received. Each batch is one append, so a run that was stopped goes on where it
+//! the pages known to be ones that may be shown, cut out as a file of their own (`shown_sha256`).
+//! The paper itself stays where it was received. Each batch is one append, so a run that was stopped goes on where it
 //! was. A paper that did not come keeps no row and is named to a person (`findings.to_see`).
 
 use std::{
@@ -36,12 +36,9 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 
-/// The version of the reader's rules (`document_text/paper_check.py` with `person.py`, `household.py`
-/// and `appraisal.py`): raised with them, it checks every paper of an open sale again but those of `STANDS`.
-const CODE_VERSION: &str = "paper-check.v6";
-/// The version whose answers are kept: these rules differ from it only in the pages shown of a paper that is not an
-/// appraisal. Emptied when a rule changes that an earlier answer could have got wrong.
-const STANDS: &str = "paper-check.v5";
+/// The version of the reader's rules (`document_text/paper_check.py` with `appraisal.py`, `page_kind.py`
+/// and `person.py`): raised with them, it checks every paper of an open sale again.
+const CODE_VERSION: &str = "paper-check.v7";
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
 const PREFIX: &str = "FOUNDATION_PLATFORM_MEDIA_PAPER_CHECK";
 /// An address outlives the batch it is read in.
@@ -65,8 +62,6 @@ const TABLES: [&LakehouseTableContract; 8] = [
 struct Paper {
     sha256: String,
     media_format: String,
-    /// Whether a sale calls it its appraisal.
-    appraisal: bool,
 }
 
 /// Where a paper may stand.
@@ -107,9 +102,9 @@ fn owed_sql(
             .current_rows_sql(rows, columns, "TRUE"))
     };
     // A list's files, each with the end of its round.
-    let listed = |rows: String, list: &str, key: &str, appraisal: bool| {
+    let listed = |rows: String, list: &str, key: &str| {
         format!(
-            "SELECT file.sha256, file.media_format, ends_at, {appraisal} AS appraisal FROM (
+            "SELECT file.sha256, file.media_format, ends_at FROM (
                SELECT ends_at, unnest(from_json({list}, '[{{\"sha256\": \"VARCHAR\", \"media_format\": \"VARCHAR\"}}]')) AS file
                FROM ({rows}) JOIN rounds USING ({key}))"
         )
@@ -122,19 +117,19 @@ fn owed_sql(
            SELECT court_office_code, case_no, epoch_ms(sale_date) AS ends_at FROM ({hearings})
            WHERE item_in_progress_yn = 'Y' AND sale_date >= DATE '{today}'
          ), named AS (
-           SELECT sha256, media_format, ends_at, media_kind = 'appraisal' AS appraisal FROM ({photos}) JOIN rounds USING (cltr_mng_no)
+           SELECT sha256, media_format, ends_at FROM ({photos}) JOIN rounds USING (cltr_mng_no)
            WHERE media_kind IN ('appraisal', 'announcement_attachment') OR media_format = 'pdf'
            UNION ALL {appraisals}
            UNION ALL {attachments}
            UNION ALL
-           SELECT sha256, media_format, ends_at, appraisal FROM (
-             SELECT *, true AS appraisal FROM ({reports})
-             UNION ALL SELECT *, false AS appraisal FROM ({court_photos}) WHERE media_format = 'pdf'
+           SELECT sha256, media_format, ends_at FROM (
+             SELECT * FROM ({reports})
+             UNION ALL SELECT * FROM ({court_photos}) WHERE media_format = 'pdf'
            ) JOIN hearings USING (court_office_code, case_no)
          )
-         SELECT sha256, min(media_format) AS media_format, bool_or(appraisal) AS appraisal FROM named
+         SELECT sha256, min(media_format) AS media_format FROM named
          WHERE sha256 IS NOT NULL
-           AND sha256 NOT IN (SELECT sha256 FROM ({checks}) WHERE checker_version IN ('{CODE_VERSION}', '{STANDS}'))
+           AND sha256 NOT IN (SELECT sha256 FROM ({checks}) WHERE checker_version = '{CODE_VERSION}')
          GROUP BY sha256 ORDER BY min(ends_at), sha256",
         now_ms = now.timestamp_millis(),
         today = kst_date(now),
@@ -152,8 +147,7 @@ fn owed_sql(
                 &["cltr_mng_no", "apsl_evl_clg_list_json"]
             )?,
             "apsl_evl_clg_list_json",
-            "cltr_mng_no",
-            true
+            "cltr_mng_no"
         ),
         attachments = listed(
             current(
@@ -161,8 +155,7 @@ fn owed_sql(
                 &["onbid_pbanc_no", "atch_file_list_json"]
             )?,
             "atch_file_list_json",
-            "onbid_pbanc_no",
-            false
+            "onbid_pbanc_no"
         ),
         hearings = current(
             &SILVER_COURT_AUCTION_ITEM,
@@ -278,14 +271,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         // An address dies with the key pair that signed it, which lives an hour: each batch signs with one of its own.
         let reader =
             R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
-        let mut unserved = HashMap::new();
         let mut plan = String::new();
         for paper in batch {
             let keys = paper.keys(&prefix)?;
             let key = if reader.object_exists(&keys.served).await? {
                 keys.served
             } else {
-                unserved.insert(paper.sha256.as_str(), keys.received.clone());
                 keys.received
             };
             let address = reader
@@ -294,7 +285,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 .context("a paper's address could not be signed")?;
             let line = json!({
                 "sha256": paper.sha256, "media_format": paper.media_format,
-                "appraisal": paper.appraisal, "url": address,
+                "url": address,
             });
             plan.push_str(&format!("{line}\n"));
         }
@@ -331,16 +322,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 let shown = line["shown_sha256"]
                     .as_str()
                     .context("a shown paper names no file")?;
-                let bytes = if shown != paper.sha256 {
-                    Some(std::fs::read(cut.join(format!("{shown}.pdf")))?)
-                } else if let Some(received) = unserved.get(shown) {
-                    Some(reader.read_object_bytes(received).await?)
-                } else {
-                    None
-                };
-                if let Some(bytes) = bytes {
-                    serve(shown, &paper.media_format, &bytes, &prefix, &storage).await?;
-                }
+                let bytes = std::fs::read(cut.join(format!("{shown}.pdf")))?;
+                serve(shown, &paper.media_format, &bytes, &prefix, &storage).await?;
             }
             *outcomes.entry(outcome.to_owned()).or_default() += 1;
             pages += line["page_count"].as_u64().unwrap_or(0);
@@ -470,25 +453,17 @@ mod tests {
         );
         // 00:30 of the 8th in Korea, where a sale is held.
         let now = "2099-01-07T15:30:00Z".parse()?;
-        // An appraisal in capitals.
         let owed = |at: &HashMap<&str, String>| -> anyhow::Result<Vec<String>> {
             stage
                 .json_rows(&owed_sql(now, at)?)?
                 .iter()
-                .map(|row| {
-                    let paper: Paper = serde_json::from_str(row)?;
-                    Ok(if paper.appraisal {
-                        paper.sha256.to_uppercase()
-                    } else {
-                        paper.sha256
-                    })
-                })
+                .map(|row| Ok(serde_json::from_str::<Paper>(row)?.sha256))
                 .collect()
         };
-        assert_eq!(owed(&at)?, ["R", "s", "A", "n", "q"]);
+        assert_eq!(owed(&at)?, ["r", "s", "a", "n", "q"]);
         let checked = [
             format!("'a' AS sha256, '{CODE_VERSION}' AS checker_version"),
-            format!("'q' AS sha256, '{STANDS}' AS checker_version"),
+            format!("'q' AS sha256, '{CODE_VERSION}' AS checker_version"),
             "'n' AS sha256, 'paper-check.v0' AS checker_version".to_owned(),
         ];
         hold(
@@ -496,7 +471,7 @@ mod tests {
             &SILVER_MEDIA_PAPER_CHECK,
             &checked.each_ref().map(String::as_str),
         );
-        assert_eq!(owed(&at)?, ["R", "s", "n"]);
+        assert_eq!(owed(&at)?, ["r", "s", "n"]);
         Ok(())
     }
 
@@ -507,7 +482,6 @@ mod tests {
         let paper = Paper {
             sha256: "a".to_owned(),
             media_format: "pdf".to_owned(),
-            appraisal: true,
         };
         let row = |line: JsonValue| check_row(&paper, &line, "2099-01-01T00:00:00Z");
         let path = root.path().join("rows.jsonl");
@@ -556,7 +530,6 @@ mod tests {
         let paper = Paper {
             sha256: Sha256Hex::of(bytes).as_str().to_owned(),
             media_format: "pdf".to_owned(),
-            appraisal: false,
         };
         let another = b"%PDF-1.7 another";
         assert!(serve(&paper.sha256, "pdf", another, &prefix, &storage)

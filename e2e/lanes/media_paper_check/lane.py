@@ -6,15 +6,14 @@ import pathlib
 
 MEDIA = pathlib.Path(__file__).parent / "objects" / "media"
 AT = "2026-12-01T00:00:00Z"
-# Made up for this. The text page stands where the edge serves from already; the plain scan is put there by its check;
-# the scan with the words of a register and the HWP stay where they were received. Of the appraisal two of its four
-# pages are cut out: the cover and the table that names the owner are not.
+# Made up for this. Of the notice's text page and the appraisal the pages that may be shown are cut out, and neither scan is
+# known for what it is. The paper itself stays where it was received.
 PAPERS = [next(MEDIA.glob(f"*/sha256/{digest}*")) for digest in ("83238634", "20ece011", "a7d595e2", "caa1cd01", "bdf7a6bd")]
 
 ENVIRONMENT = {"MAX_PAPERS": "4"}
 TABLE = "silver.media_paper_check"
 RUNS = [
-    {"summary": {"owed": 5, "read": 4, "outcomes": {"shown": 3, "withheld": 1}, "pages": 7, "scans": 4}, "rows": {TABLE: 4}},
+    {"summary": {"owed": 5, "read": 4, "outcomes": {"shown": 2, "withheld": 2}, "pages": 7, "scans": 4}, "rows": {TABLE: 4}},
     {"summary": {"owed": 1, "read": 1, "outcomes": {"unread": 1}, "pages": 0, "scans": 0}, "rows": {TABLE: 5}},
     {"summary": {"owed": 0, "read": 0}, "rows": {TABLE: 5}},
 ]
