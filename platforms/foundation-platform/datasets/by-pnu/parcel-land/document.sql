@@ -104,9 +104,10 @@ forest AS (
   GROUP BY place_id
 ),
 transfer AS (
-  -- 이동 하나는 (필지, 이동 순번, 필지 이력 순번)이다. 이력 순번이 없으면 어느 이동인지 알 수 없어 짓지 않는다.
+  -- 이동 하나는 (번호, 이동 순번, 필지 이력 순번)이다. 이력 순번이 없으면 어느 이동인지 알 수 없어 짓지 않는다.
   SELECT
     place_id,
+    pnu,
     transfer_history_seq::BIGINT AS history_seq,
     CASE WHEN nullif(trim(parcel_history_seq, ' '), '') IS NULL THEN error('토지이동이력: 필지 이력 순번이 빈 줄이 있다')
       ELSE trim(parcel_history_seq, ' ') END AS own_seq,
@@ -120,11 +121,15 @@ transfer AS (
   FROM transfers
 ),
 one_transfer AS (
-  SELECT * FROM transfer
+  -- 옛 번호와 지금 번호 쪽에 다 적힌 이동은 지금 번호의 것 하나다.
+  SELECT transfer.* FROM transfer JOIN parcels USING (place_id)
   QUALIFY row_number() OVER (
-    PARTITION BY place_id, history_seq, own_seq
+    PARTITION BY place_id, transfer.pnu, history_seq, own_seq
     ORDER BY reason_code ASC NULLS FIRST, reason ASC NULLS FIRST, moved_at ASC NULLS FIRST,
       erased_at ASC NULLS FIRST, land_category ASC NULLS FIRST, area_m2 ASC NULLS FIRST, closure_seq ASC NULLS FIRST
+  ) = 1 AND rank() OVER (
+    PARTITION BY place_id, moved_at, reason_code, reason
+    ORDER BY transfer.pnu = parcels.pnu DESC, transfer.pnu DESC
   ) = 1
 ),
 transfer_history AS (
