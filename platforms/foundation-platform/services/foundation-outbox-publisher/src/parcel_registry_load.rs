@@ -7,6 +7,9 @@
 //! on, and the publisher appends it in the table's one commit of that pass, which records the run's
 //! id, so the same step is never appended twice (`silver_load_lane::TablePass`). Which registered
 //! edition is served is the place release's choice (`place_id_versions_build`), never this lane's.
+//!
+//! Before the first step it asks whether the lineage the steps read is the one the lineage lane would
+//! derive now ([`lineage_owed`]); while it is not, the run writes nothing and waits.
 
 use std::{
     path::{Path, PathBuf},
@@ -19,13 +22,15 @@ use chrono::{DateTime, Utc};
 use foundation_publisher_core::{code_change, lakehouse_data_commit::LakehouseDataCommitter};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
+    land_transfer_relation_stage::{reads_history, HISTORY_TABLE, RELATION_TABLE},
+    parcel_lineage_schedule::{owed, Edition, LineageSources},
+    parcel_lineage_stage::link_methods,
     parcel_registry_stage::{
         advance_regions, build_step, editions, ledger_unready, missing_regions, relations,
         unregistered_sidos, Pins, StepRequest, BOUNDARY_TABLE, LINEAGE_RUN_TABLE, LINEAGE_TABLE,
         TABLE,
     },
     process_memory,
-    vworld_parcel_editions::valid_from_utc,
 };
 use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -119,6 +124,12 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         "parcel-registry-probe {}",
         json!({"editions": editions, "registered": whole.map(|index| &editions[index])})
     );
+    if let Some(why) = lineage_owed(&stage_dir, &editions, whole.unwrap_or(0)).await? {
+        println!("parcel-registry-waiting {why}");
+        foundation_publisher_core::pipes::not_ready(&why);
+        foundation_publisher_core::pipes::outcome("waiting", None);
+        return Ok(());
+    }
     let mut changed = false;
     let mut steps = Vec::new();
     for (index, edition) in editions
@@ -152,17 +163,47 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Why the lineage must be derived again before an edition after `editions[from]` is registered over it;
+/// `None` when it stands, or no edition is left to register.
+async fn lineage_owed(
+    stage_dir: &Path,
+    editions: &[String],
+    from: usize,
+) -> anyhow::Result<Option<String>> {
+    if from + 1 >= editions.len() {
+        return Ok(None);
+    }
+    let opened = open(stage_dir).await?;
+    // The lineage's lane reads the movement history into the relation lines first, then derives.
+    let history = pinned(&opened.catalog, HISTORY_TABLE).await?;
+    let built = opened
+        .catalog
+        .load_ingested_batch_objects(RELATION_TABLE)
+        .await?
+        .with_context(|| format!("{RELATION_TABLE} does not exist"))?;
+    if !reads_history(&built, history) {
+        return Ok(Some(format!(
+            "{RELATION_TABLE} was built before {HISTORY_TABLE} changed: run lineage_derive first"
+        )));
+    }
+    let pins = crate::parcel_lineage_derive::pins(&opened.catalog).await?;
+    let stage = &*locked(&opened.stage)?;
+    owed(
+        stage,
+        &LineageSources::at(stage, pins)?,
+        editions,
+        from,
+        &link_methods()?,
+    )
+}
+
 /// Registers `edition` in every region that lacks it; `through` ends with it.
 async fn register(
     stage_dir: &Path,
     edition: &str,
     through: &[String],
 ) -> anyhow::Result<Registered> {
-    let name = edition
-        .rsplit_once('-')
-        .map(|(_, name)| name)
-        .with_context(|| format!("{edition} names no edition"))?;
-    let to_date = valid_from_utc(name)?.format("%Y-%m-%d").to_string();
+    let to_date = Edition::of_snapshot(edition)?.date;
     let table_contract = contract(TABLE.as_str())?;
     let (missing, waiting, unready) = {
         let opened = open(stage_dir).await?;

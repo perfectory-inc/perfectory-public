@@ -242,6 +242,17 @@ fn a_first_build_reads_every_current_line_and_counts_what_it_cannot_read() -> an
 }
 
 #[test]
+fn a_build_of_an_older_history_does_not_read_the_present_one() {
+    // A rebuild records its build under the code version too (`code_change::recorded_as`).
+    let recorded = BTreeSet::from([
+        build_id(42, CODE),
+        format!("{}@{CODE}", build_id(431, CODE)),
+    ]);
+    assert!(reads_history(&recorded, 42) && reads_history(&recorded, 431));
+    assert!(!reads_history(&recorded, 4) && !reads_history(&recorded, 43));
+}
+
+#[test]
 fn a_later_build_appends_only_the_lines_that_moved_and_a_marker_per_line_gone() -> anyhow::Result<()>
 {
     let (_directory, stage) = staged(&first_history())?;
