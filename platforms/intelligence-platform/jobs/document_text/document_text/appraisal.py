@@ -26,8 +26,10 @@ from .person import at_home, beside_a_name, named
 # neighbourhood is like to live in, and what is taken by a thing, is said in the same words.
 RESIDENTS = re.compile(
     r"전입(?!니|시)|(?<!다)세대주(?!택)|동거인|주민등록|임차인|임차자|임차권"
-    r"|점유(?!및?사용|부분|현황|면적|율|비율|유무|형태|관계|상태)|거주(?!환경|된|여건|지역|부속|용|성|편의|밀도|인구|자의직업|수준)"
+    r"|점유(?!및?사용(?:중인)?부분|및?사용승인|부분|현황|면적|율|비율|유무|형태|관계|상태)|거주(?!환경|된|여건|지역|부속|용|성|편의|밀도|인구|자의직업|수준)"
 )
+# A plan may have a table of its tenants under it, in the same picture.
+LEASES = re.compile(r"임대|임차|보증금|월세|전입")
 # The share of a page its pictures may cover (a picture comes in strips as well as whole): of a scan the text is a reading
 # with errors. A map, a plan or a sheet of photographs is pictures and nothing else (of 700 appraisals the scans are over 0.85
 # and the maps under it).
@@ -60,6 +62,8 @@ WORDS_OF_A_PAPER = 10
 SURE = 60
 # The greys of a letter and what it stands on are further apart than this, of 255.
 SEEN = 40
+# What is darker than this, of 255, is ink.
+INK = 110
 # A drawing's own picture is wider than this share of the page, each of its strips too; what is drawn beside it is not.
 WIDE = 0.3
 
@@ -110,11 +114,14 @@ def picture_share(page) -> float:
 
 
 def is_a_letter_read(letter: str) -> bool:
-    """Whether the text says the letter that is drawn: a font without its table of letters comes out as other scripts."""
+    """Whether the text says the letter that is drawn: a font without its table of letters comes out as other scripts, and
+    one with a wrong table as syllables Korean is not written with (it is with the 2,350 that EUC-KR has in two bytes)."""
+    if re.match("[가-힣]", letter):
+        return len(letter.encode("euc_kr")) == 2
     return (
         letter.isascii()
         or unicodedata.category(letter)[0] in "PSNZ"
-        or re.match(r"[가-힣ㄱ-ㆎ一-鿿豈-\ufaffＡ-ｚ]", letter) is not None
+        or re.match(r"[ㄱ-ㆎ一-鿿豈-\ufaffＡ-ｚ]", letter) is not None
     )
 
 
@@ -189,6 +196,10 @@ def says_more(drawn: str) -> bool:
     )
 
 
+def tells_of_a_lease(drawn: str) -> bool:
+    return LEASES.search(solid(drawn)) is not None or tells_of_a_person(drawn)
+
+
 def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
     """The numbers of the pages that may be shown, as far as their texts say."""
     return [
@@ -199,6 +210,7 @@ def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
         # A page without a word in its text is a scan or is in a font that does not say its letters.
         if kind
         and re.search(r"[가-힣]{2}", solid(text))
+        and all(map(is_a_letter_read, re.findall("[가-힣]", text)))
         and picture <= (
             MOST_OF_A_PICTURE
             if is_a_drawing(text) or is_photographs(text)
@@ -206,6 +218,16 @@ def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
         )
         and not tells_of_a_person(text, kind == NOTICE)
     ]
+
+
+def words_of_a_drawing(page, to: Path) -> str:
+    """What Tesseract reads on a drawing as it stands, and once what is fainter than ink is gone: the squares a plan is
+    drawn on run through the letters of the table under it."""
+    image = draw_page(page)
+    image.save(to)
+    as_it_stands = read_image(to, "kor", 11)
+    image.point(lambda grey: 0 if grey < INK else 255).save(to)
+    return as_it_stands + "\n" + read_image(to, "kor", 11)
 
 
 def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
@@ -223,6 +245,10 @@ def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
                 drawn, is_hiding = unsaid(document[number - 1], is_a_drawing(text), image)
                 if is_hiding or tells_of_a_person(drawn, of[number - 1] == NOTICE):
                     return False
+                if is_a_drawing(text):
+                    return not says_more(drawn) and not tells_of_a_lease(
+                        words_of_a_drawing(document[number - 1], image)
+                    )
                 if not is_photographs(text):
                     return not says_more(drawn)
                 # The words in a photograph of a place are those on signs.
