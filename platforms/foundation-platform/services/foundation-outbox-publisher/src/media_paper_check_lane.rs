@@ -17,7 +17,7 @@ use std::{
 use anyhow::{ensure, Context};
 use collect::{data_go_kr::kst_date, media_store::store_document};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_outbox::R2ObjectStorage;
+use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
 use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{
     content_addressed_key, settings, source_key, MediaFormat, ObjectKeyPrefix, Sha256Hex,
@@ -204,6 +204,29 @@ async fn check(plan: &Path, out: &Path, cut: &Path) -> anyhow::Result<HashMap<St
         .collect()
 }
 
+/// Stores the pages a reader's line shows of `paper` where the edge serves documents from. A line that shows none
+/// stores nothing, and the paper as it was received is never what is shown.
+async fn store_shown(
+    paper: &Paper,
+    line: &JsonValue,
+    cut: &Path,
+    prefix: &ObjectKeyPrefix,
+    storage: &dyn ObjectStorageService,
+) -> anyhow::Result<()> {
+    if line["outcome"] != "shown" {
+        return Ok(());
+    }
+    let shown = line["shown_sha256"]
+        .as_str()
+        .context("a shown paper names no file")?;
+    ensure!(
+        shown != paper.sha256,
+        "the paper {shown} is shown whole, not as the pages cut of it"
+    );
+    let bytes = std::fs::read(cut.join(format!("{shown}.pdf")))?;
+    store_document(shown, bytes, prefix, storage).await
+}
+
 /// The row of `silver.media_paper_check` a reader's line becomes.
 fn check_row(paper: &Paper, line: &JsonValue, now: &str) -> JsonValue {
     json!({
@@ -297,13 +320,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 );
                 continue;
             }
-            if outcome == "shown" {
-                let shown = line["shown_sha256"]
-                    .as_str()
-                    .context("a shown paper names no file")?;
-                let bytes = std::fs::read(cut.join(format!("{shown}.pdf")))?;
-                store_document(shown, bytes, &prefix, &storage).await?;
-            }
+            store_shown(paper, line, &cut, &prefix, &storage).await?;
             *outcomes.entry(outcome.to_owned()).or_default() += 1;
             pages += line["page_count"].as_u64().unwrap_or(0);
             scans += line["scan_count"].as_u64().unwrap_or(0);
@@ -341,7 +358,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::{object_storage::FileObjectStorage, ObjectStorageService};
+    use foundation_outbox::object_storage::FileObjectStorage;
     use foundation_publisher_silver::{
         duckdb_parquet_stage::DuckDbParquetStage,
         intelligence_documents_stage::{relation, stage_run_rows},
@@ -497,6 +514,42 @@ mod tests {
                 json!({"outcome": "withheld", "run_id": "r1", "shown_sha256": null, "shown_size_bytes": null}),
             ]
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_page_withheld_and_the_paper_itself_are_not_among_the_documents() -> anyhow::Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        let store = root.path().join("store");
+        let storage = FileObjectStorage::new(&store)?;
+        let prefix = ObjectKeyPrefix::parse("media")?;
+        let left = |bytes: &[u8]| -> anyhow::Result<String> {
+            let name = Sha256Hex::of(bytes).as_str().to_owned();
+            std::fs::write(root.path().join(format!("{name}.pdf")), bytes)?;
+            Ok(name)
+        };
+        let shown = left(b"%PDF-1.7 the pages that may be shown")?;
+        let withheld = left(b"%PDF-1.7 withheld")?;
+        let paper = Paper {
+            sha256: left(b"%PDF-1.7 a paper")?,
+            media_format: "pdf".to_owned(),
+        };
+        for line in [
+            json!({"outcome": "shown", "shown_sha256": shown}),
+            json!({"outcome": "withheld", "shown_sha256": withheld}),
+            json!({"outcome": "unread"}),
+        ] {
+            store_shown(&paper, &line, root.path(), &prefix, &storage).await?;
+        }
+        let whole = json!({"outcome": "shown", "shown_sha256": paper.sha256});
+        assert!(store_shown(&paper, &whole, root.path(), &prefix, &storage)
+            .await
+            .is_err());
+        let documents = std::fs::read_dir(store.join("media/document/sha256"))?
+            .map(|file| Ok(file?.file_name().to_string_lossy().into_owned()))
+            .collect::<anyhow::Result<Vec<String>>>()?;
+        assert_eq!(documents, [format!("{shown}.pdf")]);
         Ok(())
     }
 
