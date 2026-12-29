@@ -7,7 +7,7 @@
 //! `<prefix>/received/sha256/`, and its lossless PNG display master is what lands in the served store:
 //! the photo index, the edge and every screen see only the master.
 
-use anyhow::Context as _;
+use anyhow::{ensure, Context as _};
 use foundation_outbox::errors::PublishError;
 use foundation_outbox::object_storage::{
     ByteStream, ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest,
@@ -490,6 +490,27 @@ async fn store_served(
             Stored::Deduplicated(media)
         },
     )
+}
+
+/// Stores a PDF found fit for anyone to open once, under `<prefix>/document/sha256/<hex>.pdf`: the edge serves every
+/// file there. `sha256` is the name its checker gave it.
+///
+/// # Errors
+/// The bytes are not the PDF `sha256` names, or the store refused the HEAD or the write.
+pub async fn store_document(
+    sha256: &str,
+    bytes: Vec<u8>,
+    prefix: &ObjectKeyPrefix,
+    storage: &dyn ObjectStorageService,
+) -> anyhow::Result<()> {
+    let hash = Sha256Hex::of(&bytes);
+    ensure!(
+        hash.as_str() == sha256 && MediaFormat::sniff(&bytes) == Some(MediaFormat::Pdf),
+        "the document {sha256} is not the file it names"
+    );
+    let key = document_key(prefix, &hash).context("document object key is invalid")?;
+    put_once(storage, &key, bytes, MediaFormat::Pdf, &hash).await?;
+    Ok(())
 }
 
 /// Writes `body` once at its content key; `false` when the key was already there (the same bytes).

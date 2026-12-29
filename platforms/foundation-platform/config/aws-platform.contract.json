@@ -1519,7 +1519,7 @@
         "environment": {},
         "work_dirs": [],
         "write_prefixes": [],
-        "read_prefixes": ["media/display/", "media/received/"],
+        "read_prefixes": ["media/display/", "media/document/", "media/received/"],
         "summary_checks": {
           "missing": {"field": "missing", "description": "Every media key a Silver index names is in the store: a missing one is a broken photo or attachment on a page. The run's summary names the first keys (missing_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."},
           "orphans": {"field": "orphans_new", "description": "Every stored media object older than media.reconcile.orphan_min_age_hours is named by an index row, but for the media.reconcile.kept_orphans known ones, which are kept: a new orphan is storage nobody serves, a file whose Bronze line never landed (2026-10-26: a collector stopped at its time limit before its commit). The run's summary names the first keys (orphan_sample). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
@@ -1719,7 +1719,7 @@
           "MAX_COMPLEXES": "360"
         },
         "work_dirs": ["WORK_ROOT"],
-        "write_prefixes": ["media/display/"],
+        "write_prefixes": ["media/document/"],
         "read_prefixes": ["media/received/sha256/"],
         "task": {
           "family": "perfectory-platform-complex-document-facts",
@@ -1734,7 +1734,7 @@
         }
       },
       "media_paper_check": {
-        "$comment": "Which papers of the sales still open may be shown (media_paper_check_lane.rs): the appraisals and the attachments of Onbid's open rounds and the appraisal reports of the court auctions still to be held, each read once to its end by the same reader's image, and a row a paper appended to silver.media_paper_check. A paper it lets through is copied from media/received/ to where the edge serves from. The two sale bakes read the table.",
+        "$comment": "Which papers of the sales still open may be shown (media_paper_check_lane.rs): the appraisals and the attachments of Onbid's open rounds and the appraisal reports of the court auctions still to be held, each read once to its end by the same reader's image, and a row a paper appended to silver.media_paper_check. A paper it lets through is cut out as a file of its own under media/document/, where the edge serves from. The two sale bakes read the table.",
         "role": "media-paper-check",
         "command": "check-media-papers",
         "size": "small",
@@ -1749,7 +1749,7 @@
           "MAX_PAPERS": "450"
         },
         "work_dirs": ["WORK_ROOT"],
-        "write_prefixes": ["media/display/"],
+        "write_prefixes": ["media/document/"],
         "read_prefixes": ["media/display/sha256/", "media/received/sha256/"],
         "task": {
           "family": "perfectory-platform-media-paper-check",
