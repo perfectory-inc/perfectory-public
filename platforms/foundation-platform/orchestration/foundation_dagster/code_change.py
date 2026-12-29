@@ -79,12 +79,14 @@ def held(lane, approved, versions):
     return None if not rebuilds(lane) or approved else awaited(versions)
 
 
-def refuse_in_plan(context, job_id, text):
-    """Ends a run of the approved plan that built nothing, being held or waiting for an input, as a failure: the plan
-    takes a run's success for its lane rebuilt (approved_rebuilds.owed) and asks for the next, which would read rows the
-    old code built."""
+def refuse_in_plan(context, job_id, text, report=None):
+    """Ends a run of the approved plan that built nothing, being held or waiting for an input, or that stopped before some
+    of its tables (`report`: what it finished, which Dagster's run retries go on from), as a failure: the plan takes a
+    run's success for its lane rebuilt (approved_rebuilds.owed) and asks for the next, which would read rows the old code
+    built."""
     if collect_lane.PLAN_TAG in context.run.tags:
-        raise collect_lane.deterministic_failure(context, f"{job_id}: in the approved plan, and built nothing: {text}")
+        raise collect_lane.deterministic_failure(context, f"{job_id}: in the approved plan, and not built whole: {text}",
+                                                 report=report)
 
 
 def environment(lane, versions):
@@ -93,14 +95,14 @@ def environment(lane, versions):
     return {REBUILD_ENV: version} if version else {}
 
 
-def refuse_unrebuilt(context, job_id, lane, approved, versions, why):
-    """Ends an approved run that rebuilt nothing as a failure: the plan's next lane, and whoever launched it, would
-    take its success for rows the new code built (`why`: what the command said instead). A run of a day's inputs waits
-    in peace, for its lane rebuilds nothing (environment)."""
+def refuse_unrebuilt(context, job_id, lane, approved, versions, why, report=None):
+    """Ends an approved run that did not rebuild all it was asked to as a failure: the plan's next lane, and whoever
+    launched it, would take its success for rows the new code built (`why`: what the command said instead; `report` as
+    refuse_in_plan). A run of a day's inputs waits in peace, for its lane rebuilds nothing (environment)."""
     asked = environment(lane, versions).get(REBUILD_ENV)
     if approved and asked:
         raise collect_lane.deterministic_failure(
-            context, f"{job_id}: approved to rebuild under code version {asked} and did not: {why}")
+            context, f"{job_id}: approved to rebuild under code version {asked} and did not: {why}", report=report)
 
 
 def outcome(word, extra, summary=None):

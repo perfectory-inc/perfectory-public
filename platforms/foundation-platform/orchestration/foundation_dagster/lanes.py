@@ -151,7 +151,7 @@ HANDLED = (AutomationCondition.newly_requested() | AutomationCondition.newly_upd
 
 # A load's table that a run did not reach before its time limit (coordinator 2026-12-08, W121g). Each table is its own
 # asset; a run that stops at its time limit (the HUB family: "the next run starts there") names the tables it finished,
-# and every other selected table records this check failed and no materialization. The next tick asks for exactly the
+# and every other selected table records this check failed and nothing built (WAITING). The next tick asks for exactly the
 # tables whose check newly failed, so the rest of the work is Dagster state, not a resume rule of ours; a waiting load
 # and a failed run record it passed (they were not cut off: the waiting cron and the run's retries are theirs). One part
 # for every load lane.
@@ -329,11 +329,12 @@ def subsets(lane, keys):
 
 
 def finished_keys(keys, selected, report):
-    """The tables a run materializes: those Dagster selected, and of them the ones the command says it finished when it
-    names them (`tables` in its outcome's summary: a family run stopped at its time limit, W121g)."""
+    """The tables a run finished: those Dagster selected, and of them the ones the command says it finished when it names
+    them (`tables` in its outcome's summary: a family run stopped at its time limit, W121g), each with the current table
+    its commit keeps."""
     chosen = [each for each in keys if each in selected]
     tables = None if report is None else (report.summary or {}).get("tables")
-    done = None if tables is None else {table_key(table) for table in tables}
+    done = None if tables is None else {table_key(f"{table}{role}") for table in tables for role in ("", "__current")}
     return [each for each in chosen if done is None or each.path[0] != "iceberg" or each in done]
 
 
@@ -1150,8 +1151,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         found = findings.results(key, result["report"].summary)
         heads = reported_heads(result["report"])
 
-        waits = {each: candidate_facts(context.retry_number > 0 or context.run.parent_run_id is not None, root, candidates,
-                                       each, heads, first_build) for each in keys}
+        # The command reports every table it was asked for (Dagster Pipes wants each), so one it stopped before says it
+        # waits: settled under this code, it would never be told to rebuild (alerts.settled).
+        finished = finished_keys(keys, context.selected_asset_keys, result["report"])
+        unfinished = [each for each in keys if each in context.selected_asset_keys and each not in finished]
+        waits = {each: {**candidate_facts(context.retry_number > 0 or context.run.parent_run_id is not None, root, candidates,
+                                          each, heads, first_build),
+                        **({"outcome": collect_lane.WAITING} if each in unfinished else {})} for each in keys}
 
         def version(each):
             if each.path[0] != "iceberg":
@@ -1165,7 +1171,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             return DataVersion(heads[each]) if each in heads and not waits[each] \
                 else data_version(context.instance, each, False, run_id, partition)
 
-        finished = finished_keys(keys, context.selected_asset_keys, result["report"])
+        text = f"the command reported {word}"
         if word == HELD:
             # An input's current table is not built yet, or a rollback holds a by-PNU lane until a person releases it:
             # shown as a hold and judged nothing; it settles nothing (alerts.settled), so a day of it is the lane's
@@ -1204,9 +1210,12 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             unjudged=f"the run reported no verdict of it ({word}); a table's first version is judged against nothing")
         left = [part for part in asked if part not in partitions]
         context.log.info(f"{job_id}: {word}" + (f"; held, waiting for an approval or the probe: {', '.join(left)}" if left else ""))
-        if word in (HELD, code_change.NOT_REBUILT):
-            code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, text)
-            code_change.refuse_in_plan(context, job_id, text)
+        if unfinished:
+            text = f"stopped before {len(unfinished)} of its tables, {'.'.join(unfinished[0].path[1:])} first"
+        if unfinished or word in code_change.BUILT_NOTHING:
+            report = result["report"] if unfinished else None
+            code_change.refuse_unrebuilt(context, job_id, lane, approved, versions, text, report)
+            code_change.refuse_in_plan(context, job_id, text, report)
 
     tags = collect_lane.run_tags(platform, job_id, lane, job_list)
     sensor = None if hand else AutomationConditionSensorDefinition(
