@@ -123,7 +123,7 @@ pub(crate) fn judge(
             "{counted} of {of}'s {rows_before} current rows changed ({fraction:.3}; the \
              acceptance gate {CHANGED_KEY_SHARE_GATE} admits {bound}; {reissued} more a renumbering \
              only re-issued, {} more moved on to a later reference period) with the code unmoved and \
-             nothing the kind declares explaining it: nothing of it was appended",
+             no input written by another rule since: nothing of it was appended",
             advanced.unwrap_or_default()
         )));
     }

@@ -57,8 +57,11 @@ impl TableMetadataSource for AnyTable {
     }
 }
 
-/// The catalog of a run whose job names `tables`.
-fn catalog(tables: &str) -> anyhow::Result<IcebergRestCatalog> {
+/// The catalog of a run whose job names `tables`, answered by `source`.
+pub(super) fn catalog(
+    source: impl TableMetadataSource + 'static,
+    tables: &str,
+) -> anyhow::Result<IcebergRestCatalog> {
     let config = LakehouseCatalogConfig {
         provider: LakehouseCatalogProvider::IcebergRest,
         // Port 9 (discard) on the loopback: any HTTP call of the client's own would fail the test.
@@ -67,7 +70,7 @@ fn catalog(tables: &str) -> anyhow::Result<IcebergRestCatalog> {
         catalog_token: None,
     };
     Ok(
-        IcebergRestCatalog::with_table_source(config, Arc::new(AnyTable))?
+        IcebergRestCatalog::with_table_source(config, Arc::new(source))?
             .with_allowed_tables(AllowedTables::parse(Some(tables))),
     )
 }
@@ -100,7 +103,7 @@ async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> 
             .iter()
             .filter_map(Value::as_str)
             .collect();
-        if let Err(why) = open(&catalog(&tables.join(","))?, kind, false).await {
+        if let Err(why) = open(&catalog(AnyTable, &tables.join(","))?, kind, false).await {
             refused.push(format!("{lane}: {why:#}"));
         }
         // What the run reads later: its inputs in DuckDB, and the table it holds its rows against.
@@ -123,7 +126,7 @@ async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> 
 
 #[tokio::test]
 async fn a_table_the_job_does_not_name_stops_the_opening() -> anyhow::Result<()> {
-    let refused = open(&catalog("none")?, &DEMOLITIONS_BUILD, false).await;
+    let refused = open(&catalog(AnyTable, "none")?, &DEMOLITIONS_BUILD, false).await;
     assert!(refused
         .is_err_and(|why| format!("{why:#}").contains("is not a table this run's job names")));
     Ok(())
