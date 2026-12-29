@@ -27,8 +27,7 @@ use foundation_publisher_core::lakehouse_data_commit::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     parcel_lineage_schedule::{
-        awaits_load, edition_pairs, is_held, methods_reaching, number_changes_since,
-        relations_since, sido_groups, sido_of_edition, superseded_since, Edition, BOUNDARIES_TABLE,
+        edition_pairs, pair_groups, standing, Edition, LineageSources, Standing, BOUNDARIES_TABLE,
         CODE_CHANGE_TABLE, NUMBER_CHANGE_TABLE, RELATION_TABLE,
     },
     parcel_lineage_stage::{
@@ -41,6 +40,8 @@ use foundation_shared_kernel::settings;
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
+
+use crate::silver_load_lane::pinned;
 
 const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::PARCEL_LINEAGE_SUMMARY;
 const DEADLINE_ENV: &str =
@@ -71,17 +72,14 @@ impl Run<'_> {
     }
 }
 
-/// The snapshot input `table` is read at now (`IcebergRestCatalog::load_input_pin`: a compaction
-/// moves none).
-async fn current_snapshot(
-    catalog: &IcebergRestCatalog,
-    table: lakehouse_domain::TableName,
-) -> anyhow::Result<i64> {
-    catalog
-        .load_input_pin(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))?
-        .with_context(|| format!("{table} holds no snapshot"))
+/// The snapshots the inputs of a pair are read at now.
+pub(crate) async fn pins(catalog: &IcebergRestCatalog) -> anyhow::Result<LineagePins> {
+    Ok(LineagePins {
+        boundaries: pinned(catalog, BOUNDARIES_TABLE).await?,
+        code_changes: pinned(catalog, CODE_CHANGE_TABLE).await?,
+        relations: pinned(catalog, RELATION_TABLE).await?,
+        number_changes: pinned(catalog, NUMBER_CHANGE_TABLE).await?,
+    })
 }
 
 fn group_json(from_sido: &[String], to_sido: &[String]) -> serde_json::Map<String, Value> {
@@ -129,7 +127,8 @@ async fn append_once(
 }
 
 /// Derives one group with `methods` and appends it once, then its run marker; what the summary
-/// keeps of it.
+/// keeps of it. `derived_at` is an instant before the `pins`: evidence that comes in while the run
+/// derives is newer than it, so the next run derives the group again (`standing`).
 ///
 /// With no method there is nothing to read or link: the run is only marked, with no row, so the
 /// group's readers stop reading the rows an earlier run made.
@@ -138,8 +137,8 @@ async fn derive_one(
     group: &LineageGroup,
     pins: LineagePins,
     methods: &[LinkMethod],
+    derived_at: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Value> {
-    let derived_at = chrono::Utc::now();
     let rules = rules_version(methods);
     let (staged, marker) = {
         let stage = run.stage()?;
@@ -202,18 +201,19 @@ async fn run_pair(
     run: &Run<'_>,
     from: &Edition,
     to: &Edition,
-    pins: LineagePins,
     from_start: bool,
     deadline: Instant,
 ) -> anyhow::Result<Value> {
-    let (before, after) = {
+    // One set of pins per pair: every group of it reads the same inputs.
+    let read_at = chrono::Utc::now();
+    let pins = pins(run.catalog).await?;
+    let (sources, groups) = {
         let stage = run.stage()?;
-        (
-            sido_of_edition(&stage, pins, &from.snapshot_id)?,
-            sido_of_edition(&stage, pins, &to.snapshot_id)?,
-        )
+        let sources = LineageSources::at(&stage, pins)?;
+        let groups = pair_groups(&stage, &sources, from, to, from_start)?;
+        (sources, groups)
     };
-    if awaits_load(&before, &after) {
+    let Some(groups) = groups else {
         println!(
             "parcel-lineage-waiting {}->{}: {} is not loaded into silver.parcel_boundary yet",
             from.name, to.name, to.name
@@ -221,40 +221,18 @@ async fn run_pair(
         return Ok(
             json!({"from": from.name, "to": to.name, "waiting": "not loaded into silver.parcel_boundary"}),
         );
-    }
+    };
     let (mut derived, mut held, mut deferred) = (vec![], vec![], vec![]);
-    for (from_sido, to_sido) in sido_groups(&before, &after)? {
-        let group = LineageGroup {
-            from_snapshot_id: from.snapshot_id.clone(),
-            to_snapshot_id: to.snapshot_id.clone(),
-            from_date: from.date.clone(),
-            to_date: to.date.clone(),
-            from_sido,
-            to_sido,
-            from_start,
-        };
+    for group in groups {
         let mut entry = group_json(&group.from_sido, &group.to_sido);
-        let (reaching, is_held) = {
-            let stage = run.stage()?;
-            // The methods the group's rows depend on: a change to another one leaves it as it is.
-            let reaching = methods_reaching(&stage, pins, &group, run.methods)?;
-            let rules = rules_version(&reaching);
-            entry.insert("rules_version".to_owned(), json!(rules));
-            // Official evidence that changed after the group was derived: a withdrawn 동 pair, a
-            // renumber the provider published late, or
-            // relation lines a new history edition changed.
-            let since = superseded_since(&stage, pins, &group.from_sido)?
-                .max(number_changes_since(&stage, pins, &group)?)
-                .max(relations_since(&stage, pins, &group)?);
-            let held = is_held(&stage, &group, &rules, since)?;
-            (reaching, held)
-        };
-        if is_held {
+        let Standing { reaching, owed } = standing(&*run.stage()?, &sources, &group, run.methods)?;
+        entry.insert("rules_version".to_owned(), json!(rules_version(&reaching)));
+        if owed.is_none() {
             held.push(Value::Object(entry));
         } else if Instant::now() >= deadline {
             deferred.push(Value::Object(entry));
         } else {
-            match derive_one(run, &group, pins, &reaching).await? {
+            match derive_one(run, &group, pins, &reaching, read_at).await? {
                 Value::Object(outcome) => {
                     entry.extend(outcome);
                     derived.push(Value::Object(entry));
@@ -340,18 +318,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let source = crate::vworld_parcel_edition_collect::source_contract_read().await?;
     let mut pairs = Vec::new();
     for (index, (from, to)) in edition_pairs(&source)?.into_iter().enumerate() {
-        // One set of pins per pair: every group of it reads the same inputs.
-        let pins = LineagePins {
-            boundaries: current_snapshot(&catalog, BOUNDARIES_TABLE).await?,
-            code_changes: current_snapshot(&catalog, CODE_CHANGE_TABLE).await?,
-            relations: current_snapshot(
-                &catalog,
-                foundation_publisher_core::lakehouse_catalog::contract_table(RELATION_TABLE)?,
-            )
-            .await?,
-            number_changes: current_snapshot(&catalog, NUMBER_CHANGE_TABLE).await?,
-        };
-        pairs.push(run_pair(&run, &from, &to, pins, index == 0, deadline).await?);
+        pairs.push(run_pair(&run, &from, &to, index == 0, deadline).await?);
     }
     drop(stage);
     let waiting = pairs
@@ -381,6 +348,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     println!("parcel-lineage-scheduled-json {totals}");
     for pair in summary["pairs"].as_array().into_iter().flatten() {
         for group in pair["derived"].as_array().into_iter().flatten() {
+            println!(
+                "parcel-lineage-group-json {}",
+                json!({
+                    "from": pair["from"], "to": pair["to"],
+                    "from_sido": group["from_sido"], "to_sido": group["to_sido"],
+                    "parcels": group["reconciliation"], "links": group["links_by_relation"],
+                    "not_linked": group["not_linked"],
+                })
+            );
             let unpaired = &group["unpaired"];
             if unpaired["lots"].as_u64().unwrap_or(0) == 0 {
                 continue;

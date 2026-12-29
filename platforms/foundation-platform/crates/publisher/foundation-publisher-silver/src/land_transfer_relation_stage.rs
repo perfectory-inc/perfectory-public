@@ -9,7 +9,7 @@
 //! the table records already, and a new history or new rules is a build. The lineage lane runs it
 //! (`run-lineage-stewardship`, `STEPS=lineage`), before the derive that reads it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
 use lakehouse_domain::{SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_TRANSFER_RELATION};
@@ -42,6 +42,14 @@ pub const APPENDED: &str = "land_transfer_relation_appended";
 pub fn build_id(history_snapshot: i64, code: &str) -> String {
     let code: String = code.chars().take(16).collect();
     format!("land-transfer-relation-{history_snapshot}-{code}")
+}
+
+/// Whether `recorded`, the builds the table records, holds one of the history at `history_snapshot`,
+/// under whatever code.
+#[must_use]
+pub fn reads_history(recorded: &BTreeSet<String>, history_snapshot: i64) -> bool {
+    let build = build_id(history_snapshot, "");
+    recorded.iter().any(|id| id.starts_with(&build))
 }
 
 /// What one build found.
