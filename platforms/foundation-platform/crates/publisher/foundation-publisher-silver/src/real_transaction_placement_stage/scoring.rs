@@ -61,6 +61,9 @@ const RIGHT_COLUMNS: [&str; 8] = [
     "floor_sum",
 ];
 
+/// What an area is added and compared as. A sum of doubles ends in another digit when the rows come in another
+/// order, and at a level's edge (0.05 m², 2%) that digit decides whether the deal has a parcel.
+const AREA: &str = "DECIMAL(38, 6)";
 /// The m² a listed candidate's area may differ from the deal's by: the models' own exact match. The
 /// training found nearly no true parcel between it and 5%, so a near area is another parcel's.
 pub(super) const AREA_APART: &str = "0.05";
@@ -376,8 +379,8 @@ turns AS (
                                              DATE '9999-12-31')) AS valid_to)
   FROM states
 )
-SELECT v.lot, v.pnu, v.land_category AS jimok, v.area_m2 AS area, v.valid_from, v.valid_to, v.from_history,
-       z.zone_name_1 AS zone, TRY_CAST(z.data_reference_date AS DATE) AS zone_as_of,
+SELECT v.lot, v.pnu, v.land_category AS jimok, TRY_CAST(v.area_m2 AS @area@) AS area, v.valid_from, v.valid_to,
+       v.from_history, z.zone_name_1 AS zone, TRY_CAST(z.data_reference_date AS DATE) AS zone_as_of,
        v.dong, substr(v.pnu, 11, 1) AS mtn, TRY_CAST(substr(v.pnu, 12, 4) AS INTEGER) AS bon
 FROM turns v
 LEFT JOIN (SELECT lot, any_value(zone_name_1 ORDER BY data_reference_date DESC NULLS LAST, pnu) AS zone_name_1,
@@ -437,7 +440,12 @@ pub fn candidates_sql(scoring: &Scoring) -> String {
     };
     // A bundle and a site read a parcel's one state of the day. A parcel alone is looked for at each number it had: the
     // register leaves a former number's row open beside the next one's, and the deal is written under either.
-    let states = |table: &str, of: &str| fill(STATES_TABLE, &[("table", table), ("of", of)]);
+    let states = |table: &str, of: &str| {
+        fill(
+            STATES_TABLE,
+            &[("table", table), ("of", of), ("area", AREA)],
+        )
+    };
     let versions = states("score_versions", "lot");
     let numbers = states("score_numbers", "lot, dong, substr(pnu, 11)");
     format!(
@@ -453,8 +461,8 @@ CREATE OR REPLACE TABLE score_owner_changed AS
   FROM ownership GROUP BY lot;
 -- As the models were trained: every main title's year and floor area, nulls kept.
 CREATE OR REPLACE TABLE score_titles AS
-  SELECT lot, list(DISTINCT TRY_CAST(approval_year AS INTEGER)) AS years, list(floor_area_m2) AS floors,
-         sum(floor_area_m2) AS floor_sum
+  SELECT lot, list(DISTINCT TRY_CAST(approval_year AS INTEGER)) AS years,
+         list(TRY_CAST(floor_area_m2 AS {AREA})) AS floors, sum(TRY_CAST(floor_area_m2 AS {AREA})) AS floor_sum
   FROM titles WHERE lot IS NOT NULL GROUP BY lot;
 CREATE OR REPLACE TEMP TABLE score_days AS
   SELECT * FROM (
@@ -545,8 +553,8 @@ fn pairs_ctes() -> String {
     format!(
         "WITH l AS (
   SELECT row_id, legal_dong_code AS dong, CASE WHEN lot_mountain THEN '2' ELSE '1' END AS mtn, lot_low, lot_high,
-         land_area_m2 AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l,
-         TRY_CAST(building_year AS INTEGER) AS building_year_l, TRY_CAST(floor_area_m2 AS DOUBLE) AS floor_area_l
+         TRY_CAST(land_area_m2 AS {AREA}) AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l,
+         TRY_CAST(building_year AS INTEGER) AS building_year_l, TRY_CAST(floor_area_m2 AS {AREA}) AS floor_area_l
   FROM masked WHERE deal_date IS NOT NULL AND lot_low IS NOT NULL
 ),
 binned AS (

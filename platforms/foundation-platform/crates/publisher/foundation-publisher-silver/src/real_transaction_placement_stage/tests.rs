@@ -184,7 +184,7 @@ pub fn inputs(
         land = land
             .iter()
             .map(|(p, category, area)| {
-                format!("('{p}', '{category}', {area}, '계획관리지역', '2098-01-01')")
+                format!("('{p}', '{category}', {area}::DOUBLE, '계획관리지역', '2098-01-01')")
             })
             .collect::<Vec<_>>()
             .join(", "),
@@ -563,20 +563,90 @@ fn a_main_building_whose_floor_area_is_the_deal_s_links_the_parcel_it_stands_on(
     connection.execute_batch(&format!(
         "INSERT INTO titles VALUES ('{first}', 2001, 500.0);"
     ))?;
+    place(
+        &connection,
+        &comparing_floors("abs(floor_sum_r - floor_area_l) < 0.05 OR len(list_filter(coalesce(floors_r, []), lambda f: abs(f - floor_area_l) < 0.05)) > 0")?,
+    )?;
+    assert_eq!(
+        scored(&connection)?,
+        [("m-1".to_owned(), first, LINKED.to_owned(), 0.995, None)]
+    );
+    Ok(())
+}
+
+/// The scored model with the deal's floor area compared too, alike where `alike` holds.
+fn comparing_floors(alike: &str) -> anyhow::Result<Value> {
     let mut inference = inference(true);
     inference["models"][INDUSTRIAL]["comparisons"]
         .as_array_mut()
         .context("the model's comparisons")?
         .push(json!({"output_column_name": "floor", "comparison_levels": [
             {"sql_condition": "floor_area_l IS NULL", "is_null_level": true},
-            {"sql_condition": "abs(floor_sum_r - floor_area_l) < 0.05 OR len(list_filter(coalesce(floors_r, []), lambda f: abs(f - floor_area_l) < 0.05)) > 0",
-             "m_probability": 0.9, "u_probability": 0.001},
+            {"sql_condition": alike, "m_probability": 0.9, "u_probability": 0.001},
             {"sql_condition": "ELSE", "m_probability": 0.1, "u_probability": 0.999}]}));
-    place(&connection, &inference)?;
-    assert_eq!(
-        scored(&connection)?,
-        [("m-1".to_owned(), first, LINKED.to_owned(), 0.995, None)]
-    );
+    Ok(inference)
+}
+
+#[test]
+fn an_area_at_a_level_s_edge_is_judged_alike_in_any_order_of_the_rows() -> anyhow::Result<()> {
+    // The three buildings on 300 are 209.10 m², 2% over the deal's 205 to the digit: within it. The sites of 500 and 600
+    // are 300.05 m², 0.05 from the deals' 300: another land's. As doubles each of these sums ends on either side.
+    let floors = [70.01, 90.13, 48.96];
+    let sites = [(500, [70.01, 90.13, 139.91]), (600, [139.91, 90.13, 70.01])];
+    let (first, second) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
+    let mut built = Deal::new("m-1", OTHER_NAME, "3**", "2098-04-02").land(800.0);
+    built.building = Some(205.0);
+    let deals = [
+        built.row(),
+        deal("m-2", OTHER_NAME, "5**", "2098-04-02", 300.0),
+        deal("m-3", OTHER_NAME, "6**", "2098-04-02", 300.0),
+    ];
+    let answers = |turned: bool| -> anyhow::Result<Vec<Scored>> {
+        let mut land = vec![
+            (first.clone(), "공장용지", 800.0),
+            (second.clone(), "공장용지", 800.0),
+        ];
+        let mut titles = floors
+            .map(|area| format!("('{first}', 2001, {area})"))
+            .to_vec();
+        let mut members = Vec::new();
+        for (main, areas) in sites {
+            for (sub, area) in (0..).zip(areas) {
+                land.push((pnu(OTHER, main, sub), "공장용지", area));
+                members.push(format!(
+                    "('{main}', '{}', '{}')",
+                    pnu(OTHER, main, 0),
+                    pnu(OTHER, main, sub)
+                ));
+            }
+        }
+        if turned {
+            land.reverse();
+            titles.reverse();
+            members.reverse();
+        }
+        let parcels: Vec<String> = land.iter().map(|(pnu, ..)| pnu.clone()).collect();
+        let connection = inputs(&deals, &[], &parcels, &land, &[])?;
+        connection.execute_batch(&format!(
+            "INSERT INTO titles VALUES {}; INSERT INTO sub_parcels VALUES {};",
+            titles.join(", "),
+            members.join(", ")
+        ))?;
+        place(
+            &connection,
+            &comparing_floors("abs(floor_sum_r - floor_area_l) <= 0.02 * floor_area_l")?,
+        )?;
+        scored(&connection)
+    };
+    let linked = [(
+        "m-1".to_owned(),
+        first.clone(),
+        LINKED.to_owned(),
+        0.995,
+        None,
+    )];
+    assert_eq!(answers(false)?, linked);
+    assert_eq!(answers(true)?, linked);
     Ok(())
 }
 
