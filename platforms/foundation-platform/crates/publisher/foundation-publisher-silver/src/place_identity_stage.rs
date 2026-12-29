@@ -42,9 +42,6 @@ const PLACE_SQL: &str = include_str!("place_identity_stage/place.sql");
 const ADMINISTRATIVE_DONGS_SQL: &str =
     include_str!("place_identity_stage/administrative_dongs.sql");
 
-/// The legal-dong code change record.
-pub const CODE_CHANGE_TABLE: lakehouse_domain::TableName =
-    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// Each superseded code resolved to the code in force, the one resolution the crosswalk is read from
 /// (SSOT item 1).
 pub const CODE_CURRENT_TABLE: lakehouse_domain::TableName =
@@ -71,8 +68,6 @@ pub const ADMINISTRATIVE_DONG_TABLE: lakehouse_domain::TableName =
 /// the parcel edition the map serves.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlacePins {
-    /// `silver.legal_dong_code_change`.
-    pub code_changes: i64,
     /// `silver.legal_dong_code_current`.
     pub code_current: i64,
     /// `silver.legal_dong_code`.
@@ -101,7 +96,6 @@ impl PlacePins {
         served_snapshot_id: String,
     ) -> anyhow::Result<Self> {
         Ok(Self {
-            code_changes: pinned(catalog, CODE_CHANGE_TABLE).await?,
             dong_names: pinned(catalog, DONG_NAME_TABLE).await?,
             parcels: pinned(catalog, PARCEL_TABLE).await?,
             titles: pinned(catalog, TITLE_TABLE).await?,
@@ -116,7 +110,7 @@ impl PlacePins {
     #[must_use]
     pub fn summary(&self) -> serde_json::Value {
         serde_json::json!({
-            "code_changes": self.code_changes, "dong_names": self.dong_names, "parcels": self.parcels,
+            "code_current": self.code_current, "dong_names": self.dong_names, "parcels": self.parcels,
             "titles": self.titles, "road_addresses": self.road_addresses,
             "administrative_dongs": self.administrative_dongs, "served": self.served_snapshot_id,
         })

@@ -23,7 +23,6 @@
       "description": "The Silver load of the registered factory file (data.go.kr 15105482) (the AWS lane registered_factory: run-data-go-kr-file-data-silver with JOB=registered_factory), started by registered_factory_collect's Bronze (W109g split the cycle; the collection and its AWS overlap lane are that job). 한국산업단지공단 전국등록공장현황 from data.go.kr (the AWS lanes registered_factory_collect and registered_factory): ask the portal once which file is current and, only when it is not the last one landed, land the zip in Bronze, check its member against the source contract (name, CP949, header, row bounds), give each row the PNU its address resolves to (jibun address through the 법정동 code table and silver.parcel_boundary, else road address through silver.building_register_title) and append the edition to silver.registered_factory with its match rate (the data.go.kr file data part for the job registered_factory, : DuckDB inside the publisher and its own Iceberg append; no Spark). `unchanged` without a load on the days the file is the same (the provider publishes about once a year).",
       "pipeline_graph_edges": [
         "source-data-go-kr-file-data-to-silver-registered-factory",
-        "silver-legal-dong-code-change-to-silver-registered-factory",
         "silver-legal-dong-code-current-to-silver-registered-factory",
         "silver-legal-dong-code-to-silver-registered-factory",
         "silver-parcel-boundary-to-silver-registered-factory",
@@ -69,16 +68,6 @@
         "datagokr__registered_factory"
       ],
       "description": "새 판(포털이 알리는 파일 id 가 바뀌었을 때)만 Bronze 에 받고, 주소로 PNU 를 찾아(지번 → 도로명) 판 전체를 쌓는다."
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-registered-factory",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each factory by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
