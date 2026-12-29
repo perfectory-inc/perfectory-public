@@ -112,6 +112,19 @@ pub(crate) struct Base {
     pub fingerprint: (u64, u128),
 }
 
+impl Base {
+    /// Whether what moved since this commit is what moved for `sido`: `states` record it built from
+    /// the inputs, the code and the edition this commit was. One no run built yet, or one a run
+    /// that died left behind, is built whole.
+    pub(crate) fn speaks_for(&self, states: &PartitionStates, sido: &str) -> bool {
+        states.built_from(sido).is_some_and(|from| {
+            from.pins == self.pins
+                && from.code_version == self.code_version
+                && Some(&from.served_edition) == self.served_edition.as_ref()
+        })
+    }
+}
+
 /// `rows:<count>;digest_sum:<sum>`.
 fn parse_fingerprint(text: &str) -> anyhow::Result<(u64, u128)> {
     let (rows, sum) = text
