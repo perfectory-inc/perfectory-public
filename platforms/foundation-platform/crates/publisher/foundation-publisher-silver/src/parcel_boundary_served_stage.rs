@@ -2,10 +2,10 @@
 //!
 //! It runs on the shared Gold versions driver.
 //!
-//! The shape of each parcel that stands today ([`ServedBoundaries`], `parcel_shape`): parcel geometry
-//! takes no staff edits, so every row is an edition's, as the source holds it.
-//! It was the Spark job `parcel_boundary_served_gold.py`. This module also holds the bake handoff's
-//! line and the row digest.
+//! The shape of each place that stands today ([`ServedBoundaries`], `parcel_shape`), a row a place
+//! and the number it shows a label of the row: parcel geometry takes no staff edits, so every row is
+//! an edition's, as the source holds it. This module also holds the bake handoff's line and the row
+//! digest.
 
 use std::{collections::BTreeMap, fmt::Write as _, time::Instant};
 
@@ -14,9 +14,7 @@ use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use crate::input_source::Source;
-use crate::kind_versions_stage::{
-    elapsed, fill, is_plain, KindVersionsStage, RangedRead, RowSet, CODE_CHANGE_SOURCE,
-};
+use crate::kind_versions_stage::{elapsed, fill, is_plain, KindVersionsStage, RangedRead, RowSet};
 use crate::parcel_shape;
 
 /// The unit the tiles serve the parcels as.
@@ -39,8 +37,10 @@ pub fn handoff_line(feature_id: &str, geometry_wkb: &[u8], origin: &str) -> Stri
     )
 }
 
-/// A served row's content digest: the PNU, the geometry's checksum, the CRS and the origin, not the
-/// edition or the stamps, so a new edition appends only the parcels whose geometry moved.
+/// A served row's content digest: the PNU, the geometry's checksum, the CRS and the origin.
+///
+/// Not the edition or the stamps, so a new edition appends only the parcels whose geometry moved. A
+/// place that takes another number is one more row of it, the number a reader shows with it.
 #[must_use]
 pub fn row_digest(pnu: &str, geometry_checksum_sha256: &str, origin: &str) -> String {
     let mut digest = Sha256::new();
@@ -66,27 +66,28 @@ pub const PARCEL_SOURCE: &str = crate::parcel_shape::PARCEL_SOURCE.as_str();
 const EDITION_ROWS: &str = "edition_rows";
 
 /// `built`: the versions table's content columns.
-const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, geometry_wkb BLOB, \
-    geometry_srid INTEGER, geometry_checksum_sha256 VARCHAR, origin VARCHAR, \
+const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, place_id VARCHAR, \
+    place_unit VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER, \
+    geometry_checksum_sha256 VARCHAR, origin VARCHAR, \
     source_snapshot_id VARCHAR, silver_iceberg_snapshot_id VARCHAR, \
     edits_through_change_seq BIGINT, published_at_utc TIMESTAMP, row_digest VARCHAR);";
 
 /// The served rows of the loaded part into `built`: the parcels' shapes, each from the source and no
 /// edit through (`edits_through_change_seq` 0).
 const BUILD_SQL: &str = "INSERT INTO built \
-    SELECT pnu, geometry_wkb, geometry_srid, geometry_checksum_sha256, origin, source_snapshot_id, \
-      '@silver@' AS silver_iceberg_snapshot_id, CAST(0 AS BIGINT) AS edits_through_change_seq, \
+    SELECT pnu, place_id, place_unit, geometry_wkb, geometry_srid, geometry_checksum_sha256, origin, \
+      source_snapshot_id, '@silver@' AS silver_iceberg_snapshot_id, CAST(0 AS BIGINT) AS edits_through_change_seq, \
       CAST('@published@' AS TIMESTAMP) AS published_at_utc, @digest@ AS row_digest \
-    FROM (SELECT pnu, geometry_wkb, CAST(@srid@ AS INTEGER) AS geometry_srid, geometry_checksum_sha256, \
-            'source' AS origin, source_snapshot_id \
+    FROM (SELECT pnu, place_id, place_unit, geometry_wkb, CAST(@srid@ AS INTEGER) AS geometry_srid, \
+            geometry_checksum_sha256, 'source' AS origin, source_snapshot_id \
           FROM edition_rows) \
     WHERE @targeted@";
 
 /// The served parcel boundaries as the shared driver builds them.
 ///
 /// `kind_versions_build` `BOUNDARY_SERVED_BUILD`: the shapes read a 시도 at a time by its key ranges,
-/// and each 시군구 built from them. A moved edition or parcels pin builds every PNU, a moved place
-/// table the parcels it moved.
+/// and each 시군구 built from them. A moved edition or parcels pin builds every place, a moved place
+/// table the places it moved.
 #[derive(Clone, Copy, Debug)]
 pub struct ServedBoundaries;
 
@@ -98,16 +99,21 @@ impl KindVersionsStage for ServedBoundaries {
         "geometry_wkb"
     }
 
-    fn inputs(&self) -> Vec<&'static str> {
-        let mut inputs: Vec<_> = parcel_shape::INPUTS
-            .map(lakehouse_domain::TableName::as_str)
-            .to_vec();
-        inputs.push(CODE_CHANGE_SOURCE.as_str());
-        inputs
+    fn by_place(&self) -> bool {
+        true
     }
 
-    // The edition is read by its ranges, not compared: any move of it builds every PNU. A moved
-    // code change table moves no boundary: the place table names the codes.
+    fn carries_place_id(&self) -> bool {
+        true
+    }
+
+    fn inputs(&self) -> Vec<&'static str> {
+        parcel_shape::INPUTS
+            .map(lakehouse_domain::TableName::as_str)
+            .to_vec()
+    }
+
+    // The edition is read by its ranges, not compared: any move of it builds every place.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         vec![PARCEL_SOURCE]
     }
@@ -120,7 +126,7 @@ impl KindVersionsStage for ServedBoundaries {
         vec![RangedRead {
             name: EDITION_ROWS,
             input: PARCEL_SOURCE,
-            query: || parcel_shape::shapes_template("served", ""),
+            query: parcel_shape::shapes_template,
         }]
     }
 
@@ -137,8 +143,18 @@ impl KindVersionsStage for ServedBoundaries {
             return Ok(BTreeMap::new());
         }
         let at = Instant::now();
-        parcel_shape::leave_elsewhere(connection, source, edition, suffix, dir_text)?;
+        parcel_shape::leave_elsewhere(connection, source, edition, dir_text)?;
         Ok(BTreeMap::from([(PARCEL_SOURCE.to_owned(), elapsed(at))]))
+    }
+
+    fn load_more(
+        &self,
+        connection: &Connection,
+        _read: &dyn Fn(&str) -> Option<String>,
+        suffix: &str,
+    ) -> anyhow::Result<u64> {
+        parcel_shape::leave_shown_sidos(connection, &format!("served{suffix}"))?;
+        Ok(0)
     }
 
     // The Spark job tags no build and records no edition: its source rows carry it.
@@ -168,7 +184,7 @@ impl KindVersionsStage for ServedBoundaries {
         let targeted = if all {
             "TRUE"
         } else {
-            "pnu IN (SELECT pnu FROM targets)"
+            "place_id IN (SELECT place_id FROM targets)"
         };
         connection.execute_batch(&fill(
             BUILD_SQL,

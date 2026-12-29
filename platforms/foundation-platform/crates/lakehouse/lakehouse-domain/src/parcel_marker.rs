@@ -19,6 +19,11 @@ const fn column(name: &'static str, logical_type: &'static str, required: bool) 
 }
 
 const PARCEL_MARKER_COLUMNS: &[LakehouseColumn] = &[
+    // Null only on the rows written before the table was kept per place.
+    column("place_id", "string", false),
+    // The 법정동 the place was born in, which never changes: the build's part.
+    column("place_unit", "string", false),
+    // The place's current number: a label, which changes while the place stands.
     column("pnu", "string", true),
     // Null for a parcel whose shape is empty.
     column("marker_lon", "double", false),

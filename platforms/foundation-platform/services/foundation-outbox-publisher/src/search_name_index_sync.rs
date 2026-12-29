@@ -35,7 +35,7 @@ use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
-use foundation_shared_kernel::{pnu::sido_range, settings};
+use foundation_shared_kernel::{pnu::sidos_range, settings};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use meilisearch_sdk::{
     client::{Client, SwapIndexes},
@@ -201,7 +201,6 @@ pub struct NearbyCopy {
 #[derive(Debug, Deserialize)]
 pub struct FactoryPoints {
     pub factories: String,
-    pub parcels: String,
     pub points_table: String,
     pub regions_table: String,
 }
@@ -523,7 +522,10 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
         .with_context(|| format!("{} keeps no versions per key", copy.registry))?;
     let current = |filter: &str| {
         template
-            .replace(CURRENT_ROWS_COLUMNS, "current_code, place_id, status")
+            .replace(
+                CURRENT_ROWS_COLUMNS,
+                "current_code, place_id, status, scope",
+            )
             .replace(CURRENT_ROWS_SOURCE, "copy_registry")
             .replace(
                 CURRENT_ROWS_FILTER,
@@ -541,7 +543,7 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
     };
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE copy_parcel_codes AS \
-           SELECT current_code AS pnu, place_id FROM ({codes}) WHERE FALSE; \
+           SELECT current_code AS pnu, place_id, scope FROM ({codes}) WHERE FALSE; \
          CREATE OR REPLACE TABLE copy_place_current AS \
            SELECT unit, scope, place_id, status, current_code, redirect_to, now_at, version_seq \
            FROM ({places}) WHERE FALSE;",
@@ -555,7 +557,7 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
     for part in parts {
         let filter = format!("scope = '{}'", part.replace('\'', "''"));
         connection.execute_batch(&format!(
-            "INSERT INTO copy_parcel_codes SELECT current_code AS pnu, place_id FROM ({codes}) \
+            "INSERT INTO copy_parcel_codes SELECT current_code AS pnu, place_id, scope FROM ({codes}) \
                WHERE status = '{status}' AND current_code IS NOT NULL; \
              INSERT INTO copy_place_current \
                SELECT unit, scope, place_id, status, current_code, redirect_to, now_at, version_seq \
@@ -638,7 +640,6 @@ fn write_parcel_copy(
         &format!("parcel_copy.{}", copy.table),
         &copy.markers,
         &source(&copy.markers)?,
-        &codes,
         &parts,
     )?;
     parcels_have_points(connection, &format!("parcel_copy.{}", copy.table))?;
@@ -731,56 +732,43 @@ fn write_parcel_copy(
     })
 }
 
-/// `target`: the current parcel codes (`copy_parcel_codes`) in code order, each with the point its current row of the
-/// table `markers` (read from `source`) gives, none when it has none; one 시도 (`parts`) at a time. A marker stands under
-/// the number its parcel had when the markers were last built, so a number whose 법정동 `codes` says moved is read by the
-/// code in force: without it no parcel of a renumbered 시도 had a point.
+/// `target`: the current parcel codes (`copy_parcel_codes`) in code order, each with the point its place's current row of
+/// the table `markers` (read from `source`) gives, none when it has none; one 시도 (`parts`) of the codes at a time.
 fn write_parcels(
     connection: &Connection,
     target: &str,
     markers: &str,
     source: &str,
-    codes: &str,
     parts: &[String],
 ) -> anyhow::Result<()> {
     let points = table_contract(markers)?
         .current_rows_sql_template()
         .with_context(|| format!("{markers} keeps no versions per key"))?
-        .replace(CURRENT_ROWS_COLUMNS, "pnu, marker_lat, marker_lon")
+        .replace(CURRENT_ROWS_COLUMNS, "place_id, marker_lat, marker_lon")
         .replace(CURRENT_ROWS_SOURCE, source);
     connection.execute_batch(&format!(
-        "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE); \
-         CREATE OR REPLACE TEMP TABLE marker_moves AS \
-           SELECT code, current_code FROM {codes} WHERE current_code <> code;"
+        "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE);"
     ))?;
     for part in parts {
-        // A 시도's range skips the table's other files by their bounds.
-        let mut from = vec![part.clone()];
-        from.extend(
-            connection
-                .prepare(
-                    "SELECT DISTINCT left(code, 2) FROM marker_moves \
-                     WHERE starts_with(current_code, ?) AND NOT starts_with(code, ?) ORDER BY ALL",
-                )?
-                .query_map([part, part], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?,
-        );
-        let of_part = from
-            .iter()
-            .map(|sido| sido_range("pnu", sido).unwrap_or_else(|| in_part("pnu", sido)))
-            .collect::<Vec<_>>()
-            .join(" OR ");
+        // The 시도 the part's places were born in, which the markers lie by: its range skips the table's other files.
+        let born = code_parts(
+            connection,
+            &format!(
+                "(SELECT scope FROM copy_parcel_codes WHERE {})",
+                in_part("pnu", part)
+            ),
+            "scope",
+            PLACE_PART_DIGITS,
+        )?;
+        let born = sidos_range("place_unit", &born)
+            .with_context(|| format!("the places of 시도 {part} were born in no 시도: {born:?}"))?;
         // Six decimals, a tenth of a metre: whole doubles take twice the room in the copy every task downloads.
         connection.execute_batch(&format!(
             "INSERT INTO {target} \
-               SELECT c.pnu, c.place_id, round(m.at.marker_lat, 6), round(m.at.marker_lon, 6) \
-               FROM copy_parcel_codes c LEFT JOIN ( \
-                 SELECT coalesce(v.current_code || substr(p.pnu, 11), p.pnu) AS pnu, \
-                   arg_min({{'marker_lat': marker_lat, 'marker_lon': marker_lon}}, v.code IS NOT NULL) AS at \
-                 FROM ({points}) p LEFT JOIN marker_moves v ON v.code = left(p.pnu, 10) GROUP BY 1) m \
-               ON m.pnu = c.pnu \
+               SELECT c.pnu, c.place_id, round(m.marker_lat, 6), round(m.marker_lon, 6) \
+               FROM copy_parcel_codes c LEFT JOIN ({points}) m USING (place_id) \
                WHERE {held} ORDER BY c.pnu;",
-            points = points.replace(CURRENT_ROWS_FILTER, &format!("({of_part})")),
+            points = points.replace(CURRENT_ROWS_FILTER, &born),
             held = in_part("c.pnu", part),
         ))?;
     }
