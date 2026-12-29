@@ -279,15 +279,22 @@ fn an_edition_loaded_twice_is_read_as_its_newest_load() {
     }
 }
 
-/// A table born empty is one whose first commit is its first event: an events table.
+/// A table born empty is one whose first commit is its first event: an events table, or one whose rows are numbered by
+/// the event that wrote them.
 #[test]
-fn every_table_born_empty_is_an_events_table() {
+fn every_table_born_empty_holds_events() {
     for name in lakehouse_domain::lakehouse::BORN_EMPTY_TABLES {
         assert!(
             industrial_complex_lakehouse_contract_by_table_name(name).is_some_and(|contract| {
-                matches!(contract.row_versions, LakehouseRowVersions::Events { .. })
+                match contract.row_versions {
+                    LakehouseRowVersions::Events { .. } => true,
+                    LakehouseRowVersions::LatestPerKey(latest) => {
+                        latest.newest_first == ["revision"]
+                    }
+                    _ => false,
+                }
             }),
-            "{name} is born empty but no declared events table"
+            "{name} is born empty but declares no events"
         );
     }
 }

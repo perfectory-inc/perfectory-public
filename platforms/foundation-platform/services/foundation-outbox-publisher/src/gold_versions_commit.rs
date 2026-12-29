@@ -1320,7 +1320,8 @@ pub(crate) const NOT_LOADED: &str =
 /// [`Planned`] of `versions` whose lane serves `served`. An input the build reads holds no
 /// row yet, or is being rebuilt (its own load comes first): the run waits for it rather than fails
 /// (`kind_versions_build::run`). A table born empty
-/// (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no such input: it is read empty.
+/// (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no such input: it is read empty while
+/// nothing was ever written to it.
 #[derive(Debug)]
 pub(crate) struct InputNotReady(pub(crate) String);
 
@@ -1365,9 +1366,16 @@ pub(crate) async fn planned_inputs(
             Some(Some(head)) => {
                 pins.insert(input.to_owned(), head);
             }
-            // A table born empty that holds no row holds no event yet: it is read empty and
-            // pinned from its first commit, which moves the build then.
-            Some(None) if lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&input) => {}
+            // A table born empty holds no event until its first commit: it is read empty and
+            // pinned from that commit, which moves the build then.
+            Some(None) if lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&input) => {
+                let table = foundation_publisher_core::lakehouse_catalog::contract_table(input)?;
+                let history = catalog.load_main_snapshot_history(table).await?;
+                ensure!(
+                    history.is_some_and(|commits| commits.is_empty()),
+                    "{input} was written and holds no row now: what it said is lost, not unsaid"
+                );
+            }
             _ => return Err(anyhow::Error::new(InputNotReady(input.to_owned()))),
         }
     }

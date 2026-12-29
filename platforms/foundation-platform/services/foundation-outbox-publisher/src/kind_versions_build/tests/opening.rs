@@ -57,6 +57,36 @@ impl TableMetadataSource for AnyTable {
     }
 }
 
+/// [`AnyTable`], but `table` holds no row: nothing was ever written to it, or what was is gone.
+#[derive(Debug)]
+struct Empty {
+    table: &'static str,
+    written: bool,
+}
+
+#[async_trait]
+impl TableMetadataSource for Empty {
+    async fn load_table(
+        &self,
+        table: lakehouse_domain::TableName,
+    ) -> Result<Option<Value>, LakehouseError> {
+        let mut answer = AnyTable.load_table(table).await?;
+        if let Some(answer) = answer.as_mut().filter(|_| table == self.table) {
+            if self.written {
+                answer["metadata"]["snapshots"][0]["summary"]["total-records"] = json!("0");
+            } else {
+                answer["metadata"] =
+                    json!({"table-uuid": answer["metadata"]["table-uuid"], "snapshots": []});
+            }
+        }
+        Ok(answer)
+    }
+
+    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
+        AnyTable.authorization().await
+    }
+}
+
 /// The catalog of a run whose job names `tables`, answered by `source`.
 pub(super) fn catalog(
     source: impl TableMetadataSource + 'static,
@@ -84,25 +114,31 @@ fn read(path: &str) -> anyhow::Result<Value> {
     Ok(serde_json::from_str(&text)?)
 }
 
-#[tokio::test]
-async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> {
+/// The lane that runs `kind`, and the tables its job names.
+fn job_of(kind: &KindBuild) -> anyhow::Result<(String, Vec<String>)> {
     let lanes = read("config/aws-platform.contract.json")?["collect"]["lanes"].clone();
     let jobs = read("orchestration/job-tables.v1.json")?["jobs"].clone();
+    let lane = lanes
+        .as_object()
+        .context("the AWS lanes")?
+        .iter()
+        .find(|(_, lane)| lane["environment"]["BUILD"] == kind.job)
+        .map(|(id, _)| id.clone())
+        .with_context(|| format!("no AWS lane runs {}", kind.job))?;
+    let tables = jobs[lane.as_str()]
+        .as_array()
+        .with_context(|| format!("{lane} names no tables"))?
+        .iter()
+        .filter_map(|table| table.as_str().map(str::to_owned))
+        .collect();
+    Ok((lane, tables))
+}
+
+#[tokio::test]
+async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> {
     let mut refused = Vec::new();
     for kind in KIND_BUILDS {
-        let lane = lanes
-            .as_object()
-            .context("the AWS lanes")?
-            .iter()
-            .find(|(_, lane)| lane["environment"]["BUILD"] == kind.job)
-            .map(|(id, _)| id.as_str())
-            .with_context(|| format!("no AWS lane runs {}", kind.job))?;
-        let tables: Vec<&str> = jobs[lane]
-            .as_array()
-            .with_context(|| format!("{lane} names no tables"))?
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
+        let (lane, tables) = job_of(kind)?;
         if let Err(why) = open(&catalog(AnyTable, &tables.join(","))?, kind, false).await {
             refused.push(format!("{lane}: {why:#}"));
         }
@@ -112,7 +148,7 @@ async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> 
             kind.inputs()?
                 .into_iter()
                 .chain(held_against)
-                .filter(|table| !tables.contains(table))
+                .filter(|table| !tables.iter().any(|named| named == table))
                 .map(|table| format!("{lane} reads {table}")),
         );
     }
@@ -121,6 +157,35 @@ async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> 
         "tables with no definition edge into the build's job (its pipeline_graph_edges and the \
          definition's dependencies): {refused:#?}"
     );
+    Ok(())
+}
+
+/// The sales' documents are built before anything was ever closed. Once something was, a run that finds no closing fails
+/// rather than show every closed sale again, and any other input that holds no row is waited for.
+#[tokio::test]
+async fn nothing_closed_yet_is_no_input_to_wait_for() -> anyhow::Result<()> {
+    let closings = lakehouse_domain::SILVER_PUBLIC_CLOSING.table_name.as_str();
+    let numbers = foundation_publisher_silver::place_door::NUMBERS_SOURCE.as_str();
+    let mut sales = 0;
+    for kind in KIND_BUILDS {
+        if !kind.inputs()?.contains(&closings) {
+            continue;
+        }
+        sales += 1;
+        let tables = job_of(kind)?.1.join(",");
+        let opened = |table, written| {
+            let source = catalog(Empty { table, written }, &tables);
+            async move { open(&source?, kind, false).await }
+        };
+        let pins = opened(closings, false).await?.pins;
+        assert!(!pins.contains_key(closings) && pins.contains_key(numbers));
+        let lost = opened(closings, true).await.err().context("it opened")?;
+        assert!(!lost.is::<versions::InputNotReady>(), "{lost:#}");
+        assert!(format!("{lost:#}").contains("holds no row now"), "{lost:#}");
+        let waits = opened(numbers, false).await.err().context("it opened")?;
+        assert!(waits.is::<versions::InputNotReady>(), "{waits:#}");
+    }
+    assert_eq!(sales, 2, "the court's and Onbid's sales");
     Ok(())
 }
 
