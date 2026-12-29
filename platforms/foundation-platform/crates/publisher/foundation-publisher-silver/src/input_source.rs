@@ -9,7 +9,7 @@ use lakehouse_domain::{
     LakehouseTableContract, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
 
-use crate::duckdb_parquet_stage::with_contract_columns;
+use crate::duckdb_parquet_stage::{no_rows_of, with_contract_columns};
 
 /// The version of the rows this module reads.
 ///
@@ -48,7 +48,17 @@ pub enum Source<'a> {
 }
 
 impl Source<'_> {
-    /// The reference `DuckDB` reads `table` through.
+    /// Whether nothing was written to `table` yet, as far as the run knows: a table born empty it holds no pin of.
+    ///
+    /// A build leaves one out of its pins only while it holds no commit (`gold_versions_commit::planned_inputs`), so the
+    /// base side of the next build knows by the missing pin that its base read no row, whichever snapshot of the table's
+    /// current rows this run pinned.
+    fn unwritten(&self, table: &str) -> bool {
+        matches!(self, Self::Pinned { pins, .. } if !pins.0.contains_key(table))
+            && lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&table)
+    }
+
+    /// The reference `DuckDB` reads `table` through: no row of a table nothing was written to yet.
     ///
     /// # Errors
     /// Returns an error when the catalog is not a plain identifier or `table` is not pinned.
@@ -69,6 +79,13 @@ impl Source<'_> {
                             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'),
                     "the catalog must be a plain identifier"
                 );
+                if self.unwritten(table) {
+                    let contract =
+                        lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
+                            table,
+                        );
+                    return no_rows_of(contract.context("no contract names the table")?);
+                }
                 Ok(crate::duckdb_parquet_stage::table_at_in(
                     catalog,
                     table,
@@ -99,7 +116,8 @@ impl Source<'_> {
         if let Self::Pinned { catalog, pins } = self {
             let current =
                 lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
-                    .and_then(LakehouseTableContract::current_table);
+                    .and_then(LakehouseTableContract::current_table)
+                    .filter(|_| !self.unwritten(table));
             if let Some(current) = current {
                 let name = current.table_name.as_str();
                 let snapshot = pins.0.get(name).with_context(|| {
@@ -143,5 +161,60 @@ impl Source<'_> {
                 .replace(CURRENT_ROWS_FILTER, filter)
                 .replace(CURRENT_ROWS_SOURCE, &read),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lakehouse_domain::SILVER_PUBLIC_CLOSING;
+
+    use super::*;
+
+    /// How many rows a run that pinned `pins` finds closed.
+    fn closed(pins: &[(&str, i64)]) -> anyhow::Result<i64> {
+        let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
+        let pins = InputPins(
+            pins.iter()
+                .map(|(table, snapshot)| ((*table).to_owned(), *snapshot))
+                .collect(),
+        );
+        let source = Source::Pinned {
+            catalog: "lakehouse",
+            pins: &pins,
+        };
+        let columns: Vec<&str> = SILVER_PUBLIC_CLOSING
+            .columns
+            .iter()
+            .map(|column| column.name)
+            .collect();
+        let rows =
+            source.current_rows_sql(&connection, &SILVER_PUBLIC_CLOSING, &columns, "TRUE")?;
+        Ok(
+            connection.query_row(&format!("SELECT count(*) FROM ({rows})"), [], |row| {
+                row.get(0)
+            })?,
+        )
+    }
+
+    #[test]
+    fn a_table_born_empty_holds_no_row_until_it_is_pinned() -> anyhow::Result<()> {
+        let table = SILVER_PUBLIC_CLOSING.table_name.as_str();
+        let current = SILVER_PUBLIC_CLOSING
+            .current_table()
+            .context("the closings keep a current table")?
+            .table_name;
+        assert_eq!(closed(&[])?, 0);
+        // The base side of the build after the first closing: its base pinned none, the run pinned its current rows.
+        assert_eq!(closed(&[(current.as_str(), 7)])?, 0);
+        // A pinned table is read, and nothing stands in for the current rows it lacks.
+        let refused = closed(&[(table, 7)]).err().context("read as empty")?;
+        assert!(format!("{refused:#}").contains("current-table-unbuilt"));
+        let refused = Source::Pinned {
+            catalog: "lakehouse",
+            pins: &InputPins::default(),
+        }
+        .of("silver.court_auction_item");
+        assert!(refused.is_err(), "any other table without a pin is refused");
+        Ok(())
     }
 }
