@@ -125,11 +125,15 @@ class TheRule(unittest.TestCase):
         platform = collect_lane.contract()
         job_id = next(name for name, lane in sorted(self.LANES.items())
                       if collect_lane.started_by_inputs(lane) and "size" in lane)
-        self.assertNotIn("dagster/max_runtime", collect_lane.run_tags(platform, job_id, self.LANES[job_id]))
-        approved = {**platform, "checks": {**platform["checks"], "code_changed": {
-            **platform["checks"]["code_changed"],
-            "approved": {job_id: {"version": "v2", "approved": "owner", "max_cost_usd": 1.0}}}}}
-        self.assertEqual(collect_lane.run_tags(approved, job_id, self.LANES[job_id])["dagster/max_runtime"],
+
+        def tags(approved):
+            # Whatever the contract itself approves now.
+            rule = {**platform["checks"]["code_changed"], "approved": approved}
+            under = {**platform, "checks": {**platform["checks"], "code_changed": rule}}
+            return collect_lane.run_tags(under, job_id, self.LANES[job_id])
+
+        self.assertNotIn("dagster/max_runtime", tags({}))
+        self.assertEqual(tags({job_id: {"version": "v2", "approved": "owner", "max_cost_usd": 1.0}})["dagster/max_runtime"],
                          str(collect_lane.run_seconds(platform, job_id, 1.0)))
 
     def test_a_command_that_wrote_nothing_under_a_rebuild_did_not_rebuild(self):
