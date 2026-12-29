@@ -365,6 +365,48 @@ fn a_parcel_keeps_its_price_of_every_year() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The source leaves a parcel's moves of before a code change under its former number: they are told with the shown
+/// number's, and a move written under both once, as the shown number has it.
+#[test]
+fn a_renumbered_parcel_keeps_the_moves_told_under_its_former_number() -> anyhow::Result<()> {
+    let row = |pnu: &str, event: i32, own: &str, code: &str, reason: &str, day: &str| {
+        format!(
+            "INSERT INTO silver_land_transfer_history VALUES ('{pnu}', {event}, '{own}', '{code}', '{reason}', \
+             '{day}', NULL, '대', 12.0, NULL, 's1', TIMESTAMP '2099-01-01', NULL);"
+        )
+    };
+    let connection = Connection::open_in_memory()?;
+    load(
+        &connection,
+        &[
+            row(OLD_CODE_PNU, 7, "01", "20", "분할", "2090-01-01"),
+            row(OLD_CODE_PNU, 9, "02", "50", "이름", "2098-07-01"),
+            row(P3, 7, "01", "50", "이름", "2098-07-01"),
+            // Two moves of one day under one number are two.
+            row(P3, 8, "02", "20", "분할", "2099-01-01"),
+            row(P3, 9, "03", "20", "분할", "2099-01-01"),
+        ]
+        .concat(),
+    )?;
+    let rows = build_all(&connection)?;
+    let moves = rows[P3]["transfer_history_json"]
+        .as_array()
+        .context("a list")?
+        .iter()
+        .map(|entry| (entry["moved_at"].clone(), entry["history_seq"].clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        moves,
+        [
+            (json!("2099-01-01"), json!(9)),
+            (json!("2099-01-01"), json!(8)),
+            (json!("2098-07-01"), json!(7)),
+            (json!("2090-01-01"), json!(7))
+        ]
+    );
+    Ok(())
+}
+
 /// Between two reads, a changed row, a zone code whose anchor moved and a 법정동 whose name moved
 /// name their places; the rest is not rebuilt.
 #[test]
