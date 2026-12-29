@@ -59,7 +59,7 @@ const MORE_PARCEL_COLUMNS: [&str; 3] = ["pnu_candidate_count", "legal_dong_code"
 
 /// The name the `parcel` statement reads the rows by: the table's columns, those the resolver fills NULL.
 const PARCEL_ROWS: &str = "rows";
-/// What it returns beside the key: the addresses, the first asked first.
+/// What it returns beside the key: the addresses, the first asked first, the 지번 address before the road address.
 const ADDRESSES: &str = "addresses";
 /// And the PNU the source gives, which goes first. The SQL of a source that gives none returns no such column.
 const CODE: &str = "code";
