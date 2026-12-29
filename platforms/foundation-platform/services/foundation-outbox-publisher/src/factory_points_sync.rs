@@ -18,7 +18,7 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
 use foundation_shared_kernel::{industry_codes::industry_codes, settings};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::{
     edition_place::EditionPlace,
@@ -56,8 +56,8 @@ fn inputs(contract: &IndexContract) -> [&str; 3] {
 /// Writes the file when it is behind its tables.
 ///
 /// # Errors
-/// A setting is missing, the lakehouse or the work store refuses, or the file would hold no point or fewer factories
-/// than the last one allows.
+/// A setting is missing, the lakehouse or the work store refuses, or the file would hold no point, or fewer factories
+/// or fewer of them at a point than the last one allows.
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
@@ -92,21 +92,37 @@ pub async fn run() -> anyhow::Result<()> {
         };
         write_file(connection, &contract, &pinned, heads.clone(), &path)?
     };
-    let beside = beside_the_last(&[(
-        "factories",
-        contract.factory_points.factories.as_str(),
-        about.factories,
-        place
-            .before(last.clone())
-            .await?
-            .map(|before| before.about.factories),
-    )])?;
+    let before = place.before(last.clone()).await?;
+    let beside = held_to_the_last(&contract, &about, before.as_ref().map(|file| &file.about))?;
     let key = store.publish(&path, about.clone(), last.as_ref()).await?;
     place.clear().await?;
     let summary = json!({"about": about, "beside_the_last": beside, "copy": key});
     println!("factory-points {summary}");
     foundation_publisher_core::pipes::outcome("changed", Some(&summary));
     Ok(())
+}
+
+/// The factories of the file, and those of them at a point, beside the last file's ([`beside_the_last`]).
+fn held_to_the_last(
+    contract: &IndexContract,
+    about: &PointsAbout,
+    before: Option<&PointsAbout>,
+) -> anyhow::Result<Value> {
+    let placed = |about: &PointsAbout| about.factories - about.unplaced;
+    beside_the_last(&[
+        (
+            "factories",
+            contract.factory_points.factories.as_str(),
+            about.factories,
+            before.map(|before| before.factories),
+        ),
+        (
+            "factories at a point",
+            contract.parcels.markers.as_str(),
+            placed(about),
+            before.map(placed),
+        ),
+    ])
 }
 
 /// The file at `path`, each of [`inputs`] read through the reference `source` gives, `heads` their snapshots.
@@ -218,17 +234,12 @@ pub mod tests {
             .collect::<Result<_, _>>()?)
     }
 
-    #[test]
-    fn a_factory_is_a_point_of_its_parcel_under_each_industry_it_reports() -> anyhow::Result<()> {
-        let contract = index_contract()?;
-        let connection = Connection::open_in_memory()?;
-        let names = empty_inputs(&connection, &contract)?;
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("points.duckdb");
-        let source = |table: &str| Ok(names[table].clone());
-        let write = || write_file(&connection, &contract, &source, BTreeMap::new(), &path);
-        assert!(write().is_err(), "a file without a point");
-        // p3 has no marker, and no factory stands on p9.
+    /// Factories on p1, p2 and p3 and on no parcel; p3 has no marker, and no factory stands on p9.
+    fn register(
+        connection: &Connection,
+        contract: &IndexContract,
+        names: &BTreeMap<String, String>,
+    ) -> anyhow::Result<()> {
         connection.execute_batch(&format!(
             "INSERT INTO {markers} BY NAME SELECT *, 36.1235 AS marker_lat, 1 AS version_seq FROM (VALUES \
                ('9999910100100010000', 'p1', 127.1231), ('9999910100100020000', 'p2', 127.1232), \
@@ -245,6 +256,46 @@ pub mod tests {
             markers = names[&contract.parcels.markers],
             factories = names[&contract.factory_points.factories],
         ))?;
+        Ok(())
+    }
+
+    /// A parcel's marker is found by its place: one that names none, as before its table is built again, is no point.
+    #[test]
+    fn without_the_points_the_last_file_had_the_last_file_stays() -> anyhow::Result<()> {
+        let contract = index_contract()?;
+        let connection = Connection::open_in_memory()?;
+        let names = empty_inputs(&connection, &contract)?;
+        register(&connection, &contract, &names)?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("points.duckdb");
+        let source = |table: &str| Ok(names[table].clone());
+        let write = || write_file(&connection, &contract, &source, BTreeMap::new(), &path);
+        let last = write()?;
+        assert!(held_to_the_last(&contract, &last, Some(&last)).is_ok());
+        let markers = &names[&contract.parcels.markers];
+        connection.execute_batch(&format!(
+            "UPDATE {markers} SET place_id = NULL WHERE place_id <> 'p1';"
+        ))?;
+        let refused = held_to_the_last(&contract, &write()?, Some(&last))
+            .expect_err("as many factories, and fewer of them at a point")
+            .to_string();
+        assert!(refused.contains("4 factories at a point"), "{refused}");
+        connection.execute_batch(&format!("UPDATE {markers} SET place_id = NULL;"))?;
+        assert!(write().is_err(), "a file without a point");
+        Ok(())
+    }
+
+    #[test]
+    fn a_factory_is_a_point_of_its_parcel_under_each_industry_it_reports() -> anyhow::Result<()> {
+        let contract = index_contract()?;
+        let connection = Connection::open_in_memory()?;
+        let names = empty_inputs(&connection, &contract)?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("points.duckdb");
+        let source = |table: &str| Ok(names[table].clone());
+        let write = || write_file(&connection, &contract, &source, BTreeMap::new(), &path);
+        assert!(write().is_err(), "a file without a point");
+        register(&connection, &contract, &names)?;
         let about = write()?;
         assert_eq!(
             (
