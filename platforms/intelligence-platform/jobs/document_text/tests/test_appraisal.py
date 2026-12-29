@@ -6,6 +6,7 @@ from document_text.appraisal import (
     is_a_letter_read,
     pages_to_show,
     says_more,
+    tells_of_a_lease,
     tells_of_a_person,
 )
 
@@ -41,6 +42,7 @@ class PagesTest(unittest.TestCase):
             "본건에 거주 중인 임꺽정",
             "공유자 임꺽정이 점유하고 있음",
             "임차인 임꺽정이 점유 중임",
+            "공유자(임꺽정)측이 토지 전체를 점유·사용하여 온 것으로 탐문 조사됨",
             "임차권자 임꺽정",
             "홍** 2099-01-02 동거인",
         ):
@@ -51,6 +53,7 @@ class PagesTest(unittest.TestCase):
             "거주환경, 주거환경 조성상태",
             "감정평가에 관한 규칙에 의거 주된 방법으로",
             "점유 및 사용부분",
+            "점유·사용 중인 부분",
             "다세대주택",
             "구조물의 하중",
         ):
@@ -105,9 +108,16 @@ class PagesTest(unittest.TestCase):
             says_more("(주)가상감정평가법인\n내 부 구 조 도\n게네 이이\n12")
         )
 
+    def test_a_plan_with_a_table_of_its_tenants_is_known_by_what_is_drawn(self):
+        self.assertTrue(tells_of_a_lease("호별배치도\n302\n임 대 내 역\n구분 보증금"))
+        self.assertFalse(tells_of_a_lease("호별배치도\n301 302\n본건"))
+
     def test_a_letter_of_another_script_was_not_read(self):
         self.assertTrue(all(map(is_a_letter_read, "가ㄱA1.㎡ ※一(")))
         self.assertFalse(any(map(is_a_letter_read, "\u0a7f\u0891хԱ")))
+
+    def test_a_font_that_says_other_syllables_leaves_its_page_out(self):
+        self.assertEqual(self.shown(OPINION + "\n임눀가계 위입쀸눀", OPINION), [2])
 
 
 if __name__ == "__main__":
