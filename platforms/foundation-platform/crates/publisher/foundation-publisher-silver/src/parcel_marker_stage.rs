@@ -1,6 +1,6 @@
 //! Where each parcel's marker stands on the map, `gold.parcel_marker`, in `DuckDB`.
 //!
-//! One row per served PNU: the point and the digest of the boundary it was worked out from, so a
+//! One row per place: the point and the digest of the boundary it was worked out from, so a
 //! reader takes sixteen bytes and not a shape. It runs on the shared Gold versions driver and reads
 //! the same shapes by the same ranges as the served boundaries
 //! ([`SERVED_BOUNDARIES`]); its `row_digest` is theirs. A point is worked out only for the rows a
@@ -38,15 +38,16 @@ pub(crate) const MARKER_POINT_MACRO: &str = "CREATE OR REPLACE TEMP MACRO marker
 const MARKER_RULE: &str = "largest-inscribed-circle-1";
 
 /// `built`: the table's content columns, and the shape the point is worked out from.
-const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, marker_lon DOUBLE, \
-    marker_lat DOUBLE, marker_rule VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
+const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, place_id VARCHAR, \
+    place_unit VARCHAR, marker_lon DOUBLE, marker_lat DOUBLE, marker_rule VARCHAR, \
+    row_digest VARCHAR, source_snapshot_id VARCHAR, \
     published_at_utc VARCHAR, geometry_wkb BLOB);";
 
 /// The shapes of the loaded part into `built`, their points not worked out yet.
 const BUILD_SQL: &str = "INSERT INTO built \
-    SELECT pnu, NULL, NULL, '@rule@', @digest@, '@source_snapshot_id@', '@published_at_utc@', \
-      geometry_wkb \
-    FROM (SELECT pnu, geometry_wkb, geometry_checksum_sha256, 'source' AS origin, \
+    SELECT pnu, place_id, place_unit, NULL, NULL, '@rule@', @digest@, '@source_snapshot_id@', \
+      '@published_at_utc@', geometry_wkb \
+    FROM (SELECT pnu, place_id, place_unit, geometry_wkb, geometry_checksum_sha256, 'source' AS origin, \
             CAST(@srid@ AS INTEGER) AS geometry_srid \
           FROM edition_rows) \
     WHERE @targeted@";
@@ -78,6 +79,14 @@ impl KindVersionsStage for ParcelMarkers {
         "row_digest"
     }
 
+    fn by_place(&self) -> bool {
+        SERVED_BOUNDARIES.by_place()
+    }
+
+    fn carries_place_id(&self) -> bool {
+        SERVED_BOUNDARIES.carries_place_id()
+    }
+
     fn inputs(&self) -> Vec<&'static str> {
         SERVED_BOUNDARIES.inputs()
     }
@@ -103,6 +112,15 @@ impl KindVersionsStage for ParcelMarkers {
         dir_text: &str,
     ) -> anyhow::Result<BTreeMap<String, u64>> {
         SERVED_BOUNDARIES.spool_more(connection, source, edition, suffix, dir_text)
+    }
+
+    fn load_more(
+        &self,
+        connection: &Connection,
+        read: &dyn Fn(&str) -> Option<String>,
+        suffix: &str,
+    ) -> anyhow::Result<u64> {
+        SERVED_BOUNDARIES.load_more(connection, read, suffix)
     }
 
     fn appended_columns(&self) -> Option<AppendedColumns> {
@@ -133,7 +151,7 @@ impl KindVersionsStage for ParcelMarkers {
         let targeted = if all {
             "TRUE"
         } else {
-            "pnu IN (SELECT pnu FROM targets)"
+            "place_id IN (SELECT place_id FROM targets)"
         };
         connection.execute_batch(&fill(
             BUILD_SQL,
