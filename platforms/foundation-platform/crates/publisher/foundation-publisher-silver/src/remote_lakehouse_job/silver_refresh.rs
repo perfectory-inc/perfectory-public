@@ -932,11 +932,16 @@ pub(super) struct HubPart {
     pub bytes: u64,
 }
 
+/// The ZIP a part lane's release is, without its extension: what its handoffs lie under. A Bronze object is never
+/// written over, so the name is the bytes'.
+fn zip_name(release: &Release) -> anyhow::Result<&str> {
+    let file = release.sole_object()?.file_name();
+    file.strip_suffix(".zip").context("a hub source is a ZIP")
+}
+
 /// Where the hub export puts a release's manifest.
 pub(super) fn manifest_key(prefix: &str, release: &Release) -> anyhow::Result<String> {
-    let file = release.sole_object()?.file_name();
-    let stem = file.strip_suffix(".zip").context("a hub source is a ZIP")?;
-    Ok(format!("{prefix}/{stem}/manifest.json"))
+    Ok(format!("{prefix}/{}/manifest.json", zip_name(release)?))
 }
 
 /// What a manifest must be before its parts are loaded: this release, this prefix, complete, and
@@ -966,11 +971,7 @@ pub(super) fn validate_manifest(
             && manifest.parts.iter().map(|part| part.rows).sum::<u64>() == manifest.rows_emitted,
         "the hub handoff manifest's row accounting disagrees"
     );
-    let stem = object
-        .file_name()
-        .strip_suffix(".zip")
-        .context("a hub source is a ZIP")?;
-    let base = format!("{prefix}/{stem}/run=");
+    let base = format!("{prefix}/{}/run=", zip_name(release)?);
     // Every part lane writes Parquet: the HUB engine and the unit areas (W138).
     let suffix = ".parquet";
     let mut attempt = None;
@@ -1019,9 +1020,9 @@ pub(super) fn held_months(
         .collect()
 }
 
-/// The provider month of a recorded part key of the lane whose handoffs `prefix` holds, from its ZIP's `OPN` date,
-/// whichever code version wrote the part (`LaneContract::under`).
-pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
+/// The ZIP a recorded part key is of ([`zip_name`]) and the provider month its `OPN` date names, in the lane whose
+/// handoffs `prefix` holds, whichever code version wrote the part (`LaneContract::under`).
+fn part_zip<'a>(prefix: &str, key: &'a str) -> Option<(&'a str, String)> {
     let lane = prefix
         .split_once(lane::CODE_VERSION_SEGMENT)
         .map_or(prefix, |(lane, _)| lane);
@@ -1029,39 +1030,52 @@ pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
         .strip_prefix('/')?
         .split('/')
         .find_map(|part| {
-            crate::hub_provider_release::ProviderMonth::of_file(&format!("{part}.zip")).ok()
+            crate::hub_provider_release::ProviderMonth::of_file(&format!("{part}.zip"))
+                .ok()
+                .map(|month| (part, month.vintage()))
         })
-        .map(|month| month.vintage())
 }
 
-/// A part lane: its release is in the table when every part of its manifest is recorded (under the run's rebuild).
+/// The provider month of a recorded part key ([`part_zip`]).
+pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
+    part_zip(prefix, key).map(|(_, month)| month)
+}
+
+/// A part lane: its release is in the table when the table records a part of its ZIP (under the run's rebuild), for a
+/// release is one commit (`duckdb_release::append_release`). The work store cannot say it: it keeps a handoff a week,
+/// and a month asked of it after that was exported and loaded once more. Whether the release's manifest is there still
+/// (`exported`) decides only the export. An object that is a release of its own (`each_object`) is not held back by a
+/// newer one loaded first.
 pub(super) fn decide_parts(
     prefix: &str,
     release: &Release,
-    manifest: Option<&HubManifest>,
+    exported: bool,
+    each_object: bool,
     ingested: &BTreeSet<String>,
     rebuild: Option<&str>,
-) -> Decision {
-    if let Some(manifest) = manifest {
-        return if manifest
-            .parts
-            .iter()
-            .all(|part| loaded(ingested, &part.object_key, rebuild))
-        {
-            Decision::Unchanged("already_loaded")
-        } else {
-            Decision::LoadOnly
-        };
-    }
-    let vintage = release.vintage();
-    if ingested
+) -> anyhow::Result<Decision> {
+    let zips: BTreeSet<String> = ingested
         .iter()
-        .filter_map(|key| part_month(prefix, key))
-        .any(|month| month > vintage)
+        .filter_map(|key| {
+            let under = key.split_once('@').map(|(_, version)| version);
+            part_zip(prefix, key).map(|(zip, _)| code_change::recorded_as(zip, under))
+        })
+        .collect();
+    let vintage = release.vintage();
+    Ok(if loaded(&zips, zip_name(release)?, rebuild) {
+        Decision::Unchanged("already_loaded")
+    } else if exported {
+        Decision::LoadOnly
+    } else if !each_object
+        && ingested
+            .iter()
+            .filter_map(|key| part_month(prefix, key))
+            .any(|month| month > vintage)
     {
-        return Decision::Unchanged("newer_release_loaded");
-    }
-    Decision::ExportAndLoad
+        Decision::Unchanged("newer_release_loaded")
+    } else {
+        Decision::ExportAndLoad
+    })
 }
 
 async fn read_manifest(
@@ -1100,17 +1114,17 @@ async fn refresh_parts(
     if let Some(manifest) = &manifest {
         validate_manifest(manifest, prefix, release)?;
     }
-    let mut decision = match &manifest {
-        _ if past => Decision::SetUnder,
-        // An object is its own release: a newer one loaded first says nothing about it.
-        None if contract.releases_each_object => Decision::ExportAndLoad,
-        _ => decide_parts(
+    let mut decision = if past {
+        Decision::SetUnder
+    } else {
+        decide_parts(
             prefix,
             release,
-            manifest.as_ref(),
+            manifest.is_some(),
+            contract.releases_each_object,
             ingested,
             runtime.rebuild.as_deref(),
-        ),
+        )?
     };
     // The unit areas loaded a release as one run until 2026-11: a month a
     // run identity records is held, whatever its parts would be called.

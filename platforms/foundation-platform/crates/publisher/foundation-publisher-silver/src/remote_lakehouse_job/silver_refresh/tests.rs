@@ -753,7 +753,7 @@ fn hub_manifest(release: &Release, parts: &[u64]) -> anyhow::Result<HubManifest>
 }
 
 #[test]
-fn a_part_lane_is_unchanged_only_when_every_part_is_recorded() -> anyhow::Result<()> {
+fn a_part_lane_loads_a_release_once_whatever_the_work_store_still_holds() -> anyhow::Result<()> {
     let release = price_release("20990720")?;
     let manifest = hub_manifest(&release, &[10, 10, 3])?;
     validate_manifest(&manifest, PRICE_PREFIX, &release)?;
@@ -761,26 +761,50 @@ fn a_part_lane_is_unchanged_only_when_every_part_is_recorded() -> anyhow::Result
         manifest_key(PRICE_PREFIX, &release)?,
         format!("{PRICE_PREFIX}/OPN20990720SYNTHETIC/manifest.json")
     );
-    let all: BTreeSet<String> = manifest
-        .parts
-        .iter()
-        .map(|p| p.object_key.clone())
-        .collect();
+    let (v1, v2) = ("1".repeat(64), "2".repeat(64));
+    let recorded = |manifest: &HubManifest, under: Option<&str>| -> BTreeSet<String> {
+        manifest
+            .parts
+            .iter()
+            .map(|part| code_change::recorded_as(&part.object_key, under))
+            .collect()
+    };
+    let decide = |ingested: &BTreeSet<String>, exported, rebuild| {
+        decide_parts(PRICE_PREFIX, &release, exported, false, ingested, rebuild)
+    };
+    let loaded = Decision::Unchanged("already_loaded");
+    // The manifest and its parts are gone from the work store after a week; the table's record is not.
+    for (exported, owed) in [(true, Decision::LoadOnly), (false, Decision::ExportAndLoad)] {
+        let nothing = BTreeSet::new();
+        assert_eq!(decide(&nothing, exported, None)?, owed);
+        for under in [None, Some(v1.as_str())] {
+            let held = recorded(&manifest, under);
+            assert_eq!(decide(&held, exported, None)?, loaded);
+            assert_eq!(decide(&held, exported, Some(&v2))?, owed);
+        }
+        let rebuilt = recorded(&manifest, Some(&v2));
+        assert_eq!(decide(&rebuilt, exported, Some(&v2))?, loaded);
+        // Another ZIP of the month is another release: the provider published the month again.
+        let again = hub_manifest(&price_release("20990725")?, &[5])?;
+        assert_eq!(decide(&recorded(&again, None), exported, None)?, owed);
+    }
+    // A newer month's parts in the table hold this one back, unless each object is a release of its own.
+    let newer = recorded(&hub_manifest(&price_release("20990820")?, &[5])?, None);
     assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, Some(&manifest), &all, None),
-        Decision::Unchanged("already_loaded")
+        decide(&newer, false, None)?,
+        Decision::Unchanged("newer_release_loaded")
     );
-    let mut some = all.clone();
-    some.pop_last();
-    assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, Some(&manifest), &some, None),
-        Decision::LoadOnly
-    );
-    assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, None, &BTreeSet::new(), None),
-        Decision::ExportAndLoad
-    );
-    // Another code version's handoffs are other keys, and its parts in the table still date the lane's month.
+    let each = |ingested: &BTreeSet<String>| {
+        decide_parts(PRICE_PREFIX, &release, false, true, ingested, None)
+    };
+    assert_eq!(each(&newer)?, Decision::ExportAndLoad);
+    assert_eq!(each(&recorded(&manifest, None))?, loaded);
+    Ok(())
+}
+
+#[test]
+fn another_code_version_writes_other_keys_and_loads_the_same_months() -> anyhow::Result<()> {
+    let release = price_release("20990720")?;
     let contract = Lane::named("building-register-apartment-price").contract()?;
     let (one, two) = (contract.clone().under("1"), contract.under("2"));
     let prefix = |contract: &LaneContract| contract.handoff_prefix.clone().unwrap_or_default();
@@ -789,22 +813,22 @@ fn a_part_lane_is_unchanged_only_when_every_part_is_recorded() -> anyhow::Result
         manifest_key(&prefix(&one), &release)?,
         manifest_key(&prefix(&two), &release)?
     );
-    for key in [
-        format!(
-            "{}/OPN20990820SYNTHETIC/run=x/part-0001.parquet",
-            prefix(&one)
-        ),
-        format!("{PRICE_PREFIX}/OPN20990820SYNTHETIC/run=x/part-0001.parquet"),
-    ] {
+    for lane in [prefix(&one), PRICE_PREFIX.to_owned()] {
+        let part = |zip: &str| format!("{lane}/{zip}/run=x/part-0001.parquet");
+        let key = part("OPN20990820SYNTHETIC");
         assert_eq!(part_month(&prefix(&two), &key).as_deref(), Some("209908"));
+        assert_eq!(
+            decide_parts(
+                &prefix(&two),
+                &release,
+                false,
+                false,
+                &[part("OPN20990720SYNTHETIC")].into(),
+                None
+            )?,
+            Decision::Unchanged("already_loaded")
+        );
     }
-    // Without a manifest for this month, a newer month's parts in the table hold it back.
-    let newer = hub_manifest(&price_release("20990820")?, &[5])?;
-    let held: BTreeSet<String> = newer.parts.iter().map(|p| p.object_key.clone()).collect();
-    assert_eq!(
-        decide_parts(PRICE_PREFIX, &release, None, &held, None),
-        Decision::Unchanged("newer_release_loaded")
-    );
     Ok(())
 }
 
