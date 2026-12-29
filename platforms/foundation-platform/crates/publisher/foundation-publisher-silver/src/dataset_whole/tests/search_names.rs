@@ -251,7 +251,8 @@ fn a_complex_without_a_boundary_is_at_its_parts_or_at_its_address() -> anyhow::R
     let connection = loaded(
         ", ('9999910300', '가상도 하나시 넷동', '폐지', '넷동'), \
            ('9999910400', '가상도 하나시 넷1동', '존재', '넷1동'), \
-           ('9999910500', '가상도 하나시 넷2동', '존재', '넷2동')",
+           ('9999910500', '가상도 하나시 넷2동', '존재', '넷2동'), \
+           ('9999910600', '가상도 하나시 큰구 다섯동', '존재', '다섯동')",
         "",
     )?;
     fill(
@@ -259,6 +260,8 @@ fn a_complex_without_a_boundary_is_at_its_parts_or_at_its_address() -> anyhow::R
         "gold.industrial_complex_profile",
         "SELECT *, complex_id AS name, 1 AS version_seq \
          FROM (VALUES ('near', '999911', NULL, 127.1231, 36.123), ('wide', '999912', NULL, 127.1233, 36.123), \
+           ('big', '999940', NULL, 127.1236, 36.123), ('edge', '999941', NULL, 127.12386, 36.123), \
+           ('part', '99994A', '가상도 하나시 다섯동 일원', NULL, NULL), \
            ('whole', '999910', '가상도 하나시 둘동 일원', NULL, NULL), \
            ('zone', '99991A', '가상도 하나시 둘동, 셋동 일원', NULL, NULL), \
            ('told', '999920', '가상도 하나시 넷동 산1 일원', NULL, NULL), \
@@ -272,8 +275,8 @@ fn a_complex_without_a_boundary_is_at_its_parts_or_at_its_address() -> anyhow::R
         &connection,
         "gold.industrial_complex_boundary",
         &format!(
-            "SELECT complex_id, {square} FROM (VALUES ('near', 127.1231, 0.00001), ('wide', 127.1233, 0.00005)) \
-               t(complex_id, lon, size)"
+            "SELECT complex_id, {square} FROM (VALUES ('near', 127.1231, 0.00001), ('wide', 127.1233, 0.00005), \
+               ('big', 127.1236, 0.0004), ('edge', 127.12386, 0.00001)) t(complex_id, lon, size)"
         ),
     )?;
     fill(
@@ -282,17 +285,21 @@ fn a_complex_without_a_boundary_is_at_its_parts_or_at_its_address() -> anyhow::R
         &format!(
             "SELECT canonical_code, canonical_code AS administrative_unit_id, 'legal_dong' AS scope_kind, {square} \
              FROM (VALUES ('9999910100', 127.12312, 0.00003), ('9999910400', 127.1235, 0.00003), \
-               ('9999910500', 127.1237, 0.00003)) \
+               ('9999910500', 127.1237, 0.00003), ('9999910600', 127.1238, 0.0001)) \
                t(canonical_code, lon, size)"
         ),
     )?;
     build(&connection, "1/2/3/4/5/6/7/8/9", STAMP)?;
-    // A whole is at its largest part, a zone at the outline nearest the 읍면동 its address names first.
+    // A whole is at its largest part. A zone is where an outline covers most of the 읍면동 its address names first, not
+    // in the middle of that outline (`part`), and at the nearest one when none covers any.
     assert_eq!(
         rows(&connection, "complex_id, round(lon, 4)", "kind = 'complex'")?,
         [
+            "big | 127.1236",
             "dark",
+            "edge | 127.1239",
             "near | 127.1231",
+            "part | 127.1238",
             "told | 127.1235",
             "whole | 127.1233",
             "wide | 127.1233",

@@ -128,7 +128,7 @@
       "via": [
         "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
-      "description": "자기 경계가 없는 단지를 찾았을 때 지도가 갈 자리: 같은 단지(번호 앞 다섯 글자가 같은 전체와 구역)의 경계 가운데 하나이고, 아무 경계도 없으면 주소가 말하는 읍면동이다. 어림이라 단지 표에는 적지 않는다."
+      "description": "자기 경계가 없는 단지를 찾았을 때 지도가 갈 자리: 같은 단지(번호 앞 다섯 글자가 같은 전체와 구역)의 경계 가운데 하나에서 주소가 말하는 읍면동 안에 든 곳이고, 아무 경계도 없으면 그 읍면동이다. 어림이라 단지 표에는 적지 않는다."
     },
     {
       "from": "gold-administrative-boundary",
