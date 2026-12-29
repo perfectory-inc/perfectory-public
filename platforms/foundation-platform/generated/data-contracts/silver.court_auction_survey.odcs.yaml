@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다. 서술 속 사람 이름은 가린다."
+  purpose: "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다."
 team:
   name: "foundation-platform"
 servers:
@@ -104,8 +104,6 @@ schema:
         description: "append_only"
       - type: "text"
         description: "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique"
-      - type: "text"
-        description: "free text masked by personal-names.contract.json"
       - type: "library"
         metric: "duplicateValues"
         arguments:

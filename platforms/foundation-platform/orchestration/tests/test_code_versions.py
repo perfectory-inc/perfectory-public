@@ -201,8 +201,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                                  {f"datasets/{folder}/dataset.yaml" for folder in folders})
                 self.assertFalse([path for path in found["entry"] if path.endswith(".rs")])
                 # What the engine does of itself to every folder's rows.
-                self.assertIn("config/personal-names.contract.json", found["entry"])
-                for module in ("dataset_object", "place_identity_stage", "personal_names"):
+                for module in ("dataset_object", "place_identity_stage"):
                     self.assertIn(f"crates/publisher/foundation-publisher-silver/src/{module}.rs", found["declared"])
         self.assertEqual(loads, {}, "a load no lane runs")
 
