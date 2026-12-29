@@ -20,7 +20,8 @@ fn hold(at: &mut Tables, table: &LakehouseTableContract, rows: &[&str]) {
     let rows = rows
         .iter()
         .map(|row| format!(" UNION ALL BY NAME SELECT {row}"))
-        .collect::<String>();
+        .collect::<Vec<_>>()
+        .concat();
     at.insert(name, format!("(SELECT * FROM {}{rows})", at[name]));
 }
 
