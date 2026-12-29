@@ -1,4 +1,4 @@
--- 채권자, 채무자, 소유자의 칸은 사람 이름이라 읽지 않는다.
+-- 채권자, 채무자, 소유자의 칸은 읽지 않는다: 사건의 당사자 목록이 말하는 사람들이다.
 SELECT
   py_text(json_extract(item, '$.cortOfcCd')) AS court_office_code,
   py_text(json_extract(item, '$.csNo')) AS case_no,

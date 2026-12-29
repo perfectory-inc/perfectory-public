@@ -159,7 +159,7 @@
         "request_object": "dma_srchDlvrOfdocDts"
       },
       {
-        "$comment": "The 현황조사서 page (PGJ15BP01): per 현황조사 round, its 임대차 list (dlt_ordTsLserLtn: 점유부분, 용도, 보증금, 차임, 전입일자, 확정일자, 비고), which the 현황조사 document (selectCurstExmnRletIndctLst) does not give (measured 2026-11-19: that answer holds no dlt_ordTsLserLtn; this one holds one lessee on the same case). The lessee's name (intrpsNm) and resident number field (enrrno) stay in Bronze; the Silver load reads neither. Asked as the other case documents are, every round its answer lists.",
+        "$comment": "The 현황조사서 page (PGJ15BP01): per 현황조사 round, its 임대차 list (dlt_ordTsLserLtn: 점유부분, 용도, 보증금, 차임, 전입일자, 확정일자, 비고), which the 현황조사 document (selectCurstExmnRletIndctLst) does not give (measured 2026-11-19: that answer holds no dlt_ordTsLserLtn; this one holds one lessee on the same case). The resident number field (enrrno) stays in Bronze; the Silver load does not read it. Asked as the other case documents are, every round its answer lists.",
         "role": "case_survey_report",
         "dataset_slug": "case_survey_report",
         "request_object": "dma_srchCurstExmn",

@@ -13664,6 +13664,11 @@
           "required": false
         },
         {
+          "name": "party_name",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "source_record_id",
           "logical_type": "string",
           "required": true
@@ -13693,8 +13698,7 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "(court_office_code, case_no, party_seq, source_snapshot_id) unique",
-        "no person's name"
+        "(court_office_code, case_no, party_seq, source_snapshot_id) unique"
       ],
       "load": {
         "unit": "object",
@@ -14241,6 +14245,11 @@
           "required": false
         },
         {
+          "name": "tenant_name",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "usage_code",
           "logical_type": "string",
           "required": false
@@ -14317,7 +14326,7 @@
       "quality_gates": [
         "append_only",
         "(court_office_code, case_no, round_seq, tenant_seq, source_snapshot_id) unique",
-        "no person's name or resident number"
+        "no resident number"
       ],
       "load": {
         "unit": "object",
@@ -14391,6 +14400,11 @@
           "required": false
         },
         {
+          "name": "appraiser_name",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "opinion",
           "logical_type": "string",
           "required": false
@@ -14440,8 +14454,7 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique",
-        "no person's name"
+        "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique"
       ],
       "load": {
         "unit": "object",

@@ -1,4 +1,4 @@
--- 사법보좌관의 칸은 사람 이름이라 읽지 않는다.
+-- 사법보좌관의 칸은 보이는 곳이 없어 읽지 않는다.
 WITH answers_read AS (
   SELECT line_number, py_text(json_extract(request, '$.*.cortOfcCd')[1]) AS court_office_code,
          py_text(json_extract(request, '$.*.csNo')[1]) AS case_no, court_data(read_outcome, body) AS data
