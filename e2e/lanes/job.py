@@ -1,8 +1,9 @@
 """Runs a lane's own Dagster jobs in the code location's image for one of the runs its folder describes (run.py), and holds
 it to what it says: the runs and every check pass, the command's summary, and the rows a reader finds after it. A lane by
 edition is asked for as the approved plan asks (approved_rebuilds.stages): its listing, an export for each edition that
-lacks one, its commit. A run's `code` names the lane's code version, `past` the older editions a person named for it,
-`alone` starts the lane's last job alone, and `fails` says that it must."""
+lacks one, its commit. A lane cut into 시도 is asked for all of them in one run. A run's `code` names the lane's code
+version, `past` the older editions a person named for it, `alone` starts the lane's last job alone, and `fails` says that
+it must."""
 
 import json
 import os
@@ -91,7 +92,8 @@ def main(job_id, number):
 
     lane, storage = collect_lane.contract()["collect"]["lanes"][job_id], SHARED / "dagster"
     storage.mkdir(exist_ok=True)
-    tags = {collect_lane.APPROVED_TAG: "e2e", collect_lane.PAST_EDITIONS_TAG: ",".join(expected.get("past", []))}
+    tags = {collect_lane.APPROVED_TAG: "e2e", collect_lane.PAST_EDITIONS_TAG: ",".join(expected.get("past", [])),
+            **(collect_lane.every_sido(collect_lane.contract()) if collect_lane.cut_into_sido(job_id, lane) else {})}
     success, checks, summary = True, [], {}
     # Dagster's usage statistics go to its makers, by way of a home folder this container's user has not.
     quiet = {"telemetry": {"enabled": False}}
