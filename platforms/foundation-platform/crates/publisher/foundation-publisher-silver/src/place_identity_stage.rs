@@ -27,7 +27,7 @@ use crate::{
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "5";
+pub const CODE_VERSION: &str = "6";
 
 pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/reference.sql");
 
@@ -416,8 +416,8 @@ pub fn place_offered(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
 
 /// Places each row of `input` (a relation with `_row`) by its addresses.
 ///
-/// `cells` holds one SQL expression of `input` per address column, the first column first: the first column's 지번 PNU, else
-/// the first column's road key; when no column offers either, the first reason that is not an empty
+/// `cells` holds one SQL expression of `input` per address column, the 지번 address before the road address: the first
+/// column's 지번 PNU, else the first column's road key; when no column offers either, the first reason that is not an empty
 /// column. Leaves `place_address_offers(_row, jibun_pnu, legal_dong_code, road_at, reason)` and what
 /// [`place_offered`] leaves; `place_rows` is `input`'s rows with no code and no address.
 ///
@@ -472,16 +472,19 @@ pub fn offer_addresses(
         "CREATE OR REPLACE TEMP TABLE place_column_offers AS SELECT * FROM place_offers;
          CREATE OR REPLACE TEMP TABLE place_address_offers AS
          SELECT _row // {width} AS _row,
-                arg_min(jibun_pnu, _row) FILTER (WHERE jibun_pnu IS NOT NULL) AS jibun_pnu,
-                arg_min(jibun_code, _row) FILTER (WHERE jibun_pnu IS NOT NULL) AS legal_dong_code,
-                min(_row) FILTER (WHERE road_name IS NOT NULL) AS road_at,
+                arg_min(lot, _row) FILTER (WHERE lot IS NOT NULL) AS jibun_pnu,
+                arg_min(left(lot, 10), _row) FILTER (WHERE lot IS NOT NULL) AS legal_dong_code,
+                min(_row) FILTER (WHERE road_name IS NOT NULL AND lot IS NULL) AS road_at,
                 coalesce(arg_min(reason, _row) FILTER (WHERE reason IS NOT NULL AND reason <> 'no_address'),
                          arg_min(reason, _row) FILTER (WHERE reason IS NOT NULL)) AS reason
-         FROM place_column_offers GROUP BY 1;
+         -- Words that are a road address and a lot alike are what their column is for; one column alone does not say.
+         FROM (SELECT *, coalesce(jibun_pnu, CASE WHEN _row % {width} < {width} - 1 THEN road_lot END) AS lot
+               FROM place_column_offers) GROUP BY 1;
          CREATE OR REPLACE TEMP TABLE place_offers AS
          SELECT f._row, f.jibun_pnu, f.legal_dong_code AS jibun_code,
                 CASE WHEN f.jibun_pnu IS NULL AND f.road_at IS NULL THEN f.reason END AS reason,
-                r.road_sido, r.road_sigungu, r.road_name, r.road_main_no, r.road_sub_no
+                r.road_sido, r.road_sigungu, r.road_name, r.road_main_no, r.road_sub_no,
+                CASE WHEN {width} = 1 THEN r.road_lot END AS road_lot
          FROM place_address_offers f LEFT JOIN place_column_offers r ON r._row = f.road_at;
          CREATE OR REPLACE TEMP TABLE place_rows AS SELECT _row, CAST({code} AS VARCHAR) AS pnu, NULL::VARCHAR AS address FROM {input};"
     ))?;
