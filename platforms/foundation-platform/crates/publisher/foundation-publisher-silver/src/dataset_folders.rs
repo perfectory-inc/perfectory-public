@@ -209,6 +209,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/functions/not_served.sql"),
             ),
             (
+                "datasets/functions/person_name.sql",
+                include_str!("../../../../datasets/functions/person_name.sql"),
+            ),
+            (
                 "datasets/functions/personal_numbers_hidden.sql",
                 include_str!("../../../../datasets/functions/personal_numbers_hidden.sql"),
             ),
@@ -299,6 +303,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/functions/onbid_paper_kind.sql",
                 include_str!("../../../../datasets/functions/onbid_paper_kind.sql"),
+            ),
+            (
+                "datasets/functions/person_name.sql",
+                include_str!("../../../../datasets/functions/person_name.sql"),
             ),
             (
                 "datasets/functions/personal_numbers_hidden.sql",

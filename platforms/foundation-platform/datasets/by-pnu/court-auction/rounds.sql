@@ -150,11 +150,11 @@ related_blocks AS (
   FROM related_cases
   GROUP BY ALL
 ),
--- 당사자는 종류마다 몇 명인지만 싣는다.
 party_blocks AS (
-  SELECT court_office_code, case_no, list({'count': count, 'kind_name': party_kind_name} ORDER BY first_seq NULLS FIRST) AS parties
+  SELECT court_office_code, case_no, list({'count': count, 'kind_name': party_kind_name, 'names': names} ORDER BY first_seq NULLS FIRST) AS parties
   FROM (
-    SELECT court_office_code, case_no, party_kind_name, CAST(count(*) AS INTEGER) AS count, min(party_seq) AS first_seq
+    SELECT court_office_code, case_no, party_kind_name, CAST(count(*) AS INTEGER) AS count, min(party_seq) AS first_seq,
+      coalesce(list(person_name(party_name) ORDER BY party_seq) FILTER (WHERE person_name(party_name) IS NOT NULL), []) AS names
     FROM parties
     GROUP BY court_office_code, case_no, party_kind_name
   )
@@ -177,6 +177,7 @@ tenant_blocks AS (
     'leased_part_raw': tenants.leased_part_raw,
     'monthly_rent_raw': tenants.monthly_rent_raw,
     'move_in_raw': tenants.move_in_raw,
+    'name': person_name(tenants.tenant_name),
     'object_seq': tenants.object_seq,
     'usage_raw': tenants.usage_raw
   } ORDER BY tenants.tenant_seq NULLS FIRST) AS tenants
@@ -207,6 +208,7 @@ shown_reports AS (
 appraisal_blocks AS (
   SELECT court_office_code, case_no, {
     'appraisal_no': appraisals.appraisal_no,
+    'appraiser_name': person_name(appraisals.appraiser_name),
     'opinion': html_plain(appraisals.opinion),
     'price_basis_date': appraisals.price_basis_date,
     'report': CASE WHEN shown_reports.sha256 IS NOT NULL THEN {'media_format': shown_reports.media_format, 'sha256': shown_reports.sha256, 'size_bytes': shown_reports.size_bytes} END,
