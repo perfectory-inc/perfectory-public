@@ -102,6 +102,7 @@ pub mod legal_dong_code_snapshot_stage;
 /// What every polygon unit's served edition shares: the judgment of the ledgered edits.
 pub mod map_edit_fold_stage;
 
+pub mod closed_sales;
 /// The connected groups of a graph by its edges (petgraph's union-find).
 pub mod connected_groups;
 /// The dataset folders built into the publisher.
