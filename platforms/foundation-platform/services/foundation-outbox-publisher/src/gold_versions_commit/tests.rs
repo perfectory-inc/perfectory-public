@@ -536,7 +536,7 @@ const BOUND: CoverageBound = CoverageBound {
 fn a_build_that_empties_one_sido_is_refused_though_the_whole_holds() {
     let served = coverage(&[("11", 50_000), ("26", 2_000)]);
     let built = coverage(&[("11", 50_000), ("26", 1_000)]);
-    let found = coverage_breaches(&served, &built, &[], BOUND);
+    let found = coverage_breaches(&served, &built, BOUND);
     assert_eq!(
         found,
         vec!["x_json in 시도 26: 2000 -> 1000 PNUs".to_owned()]
@@ -548,29 +548,15 @@ fn a_small_sido_is_held_to_its_own_noise_not_skipped() {
     // 900 PNUs: 4 sqrt(900) = 120 may go by chance, a 시도 emptied may not.
     let served = coverage(&[("11", 50_000), ("36", 900)]);
     let drifted = coverage(&[("11", 50_000), ("36", 800)]);
-    assert!(coverage_breaches(&served, &drifted, &[], BOUND).is_empty());
+    assert!(coverage_breaches(&served, &drifted, BOUND).is_empty());
     let emptied = coverage(&[("11", 50_000), ("36", 0)]);
     assert_eq!(
-        coverage_breaches(&served, &emptied, &[], BOUND),
+        coverage_breaches(&served, &emptied, BOUND),
         vec!["x_json in 시도 36: 900 -> 0 PNUs".to_owned()]
     );
     // A partial run of a few PNUs may lose them all: 10 is within 4 sqrt(10).
     let few = coverage(&[("36", 10)]);
-    assert!(coverage_breaches(&few, &coverage(&[]), &[], BOUND).is_empty());
-}
-
-#[test]
-fn a_recorded_reorganization_moves_pnus_without_a_loss() {
-    // 29 and 46 served, 12 built: the code change table records both pairs.
-    let served = coverage(&[("29", 3_000), ("46", 4_000)]);
-    let built = coverage(&[("12", 7_000)]);
-    let pairs = [
-        ("29".to_owned(), "12".to_owned()),
-        ("46".to_owned(), "12".to_owned()),
-    ];
-    assert!(coverage_breaches(&served, &built, &pairs, BOUND).is_empty());
-    // Without the record the move is a loss of both 시도.
-    assert_eq!(coverage_breaches(&served, &built, &[], BOUND).len(), 2);
+    assert!(coverage_breaches(&few, &coverage(&[]), BOUND).is_empty());
 }
 
 /// The same commit as `only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker`, diffed in
