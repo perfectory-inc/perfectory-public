@@ -9,8 +9,7 @@
 //! A row's parcel is not the SQL's to find: a second statement (`parcel`) tells the code and the addresses of each row
 //! from the table's own columns, so a row the table holds is asked about as one just read is, and the rows go through the
 //! one place-identity resolver. The resolver holds the parcels asked about alone, so a load asks for all of its objects
-//! first ([`ObjectDataset::ask`]). Nor is a person's name in a text its to mask: the columns that may hold one are masked
-//! in every folder's rows ([`crate::personal_names`]).
+//! first ([`ObjectDataset::ask`]).
 
 use std::{collections::BTreeSet, path::Path};
 
@@ -28,7 +27,6 @@ use crate::{
     dataset_whole::returned,
     duckdb_parquet_stage::{duckdb_type, sql_path, DuckDbParquetStage, PYTHON_VALUES_SQL},
     kind_versions_stage::is_plain,
-    personal_names::name_mask,
     place_identity_stage,
     silver_changes::{
         changed_editions_of, changed_of, content_columns, is_load_column, removal_changes_of,
@@ -216,7 +214,6 @@ impl ObjectDataset {
             "{table} is read from Bronze objects: it names one source and its sql"
         );
         tells_rows_apart(contract, &table, &key)?;
-        name_mask()?;
         ensure!(
             removed_when.is_none() || removal_column(contract).is_some(),
             "{table} keeps no removal markers: its contract names no removal_column"
@@ -411,7 +408,6 @@ impl ObjectDataset {
                 "CREATE OR REPLACE TEMP TABLE {ROWS} AS SELECT {columns} FROM document; DROP TABLE document;"
             ))
             .with_context(|| format!("the columns of {}", self.contract.table_name))?;
-        name_mask()?.mask_rows(stage, self.contract, ROWS)?;
         Ok(given)
     }
 

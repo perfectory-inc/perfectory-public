@@ -3257,7 +3257,6 @@ dependencies = [
  "collection-domain",
  "duckdb",
  "encoding_rs",
- "fancy-regex",
  "flate2",
  "foundation-normalization-domain",
  "foundation-outbox",

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다. 서술 속 사람 이름은 가린다."
+  purpose: "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다."
 team:
   name: "foundation-platform"
 servers:
@@ -108,8 +108,6 @@ schema:
         description: "(court_office_code, case_no, round_seq, object_seq, source_snapshot_id) unique"
       - type: "text"
         description: "a round's rows of one read are appended together, only when its list changed"
-      - type: "text"
-        description: "free text masked by personal-names.contract.json"
       - type: "custom"
         engine: "foundation"
         implementation:
