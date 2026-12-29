@@ -192,29 +192,95 @@ FROM (SELECT * EXCLUDE (place), place AS own_place, dong * 1000000000 + pnu % 10
 GROUP BY ALL ORDER BY ALL"""
 
 # A document takes a renumbered lot's rows of a table keyed by the lot under one number (place_door.rs one_number_a_place),
-# which leaves nothing out only where the source wrote the lot's whole page again under the new one. Of the lots whose
-# dong's code changed since 2026, all of 인천's and one in ONE_IN of the others': the entries of the former page that the
-# new one lacks. A right is told by its serial and by its unit, for the serials may be given anew.
+# which leaves nothing out only where the source wrote the lot's whole page again under the new one; its moves it takes
+# under both. Of the lots whose dong's code changed since 2026, all of 인천's and one in ONE_IN of the others': the entries
+# of the former page that the new one lacks. A right is told by its serial and by its unit, for the serials may be given anew;
+# an owner by the unit and the place in its list, for who owns it changes by itself; a move also with its words, for the
+# document shows a move told under both numbers once only where they are the same.
 ONE_IN = 20
-PAGES = [("land_transfer_history", "reason_code, moved_at"), ("land_right_registration", "right_serial_no"),
-         ("land_right_registration", "dong_name, floor_name, ho_name, room_name")]
+PAGES = [("land_transfer_history", "reason_code, moved_at"), ("land_transfer_history", "reason_code, moved_at, reason"),
+         ("land_right_registration", "right_serial_no"),
+         ("land_right_registration", "dong_name, floor_name, ho_name, room_name"),
+         ("land_right_registration", "dong_name, floor_name, ho_name, room_name", True), ("land_use_plan", "zone_code, inclusion_code"),
+         ("land_ownership", "collective_building_serial_no, co_owner_serial_no")]
 
 
-def pages(table, entry):
-    """One SELECT: the entries `table` holds of a renumbered lot's former number and not of its new one."""
-    asked = "TRY_CAST(pnu AS UBIGINT) IN (SELECT unnest([former, renumbered]) FROM pairs)"
-    return f"""WITH dongs AS (SELECT TRY_CAST(code AS UBIGINT) AS code, TRY_CAST(current_code AS UBIGINT) AS now
+ASKED = "TRY_CAST(pnu AS UBIGINT) IN (SELECT unnest([former, renumbered]) FROM pairs)"
+# The rights of today were written under the key of before 2026-12-26, all of a serial's at once, and no row says that a unit
+# left it: by the key of now a unit the serial's last writing left out would still stand.
+KEY_OF_NOW, KEY_WRITTEN_BY = "right_serial_no, dong_name, floor_name, ho_name, room_name ORDER BY", "right_serial_no ORDER BY"
+
+
+def of_renumbered(table, columns, said, by_the_key_of_now=False):
+    """The start of a SELECT: `pairs`, the two numbers of each lot asked and the day of the change, and `said`, what the
+    `columns` of `table` hold under either."""
+    rows = door_comparison.current_rows(f"silver.{table}", f"pnu, {columns}", ASKED, f"lakehouse.silver.{table}")
+    if table == "land_right_registration" and not by_the_key_of_now:
+        assert KEY_OF_NOW in rows, rows
+        rows = rows.replace(KEY_OF_NOW, KEY_WRITTEN_BY)
+    return f"""WITH dongs AS (SELECT TRY_CAST(code AS UBIGINT) AS code, TRY_CAST(current_code AS UBIGINT) AS now, last_hop_effective AS day
     FROM lakehouse.silver.legal_dong_code_current WHERE status = 'current' AND hops > 0 AND last_hop_effective >= '2026'),
-  pairs AS MATERIALIZED (SELECT pnu AS former, now * 1000000000 + pnu % 1000000000 AS renumbered
+  pairs AS MATERIALIZED (SELECT pnu AS former, now * 1000000000 + pnu % 1000000000 AS renumbered, day
     FROM numbers JOIN dongs ON code = pnu // 1000000000 WHERE code // 100000000 = 28 OR hash(pnu % 1000000000) % {ONE_IN} = 0),
-  said AS MATERIALIZED (SELECT DISTINCT TRY_CAST(pnu AS UBIGINT) AS lot, hash({entry}) AS entry, CAST({entry.split(",")[0]} AS VARCHAR) AS what
-    FROM ({door_comparison.current_rows(f"silver.{table}", f"pnu, {entry}", asked, f"lakehouse.silver.{table}")}))
-SELECT 'pages' AS part, '{table}' AS source, '{entry}' AS told_by, former // 100000000000000000 AS sido,
+  said AS MATERIALIZED (SELECT DISTINCT TRY_CAST(pnu AS UBIGINT) AS lot, {said}
+    FROM ({rows}))"""
+
+
+def pages(table, entry, by_the_key_of_now=False):
+    """One SELECT: the entries `table` holds of a renumbered lot's former number and not of its new one."""
+    told_by = entry + (" (by the key of now)" if by_the_key_of_now else "")
+    return f"""{of_renumbered(table, entry, f"hash({entry}) AS entry, CAST({entry.split(',')[0]} AS VARCHAR) AS what",
+                              by_the_key_of_now)}
+SELECT 'pages' AS part, '{table}' AS source, '{told_by}' AS told_by, former // 100000000000000000 AS sido,
   renumbered IN (SELECT lot FROM said) AS new_page, count(DISTINCT former) AS lots, count(*) AS entries,
   count(*) FILTER (again.lot IS NULL) AS missing, count(DISTINCT former) FILTER (again.lot IS NULL) AS lots_missing_some,
   approx_top_k(said.what, 8) FILTER (again.lot IS NULL) AS mostly
 FROM pairs JOIN said ON said.lot = former LEFT JOIN said again ON again.lot = renumbered AND again.entry = said.entry
 GROUP BY ALL ORDER BY ALL"""
+
+
+def new_moves():
+    """One SELECT: the moves a renumbered lot's new page tells and its former one does not, by what and when they were."""
+    return f"""{of_renumbered("land_transfer_history", "reason_code, moved_at", "reason_code, replace(moved_at, '-', '') AS moved")}
+SELECT 'new moves' AS part, former // 100000000000000000 AS sido, reason_code, CASE WHEN coalesce(moved, '') = '' THEN 'no day'
+    WHEN moved < day THEN 'before the change' WHEN moved = day THEN 'on its day' ELSE 'after it' END AS moved_on,
+  count(DISTINCT former) AS lots, count(*) AS entries
+FROM pairs JOIN said ON said.lot = renumbered WHERE NOT EXISTS (FROM said was WHERE was.lot = former
+  AND was.reason_code IS NOT DISTINCT FROM said.reason_code AND was.moved IS NOT DISTINCT FROM said.moved)
+GROUP BY ALL ORDER BY ALL"""
+
+
+def lacked_rights():
+    """One SELECT: the rights only one of a renumbered lot's two pages tells, where it has both (`lacked`: the former): closed
+    or not, whether the other page tells the serial, or the same share of a unit so numbered in a 동 written otherwise, and
+    what the new page tells `instead` of all the lot lacks: units named anew lose nothing, and leave the shares the same.
+    `told_in` is the edition that last wrote the right, `told_there_in` the last one to tell the unit on the other page:
+    none where that page never did."""
+    unit = ["dong_name", "floor_name", "ho_name", "room_name"]
+    columns = ", ".join(["right_serial_no", *unit, "right_ratio", "closure_kind_name", "source_snapshot_id"])
+
+    def only(page, other):
+        def told(*same):
+            alike = " AND ".join(f"new.{column} IS NOT DISTINCT FROM was.{column}" for column in same)
+            return f"EXISTS (FROM said new WHERE new.lot = {other} AND {alike})"
+
+        return f"""SELECT former, {page} = former AS lacked, right_ratio, closure_kind_name AS closure,
+    {told("right_serial_no")} AS serial_told, {told(*unit[1:], "right_ratio")} AS dong_written_otherwise,
+    was.source_snapshot_id AS told_in, once.source_snapshot_id AS told_there_in
+  FROM pairs JOIN said was ON was.lot = {page} LEFT JOIN once ON once.lot = {other}
+    AND {" AND ".join(f"once.{column} IS NOT DISTINCT FROM was.{column}" for column in unit)}
+  WHERE {other} IN (SELECT lot FROM said) AND NOT {told(*unit)}"""
+
+    return f"""{of_renumbered("land_right_registration", columns, columns)},
+  once AS MATERIALIZED (SELECT TRY_CAST(pnu AS UBIGINT) AS lot, {", ".join(unit)}, max(source_snapshot_id) AS source_snapshot_id
+    FROM lakehouse.silver.land_right_registration WHERE row_state IS DISTINCT FROM 'removed' AND {ASKED} GROUP BY ALL),
+  apart AS MATERIALIZED ({only("former", "renumbered")} UNION ALL {only("renumbered", "former")}),
+  lots AS (SELECT former, CASE WHEN count_if(lacked) = 0 THEN 'only more' WHEN count_if(NOT lacked) = 0 THEN 'nothing'
+      WHEN list_sort(list(right_ratio) FILTER (lacked)) = list_sort(list(right_ratio) FILTER (NOT lacked)) THEN 'the same shares'
+      WHEN count_if(NOT lacked) >= count_if(lacked) THEN 'as many or more' ELSE 'fewer' END AS instead FROM apart GROUP BY former)
+SELECT 'lacked rights' AS part, former // 100000000000000000 AS sido, lacked, instead, closure, serial_told, dong_written_otherwise,
+  told_in, told_there_in, count(DISTINCT former) AS lots, count(*) AS rights
+FROM apart JOIN lots USING (former) GROUP BY ALL ORDER BY ALL"""
 
 
 def factories():
@@ -235,6 +301,7 @@ def ask(read, log):
         kept = [f"ATTACH IF NOT EXISTS '{work}/kept.duckdb' AS kept", "USE kept"]
         tell(door_comparison.answered(read, NAME, TITLES, door_comparison.script([*kept, *statements()], ANSWER)))
         # What is not counted is told, and leaves what was asked first answered.
-        for part, answer in [("placed", PLACED), *(("pages", pages(*one)) for one in PAGES), ("factories", factories())]:
+        for part, answer in [("placed", PLACED), *(("pages", pages(*one)) for one in PAGES), ("new moves", new_moves()),
+                             ("lacked rights", lacked_rights()), ("factories", factories())]:
             [answer] = read([(TITLES, door_comparison.script(kept, answer), None)])
             tell(answer["rows"] or [{"part": part, "error": answer.get("error")}])
