@@ -8,6 +8,7 @@ contracts:
 functions:
   html_plain: datasets/functions/html_plain.sql
   not_served: datasets/functions/not_served.sql
+  person_name: datasets/functions/person_name.sql
   personal_numbers_hidden: datasets/functions/personal_numbers_hidden.sql
 steps:
   rounds:
@@ -169,6 +170,7 @@ steps:
           - case_no
           - party_seq
           - party_kind_name
+          - party_name
       surveys:
         table: silver.court_auction_survey
         columns:
@@ -195,6 +197,7 @@ steps:
           - case_no
           - round_seq
           - tenant_seq
+          - tenant_name
           - object_seq
           - usage_raw
           - deposit_raw
@@ -211,6 +214,7 @@ steps:
           - appraisal_no
           - price_basis_date
           - written_date
+          - appraiser_name
           - opinion
       appraisal_reports:
         table: silver.court_auction_appraisal_report

@@ -443,14 +443,6 @@ fn a_court_auction_document_says_what_the_site_lists() -> anyhow::Result<()> {
         format!("the name of {usage}")
     );
     assert_eq!(item["schedule"][1]["result_name"], Value::Null);
-    // The parties by kind, never one by one.
-    assert_eq!(
-        case["parties"],
-        json!([
-            {"count": 2, "kind_name": "silver.court_auction_case_party.party_kind_name"},
-            {"count": 1, "kind_name": "another"}
-        ])
-    );
     // The newest survey and appraisal; the notice's corrections and cancellations, not its own listing.
     let of = |table: &str| json!(format!("silver.court_auction_{table}"));
     assert_eq!(case["survey"]["lease_text"], of("survey.lease_text"));
@@ -557,6 +549,67 @@ fn a_document_names_no_file_the_front_serves_nobody() -> anyhow::Result<()> {
                 assert_eq!(text.contains(&file), named, "{} {change}", auction.lane);
             }
         }
+    }
+    Ok(())
+}
+
+/// People are named as the source writes them. A date or a long number in a name's own field is the person's, and loses its
+/// digits where a text would keep it.
+#[test]
+fn a_document_names_the_people_its_source_names() -> anyhow::Result<()> {
+    let [own, _] = said(
+        &COURT,
+        "UPDATE silver_court_auction_case_party SET party_name = \
+           CASE party_seq WHEN 901 THEN NULL WHEN 902 THEN '주식회사 합성21' ELSE '홍길동(1999.09.09)' END; \
+         UPDATE silver_court_auction_survey_tenant SET tenant_name = '홍○○ 990909-9'; \
+         UPDATE silver_court_auction_appraisal SET appraiser_name = '합성 평가사';",
+    )?;
+    let case = &own["cases"][0];
+    assert_eq!(
+        case["parties"],
+        json!([
+            {
+                "count": 2,
+                "kind_name": "silver.court_auction_case_party.party_kind_name",
+                "names": ["홍길동(○○○○○○)", "주식회사 합성21"]
+            },
+            {"count": 1, "kind_name": "another", "names": []}
+        ])
+    );
+    assert_eq!(each(&case["survey"]["tenants"], "name"), ["홍○○ ○○○○○○"]);
+    assert_eq!(case["appraisal"]["appraiser_name"], "합성 평가사");
+    let [own, _] = said(
+        &PUBLIC,
+        "UPDATE silver_onbid_real_estate_item_detail SET \
+           leas_inf_list_json = '[{\"cltrInprNm\":\"홍길동 99년 9월 9일\"},{\"cltrInprNm\":\" \"}]', \
+           rgst_prmr_inf_list_json = '[{\"cltrInprNm\":\"합성은행\"}]', \
+           dtbt_rqr_mtrs_list_json = '[{\"acpmPrptBondDclFlnm\":\"합성세무서\"}]', \
+           ocpy_rel_list_json = '[{\"acpmPrptOcpyIrpsFlnm\":\"홍길순(99년생)\"}]';",
+    )?;
+    let detail = &own["items"][0]["detail"];
+    for (list, field, names) in [
+        (
+            "leas_inf_list",
+            "cltr_inpr_nm",
+            vec![json!("홍길동 ○○○○○○일"), Value::Null],
+        ),
+        (
+            "rgst_prmr_inf_list",
+            "cltr_inpr_nm",
+            vec![json!("합성은행")],
+        ),
+        (
+            "dtbt_rqr_mtrs_list",
+            "acpm_prpt_bond_dcl_flnm",
+            vec![json!("합성세무서")],
+        ),
+        (
+            "ocpy_rel_list",
+            "acpm_prpt_ocpy_irps_flnm",
+            vec![json!("홍길순(○○○○○○)")],
+        ),
+    ] {
+        assert_eq!(each(&detail[list], field), names, "{list}");
     }
     Ok(())
 }
