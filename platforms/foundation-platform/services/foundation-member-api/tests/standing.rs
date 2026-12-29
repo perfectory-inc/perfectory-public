@@ -260,11 +260,13 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert!(halted.iter().all(|id| standing[id] == "stopped"), "{standing:?}");
         assert_eq!((standing[&open_office].as_str(), standing[&open].as_str()), ("open", "open"));
 
-        // The same file read again closes nothing.
+        // The same file loaded again closes nothing, with rows added to it neither.
         sqlx::query(
             "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, office_watermark, \
-                 member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
-             SELECT office_snapshot_id, member_snapshot_id, office_watermark, member_watermark, 0, 0, 0, true \
+                 member_watermark, changed_offices, inserted_rows, retired_rows, completes_load, \
+                 office_file) \
+             SELECT office_snapshot_id, member_snapshot_id, '2100-01-01 00:00:00', member_watermark, 3, 3, 0, true, \
+                    office_file \
                FROM member.real_estate_broker_lookup_load WHERE id = $1",
         )
         .bind(second)
