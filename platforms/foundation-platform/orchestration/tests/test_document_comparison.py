@@ -191,6 +191,8 @@ class TheDocumentsReadTodayAndThoseBuiltByPlace(unittest.TestCase):
             ("same",): ["1"], ("known", "transfers"): ["2"], ("differs", "transfers"): ["3"],
             ("differs", "zonings"): ["4"], ("known", "right_total", "rights"): ["5"], ("differs", "rights"): ["6"],
             ("known", "rights", "transfers"): ["7"], ("differs", "right_total", "rights", "transfers"): ["8"]})
+        self.assertEqual({row["sample"][0][14]: (row["moves"], row["moves_kept"]) for row in told if "moves" in row}, {
+            "1": (1, 1), "2": (1, 1), "3": (2, 1), "4": (1, 1), "5": (1, 1), "6": (1, 1), "7": (2, 2), "8": (2, 1)})
         told = [row for row in told if row["table"] not in ("gold.parcel_profile", "gold.parcel_register_master")]
         energy_use, demolished, permitted, shared = (f"gold.parcel_{name}" for name in (
             "energy_use", "demolition", "building_permit", "sub_parcel"))
