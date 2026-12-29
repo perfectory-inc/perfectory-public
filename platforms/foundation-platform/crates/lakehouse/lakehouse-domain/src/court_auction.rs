@@ -274,7 +274,7 @@ const OBJECT_LOAD: LakehouseLoadUnit = LakehouseLoadUnit::Object {
 };
 
 /// A case as the 물건상세 states it (`csBaseInfo`, `dstrtDemnInfo`): its name, dates, claim and
-/// department. No person's name: the 사법보좌관 is left in Bronze.
+/// department. The 사법보좌관's name is left in Bronze: nothing shows it.
 pub const SILVER_COURT_AUCTION_CASE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_case"),
     layer: LakehouseLayer::Silver,
@@ -692,9 +692,8 @@ pub const SILVER_COURT_AUCTION_CASE_OBJECT: LakehouseTableContract = LakehouseTa
     load: OBJECT_LOAD,
 };
 
-/// A case's 당사자 by kind (`dlt_rletCsIntrpsLst`): the kind and its place in the list, never the
-/// person's name, which stays in Bronze. One edition per case read whose list
-/// changed.
+/// A case's 당사자 (`dlt_rletCsIntrpsLst`): each one's kind, name as the site writes it and place in
+/// the list. One edition per case read whose list changed.
 pub const SILVER_COURT_AUCTION_CASE_PARTY: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_case_party"),
     layer: LakehouseLayer::Silver,
@@ -709,6 +708,7 @@ pub const SILVER_COURT_AUCTION_CASE_PARTY: LakehouseTableContract = LakehouseTab
         column("party_seq", "int", true),
         column("party_kind_code", "string", false),
         column("party_kind_name", "string", false),
+        column("party_name", "string", false),
     ),
     partition_spec: &[],
     sort_order: &["court_office_code", "case_no", "party_seq"],
@@ -716,7 +716,6 @@ pub const SILVER_COURT_AUCTION_CASE_PARTY: LakehouseTableContract = LakehouseTab
     quality_gates: &[
         "append_only",
         "(court_office_code, case_no, party_seq, source_snapshot_id) unique",
-        "no person's name",
     ],
     load: OBJECT_LOAD,
 };
@@ -803,7 +802,7 @@ pub const SILVER_COURT_AUCTION_SURVEY_OBJECT: LakehouseTableContract = Lakehouse
 
 /// A case's 감정평가 of one round (`dma_ordTsIndvdAeeWevlInf`), newest per (case, round).
 ///
-/// Its number and dates (the key of its 감정평가서) and the opinion; never the appraiser's name.
+/// Its number and dates (the key of its 감정평가서), the appraiser and the opinion.
 pub const SILVER_COURT_AUCTION_APPRAISAL: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_appraisal"),
     layer: LakehouseLayer::Silver,
@@ -826,6 +825,7 @@ pub const SILVER_COURT_AUCTION_APPRAISAL: LakehouseTableContract = LakehouseTabl
         column("surveyed_date", "date", false),
         column("written_date", "date", false),
         column("list_kind_code", "string", false),
+        column("appraiser_name", "string", false),
         column("opinion", "string", false),
         column("court_name", "string", false),
         column("user_case_no", "string", false),
@@ -837,7 +837,6 @@ pub const SILVER_COURT_AUCTION_APPRAISAL: LakehouseTableContract = LakehouseTabl
     quality_gates: &[
         "append_only",
         "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique",
-        "no person's name",
     ],
     load: OBJECT_LOAD,
 };
@@ -1056,9 +1055,9 @@ pub const SILVER_COURT_AUCTION_CASE_DELIVERY: LakehouseTableContract = Lakehouse
 /// A 현황조사 round's 임대차 list (현황조사서 `dlt_ordTsLserLtn`), one edition per (case, round) read
 /// whose list changed.
 ///
-/// Each row is the lessee's place in the list, the 목록 it occupies, the use, the deposit, the rent,
-/// the move-in and fixed dates as the site writes them and the remarks; never the lessee's name or
-/// resident number field, which stay in Bronze.
+/// Each row is the lessee's name and place in the list, the 목록 it occupies, the use, the deposit,
+/// the rent, the move-in and fixed dates as the site writes them and the remarks; never the resident
+/// number field, which stays in Bronze.
 pub const SILVER_COURT_AUCTION_SURVEY_TENANT: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_survey_tenant"),
     layer: LakehouseLayer::Silver,
@@ -1075,6 +1074,7 @@ pub const SILVER_COURT_AUCTION_SURVEY_TENANT: LakehouseTableContract = Lakehouse
         column("object_seq", "int", false),
         column("party_kind_code", "string", false),
         column("person_kind_code", "string", false),
+        column("tenant_name", "string", false),
         column("usage_code", "string", false),
         column("usage_raw", "string", false),
         column("deposit_raw", "string", false),
@@ -1091,7 +1091,7 @@ pub const SILVER_COURT_AUCTION_SURVEY_TENANT: LakehouseTableContract = Lakehouse
     quality_gates: &[
         "append_only",
         "(court_office_code, case_no, round_seq, tenant_seq, source_snapshot_id) unique",
-        "no person's name or resident number",
+        "no resident number",
     ],
     load: OBJECT_LOAD,
 };
@@ -1202,7 +1202,8 @@ const DIVIDEND_CASE_KEY: &[&str] = &["court_office_code", "case_no"];
 /// A case's 배당요구종기공고 (the department's notice list row), newest per case.
 ///
 /// Its dates (개시결정, 공고, 배당요구종기), the department, the order kind, the representative lot
-/// and the counts; never the creditor's, debtor's or owner's name, which the site gives unmasked.
+/// and the counts. The creditor, debtor and owner it names are the case's 당사자
+/// ([`SILVER_COURT_AUCTION_CASE_PARTY`]) and are not said again here.
 pub const SILVER_COURT_AUCTION_DIVIDEND_NOTICE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_dividend_notice"),
     layer: LakehouseLayer::Silver,
