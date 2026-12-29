@@ -28,14 +28,64 @@ const RETRY: ResiliencePolicy = ResiliencePolicy {
     ..outbound_http_infrastructure::ICEBERG
 };
 
+/// The queue of the keys to purge, which whatever hides a file sends to.
+pub struct Queue {
+    client: aws_sdk_sqs::Client,
+    url: String,
+}
+
 /// The queue and the zone a photo's URLs are purged from.
 pub struct Purge {
-    queue: aws_sdk_sqs::Client,
-    queue_url: String,
+    queue: Queue,
     endpoint: String,
     token: String,
     prefixes: Vec<String>,
     http: reqwest::Client,
+}
+
+impl Queue {
+    /// The queue at `url`, reached as this task.
+    pub async fn open(url: &str) -> Self {
+        let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
+            .load()
+            .await;
+        Self {
+            client: aws_sdk_sqs::Client::new(&aws),
+            url: url.to_owned(),
+        }
+    }
+
+    /// Sends each of `keys` once.
+    ///
+    /// # Errors
+    /// The queue refuses a message.
+    pub async fn send(&self, keys: &[String]) -> anyhow::Result<()> {
+        let keys: BTreeSet<&String> = keys.iter().collect();
+        let keys: Vec<&String> = keys.into_iter().collect();
+        for batch in keys.chunks(SQS_BATCH) {
+            let mut call = self.client.send_message_batch().queue_url(&self.url);
+            for (at, key) in batch.iter().enumerate() {
+                call = call.entries(
+                    aws_sdk_sqs::types::SendMessageBatchRequestEntry::builder()
+                        .id(at.to_string())
+                        .message_body(key.as_str())
+                        .build()?,
+                );
+            }
+            let answer = call.send().await.map_err(|error| {
+                anyhow::anyhow!("{}", aws_sdk_sqs::error::DisplayErrorContext(error))
+            })?;
+            if let Some(failed) = answer.failed().first() {
+                bail!(
+                    "{} photo purge(s) not queued: {} {}",
+                    answer.failed().len(),
+                    failed.code(),
+                    failed.message().unwrap_or_default()
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Purge {
@@ -59,12 +109,8 @@ impl Purge {
         {
             bail!("the purge prefixes are empty or one is no https URL");
         }
-        let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .load()
-            .await;
         Ok(Self {
-            queue: aws_sdk_sqs::Client::new(&aws),
-            queue_url: queue_url.to_owned(),
+            queue: Queue::open(queue_url).await,
             endpoint: format!("https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache"),
             token: token.to_owned(),
             prefixes,
@@ -74,37 +120,13 @@ impl Purge {
         })
     }
 
-    /// Sends each of `keys` to the queue, before what hides it is deleted: a send that fails leaves the marker or
+    /// [`Queue::send`], before what hides the keys is deleted: a send that fails leaves the marker or
     /// photo for the next pass, which sends again.
     ///
     /// # Errors
     /// The queue refuses a message.
     pub async fn send(&self, keys: &[String]) -> anyhow::Result<()> {
-        let keys: BTreeSet<&String> = keys.iter().collect();
-        let keys: Vec<&String> = keys.into_iter().collect();
-        for batch in keys.chunks(SQS_BATCH) {
-            let mut call = self.queue.send_message_batch().queue_url(&self.queue_url);
-            for (at, key) in batch.iter().enumerate() {
-                call = call.entries(
-                    aws_sdk_sqs::types::SendMessageBatchRequestEntry::builder()
-                        .id(at.to_string())
-                        .message_body(key.as_str())
-                        .build()?,
-                );
-            }
-            let answer = call.send().await.map_err(|error| {
-                anyhow::anyhow!("{}", aws_sdk_sqs::error::DisplayErrorContext(error))
-            })?;
-            if let Some(failed) = answer.failed().first() {
-                bail!(
-                    "{} photo purge(s) not queued: {} {}",
-                    answer.failed().len(),
-                    failed.code(),
-                    failed.message().unwrap_or_default()
-                );
-            }
-        }
-        Ok(())
+        self.queue.send(keys).await
     }
 
     /// Takes the queue's keys and purges them, for as long as the service runs.
@@ -122,8 +144,9 @@ impl Purge {
     async fn once(&self) -> anyhow::Result<()> {
         let received = self
             .queue
+            .client
             .receive_message()
-            .queue_url(&self.queue_url)
+            .queue_url(&self.queue.url)
             .max_number_of_messages(i32::try_from(SQS_BATCH)?)
             .send()
             .await
@@ -141,7 +164,11 @@ impl Purge {
         for batch in urls(&self.prefixes, &keys).chunks(PURGE_BATCH) {
             purge(&self.http, &self.endpoint, &self.token, batch).await?;
         }
-        let mut call = self.queue.delete_message_batch().queue_url(&self.queue_url);
+        let mut call = self
+            .queue
+            .client
+            .delete_message_batch()
+            .queue_url(&self.queue.url);
         for (at, message) in messages.iter().enumerate() {
             call = call.entries(
                 aws_sdk_sqs::types::DeleteMessageBatchRequestEntry::builder()
