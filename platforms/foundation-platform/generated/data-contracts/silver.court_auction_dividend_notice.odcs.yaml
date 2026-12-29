@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자 이름은 사이트가 가리지 않고 주지만 싣지 않는다(Bronze 에만)."
+  purpose: "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자는 사건의 당사자 목록에 있어 여기 싣지 않는다."
 team:
   name: "foundation-platform"
 servers:

@@ -113,8 +113,7 @@ datasets:
     name_ko: 법원경매 배당요구종기공고
     institution_ko: 대법원
     mode:
-      # 경매계마다 목록을 실행마다 모두 읽고, 사건의 물건 목록은 한 번만 묻는다. 채권자·채무자·소유자의 이름이 가려지지
-      # 않고 오므로 Bronze 에만 두고 적재는 읽지 않는다.
+      # 경매계마다 목록을 실행마다 모두 읽고, 사건의 물건 목록은 한 번만 묻는다.
       screens:
         pace_group: case_detail
         depts_operation: selectCortOfcDeptLst

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다."
+  purpose: "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 임차인·점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 주민번호 칸은 싣지 않고 Bronze 에만 둔다."
 team:
   name: "foundation-platform"
 servers:
@@ -46,6 +46,10 @@ schema:
         logicalType: "string"
         required: false
       - name: "person_kind_code"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "tenant_name"
         physicalType: "string"
         logicalType: "string"
         required: false
@@ -107,7 +111,7 @@ schema:
       - type: "text"
         description: "(court_office_code, case_no, round_seq, tenant_seq, source_snapshot_id) unique"
       - type: "text"
-        description: "no person's name or resident number"
+        description: "no resident number"
       - type: "custom"
         engine: "foundation"
         implementation:

@@ -1,4 +1,4 @@
-# 법원경매 사건의 당사자: 어떤 자격인지만.
+# 법원경매 사건의 당사자: 자격과 이름. 이름은 사이트가 적은 글자 그대로다.
 table: silver.court_auction_case_party
 key: [court_office_code, case_no, party_seq]
 split: object
