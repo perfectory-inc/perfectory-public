@@ -78,6 +78,10 @@ class NothingLeavesBeforeZitadelStarts(unittest.TestCase):
         self.assertNotIn("logConfiguration", containers)
         self.assertNotIn("aws_db_instance", containers)
 
+    def test_the_clients_come_as_the_whole_secret(self):
+        # By its key the list would come as Go prints it, which is no JSON.
+        self.assertIn('{ name = "CLIENTS", valueFrom = aws_secretsmanager_secret.identity_load_clients.arn }', TASK)
+
 
 @unittest.skipUnless(shutil.which("openssl"), "no openssl here")
 class OnlyASignedTokenPasses(unittest.TestCase):
@@ -98,7 +102,7 @@ class OnlyASignedTokenPasses(unittest.TestCase):
     def prove(self, keys, token_status=200, ready=200):
         answers = {"/debug/ready": (ready, b""), "/oauth/v2/keys": (200, json.dumps({"keys": keys}).encode()),
                    "/oauth/v2/token": (token_status, json.dumps({"access_token": self.token}).encode())}
-        env = {"CLIENTS": json.dumps([{"client_id": "load-test-0", "client_secret": "synthetic"}])}
+        env = {"CLIENTS": json.dumps({"token_url": "", "clients": [{"client_id": "load-test-0", "client_secret": "synthetic"}]})}
         return drill.prove(env, asked=lambda _, path, form=None: answers[path], wait=lambda _, holds: holds())
 
     def test_a_token_its_own_keys_verify_passes(self):
