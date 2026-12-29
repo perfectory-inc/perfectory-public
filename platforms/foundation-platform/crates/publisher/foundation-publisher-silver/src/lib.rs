@@ -166,10 +166,6 @@ pub mod place_identity_stage;
 #[cfg(test)]
 mod shared_read_parts;
 
-/// The parcel lineage's carry walk every placing producer shares.
-pub mod lineage_carry;
-/// That walk over the `lineage` rows a placing stage loaded, in `DuckDB` (실거래).
-pub mod lineage_carry_stage;
 /// The steward queue's items.
 pub mod lineage_review_queue_stage;
 

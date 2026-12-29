@@ -79,14 +79,6 @@ impl KindVersionsStage for ParcelMarkers {
         "row_digest"
     }
 
-    fn by_place(&self) -> bool {
-        SERVED_BOUNDARIES.by_place()
-    }
-
-    fn carries_place_id(&self) -> bool {
-        SERVED_BOUNDARIES.carries_place_id()
-    }
-
     fn inputs(&self) -> Vec<&'static str> {
         SERVED_BOUNDARIES.inputs()
     }
