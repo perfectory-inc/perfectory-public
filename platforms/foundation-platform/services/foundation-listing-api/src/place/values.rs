@@ -507,6 +507,22 @@ impl Places {
         Ok(land)
     }
 
+    /// What the register names at the parcel `pnu`: its buildings by their numbers, and their units by their ids.
+    ///
+    /// # Errors
+    /// The parcel's building document did not answer, or was published between two of its pages.
+    pub async fn named(&self, pnu: &str) -> anyhow::Result<BTreeSet<String>> {
+        let (url, edition) = (format!("{}{pnu}", self.buildings), Edition::new());
+        let Some(first) = self.read::<BuildingDocument>(&url, &edition).await? else {
+            return Ok(BTreeSet::new());
+        };
+        Ok(self
+            .told(&url, first, &edition)
+            .await?
+            .into_keys()
+            .collect())
+    }
+
     /// What `first`, the building document at `url`, tells of each building and unit with its other pages.
     async fn told(
         &self,
