@@ -249,19 +249,21 @@ async fn run_lane(
     let ledger = release::read_ledger(&pool, &contract.roles).await;
     pool.close().await;
     let ledger = ledger?;
-    let named = past_editions(lookup);
-    if contract.releases_each_object {
+    let mut named = past_editions(lookup);
+    // Every complete release, oldest first: each newer than the newest the table holds loads, one commit each, so a
+    // rebuilt table replays the ledger's history; an older one decides `newer_release_loaded` and reads nothing.
+    let releases = if contract.releases_each_object {
         if !named.is_empty() {
             println!(
                 "silver-refresh lane={}: its objects are releases of their own; {named:?} not read",
                 lane.id()
             );
+            named.clear();
         }
-        return refresh_each_object(&contract, &ledger, &runtime, plan).await;
-    }
-    // Every complete release, oldest first: each newer than the newest the table holds loads, one commit each, so a
-    // rebuilt table replays the ledger's history; an older one decides `newer_release_loaded` and reads nothing.
-    let releases = release::select_all(&contract.roles, &ledger)?;
+        release::select_each(&contract.roles, &ledger)?
+    } else {
+        release::select_all(&contract.roles, &ledger)?
+    };
     if let Some(newest) = releases.last() {
         for month in &newest.skipped_incomplete {
             println!(
@@ -1030,66 +1032,6 @@ pub(super) fn part_month(prefix: &str, key: &str) -> Option<String> {
             crate::hub_provider_release::ProviderMonth::of_file(&format!("{part}.zip")).ok()
         })
         .map(|month| month.vintage())
-}
-
-/// A lane whose objects are releases: one run loads the first object, oldest first,
-/// whose parts are not all in the table, and reports it. That one release is the run's cap: a month
-/// is 1.46M rows, the size of a hub part lane's monthly load. Every object already loaded: `unchanged`.
-/// An object older than the newest edition the table holds is never loaded (editions append in
-/// order) and nothing of it is read: `newer_release_loaded`, as the release loop decides.
-async fn refresh_each_object(
-    contract: &LaneContract,
-    ledger: &[release::LedgerObject],
-    runtime: &Runtime,
-    plan: bool,
-) -> anyhow::Result<(String, Decision)> {
-    let releases = release::select_each(&contract.roles, ledger)?;
-    let catalog = lakehouse_catalog().await?;
-    let ingested = catalog
-        .load_ingested_batch_objects(contract.table)
-        .await?
-        .unwrap_or_default();
-    let editions = catalog
-        .load_recorded_editions(contract.table)
-        .await?
-        .unwrap_or_default();
-    let newest = held_months(
-        contract.lane.id(),
-        contract.handoff_prefix.as_deref(),
-        &ingested,
-        &editions,
-    )
-    .pop_last();
-    let mut last = None;
-    for release in &releases {
-        let older = newest
-            .as_ref()
-            .is_some_and(|newest| release.vintage() < *newest);
-        let (decision, identity, rows) = if older {
-            (
-                Decision::Unchanged("newer_release_loaded"),
-                release.run_identity(contract.lane.id()),
-                None,
-            )
-        } else {
-            refresh_parts(contract, release, runtime, &catalog, &ingested, false, plan).await?
-        };
-        let line = outcome_line(
-            contract.lane,
-            &release.vintage(),
-            &decision,
-            &identity,
-            rows,
-        );
-        if !matches!(
-            decision,
-            Decision::Unchanged("already_loaded" | "newer_release_loaded")
-        ) {
-            return Ok((line, decision));
-        }
-        last = Some((line, decision));
-    }
-    last.context("a lane whose objects are releases has at least one")
 }
 
 /// A part lane: its release is in the table when every part of its manifest is recorded (under the run's rebuild).
