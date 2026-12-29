@@ -45,6 +45,7 @@ use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
+use self::explained::Explanations;
 use self::plan::{content_columns, plan, whole_table_bounds, Opened, Plan};
 use crate::{
     gold_documents_check::DocumentRules,
@@ -60,6 +61,7 @@ use crate::{
 };
 
 mod checks;
+mod explained;
 mod kinds;
 mod plan;
 pub(crate) use plan::{part_ranges, requested_partitions, sido_range};
@@ -384,13 +386,20 @@ async fn run_by_sido(
             || moved.iter().any(|input| whole.contains(&input.as_str()))
             || !base.pins.keys().all(|input| pins.contains_key(input))
         });
-    // A moved code version explains a change of any size.
-    let moved_code = |from: &str| {
-        code_change::moved(Some(from), &code).then(|| format!("the code version moved to {code}"))
-    };
+    // Asked before the DuckDB session opens, as below.
+    let built_before = base
+        .iter()
+        .map(|base| (base.code_version.as_str(), &base.pins))
+        .chain(
+            states
+                .versions
+                .values()
+                .map(|from| (from.code_version.as_str(), &from.pins)),
+        );
+    let explanations = Explanations::read(&catalog, (&code, &pins), built_before).await?;
     let moved_whole = base
         .as_ref()
-        .and_then(|base| moved_code(&base.code_version));
+        .and_then(|base| explanations.since(&base.code_version, &base.pins));
 
     // Compute, one 시도 at a time (rules.txt "DuckDB ports are regional, one pass"): every input is
     // read once into a local spool split by 시도, then each 시도 is loaded, built, diffed and staged
@@ -722,7 +731,7 @@ async fn run_by_sido(
             .transpose()?;
         let explained = from.as_ref().map_or_else(
             || moved_whole.clone(),
-            |from| moved_code(&from.code_version),
+            |from| explanations.since(&from.code_version, &from.pins),
         );
         if let (Some(rows_before), Some(rows_after)) = (
             rows_before.filter(|rows_before| *rows_before > 0),

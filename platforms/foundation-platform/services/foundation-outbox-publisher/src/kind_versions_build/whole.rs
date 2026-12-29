@@ -20,7 +20,9 @@ use serde_json::{json, Value};
 
 use super::{
     checks::{declared, run_result_checks},
-    content_columns, plan, whole_table_bounds, KindBuild, Opened, Plan,
+    content_columns,
+    explained::Explanations,
+    plan, whole_table_bounds, KindBuild, Opened, Plan,
 };
 use crate::{
     gold_versions_commit::{self as versions, Commit},
@@ -104,6 +106,10 @@ pub(super) async fn run(
 
     // Compute: the whole table in one pass.
     // Asked before the DuckDB session opens: the session is not `Send` across an await.
+    let built_before = base
+        .iter()
+        .map(|base| (base.code_version.as_str(), &base.pins));
+    let explanations = Explanations::read(&catalog, (&code, &pins), built_before).await?;
     let shape = match &committer {
         Some(committer) => Some(committer.table_shape(table).await?),
         None => None,
@@ -185,8 +191,7 @@ pub(super) async fn run(
         || {
             Ok(base
                 .as_ref()
-                .filter(|base| code_change::moved(Some(&base.code_version), &code))
-                .map(|_| format!("the code version moved to {code}")))
+                .and_then(|base| explanations.since(&base.code_version, &base.pins)))
         },
         || versions::advanced(connection, &commit),
     )?;
