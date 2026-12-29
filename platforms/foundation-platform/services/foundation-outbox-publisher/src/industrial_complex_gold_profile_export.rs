@@ -145,6 +145,7 @@ pub async fn run() -> anyhow::Result<()> {
         reused_object_count = summary.reused_object_count,
         unchanged_profile_count = summary.unchanged_profile_count,
         index_generation = ?summary.index_generation,
+        unnamed_excerpt_count = summary.unnamed_excerpt_count,
         output_storage_driver = summary.output_storage_driver,
         "industrial-complex Gold profile export succeeded"
     );
@@ -155,7 +156,17 @@ pub async fn run() -> anyhow::Result<()> {
     } else {
         "unchanged"
     };
-    foundation_publisher_core::pipes::outcome(word, serde_json::to_value(&summary).ok().as_ref());
+    let left_out = (summary.unnamed_excerpt_count > 0).then(|| {
+        format!(
+            "{} excerpts were left out: the front's documents.json does not name them",
+            summary.unnamed_excerpt_count
+        )
+    });
+    foundation_publisher_core::pipes::outcome_warned(
+        word,
+        serde_json::to_value(&summary).ok().as_ref(),
+        left_out.as_deref(),
+    );
     Ok(())
 }
 
@@ -196,6 +207,8 @@ struct ProfileExportSummary {
     index_generation: Option<u64>,
     /// Complexes whose profile carries admitted document facts.
     document_facts_complex_count: u64,
+    /// Excerpts left out of the profiles, for the front does not name their files (`documents.json`).
+    unnamed_excerpt_count: u64,
     /// Profiles this run wrote (created, or found byte-identical), not the unchanged ones.
     artifacts: Vec<ProfileExportEntry>,
 }
@@ -329,9 +342,13 @@ async fn export(
     let mut index_entries = Vec::with_capacity(rows.len());
     let mut changed = Vec::new();
     let mut document_facts_complex_count = 0_u64;
+    let mut unnamed_excerpt_count = 0_u64;
     for row in &rows {
         let complex_facts = facts_of(facts, row);
         document_facts_complex_count += u64::from(complex_facts.is_some());
+        unnamed_excerpt_count += complex_facts
+            .as_ref()
+            .map_or(0, |facts| facts.unnamed_excerpt_count);
         let content = complex_index::content_sha256(&document_facts::content_row(
             row,
             complex_facts.as_ref(),
@@ -411,6 +428,7 @@ async fn export(
         unchanged_profile_count,
         index_generation,
         document_facts_complex_count,
+        unnamed_excerpt_count,
         artifacts: entries,
     })
 }

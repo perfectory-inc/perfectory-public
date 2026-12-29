@@ -29,6 +29,9 @@ pub(super) struct DocumentFacts {
     pub(super) run_id: String,
     /// Per fact kind, what the table's row says of it; what a profile carries once [`for_readers`] shaped it.
     pub(super) kinds: JsonMap<String, JsonValue>,
+    /// Excerpts a reader would be given and is not, for the front does not name their files.
+    #[serde(skip)]
+    pub(super) unnamed_excerpt_count: u64,
 }
 
 /// The current facts of every complex that has any, keyed by `official_complex_code`.
@@ -46,26 +49,25 @@ pub(super) fn current(
     )
 }
 
-/// The front's own list of the files it serves nobody: the first twelve digits of the SHA-256 of each one's name.
+/// The front's own list of the documents it serves: the first twelve digits of the SHA-256 of each one's name.
 #[derive(Deserialize)]
-struct Unserved {
+struct Named {
     files: HashSet<String>,
 }
 
-const UNSERVED: &str = include_str!("../../../foundation-by-pnu-gateway/src/originals.json");
+const NAMED: &str = include_str!("../../../foundation-by-pnu-gateway/src/documents.json");
 
-/// Takes an excerpt the front serves nobody out of `kind`: a link to it opens nothing.
-fn without_unserved(kind: &mut JsonMap<String, JsonValue>, unserved: &Unserved) {
-    let closed = kind
-        .get("excerpt")
-        .and_then(|excerpt| excerpt["sha256"].as_str())
-        .is_some_and(|name| {
-            unserved
+/// Leaves null for an excerpt of `kind` the front does not name: a link to it opens nothing.
+fn without_unnamed(kind: &mut JsonMap<String, JsonValue>, named: &Named) {
+    if let Some(excerpt) = kind.get_mut("excerpt") {
+        let is_named = excerpt["sha256"].as_str().is_some_and(|name| {
+            named
                 .files
                 .contains(&Sha256Hex::of(name.as_bytes()).as_str()[..12])
         });
-    if closed {
-        kind.remove("excerpt");
+        if !is_named {
+            *excerpt = JsonValue::Null;
+        }
     }
 }
 
@@ -81,8 +83,8 @@ pub(super) fn newest_per_complex(
     }
     // Two rows of one complex from one run tie, and the rule refuses them.
     let current = GOLD_COMPLEX_DOCUMENT_FACTS.current_rows(rows)?;
-    let unserved: Unserved =
-        serde_json::from_str(UNSERVED).context("the front's list of files it serves nobody")?;
+    let named: Named =
+        serde_json::from_str(NAMED).context("the front's list of documents it serves")?;
     let mut facts = HashMap::with_capacity(current.len());
     for row in current {
         let code = text(row, "official_complex_code")?.to_owned();
@@ -103,7 +105,7 @@ pub(super) fn newest_per_complex(
         }
         let mut kinds = kinds.clone();
         for kind in kinds.values_mut().filter_map(JsonValue::as_object_mut) {
-            without_unserved(kind, &unserved);
+            without_unnamed(kind, &named);
         }
         facts.insert(
             code,
@@ -112,6 +114,7 @@ pub(super) fn newest_per_complex(
                 iceberg_snapshot_id: iceberg_snapshot_id.to_owned(),
                 run_id: text(row, "run_id")?.to_owned(),
                 kinds,
+                unnamed_excerpt_count: 0,
             },
         );
     }
@@ -167,10 +170,12 @@ fn with_newer_unread(mut said: JsonValue, read: &JsonValue) -> JsonValue {
     said
 }
 
-/// The excerpt's file and which pages of the notice it holds, when the reader could cut one.
-fn with_excerpt(mut said: JsonValue, read: &JsonValue) -> JsonValue {
-    if let Some(excerpt) = read.get("excerpt") {
-        said["excerpt"] = excerpt.clone();
+/// The excerpt's file and which pages of the notice it holds, when the reader could cut one and the front names it.
+fn with_excerpt(mut said: JsonValue, read: &JsonValue, unnamed: &mut u64) -> JsonValue {
+    match read.get("excerpt") {
+        Some(JsonValue::Null) => *unnamed += 1,
+        Some(excerpt) => said["excerpt"] = excerpt.clone(),
+        None => {}
     }
     said
 }
@@ -178,17 +183,25 @@ fn with_excerpt(mut said: JsonValue, read: &JsonValue) -> JsonValue {
 /// `facts` as a profile carries them: every kind named here, and nothing of a row that is not.
 pub(super) fn for_readers(facts: DocumentFacts, row: &JsonMap<String, JsonValue>) -> DocumentFacts {
     let mut kinds = JsonMap::new();
+    let mut unnamed = 0;
     for (read_as, given_as) in [(READ_LAND_USE, LAND_USE), (READ_ZONES, ZONES)] {
         if let Some(read) = facts.kinds.get(read_as) {
-            let said = with_newer_unread(against_register(read, row), read);
+            let said = with_newer_unread(against_register(read, row, &mut unnamed), read);
             kinds.insert(given_as.to_owned(), said);
         }
     }
     if let Some(read) = facts.kinds.get(READ_INDUSTRIES) {
         let said = with_newer_unread(json!({ "notice": notice(&read["source"]) }), read);
-        kinds.insert(INDUSTRIES.to_owned(), with_excerpt(said, read));
+        kinds.insert(
+            INDUSTRIES.to_owned(),
+            with_excerpt(said, read, &mut unnamed),
+        );
     }
-    DocumentFacts { kinds, ..facts }
+    DocumentFacts {
+        kinds,
+        unnamed_excerpt_count: unnamed,
+        ..facts
+    }
 }
 
 /// A table of areas as it stands against the register's own row of the complex, said again at every
@@ -197,7 +210,11 @@ pub(super) fn for_readers(facts: DocumentFacts, row: &JsonMap<String, JsonValue>
 /// It is stated only when its total is the register's area (`official`), or when it changes a plan of
 /// that very area and its notice is dated after the register's (`newer_than_official`, with both areas
 /// and the register's date). Otherwise it is `unread`: the notice is named, no figure is, and no page.
-fn against_register(read: &JsonValue, row: &JsonMap<String, JsonValue>) -> JsonValue {
+fn against_register(
+    read: &JsonValue,
+    row: &JsonMap<String, JsonValue>,
+    unnamed: &mut u64,
+) -> JsonValue {
     let register = row
         .get("official_area_sqm")
         .and_then(JsonValue::as_str)
@@ -234,7 +251,7 @@ fn against_register(read: &JsonValue, row: &JsonMap<String, JsonValue>) -> JsonV
         .flatten()
         .map(|fact| fact["value"].clone())
         .collect();
-    with_excerpt(said, read)
+    with_excerpt(said, read, unnamed)
 }
 
 /// The first day of the month the register's snapshot is of (`<source>-YYYYMM`): the date its rows
@@ -259,7 +276,7 @@ fn text<'a>(row: &'a JsonMap<String, JsonValue>, name: &str) -> anyhow::Result<&
 mod tests {
     use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
-    use super::{content_row, for_readers, newest_per_complex};
+    use super::{content_row, for_readers, newest_per_complex, DocumentFacts};
 
     fn row(code: &str, run_id: &str, kinds: &JsonValue) -> JsonMap<String, JsonValue> {
         let JsonValue::Object(row) = json!({
@@ -332,11 +349,15 @@ mod tests {
 
     /// The kinds a reader is given of a row whose register says `area` as of `snapshot`.
     fn given(kinds: &JsonValue, area: &str, snapshot: &str) -> anyhow::Result<JsonValue> {
+        Ok(facts_given(kinds, area, snapshot)?.kinds.into())
+    }
+
+    fn facts_given(kinds: &JsonValue, area: &str, snapshot: &str) -> anyhow::Result<DocumentFacts> {
         let held = newest_per_complex(&[row("999990", "20990101T000000Z", kinds)], "t", "7")?;
         let mut catalog = row("999990", "x", &json!({}));
         catalog.insert("official_area_sqm".to_owned(), json!(area));
         catalog.insert("source_snapshot_id".to_owned(), json!(snapshot));
-        Ok(for_readers(held["999990"].clone(), &catalog).kinds.into())
+        Ok(for_readers(held["999990"].clone(), &catalog))
     }
 
     fn read() -> JsonValue {
@@ -344,14 +365,15 @@ mod tests {
             "notice_sequence": 99001, "notice_number": "n", "notice_title": "t", "notice_date": "2099-06-19",
             "sha256": "a".repeat(64), "media_format": "hwp", "file_title": "f",
         });
-        let excerpt = json!({"sha256": "b".repeat(64), "first_page": 4, "last_page": 5});
+        // The entry the front's list keeps for tests.
+        let excerpt = json!({"sha256": "8".repeat(64), "first_page": 4, "last_page": 5});
         json!({
             "land_use_area": {
                 "source": source, "plan": "land_use_plan", "total_m2": 1100.0, "replaced_m2": [1000.4],
                 "facts": [{"value": {"label": "l", "area_m2": 1100.0}, "page_number": 4, "quote": "l 1100.0"}],
                 "excerpt": excerpt,
             },
-            "industry_page": {"source": source, "excerpt": {"sha256": "c".repeat(64), "first_page": 4, "last_page": 7, "pages": [4, 7]}},
+            "industry_page": {"source": source, "excerpt": {"sha256": "8".repeat(64), "first_page": 4, "last_page": 7, "pages": [4, 7]}},
             "sale_price": {"source": source},
         })
     }
@@ -397,14 +419,24 @@ mod tests {
     }
 
     #[test]
-    fn an_excerpt_the_front_serves_nobody_is_not_named() -> anyhow::Result<()> {
+    fn an_excerpt_the_front_does_not_name_is_left_out_and_counted() -> anyhow::Result<()> {
         let mut read = read();
-        // The entry the front's list keeps for tests.
-        read["industry_page"]["excerpt"]["sha256"] = json!("9".repeat(64));
-        let kinds = given(&read, "1100.00", "p-210001")?;
-        assert!(kinds["industries"].get("excerpt").is_none());
-        assert_eq!(kinds["industries"]["notice"]["notice_number"], "n");
-        assert_eq!(kinds["land_use"]["excerpt"]["first_page"], 4);
+        read["industry_page"]["excerpt"]["sha256"] = json!("b".repeat(64));
+        let given = facts_given(&read, "1100.00", "p-210001")?;
+        assert!(given.kinds["industries"].get("excerpt").is_none());
+        assert_eq!(given.kinds["industries"]["notice"]["notice_number"], "n");
+        assert_eq!(given.kinds["land_use"]["excerpt"]["first_page"], 4);
+        assert_eq!(given.unnamed_excerpt_count, 1);
+        // A table no reader is given a page of misses none.
+        read["land_use_area"]["excerpt"]["sha256"] = json!("b".repeat(64));
+        assert_eq!(
+            facts_given(&read, "900.00", "p-210001")?.unnamed_excerpt_count,
+            1
+        );
+        assert_eq!(
+            facts_given(&read, "1100.00", "p-210001")?.unnamed_excerpt_count,
+            2
+        );
         Ok(())
     }
 
@@ -419,7 +451,7 @@ mod tests {
                     "notice_number": "n", "notice_title": "t", "notice_date": "2099-06-19",
                     "url": "https://www.industryland.or.kr/il/danref/det/99001",
                 },
-                "excerpt": {"sha256": "c".repeat(64), "first_page": 4, "last_page": 7, "pages": [4, 7]},
+                "excerpt": {"sha256": "8".repeat(64), "first_page": 4, "last_page": 7, "pages": [4, 7]},
             })
         );
         // Beside the table whether its figures are stated or not.
