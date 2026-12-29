@@ -780,6 +780,41 @@ fn a_parcel_whose_history_says_one_day_twice_is_a_candidate_after_it() -> anyhow
     Ok(())
 }
 
+/// The register leaves a former number's row open beside the next one's, each saying another area: a deal is on the
+/// parcel by the number it was written under, and two numbers under one mask are one candidate, not two that split it.
+#[test]
+fn a_parcel_is_looked_for_at_each_number_it_had() -> anyhow::Result<()> {
+    let (shown, former, near) = (pnu(OTHER, 700, 0), pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
+    let deals = [
+        deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0),
+        deal("m-2", OTHER_NAME, "7**", "2098-04-02", 500.0),
+    ];
+    let land = [(shown.clone(), "공장용지", 500.0)];
+    let ownership = [(shown.clone(), "2098-05-01", "소유권이전")];
+    let connection = inputs(&deals, &[], std::slice::from_ref(&shown), &land, &ownership)?;
+    connection.execute_batch(&format!(
+        "INSERT INTO land_history VALUES ('{former}', '공장용지', 800.0, '2090-01-01', NULL), \
+           ('{near}', '공장용지', 800.0, '2092-01-01', NULL), ('{shown}', '공장용지', 500.0, '2095-01-01', NULL);"
+    ))?;
+    for number in [&former, &near] {
+        connection.execute_batch(&format!(
+            "INSERT INTO place_numbers VALUES ('{number}', 'P-{shown}', '{shown}');"
+        ))?;
+    }
+    place(&connection, &inference(true))?;
+    assert_eq!(
+        scored(&connection)?,
+        ["m-1", "m-2"].map(|key| (
+            key.to_owned(),
+            shown.clone(),
+            LINKED.to_owned(),
+            0.995,
+            None
+        ))
+    );
+    Ok(())
+}
+
 /// `(row_key, the number its parcel shows, place_complex_key, place_complex_via)` of one placed row.
 type Linked = (String, Option<String>, Option<String>, Option<String>);
 
