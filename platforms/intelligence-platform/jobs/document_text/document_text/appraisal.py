@@ -58,6 +58,13 @@ STROKES = re.compile(r"[에게네이기으그느어]+")
 # In a photograph of a place are the words of its signs; of a paper, more. Of 1,656 sheets of photographs all but five hold
 # fewer than these, and of 292 scanned pages one in five, most of them blank or drawings.
 WORDS_OF_A_PAPER = 10
+# On a home's door, in its hall and at its entrance hang the papers left for who lives there, in letters too small to be read
+# surely: a sheet of photographs whose captions tell of one is not shown.
+DOORS = re.compile(
+    r"현관|출입문|입구|복도|승강기|엘리베이터|\d호|게시|우편|공고|경고|안내문|독촉|고지서|통지|알림"
+)
+# The place a sheet is of, at its head, tells the unit too.
+ADDRESS = re.compile(r"소재지|[시군구]\s*\S+[읍면동리가로길]\s*\S*\d")
 # How sure Tesseract is of a word it read, of 100.
 SURE = 60
 # The greys of a letter and what it stands on are further apart than this, of 255.
@@ -196,6 +203,13 @@ def says_more(drawn: str) -> bool:
     )
 
 
+def tells_of_a_door(text: str) -> bool:
+    return any(
+        DOORS.search(solid(line)) and not ADDRESS.search(line)
+        for line in text.splitlines()
+    )
+
+
 def tells_of_a_lease(drawn: str) -> bool:
     return LEASES.search(solid(drawn)) is not None or tells_of_a_person(drawn)
 
@@ -216,6 +230,7 @@ def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
             if is_a_drawing(text) or is_photographs(text)
             else A_LITTLE
         )
+        and not (picture > A_LITTLE and is_photographs(text) and tells_of_a_door(text))
         and not tells_of_a_person(text, kind == NOTICE)
     ]
 
