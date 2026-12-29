@@ -73,7 +73,7 @@ def slice_of(which, carry=""):
         placed("code", unexplained), filled(TEXT["twice"], {"side": "code", "pairs": pairs}),
         placed("full", unexplained), filled(TEXT["fits"], {"pairs": pairs}),
         *[placed(side, TEXT["unknown deals"], most=most, answers="listed")
-          + filled(TEXT["listed"], {"side": side, "lot": lot, "most": most})
+          + filled(TEXT["listed"], {"side": side, "lot": lot, "most": most, "pairs": pairs})
           for side, lot in (("day", "pnu"), ("new", "lot")) for most in (5, 99)],
         TEXT["told"]])
 
@@ -107,10 +107,10 @@ def opened(table, sido, read, log):
         yield step
 
 
-def ask(table, sido, slices, minutes, read, log):
+def ask(table, sido, slices, minutes, read, log, only=None):
     """What the new rules move in `sido`, asked beside the checks of `table`. The deals that give their lot come first,
     then the masked ones, each in `slices` drawn by their names' hash, as the engine holds a slice's answers in memory;
-    the masked ones done in `minutes` stand for all."""
+    the masked ones done in `minutes` stand for all, or those of `only`, which an asking before this one left open."""
     began = time.monotonic()
     with opened(table, sido, read, log) as step:
         for side in SIDES:
@@ -119,10 +119,10 @@ def ask(table, sido, slices, minutes, read, log):
         for at in range(slices):
             step(f"deals that give their lot {at + 1}/{slices}",
                  slice_of(filled(TEXT["written"], {"slices": slices, "at": at}), TEXT["carry"]))
-        # From the last one down, as the first asking ran out of its minutes before it came to the last.
         done = 0
-        while done < slices and time.monotonic() - began < 60 * minutes:
-            at = slices - 1 - done
+        for at in only or reversed(range(slices)):
+            if time.monotonic() - began >= 60 * minutes:
+                break
             step(f"masked deals {at + 1}/{slices}", slice_of(filled(TEXT["masked"], {"slices": slices, "at": at})))
             done += 1
         log(f"{NAME}: " + json.dumps({"sido": sido, "step": "ended", "masked slices done": done, "of": slices,
@@ -131,4 +131,4 @@ def ask(table, sido, slices, minutes, read, log):
 
 # {the table a run names: the question}. Small tables, so that a run can ask of one 시도 alone.
 ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15),
-        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 24)}
+        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 24, only=(5, 0))}

@@ -89,6 +89,22 @@ SIX = {**ROWS,
            land(pnu, 555.0, moved_at="1990-01-01", transfer_history_seq=at, parcel_history_seq=str(at))
            for at, pnu in enumerate([*ALIKE, f"{WAS}100500000", f"{NOW}100500000"])]}
 
+# Two lands of a block sold on one day with four others of the dong, and a seventh whose owner is written under the dong's
+# former code: lands sold together are looked for among six at most, and the old rule counted six.
+DAY = [f"{NOW}1{lot}0000" for lot in ("0061", "0062", "0151", "0152", "0153", "0154", "0155")]
+SEVEN = {**ROWS,
+         "gold.place_number": [*ROWS["gold.place_number"], *({"pnu": pnu, "place_id": f"day {pnu[11:15]}", "place_unit": NOW, "version_seq": 1}
+                                                             for pnu in (*DAY, WAS + DAY[-1][10:]))],
+         "gold.place_id_registry": [*ROWS["gold.place_id_registry"], *(
+             {"unit": "parcel", "scope": "99", "place_id": f"day {pnu[11:15]}", "status": "current", "current_code": pnu, "version_seq": 1}
+             for pnu in DAY)],
+         "silver.real_transaction": [deal("masked, both lands of a day", "새시", "6*", 250.0)],
+         "silver.land_characteristic": [land(pnu, area, zone_name_1="자연녹지지역", data_reference_date="2026-01-01")
+                                        for pnu, area in zip(DAY, (100.0, 150.0, *[900.0] * 5), strict=True)],
+         "silver.land_transfer_history": [],
+         "silver.land_ownership": [{"pnu": pnu, "ownership_changed_on": "2020-03-01", "ownership_change_reason": "소유권이전",
+                                    "data_reference_date": "2026-01-01", **READ} for pnu in (*DAY[:-1], WAS + DAY[-1][10:])]}
+
 
 def lakehouse(path, tables):
     """`tables` as the lakehouse holds them, every column typed as its contract types it."""
@@ -157,6 +173,17 @@ class EveryDealIsPlacedBothWays(unittest.TestCase):
             "달라짐", "지금 없는 땅이 두 번호로 적혀 후보가 둘이던 것",
             "후보 7 -> 6, 그 가운데 지금 없는 땅 2 -> 1: 빠진 지금 없는 땅 0.1429(같은 값 7) -> 없음, "
             "든 지금 있는 땅 0.1429(같은 값 7) -> 0.1667(같은 값 6)"))
+        self.assertNotRegex("".join(lines), r"99999\d|가리")
+
+    def test_a_day_whose_lands_sold_are_seven_once_all_are_counted_is_a_reason_of_its_own(self):
+        lines = answered(partial(deals_comparison.ask, "silver.real_transaction_rejected", "99", 2, 60, only=(1, 0)), SEVEN)
+        rows = [json.loads(line.removeprefix("deals_comparison: ")) for line in lines]
+        [row] = [row for row in rows if row.get("faced")]
+        self.assertEqual((row["what"], row["reason"], row["faced"]), (
+            "없어짐", "그날 팔린 땅을 다 세니 묶음이 없어지거나 생김",
+            "같은 날 묶음 1 -> 0 [그날 팔린 땅: 6 -> 7], 한 필지 2 -> 2"))
+        self.assertRegex(row["cut"], r"^후보 1 -> 0, .*: 빠진 지금 있는 땅 [\d.]+\(같은 값 2\) -> 없음, 빠진 지금 있는 땅")
+        self.assertEqual((rows[-1]["masked slices done"], rows[-1]["of"]), (2, 2))
         self.assertNotRegex("".join(lines), r"99999\d|가리")
 
     def test_what_the_engine_says_of_a_value_leaves_the_value_out(self):

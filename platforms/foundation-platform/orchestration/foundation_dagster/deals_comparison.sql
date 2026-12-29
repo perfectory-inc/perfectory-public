@@ -1334,11 +1334,22 @@ pairs AS (
 
 --! twice
 CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug IN ('real_transaction_commercial_trade', 'real_transaction_detached_house_trade', 'real_transaction_industrial_trade', 'real_transaction_land_trade');
+CREATE TABLE IF NOT EXISTS kept.main.recounted AS
+WITH sold AS (
+  SELECT DISTINCT true AS was, v.dong, v.mtn, s.pnu AS land, unnest(s.sold_on) AS day
+  FROM kept.day.score_sold s JOIN (SELECT DISTINCT pnu, dong, mtn FROM kept.day.score_versions) v USING (pnu)
+  UNION ALL
+  SELECT DISTINCT false, v.dong, v.mtn, s.lot, unnest(s.sold_on)
+  FROM kept.code.score_sold s JOIN (SELECT DISTINCT lot, dong, mtn FROM kept.code.score_versions) v USING (lot)
+)
+SELECT dong, mtn, day, count(*) FILTER (WHERE was) AS before, count(*) FILTER (WHERE NOT was) AS after FROM sold GROUP BY dong, mtn, day
+HAVING (before BETWEEN 2 AND 6) <> (after BETWEEN 2 AND 6);
 CREATE OR REPLACE TABLE kept.main.twice_@side@ AS @pairs@,
-few AS MATERIALIZED (SELECT DISTINCT row_id, candidate, lots FROM pairs)
-SELECT row_id, bool_or(t.lot IS NOT NULL) AS twice, count(DISTINCT lot) > count(DISTINCT coalesce(x.current_code, substr(lot, 1, 10)) || substr(lot, 11)) AS gone, any_value(again) AS again
+few AS MATERIALIZED (SELECT DISTINCT row_id, candidate, lots, m.legal_dong_code AS dong, CASE WHEN m.lot_mountain THEN '2' ELSE '1' END AS mtn, CASE WHEN contains(candidate, '@') AND NOT contains(candidate, '@s') THEN sold_on_r[1] END AS day FROM pairs JOIN masked m USING (row_id))
+SELECT row_id, bool_or(t.lot IS NOT NULL) AS twice, count(DISTINCT lot) > count(DISTINCT coalesce(x.current_code, substr(lot, 1, 10)) || substr(lot, 11)) AS gone, any_value(again) AS again,
+  any_value(recounted) AS recounted
 FROM (SELECT DISTINCT row_id, unnest(lots) AS lot FROM few) LEFT JOIN twice_written t USING (lot) LEFT JOIN crosswalk x ON x.old_code = substr(lot, 1, 10)
-JOIN (SELECT row_id, count(*) > count(DISTINCT lots) AS again FROM few GROUP BY row_id) USING (row_id) GROUP BY row_id;
+JOIN (SELECT row_id, count(*) > count(DISTINCT lots) AS again, bool_or(r.after IS NOT NULL) AS recounted FROM few LEFT JOIN recounted r USING (dong, mtn, day) GROUP BY row_id) USING (row_id) GROUP BY row_id;
 
 --! written
 WHERE NOT contains(coalesce(jibun_raw, ''), '*') AND hash(concat_ws('|', dataset_slug, deal_ym, row_key)) % @slices@ = @at@
@@ -1466,6 +1477,7 @@ WITH steps AS (
   SELECT m.row_id, m.dataset_slug, m.masked, o.answer IS DISTINCT FROM d.answer AS s0, u.row_id IS NOT NULL AND d.answer IS DISTINCT FROM c.answer AS s1,
          u.row_id IS NOT NULL AND c.answer IS DISTINCT FROM f.answer AS s2, u.row_id IS NOT NULL AND f.answer IS DISTINCT FROM n.answer AS s3,
          o.attached_via AS via, a.source_legal_dong, coalesce(td.twice, false) OR coalesce(tc.twice, false) AS twice, coalesce(td.again, false) AS again, coalesce(td.gone, false) AS gone,
+         coalesce(td.recounted, false) OR coalesce(tc.recounted, false) AS recounted,
          o.pnus AS was, n.pnus AS now, d.answer = ['none'] AS day_none, o.grade AS old_grade, n.grade AS new_grade
   FROM met m JOIN a_old o USING (row_id) JOIN a_new n USING (row_id) JOIN a_day d USING (row_id) JOIN kept.old.deals a USING (row_id)
   LEFT JOIN unexplained u USING (row_id) LEFT JOIN a_code c USING (row_id) LEFT JOIN a_full f USING (row_id)
@@ -1475,7 +1487,8 @@ reasons AS (SELECT *, concat_ws(' + ', CASE WHEN s0 THEN '같은 날 두 줄인 
   CASE WHEN NOT s1 THEN NULL WHEN via IS NOT NULL THEN '계보를 따라갔던 것'
        WHEN NOT masked AND day_none AND source_legal_dong IN (SELECT amb_code FROM ambiguous) THEN '갈라진 동을 찾음'
        WHEN masked AND twice THEN '대장의 옛 번호 줄이 제 땅에 붙음' WHEN masked AND gone THEN '지금 없는 땅이 두 번호로 적혀 후보가 둘이던 것'
-       WHEN masked AND again THEN '한 묶음이 두 날에 팔려 후보가 둘이던 것' ELSE '모름' END,
+       WHEN masked AND again THEN '한 묶음이 두 날에 팔려 후보가 둘이던 것'
+       WHEN masked AND recounted THEN '그날 팔린 땅을 다 세니 묶음이 없어지거나 생김' ELSE '모름' END,
   CASE WHEN s2 THEN '문이 아는 번호(지번이 바뀐 땅)' END,
   CASE WHEN s3 THEN CASE WHEN source_legal_dong IN (SELECT code FROM whole_dongs) THEN '지번 하나에 땅이 둘(문은 고르지 않음)'
                          ELSE '합쳐진 동의 옛 번호(문은 잇지 않음)' END END) AS reason FROM steps)
@@ -1487,11 +1500,15 @@ SELECT row_id, reason, CASE WHEN contains(reason, '모름') THEN concat_ws(' ', 
 FROM reasons;
 
 --! unknown deals
-SEMI JOIN (SELECT row_id FROM kept.main.told WHERE contains(reason, '모름') OR contains(reason, '후보가 둘이던 것')
+SEMI JOIN (SELECT row_id FROM kept.main.told WHERE contains(reason, '모름') OR contains(reason, '후보가 둘이던 것') OR contains(reason, '그날 팔린 땅')
   ORDER BY contains(reason, '모름') DESC, row_id IN (SELECT row_id FROM kept.main.moved) DESC, hash(row_id) LIMIT 20) u ON u.row_id = concat_ws('|', d.dataset_slug, d.deal_ym, d.row_key)
 
 --! listed
 CREATE OR REPLACE TABLE kept.main.listed_@side@_@most@ AS SELECT row_id, @lot@ AS lot, place_probability AS p, place_candidate_count AS n FROM inferred;
+CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug IN ('real_transaction_commercial_trade', 'real_transaction_detached_house_trade', 'real_transaction_industrial_trade', 'real_transaction_land_trade');
+CREATE OR REPLACE TABLE kept.main.faced_@side@ AS @pairs@
+SELECT DISTINCT row_id, candidate, CASE WHEN contains(candidate, '@s') THEN '부속지번 묶음' WHEN contains(candidate, '@') THEN '같은 날 묶음' ELSE '한 필지' END AS kind, m.legal_dong_code AS dong, CASE WHEN m.lot_mountain THEN '2' ELSE '1' END AS mtn, CASE WHEN contains(candidate, '@') AND NOT contains(candidate, '@s') THEN sold_on_r[1] END AS day,
+  [coalesce(CAST(area_r AS VARCHAR), ''), coalesce(CAST(zone_r AS VARCHAR), ''), coalesce(CAST(jimok_r AS VARCHAR), ''), coalesce(CAST(list_sort(sold_on_r) AS VARCHAR), ''), coalesce(CAST(list_sort(years_r) AS VARCHAR), ''), coalesce(CAST(list_sort(floors_r) AS VARCHAR), '')] AS worth FROM pairs JOIN masked m USING (row_id);
 
 --! told
 SET search_path = 'kept.main';
@@ -1508,11 +1525,24 @@ every AS (
 moved_lands AS (SELECT row_id, land, bool_or(was) AS was, any_value(stands) AS stands FROM five GROUP BY row_id, land HAVING count(DISTINCT was) = 1)
 SELECT f.row_id, any_value(f.said) || ': ' || string_agg((CASE WHEN m.was THEN '빠진 ' ELSE '든 ' END) || (CASE WHEN m.stands THEN '지금 있는 땅 ' ELSE '지금 없는 땅 ' END)
     || coalesce(o.p || '(같은 값 ' || o.same || ')', '없음') || ' -> ' || coalesce(n.p || '(같은 값 ' || n.same || ')', '없음'), ', ' ORDER BY m.was DESC, m.stands DESC, o.p, n.p) AS said
-FROM (SELECT row_id, '후보 ' || max(n) FILTER (WHERE was) || ' -> ' || max(n) FILTER (WHERE NOT was) || ', 그 가운데 지금 없는 땅 '
+FROM (SELECT row_id, '후보 ' || coalesce(max(n) FILTER (WHERE was), 0) || ' -> ' || coalesce(max(n) FILTER (WHERE NOT was), 0) || ', 그 가운데 지금 없는 땅 '
         || count(*) FILTER (WHERE was AND NOT stands) || ' -> ' || count(*) FILTER (WHERE NOT was AND NOT stands) AS said FROM five GROUP BY row_id) f
 JOIN moved_lands m USING (row_id) LEFT JOIN every o ON o.row_id = f.row_id AND o.land = m.land AND o.was
 LEFT JOIN every n ON n.row_id = f.row_id AND n.land = m.land AND NOT n.was GROUP BY f.row_id;
+CREATE OR REPLACE TABLE faced AS
+WITH every AS (
+  SELECT row_id, candidate, any_value(kind) AS kind, any_value(dong) AS dong, any_value(mtn) AS mtn, any_value(day) AS day, bool_or(was) AS had, bool_or(NOT was) AS has,
+    any_value(worth) FILTER (WHERE was) AS worth_was, any_value(worth) FILTER (WHERE NOT was) AS worth_is
+  FROM (SELECT *, true AS was FROM faced_day UNION ALL SELECT *, false FROM faced_new) GROUP BY row_id, candidate
+),
+kinds AS (
+  SELECT row_id, kind || ' ' || count(*) FILTER (WHERE had) || ' -> ' || count(*) FILTER (WHERE has)
+    || coalesce(' [값이 달라진 후보: ' || nullif(concat_ws(', ', '넓이 ' || nullif(count(*) FILTER (WHERE worth_was[1] <> worth_is[1]), 0), '용도 ' || nullif(count(*) FILTER (WHERE worth_was[2] <> worth_is[2]), 0), '지목 ' || nullif(count(*) FILTER (WHERE worth_was[3] <> worth_is[3]), 0), '이전일 ' || nullif(count(*) FILTER (WHERE worth_was[4] <> worth_is[4]), 0), '건축연도 ' || nullif(count(*) FILTER (WHERE worth_was[5] <> worth_is[5]), 0), '건물면적 ' || nullif(count(*) FILTER (WHERE worth_was[6] <> worth_is[6]), 0)), '') || ']', '')
+    || coalesce(' [그날 팔린 땅: ' || string_agg(DISTINCT r.before || ' -> ' || r.after, ', ') FILTER (WHERE had <> has) || ']', '') AS said
+  FROM every LEFT JOIN recounted r USING (dong, mtn, day) GROUP BY row_id, kind
+)
+SELECT row_id, string_agg(said, ', ' ORDER BY said) AS said FROM kinds GROUP BY row_id;
 --=
-SELECT masked, what, reason, unknown, cut.said AS cut, fits.* EXCLUDE (row_id), count(*) AS deals, count(*) FILTER (WHERE lots_differ) AS lots_differ,
+SELECT masked, what, reason, unknown, cut.said AS cut, faced.said AS faced, fits.* EXCLUDE (row_id), count(*) AS deals, count(*) FILTER (WHERE lots_differ) AS lots_differ,
   count(*) FILTER (WHERE complex_differs) AS complex_differs, count(*) FILTER (WHERE complex_lost) AS complex_lost, count(*) FILTER (WHERE known) AS known, count(*) FILTER (WHERE old_right) AS old_right, count(*) FILTER (WHERE new_right) AS new_right, count(*) FILTER (WHERE old_right AND new_right) AS both_right
-FROM met LEFT JOIN told USING (row_id) LEFT JOIN fits USING (row_id) LEFT JOIN judged USING (row_id) LEFT JOIN cut USING (row_id) GROUP BY ALL ORDER BY ALL
+FROM met LEFT JOIN told USING (row_id) LEFT JOIN fits USING (row_id) LEFT JOIN judged USING (row_id) LEFT JOIN cut USING (row_id) LEFT JOIN faced USING (row_id) GROUP BY ALL ORDER BY ALL
