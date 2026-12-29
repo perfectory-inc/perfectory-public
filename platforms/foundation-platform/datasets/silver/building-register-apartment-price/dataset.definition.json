@@ -69,7 +69,7 @@
       "dagster_group": "silver",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Silver refresh of the 공동주택가격 lane `building-register-apartment-price` : pick the newest complete hub.go.kr release in the Bronze ledger and, unless silver.building_register_apartment_price already records it or a newer one (`unchanged`), export, load and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
+      "description": "Silver refresh of the 공동주택가격 lane `building-register-apartment-price` : take each complete hub.go.kr release in the Bronze ledger newer than the newest silver.building_register_apartment_price records, oldest first and one commit each (`unchanged` when there is none), export, load and read it back (`changed`). Started when a source_sweep run lands new files, and daily as the fallback. Two of the duckdb pool's runs go at a time, lanes or other in-process work: each holds one of its slots and a memory_claim on its unit.",
       "pipeline_graph_edges": [
         "source-building-hub-bulk-to-silver-building-register-apartment-price",
         "silver-legal-dong-code-change-to-silver-building-register-apartment-price",
