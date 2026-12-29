@@ -132,7 +132,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/lineage_review_queue_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_queue_lane.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_queue_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -486,9 +486,9 @@
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_review_queue_versions_build.rs",
-        "run-lineage-stewardship"
+        "run-lineage-review-queue"
       ],
-      "description": "넘겨받기 PR 이 스튜어드 순환의 넘김 파일을 이 표의 현재 행에서 쓰게 하면(판정 equal 뒤) 스튜어드 DB 가 이 표를 읽는다. 그때까지 아무도 읽지 않는 그림자다."
+      "description": "큐 표가 커밋을 얻은 실행은 현재 행을 unit 마다 넘김 파일 하나로 쓰고, load-lineage-review-items 가 스튜어드 DB 의 그 unit 을 갈아 끼운다."
     }
   ],
   "aws_jobs": [
@@ -496,17 +496,27 @@
       "id": "lineage_derive",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "The parcel lineage on AWS: the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3), folds the steward decisions into it, and builds gold.lineage_review_queue, loading the steward database when the queue took a commit. Split from lineage_stewardship because the relation build reads silver.land_transfer_history and the queue silver.real_transaction, tables of later switches: one lane reads one catalog. Paused until those switches.",
+      "description": "The parcel lineage on AWS: the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3) and folds the steward decisions into it. What it leaves open is lineage_review_queue's.",
       "pipeline_graph_edges": [
         "silver-land-transfer-history-to-silver-land-transfer-relation",
         "silver-parcel-boundary-to-silver-parcel-lineage",
         "silver-legal-dong-code-change-to-silver-parcel-lineage",
         "silver-land-transfer-relation-to-silver-parcel-lineage",
         "silver-parcel-number-change-history-to-silver-parcel-lineage",
-        "serving-lineage-stewardship-to-silver-parcel-lineage",
-        "silver-parcel-lineage-to-silver-parcel-lineage-run",
+        "silver-parcel-lineage-to-silver-parcel-lineage-run"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "An operation, not a data producer: `unchanged` is its normal outcome. That it keeps finishing is the done bound."
+      }
+    },
+    {
+      "id": "lineage_review_queue",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "description": "The stewards' review queue on AWS: the publisher's run-lineage-review-queue builds gold.lineage_review_queue from the lineage and every source whose rows are placed on a parcel, and loads the steward database when the queue took a commit. A lane of its own because those sources come after the parcels: they place their rows by the edition the place release chose, which needs the lineage.",
+      "pipeline_graph_edges": [
         "silver-parcel-lineage-to-gold-lineage-review-queue",
-        "gold-lineage-review-queue-to-serving-lineage-stewardship",
         "silver-airport-to-gold-lineage-review-queue",
         "silver-commercial-district-to-gold-lineage-review-queue",
         "silver-court-auction-item-to-gold-lineage-review-queue",
@@ -519,7 +529,8 @@
         "silver-school-location-to-gold-lineage-review-queue",
         "silver-subway-station-to-gold-lineage-review-queue",
         "silver-university-to-gold-lineage-review-queue",
-        "silver-onbid-real-estate-item-to-gold-lineage-review-queue"
+        "silver-onbid-real-estate-item-to-gold-lineage-review-queue",
+        "gold-lineage-review-queue-to-serving-lineage-stewardship"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -530,7 +541,7 @@
       "id": "lineage_stewardship",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Parcel lineage stewardship cycle: fold steward decisions, then build the review queue as gold.lineage_review_queue with the publisher's DuckDB (build-lineage-review-queue-versions at its inputs' heads: only the items that changed are appended) and load the steward database from the handoff it writes, one per unit, from the table's current rows, when the queue changed or the database never took it (the queue's takeover; the Spark jobs lineage_review_queue_to_gold and place_reference_queue_to_gold are gone). First it loads any pending 필지고유번호변동연혁 handoff into silver.parcel_number_change_history, then loads and pairs any pending legal-dong code handoff, reading the official links of the pairing window once that table holds rows: the snapshot into silver.legal_dong_code, the changes into silver.legal_dong_code_change (the one record of region code changes), and the crosswalk projection the hub exports read, a view of that table; a failure there fails the run before lineage starts. Then it derives silver.parcel_lineage: for each consecutive pair of the parcel editions the source contract holds, once per sido group (parcel_lineage_scheduled.py), skipping groups already held and starting none after FOUNDATION_LINEAGE_DERIVE_DEADLINE_MINUTES (60), so a backlog spreads over the next runs.",
+      "description": "The legal-dong code pairing on AWS: the publisher's run-lineage-stewardship with STEPS=pairing pairs the codes the newest table closed and opened (the official links of the parcel number change history and the lots of the parcel editions weigh a pair), appends the pairs to silver.legal_dong_code_change, the one record of region code changes, builds silver.sigungu_crosswalk, and loads the pairs no rule could settle into the steward database.",
       "pipeline_graph_edges": [
         "silver-legal-dong-code-to-silver-legal-dong-code-change",
         "silver-parcel-boundary-to-silver-legal-dong-code-change",

@@ -91,6 +91,7 @@ mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
 mod lineage_review_items_load;
+mod lineage_review_queue_lane;
 mod lineage_review_queue_versions_build;
 mod lineage_steward_fold;
 mod map_edit_fold_lane;
@@ -367,6 +368,9 @@ enum Command {
     RunComplexBoundaryRelease,
     #[command(name = "run-lineage-stewardship")]
     RunLineageStewardship,
+    /// The stewards' review queue as its own AWS lane, after the sources it lists.
+    #[command(name = "run-lineage-review-queue")]
+    RunLineageReviewQueue,
     /// A computed current table as its own AWS lane.
     #[command(name = "run-computed-current-table")]
     RunComputedCurrentTable,
@@ -735,6 +739,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunAdministrativeBoundary => Box::pin(administrative_boundary_load::run()),
         Command::RunComplexBoundaryRelease => Box::pin(industrial_complex_boundary_load::run()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
+        Command::RunLineageReviewQueue => Box::pin(async { lineage_review_queue_lane::run_lane() }),
         Command::RunComputedCurrentTable => Box::pin(computed_current_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),
