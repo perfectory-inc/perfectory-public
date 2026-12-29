@@ -33,8 +33,8 @@ WITH said AS (
 ), entries AS (
   SELECT s.* EXCLUDE (address), nullif(trim(address), '') AS address,
          string_split_regex(trim(address), '\s+') AS words,
-         -- 회사 이름에서 회사의 종류와 부호를 뺀 것.
-         regexp_replace(regexp_replace(company_name, '^\s*주\)|\(주\)|㈜|주식회사|유한회사|\(유\)|\(합\)|농업회사법인', '', 'g'),
+         -- 회사 이름에서 회사의 종류와 괄호 안의 말(보험은 공장마다 "(안산공장)"처럼 덧붙인다)과 부호를 뺀 것.
+         regexp_replace(regexp_replace(company_name, '^\s*주\)|\([^)]*\)|㈜|주식회사|유한회사|농업회사법인', '', 'g'),
                         '[\s().,·&-]', '', 'g') AS company,
          -- 길 이름과 건물번호. 띄어 쓴 번길은 붙인다(산단로 12번길).
          regexp_extract(regexp_replace(address, '(로|길)\s+(\d+[가-힣]*길)', '\1\2'),
