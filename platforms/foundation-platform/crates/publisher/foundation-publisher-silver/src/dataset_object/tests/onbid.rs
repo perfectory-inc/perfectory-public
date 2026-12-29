@@ -2,8 +2,8 @@
 //!
 //! `fixtures/onbid_<object>.txt` is what the Spark job these loads replaced built from `onbid_<object>.jsonl`, one row
 //! per line, its columns joined by `|`, sorted, with two corrections: a provider time is read as its fixed 12 or 14
-//! digits, not as the job's `strptime` misread a 12-digit minute (09:30 as 09:03:00), and a person's name is left out of
-//! every API's lists, not only the item detail's.
+//! digits, not as the job's `strptime` misread a 12-digit minute (09:30 as 09:03:00), and the lists keep the names of the
+//! people in them, which the job left out.
 
 use anyhow::Context;
 use serde_json::{json, Value};
@@ -352,38 +352,6 @@ fn a_photo_is_one_row_of_its_item_whichever_field_and_round_name_it() -> anyhow:
     assert_eq!(
         texts(&stage, &columns)?,
         ["a|1|one|appraisal|1", "a|2|two|announcement_attachment|2"]
-    );
-    Ok(())
-}
-
-/// The lists of an item detail less the names of people, whichever field and depth hold them.
-#[test]
-fn a_detail_names_no_one() -> anyhow::Result<()> {
-    let named = json!([item(
-        "a",
-        &json!({
-            "leasInfList": [{"cltrInprNm": "아무개", "b": 1}],
-            "ocpyRelList": [{"a": {"acpmPrptOcpyIrpsFlnm": "아무개", "b": 2}}],
-            "sqmsList": [{"acpmPrptBondDclFlnm": "아무개"}],
-        })
-    )]);
-    let directory = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(directory.path())?;
-    let lines = answer(&json!(200), &items("00", &named)).to_string();
-    let path = landed(stage.directory(), &lines)?;
-    read(&stage, object("silver/onbid-item-detail")?, &path)?;
-    let kept: (String, String, String) = stage.connection().query_row(
-        &format!("SELECT leas_inf_list_json, ocpy_rel_list_json, sqms_list_json FROM {ROWS}"),
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
-    assert_eq!(
-        kept,
-        (
-            r#"[{"b":1}]"#.to_owned(),
-            r#"[{"a":{"b":2}}]"#.to_owned(),
-            "[{}]".to_owned()
-        )
     );
     Ok(())
 }
