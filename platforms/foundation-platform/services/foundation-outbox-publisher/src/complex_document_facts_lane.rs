@@ -481,6 +481,31 @@ fn fact_row(
     }))
 }
 
+/// What `now` says otherwise than `last`, two documents of one complex: each kind whose notice or values moved, and
+/// `<kind>.excerpt` where the pages it shows did. The name of an excerpt's file is not compared.
+fn said_otherwise(last: &JsonValue, now: &JsonValue) -> BTreeSet<String> {
+    let said = |document: &JsonValue| -> BTreeMap<String, JsonValue> {
+        let mut said = BTreeMap::new();
+        for (kind, of) in document["kinds"].as_object().into_iter().flatten() {
+            let mut of = of.clone();
+            if let Some(mut pages) = of.as_object_mut().and_then(|of| of.remove(EXCERPT)) {
+                if let Some(pages) = pages.as_object_mut() {
+                    pages.remove("sha256");
+                }
+                said.insert(format!("{kind}.{EXCERPT}"), pages);
+            }
+            said.insert(kind.clone(), of);
+        }
+        said
+    };
+    let (last, now) = (said(last), said(now));
+    last.keys()
+        .chain(now.keys())
+        .filter(|kind| last.get(*kind) != now.get(*kind))
+        .cloned()
+        .collect()
+}
+
 /// The hand checks that admit what the rules read, one of each kind whose check is of this version of
 /// its rule and passes.
 fn stated_kinds(extraction: &JsonValue) -> Vec<JsonValue> {
@@ -624,6 +649,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .filter_map(|row| Some((whole(&row, "notice_sequence")?, row)))
         .collect();
     let held = current(&lakehouse.catalog, COMPLEX_FACTS).await?;
+    let last_said: HashMap<&str, &str> = held
+        .iter()
+        .filter_map(|row| {
+            Some((
+                text(row, "official_complex_code")?,
+                text(row, "document_facts_json")?,
+            ))
+        })
+        .collect();
     let mut owed = owed(&catalog, &attachments, &held, &formats, &gate);
     let all = owed.len();
     if let Some(limit) = settings::one(&format!("{PREFIX}_MAX_COMPLEXES"))? {
@@ -633,6 +667,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
     let (mut zones, mut industry_pages, mut excerpts_named) = (0_usize, 0_usize, 0_usize);
     let mut newer_unread = BTreeMap::from([(KINDS[0], 0_usize), (ZONES, 0), (INDUSTRY_PAGE, 0)]);
+    let mut otherwise: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     let mut unreachable: BTreeMap<&str, String> = BTreeMap::new();
     for (number, batch) in owed.chunks(COMPLEXES_PER_BATCH).enumerate() {
         let plan = directory.join(format!("plan-{number}.jsonl"));
@@ -669,7 +704,16 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             }
             excerpts_named += excerpts_of(line).len();
             let at = now.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-            rows.push_str(&fact_row(complex, line, &notices, &gate, &at)?.to_string());
+            let row = fact_row(complex, line, &notices, &gate, &at)?;
+            if let Some(last) = last_said.get(complex.code.as_str()) {
+                let now = row["document_facts_json"].as_str().unwrap_or_default();
+                for kind in
+                    said_otherwise(&serde_json::from_str(last)?, &serde_json::from_str(now)?)
+                {
+                    otherwise.entry(kind).or_default().push(&complex.code);
+                }
+            }
+            rows.push_str(&row.to_string());
             rows.push('\n');
         }
         // Nothing of a whole batch came: the way to the files is broken, not a file.
@@ -687,7 +731,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut summary = json!({
         "extractor_version": CODE_VERSION,
         "owed": all, "read": read, "outcomes": outcomes, "zones": zones, "industry_pages": industry_pages,
-        "newer_unread": newer_unread, "excerpts": excerpts_named,
+        "newer_unread": newer_unread, "excerpts": excerpts_named, "said_otherwise": otherwise,
         "findings": { "to_see": unreachable },
     });
     // A row names the rules it was read with, so a code change that is not theirs owes nothing.
@@ -1039,6 +1083,38 @@ mod tests {
         );
         assert_eq!(documents()?, [format!("{shown}.pdf")]);
         Ok(())
+    }
+
+    #[test]
+    fn what_a_complex_says_otherwise_than_its_last_row_is_told_apart_from_the_pages_it_shows() {
+        let last = json!({"kinds": {
+            "land_use_area": {"source": {"notice_title": "n"}, "total_m2": 1000.0, EXCERPT: {"sha256": "e1", "first_page": 1}},
+            INDUSTRY_PAGE: {"source": {"notice_title": "n"}, EXCERPT: {"sha256": "e2", "pages": [2, 5]}},
+        }});
+        let otherwise =
+            |now: &JsonValue| -> Vec<String> { said_otherwise(&last, now).into_iter().collect() };
+        let mut now = last.clone();
+        now["kinds"][INDUSTRY_PAGE][EXCERPT]["sha256"] = json!("e3");
+        assert!(otherwise(&now).is_empty(), "the same pages as another file");
+        now["kinds"][INDUSTRY_PAGE][EXCERPT]["pages"] = json!([2]);
+        assert_eq!(otherwise(&now), [format!("{INDUSTRY_PAGE}.{EXCERPT}")]);
+        now["kinds"]["land_use_area"]["total_m2"] = json!(1100.0);
+        now["kinds"]["land_use_area"]["source"]["notice_title"] = json!("m");
+        assert_eq!(
+            otherwise(&now),
+            [
+                format!("{INDUSTRY_PAGE}.{EXCERPT}"),
+                "land_use_area".to_owned()
+            ]
+        );
+        now["kinds"] = json!({ INDUSTRY_PAGE: last["kinds"][INDUSTRY_PAGE] });
+        assert_eq!(
+            otherwise(&now),
+            [
+                "land_use_area".to_owned(),
+                format!("land_use_area.{EXCERPT}")
+            ]
+        );
     }
 
     #[test]
