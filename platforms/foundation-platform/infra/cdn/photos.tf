@@ -123,7 +123,7 @@ resource "terraform_data" "photo_invalidation" {
     path         = local.photo_path_pattern
     options      = join(" ", local.photo_option_prefixes)
     accept       = local.photo_accept
-    cache_policy = aws_cloudfront_cache_policy.origin.etag
+    cache_policy = aws_cloudfront_cache_policy.kept["media"].etag
     originals    = filesha256("${path.module}/../../services/foundation-by-pnu-gateway/src/originals.json")
   }
 
