@@ -784,10 +784,12 @@ fn a_parcel_whose_history_says_one_day_twice_is_a_candidate_after_it() -> anyhow
 /// parcel by the number it was written under, and two numbers under one mask are one candidate, not two that split it.
 #[test]
 fn a_parcel_is_looked_for_at_each_number_it_had() -> anyhow::Result<()> {
-    let (shown, former, near) = (pnu(OTHER, 700, 0), pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
+    let [shown, former, near, untold] = [700, 300, 310, 900].map(|bon| pnu(OTHER, bon, 0));
     let deals = [
         deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0),
         deal("m-2", OTHER_NAME, "7**", "2098-04-02", 500.0),
+        // No row of its history is written under this number: the parcel's state of the day is what it had.
+        deal("m-3", OTHER_NAME, "9**", "2098-04-02", 500.0),
     ];
     let land = [(shown.clone(), "공장용지", 500.0)];
     let ownership = [(shown.clone(), "2098-05-01", "소유권이전")];
@@ -796,7 +798,7 @@ fn a_parcel_is_looked_for_at_each_number_it_had() -> anyhow::Result<()> {
         "INSERT INTO land_history VALUES ('{former}', '공장용지', 800.0, '2090-01-01', NULL), \
            ('{near}', '공장용지', 800.0, '2092-01-01', NULL), ('{shown}', '공장용지', 500.0, '2095-01-01', NULL);"
     ))?;
-    for number in [&former, &near] {
+    for number in [&former, &near, &untold] {
         connection.execute_batch(&format!(
             "INSERT INTO place_numbers VALUES ('{number}', 'P-{shown}', '{shown}');"
         ))?;
@@ -804,7 +806,7 @@ fn a_parcel_is_looked_for_at_each_number_it_had() -> anyhow::Result<()> {
     place(&connection, &inference(true))?;
     assert_eq!(
         scored(&connection)?,
-        ["m-1", "m-2"].map(|key| (
+        ["m-1", "m-2", "m-3"].map(|key| (
             key.to_owned(),
             shown.clone(),
             LINKED.to_owned(),
