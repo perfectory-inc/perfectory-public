@@ -60,24 +60,6 @@ const LANES: [&KindBuild; 15] = [
     &PARCEL_MARKER_BUILD,
 ];
 
-/// A kind line that names `place_identity` gives its table a `place_id` column (by_pnu_kind
-/// derive); a stage that did not carry it would write every row's id as null, and the takeover
-/// verdict would fail on every row (the factories are the first lane that carries it).
-#[test]
-fn every_lane_s_stage_carries_the_place_id_its_table_has() -> anyhow::Result<()> {
-    for kind in LANES {
-        let stage = kind
-            .sido_stage()?
-            .context("a lane of LANES is partitioned by 시도")?;
-        let has = contract(kind.replaced)?
-            .columns
-            .iter()
-            .any(|column| column.name == "place_id");
-        assert_eq!(has, stage.carries_place_id(), "{}", kind.table);
-    }
-    Ok(())
-}
-
 #[test]
 fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<()> {
     for kind in LANES {
@@ -200,7 +182,7 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
                 kind.table
             );
         }
-        // The coverage is judged on a table keyed by the parcel first (its place, or its PNU) that serves
+        // The coverage is judged on a table keyed by the parcel's place first that serves
         // sections (`*_json`), but for one held to its input's places (`input_places_check`).
         let versions = contract(kind.table)?;
         let held_to_input = kind.result_checks()?.iter().any(|check| {
@@ -211,7 +193,7 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
             .any(|column| column.ends_with("_json"));
         let by_parcel = versions
             .current_row_latest()
-            .is_some_and(|latest| matches!(latest.key.first(), Some(&("place_id" | "pnu"))));
+            .is_some_and(|latest| latest.key.first() == Some(&PLACE_ID_COLUMN));
         assert_eq!(
             judges(COVERAGE_GATE, kind.table)?,
             sections && by_parcel && !held_to_input,

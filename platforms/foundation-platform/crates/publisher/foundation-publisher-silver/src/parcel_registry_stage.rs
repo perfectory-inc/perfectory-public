@@ -30,7 +30,7 @@ use sha2::{Digest, Sha256};
 use crate::duckdb_parquet_stage::{
     column_names, count, epoch, literal, with_contract_columns, DuckDbParquetStage,
 };
-use crate::lineage_carry::GRADES;
+use crate::lineage_steward_read::GRADES;
 
 /// The table this step appends to.
 pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_PARCEL_REGISTRY.table_name;

@@ -11,10 +11,11 @@
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
+use lakehouse_domain::PLACE_UNIT_COLUMN;
 
-use crate::kind_versions_stage::{is_plain, laid_by, KindVersionsStage, PLACE_IDS};
+use crate::kind_versions_stage::{is_plain, KindVersionsStage};
 
-/// The leading digits of a PNU, or of a place's unit, one part of a 시도's build shares: its 시군구.
+/// The leading digits of a place's unit one part of a 시도's build shares: its 시군구.
 pub const PART_DIGITS: usize = 5;
 
 /// The leading digits a 시군구 past [`PART_ROWS`] is cut by: its 법정동 code (읍면동 and 리).
@@ -34,7 +35,7 @@ pub const BUILD_PART: &str = "build_part";
 
 /// How a build is cut: the digits of a part, and the rows past which a part is cut further.
 pub(crate) struct Cut {
-    /// The leading digits the rows of a part share (a test's PNUs share their first five).
+    /// The leading digits the rows of a part share (a test's units share their first five).
     pub digits: usize,
     /// The rows of [`PART_ROWS`].
     pub rows: u64,
@@ -74,10 +75,9 @@ pub fn build_in_parts(
 
 /// [`build_in_parts`] with its parts cut by `cut`.
 ///
-/// The stage reads the same names: each table of the 시도 that has a `pnu` column (the served
-/// parcels, the row sets, what `load_more` left, the place ids), or the unit of a kind kept per place
-/// ([`laid_by`]), is renamed aside and a view of one
-/// part's rows takes its name, then the tables take their names back, also when a part fails.
+/// The stage reads the same names: each table of the 시도 that has a place's unit (the standing places, the
+/// row sets, what `load_more` left) is renamed aside and a view of one part's rows takes its name, then the
+/// tables take their names back, also when a part fails.
 /// A partial run builds only the parts `targets` names.
 pub(crate) fn build_cut(
     stage: &dyn KindVersionsStage,
@@ -88,7 +88,7 @@ pub(crate) fn build_cut(
     cut: &Cut,
 ) -> anyhow::Result<u64> {
     let tables = tables(stage, connection)?;
-    let (parts, digits) = parts(connection, &tables, laid_by(stage).0, all, cut)?;
+    let (parts, digits) = parts(connection, &tables, all, cut)?;
     for table in &tables {
         connection.execute_batch(&format!(
             "ALTER TABLE {name} RENAME TO {name}{WHOLE_REGION};",
@@ -121,11 +121,6 @@ pub(crate) fn build_cut(
     }
     connection.execute_batch(&format!("DROP TABLE IF EXISTS {BUILD_PART};"))?;
     built?;
-    // The resolver gives each built row its place's unit once the stage built them (PR 6): no
-    // stage sets it.
-    if stage.carries_place_id() && !stage.by_place() {
-        crate::place_id_join::fill_place_units(connection, PLACE_IDS)?;
-    }
     Ok(u64::try_from(parts.len())?)
 }
 
@@ -133,12 +128,12 @@ pub(crate) fn build_cut(
 struct Table {
     name: String,
     /// The column of its rows' code: `part` where they carry their part ([`KindVersionsStage::part_tables`]), else
-    /// the one the kind is laid by.
+    /// their place's unit.
     code: &'static str,
 }
 
 impl Table {
-    /// The code of a row, by `digits` of its PNU or unit; empty for a row with none.
+    /// The code of a row, by `digits` of its unit; empty for a row with none.
     fn code(&self, digits: usize) -> String {
         if self.by_part() {
             "coalesce(part, '')".to_owned()
@@ -152,14 +147,13 @@ impl Table {
     }
 }
 
-/// The tables of the loaded 시도 that carry a part or the code the kind is laid by.
+/// The tables of the loaded 시도 that carry a part or a place's unit.
 fn tables(stage: &dyn KindVersionsStage, connection: &Connection) -> anyhow::Result<Vec<Table>> {
     let mut names = vec!["served".to_owned()];
     names.extend(stage.row_sets().iter().map(|set| set.name.to_owned()));
     names.extend(stage.pnu_spools().iter().map(|name| (*name).to_owned()));
     names.extend(stage.part_tables().iter().map(|name| (*name).to_owned()));
     names.extend(stage.ranged_reads().iter().map(|read| read.name.to_owned()));
-    names.push(PLACE_IDS.to_owned());
     names.sort();
     names.dedup();
     let mut tables = Vec::new();
@@ -176,7 +170,7 @@ fn tables(stage: &dyn KindVersionsStage, connection: &Connection) -> anyhow::Res
             )?;
             Ok(held == 1)
         };
-        for code in ["part", laid_by(stage).0] {
+        for code in ["part", PLACE_UNIT_COLUMN] {
             if columns(code)? {
                 tables.push(Table { name, code });
                 break;
@@ -193,8 +187,7 @@ struct Part {
     last: String,
 }
 
-/// The parts `tables` are built in, in code order, and the digits their codes have; `unit` is the column of
-/// `targets` that says which part a changed key lies in.
+/// The parts `tables` are built in, in code order, and the digits their codes have.
 ///
 /// Each 시군구 is one, or, past `cut.rows` rows, one for each time the running rows of its 법정동
 /// codes pass that. A 시군구 is not cut when a table carries its part
@@ -202,7 +195,6 @@ struct Part {
 fn parts(
     connection: &Connection,
     tables: &[Table],
-    unit: &str,
     all: bool,
     cut: &Cut,
 ) -> anyhow::Result<(Vec<Part>, usize)> {
@@ -227,7 +219,7 @@ fn parts(
     let wanted = if all {
         "true".to_owned()
     } else {
-        format!("code IN (SELECT substr({unit}, 1, {code_digits}) FROM targets)")
+        format!("code IN (SELECT substr({PLACE_UNIT_COLUMN}, 1, {code_digits}) FROM targets)")
     };
     let found = connection
         .prepare(&format!(
@@ -260,7 +252,7 @@ mod part_table_tests {
     use super::*;
     use crate::kind_versions_stage::{RowSet, PLACES_SOURCE};
 
-    /// A kind whose documents read rows that carry no PNU of their own part: a deal is spooled once
+    /// A kind whose documents read rows of no place of their own: a deal is spooled once
     /// for every part that reads it.
     struct Deals;
 

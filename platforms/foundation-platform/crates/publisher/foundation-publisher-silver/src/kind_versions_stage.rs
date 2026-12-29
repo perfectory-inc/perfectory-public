@@ -2,11 +2,11 @@
 //!
 //! A kind's stage declares its row sets (its Silver, the columns it keeps) and folds one 시도's rows into `built`. The reading is
 //! shared and regional (rules.txt "DuckDB ports are regional, one pass"): [`spool`] reads each input at its pin once, the
-//! parcels that stand today (`place_id_join::leave_current_places`) and every row set re-keyed under the served code (a code a reorganization renumbered), into local
-//! Parquet split by the served PNU's 시도; [`load_region`] then loads one 시도 of them, the build folds it, and the next 시도 replaces
-//! it. The nation is never one table. The publisher's one build command (`kind_versions_build`) plans, diffs and appends
-//! whatever stage it is handed, so a new lane is a stage, a kind line and a job: no build command of its own ("레인마다 다른 것은 자기 단계와
-//! 빌드 명령뿐").
+//! standing places with their numbers ([`crate::place_door`]) and every row set under the number its source wrote, into local
+//! Parquet split by 시도; [`load_region`] then loads the places born in one 시도 with their rows, the build folds them, and the
+//! next 시도 replaces them. The nation is never one table. The publisher's one build command (`kind_versions_build`) plans, diffs
+//! and appends whatever stage it is handed, so a new lane is a stage, a kind line and a job: no build command of its own
+//! ("레인마다 다른 것은 자기 단계와 빌드 명령뿐").
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -18,12 +18,11 @@ use lakehouse_domain::LakehouseRowVersions;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::input_source::Source;
-use crate::legal_dong_code_change_stage::{PAIR_ROWS_SQL, RENUMBERED_INTO_SQL};
 use crate::place_door;
-use crate::place_id_join::{leave_current_places, place_ids_sql, BRIDGE_SOURCE};
 use crate::silver_changes::AppendedColumns;
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
+pub use crate::place_door::{load_region, targets_from_spools};
 
 /// The version of the rows this module shapes.
 ///
@@ -34,9 +33,6 @@ pub const CODE_VERSION: &str = "2";
 
 /// The parcel places; those that stand today are every kind's universe.
 pub use crate::place_id_join::PLACES_SOURCE;
-/// The code change table a renumbering is read from.
-pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
-    lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 
 /// What one [`spool`] left behind: the served parcels, the 시도 they lie in, and each input's read
 /// time.
@@ -44,13 +40,13 @@ pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
 pub struct Spooled {
     /// The parcels that stand today.
     pub served_parcels: u64,
-    /// The 시도 (two-digit PNU prefixes) they lie in.
+    /// The 시도 (the two digits of their codes) they were born in.
     pub sidos: BTreeSet<String>,
     /// Milliseconds each input took to read, by table name.
     pub read_millis: BTreeMap<String, u64>,
 }
 
-/// One table of a kind's rows: a Silver's current rows, each re-keyed to the served PNU.
+/// One table of a kind's rows: a Silver's current rows, each spooled under the number (`pnu`) its source wrote.
 #[derive(Clone, Debug)]
 pub struct RowSet {
     /// The table a region load leaves (`<name><suffix>`).
@@ -58,17 +54,10 @@ pub struct RowSet {
     /// The Silver it reads, at its pin, by its contract's current-row rule; with `prepared`, the
     /// table the stage's [`KindVersionsStage::prepare`] left (`<source><suffix>`), read as it is.
     pub source: &'static str,
-    /// The column that names the parcel a row is on: the row's 시도 and its served PNU are this
-    /// column's (`pnu` for a row of one parcel; a 부속지번 row also lies on its `sub_pnu`).
-    pub pnu: &'static str,
-    /// The Silver's columns the expressions read (as `m.<column>`), beside [`Self::pnu`].
+    /// The Silver's columns the expressions read (as `m.<column>`). A set that names `pnu` among them keeps it.
     pub reads: Vec<&'static str>,
-    /// `(expression over the current row m and the joins, column)`, in the table's order after
-    /// `pnu`. `@suffix@` in it names the read's suffix (`renumbering@suffix@`).
+    /// `(expression over the current row m, column)`, in the table's order after its place.
     pub columns: Vec<(String, &'static str)>,
-    /// `LEFT JOIN`s the expressions read beside `m` (a view the stage prepared, or the read's
-    /// `renumbering@suffix@` for a second PNU of the row); `@suffix@` as in the columns.
-    pub joins: Vec<String>,
     /// The inputs `source` was made from, when it is a table the stage prepared rather than a Silver at its pin.
     pub prepared: Option<Vec<&'static str>>,
     /// Whether the table keeps a row once (the kind's rows are distinct on their columns).
@@ -145,18 +134,18 @@ pub struct ResultCheck {
 /// inputs: a partial run finds the changed keys by comparing two spools, and a ranged read has none.
 #[derive(Clone, Debug)]
 pub struct RangedRead {
-    /// The table the load leaves, with a `pnu` column: the build is shown a part of it at a time, as
+    /// The table the load leaves, with a `place_unit` column: the build is shown a part of it at a time, as
     /// it is a row set's.
     pub name: &'static str,
     /// The input it reads.
     pub input: &'static str,
     /// The `SELECT` of its rows: `@table@` is the input at its pin, `@edition@` the served edition and
-    /// `@range@` the predicate on `pnu` the load gives. It may read the 시도's `served` and what the
+    /// `@range@` the predicate on `place_unit` the load gives. It may read the 시도's `served` and what the
     /// stage's `spool_more` left on the connection.
     pub query: fn() -> anyhow::Result<String>,
 }
 
-/// Loads `stage`'s ranged reads of the PNUs `range` names (a predicate on `pnu`) from `source`, each
+/// Loads `stage`'s ranged reads of the places `range` names (a predicate on `place_unit`) from `source`, each
 /// as its table; returns their rows.
 ///
 /// # Errors
@@ -228,24 +217,12 @@ pub trait KindVersionsStage: Sync {
     }
     /// Every input, in the order the summary names them.
     fn inputs(&self) -> Vec<&'static str>;
-    /// The inputs whose change may move any parcel's document.
+    /// The inputs whose change may move any parcel's document. None by default: a place's changes are found by its rows.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
-        vec![CODE_CHANGE_SOURCE.as_str()]
+        Vec::new()
     }
     /// The tables of the kind's rows (each loaded per 시도 by [`load_region`]).
     fn row_sets(&self) -> Vec<RowSet>;
-    /// Whether the kind's rows are kept per place, the table's key beginning with `place_id`: its rows go through the
-    /// door of the place ([`crate::place_door`]) instead of being re-keyed to a served PNU, so it has no renumbering, no
-    /// place ids to look up, and its tables carry `place_id` where another kind's carry `pnu`.
-    fn by_place(&self) -> bool {
-        false
-    }
-    /// Whether each row carries its parcel's place id (the kind line's `place_identity`):
-    /// [`spool`] then also writes the place ids of the PNUs the row sets hold, and
-    /// [`load_region`] loads them as `place_ids<suffix>(pnu, place_id)`.
-    fn carries_place_id(&self) -> bool {
-        false
-    }
     /// Leaves, before [`Self::prepare`], what several of `sets` (the row sets this read spools) read of one input, read
     /// once into the directory `dir`, which goes when the row sets are spooled. Returns each input's read time.
     /// Nothing by default.
@@ -263,11 +240,10 @@ pub trait KindVersionsStage: Sync {
         Ok(BTreeMap::new())
     }
     /// Leaves what a row set reads beside its Silver, from the inputs at `source`: the tables a
-    /// `prepared` row set names and the views a row set's joins read (each `<name><suffix>`).
-    /// [`spool`] calls it after the read's renumbering and before the row sets. A prepared table
+    /// `prepared` row set names (each `<name><suffix>`).
+    /// [`spool`] calls it after the places and before the row sets. A prepared table
     /// holds the whole nation, so a stage prepares only what is small, states its size and refuses
-    /// a larger one; a view is read by the one row set that joins it, in its own spool. Returns
-    /// each input's read time.
+    /// a larger one. Returns each input's read time.
     ///
     /// # Errors
     /// Returns an error when an input cannot be read or a prepared table is larger than its bound.
@@ -280,11 +256,9 @@ pub trait KindVersionsStage: Sync {
         let _ = (connection, source, suffix);
         Ok(BTreeMap::new())
     }
-    /// Reads what the kind places by its own rule rather than as a row set re-keyed to the served
-    /// code (an auction's rounds: located, carried by the lineage), once, into
-    /// spools under `dir_text` split by the served PNU's 시도 (`<name><suffix>/sido=<시도>`, a `pnu`
-    /// column each), after the served parcels (`served<suffix>`, of `edition`) and the row sets;
-    /// returns each input's read time by table name. Nothing by default.
+    /// Reads what the kind places by its own rule rather than as a row set (a deal, by its address), once, into
+    /// spools under `dir_text` split by 시도 (`<name><suffix>/sido=<시도>`, a `pnu` column each), after the standing
+    /// places and the row sets; returns each input's read time by table name. Nothing by default.
     ///
     /// # Errors
     /// Returns an error when an input cannot be read or `DuckDB` refuses a statement.
@@ -317,12 +291,12 @@ pub trait KindVersionsStage: Sync {
     ///
     /// The stage spools such a row once for every part that reads it, with that part in `part` (and
     /// under that part's 시도), so each part's build sees what it reads and nothing else; the build
-    /// writes only the documents whose PNU lies in the part ([`BUILD_PART`] names it). A document
-    /// built for another part's PNU would be built twice, which the diff refuses. None by default.
+    /// writes only the documents of the places born in the part ([`BUILD_PART`] names it). A document
+    /// built for another part's place would be built twice, which the diff refuses. None by default.
     fn part_tables(&self) -> Vec<&'static str> {
         Vec::new()
     }
-    /// The spools whose `pnu` column names the PNUs the place ids are read for: the row sets', by
+    /// The spools whose `pnu` is a number a source wrote, which the door turns into a place: the row sets', by
     /// default.
     fn pnu_spools(&self) -> Vec<&'static str> {
         self.row_sets().iter().map(|set| set.name).collect()
@@ -371,17 +345,6 @@ pub trait KindVersionsStage: Sync {
     ) -> anyhow::Result<()>;
 }
 
-/// The column whose leading digits say which 시도 and part a row of `stage`'s kind lies in, and the one that tells its
-/// parcels apart.
-#[must_use]
-pub fn laid_by(stage: &dyn KindVersionsStage) -> (&'static str, &'static str) {
-    if stage.by_place() {
-        ("place_unit", "place_id")
-    } else {
-        ("pnu", "pnu")
-    }
-}
-
 /// Whether `text` is safe to write into SQL as a literal or a name part.
 pub(crate) fn is_plain(text: &str) -> bool {
     !text.is_empty()
@@ -401,19 +364,6 @@ pub(crate) fn fill(template: &str, values: &[(&str, &str)]) -> String {
 
 pub(crate) fn elapsed(at: Instant) -> u64 {
     u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// The PNU `column` under the served code: a renumbered 동·리 code is translated through the join
-/// `alias` ([`renumbering_join`]), the lot kept.
-pub(crate) fn served_pnu(column: &str, alias: &str) -> String {
-    format!(
-        "CASE WHEN {alias}.dst IS NULL THEN {column} ELSE {alias}.dst || substr({column}, 11, 9) END"
-    )
-}
-
-/// The join that [`served_pnu`] reads `alias` from: the renumbering of the read `suffix` names.
-pub(crate) fn renumbering_join(column: &str, alias: &str, suffix: &str) -> String {
-    format!("LEFT JOIN renumbering{suffix} {alias} ON substr({column}, 1, 10) = {alias}.src")
 }
 
 /// A spool directory as `DuckDB` SQL text.
@@ -484,10 +434,9 @@ pub(crate) fn sidos_of(connection: &Connection, rows: &str) -> anyhow::Result<BT
 
 /// Reads every input of `stage` at `source` once, for the served `edition`, into `dir`.
 ///
-/// It writes the served
-/// PNUs (`served<suffix>/sido=<시도>`) and each row set re-keyed to the served code
-/// (`<name><suffix>/sido=<시도>`), and leaves `renumbering<suffix>(src, dst)`. `suffix` (`_old`)
-/// reads the base's pins beside the new ones for a partial run.
+/// It writes the standing places and their numbers by the 시도 each place was born in (`served<suffix>`,
+/// `numbers<suffix>`) and each row set by the 시도 of the number its source wrote (`<name><suffix>/sido=<시도>`).
+/// `suffix` (`_old`) reads the base's pins beside the new ones for a partial run.
 ///
 /// The read is national, so it runs in any order (`duckdb_parquet_stage::in_any_order`): what it
 /// leaves are spools split by 시도 and tables a 시도's load reads again, and every statement that
@@ -508,23 +457,6 @@ pub fn spool(
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         spool_in_any_order(stage, connection, source, edition, suffix, dir)
     })
-}
-
-/// Spools the parcels that stand today at `source` as `served<suffix>` under `dir_text`.
-pub(crate) fn spool_current_places(
-    connection: &Connection,
-    source: &Source<'_>,
-    suffix: &str,
-    dir_text: &str,
-) -> anyhow::Result<()> {
-    leave_current_places(connection, source, "current_places")?;
-    spool_by_sido(
-        connection,
-        "SELECT DISTINCT pnu FROM current_places",
-        dir_text,
-        &format!("served{suffix}"),
-    )?;
-    Ok(connection.execute_batch("DROP TABLE current_places;")?)
 }
 
 /// [`spool`]'s read, on a session in any order.
@@ -548,21 +480,10 @@ fn spool_in_any_order(
         "the suffix {suffix:?} is not a plain name"
     );
     let dir_text = sql_dir(dir)?;
-    let mut read_millis = BTreeMap::new();
-
-    // The served parcels, once.
-    if stage.by_place() {
-        read_millis.extend(place_door::spool_places(
-            connection, source, suffix, &dir_text,
-        )?);
-    } else {
-        let at = Instant::now();
-        spool_current_places(connection, source, suffix, &dir_text)?;
-        read_millis.insert(PLACES_SOURCE.to_string(), elapsed(at));
-    }
-    let served_glob = format!("'{dir_text}/served{suffix}/*/*.parquet'");
+    // The standing places and their numbers, once.
+    let mut read_millis = place_door::spool_places(connection, source, suffix, &dir_text)?;
     let served: i64 = connection.query_row(
-        &format!("SELECT count(*) FROM read_parquet({served_glob})"),
+        &format!("SELECT count(*) FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet')"),
         [],
         |row| row.get(0),
     )?;
@@ -571,16 +492,9 @@ fn spool_in_any_order(
         "{PLACES_SOURCE} holds no parcel that stands today"
     );
     let sidos = spool_sidos(dir, &format!("served{suffix}"))?;
-    if stage.by_place() {
-        place_door::leave_door(connection, suffix, &dir_text)?;
-    } else {
-        let at = Instant::now();
-        leave_renumbering(connection, source, suffix, &served_glob)?;
-        read_millis.insert(CODE_CHANGE_SOURCE.to_string(), elapsed(at));
-    }
+    place_door::leave_door(connection, suffix, &dir_text)?;
 
-    // What the row sets read beside their Silver, then each row set, once: re-keyed to the served
-    // code, or as its source wrote it for the door.
+    // What the row sets read beside their Silver, then each row set, once.
     let sets = stage.row_sets();
     read_millis.extend(spool_row_sets(
         stage,
@@ -592,74 +506,17 @@ fn spool_in_any_order(
         dir,
     )?);
     read_millis.extend(stage.spool_more(connection, source, edition, suffix, &dir_text)?);
-    if stage.by_place() {
-        let spools: Vec<_> = stage
-            .pnu_spools()
-            .iter()
-            .map(|name| format!("{name}{suffix}"))
-            .collect();
-        place_door::keep_other_numbers(connection, dir, &spools, suffix, suffix)?;
-    }
-    // The place ids of the PNUs the kind's rows hold, once (`place_id_join`): the others have no
-    // document to carry one.
-    // A spool no row was written to holds no file (`COPY … PARTITION_BY` of no rows may still leave
-    // its directory), and none of its PNUs to ask about.
-    let held = stage
+    let spools: Vec<_> = stage
         .pnu_spools()
         .iter()
-        .filter(|name| holds_parquet(&dir.join(format!("{name}{suffix}"))))
-        .map(|name| {
-            format!("SELECT pnu FROM read_parquet('{dir_text}/{name}{suffix}/*/*.parquet')")
-        })
-        .collect::<Vec<_>>()
-        .join(" UNION ");
-    if stage.carries_place_id() && !stage.by_place() && !held.is_empty() {
-        crate::place_id_join::ensure_bridge_held(connection, source)?;
-        let at = Instant::now();
-        spool_by_sido(
-            connection,
-            &place_ids_sql(connection, source, &format!("code IN ({held})"))?,
-            &dir_text,
-            &format!("{PLACE_IDS}{suffix}"),
-        )?;
-        read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
-    }
+        .map(|name| format!("{name}{suffix}"))
+        .collect();
+    place_door::keep_other_numbers(connection, dir, &spools, suffix, suffix)?;
     Ok(Spooled {
         served_parcels: u64::try_from(served)?,
         sidos,
         read_millis,
     })
-}
-
-/// Leaves `renumbering<suffix>(src, dst)`: the code change table's pairs in force, of the codes a served parcel stands
-/// under.
-fn leave_renumbering(
-    connection: &Connection,
-    source: &Source<'_>,
-    suffix: &str,
-    served_glob: &str,
-) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE code_changes AS \
-         SELECT kind, old_code, new_code, level, effective_date, source \
-         FROM {changes} WHERE kind IN ('pair', 'supersession');",
-        changes = source.of(CODE_CHANGE_SOURCE.as_str())?
-    ))?;
-    connection.execute_batch(PAIR_ROWS_SQL)?;
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE served_codes AS \
-         SELECT DISTINCT substr(pnu, 1, 10) AS code FROM read_parquet({served_glob}) \
-         WHERE substr(pnu, 1, 10) IN ( \
-           SELECT old_code FROM pair_rows WHERE level IN ('eupmyeondong', 'ri') \
-           UNION SELECT new_code FROM pair_rows WHERE level IN ('eupmyeondong', 'ri'));"
-    ))?;
-    connection.execute_batch(RENUMBERED_INTO_SQL)?;
-    if !suffix.is_empty() {
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TEMP TABLE renumbering{suffix} AS SELECT src, dst FROM renumbering;"
-        ))?;
-    }
-    Ok(())
 }
 
 /// Spools `sets`, after what they read beside their Silver when it `prepares` that; returns each input's read time.
@@ -688,7 +545,7 @@ fn spool_row_sets(
     }
     for set in sets {
         let at = Instant::now();
-        spool_row_set(connection, source, set, stage.by_place(), suffix, &dir_text)?;
+        spool_row_set(connection, source, set, suffix, &dir_text)?;
         // Two sets may read one table.
         *read_millis.entry(set.source.to_owned()).or_default() += elapsed(at);
     }
@@ -710,18 +567,13 @@ pub struct BaseSpool {
 /// The suffix of the base commit's side of a partial run.
 pub const BASE_SUFFIX: &str = "_old";
 
-/// The read's own renumbering in a row set's SQL: the one name a set may carry `@suffix@` in and
-/// still be read alone at the base's pins.
-const RENUMBERING_OF_READ: &str = "renumbering@suffix@";
-
 /// Reads the base commit's side of a partial run into `dir`, after [`spool`] read the new side.
 ///
-/// Only what can differ is read again. When every input in `moved` is the Silver of a row set, and
-/// no row set reads what the stage prepared, only those row sets are spooled at `source` (the
-/// base's pins, as `<name>_old`): the served parcels, the code change table and so the renumbering
-/// are the new side's, and a row set whose Silver did not move holds the same rows. Any other move
-/// (the parcels, a table the stage prepares from, a stage whose `pnu_spools` names a spool that is
-/// no row set) reads the whole base side, as [`spool`] does.
+/// Only what can differ is read again. When every input in `moved` is one a row set comes from, only
+/// those row sets are spooled at `source` (the base's pins, as `<name>_old`): the standing places and
+/// their numbers are the new side's, and a row set whose inputs did not move holds the same rows. Any
+/// other move (the places, a stage whose `pnu_spools` names a spool that is no row set) reads the whole
+/// base side, as [`spool`] does.
 ///
 /// On 2026-11-24 the 총괄표제부 lane's first partial run read all three inputs twice, the 39,861,511
 /// served parcels among them, and loaded both sides of each of 17 시도 to find 2,155 changed keys
@@ -738,19 +590,12 @@ pub fn spool_base(
     moved: &BTreeSet<String>,
 ) -> anyhow::Result<BaseSpool> {
     let sets = stage.row_sets();
-    let reads_itself_only = |set: &RowSet| {
-        set.joins
-            .iter()
-            .chain(set.columns.iter().map(|(expression, _)| expression))
-            .all(|text| !text.replace(RENUMBERING_OF_READ, "").contains("@suffix@"))
-    };
     let narrow = !moved.is_empty()
         && stage.changed_keys_sql().is_none()
         && stage
             .pnu_spools()
             .iter()
             .all(|name| sets.iter().any(|set| set.name == *name))
-        && sets.iter().all(reads_itself_only)
         && moved.iter().all(|input| {
             sets.iter()
                 .any(|set| set.inputs().contains(&input.as_str()))
@@ -763,15 +608,11 @@ pub fn spool_base(
             read_millis: read.read_millis,
         });
     }
-    // The parcels and the code change table stand where the new side read them.
-    connection.execute_batch(&if stage.by_place() {
-        let door = place_door::DOOR;
-        format!("CREATE OR REPLACE TEMP VIEW {door}{BASE_SUFFIX} AS FROM {door};")
-    } else {
-        format!(
-            "CREATE OR REPLACE TEMP TABLE renumbering{BASE_SUFFIX} AS SELECT src, dst FROM renumbering;"
-        )
-    })?;
+    // The places and their numbers stand where the new side read them.
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP VIEW {door}{BASE_SUFFIX} AS FROM {door};",
+        door = place_door::DOOR
+    ))?;
     let mut base = BaseSpool::default();
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         let of_moved = |set: &&RowSet| set.inputs().iter().any(|input| moved.contains(*input));
@@ -780,31 +621,24 @@ pub fn spool_base(
         base.read_millis =
             spool_row_sets(stage, connection, source, &read, prepares, BASE_SUFFIX, dir)?;
         base.compared = read.iter().map(|set| set.name.to_owned()).collect();
-        if stage.by_place() {
-            // A row that is gone still names its place by the number it was written under.
-            let spools: Vec<_> = read
-                .iter()
-                .map(|set| format!("{}{BASE_SUFFIX}", set.name))
-                .collect();
-            place_door::keep_other_numbers(connection, dir, &spools, "", BASE_SUFFIX)?;
-        }
-        Ok(())
+        // A row that is gone still names its place by the number it was written under.
+        let spools: Vec<_> = read
+            .iter()
+            .map(|set| format!("{}{BASE_SUFFIX}", set.name))
+            .collect();
+        place_door::keep_other_numbers(connection, dir, &spools, "", BASE_SUFFIX)
     })?;
     Ok(base)
 }
 
-/// Every spool a read of `stage` may write: the served parcels, the row sets, the stage's own
-/// spools and the place ids, or the numbers of a kind kept per place.
+/// Every spool a read of `stage` may write: the standing places and their numbers, the row sets and the stage's own.
 fn every_spool(stage: &dyn KindVersionsStage) -> Vec<String> {
-    let mut names = vec!["served".to_owned()];
+    let mut names = vec![
+        place_door::SERVED.to_owned(),
+        place_door::NUMBERS.to_owned(),
+    ];
     names.extend(stage.row_sets().iter().map(|set| set.name.to_owned()));
     names.extend(stage.pnu_spools().iter().map(|name| (*name).to_owned()));
-    let places = if stage.by_place() {
-        place_door::NUMBERS
-    } else {
-        PLACE_IDS
-    };
-    names.push(places.to_owned());
     names.sort();
     names.dedup();
     names
@@ -832,72 +666,6 @@ fn spool_sidos(dir: &Path, name: &str) -> anyhow::Result<BTreeSet<String>> {
         }
     }
     Ok(sidos)
-}
-
-/// Leaves `targets(pnu)`: the PNUs a partial run rebuilds, found once from the two sides' spools.
-///
-/// For each spool of `compared` (`<name>` and `<name>_old` under `dir`) and each 시도 either side
-/// holds, the PNUs of the rows one side has and the other has not, as a multiset (a row twice is
-/// another total); a 시도 only one side holds gives every PNU of it. The two sides of a 시도 are
-/// compared by [`crate::row_fold::changed_keys_sql`] per PNU. A 시도 whose two sides hold the
-/// same rows gives none, and the build never loads it. The stage's own rule
-/// ([`KindVersionsStage::changed_keys_sql`]) adds its PNUs. Only PNUs a side serves are kept (the
-/// spools hold rows of unserved PNUs too, which have no document on either side). For a kind whose
-/// current rows a 시도's load chooses the spools hold every version, so the set may be more than
-/// the changed PNUs: a PNU named for nothing builds the document it had and appends nothing.
-/// Returns the PNUs named.
-///
-/// # Errors
-/// Returns an error when a spool cannot be listed or `DuckDB` cannot read it.
-pub fn targets_from_spools(
-    stage: &dyn KindVersionsStage,
-    connection: &Connection,
-    dir: &Path,
-    compared: &[String],
-) -> anyhow::Result<u64> {
-    if stage.by_place() {
-        return place_door::targets_from_spools(stage, connection, dir, compared);
-    }
-    let dir_text = sql_dir(dir)?;
-    connection.execute_batch("CREATE OR REPLACE TABLE changed_row_pnus (pnu VARCHAR);")?;
-    for name in compared {
-        ensure!(is_plain(name), "{name:?} is not a plain spool name");
-        insert_changed_keys(connection, dir, name, "pnu", "changed_row_pnus")?;
-    }
-    if let Some(more) = stage.changed_keys_sql() {
-        connection
-            .execute_batch(&format!(
-                "INSERT INTO changed_row_pnus SELECT DISTINCT pnu FROM ({});",
-                fill(&more, &[("dir", &dir_text)])
-            ))
-            .context("the stage's own rule of changed keys")?;
-    }
-    // The served parcels of either side, read once and probed by the few PNUs named.
-    let served = ["served".to_owned(), format!("served{BASE_SUFFIX}")];
-    // Each spool on its own: they hold other columns beside `pnu`.
-    let served = served
-        .iter()
-        .filter(|name| dir.join(name.as_str()).is_dir())
-        .map(|name| {
-            format!(
-                "SELECT pnu FROM read_parquet('{dir_text}/{name}/*/*.parquet', hive_partitioning = false)"
-            )
-        })
-        .collect::<Vec<_>>();
-    ensure!(
-        !served.is_empty(),
-        "no served parcels were spooled under {}",
-        dir.display()
-    );
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE targets AS \
-         SELECT DISTINCT s.pnu FROM ({}) s \
-         WHERE s.pnu IN (SELECT pnu FROM changed_row_pnus); \
-         DROP TABLE changed_row_pnus;",
-        served.join(" UNION ALL ")
-    ))?;
-    let count: i64 = connection.query_row("SELECT count(*) FROM targets", [], |row| row.get(0))?;
-    Ok(u64::try_from(count)?)
 }
 
 /// Adds to `into` each `key` whose rows the two sides of the spool `name` hold differently, 시도 by 시도.
@@ -975,8 +743,6 @@ pub(crate) fn current_rows_query(
 
 /// The key columns a row set's spool carries for the tie check (`<column>` as `tie_<n>`).
 const TIE_PREFIX: &str = "tie_";
-/// The spool (and the region's table) of the place ids a kind that carries them reads.
-pub const PLACE_IDS: &str = "place_ids";
 
 /// How a row set's Silver names its current rows (its contract's rule: the newest row per key, or
 /// the newest edition per group), and the columns that ride along so the spool can be checked for
@@ -1096,12 +862,11 @@ fn spool_row_set(
     connection: &Connection,
     source: &Source<'_>,
     set: &RowSet,
-    by_place: bool,
     suffix: &str,
     dir_text: &str,
 ) -> anyhow::Result<()> {
-    let mut projected: Vec<&str> = vec![set.pnu];
-    projected.extend(set.reads.iter().copied().filter(|name| *name != set.pnu));
+    let mut projected: Vec<&str> = vec!["pnu"];
+    projected.extend(set.reads.iter().copied().filter(|name| *name != "pnu"));
     // A prepared table is already the rows: the stage read its inputs by their current-row rule.
     let (rows, rule, pinned): (String, Option<CurrentRule>, String) = if set.prepared.is_some() {
         ensure!(
@@ -1135,17 +900,10 @@ fn spool_row_set(
         Some(rule) => &rule.carried,
         None => &[],
     };
-    let at_suffix = |text: &str| fill(text, &[("suffix", suffix)]);
-    let joins = set
-        .joins
-        .iter()
-        .map(|join| at_suffix(join.as_str()))
-        .collect::<Vec<_>>()
-        .join(" ");
     let kept = set
         .columns
         .iter()
-        .map(|(expression, column)| format!("{} AS {column}", at_suffix(expression.as_str())))
+        .map(|(expression, column)| format!("{expression} AS {column}"))
         .chain(
             ties.iter()
                 .enumerate()
@@ -1154,21 +912,10 @@ fn spool_row_set(
         .collect::<Vec<_>>()
         .join(", ");
     let name = format!("{}{suffix}", set.name);
-    let column = format!("m.{}", set.pnu);
-    // A kind kept per place spools the number its source wrote: the door is where it becomes the place.
-    let (pnu, join) = if by_place {
-        (column.clone(), String::new())
-    } else {
-        (
-            served_pnu(&column, "r"),
-            renumbering_join(&column, "r", suffix),
-        )
-    };
+    // The number its source wrote: the door is where it becomes the place.
     spool_by_sido(
         connection,
-        &format!(
-            "SELECT {pnu} AS pnu, {kept} FROM ({rows}) m {join} {joins} WHERE {column} IS NOT NULL"
-        ),
+        &format!("SELECT m.pnu, {kept} FROM ({rows}) m WHERE m.pnu IS NOT NULL"),
         dir_text,
         &name,
     )?;
@@ -1194,99 +941,6 @@ fn spool_row_set(
         );
     }
     Ok(())
-}
-
-/// Loads `sido` of what [`spool`] left in `dir` under `suffix`.
-///
-/// It leaves `served<suffix>(pnu)` and each row
-/// set as `<name><suffix>`, its rows on served PNUs only; with an empty suffix also an empty
-/// `built`. Returns the row sets' rows. A 시도 the spool holds nothing of loads empty.
-///
-/// # Errors
-/// Returns an error when `sido` is not two digits or `DuckDB` cannot read the spool.
-pub fn load_region(
-    stage: &dyn KindVersionsStage,
-    connection: &Connection,
-    dir: &Path,
-    suffix: &str,
-    sido: &str,
-) -> anyhow::Result<u64> {
-    ensure!(
-        sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
-        "the 시도 {sido:?} is not two digits"
-    );
-    if stage.by_place() {
-        return place_door::load_region(stage, connection, dir, suffix, sido);
-    }
-    let dir_text = sql_dir(dir)?;
-    let part = |name: &str| -> Option<String> {
-        let path = dir.join(name).join(format!("sido={sido}"));
-        path.is_dir()
-            .then(|| format!("read_parquet('{dir_text}/{name}/sido={sido}/*.parquet', hive_partitioning = false)"))
-    };
-    let served = part(&format!("served{suffix}")).map_or_else(
-        || "SELECT CAST(NULL AS VARCHAR) AS pnu WHERE FALSE".to_owned(),
-        |read| format!("SELECT pnu FROM {read}"),
-    );
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE served{suffix} AS {served};"
-    ))?;
-    let mut rows = 0;
-    for set in stage.row_sets() {
-        let name = format!("{}{suffix}", set.name);
-        let columns = std::iter::once("pnu")
-            .chain(set.columns.iter().map(|(_, column)| *column))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let distinct = if set.distinct { "DISTINCT " } else { "" };
-        let empty = format!(
-            "SELECT {} WHERE FALSE",
-            std::iter::once("CAST(NULL AS VARCHAR) AS pnu".to_owned())
-                .chain(
-                    set.columns
-                        .iter()
-                        .map(|(_, column)| format!("CAST(NULL AS VARCHAR) AS {column}"))
-                )
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        let loaded = match part(&name) {
-            Some(read) => {
-                connection.execute_batch(&format!(
-                    "CREATE OR REPLACE TABLE {name} AS SELECT {distinct}{columns} FROM {read} \
-                     WHERE pnu IN (SELECT pnu FROM served{suffix});"
-                ))?;
-                true
-            }
-            None => false,
-        };
-        if !loaded {
-            connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {empty};"))?;
-        }
-        let count: i64 =
-            connection.query_row(&format!("SELECT count(*) FROM {name}"), [], |row| {
-                row.get(0)
-            })?;
-        rows += u64::try_from(count)?;
-    }
-    rows += stage.load_more(connection, &part, suffix)?;
-    if stage.carries_place_id() {
-        let name = format!("{PLACE_IDS}{suffix}");
-        let body = part(&name).map_or_else(
-            || {
-                "SELECT CAST(NULL AS VARCHAR) AS pnu, CAST(NULL AS VARCHAR) AS place_id, \
-                 CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until \
-                 WHERE FALSE"
-                    .to_owned()
-            },
-            |read| format!("SELECT pnu, place_id, place_unit, place_code_until FROM {read}"),
-        );
-        connection.execute_batch(&format!("CREATE OR REPLACE TABLE {name} AS {body};"))?;
-    }
-    if suffix.is_empty() {
-        stage.create_built(connection)?;
-    }
-    Ok(rows)
 }
 
 /// The tables the publisher's commit (`gold_versions_commit`) creates on the stage's connection.
