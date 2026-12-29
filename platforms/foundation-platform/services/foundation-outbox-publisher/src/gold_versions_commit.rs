@@ -254,6 +254,8 @@ pub(crate) struct Diff {
     pub changed: u64,
     /// Keys the recomputed range no longer holds (a removal marker each).
     pub removed: u64,
+    /// Those of them whose place no longer stands ([`ended`]).
+    pub ended: u64,
     /// The head's current rows in the recomputed range.
     pub current_in_range: u64,
     /// Per group of the table's rows check: [keys `built` holds, the head's current rows in the
@@ -267,6 +269,7 @@ impl std::ops::AddAssign for Diff {
         self.added += other.added;
         self.changed += other.changed;
         self.removed += other.removed;
+        self.ended += other.ended;
         self.current_in_range += other.current_in_range;
         for (group, [built, current]) in other.by_group {
             let held = self.by_group.entry(group).or_default();
@@ -608,8 +611,26 @@ pub(crate) fn diff(
         added: count("SELECT count(*) FROM appended WHERE change = 'added'")?,
         changed: count("SELECT count(*) FROM appended WHERE change = 'changed'")?,
         removed: count("SELECT count(*) FROM appended WHERE change = 'removed'")?,
+        ended: 0,
         current_in_range: rows,
     })
+}
+
+/// The keys [`diff`] found removed whose place is not in `standing`. A lot that was merged or closed takes its document
+/// with it: no row the build lost, as no place an edition lost (`parcel_registry_stage::served`).
+///
+/// # Errors
+/// `DuckDB` fails the count.
+pub(crate) fn ended(connection: &Connection, standing: &str) -> anyhow::Result<u64> {
+    let ended: i64 = connection.query_row(
+        &format!(
+            "SELECT count(*) FROM appended ANTI JOIN {standing} USING ({PLACE_ID_COLUMN}) \
+             WHERE change = 'removed' AND {PLACE_ID_COLUMN} IS NOT NULL"
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(u64::try_from(ended)?)
 }
 
 /// The acceptance gate (`acceptance-gates.contract.json`), the one

@@ -185,7 +185,7 @@ pub(super) async fn run(
     let recorded_explanation = whole_table_bounds(
         table.as_str(),
         base.as_ref(),
-        (current_records, diff.keys()),
+        (current_records, &diff),
         max_loss,
         None,
         || {
