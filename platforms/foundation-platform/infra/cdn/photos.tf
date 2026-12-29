@@ -109,7 +109,7 @@ output "photo_option_prefixes" {
 }
 
 # A change to what the photo path asks its origin for (its Accept, its cache policy), to the addresses photos are
-# served at or to the originals the parcel gateway does not serve leaves CloudFront answering from what it cached before, up to the policy's max TTL: after #1887 every
+# served at or to the files the parcel gateway serves (originals.json, documents.json) leaves CloudFront answering from what it cached before, up to the policy's max TTL: after #1887 every
 # format= kept its old JPEG. So the change invalidates the photos' paths once, after the distribution has deployed it (wait_for_deployment), in this apply.
 # OpenTofu has no CloudFront invalidation: the AWS provider's is a Terraform `action`, which OpenTofu does not
 # run (https://github.com/opentofu/opentofu/issues/3309). terraform_data is replaced when its triggers change
@@ -125,6 +125,7 @@ resource "terraform_data" "photo_invalidation" {
     accept       = local.photo_accept
     cache_policy = aws_cloudfront_cache_policy.origin.etag
     originals    = filesha256("${path.module}/../../services/foundation-by-pnu-gateway/src/originals.json")
+    documents    = filesha256("${path.module}/../../services/foundation-by-pnu-gateway/src/documents.json")
   }
 
   provisioner "local-exec" {
