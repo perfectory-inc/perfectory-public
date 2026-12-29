@@ -28,7 +28,12 @@ locals {
   # The instance and database whose copy also says how many tables the catalog lists.
   restore_catalog = { instance = local.catalog_databases.instance.identifier, database = local.catalog_databases.catalog.name }
   # A sign-in that could not run still leaves the check to run, which fails the restore for it.
-  restore_sign_in_not_run = [{ ErrorEquals = ["States.ALL"], Assign = { signIn = "{% $states.errorOutput.Error %}" }, Next = "CheckTheCopy" }]
+  # The verdict names how each container of the task ended, since they write no log.
+  restore_sign_in_not_run = [{
+    ErrorEquals = ["States.ALL"]
+    Assign      = { signIn = "{% $contains($states.errorOutput.Cause, '\"Containers\"') ? $join($parse($states.errorOutput.Cause).Containers.(Name & ' exit ' & $string(ExitCode)), ', ') : $states.errorOutput.Error %}" }
+    Next        = "CheckTheCopy"
+  }]
 }
 
 # Out: AWS's APIs over TLS (through the NAT) and a drill's copy. Nothing comes in.

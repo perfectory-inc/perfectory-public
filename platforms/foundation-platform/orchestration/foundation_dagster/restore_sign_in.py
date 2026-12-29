@@ -94,7 +94,7 @@ def ask(env, path, form=None):
 def prove(env, asked=ask, wait=within):
     if not wait(WAIT_SECONDS, lambda: asked(env, "/debug/ready")[0] == 200):
         return NOT_READY
-    client = json.loads(env["CLIENTS"])[0]
+    client = json.loads(env["CLIENTS"])["clients"][0]
     status, body = asked(env, "/oauth/v2/token", {"grant_type": "client_credentials", "scope": "openid", **client})
     if status != 200:
         return NO_TOKEN
