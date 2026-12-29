@@ -145,7 +145,8 @@ resource "aws_ecs_task_definition" "restore_sign_in" {
         { name = "ISSUER", value = local.identity_issuer.host },
         { name = "ZITADEL_PORT", value = tostring(local.identity_service.zitadel_port) },
       ]
-      secrets = [{ name = "CLIENTS", valueFrom = "${aws_secretsmanager_secret.identity_load_clients.arn}:clients::" }]
+      # The whole secret: ECS writes a key's value that is no string as Go prints it (amazon-ecs-agent agent/asm/asm.go).
+      secrets = [{ name = "CLIENTS", valueFrom = aws_secretsmanager_secret.identity_load_clients.arn }]
     },
   ])
 }
