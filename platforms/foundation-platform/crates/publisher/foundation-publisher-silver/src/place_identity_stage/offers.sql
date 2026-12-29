@@ -5,8 +5,10 @@
 -- Input: place_rows(_row BIGINT, pnu VARCHAR, address VARCHAR): a format-valid source PNU or null,
 -- and the address text.
 -- Output: place_offers(_row, jibun_pnu, jibun_code, reason, road_sido, road_sigungu, road_name,
--- road_main_no, road_sub_no), place_asked(pnu), place_roads(road_name). jibun_code is the 법정동 the
--- lot's names read as, also for a lot over 9999 that names no PNU.
+-- road_main_no, road_sub_no, road_lot), place_asked(pnu), place_roads(road_name). jibun_code is the 법정동 the
+-- lot's names read as, also for a lot over 9999 that names no PNU. road_lot is the lot the words of a road
+-- address name as well, where the text does not say which it is: '가나로 7' is building 7 of the road and lot 7 of
+-- the 법정동 of that name.
 
 -- The address macros are `address.sql`'s; it runs first.
 
@@ -75,12 +77,10 @@ FROM place_parsed;
 -- neither. A lot over 9999 names no PNU and no reason, as jibun_pnu returned None.
 CREATE OR REPLACE TEMP TABLE place_offers AS
 SELECT k._row,
-       CASE WHEN k.jibun_read AND d.code IS NOT NULL AND k.bonbun <= 9999 AND k.bubun <= 9999
-            THEN d.code || CASE WHEN k.mountain THEN '2' ELSE '1' END || lpad(CAST(k.bonbun AS VARCHAR), 4, '0')
-                 || lpad(CAST(k.bubun AS VARCHAR), 4, '0') END AS jibun_pnu,
-       CASE WHEN k.jibun_read THEN d.code END AS jibun_code,
+       CASE WHEN k.jibun_read THEN k.lot END AS jibun_pnu,
+       CASE WHEN k.jibun_read THEN k.code END AS jibun_code,
        CASE WHEN trim(k.address, py_ws()) = '' THEN 'no_address'
-            WHEN k.jibun_read AND d.code IS NULL THEN 'no_legal_dong'
+            WHEN k.jibun_read AND k.code IS NULL THEN 'no_legal_dong'
             WHEN k.jibun_read THEN NULL
             WHEN k.road_name IS NOT NULL AND k.region_read THEN NULL
             ELSE 'unparsed' END AS reason,
@@ -88,18 +88,30 @@ SELECT k._row,
        CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_sigungu END AS road_sigungu,
        CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_name END AS road_name,
        CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_main_no END AS road_main_no,
-       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_sub_no END AS road_sub_no
+       CASE WHEN trim(k.address, py_ws()) <> '' AND k.jibun_read IS NOT true AND k.region_read THEN k.road_sub_no END AS road_sub_no,
+       CASE WHEN k.jibun_read IS NOT true AND k.region_read AND NOT k.dong_noted THEN k.lot END AS road_lot
 FROM (
-  -- A road is read with its 시군구; without one only where the 시도 has none.
-  SELECT *, road_sigungu <> '' OR (sido, '') IN (SELECT (sido, sigungu) FROM place_regions) AS region_read FROM place_keys
-) k LEFT JOIN place_dongs d ON d.sido = k.sido AND d.place = k.jibun_place AND k.jibun_read;
+  -- A 법정동 whose name ends as a road's does is known by that name; words that are no road address then name its lot.
+  SELECT k.* REPLACE (k.jibun_read OR (d.code IS NOT NULL AND k.road_name IS NULL) AS jibun_read), d.code,
+         CASE WHEN k.bonbun <= 9999 AND k.bubun <= 9999
+              THEN d.code || CASE WHEN k.mountain THEN '2' ELSE '1' END || lpad(CAST(k.bonbun AS VARCHAR), 4, '0')
+                   || lpad(CAST(k.bubun AS VARCHAR), 4, '0') END AS lot,
+         -- A road is read with its 시군구; without one only where the 시도 has none.
+         k.road_sigungu <> '' OR (k.sido, '') IN (SELECT (sido, sigungu) FROM place_regions) AS region_read,
+         -- '가나로 7 (다라동)': only a road address is followed by the 법정동 it is in.
+         coalesce((k.sido, ltrim(k.road_sigungu || ' ' || regexp_extract(k.address, '\(' || place_s() || '*([^,)' || py_ws() || ']+)', 1)))
+                  IN (SELECT (sido, place) FROM place_dongs), false) AS dong_noted
+  FROM place_keys k
+  LEFT JOIN place_dongs d ON d.sido = k.sido AND d.place = k.jibun_place AND (k.jibun_read OR right(d.code, 5) <> '00000')
+) k;
 
 -- candidate_pnus: each code carried to its current legal-dong code, and its earlier forms; a code that
--- splits asks about nothing. Asked for the source PNUs and the jibun PNUs alike.
+-- splits asks about nothing. Asked for the source PNUs and the lots an address names alike.
 CREATE OR REPLACE TEMP TABLE place_asked AS
 WITH asked AS (
   SELECT pnu FROM place_rows WHERE pnu IS NOT NULL
   UNION SELECT jibun_pnu FROM place_offers WHERE jibun_pnu IS NOT NULL
+  UNION SELECT road_lot FROM place_offers WHERE road_lot IS NOT NULL
 ), open AS (
   SELECT pnu FROM asked WHERE left(pnu, 10) NOT IN (SELECT code FROM place_ambiguous)
 )
