@@ -69,16 +69,26 @@ export async function signIn(
 export async function call(page: Page, method: string, path: string, sent: { json?: unknown; png?: number[] } = {}) {
   return page.evaluate(
     async ({ method, path, sent }) => {
-      const answer = await fetch(`/api/platform/v1${path}`, {
+      const init = {
         method,
         ...(sent.json !== undefined && {
           headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
           body: JSON.stringify(sent.json),
         }),
         ...(sent.png && { body: new Blob([new Uint8Array(sent.png)], { type: "image/png" }) }),
+      };
+      const ask = async () => {
+        const answer = await fetch(`/api/platform/v1${path}`, init);
+        return { status: answer.status, text: await answer.text() };
+      };
+      // As the screens do (packages/web-session/again.ts): a container that restarts changes this machine's network, and
+      // the browser then cuts what it is asking, a second or two after the restart.
+      const { status, text } = await ask().catch(async (cut) => {
+        if (sent.json === undefined) throw cut;
+        await new Promise((settled) => setTimeout(settled, 300));
+        return ask();
       });
-      const text = await answer.text();
-      return { status: answer.status, json: text ? JSON.parse(text) : null };
+      return { status, json: text ? JSON.parse(text) : null };
     },
     { method, path, sent },
   );

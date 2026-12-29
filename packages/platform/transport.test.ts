@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { invitedTo, myDocument, uploadDocument } from "./generated/member";
+import { invitedTo, myDocument, sendMessage, uploadDocument } from "./generated/member";
 import { myStandingOptions } from "./generated/member/@tanstack/react-query.gen";
 import { RELAYED } from "./generated/relay";
 import { clientFor, PlatformError } from "./index";
@@ -42,6 +42,32 @@ it("sends a file as the type it is", async () => {
   const body = new Blob(["x"], { type: "image/png" });
   await uploadDocument({ client, body, query: { kind: "business_certificate" } });
   expect(new Headers(sent.mock.calls[0]?.[1]?.headers).get("content-type")).toBe("image/png");
+});
+
+it("asks once more what has a key when no answer came, and nothing else", async () => {
+  const cut = new TypeError("Failed to fetch");
+  const { sent, client } = answering(() => Response.json({}));
+  const path = { conversation_id: "c1" };
+  const say = () =>
+    sendMessage({ client, path, body: { text: "x" }, headers: { "Idempotency-Key": "k" } });
+  sent.mockRejectedValueOnce(cut);
+  await say();
+  const [first, second] = sent.mock.calls;
+  expect(second).toEqual(first);
+  expect(new Headers(second?.[1]?.headers).get("idempotency-key")).toBe("k");
+
+  const half = new ReadableStream({ start: (body) => body.error(cut) });
+  sent.mockClear().mockResolvedValueOnce(new Response(half));
+  await say();
+  expect(sent).toHaveBeenCalledTimes(2);
+
+  sent.mockClear().mockRejectedValue(cut);
+  await expect(say()).rejects.toBe(cut);
+  expect(sent).toHaveBeenCalledTimes(2);
+
+  sent.mockClear();
+  await expect(invitedTo({ client, path: { code: "x" } })).rejects.toBe(cut);
+  expect(sent).toHaveBeenCalledTimes(1);
 });
 
 it.each(["..", "."])("refuses the path value %s before it is sent", async (document_id) => {

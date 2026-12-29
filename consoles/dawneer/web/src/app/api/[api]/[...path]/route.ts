@@ -1,4 +1,5 @@
 import type { Opened } from "@perfectory/web-session";
+import { asked } from "@perfectory/web-session/again";
 import type { NextRequest } from "next/server";
 import { addressOf } from "../../../../server/relay";
 import { ANSWERS_WITHIN_MS, asStaff } from "../../../../server/services";
@@ -67,7 +68,7 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
     try {
       // `duplex`: said by whoever sends a stream; TypeScript's own type does not know it yet.
       const init: RequestInit & { duplex: "half" } = { method, headers, body, duplex: "half", redirect: "manual", signal: stop.signal };
-      return await fetch(address + nextUrl.search, init);
+      return await asked(headers, () => fetch(address + nextUrl.search, init));
     } finally {
       clearTimeout(slow);
     }
