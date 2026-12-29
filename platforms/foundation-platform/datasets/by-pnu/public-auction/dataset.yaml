@@ -9,6 +9,7 @@ functions:
   html_plain: datasets/functions/html_plain.sql
   not_served: datasets/functions/not_served.sql
   onbid_paper_kind: datasets/functions/onbid_paper_kind.sql
+  person_name: datasets/functions/person_name.sql
   personal_numbers_hidden: datasets/functions/personal_numbers_hidden.sql
 steps:
   entries:

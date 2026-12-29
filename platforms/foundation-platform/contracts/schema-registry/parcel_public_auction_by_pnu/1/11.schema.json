@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 10",
+  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 11",
   "description": "A parcel's onbid public auction rounds, open or just ended, served by PNU on the parcel edge (lane parcel-public-auction). A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -444,6 +444,12 @@
                             "null"
                           ]
                         },
+                        "cltr_inpr_nm": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "bid_grtee_amt": {
                           "type": [
                             "string",
@@ -497,6 +503,12 @@
                             "null"
                           ]
                         },
+                        "cltr_inpr_nm": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
                         "rgst_ymd": {
                           "type": [
                             "string",
@@ -515,6 +527,12 @@
                       ],
                       "properties": {
                         "rgt_rel_cd_nm": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "acpm_prpt_bond_dcl_flnm": {
                           "type": [
                             "string",
                             "null"
@@ -574,6 +592,12 @@
                       ],
                       "properties": {
                         "ocpy_rel_cd_nm": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "acpm_prpt_ocpy_irps_flnm": {
                           "type": [
                             "string",
                             "null"

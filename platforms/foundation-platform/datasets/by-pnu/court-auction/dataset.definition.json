@@ -218,7 +218,7 @@
       "via": [
         "platforms/foundation-platform/datasets/by-pnu/court-auction/document.sql"
       ],
-      "description": "상세의 당사자: 구분마다 수(이름은 읽지 않는다)."
+      "description": "상세의 당사자: 구분마다 수와 이름."
     },
     {
       "from": "silver-court-auction-survey",
@@ -411,9 +411,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 15,
+        "revision": 16,
         "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-        "reason": "a 물건 and a 사건 are said once: the detail and the photos of a round are the document's items and cases, which every round of theirs names by number"
+        "reason": "a case names its 당사자, 임차인 and 감정평가사 as the site writes them"
       },
       "consumers": [
         {
