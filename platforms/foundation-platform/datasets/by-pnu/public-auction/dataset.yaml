@@ -93,6 +93,8 @@ steps:
         table: silver.media_paper_check
         columns:
           - sha256
+          - checker_version
+          - checked_at_utc
           - shown_sha256
           - shown_size_bytes
       closings:

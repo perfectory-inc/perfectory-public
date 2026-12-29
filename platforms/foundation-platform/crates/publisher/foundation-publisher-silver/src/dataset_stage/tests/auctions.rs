@@ -86,18 +86,18 @@ INSERT INTO silver_onbid_real_estate_item SELECT base.* REPLACE ('unknown' AS cl
     to_timestamp(4091904000 + i * 3600) AS bid_ends_at, NULL AS onbid_pbanc_no, \
     repeat('가', 90000) AS item_name) \
   FROM silver_onbid_real_estate_item base, range(910, 914) more(i) WHERE pbct_cdtn_no = 904; \
-UPDATE silver_onbid_real_estate_item_photo SET media_kind = 'photo'; \
+UPDATE silver_onbid_real_estate_item_photo SET media_kind = 'photo', media_format = 'png'; \
 UPDATE silver_onbid_real_estate_item_detail SET apsl_evl_clg_list_json = \
   '[{\"apslEvlOrgNm\":\"first\",\"apslApprNm\":\"합성 평가사\",\"sha256\":\"paper-received\",\"media_format\":\"pdf\",\"size_bytes\":9},{\"apslEvlOrgNm\":\"second\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"apslEvlOrgNm\":\"third\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 UPDATE silver_onbid_announcement_detail SET atch_file_list_json = \
   '[{\"btbdAtchFileNm\":\"1. 감정평가서(합성이름).pdf\",\"sha256\":\"paper-received\",\"media_format\":\"pdf\",\"size_bytes\":9},{\"btbdAtchFileNm\":\"공고문.pdf\",\"sha256\":\"paper-withheld\",\"media_format\":\"pdf\",\"size_bytes\":2},{\"btbdAtchFileNm\":\"합성이름.pdf\",\"sha256\":\"paper-unchecked\",\"media_format\":\"pdf\",\"size_bytes\":3}]'; \
 INSERT INTO silver_onbid_real_estate_item_photo SELECT base.* REPLACE (kind AS media_kind, sha AS sha256, seq AS sequence, \
-    CASE WHEN starts_with(sha, 'paper-') THEN 'pdf' ELSE 'jpg' END AS media_format, \
+    CASE WHEN starts_with(sha, 'paper-') THEN 'pdf' WHEN starts_with(sha, 'hangul-') THEN 'hwp' ELSE 'jpg' END AS media_format, \
     to_timestamp(epoch_us(ingested_at_utc) // 1000000 + seq * 3600) AS ingested_at_utc) \
   FROM silver_onbid_real_estate_item_photo base, (SELECT sequence AS first FROM silver_onbid_real_estate_item_photo), LATERAL (VALUES \
     ('photo_original', 'b', first), ('map', 'c', first), ('map', 'd', NULL), ('appraisal', 'paper-received', 902), \
     ('appraisal', 'paper-withheld', 904), ('appraisal', 'paper-unchecked', 905), ('photo', 'f', 903), \
-    ('photo', 'paper-photo', 906), ('photo_original', 'paper-original', 903), ('map', 'paper-map', 907), \
+    ('photo', 'paper-photo', 906), ('photo_original', 'paper-original', 903), ('map', 'paper-map', 907), ('photo', 'hangul-photo', 909), \
     ('announcement_attachment', 'attached-image', 908)) more(kind, sha, seq); \
 INSERT INTO silver_onbid_item_bid_result SELECT base.* REPLACE (pbct_cdtn_no + 1 AS pbct_cdtn_no, NULL AS opened_at) \
   FROM silver_onbid_item_bid_result base; \
@@ -114,6 +114,7 @@ const COURT: Auction = Auction {
     rows: "\
 UPDATE silver_court_auction_item SET item_in_progress_yn = 'Y'; \
 UPDATE silver_court_auction_appraisal_report SET sha256 = 'paper-received'; \
+UPDATE silver_court_auction_item_photo SET media_format = 'png'; \
 INSERT INTO silver_court_auction_item SELECT base.* REPLACE (n AS item_seq, on_day AS sale_date, p AS pnu, raw AS source_code_pnu_raw, \
     listed AS item_in_progress_yn) \
   FROM silver_court_auction_item base, (VALUES \
@@ -131,8 +132,8 @@ INSERT INTO silver_court_auction_sale_result SELECT base.* REPLACE (900 + i AS i
     CASE i WHEN 0 THEN '@old@' WHEN 1 THEN '@gone@' WHEN 2 THEN '@other@' ELSE '@pnu@' END AS pnu) \
   FROM silver_court_auction_sale_result base, range(61) more(i); \
 INSERT INTO silver_court_auction_item_photo SELECT base.* REPLACE ('b' AS sha256, NULL AS sequence) FROM silver_court_auction_item_photo base; \
-INSERT INTO silver_court_auction_item_photo SELECT base.* REPLACE ('paper-photo' AS sha256, 'pdf' AS media_format) \
-  FROM silver_court_auction_item_photo base WHERE sha256 = 'b'; \
+INSERT INTO silver_court_auction_item_photo SELECT base.* REPLACE (sha AS sha256, format AS media_format) \
+  FROM silver_court_auction_item_photo base, (VALUES ('paper-photo', 'pdf'), ('hangul-photo', 'hwp')) more(sha, format) WHERE sha256 = 'b'; \
 INSERT INTO silver_court_auction_item_schedule SELECT base.* REPLACE (901 AS schedule_seq, 'no such code' AS result_code) \
   FROM silver_court_auction_item_schedule base; \
 INSERT INTO silver_court_auction_item_schedule SELECT base.* REPLACE ('earlier' AS source_snapshot_id, 'an older read' AS schedule_place) \
@@ -487,6 +488,7 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
         "paper-original",
         "paper-map",
         "attached-image",
+        "hangul-photo",
         // The provider names a file as it likes, a person's name included.
         "합성이름",
     ] {
@@ -527,8 +529,9 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
     ] {
         let text = &documents(&COURT, change)?[0].1;
         assert_eq!(text.contains("paper-shown"), shown, "{change}");
-        assert!(!text.contains("paper-photo"));
-        assert!(!text.contains("paper-received"));
+        for file in ["paper-photo", "paper-received", "hangul-photo"] {
+            assert!(!text.contains(file), "{file}");
+        }
         let document: Value = serde_json::from_str(text)?;
         let appraisal = &document["cases"][0]["appraisal"];
         assert!(appraisal["opinion"].is_string());
@@ -537,22 +540,37 @@ fn a_document_names_the_files_of_the_shown_papers_only() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A file the front serves nobody is named by no document, be it the file a paper is shown as or a photo.
+/// A paper's answer stands while the last check went by the same rules. Once they are raised, a paper they have not read is
+/// named no more, so the checks are run to their end before the documents are built. The tenth rules come after the ninth.
 #[test]
-fn a_document_names_no_file_the_front_serves_nobody() -> anyhow::Result<()> {
+fn a_document_names_no_paper_the_last_rules_have_not_read() -> anyhow::Result<()> {
+    for auction in [&COURT, &PUBLIC] {
+        for (received, withheld, named) in [(10, 9, true), (9, 10, false)] {
+            let read = [("received", received), ("withheld", withheld)].map(|(paper, rules)| {
+                format!(
+                    "UPDATE silver_media_paper_check SET checker_version = 'paper-check.v{rules}', \
+                       checked_at_utc = to_timestamp({rules}) WHERE sha256 = 'paper-{paper}';"
+                )
+            });
+            let text = &documents(auction, &read.concat())?[0].1;
+            assert_eq!(text.contains("paper-shown"), named, "{}", auction.lane);
+        }
+    }
+    Ok(())
+}
+
+/// A photo the front serves nobody is named by no document.
+#[test]
+fn a_document_names_no_photo_the_front_serves_nobody() -> anyhow::Result<()> {
     for (auction, photos) in [
         (&COURT, "silver_court_auction_item_photo"),
         (&PUBLIC, "silver_onbid_real_estate_item_photo"),
     ] {
         // The front's list keeps 64 nines for tests.
         for (file, named) in [("8".repeat(64), true), ("9".repeat(64), false)] {
-            for change in [
-                format!("UPDATE silver_media_paper_check SET shown_sha256 = '{file}' WHERE sha256 = 'paper-received';"),
-                format!("UPDATE {photos} SET sha256 = '{file}' WHERE sha256 = 'b';"),
-            ] {
-                let text = &documents(auction, &change)?[0].1;
-                assert_eq!(text.contains(&file), named, "{} {change}", auction.lane);
-            }
+            let change = format!("UPDATE {photos} SET sha256 = '{file}' WHERE sha256 = 'b';");
+            let text = &documents(auction, &change)?[0].1;
+            assert_eq!(text.contains(&file), named, "{} {change}", auction.lane);
         }
     }
     Ok(())

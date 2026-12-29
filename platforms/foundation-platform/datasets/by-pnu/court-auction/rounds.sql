@@ -23,11 +23,13 @@ placed AS (
   WHERE item_in_progress_yn = 'Y' AND sale_date IS NOT NULL
 ),
 closed_files AS (SELECT file_hash FROM closings WHERE file_hash IS NOT NULL),
--- 서류는 검사 표가 보여 주는 파일로 적은 것만 부른다(감정평가서는 내도 되는 쪽만 모은 파일). 사진으로 온 PDF 도 서류다. 서류든 사진이든 앞문이
--- 내지 않는 파일과 지금 싣지 않는 파일은 부르지 않는다.
+-- 서류는 검사 표가 보여 주는 파일로 적은 것만 부른다(내도 되는 쪽만 모은 파일). 사진으로 온 PDF 도 서류다. 서류든 사진이든 지금 싣지 않는 파일은
+-- 부르지 않는다.
+-- 마지막 검사와 같은 규칙으로 받은 답만 본다. 규칙이 오르면 다시 검사하지 않은 서류는 문서에서 빠지니, 검사를 끝까지 돌린 뒤에 짓는다.
 shown_papers AS (
   SELECT sha256, {'sha256': shown_sha256, 'size_bytes': CAST(shown_size_bytes AS BIGINT)} AS shown FROM paper_checks
-  WHERE shown_sha256 IS NOT NULL AND NOT not_served(shown_sha256) AND shown_sha256 NOT IN (FROM closed_files)
+  WHERE checker_version = (SELECT arg_max(checker_version, checked_at_utc) FROM paper_checks)
+    AND shown_sha256 IS NOT NULL AND shown_sha256 NOT IN (FROM closed_files)
 ),
 case_photos AS (
   SELECT court_office_code, case_no, list({
@@ -40,7 +42,7 @@ case_photos AS (
     'title': photos.title
   } ORDER BY photo_kind_code NULLS FIRST, sequence NULLS FIRST, photos.sha256) AS photos
   FROM photos LEFT JOIN shown_papers ON shown_papers.sha256 = photos.sha256
-  WHERE (media_format <> 'pdf' AND NOT not_served(photos.sha256) AND photos.sha256 NOT IN (FROM closed_files)) OR shown IS NOT NULL
+  WHERE (NOT not_served(photos.sha256, media_format) AND photos.sha256 NOT IN (FROM closed_files)) OR shown IS NOT NULL
   GROUP BY ALL
 ),
 registered_blocks AS (
