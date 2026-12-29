@@ -34,6 +34,16 @@ def collectors():
     return test_dagster_aws_collectors
 
 
+def catalog_client(job_id):
+    """The parameters lane `job_id` reads its client of the catalog from."""
+    import test_aws_collect_lane as plain
+
+    _, collect_lane = collectors().load()
+    name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
+    return {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
+            **{f"/{name}/catalog/{field}": plain.CLIENT[field] for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
+
+
 # A publisher command as foundation_publisher_core::pipes reports under a Pipes session: the bootstrap variables
 # (base64 of zlib-compressed JSON) name its messages file and its context; it writes `opened`, the lane's checks named
 # by the context's extras, a materialization of each of the run's assets when it changed something, then `closed`.
@@ -67,7 +77,7 @@ def check(name, passed, entries):
                                                     "passed": passed, "severity": "ERROR", "metadata": metadata(entries)}))
 
 
-summary = {"outcome": word, "summary": {"requests": 3}}
+summary = {"outcome": word, "summary": json.loads(os.environ.get("FAKE_SUMMARY", '{"requests": 3}'))}
 lines = [message("opened", {"extras": {}})]
 if word == "not-ready":
     check("ready_check", False, {"waits for": "the source's first release"})
@@ -121,7 +131,8 @@ class UnderPipes(unittest.TestCase):
 
     JOB = "juso_electronic_map"
 
-    def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None, catalog=None, snapshots=None):
+    def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None, catalog=None, snapshots=None,
+                 summary=None, tags=None):
         import test_aws_collect_lane as plain
 
         module, collect_lane = collectors().load(step_retry=step_retry or collectors().ONE_ATTEMPT)
@@ -145,11 +156,12 @@ class UnderPipes(unittest.TestCase):
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: store)
 
             env = {"FAKE_PREFIX": lane["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code),
-                   "FAKE_SNAPSHOTS": json.dumps(snapshots or {})}
+                   "FAKE_SNAPSHOTS": json.dumps(snapshots or {}),
+                   **({"FAKE_SUMMARY": json.dumps(summary)} if summary else {})}
             with mock.patch.object(collect_lane, "collect", collect), \
                     mock.patch.object(collect_lane, "contract", lambda: contract), \
                     collectors().built_before(module), fake_boto3(), mock.patch.dict(os.environ, env):
-                return dagster.materialize([asset], instance=instance, raise_on_error=False), store
+                return dagster.materialize([asset], instance=instance, raise_on_error=False, tags=tags), store
 
     def checks(self, result):
         return {event.asset_check_evaluation_data.check_name: event.asset_check_evaluation_data
@@ -205,19 +217,41 @@ class UnderPipes(unittest.TestCase):
         # wait, and each run failed: "did not yield or return expected outputs" (Dagster 1.13.27 open_pipes_session
         # makes every selected output required, skippable or not). A wait is no failure: the run succeeds, its ready
         # check fails, and the waiting cron asks again (start_condition).
-        import test_aws_collect_lane as plain
-
         _, collect_lane = collectors().load()
         self.JOB = "industrial_land_sale_notice_silver"
-        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
-        client = {**{f"/{name}/principal/{self.JOB}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
-                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
-                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
-        result, _ = self.run_lane("not-ready", catalog=client)
+        result, _ = self.run_lane("not-ready", catalog=catalog_client(self.JOB))
         self.assertTrue(result.success)
         self.assertFalse(self.checks(result)["ready"].passed)
         self.assertTrue(self.versions(result), "every table of the load is materialized")
         self.assertEqual(set(self.versions(result).values()), {collect_lane.WAITING})
+
+    def test_the_tables_a_family_run_stopped_before_stay_owed_and_the_approved_plan_does_not_take_it_for_done(self):
+        # The run names the tables it finished (W121g), and the publisher reports every table it was asked for: on
+        # 2026-12-05 and -08 those it never reached were recorded as built by the new code. An ordinary run succeeds and
+        # its condition asks for them again (cut_off); the plan's fails, and Dagster's run retries go on from it.
+        module, collect_lane = collectors().load()
+        self.JOB = "silver_refresh_hub_lane_family"
+        keys = module.lane_keys(self.JOB, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
+        table, its_current = finished = keys[:2]
+        self.assertEqual(its_current.path[-1], f"{table.path[-1]}__current")
+        for planned in (False, True):
+            with self.subTest(planned=planned):
+                instance = dagster.DagsterInstance.ephemeral()
+                result, _ = self.run_lane(
+                    "changed", instance=instance, catalog=catalog_client(self.JOB),
+                    snapshots={table.to_user_string(): "101"}, summary={"tables": [".".join(table.path[1:])]},
+                    tags={collect_lane.PLAN_TAG: f"{self.JOB}@0"} if planned else None)
+                self.assertEqual(result.success, not planned)
+                outcomes = {key: metadata["outcome"].value for key, metadata in self.materializations(result).items()}
+                self.assertEqual(outcomes, {key.to_user_string(): "changed" if key in finished else collect_lane.WAITING
+                                            for key in keys})
+                self.assertEqual([key for key in keys if module.alerts.settled(instance, key)], [its_current],
+                                 "the finished table's rows wait on its candidate")
+                self.assertEqual({event.asset_check_evaluation_data.asset_key: event.asset_check_evaluation_data.passed
+                                  for event in result.all_events if event.event_type_value == "ASSET_CHECK_EVALUATION"
+                                  and event.asset_check_evaluation_data.check_name == module.WITHIN_TIME_LIMIT},
+                                 {key: key in finished for key in keys})
+                self.assertFalse(collect_lane.NO_RUN_RETRY.items() <= instance.get_run_by_id(result.run_id).tags.items())
 
     def test_a_command_that_wrote_and_waits_for_more_is_a_run_that_wrote_and_is_asked_again(self):
         result, store = self.run_lane("changed-not-whole")
@@ -434,14 +468,8 @@ class TableVersion(unittest.TestCase):
     run_lane, versions = UnderPipes.run_lane, UnderPipes.versions
 
     def run_table_lane(self, instance, snapshots=None):
-        import test_aws_collect_lane as plain
-
-        _, collect_lane = collectors().load()
-        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
-        client = {**{f"/{name}/principal/{self.JOB}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
-                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
-                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
-        result, _ = self.run_lane("changed" if snapshots else "unchanged", instance=instance, catalog=client, snapshots=snapshots)
+        result, _ = self.run_lane("changed" if snapshots else "unchanged", instance=instance,
+                                  catalog=catalog_client(self.JOB), snapshots=snapshots)
         self.assertTrue(result.success)
         return self.versions(result)[self.KEY]
 
