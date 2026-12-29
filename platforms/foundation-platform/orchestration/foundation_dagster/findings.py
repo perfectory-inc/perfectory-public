@@ -39,9 +39,10 @@ found that its file left out much of a district at once, whose offices keep what
 an industrial complex did not come (FACTS_COMMAND), whose row stays as it was, or a paper of a sale (PAPERS_COMMAND); and
 when a versions build of a table cut into 시도 refused the rows of one (kind_versions_build `hold`). Every other object
 of the run is loaded, and its tables are published, once their contracts hold, before the check fails the run
-(load_specs), so what reads them starts (coordinator 2026-12-22: one bad file stopped every file of its lane). The load
-reports `to_see` in its findings, {} from a clean run: each name (a file's slug) is in the alarm, sent again when another
-joins (alerts.NAMES), and its reasons stand here.
+(load_specs; the gate that refused the object warns in the load step, lanes.past_what_it_left_out), so what reads them
+starts (coordinator 2026-12-22: one bad file stopped every file of its lane). The load reports `to_see` in its findings,
+{} from a clean run: each name (a file's slug) is in the alarm, sent again when another joins (alerts.NAMES), and its
+reasons stand here, with what the readers of its table read meanwhile (KEPT).
 
 load_on_time: WARN when a load in passes loaded an object that had waited past its window (the lane contract's
 `silver_load.window_days`). It is loaded, so the run succeeds: ended failed, a run told of nothing to do hides one that
@@ -75,6 +76,7 @@ HEADS_WARM = "heads_warm"
 FIRST_SIDO_HELD = "first_sido_held"
 SERVED_MATCHES_GOLD = "served_matches_gold"
 LOAD_CLEAN = "load_clean"
+KEPT = "what was left out keeps the rows its table held before, and the table's readers read those"
 LOAD_ON_TIME = "load_on_time"
 CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_MATCHES_GOLD, LOAD_CLEAN)
 # The summary's entry a command reports them in.
@@ -143,7 +145,7 @@ def load_results(key, summary, pause=None):
         to_see = {f"시도 {each['sido']}": each["why"] for each in refused}
     results = [AssetCheckResult(
         check_name=LOAD_CLEAN, asset_key=key, passed=not to_see, severity=AssetCheckSeverity.ERROR,
-        metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see)} if to_see else {},
+        metadata={NAMES: ", ".join(sorted(to_see)), "reasons": MetadataValue.json(to_see), "readers": KEPT} if to_see else {},
     )] if isinstance(to_see, dict) else []
     if isinstance(late, dict):
         news = [source for source, waited in sorted(late.items())

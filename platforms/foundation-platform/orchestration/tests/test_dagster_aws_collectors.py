@@ -1275,6 +1275,33 @@ class TheContractHoldsTheLoad(unittest.TestCase):
                  and event.asset_check_evaluation_data.check_name == module.findings.LOAD_CLEAN]
         self.assertEqual([(each.passed, each.metadata["names"].value) for each in clean], [(False, "a_file")])
 
+    def test_the_gate_that_refused_one_file_holds_back_no_other_table(self):
+        # The gate's check is the load step's and blocks, so its refusal of the station file kept the contract step from
+        # publishing the fourteen other tables of the lane. One that refused rows that did load still does.
+        module, collect_lane = load()
+        lane, gate = "data_go_kr_file_data", "data_go_kr_file_shrink"
+        tables = [table for table in collect_lane.lakekeeper_declaration()["lanes"][lane]["write"]
+                  if not table.endswith("__current")]
+        station = {"railway_station": ["a.csv: not loaded: 185 rows"]}
+        for left_out, judged, settled, severity in (
+                (station, {"file": "railway_station"}, ["judged", "published"], "WARN"),
+                (station, {"export": "loaded.json"}, [], "ERROR"), ({}, {"file": "railway_station"}, [], "ERROR")):
+            with self.subTest(left_out=left_out, judged=judged):
+                refused = dagster.AssetCheckResult(asset_key=module.table_key("silver.railway_station"), check_name=gate,
+                                                   passed=False, metadata=judged)
+                result = ran("changed", committed=tables, summary={module.findings.SUMMARY_KEY: {"to_see": left_out, "late": {}}})
+                said = [*result["report"].record.get_results(), refused]
+                result["report"] = result["report"]._replace(record=mock.Mock(get_results=lambda said=said, **_named: said))
+                run, _, calls = ran_through_its_contract(lane, lambda *a, result=result, **k: result,
+                                                         patched={"rebuild_branches": lambda *_: {}})
+                self.assertFalse(run.success, "a file left out is an incident")
+                self.assertEqual([step for step, _ in calls], settled)
+                failed = [each for each in run.get_asset_check_evaluations() if not each.passed]
+                self.assertEqual([each.severity.value for each in failed if (each.asset_key, each.check_name) == (
+                    refused.asset_key, gate)], [severity])
+                self.assertEqual([each.metadata["readers"].value for each in failed if each.check_name == module.findings.LOAD_CLEAN],
+                                 [module.findings.KEPT] if settled else [])
+
     def test_a_load_that_only_came_late_ends_well_and_says_so(self):
         # Coordinator 2026-12-26: late since before the pause began is no doing of the pause.
         module, _ = load()

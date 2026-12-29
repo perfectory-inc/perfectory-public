@@ -33,7 +33,8 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   stop to the command, so the step still saves the lane's state (contract dagster.pipes);
 - a load's tables carry the checks of the acceptance gates the gate list names them for (its
   addendum on stage 5), blocking when the gate's severity is an error: the command reports each verdict where it
-  judges it, so a refused gate is a failed check of the table and its run fails;
+  judges it, so a refused gate is a failed check of the table and its run fails, after what else it loaded is published
+  when the load left out what the gate refused (past_what_it_left_out);
 - a collector of a source that drops what ended is held to its reads: the same `source_read/<job>`
   asset and bound as on the host (source_read_checks), here with a FreshnessPolicy the daemon evaluates, so no
   schedule starts a task to check it; alerts.py reports a FAIL;
@@ -697,6 +698,20 @@ def of_each_sido(context, results, built=(), stopped=()):
             yield result
 
 
+def past_what_it_left_out(results, summary):
+    """The load step's `results`, where the check of a gate that refused a file warns once the command went on without that
+    file: a failed step would keep the contract step from publishing the tables that loaded, after which it fails the run
+    (findings.LOAD_CLEAN). The check names its file, and `to_see` in the `summary` what was left out; a gate that refused
+    rows that did load blocks as ever."""
+    left_out = ((summary or {}).get(findings.SUMMARY_KEY) or {}).get("to_see") or {}
+
+    def refused(check):
+        return not check.passed and getattr((check.metadata or {}).get("file"), "value", None) in left_out
+
+    return [each._replace(severity=AssetCheckSeverity.WARN)
+            if isinstance(each, AssetCheckResult) and refused(each) else each for each in results]
+
+
 def step_results(report, defaults, facts, version=None, decided=False, facts_of=lambda key: None):
     """The step's results: what the command reported through Pipes, each with the run's own `facts` added, then each
     of `defaults` (a declared check, a materialization) that the command did not report.
@@ -1175,7 +1190,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             done_result = AssetCheckResult(check_name=done, asset_key=key, passed=word in source_read_checks.READ
                                            or word in ("waiting", "skipped"), metadata=metadata)
 
-        yield from told(step_results(result["report"], [
+        yield from told(past_what_it_left_out(step_results(result["report"], [
             AssetCheckResult(check_name=READY, asset_key=key, passed=True),
             done_result,
             *(MaterializeResult(asset_key=each, metadata={**metadata, **waits[each]}, data_version=version(each))
@@ -1185,7 +1200,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
             *found,
             *sido_partitions.results(key, result["report"].summary, parts)],
             # A table the command reported says what the run was, as one it did not: `settled` reads the word and the 시도.
-            facts, version, facts_of=lambda each: {**metadata, **waits.get(each, {})}), refused,
+            facts, version, facts_of=lambda each: {**metadata, **waits.get(each, {})}), result["report"].summary), refused,
             unjudged=f"the run reported no verdict of it ({word}); a table's first version is judged against nothing")
         left = [part for part in asked if part not in partitions]
         context.log.info(f"{job_id}: {word}" + (f"; held, waiting for an approval or the probe: {', '.join(left)}" if left else ""))
@@ -1569,10 +1584,12 @@ def contract_definitions(job_id, lane, platform, declaration):
         load = context.instance.get_latest_materialization_event(load_key)
         said = findings.load_results(load_key, load_summary(load), data_status.pause(platform)) \
             if load is not None and (load.run_id == context.run.run_id or changed_in(load, root)) else []
-        if any(not check.passed and check.severity == AssetCheckSeverity.ERROR for check in said):
-            # The same file is refused again minutes later; the tables that loaded are published below.
-            context.log.warning(f"{job_id}: not every object loaded clean; this run ends failed and is not retried")
-            collect_lane.no_run_retry(context)
+        for check in said:
+            if not check.passed and check.severity == AssetCheckSeverity.ERROR:
+                # The same file is refused again minutes later; the tables that loaded are published below.
+                context.log.warning(f"{job_id}: not every object loaded clean ({check.metadata[findings.NAMES].value}): "
+                                    f"{findings.KEPT}; this run ends failed and is not retried")
+                collect_lane.no_run_retry(context)
         loads = {table: event for table in tables
                  if changed_in(event := context.instance.get_latest_materialization_event(table_key(table)), root)}
         parameters = boto3.client("ssm", region_name=platform["region"])

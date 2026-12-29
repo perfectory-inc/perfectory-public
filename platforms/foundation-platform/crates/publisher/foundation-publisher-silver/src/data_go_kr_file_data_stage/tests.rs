@@ -965,18 +965,21 @@ fn an_insurance_edition_reads_its_three_members_as_one_file() -> anyhow::Result<
 
 /// The editions no load reads yet are named by their bytes, so the plan leaves them out before it fetches them.
 #[test]
-fn an_older_insurance_edition_stays_in_bronze() -> anyhow::Result<()> {
+fn an_edition_known_to_be_no_better_than_the_one_read_stays_in_bronze() -> anyhow::Result<()> {
     let source = FileDataSource::compiled()?;
-    let pattern = source
-        .file("employment_insurance_workplace")?
-        .left_in_bronze()
-        .context("the older editions")?;
-    let unread = regex::Regex::new(pattern)?;
-    assert!(unread.is_match(
-        "bronze/source=datagokr__employment_insurance_workplace/a--sha256-c40ab7bd00.zip"
-    ));
-    assert!(!unread.is_match(
-        "bronze/source=datagokr__employment_insurance_workplace/a--sha256-7d524d0b00.zip"
-    ));
+    for (slug, unread, read) in [
+        (
+            "employment_insurance_workplace",
+            "c40ab7bd00.zip",
+            "7d524d0b00.zip",
+        ),
+        ("railway_station", "1fe7f89500.csv", "7d524d0b00.csv"),
+    ] {
+        let pattern = source.file(slug)?.left_in_bronze().context(slug)?;
+        let left = regex::Regex::new(pattern)?;
+        let key = |file: &str| format!("bronze/source=datagokr__{slug}/a--sha256-{file}");
+        assert!(left.is_match(&key(unread)), "{slug}");
+        assert!(!left.is_match(&key(read)), "{slug}");
+    }
     Ok(())
 }

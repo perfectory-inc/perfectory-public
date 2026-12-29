@@ -164,6 +164,8 @@
         "kind": "address_pnu",
         "address_column": "주소"
       },
+      "left_in_bronze": "--sha256-1fe7f895[0-9a-f]*\\.csv$",
+      "left_in_bronze_reason": "The edition of 2026-11-25: 185 rows against the 215 before it, stations in operation left out (read 2026-12-22). The gate data_go_kr_file_shrink refused it in every run, which then ended failed; a later edition is judged as any other.",
       "measured": "2026-11-04 (2025-11 판): 292,919 bytes, 215 rows, 14 columns on every row; 역이름 distinct. The catalog's railway_station_line endpoint is this file's 관련노선 column, not a second file.",
       "silver_load": {
         "$comment": "What one load of silver.railway_station may take (plan-silver-load-objects): files of this source no commit of the table records, landed within window_days (shorter than the snapshot retention), oldest first, one per run. An edition appends only its new and changed keys and a removal marker per key it no longer holds.",
