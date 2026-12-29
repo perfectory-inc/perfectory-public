@@ -105,6 +105,16 @@ SEVEN = {**ROWS,
          "silver.land_ownership": [{"pnu": pnu, "ownership_changed_on": "2020-03-01", "ownership_change_reason": "소유권이전",
                                     "data_reference_date": "2026-01-01", **READ} for pnu in (*DAY[:-1], WAS + DAY[-1][10:])]}
 
+# A land 0.05 ㎡ over its deal, which is not under 0.05, though the doubles' difference is; and one 0.1 over it.
+EDGE = [f"{NOW}1{lot}0000" for lot in ("0061", "0062")]
+AT_THE_EDGE = {**SEVEN,
+               "gold.place_number": [{"pnu": pnu, "place_id": pnu[14], "place_unit": NOW, "version_seq": 1} for pnu in EDGE],
+               "gold.place_id_registry": [{"unit": "parcel", "scope": "99", "place_id": pnu[14], "status": "current", "current_code": pnu,
+                                           "version_seq": 1} for pnu in EDGE],
+               "silver.real_transaction": [deal("masked, at the edge", "새시", "6*", 1000.0), deal("masked, its land", "새시", "6*", 1000.1)],
+               "silver.land_characteristic": [land(pnu, area, zone_name_1="자연녹지지역", data_reference_date="2026-01-01")
+                                              for pnu, area in zip(EDGE, (1000.05, 1000.1), strict=True)]}
+
 
 def lakehouse(path, tables):
     """`tables` as the lakehouse holds them, every column typed as its contract types it."""
@@ -184,6 +194,16 @@ class EveryDealIsPlacedBothWays(unittest.TestCase):
             "같은 날 묶음 1 -> 0 [그날 팔린 땅: 6 -> 7], 한 필지 2 -> 2"))
         self.assertRegex(row["cut"], r"^후보 1 -> 0, .*: 빠진 지금 있는 땅 [\d.]+\(같은 값 2\) -> 없음, 빠진 지금 있는 땅")
         self.assertEqual((rows[-1]["masked slices done"], rows[-1]["of"]), (2, 2))
+        self.assertNotRegex("".join(lines), r"99999\d|가리")
+
+    def test_what_exact_areas_move_is_told_by_the_level_that_changed_and_the_sale_after_the_deal(self):
+        lines = answered(partial(deals_comparison.ask, "silver.real_transaction_rejected", "99", 2, 60, only=()), AT_THE_EDGE)
+        rows = [json.loads(line.removeprefix("deals_comparison: ")) for line in lines]
+        self.assertEqual([[row[name] for name in ("moved", "crossed", "known", "deals", "right_before", "right_after")]
+                          for row in rows if "moved" in row], [["없어짐", "한 필지 땅 1->2", True, 1, 1, 0]])
+        self.assertEqual([[row[name] for name in ("apart", "pairs", "sold", "judged_otherwise")] for row in rows if "apart" in row],
+                         [["1 = 0", 1, 1, 0], ["3 = 0.05", 2, 2, 1], ["4 <= 0.1", 1, 1, 0]])
+        self.assertEqual((rows[-1]["masked slices done"], rows[-1]["slices weighed both ways"], rows[-1]["of"]), (0, 2, 2))
         self.assertNotRegex("".join(lines), r"99999\d|가리")
 
     def test_what_the_engine_says_of_a_value_leaves_the_value_out(self):

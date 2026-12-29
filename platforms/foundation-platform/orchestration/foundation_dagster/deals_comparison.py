@@ -1,6 +1,7 @@
 """One question of production, asked once and deleted with this file and its SQL: of one 시도's deals, which are placed
 elsewhere by the rules that hang a deal on its place than by the rules in force, which step between the two moved each,
-and which of the two is right where the sale after the deal tells its lot by itself. contract_check.py asks it beside
+which of the two is right where the sale after the deal tells its lot by itself, and what the new rules answer otherwise
+once an area is added exactly and not as doubles. contract_check.py asks it beside
 the checks of a small table, as the reader principal, which writes nothing; what it reads and places stands in a file on
 the run's own disk. The run's log holds counts and reasons, never a deal, a lot or an address."""
 
@@ -18,19 +19,24 @@ NAME = "deals_comparison"
 # {step or fragment: its text} of deals_comparison.sql.
 TEXT = dict(re.findall(r"^--! ([^\n]+)\n(.*?)(?=^--! |\Z)", pathlib.Path(__file__).with_suffix(".sql").read_text(encoding="utf-8"),
                        re.S | re.M))
-# {side: (its rule, the schemas it reads)}, each apart from the one before it in one thing: what moved a deal between
-# two of them is that thing. `day` places by the old registers with one row a day; the new ones differ in their door.
+DOUBLE, EXACT = "DOUBLE", "DECIMAL(38, 6)"
+# {side: (its rule, the schemas it reads, what it adds an area as)}, each apart from the one before it in one thing: what
+# moved a deal between two of them is that thing. `day` places by the old registers with one row a day; the new ones differ
+# in their door. `dayx` and `exact` are `day` and `new` with every area added and compared exactly.
 SIDES = {
-    "old": ("old", "kept.old,kept.main"),
-    "day": ("old", "kept.day,kept.old,kept.main"),
-    "code": ("new", "kept.code,kept.main"),
-    "full": ("new", "kept.full,kept.main"),
-    "new": ("new", "kept.new,kept.main"),
+    "old": ("old", "kept.old,kept.main", DOUBLE),
+    "day": ("old", "kept.day,kept.old,kept.main", DOUBLE),
+    "code": ("new", "kept.code,kept.main", DOUBLE),
+    "full": ("new", "kept.full,kept.main", DOUBLE),
+    "new": ("new", "kept.new,kept.main", DOUBLE),
+    "dayx": ("old", "kept.dayx,kept.old,kept.main", EXACT),
+    "exact": ("new", "kept.exact,kept.main", EXACT),
 }
 
 
 def filled(text, values):
-    """`text` with every `@name@` of it filled."""
+    """`text` with every `@name@` of it filled, an area a double where nothing else is said."""
+    values = {"area": DOUBLE, **values}
     while names := set(re.findall(r"@([a-z]+)@", text)):
         for name in names:
             text = text.replace(f"@{name}@", str(values[name]))
@@ -47,19 +53,19 @@ def region(codes):
 
 def lots(side):
     """The step that stands `side`'s registers, for every deal it is asked of."""
-    rule, _ = SIDES[side]
-    return filled(TEXT["lots day" if side == "day" else f"lots {rule}"],
-                  {"side": side, "numbers": TEXT.get(f"numbers {side}")})
+    rule, path, area = SIDES[side]
+    return filled(TEXT["lots day" if side in ("day", "dayx") else f"lots {rule}"],
+                  {"side": side, "path": path, "area": area, "numbers": TEXT.get(f"numbers {side}", TEXT["numbers new"])})
 
 
 def placed(side, which, carry="", most=5, answers=None):
     """The statements that place, by `side`, the deals `which` keeps, a masked one on `most` candidates, and tell the
     answers as `answers` (`side`'s own); `carry` leaves what the old rule follows."""
-    rule, path = SIDES[side]
+    rule, path, area = SIDES[side]
     lot, bundle, one, weighed = ("lot", "lots", TEXT["once"], "once") if rule == "new" else ("pnu", "place_lots", "", "weighed")
     return filled(TEXT[f"deals {rule}"], {"side": answers or side, "path": path, "which": which, "scored": TEXT["scored"],
                                           "lot": lot, "lots": bundle, "once": one, "weighed": weighed, "carry": carry,
-                                          "most": most})
+                                          "most": most, "area": area})
 
 
 def slice_of(which, carry=""):
@@ -75,7 +81,14 @@ def slice_of(which, carry=""):
         *[placed(side, TEXT["unknown deals"], most=most, answers="listed")
           + filled(TEXT["listed"], {"side": side, "lot": lot, "most": most, "pairs": pairs})
           for side, lot in (("day", "pnu"), ("new", "lot")) for most in (5, 99)],
+        placed("dayx", TEXT["unknown deals"]), placed("exact", TEXT["unknown deals"]),
         TEXT["told"]])
+
+
+def moved_by_exact_areas():
+    """The step that places the deals with a pair of another level once areas are added exactly, by the new rule either way."""
+    return "".join([TEXT["crossed"], placed("new", TEXT["crossed deals"], answers="before"),
+                    placed("exact", TEXT["crossed deals"], answers="after"), TEXT["moved by exact areas"]])
 
 
 @contextlib.contextmanager
@@ -110,25 +123,43 @@ def opened(table, sido, read, log):
 def ask(table, sido, slices, minutes, read, log, only=None):
     """What the new rules move in `sido`, asked beside the checks of `table`. The deals that give their lot come first,
     then the masked ones, each in `slices` drawn by their names' hash, as the engine holds a slice's answers in memory;
-    the masked ones done in `minutes` stand for all, or those of `only`, which an asking before this one left open."""
+    the masked ones done in `minutes` stand for all, or those of `only`, which an asking before this one left open. Then
+    what the new rule's own answers owe to how it adds an area, of every masked deal."""
     began = time.monotonic()
+
+    def late():
+        return time.monotonic() - began >= 60 * minutes
+
+    def masked(at):
+        return filled(TEXT["masked"], {"slices": slices, "at": at})
+
+    asked = tuple(reversed(range(slices))) if only is None else only
     with opened(table, sido, read, log) as step:
-        for side in SIDES:
+        for side in SIDES if asked else ("new", "exact"):
             step(f"lots {side}", lots(side))
         # First and all of them, as the old rule follows a number only when one of these gives it.
-        for at in range(slices):
+        for at in range(slices) if asked else ():
             step(f"deals that give their lot {at + 1}/{slices}",
                  slice_of(filled(TEXT["written"], {"slices": slices, "at": at}), TEXT["carry"]))
-        done = 0
-        for at in only or reversed(range(slices)):
-            if time.monotonic() - began >= 60 * minutes:
+        done = {"masked slices done": 0, "slices weighed both ways": 0}
+        for at in asked:
+            if late():
                 break
-            step(f"masked deals {at + 1}/{slices}", slice_of(filled(TEXT["masked"], {"slices": slices, "at": at})))
-            done += 1
-        log(f"{NAME}: " + json.dumps({"sido": sido, "step": "ended", "masked slices done": done, "of": slices,
+            step(f"masked deals {at + 1}/{slices}", slice_of(masked(at)))
+            done["masked slices done"] += 1
+        step("lots both", TEXT["lots both"])
+        for at in range(slices):
+            if late():
+                break
+            step(f"pairs weighed both ways {at + 1}/{slices}",
+                 filled(TEXT["edges"], {"path": "kept.both,kept.main", "which": masked(at), "pairs": TEXT["pairs"]}))
+            done["slices weighed both ways"] += 1
+        step("moved by exact areas", moved_by_exact_areas())
+        step("the edge itself", TEXT["the edge itself"])
+        log(f"{NAME}: " + json.dumps({"sido": sido, "step": "ended", **done, "of": slices,
                                       "seconds": round(time.monotonic() - began)}))
 
 
 # {the table a run names: the question}. Small tables, so that a run can ask of one 시도 alone.
-ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15),
-        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 24, only=(5, 0))}
+ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15, only=()),
+        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 24, only=(5,))}
