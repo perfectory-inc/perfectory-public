@@ -22,7 +22,7 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::{json, Value};
 
 use crate::duckdb_parquet_stage::{
-    literal, sql_columns, with_contract_columns, DuckDbParquetStage,
+    literal, no_rows_of, sql_columns, with_contract_columns, DuckDbParquetStage,
 };
 
 /// The version of the rows this module shapes.
@@ -78,33 +78,8 @@ pub fn relation(
                 lakehouse_infrastructure::SnapshotPin::head(head),
             )?,
         ),
-        None => Ok(format!(
-            "(SELECT {} WHERE false)",
-            contract
-                .columns
-                .iter()
-                .map(|column| Ok(format!(
-                    "CAST(NULL AS {}) AS \"{}\"",
-                    duckdb_type(column.logical_type)?,
-                    column.name
-                )))
-                .collect::<anyhow::Result<Vec<_>>>()?
-                .join(", ")
-        )),
+        None => no_rows_of(contract),
     }
-}
-
-fn duckdb_type(logical_type: &str) -> anyhow::Result<&'static str> {
-    Ok(match logical_type {
-        "string" => "VARCHAR",
-        "int" => "INTEGER",
-        "long" => "BIGINT",
-        "double" => "DOUBLE",
-        "boolean" => "BOOLEAN",
-        "date" => "DATE",
-        "timestamp" => "TIMESTAMPTZ",
-        other => bail!("no DuckDB type here for the contract type {other}"),
-    })
 }
 
 fn current(

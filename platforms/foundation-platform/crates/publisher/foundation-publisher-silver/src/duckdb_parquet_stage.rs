@@ -1396,6 +1396,23 @@ pub fn with_contract_columns(
     Ok(format!("(SELECT *, {} FROM {source})", added.join(", ")))
 }
 
+/// `contract`'s table as one that holds no row, with every contract column.
+///
+/// # Errors
+/// A column whose type has no null reader here.
+pub fn no_rows_of(contract: &LakehouseTableContract) -> anyhow::Result<String> {
+    let columns = contract
+        .columns
+        .iter()
+        .map(|column| {
+            let sql_type = duckdb_type(column.logical_type)
+                .with_context(|| format!("a {} column has no null reader", column.logical_type))?;
+            Ok(format!("CAST(NULL AS {sql_type}) AS \"{}\"", column.name))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    Ok(format!("(SELECT {} WHERE false)", columns.join(", ")))
+}
+
 /// The `DuckDB` type of a contract column's logical type; `None` for one it has no reader for.
 pub(crate) fn duckdb_type(logical_type: &str) -> Option<&str> {
     Some(match logical_type {
