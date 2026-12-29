@@ -141,8 +141,12 @@ def settings():
 def question(table):
     """One SELECT: a 시도's places by what became of their document, the parts no rule explains (of a known one those told
     otherwise), and what does: `anew`, the sources that tell the place otherwise since, and `renamed`, those that tell it
-    under another number of its lot."""
+    under another number of its lot. Of the land document also the `moves` told before, and those of them told now."""
     document, rules = DOCUMENTS[table]
+    moves, kept_moves, summed = (
+        f", {told('was', 'transfers', MOVE)} AS moves_was, {told('built', 'transfers', MOVE)} AS moves_built",
+        ", len(moves_was) AS moves, len([m FOR m IN moves_was IF list_contains(moves_built, m)]) AS moves_kept",
+        ", CAST(sum(moves) AS BIGINT) AS moves, CAST(sum(moves_kept) AS BIGINT) AS moves_kept") if table == LAND else ("", "", "")
     kept = " || ".join(["CAST([] AS VARCHAR[])", *(
         f"CASE WHEN {rule} THEN ['{part}'] ELSE [] END" for part, rule in rules.items())])
     columns, rows = f"pnu, place_id, CAST({document} AS JSON) AS document", of_them()
@@ -156,11 +160,11 @@ before AS (SELECT numbers.place_id, count(*) AS documents, min(pnu) AS pnu, min(
 after AS (SELECT place_id, pnu, document AS built FROM ({current_rows(table, columns, rows, "{source}")})),
 compared AS MATERIALIZED (SELECT place_id, pnu, [part FOR part IN parts IF NOT list_contains(kept, part)] AS broken,
     parts, CASE WHEN documents > 1 THEN 'several documents in one' WHEN was = built THEN 'same'
-      WHEN built IS NULL THEN 'gone' WHEN broken = [] THEN 'known' WHEN was IS NULL THEN 'new' ELSE 'differs' END AS why
+      WHEN built IS NULL THEN 'gone' WHEN broken = [] THEN 'known' WHEN was IS NULL THEN 'new' ELSE 'differs' END AS why{kept_moves}
   FROM (SELECT coalesce(after.place_id, before.place_id) AS place_id, coalesce(before.pnu, after.pnu) AS pnu,
       documents, was, built, {kept} AS kept,
       [part FOR part IN list_sort(list_distinct(list_concat(json_keys(was), json_keys(built))))
-        IF json_extract(was, '$.' || part) IS DISTINCT FROM json_extract(built, '$.' || part)] AS parts
+        IF json_extract(was, '$.' || part) IS DISTINCT FROM json_extract(built, '$.' || part)] AS parts{moves}
     FROM before FULL JOIN after ON after.place_id = before.place_id
     WHERE left(coalesce(after.pnu, before.pnu), 2) IN (SELECT left(pnu, 2) FROM after))),
 unlike AS (SELECT DISTINCT place_id FROM compared WHERE why IN ('gone', 'new', 'differs')),
@@ -181,7 +185,7 @@ SELECT left(compared.pnu, 2) AS sido, CASE WHEN why = 'new' AND place_id IN (FRO
     WHEN place_id IS NOT NULL THEN why WHEN compared.pnu IN (FROM ended) THEN 'gone, its lot ended since'
     ELSE 'gone, its number has no place' END AS why, nullif(anew, []) AS anew, nullif(renamed, []) AS renamed,
   CASE why WHEN 'differs' THEN broken WHEN 'known' THEN parts END AS parts,
-  count(*) AS places, min(compared.pnu, 5) AS sample
+  count(*) AS places{summed}, min(compared.pnu, 5) AS sample
 FROM compared LEFT JOIN reasons USING (place_id) GROUP BY ALL ORDER BY sido, why, places DESC, anew, renamed, parts"""
 
 
