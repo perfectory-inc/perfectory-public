@@ -11,10 +11,10 @@
     "target_file_bytes": 536870912,
     "target_file_bytes_reason": "512 MB: the Iceberg default and the size Netflix targets. Below roughly 128 MB the per-file cost of finding, opening and reading a footer starts to outweigh the rows inside; above about 1 GB a file stops splitting across workers.",
     "trigger_small_file_count": 10,
-    "trigger_small_file_fraction": 0.25,
+    "trigger_small_file_fraction": 0.01,
     "partial_progress_max_commits": 10,
     "partial_progress_reason": "A compaction commits its file groups in up to this many commits instead of one, so a group that fails (an R2 connection reset, 2026-10-15) keeps the groups already rewritten; the next run takes the rest.",
-    "trigger_reason": "Compaction rewrites every byte it touches, so running it on a healthy table costs real money for no gain. Run when at least 10 files sit under a quarter of the target size. Apache Amoro triggers at 40 fragments; ours is lower because our tables are smaller and our loads are less frequent."
+    "trigger_reason": "Compaction rewrites every byte it touches, so running it on a healthy table costs real money for no gain. Run when at least 10 files sit under a hundredth of the target size. A build writes a partitioned table in files of 9 to 20 MB, one for each run it sorted, and its next build would undo their merging: what is worth merging is the small files the changes of a day leave. Apache Amoro triggers at 40 fragments; ours is lower because our tables are smaller and our loads are less frequent."
   },
   "snapshot_expiry": {
     "retain_days": 30,
