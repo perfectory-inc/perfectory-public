@@ -2,6 +2,7 @@ import { corsHeaders, parseAllowedOrigins, preflight, withCors } from "@perfecto
 import { type EditionSource, editionPolicy, forgetEdition, heldEdition, servedEdition } from "@perfectory/edge-worker/edition";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
+import documents from "./documents.json";
 import {
   answerCacheResponse,
   answerCacheUrl,
@@ -53,6 +54,9 @@ const mediaPath = new RegExp(`^/(?:${mediaPolicy.path_pattern})$`);
 const markedPath = new RegExp(`^/(?:${mediaPolicy.marked.path_pattern})$`);
 /// The collected originals kept in the served folder that the edge does not serve, by the digest of their file name's hash.
 const originalFiles = new Set<string>(originals.files);
+/// A document in the served folder is served only where it is named, so one nobody listed stays shut (documents.json).
+const documentPath = /^media\/display\/.*\.(?:pdf|hwpx?)$/;
+const namedDocuments = new Set<string>(documents.files);
 /// The display sizes a listing photo is served at, by the options its address names: each contract width in each format
 /// that reaches it, written as Cloudflare's own transformation URLs write them.
 const photoSizes = new Map<string, RequestInitCfPropertiesImage>(
@@ -542,7 +546,7 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   if (marked) return photoFile(bucket, url);
   const key = url.pathname.slice(1);
   // Asked before the edge cache, which may still hold a copy.
-  if (await isOriginal(key)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  if (await isShut(key)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   const cacheRequest = new Request(url.toString());
   if (request.method === "GET") {
     const cached = await caches.default.match(cacheRequest);
@@ -562,11 +566,12 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   return response;
 }
 
-/// Whether a media key names a collected original (originals.json).
-async function isOriginal(key: string): Promise<boolean> {
+/// Whether the edge keeps a stored file to itself: a collected original (originals.json), or a document nobody named.
+async function isShut(key: string): Promise<boolean> {
   const hash = key.slice(key.lastIndexOf("/") + 1, key.lastIndexOf("."));
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(hash)));
-  return originalFiles.has(Array.from(digest.subarray(0, 6), (byte) => byte.toString(16).padStart(2, "0")).join(""));
+  const name = Array.from(digest.subarray(0, 6), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return originalFiles.has(name) || (documentPath.test(key) && !namedDocuments.has(name));
 }
 
 /// The version of a listing photo's marker, `null` while no published listing names the photo. R2 gives every write of an

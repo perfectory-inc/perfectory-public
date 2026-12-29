@@ -102,6 +102,23 @@ describe("the parcel edge serves content-addressed media", () => {
 		}
 	});
 
+	it("serves a document of the display folder only where documents.json names it, and a picture anywhere", async () => {
+		if (runtime === undefined) throw new Error("Miniflare did not start");
+		const bucket = await runtime.getR2Bucket(BINDING);
+		const named = `media/display/sha256/${"8".repeat(64)}.pdf`;
+		const unnamed = ["pdf", "hwp", "hwpx"].map((extension) => `media/display/sha256/${HASH}.${extension}`);
+		for (const key of [named, ...unnamed]) await bucket.put(key, new Uint8Array([0x25, 0x50, 0x44, 0x46]));
+		for (const method of ["GET", "HEAD"]) {
+			expect((await get(named, { method })).status).toBe(200);
+			expect((await get(KEY, { method })).status).toBe(200);
+			for (const key of unnamed) {
+				const response = await get(key, { method });
+				expect(response.status, key).toBe(404);
+				expect(response.headers.get("cache-control")).toBe("no-store");
+			}
+		}
+	});
+
 	it("does not serve the old media root", async () => {
 		expect((await get(`onbid/media/sha256/${HASH}.jpg`)).status).toBe(404);
 	});
