@@ -504,7 +504,7 @@ fn count(connection: &Connection, rows: &str) -> anyhow::Result<u64> {
 /// Whether a place takes the rows of `set` under one of its numbers: the one it shows when the source wrote it. A table
 /// whose key holds the lot says what the lot is, so where a source still carries a lot under its former number beside
 /// the new one, those rows are the older word and not more rows. An SQL that asks which number was written settles it
-/// itself: a price of an earlier year stands under the number the lot had then.
+/// itself: a price of an earlier year, or a move of before the renumbering, stands under the number the lot had then.
 fn one_number_a_place(set: &RowSet) -> anyhow::Result<bool> {
     if set.prepared.is_some() || set.reads.contains(&"pnu") {
         return Ok(false);

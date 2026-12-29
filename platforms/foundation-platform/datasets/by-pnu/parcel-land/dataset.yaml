@@ -28,10 +28,11 @@ reads:
   forests:
     table: silver.land_forest_ledger
     columns: [land_category, area_m2, ownership_kind_code, ownership_kind_name, co_owner_count]
+  # 시군구가 바뀐 필지의 그 전 이동을 원천이 새 번호 쪽에 옮기지 않기도 한다. 두 쪽을 합쳐야 이력이 다 있어 번호도 읽는다.
   transfers:
     table: silver.land_transfer_history
     columns:
-      [transfer_history_seq, parcel_history_seq, reason_code, reason, moved_at, erased_at, land_category, area_m2, closure_seq]
+      [pnu, transfer_history_seq, parcel_history_seq, reason_code, reason, moved_at, erased_at, land_category, area_m2, closure_seq]
   land_rights:
     table: silver.land_right_registration
     columns:
