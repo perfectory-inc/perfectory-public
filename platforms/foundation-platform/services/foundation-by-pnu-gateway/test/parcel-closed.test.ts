@@ -36,8 +36,8 @@ const list = (lane: ServedLane, closedRevision?: number) =>
     base_generation: 1,
     pnu_prefix_length: 5,
     patches: [],
-    ...(closedRevision === undefined ? {} : { closed_revision: closedRevision }),
     section_packs: {
+      ...(closedRevision === undefined ? {} : { closed_revision: closedRevision }),
       schema_version: packPolicy.manifest_section_packs_schema_version,
       format_version: packPolicy.format_version,
       unit_prefix_length: packPolicy.unit_prefix_length,
