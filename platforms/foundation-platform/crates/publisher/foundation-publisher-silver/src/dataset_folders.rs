@@ -418,10 +418,6 @@ static FOLDERS: [Folder; 46] = [
                 "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
                 include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
             ),
-            (
-                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json",
-                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"),
-            ),
         ],
     ),
     Folder::new(
@@ -618,10 +614,6 @@ static FOLDERS: [Folder; 46] = [
                 "datasets/functions/onbid_json_text.sql",
                 include_str!("../../../../datasets/functions/onbid_json_text.sql"),
             ),
-            (
-                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json",
-                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"),
-            ),
         ],
     ),
     Folder::new(
@@ -655,10 +647,6 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/functions/onbid_json_text.sql",
                 include_str!("../../../../datasets/functions/onbid_json_text.sql"),
-            ),
-            (
-                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json",
-                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json"),
             ),
         ],
     ),
