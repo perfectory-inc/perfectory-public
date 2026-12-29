@@ -56,7 +56,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
-    time::Duration,
 };
 
 use anyhow::{bail, ensure, Context};
@@ -1002,9 +1001,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let settings = Settings::from_env()?;
     let declaration = read_declaration(&settings.declaration)?;
     let contracts = validate(&declaration)?;
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()?;
+    let http =
+        foundation_publisher_core::lakehouse_rest_catalog::asking_again(&settings.catalog_url)?;
     let jwt = settings.token(&http).await?;
     // The catalog this run opens with the same client attaches this token, not one of its own.
     foundation_publisher_core::lakehouse_rest_catalog::keep_token(

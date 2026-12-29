@@ -1083,6 +1083,13 @@ impl IcebergRestCatalog {
                     message: format!("HTTP {status}"),
                     retry_after,
                 },
+                // Lakekeeper's answer when R2 did not give the table's short-lived credential.
+                RetryDecision::NotRetryable if status == StatusCode::PRECONDITION_FAILED => {
+                    AttemptError::Retryable {
+                        message: format!("HTTP {status}"),
+                        retry_after: None,
+                    }
+                }
                 RetryDecision::NotRetryable => {
                     AttemptError::Fatal(outbound_http_infrastructure::OutboundHttpError::new(
                         format!("Iceberg REST load table failed with status {status}"),
