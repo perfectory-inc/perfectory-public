@@ -86,19 +86,28 @@ def land(zone="Z", moves=(1,), rights=(), more=0, years=None):
     price = {"price_per_m2": 5, "base_year": 2026, "base_month": 1, "announced_date": None}
     return (json.dumps([{"zone_code": zone}]), json.dumps({"area_m2": 1.0}), None, None,
             json.dumps(price | ({"history": [{"base_year": 2026 - year} for year in range(years)]} if years else {})),
-            json.dumps([{"history_seq": move} for move in moves]),
-            json.dumps([{"right_serial_no": f"{right:04}", "dong_name": ""} for right in rights]), len(rights) + more,
+            json.dumps([{"history_seq": move, "moved_at": move % 10, "reason_code": "20", "reason": "R"} for move in moves]),
+            json.dumps([{"right_serial_no": f"{right:04}", "dong_name": "", "ho_name": f"{right % 1000}"} for right in rights]),
+            len(rights) + more,
             json.dumps([{"zone_code": "R"}]) if years else None, json.dumps([]))
 
 
 LAND_COLUMNS = ("zonings_json", "characteristics_json", "forest_ledger_json", "legal_dong_json", "price_json",
                 "transfer_history_json", "land_rights_json", "land_right_total", "regulations_json", "road_addresses_json")
 # The place's row read today and the one built: alike, an event told anew, an event lost, the zoning told otherwise, a
-# right past the 200 a document tells, a right lost before them.
+# right past the 200 a document tells, a right lost before them; of two lots renumbered since, whose moves and rights the
+# source counts anew, one told whole and one without a move and a right.
 LANDS = {"1": (land(), land(years=2)), "2": (land(), land(moves=(2, 1), years=1)), "3": (land(moves=(1, 2)), land()),
          "4": (land(), land(zone="Y", moves=(1, 2))),
          "5": (land(rights=(1, 900)), land(rights=range(200), more=5)),
-         "6": (land(rights=(1, 5)), land(rights=range(6, 206), more=5))}
+         "6": (land(rights=(1, 5)), land(rights=range(6, 206), more=5)),
+         "7": (land(moves=(1, 2), rights=(1, 2)), land(moves=(11, 12), rights=(1001, 1002))),
+         "8": (land(moves=(1, 2), rights=(1, 2)), land(moves=(11,), rights=(1001,)))}
+
+
+def numbered(lot, at):
+    """The number of a lot of LANDS in the documents read today (0) and in those built (1)."""
+    return f"99999{'30201' if lot in '78' and not at else '10201'}1000{lot}0000"
 
 
 def created(schema, table, document, rows):
@@ -151,9 +160,9 @@ class TheDocumentsReadTodayAndThoseBuiltByPlace(unittest.TestCase):
             engine.execute(f"CREATE TABLE {schema}.parcel_profile (pnu VARCHAR, place_id VARCHAR, version_seq INTEGER, "
                            f"row_state VARCHAR, {' JSON, '.join(LAND_COLUMNS)} JSON)")
             engine.executemany(f"INSERT INTO {schema}.parcel_profile VALUES ({', '.join('?' * 14)})", [
-                (f"99999102011000{lot}0000", f"L{lot}" if at else None, 1, None, *rows[at]) for lot, rows in LANDS.items()])
+                (numbered(lot, at), f"L{lot}" if at else None, 1, None, *rows[at]) for lot, rows in LANDS.items()])
         engine.executemany("INSERT INTO lakehouse.gold.place_number VALUES (?, ?, 1, NULL)",
-                           [(f"99999102011000{lot}0000", f"L{lot}") for lot in LANDS])
+                           {(numbered(lot, at), f"L{lot}") for lot in LANDS for at in (0, 1)})
 
         def read(queries):
             answers = []
@@ -173,14 +182,15 @@ class TheDocumentsReadTodayAndThoseBuiltByPlace(unittest.TestCase):
                 self.assertRaisesRegex(contract_judge.NotCounted, "gold.parcel_ownership: Catalog Error"):
             document_comparison.ask(read, log=lines.append)
         *told, lands = [json.loads(line.removeprefix("document_comparison: ")) for line in lines]
-        self.assertEqual(lands, {"table": "gold.parcel_profile", "sido": "99", "places": 6, "with_a_plan": 2,
-                                 "with_regulations": 2, "with_road_addresses": 0, "with_a_price": 6,
+        self.assertEqual(lands, {"table": "gold.parcel_profile", "sido": "99", "places": 8, "with_a_plan": 2,
+                                 "with_regulations": 2, "with_road_addresses": 0, "with_a_price": 8,
                                  "with_several_years": 1, "most_years": 2})
         self.assertIn({"table": "gold.parcel_register_master", "why": "none of them is built yet"}, told)
         self.assertEqual({(row["why"], *(row["parts"] or [])): [pnu[14] for pnu in row["sample"]]
                           for row in told if row["table"] == "gold.parcel_profile"}, {
             ("same",): ["1"], ("known", "transfers"): ["2"], ("differs", "transfers"): ["3"],
-            ("differs", "zonings"): ["4"], ("known", "right_total", "rights"): ["5"], ("differs", "rights"): ["6"]})
+            ("differs", "zonings"): ["4"], ("known", "right_total", "rights"): ["5"], ("differs", "rights"): ["6"],
+            ("known", "rights", "transfers"): ["7"], ("differs", "right_total", "rights", "transfers"): ["8"]})
         told = [row for row in told if row["table"] not in ("gold.parcel_profile", "gold.parcel_register_master")]
         energy_use, demolished, permitted, shared = (f"gold.parcel_{name}" for name in (
             "energy_use", "demolition", "building_permit", "sub_parcel"))

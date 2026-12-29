@@ -37,6 +37,9 @@ OWNER = ["co_owner_serial_no", "ownership_kind_code", "ownership_kind_name", "st
          "co_owner_count"]
 REPORT = ["demolition_kind_name", "demolition_start_date", "demolition_end_date", "demolition_loss_date",
           "building_count"]
+# What a move and a right are told by under any number of their lot: under a new one the source counts them anew and
+# tells what came of them since.
+MOVE, UNIT = ["moved_at", "reason_code", "reason"], ["dong_name", "floor_name", "ho_name", "room_name"]
 LAND = "gold.parcel_profile"
 LAND_DOCUMENT = """to_json({'zonings': CAST(zonings_json AS JSON), 'characteristics': CAST(characteristics_json AS JSON),
     'forest_ledger': CAST(forest_ledger_json AS JSON), 'legal_dong': CAST(legal_dong_json AS JSON),
@@ -49,6 +52,10 @@ def right_order(right):
     """Where `right` stands among a document's, which tells the first 200 alone."""
     names = ["right_serial_no", "dong_name", "floor_name", "ho_name", "room_name"]
     return f"[coalesce(name, '') FOR name IN json_extract_string({right}, {names})]"
+
+
+WITHIN = f"""json_array_length(built, '$.rights') < 200
+            OR {right_order("r")} <= {right_order("json_extract(built, '$.rights[#-1]')")}"""
 
 
 # {table: (its document, {part of it: when it may be told otherwise though each source row hangs where it did})}: SQL
@@ -77,12 +84,15 @@ DOCUMENTS = {
         "records", REPORT, f"list_count(json_extract_string(r, {REPORT})) > 0")}),
     # Its transfers and rights are held one by one since 2026-12-26, where several had one key: each told before is told.
     LAND: (LAND_DOCUMENT, {
-        "transfers": "list_has_all(json_extract(built, '$.transfers[*]'), json_extract(was, '$.transfers[*]'))",
+        "transfers": f"""list_has_all(json_extract(built, '$.transfers[*]'), json_extract(was, '$.transfers[*]'))
+          OR before.pnu <> after.pnu
+            AND list_has_all({told("built", "transfers", MOVE)}, {told("was", "transfers", MOVE)})""",
         "right_total": """CAST(json_extract(was, '$.right_total') AS BIGINT)
           < CAST(json_extract(built, '$.right_total') AS BIGINT)""",
-        "rights": f"""list_has_all(json_extract(built, '$.rights[*]'), [r FOR r IN json_extract(was, '$.rights[*]')
-          IF json_array_length(built, '$.rights') < 200
-            OR {right_order("r")} <= {right_order("json_extract(built, '$.rights[#-1]')")}])"""}),
+        "rights": f"""list_has_all(json_extract(built, '$.rights[*]'),
+            [r FOR r IN json_extract(was, '$.rights[*]') IF {WITHIN}])
+          OR before.pnu <> after.pnu
+            AND list_has_all({told("built", "rights", UNIT)}, {told("was", "rights", UNIT, WITHIN)})"""}),
 }
 FOLDERS = {"gold.parcel_energy_use": "energy", "gold.parcel_register_master": "register-masters",
            "gold.parcel_building_permit": "building-permits", "gold.parcel_sub_parcel": "sub-parcels",
