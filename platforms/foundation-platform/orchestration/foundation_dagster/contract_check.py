@@ -10,7 +10,7 @@ import json
 import subprocess
 from functools import partial
 
-from foundation_dagster import (building_comparison, collect_lane, deals_comparison, document_comparison, door_comparison,
+from foundation_dagster import (building_comparison, collect_lane, document_comparison, door_comparison,
                                 free_text_numbers, papers_named, personal_number_count, register_links, shown_files,
                                 unplaced_titles)
 
@@ -22,7 +22,7 @@ ONCE = {door_comparison.NUMBERS: door_comparison.ask, unplaced_titles.TITLES: un
         document_comparison.ASKED_WITH: document_comparison.ask, register_links.REGISTER: register_links.ask,
         personal_number_count.ASKED_WITH: personal_number_count.ask, shown_files.ASKED_WITH: shown_files.ask,
         papers_named.ASKED_WITH: papers_named.ask,
-        **deals_comparison.ONCE, **building_comparison.ONCE, **free_text_numbers.ONCE}
+        **building_comparison.ONCE, **free_text_numbers.ONCE}
 
 
 def writers():
