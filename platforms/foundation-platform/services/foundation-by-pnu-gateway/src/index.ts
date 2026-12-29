@@ -114,8 +114,6 @@ interface ServingPlan {
   fingerprint: string;
   /// The section packs the lane serves from; a manifest without them is an outage.
   packs?: PackPlan;
-  /// The newest revision of the closed file whose cases none of the packs' documents names (`closedPlaces`).
-  closedRevision: number;
 }
 
 /// A canonical request: the key (a PNU, or a PNU and the lane's key suffix), and
@@ -213,13 +211,10 @@ function parseManifest(raw: unknown, lane: ServedLane = OWN): ServingPlan | null
     patches.push({ generation, prefixes: new Set(prefixes as string[]) });
   }
   const newest = patches[0];
-  const closedRevision = manifest.closed_revision ?? 0;
-  if (typeof closedRevision !== "number") return null;
   const plan: ServingPlan = {
     base: manifest.base_generation,
     prefixLength,
     patches,
-    closedRevision,
     fingerprint: `${lane.cacheScope}${newest === undefined ? `v${manifest.base_generation}` : `v${manifest.base_generation}p${newest.generation}`}`,
   };
   if (manifest.section_packs === undefined) return plan;
@@ -393,12 +388,11 @@ async function packResponse(
   allowed: ReadonlySet<string>,
   timing: { started: number } | null,
   closing: Promise<Closed | null>,
-  closedRevision = 0,
 ): Promise<Response> {
   const closed = await closing;
   if (closed === null) return withCors(outageResponse("closed-unavailable"), origin, allowed);
   if (closed.lanes.has(plan.lane.name)) return withCors(outageResponse("closed", 403), origin, allowed);
-  const notServed = closedPlaces(closed, plan.lane.name, closedRevision);
+  const notServed = closedPlaces(closed, plan.lane.name, plan.closedRevision);
   const paused = PAUSED.get(plan.lane.name) ?? 0;
   if (plan.sections.some((section) => section.generation <= paused)) {
     return withCors(outageResponse("paused", 403), origin, allowed);
@@ -791,7 +785,7 @@ async function laneAnswer(
     const recorded = stored === null || !("body" in stored) ? null : parseManifest(await stored.json().catch(() => null), lane);
     if (recorded?.packs === undefined) return missing();
     const state = { ...recorded.packs, fingerprint: `${recorded.packs.fingerprint}-preview-h-${workerVersion(env) ?? "local"}` };
-    return packResponse(request, reads, state, canonical, origin, allowed, timing, closing, recorded.closedRevision);
+    return packResponse(request, reads, state, canonical, origin, allowed, timing, closing);
   }
 
   let plan: ServingPlan;
@@ -815,7 +809,7 @@ async function laneAnswer(
   }
   if (packs === undefined) return withCors(outageResponse("no-section-packs"), origin, allowed);
   // The per-PNU edge copy is the member itself under the pack plan's fingerprint (packResponse).
-  return packResponse(request, reads, packs, canonical, origin, allowed, timing, closing, plan.closedRevision);
+  return packResponse(request, reads, packs, canonical, origin, allowed, timing, closing);
 }
 
 /// The request path's pure steps, run once per isolate at startup: global scope
