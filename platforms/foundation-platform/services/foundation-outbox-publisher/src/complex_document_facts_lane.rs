@@ -258,8 +258,8 @@ fn source(file: &Attachment, notices: &HashMap<i64, Row>) -> JsonValue {
     source
 }
 
-/// The excerpts a reader's line names: the industries' and the tables'.
-fn excerpts_of(line: &JsonValue) -> BTreeSet<&str> {
+/// The parts of a reader's line that each name the notice's file they were read in, and an excerpt of it.
+fn parts_of(line: &JsonValue) -> impl Iterator<Item = &JsonValue> {
     let ended = line["before"].as_array().and_then(|before| before.last());
     [
         Some(line),
@@ -269,19 +269,35 @@ fn excerpts_of(line: &JsonValue) -> BTreeSet<&str> {
     ]
     .into_iter()
     .flatten()
-    .filter_map(|part| part[EXCERPT]["sha256"].as_str())
-    .collect()
 }
 
-/// Stores the excerpts of `lines` where the edge serves documents from, each once, before the rows that name them.
+/// The excerpts a reader's line names: the industries' and the tables'.
+fn excerpts_of(line: &JsonValue) -> BTreeSet<&str> {
+    parts_of(line)
+        .filter_map(|part| part[EXCERPT]["sha256"].as_str())
+        .collect()
+}
+
+/// Stores the excerpts of `lines` where the edge serves documents from, each once, before the rows that name them, and
+/// nothing else: not a page the reader withheld, which no line names, nor a notice's own file.
 async fn store_excerpts<'a>(
     lines: impl Iterator<Item = &'a JsonValue>,
     folder: &Path,
     prefix: &ObjectKeyPrefix,
     storage: &dyn ObjectStorageService,
 ) -> anyhow::Result<()> {
-    let named: BTreeSet<&str> = lines.flat_map(excerpts_of).collect();
+    let lines: Vec<&JsonValue> = lines.collect();
+    let whole: BTreeSet<&str> = lines
+        .iter()
+        .flat_map(|line| parts_of(line))
+        .filter_map(|part| part["sha256"].as_str())
+        .collect();
+    let named: BTreeSet<&str> = lines.iter().flat_map(|line| excerpts_of(line)).collect();
     for sha256 in named {
+        ensure!(
+            !whole.contains(sha256),
+            "the reader's excerpt {sha256} is the notice's own file"
+        );
         let path = folder.join(format!("{sha256}.{}", EXCERPT_FORMAT.extension()));
         let bytes =
             std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
@@ -985,6 +1001,43 @@ mod tests {
         store().await?;
         let key = format!("media/document/sha256/{}.pdf", named.as_str());
         assert!(storage.read_object_sha256(&key).await?.is_some());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_page_withheld_and_a_notices_own_file_are_not_among_the_documents(
+    ) -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = root.path().join("store");
+        let storage = FileObjectStorage::new(&store)?;
+        let prefix = ObjectKeyPrefix::parse("media")?;
+        let left = |bytes: &[u8]| -> anyhow::Result<String> {
+            let name = Sha256Hex::of(bytes).as_str().to_owned();
+            std::fs::write(root.path().join(format!("{name}.pdf")), bytes)?;
+            Ok(name)
+        };
+        let shown = left(b"%PDF-1.7 the pages that may be shown")?;
+        let (withheld, notice) = (left(b"%PDF-1.7 withheld")?, left(b"%PDF-1.7 a notice")?);
+        // One notice whose table may be shown and whose industries' page may not, and one nothing of which may.
+        let lines = [
+            json!({"sha256": notice, EXCERPT: {"sha256": shown},
+                   INDUSTRY_PAGE: {"sha256": notice, EXCERPT: null}}),
+            json!({"sha256": withheld, EXCERPT: null}),
+        ];
+        store_excerpts(lines.iter(), root.path(), &prefix, &storage).await?;
+        let documents = || -> anyhow::Result<Vec<String>> {
+            std::fs::read_dir(store.join("media/document/sha256"))?
+                .map(|file| Ok(file?.file_name().to_string_lossy().into_owned()))
+                .collect()
+        };
+        assert_eq!(documents()?, [format!("{shown}.pdf")]);
+        let whole = json!({"sha256": notice, EXCERPT: {"sha256": notice}});
+        assert!(
+            store_excerpts([&whole].into_iter(), root.path(), &prefix, &storage)
+                .await
+                .is_err()
+        );
+        assert_eq!(documents()?, [format!("{shown}.pdf")]);
         Ok(())
     }
 
