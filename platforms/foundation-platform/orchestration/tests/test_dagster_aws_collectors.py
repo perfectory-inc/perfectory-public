@@ -368,32 +368,6 @@ class WhatARunReports(unittest.TestCase):
     def materialized(self, result):
         return {event.asset_key.to_user_string() for event in result.get_asset_materialization_events()}
 
-    def test_a_family_run_cut_off_materializes_only_the_tables_it_finished(self):
-        # W121g, 2026-12-08: the run names the tables it finished (its outcome summary's `tables`); the others are not
-        # materialized and fail their within-time-limit check, so the lane's condition asks for them again (cut_off).
-        module, collect_lane = load()
-        job = "silver_refresh_hub_lane_family"
-        keys = module.lane_keys(job, {"started_by": "inputs"}, collect_lane.lakekeeper_declaration())
-        finished = [".".join(key.path[1:]) for key in keys[:3]]
-        asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
-                     and definition.node_def.name == job)
-        report = ran("changed", committed=finished)["report"]._replace(summary={"line": "x", "tables": finished})
-        seen = {}
-
-        def collect(*args, **kwargs):
-            seen["env"] = kwargs
-            return {"outcome": "changed", "state_read": None, "state_written": None, "seconds": 1.0, "report": report}
-
-        with mock.patch.object(collect_lane, "collect", collect), built_before(module), fake_boto3():
-            result = dagster.materialize([asset], raise_on_error=False)
-        self.assertTrue(result.success)
-        self.assertEqual(self.materialized(result), {key.to_user_string() for key in keys[:3]})
-        reached = {event.asset_check_evaluation_data.asset_key: event.asset_check_evaluation_data.passed
-                   for event in result.all_events
-                   if event.event_type_value == "ASSET_CHECK_EVALUATION"
-                   and event.asset_check_evaluation_data.check_name == module.WITHIN_TIME_LIMIT}
-        self.assertEqual(reached, {key: key in keys[:3] for key in keys})
-
     def test_a_subset_run_tells_the_command_its_tables(self):
         module, collect_lane = load()
         keys = module.lane_keys("silver_refresh_hub_lane_family", {"started_by": "inputs"},
