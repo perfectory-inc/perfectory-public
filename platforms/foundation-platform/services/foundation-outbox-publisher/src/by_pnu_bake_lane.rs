@@ -72,7 +72,10 @@ use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::industrial_complex_gold_profile_store::{ProfileObjectStore, ProfileStoreConfig};
+use crate::{
+    closings_left_out,
+    industrial_complex_gold_profile_store::{ProfileObjectStore, ProfileStoreConfig},
+};
 use foundation_shared_kernel::settings;
 
 mod follow;
@@ -364,12 +367,12 @@ impl Lane {
         };
         // A cut bake of a Gold older than the place release starts over from the head.
         let pinned = match pinned {
-            Some(gold) if self.behind_the_places(&gold)?.is_none() => Some(gold),
+            Some(gold) if self.behind_the_tables(&gold)?.is_none() => Some(gold),
             _ => None,
         };
         let gold = pinned.clone().unwrap_or_else(|| head.clone());
         if pinned.is_none() {
-            if let Some(why) = self.behind_the_places(&gold)? {
+            if let Some(why) = self.behind_the_tables(&gold)? {
                 self.log(&format!(
                     "waiting: {why}; it bakes once its Gold is rebuilt"
                 ));
@@ -433,7 +436,7 @@ impl Lane {
                 ),
             ];
             env.extend(self.change_paths(&delta)?);
-            self.publish(&env, findings)?;
+            self.publish(env, &gold, findings)?;
             findings.served_snapshot = Some(gold.clone());
             self.log(&format!(
                 "published: the served packs now reflect Gold snapshot {gold}; nothing was baked"
@@ -600,7 +603,7 @@ impl Lane {
         self.log(&format!(
             "complete: {documents} documents and {tombstones} tombstones; publishing"
         ));
-        self.publish(&publish_env, findings)?;
+        self.publish(publish_env, &gold, findings)?;
         findings.served_snapshot = Some(gold.clone());
         let withheld: Vec<String> = shards
             .iter()
@@ -668,6 +671,27 @@ impl Lane {
             }
         ));
         Ok(held)
+    }
+
+    /// Why the lane may not bake `gold` yet: it was built from older places, or holds a sale closed since
+    /// (which may stand at a place no one closed); `None` when it may.
+    fn behind_the_tables(&self, gold: &str) -> anyhow::Result<Option<String>> {
+        if let Some(why) = self.behind_the_places(gold)? {
+            return Ok(Some(why));
+        }
+        Ok(self
+            .left_out(gold)?
+            .filter(|left_out| left_out.through < left_out.last)
+            .map(|_| format!("Gold {gold} was built before the last closing")))
+    }
+
+    /// Which closings `gold` leaves out; `None` for a lane whose documents hold no sale.
+    fn left_out(&self, gold: &str) -> anyhow::Result<Option<closings_left_out::LeftOut>> {
+        block_on(closings_left_out::left_out(
+            self.lane,
+            gold.parse()?,
+            &self.work.join("closings"),
+        ))
     }
 
     /// Why the lane may not bake `gold` yet, when it was built from an older place release than the
@@ -1011,13 +1035,22 @@ impl Lane {
     /// The publish, and what it warmed: right after the switch the publish reads every served unit
     /// through the live hostname and reports it here, for the
     /// `heads_warm` check. A report it could not write leaves the counts as they were.
+    ///
+    /// The list it writes says up to which closing its documents leave every closed sale out, and the doors open what
+    /// those sales had closed.
     fn publish(
         &self,
-        env: &[(String, OsString)],
+        mut env: Vec<(String, OsString)>,
+        gold: &str,
         findings: &mut pipes::Findings,
     ) -> anyhow::Result<()> {
         let report = self.work.join("warm-report.json");
-        let mut env = env.to_vec();
+        if let Some(left_out) = self.left_out(gold)? {
+            env.push((
+                self.env("CLOSED_REVISION"),
+                left_out.through.to_string().into(),
+            ));
+        }
         env.push((self.env("PACK_WARM_REPORT_PATH"), report.clone().into()));
         self.step(
             &format!("publish-{}-by-pnu-section-packs", self.lane.name()),

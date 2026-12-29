@@ -69,7 +69,8 @@ artifact, where a worker reads them with gh.
   no other check takes such a word. `past_editions` names the editions older than those the table holds that the run of a
   Silver lane by release sets under them, changing no current row (collect_lane.PAST_EDITIONS_TAG): months (YYYYMM), or
   days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row
-  (contract_check.py). A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
+  (contract_check.py). `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
+  columns of silver.public_closing (public_closing.py), and waits for no approval. A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. `retry` (a run's id), with its reason alone, runs a failed run of the owner's approved plan once more
@@ -162,7 +163,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, refetch, release_read, run_usage, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -1024,7 +1025,7 @@ def launch_run(args, context):
                       "(prefix), which publishes nothing: a bake starts by its inputs")
     try:
         back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args) \
-            | contract_check.run_config(lane, args)
+            | contract_check.run_config(lane, args) | public_closing.run_config(lane, args)
     except ValueError as error:
         raise Refused(str(error)) from None
     stages, edition = edition_stage(lane, args, collector)
@@ -1097,7 +1098,7 @@ def launch_run(args, context):
         # Its ceiling is priced on demand already (collect_lane.hourly_usd).
         tags[collect_lane.RUN_TASK_KWARGS_TAG] = json.dumps(
             {"capacityProviderStrategy": context.contract["ecs"]["long_run_capacity_provider_strategy"]})
-    if approved:
+    if approved or lane == public_closing.NAME:  # what must close waits for no code version's approval
         tags[collect_lane.APPROVED_TAG] = reason.strip()
     if verify is not None:
         tags[collect_lane.VERIFY_SIDO_TAG] = verify
@@ -1122,7 +1123,9 @@ def launch_run(args, context):
               "runConfigData": config,
               "executionMetadata": {"tags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}}
     run = launched(graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}, job)
-    yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags, "config": config}
+    # What was closed or opened stays in the run and the table, out of this check's output.
+    yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags,
+           **({} if lane == public_closing.NAME else {"config": config})}
 
 
 # launch-training's two mutations, each with the field it answers in: a backfill of the training's assets, and a
@@ -1773,7 +1776,7 @@ CHECKS = {
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "last_sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
                                 "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables",
-                                "retry")),
+                                "retry", *public_closing.WORDS)),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators, has_built), ()),

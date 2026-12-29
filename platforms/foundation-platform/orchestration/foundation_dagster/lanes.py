@@ -995,7 +995,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                      **edition_lane.commit_environment(context.instance, job_id, lane,
                                                        lane_code_version(job_id, lane, granted))}
             extra[collect_lane.CANDIDATE_BRANCHES_ENV] = candidates
-            extra.update(sido_partitions.environment(lane, partitions, config.sido))
+            extra.update(sido_partitions.environment(lane, partitions, config.sido, config.request))
             extra.update(probed or code_environment(context.instance, key, versions, partitions))
             if "task" in lane:
                 # The lane's whole command runs in its own task (W135: the tile bakes' tools are only in the tiles
