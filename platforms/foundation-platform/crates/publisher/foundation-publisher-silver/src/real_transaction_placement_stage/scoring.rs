@@ -5,11 +5,12 @@
 //! (the 토지이동이력 row whose `[moved_at, erased_at)` holds the day, a closed parcel too; a parcel no
 //! row names, by its land register row) and every bundle (parcels of one 법정동·산 sold by
 //! 소유권이전 on one day, their areas summed), each with its main buildings' titles (사용승인 years,
-//! floor areas and their sum; a bundle's or site's every member's). A parcel is told by its `lot` (`registers.sql`): its
-//! place, whatever number a register wrote it under. A pair's weight is the sum of its comparisons'
-//! log2(m/u), each comparison the first of its levels whose SQL holds (Splink's own `CASE`); a
-//! deal's probabilities are normalised over its candidates. The best candidate is linked when the
-//! band of its probability measured a precision whose Wilson low end reaches `precision_bar`
+//! floor areas and their sum; a bundle's or site's every member's). A parcel is told by its `lot`
+//! (`registers.sql`): its place, whatever number a register wrote it under, and it is looked for at
+//! each number it had. A pair's weight is the sum of its comparisons' log2(m/u), each comparison the
+//! first of its levels whose SQL holds (Splink's own `CASE`); a deal's probabilities are normalised
+//! over its candidates. The best candidate is linked when the band of its probability measured a
+//! precision whose Wilson low end reaches `precision_bar`
 //! (coordinator 2026-12-18: the band's measurement decides, not a probability per dataset);
 //! otherwise the candidates at or over `candidate_floor` nothing on record contradicts are listed, and
 //! one that is alone and likely is the deal's `sole` one. Every row carries the precision
@@ -23,6 +24,7 @@ use anyhow::{ensure, Context as _};
 use serde_json::Value;
 
 use super::LOT_BIN;
+use crate::kind_versions_stage::fill;
 
 /// The grade of a scored row.
 pub const SCORED_GRADE: &str = "inferred_score";
@@ -342,10 +344,10 @@ sites AS (
   GROUP BY h.lots, h.b, h.e HAVING count(*) = len(h.lots) AND count(DISTINCT h.dong || h.mtn) = 1
 )";
 
-/// A parcel's versions: its 토지이동이력 rows one state at a time (a parcel no row names, by its land
-/// register row), today's zone, and the 법정동·산·본번 of the number each row was written under, the 법정동
-/// carried to the current code (`score_candidates`' singles).
-const VERSIONS_TABLE: &str = "CREATE OR REPLACE TABLE score_versions AS
+/// A parcel's states, one at a time of each `@of@`: its 토지이동이력 rows (a parcel no row names, by its
+/// land register row), today's zone, and the 법정동·산·본번 of the number each row was written under, the
+/// 법정동 carried to the current code.
+const STATES_TABLE: &str = "CREATE OR REPLACE TABLE @table@ AS
 WITH hist AS (
   SELECT lot, pnu, land_category, area_m2, TRY_CAST(moved_at AS DATE) AS valid_from,
          coalesce(TRY_CAST(nullif(erased_at, '9999-12-31') AS DATE), DATE '9999-12-31') AS valid_to,
@@ -357,34 +359,37 @@ bare AS (
          false AS from_history
   FROM land WHERE lot IS NOT NULL AND lot NOT IN (SELECT lot FROM hist)
 ),
--- One row a day: a history issued again under a new number says each day twice.
+said AS (
+  SELECT r.*, coalesce(x.current_code, substr(r.pnu, 1, 10)) AS dong
+  FROM (SELECT * FROM hist UNION ALL BY NAME SELECT * FROM bare) r
+  LEFT JOIN crosswalk x ON x.old_code = substr(r.pnu, 1, 10)
+),
+-- One row a day: a history issued again under a new code says each day twice.
 states AS (
-  SELECT * FROM (SELECT * FROM hist UNION ALL BY NAME SELECT * FROM bare)
-  QUALIFY row_number() OVER (PARTITION BY lot, valid_from ORDER BY valid_to DESC, area_m2, land_category, pnu) = 1
+  SELECT * FROM said
+  QUALIFY row_number() OVER (PARTITION BY @of@, valid_from ORDER BY valid_to DESC, area_m2, land_category, pnu) = 1
 ),
 -- One state at a time: a later row's moved_at ends the one before. The register's erased_at
 -- leaves rows open beside each other, and a parcel counted twice halves its probability.
 turns AS (
-  SELECT * REPLACE (least(valid_to, coalesce(lead(valid_from) OVER (PARTITION BY lot ORDER BY valid_from),
+  SELECT * REPLACE (least(valid_to, coalesce(lead(valid_from) OVER (PARTITION BY @of@ ORDER BY valid_from),
                                              DATE '9999-12-31')) AS valid_to)
   FROM states
 )
 SELECT v.lot, v.pnu, v.land_category AS jimok, v.area_m2 AS area, v.valid_from, v.valid_to, v.from_history,
        z.zone_name_1 AS zone, TRY_CAST(z.data_reference_date AS DATE) AS zone_as_of,
-       coalesce(x.current_code, substr(v.pnu, 1, 10)) AS dong, substr(v.pnu, 11, 1) AS mtn,
-       TRY_CAST(substr(v.pnu, 12, 4) AS INTEGER) AS bon
+       v.dong, substr(v.pnu, 11, 1) AS mtn, TRY_CAST(substr(v.pnu, 12, 4) AS INTEGER) AS bon
 FROM turns v
 LEFT JOIN (SELECT lot, any_value(zone_name_1 ORDER BY data_reference_date DESC NULLS LAST, pnu) AS zone_name_1,
                   max(data_reference_date) AS data_reference_date
            FROM land GROUP BY lot) z ON z.lot = v.lot
-LEFT JOIN crosswalk x ON x.old_code = substr(v.pnu, 1, 10)
 WHERE v.valid_from < v.valid_to;
 ";
 
 /// The candidates, once per placement: `score_versions` (a parcel's 지목, area and range of days,
-/// today's zone), `score_sold` (its sale days), `score_titles` (its main buildings' 사용승인 years and
-/// floor areas) and `score_candidates` (every version, bundle and register's site, with the newest
-/// sale day the file holds).
+/// today's zone), `score_numbers` (the same of each number the parcel had), `score_sold` (its sale
+/// days), `score_titles` (its main buildings' 사용승인 years and floor areas) and `score_candidates`
+/// (every version of a number, bundle and register's site, with the newest sale day the file holds).
 ///
 /// Reads `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`, `erased_at`), `land` (`pnu`,
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `ownership` (`pnu`,
@@ -417,8 +422,13 @@ pub fn candidates_sql(scoring: &Scoring) -> String {
     } else {
         "  SELECT NULL::VARCHAR AS dong, NULL::VARCHAR AS mtn, NULL::DATE AS day, []::VARCHAR[] AS lots WHERE false\n"
     };
+    // A bundle and a site read a parcel's one state of the day. A parcel alone is looked for at each number it had: the
+    // register leaves a former number's row open beside the next one's, and the deal is written under either.
+    let states = |table: &str, of: &str| fill(STATES_TABLE, &[("table", table), ("of", of)]);
+    let versions = states("score_versions", "lot");
+    let numbers = states("score_numbers", "lot, dong, substr(pnu, 11)");
     format!(
-        "{VERSIONS_TABLE}CREATE OR REPLACE TABLE score_sold AS
+        "{versions}{numbers}CREATE OR REPLACE TABLE score_sold AS
   SELECT lot, list(DISTINCT TRY_CAST(ownership_changed_on AS DATE)) AS sold_on FROM ownership
   WHERE ownership_change_reason IN ({causes}) AND TRY_CAST(ownership_changed_on AS DATE) IS NOT NULL
   GROUP BY lot;
@@ -444,7 +454,7 @@ WITH singles AS (
          v.bon, v.bon AS bon_max, v.area, v.zone, v.jimok, s.sold_on, v.valid_from, v.valid_to,
          CASE WHEN v.from_history THEN v.valid_from END AS area_as_of, v.zone_as_of,
          t.years, t.floors, t.floor_sum
-  FROM score_versions v LEFT JOIN score_sold s USING (lot) LEFT JOIN score_titles t USING (lot)
+  FROM score_numbers v LEFT JOIN score_sold s USING (lot) LEFT JOIN score_titles t USING (lot)
 ),
 sets AS (
 {pairs}{triples}),
@@ -593,11 +603,15 @@ weighed AS (
        {weight} AS _w
   FROM pairs
 ),
+-- A parcel whose two numbers fall under one mask is one candidate, by the one that fits best.
+once AS (
+  SELECT * FROM weighed QUALIFY row_number() OVER (PARTITION BY row_id, lots ORDER BY _w DESC, candidate) = 1
+),
 summed AS (
   SELECT *, count(*) OVER (PARTITION BY row_id) AS _n,
          coalesce(sum(pow(2, _w)) FILTER (WHERE _w >= {floor:?}) OVER (PARTITION BY row_id), 0) AS _sum,
          row_number() OVER (PARTITION BY row_id ORDER BY _w DESC, candidate) AS _rank
-  FROM weighed
+  FROM once
 ),
 probable AS (
   SELECT *, ({q:?} / _n) * pow(2, _w) / (({q:?} / _n) * _sum + (1 - {q:?})) AS _p
