@@ -20860,6 +20860,102 @@
       },
       "current_table": "silver.media_paper_check__current"
     },
+    "silver.public_closing": {
+      "table_name": "silver.public_closing",
+      "physical_format": "Parquet",
+      "serving_role": "Canonical",
+      "current_row_predicate": null,
+      "current_row_latest": {
+        "key": [
+          "subject"
+        ],
+        "newest_first": [
+          "revision"
+        ],
+        "removal_column": "row_state",
+        "keep_ties": false
+      },
+      "current_rows_sql": "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY subject ORDER BY revision DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')",
+      "row_versions": {
+        "kind": "latest_per_key"
+      },
+      "columns": [
+        {
+          "name": "revision",
+          "logical_type": "long",
+          "required": true
+        },
+        {
+          "name": "row_state",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "subject",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "kind",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "court_office_code",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "case_no",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "cltr_mng_no",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "lane",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "place_id",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "file_hash",
+          "logical_type": "string",
+          "required": false
+        },
+        {
+          "name": "recorded_at_utc",
+          "logical_type": "timestamp",
+          "required": true
+        },
+        {
+          "name": "run_id",
+          "logical_type": "string",
+          "required": true
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "subject"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "append_only",
+        "one revision per run_id"
+      ],
+      "load": {
+        "unit": "run",
+        "column": "run_id"
+      },
+      "current_table": "silver.public_closing__current"
+    },
     "silver.building_permit_district_zone": {
       "table_name": "silver.building_permit_district_zone",
       "physical_format": "Parquet",
