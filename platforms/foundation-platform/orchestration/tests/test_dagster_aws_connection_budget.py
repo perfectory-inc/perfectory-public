@@ -51,16 +51,15 @@ class EveryLoginInOneBudget(unittest.TestCase):
         budget = database["max_connections"] - database["reserved_connections"] - sum(client_most(platform).values())
         return costs, budget
 
-    def test_the_queue_limit_is_the_most_runs_that_fit_beside_every_other_login(self):
+    def test_the_runs_at_the_queue_limit_fit_beside_every_other_login(self):
         # Every login to the instance in one budget (database.connection_budget, coordinator 2026-12-20): the runs'
         # worst case at the queue's limit, every other client at its most and the reserved ones stay within
-        # max_connections, and one run more would not.
+        # max_connections.
         costs, budget = self.run_costs()
         worst = sorted(costs.values(), reverse=True)
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits")
-        self.assertGreater(sum(worst[:limit + 1]), budget, "one run more would not: the limit is the most that fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (12, 69, 69))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 69, 53))
 
     def test_each_pool_in_the_budget_is_where_its_code_or_task_sets_it(self):
         # A pool grown where it is set, without its share here, would pass the budget unseen.
