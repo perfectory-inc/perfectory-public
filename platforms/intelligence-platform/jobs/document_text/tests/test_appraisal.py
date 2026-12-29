@@ -23,22 +23,43 @@ class PagesTest(unittest.TestCase):
     def shown(self, *texts, picture=0.0):
         return pages_to_show(list(texts), [picture] * len(texts))
 
-    def test_who_a_page_tells_of_is_asked_as_the_caller_says(self):
-        terms = "입찰보증금은 온비드 지정계좌에 입금하여야 합니다."
-        self.assertEqual(self.shown(terms), [])
-        self.assertEqual(pages_to_show([terms, ""], [0.0, 0.0], lambda _: False), [1])
+    def test_a_page_not_known_is_left_out_whatever_it_says(self):
+        self.assertEqual(self.shown(OPINION, "본건 토지의 형상은 대체로 평탄함."), [1])
 
-    def test_a_name_alone_holds_no_page_back(self):
+    def test_an_owners_name_alone_holds_no_page_back(self):
         self.assertEqual(
             self.shown(COVER, TABLE, OPINION, MAP, PHOTO), [1, 2, 3, 4, 5]
         )
+        for said in ("소유자 홍길동", "제시목록상 소유자가 임꺽*으로 등재되어 있음"):
+            self.assertEqual(self.shown(OPINION + "\n" + said), [1], said)
+
+    def test_a_page_that_speaks_of_who_lives_there_is_left_out_named_or_not(self):
         for said in (
-            "소유자 홍길동",
-            "제시목록상 소유자가 임꺽*으로 등재되어 있음",
+            "세대주 임꺽정 전입일 2099. 1. 2",
+            "전 입 세 대 : 없음",
+            "전입세대확인서상 세대주는 임꺽정으로 등록되어 있음",
+            "본건에 거주 중인 임꺽정",
+            "공유자 임꺽정이 점유하고 있음",
             "임차인 임꺽정이 점유 중임",
-            "세대주 임꺽정 전입일 2020. 1. 2",
+            "임차권자 임꺽정",
+            "홍** 2099-01-02 동거인",
+        ):
+            self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)
+
+    def test_a_neighbourhood_and_a_thing_are_not_who_lives_there(self):
+        for said in (
+            "거주환경, 주거환경 조성상태",
+            "감정평가에 관한 규칙에 의거 주된 방법으로",
+            "점유 및 사용부분",
+            "다세대주택",
+            "구조물의 하중",
         ):
             self.assertEqual(self.shown(OPINION + "\n" + said), [1], said)
+
+    def test_only_a_notice_says_where_its_money_goes(self):
+        terms = "입찰보증금은 온비드 지정계좌에 입금하여야 합니다."
+        self.assertEqual(self.shown("공매공고\n" + terms), [1])
+        self.assertEqual(self.shown(OPINION + "\n" + terms), [])
 
     def test_a_number_that_is_a_persons_holds_its_page_back(self):
         for said in (
@@ -47,8 +68,8 @@ class PagesTest(unittest.TestCase):
             "생년월일 1959. 1. 1",
             "성명 합성인\n1959. 1. 1",
             "주 민 등 록 번 호",
-            "임차인 연락처 010-0000-0000",
-            "HP 010 0000 0000",
+            "연락처 010-9999-0000",
+            "HP 010 9999 0000",
             "계좌번호",
             "예금주 홍길동",
             "국민은행 : 000-000-000000",
@@ -63,6 +84,7 @@ class PagesTest(unittest.TestCase):
             "TEL 02-0000-0000",
             "평가서번호 : 가상209901-01-001",
             "법인등록번호 110111-0999999",
+            "연락처 010-0000-0000",
             "기준시점 2099. 1. 1",
         ):
             self.assertEqual(self.shown(OPINION + "\n" + said), [1], said)

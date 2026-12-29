@@ -7,7 +7,7 @@
       "id": "silver-media-paper-check",
       "type": "silver_table",
       "title": "공매·경매 서류 검사",
-      "description": "감정평가서와 공고 첨부를 파일(sha256)마다 한 번 끝까지 읽은 결과(shown·withheld·unread)와 읽은 쪽 수, 스캔된 쪽 수, 규칙의 판을 쌓는다. shown 이면 화면이 여는 파일(shown_sha256)을 함께 적는다: 서류 그 자체이고, 감정평가서는 내도 되는 쪽만 모은 새 파일이다. 화면에 싣는 문서는 그 파일의 주소만 적는다. 줄이 없는 파일은 아직 검사하지 않은 것이라 싣지 않는다.",
+      "description": "감정평가서와 공고 첨부를 파일(sha256)마다 한 번 끝까지 읽은 결과(shown·withheld·unread)와 읽은 쪽 수, 스캔된 쪽 수, 규칙의 판을 쌓는다. shown 이면 화면이 여는 파일(shown_sha256)을 함께 적는다: 내도 되는 갈래로 확인된 쪽만 떼어 낸 파일이다. 화면에 싣는 문서는 그 파일의 주소만 적는다. 줄이 없는 파일은 아직 검사하지 않은 것이라 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "catalog": "lakekeeper",
@@ -15,6 +15,7 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/media_paper_check_lane.rs",
         "platforms/intelligence-platform/jobs/document_text/document_text/paper_check.py",
         "platforms/intelligence-platform/jobs/document_text/document_text/appraisal.py",
+        "platforms/intelligence-platform/jobs/document_text/document_text/page_kind.py",
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ]
     }
