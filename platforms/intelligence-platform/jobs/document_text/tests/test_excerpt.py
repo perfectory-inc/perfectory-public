@@ -96,13 +96,12 @@ class ExcerptTest(unittest.TestCase):
             self.assertNotIn("-c", run.call_args.args[0])
 
     def test_a_picture_left_fine_is_seen(self) -> None:
-        def page(*pictures: tuple[tuple[int, int, int, int], tuple[int, int]]) -> unittest.mock.Mock:
-            drawn = [unittest.mock.Mock(**{"get_bounds.return_value": at, "get_px_size.return_value": size}) for at, size in pictures]
-            return unittest.mock.Mock(**{"get_objects.return_value": drawn})
+        def drawn(*pictures: tuple[tuple[int, int, int, int], tuple[int, int]]) -> list[unittest.mock.Mock]:
+            return [unittest.mock.Mock(**{"get_bounds.return_value": at, "get_px_size.return_value": size}) for at, size in pictures]
 
-        self.assertTrue(excerpt.is_coarse(page()))
-        self.assertTrue(excerpt.is_coarse(page(((0, 0, 248, 331), (331, 248)))))
-        self.assertFalse(excerpt.is_coarse(page(((0, 0, 248, 331), (248, 331)), ((0, 0, 248, 331), (1200, 1600)))))
+        self.assertTrue(excerpt.is_coarse(drawn()))
+        self.assertTrue(excerpt.is_coarse(drawn(((0, 0, 248, 331), (331, 248)))))
+        self.assertFalse(excerpt.is_coarse(drawn(((0, 0, 248, 331), (248, 331)), ((0, 0, 248, 331), (1200, 1600)))))
 
     def test_a_crash_on_one_file_is_that_files_and_a_refusal_is_told(self) -> None:
         for code, told in ((-11, None), (1, subprocess.CalledProcessError)):
