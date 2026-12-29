@@ -110,11 +110,9 @@ fn a_sido_s_range_bounds_its_keys_and_the_last_one_is_open() -> anyhow::Result<(
     Ok(())
 }
 
-/// The whole table's commit, as a 시도's: a new reference date on most of its documents is no unexplained change, and a
-/// change of what most of them say of the same date is refused. What the code explains is never counted.
-#[test]
-fn a_table_committed_whole_admits_a_new_reference_date_alone() -> anyhow::Result<()> {
-    let base = versions::Base {
+/// A head of a hundred rows.
+fn hundred_rows() -> versions::Base {
+    versions::Base {
         snapshot_id: 1,
         version_seq: 1,
         pins: BTreeMap::new(),
@@ -123,12 +121,53 @@ fn a_table_committed_whole_admits_a_new_reference_date_alone() -> anyhow::Result
         served_edition: None,
         current_records: 100,
         fingerprint: (0, 0),
+    }
+}
+
+/// A place that ended takes its row with it: only the rows of the places that stand can be lost.
+#[test]
+fn a_table_is_held_to_the_rows_of_the_places_that_stand() -> anyhow::Result<()> {
+    let left = |ended: u64| {
+        let diff = versions::Diff {
+            removed: 5,
+            ended,
+            ..versions::Diff::default()
+        };
+        whole_table_bounds(
+            "gold.parcel_sub_parcel",
+            Some(&hundred_rows()),
+            (95, &diff),
+            0.01,
+            None,
+            || Ok(None),
+            || Ok(0),
+        )
+    };
+    assert_eq!(left(5)?, None);
+    let refused = left(3).err().map(|why| why.to_string());
+    assert!(
+        refused
+            .as_ref()
+            .is_some_and(|why| why.contains("fewer than the 96 its 97")),
+        "{refused:?}"
+    );
+    Ok(())
+}
+
+/// The whole table's commit, as a 시도's: a new reference date on most of its documents is no unexplained change, and a
+/// change of what most of them say of the same date is refused. What the code explains is never counted.
+#[test]
+fn a_table_committed_whole_admits_a_new_reference_date_alone() -> anyhow::Result<()> {
+    let base = hundred_rows();
+    let changed = versions::Diff {
+        changed: 90,
+        ..versions::Diff::default()
     };
     let bounds = |explained: Option<&str>, advanced: &dyn Fn() -> anyhow::Result<u64>| {
         whole_table_bounds(
             "gold.unit_official_price",
             Some(&base),
-            (100, 90),
+            (100, &changed),
             0.01,
             None,
             || Ok(explained.map(str::to_owned)),
