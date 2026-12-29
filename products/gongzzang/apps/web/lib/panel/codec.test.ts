@@ -89,14 +89,14 @@ describe("g1Codec", () => {
     ["listing:0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f.summary", false],
   ])("knows the land of %s: %s", (address, known) => {
     const name = "9999900501107370000";
-    const parsed = g1Codec.deserialize(address.replace("%", name));
+    const parsed = g1Codec.deserialize(address.replaceAll("%", name));
     expect(parsed.ok && landOf(parsed.value)).toBe(known ? name : undefined);
   });
 
   it.each(["parcel:%.summary", "building:%-loose.summary"])(
     "rejects an id of another registry in %s",
     (entry) => {
-      const r = g1Codec.deserialize(entry.replace("%", "01a0136d-2b3c-7e61-8f90-a1b2c3d4e5f6"));
+      const r = g1Codec.deserialize(entry.replaceAll("%", "01a0136d-2b3c-7e61-8f90-a1b2c3d4e5f6"));
       expect(r).toEqual({ ok: false, error: ParseError.IdPatternViolation });
     },
   );
