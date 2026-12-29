@@ -58,6 +58,22 @@ class PersonTest(unittest.TestCase):
         ):
             self.assertFalse(person.at_home(column + text), text)
 
+    def test_a_list_of_whose_the_land_is_tells_their_homes(self) -> None:
+        for text in (
+            "토지 소유자 비고\n주소 성 명 지분\n9 합성동 999-9 대 99 99 합성아파트",
+            "[붙임] 토지등의 세목과 그 소유자 및 관계인의 성명·주소",
+            "9 합성동 999-9 답 99 서울특별시 합성구 합성로99길, 103동 404호(합성동, 합성아파트) 김합성 -",
+            "경기도 합성시 합성로 99 김합성 1/2\n경기도 합성시 합성로 88 이합성 1/2",
+        ):
+            self.assertTrue(person.at_home(text), text)
+        for text in (
+            "매수인의 성명(상호), 주소 및 연락처 등이 변경된 때에는",
+            "사업시행자의 명칭 및 주소와 대표자의 성명",
+            "경기도 합성시 합성로 99 주차장\n경기도 합성시 합성로 88 주차장",
+            "소재지 경기도 합성시 합성동 99-9 101동 404호 소유자 김합성",
+        ):
+            self.assertFalse(person.at_home(text), text)
+
     def test_a_days_shape_near_a_name_is_a_birth_date_whatever_it_is_called(self) -> None:
         for text in (
             "성명 합성인\n1959. 1. 1\n합성시",
