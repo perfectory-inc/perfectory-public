@@ -623,7 +623,8 @@ async fn run_by_sido(
                  or no section: nothing was appended"
             );
             let range = built_range(connection, sido, named.is_some())?;
-            let sido_diff = versions::diff(connection, &commit, &range)?;
+            let mut sido_diff = versions::diff(connection, &commit, &range)?;
+            sido_diff.ended = versions::ended(connection, place_door::SERVED)?;
             let sido_renumbered = versions::renumbered(
                 connection,
                 &commit,
@@ -726,7 +727,11 @@ async fn run_by_sido(
             if let Verdict::Refused(why) = judge(
                 table.as_str(),
                 Some(sido.as_str()),
-                (rows_before, rows_after, sido_diff.keys()),
+                (
+                    rows_before.saturating_sub(sido_diff.ended),
+                    rows_after,
+                    sido_diff.keys(),
+                ),
                 max_loss,
                 sido_renumbered.as_ref(),
                 || Ok(explained.clone()),
@@ -927,7 +932,7 @@ async fn run_by_sido(
     let recorded_explanation = whole_table_bounds(
         table.as_str(),
         base.as_ref(),
-        (current_records, diff.keys()),
+        (current_records, &diff),
         max_loss,
         renumbered.as_ref(),
         || Ok(moved_whole.clone()),

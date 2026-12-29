@@ -42,7 +42,8 @@ pub(crate) enum Verdict {
 }
 
 /// The bounds on a commit of `table`, or of its 시도 `sido`, against the
-/// `rows_before` current rows it starts from: it may not hold fewer than `max_loss` allows, nor change
+/// `rows_before` current rows it starts from (those of places that ended since left out, `Diff::ended`): it may not
+/// hold fewer than `max_loss` allows, nor change
 /// more keys than [`changed_key_share`] admits unless `explain` (asked once the rows are kept) says
 /// why. A changed key a renumbering only re-issued (`renumbered`, [`Renumbered`]) is not counted, nor, when the rest
 /// are too many and nothing explains them, one whose document moved on to a later reference period (`advanced`, which

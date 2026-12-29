@@ -41,10 +41,10 @@ def place(number, edition=FIRST):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"parcel:{number}:{day(edition)}"))
 
 
-# What the first edition draws, and what each later one changes. A 시도 may lose one place in a hundred, so it has more.
+# What the first edition draws, and what each later one changes. More than one place in a hundred of 99 ends: no row was lost.
 WOODLAND, MERGED_INTO, LACKED = lot(STANDS, 5, ledger=2), lot(STANDS, 1), lot(STANDS, 7)
 DRAWN = [*(lot(dong, main) for dong in RENUMBERED for main in (1, 2, 3)), WOODLAND,
-         *(lot(STANDS, main) for main in (1, 2, 3, 4, *range(6, 101)))]
+         *(lot(STANDS, main) for main in (1, 2, 3, 4, *range(6, 61)))]
 KEPT = [*((SECOND, lot(old, main), lot(new, main), "code_change_official") for old, new in RENUMBERED.items() for main in (1, 2, 3)),
         (SECOND, lot(STANDS, 4), lot(STANDS, 104), "jibun_change"),
         (THIRD, WOODLAND, lot(STANDS, 5), METHOD),
