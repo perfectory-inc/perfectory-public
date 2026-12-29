@@ -509,6 +509,16 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         assert_eq!(of(offices[0]).await?, "stopped");
         let third = load(&admin).await?;
         assert_eq!(of(offices[0]).await?, "closed");
+        // Two loads from before they named their file count as they did; one of them and a named one may be one file.
+        for (named, said) in [("NULL", "closed"), ("CASE WHEN id = $1 THEN office_watermark END", "stopped"), ("office_watermark", "closed")] {
+            sqlx::query(&format!(
+                "UPDATE member.real_estate_broker_lookup_load SET office_file = {named} WHERE id <= $1"
+            ))
+            .bind(third)
+            .execute(&admin)
+            .await?;
+            assert_eq!(of(offices[0]).await?, said, "{named}");
+        }
         for (district, name, said) in [("99997", "합성 남의 사무소", "closed"), ("99998", "합성중개사무소", "stopped")] {
             sqlx::query(
                 "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, \
