@@ -16,6 +16,8 @@
     "min_ttl_seconds": 0,
     "default_ttl_seconds": 0,
     "max_ttl_seconds": 31536000,
+    "media_ttl_seconds": 120,
+    "media_ttl_reason": "A public file at /media/ or its sizes at /cdn-cgi/image/ is held here at most this long, whatever its immutable Cache-Control says: a file the closed file names (r2-connections public_closing) is refused by its Worker within the hold, and no copy here outlives it by more. After it CloudFront asks again and Cloudflare answers from its own copy; a browser still keeps a file its year.",
     "key_headers": [
       "Origin",
       "Access-Control-Request-Method",

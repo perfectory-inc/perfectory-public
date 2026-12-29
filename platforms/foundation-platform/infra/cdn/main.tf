@@ -116,6 +116,8 @@ locals {
   }
   # Every front's path behaviours, in order: the photo paths of a photo host first (CloudFront takes the first
   # behaviour that matches, and /media/* would match a listing photo's sizes), then each door's paths.
+  # The public files and their sizes, which may be closed (contract cache.media_ttl_seconds).
+  media_paths = ["/media/*", local.photo_path_pattern]
   behaviours = {
     for name, front in local.fronts : name => concat(
       flatten([for door_name, door in local.doors : [
@@ -227,12 +229,17 @@ resource "aws_acm_certificate_validation" "front" {
   validation_record_fqdns = [cloudflare_dns_record.front_validation[each.key].name]
 }
 
-resource "aws_cloudfront_cache_policy" "origin" {
-  name        = "perfectory-origin-cache-control"
-  comment     = "The origin's Cache-Control decides"
+# One policy a longest hold: the origin's own for everything it caches, the media's for the public files.
+resource "aws_cloudfront_cache_policy" "kept" {
+  for_each = {
+    origin = { name = "perfectory-origin-cache-control", comment = "The origin's Cache-Control decides", max = local.contract.cache.max_ttl_seconds }
+    media  = { name = "perfectory-media", comment = "A public file, held briefly: it may be closed", max = local.contract.cache.media_ttl_seconds }
+  }
+  name        = each.value.name
+  comment     = each.value.comment
   min_ttl     = local.contract.cache.min_ttl_seconds
   default_ttl = local.contract.cache.default_ttl_seconds
-  max_ttl     = local.contract.cache.max_ttl_seconds
+  max_ttl     = each.value.max
   parameters_in_cache_key_and_forwarded_to_origin {
     enable_accept_encoding_brotli = true
     enable_accept_encoding_gzip   = true
@@ -255,6 +262,11 @@ resource "aws_cloudfront_cache_policy" "origin" {
       }
     }
   }
+}
+
+moved {
+  from = aws_cloudfront_cache_policy.origin
+  to   = aws_cloudfront_cache_policy.kept["origin"]
 }
 
 # What a caching door forwards beyond its cache key (W139b; r2-connections visitor_rate_limit): the visitor's address,
@@ -351,7 +363,7 @@ resource "aws_cloudfront_distribution" "front" {
     compress                   = true
     allowed_methods            = local.doors[each.value.default_door].caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : local.every_method
     cached_methods             = local.doors[each.value.default_door].caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
-    cache_policy_id            = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_cache_policy.origin.id : data.aws_cloudfront_cache_policy.disabled.id
+    cache_policy_id            = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_cache_policy.kept["origin"].id : data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = local.doors[each.value.default_door].caching == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
   }
@@ -369,7 +381,7 @@ resource "aws_cloudfront_distribution" "front" {
       compress                   = true
       allowed_methods            = ordered_cache_behavior.value.cache == "pass-through" ? local.every_method : ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
       cached_methods             = ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
-      cache_policy_id            = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_cache_policy.origin.id : data.aws_cloudfront_cache_policy.disabled.id
+      cache_policy_id            = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_cache_policy.kept[contains(local.media_paths, ordered_cache_behavior.value.path) ? "media" : "origin"].id : data.aws_cloudfront_cache_policy.disabled.id
       origin_request_policy_id   = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : ordered_cache_behavior.value.cache == "pass-through" ? data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id : null
       response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
     }
