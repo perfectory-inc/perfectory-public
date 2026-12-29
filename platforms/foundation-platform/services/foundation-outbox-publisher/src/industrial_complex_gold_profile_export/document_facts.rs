@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{ensure, Context};
-use foundation_shared_kernel::Sha256Hex;
+use foundation_shared_kernel::{decode_provider_html_text, Sha256Hex};
 use lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS;
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
 use serde::{Deserialize, Serialize};
@@ -147,11 +147,12 @@ const SAME_M2: f64 = 1.0;
 const NOTICE_PAGE: &str = "https://www.industryland.or.kr/il/danref/det/";
 
 /// What a reader is told of a notice: its name, number and date, and its page at its publisher. The
-/// attachment itself stays private, so nothing here says which file it is.
+/// attachment itself stays private, so nothing here says which file it is. The publisher's list writes both HTML-escaped.
 fn notice(source: &JsonValue) -> JsonValue {
+    let read = |field: &str| source[field].as_str().map(decode_provider_html_text);
     json!({
-        "notice_number": source["notice_number"],
-        "notice_title": source["notice_title"],
+        "notice_number": read("notice_number"),
+        "notice_title": read("notice_title"),
         "notice_date": source["notice_date"],
         "url": source["notice_sequence"].as_i64().map(|sequence| format!("{NOTICE_PAGE}{sequence}")),
     })
@@ -427,12 +428,11 @@ mod tests {
             ("land_use_area", "land_use", "other_area", "1100.00"),
             ("land_use_area", "land_use", "other_area", "900.00"),
         ] {
-            read[kind]["newer_unread"] =
-                json!({"notice_sequence": 99002, "notice_number": "m", "because": because});
+            read[kind]["newer_unread"] = json!({"notice_sequence": 99002, "notice_number": "m&middot;1", "notice_title": "R&D &middot; t", "because": because});
             assert_eq!(
                 given(&read, area, "p-210001")?[given_as]["newer_unread_notice"],
                 json!({
-                    "notice_number": "m", "notice_title": null, "notice_date": null,
+                    "notice_number": "m·1", "notice_title": "R&D · t", "notice_date": null,
                     "url": "https://www.industryland.or.kr/il/danref/det/99002", "because": because,
                 })
             );
