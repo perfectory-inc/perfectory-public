@@ -45,6 +45,7 @@ pub const SOURCE_CONTRACT: &str =
 const LOTS_SQL: &str = include_str!("rt_molit_silver_stage/lots.sql");
 const COLUMNS_SQL: &str = include_str!("rt_molit_silver_stage/columns.sql");
 const NAMES_SQL: &str = include_str!("rt_molit_silver_stage/names.sql");
+const RESOLVE_SQL: &str = include_str!("rt_molit_silver_stage/resolve.sql");
 /// The acceptance gate the link bound is: its minimum sample of unmasked lots, with its reason, is the
 /// gate's in `acceptance-gates.contract.json`, which the Python load reads too.
 pub const LINK_GATE: &str = "real_transaction_unmasked_lot_link";
@@ -802,7 +803,7 @@ pub fn place_export(
              DROP TABLE deals;
              DROP TABLE {deals};",
             deals = table_name("rt_deals", index),
-            resolve = placement::RESOLVE_SQL,
+            resolve = RESOLVE_SQL,
         ))
         .with_context(|| format!("DuckDB failed to place {}", object.object_key))?;
     let mut grouped = connection.prepare(&link_counts_sql("rt_staged"))?;

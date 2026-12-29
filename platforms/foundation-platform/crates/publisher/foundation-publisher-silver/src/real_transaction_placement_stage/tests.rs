@@ -128,8 +128,9 @@ impl Deal {
     }
 }
 
-/// The tables `place` reads: `deals`, the code pairs, the snapshot, the served `parcels` and their
-/// `land`, `ownership` rows; no titles, no 토지이동이력, no 부속지번, no housing projects and no lineage.
+/// The tables `place` reads: `deals`, the code pairs, the snapshot, the standing `parcels` by the number each shows (its
+/// place is `P-<number>`, born under it) and their `land`, `ownership` rows; no titles, no 토지이동이력, no 부속지번 and no
+/// housing projects.
 pub fn inputs(
     deals: &[String],
     pairs: &[(&str, &str)],
@@ -164,7 +165,9 @@ pub fn inputs(
          INSERT INTO code_changes {pairs}; \
          CREATE TABLE code_names AS SELECT * FROM (VALUES ('{OLD}', '{OLD_NAME}', '존재'), \
            ('{NEW}', '{NEW_NAME}', '존재'), ('{OTHER}', '{OTHER_NAME}', '존재')) AS t(region_cd, full_name, status); \
-         CREATE TABLE parcels AS SELECT * FROM (VALUES {parcels}) AS t(pnu); \
+         CREATE TABLE served AS SELECT 'P-' || pnu AS place_id, left(pnu, 10) AS place_unit, pnu \
+           FROM (VALUES {parcels}) AS t(pnu); \
+         CREATE TABLE place_numbers AS SELECT pnu, place_id, pnu AS shown_pnu FROM served; \
          CREATE TABLE land AS SELECT * FROM (VALUES {land}) \
            AS t(pnu, land_category, area_m2, zone_name_1, data_reference_date); \
          CREATE TABLE land_history (pnu VARCHAR, land_category VARCHAR, area_m2 DOUBLE, moved_at VARCHAR, \
@@ -174,9 +177,7 @@ pub fn inputs(
          CREATE TABLE permits (mgmt_key VARCHAR, pnu VARCHAR, cmplx_nm VARCHAR); \
          CREATE TABLE ownership (pnu VARCHAR, ownership_changed_on VARCHAR, ownership_change_reason VARCHAR, \
            data_reference_date VARCHAR); \
-         INSERT INTO ownership {ownership}; \
-         CREATE TABLE lineage (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, grade VARCHAR, \
-           evidence_kind VARCHAR, evidence_ref VARCHAR);",
+         INSERT INTO ownership {ownership};",
         deals = deals.join(", "),
         pairs = values(pairs, "SELECT * FROM code_changes"),
         parcels = parcels.iter().map(|p| format!("('{p}')")).collect::<Vec<_>>().join(", "),
@@ -203,49 +204,29 @@ pub fn inputs(
     Ok(connection)
 }
 
-/// `(row_key, pnu, place_identity_grade)` of one placed row.
+/// Has the parcel that shows the number `shown` born under another, `former`.
+pub fn had(connection: &Connection, shown: &str, former: &str) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "INSERT INTO place_numbers VALUES ('{former}', 'P-{shown}', '{shown}'); \
+         UPDATE served SET place_unit = left('{former}', 10) WHERE pnu = '{shown}';"
+    ))?;
+    Ok(())
+}
+
+/// A bundle's parcels as `place_lots` lists them.
+fn sold_together(parcels: &[&str]) -> String {
+    json!(parcels).to_string()
+}
+
+/// `(row_key, the number its parcel shows, place_identity_grade)` of one placed row.
 type Placed = (String, Option<String>, Option<String>);
 
 /// Every placed row, sorted.
 fn placed(connection: &Connection) -> anyhow::Result<Vec<Placed>> {
     Ok(connection
-        .prepare("SELECT row_key, pnu, place_identity_grade FROM placed ORDER BY row_key, pnu NULLS LAST")?
+        .prepare("SELECT row_key, substr(place_id, 3), place_identity_grade FROM placed ORDER BY 1, 2 NULLS LAST")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .collect::<Result<_, _>>()?)
-}
-
-#[test]
-fn a_legal_dong_code_change_re_places_a_deal_already_loaded() -> anyhow::Result<()> {
-    // 2098-01: 가동 (OLD) became 신구 가동 (NEW); the served parcels carry the new code only. The deal
-    // was loaded under the old name before the pair was recorded.
-    let factory = pnu(NEW, 12, 0);
-    let deals = [deal("a-1", OLD_NAME, "12", "2098-03-10", 1000.0)];
-    let land = [(factory.clone(), "공장용지", 1000.0)];
-    let before = inputs(&deals, &[], std::slice::from_ref(&factory), &land, &[])?;
-    place(&before, &inference(false))?;
-    let rows = placed(&before)?;
-    assert!(
-        rows.iter()
-            .all(|(_, at, _)| at.as_deref() != Some(factory.as_str())),
-        "without the pair no row is on the factory parcel: {rows:?}"
-    );
-    let after = inputs(
-        &deals,
-        &[(OLD, NEW)],
-        std::slice::from_ref(&factory),
-        &land,
-        &[],
-    )?;
-    place(&after, &inference(false))?;
-    assert_eq!(
-        placed(&after)?,
-        [(
-            "a-1".to_owned(),
-            Some(factory),
-            Some("code_superseded".to_owned())
-        )]
-    );
-    Ok(())
 }
 
 #[test]
@@ -272,14 +253,45 @@ fn an_unmasked_lot_stays_on_its_current_parcel_and_a_masked_one_without_a_model_
     Ok(())
 }
 
-/// `(row_key, pnu, place_tier, place_accuracy, place_lots)` of every scored row, sorted.
+/// A number the parcel had places the deal, and nothing else does.
+#[test]
+fn a_deal_at_a_number_its_parcel_once_had_is_on_the_parcel() -> anyhow::Result<()> {
+    let (moved, stayed) = (pnu(NEW, 12, 0), pnu(OTHER, 7, 0));
+    let deals = [
+        deal("a-1", OLD_NAME, "12", "2098-03-10", 1000.0),
+        deal("a-2", OTHER_NAME, "40", "2098-03-10", 1000.0),
+        // A number no parcel standing today had.
+        deal("a-3", OTHER_NAME, "41", "2098-03-10", 1000.0),
+        // A lot of the retired code whose parcel is not known to have had it: what became of the code does not say.
+        deal("a-4", OLD_NAME, "13", "2098-03-10", 1000.0),
+    ];
+    let land = [(moved.clone(), "공장용지", 1000.0)];
+    let parcels = [moved.clone(), stayed.clone(), pnu(NEW, 13, 0)];
+    let connection = inputs(&deals, &[(OLD, NEW)], &parcels, &land, &[])?;
+    had(&connection, &moved, &pnu(OLD, 12, 0))?;
+    had(&connection, &stayed, &pnu(OTHER, 40, 0))?;
+    place(&connection, &inference(false))?;
+    let exact = Some("code_exact".to_owned());
+    assert_eq!(
+        placed(&connection)?,
+        [
+            ("a-1".to_owned(), Some(moved), exact.clone()),
+            ("a-2".to_owned(), Some(stayed), exact),
+            ("a-3".to_owned(), None, Some("unresolved".to_owned())),
+            ("a-4".to_owned(), None, Some("unresolved".to_owned())),
+        ]
+    );
+    Ok(())
+}
+
+/// `(row_key, the number its parcel shows, place_tier, place_accuracy, place_lots)` of every scored row, sorted.
 type Scored = (String, String, String, f64, Option<String>);
 
 fn scored(connection: &Connection) -> anyhow::Result<Vec<Scored>> {
     Ok(connection
         .prepare(
-            "SELECT row_key, pnu, place_tier, place_accuracy, CAST(place_lots AS VARCHAR) FROM placed \
-             WHERE place_tier IS NOT NULL ORDER BY row_key, pnu",
+            "SELECT row_key, substr(place_id, 3), place_tier, place_accuracy, CAST(to_json(place_lots) AS VARCHAR) \
+             FROM placed WHERE place_tier IS NOT NULL ORDER BY 1, 2",
         )?
         .query_map([], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
@@ -337,9 +349,9 @@ fn a_band_its_truths_left_unmeasured_links_nothing_and_says_so() -> anyhow::Resu
     place(&connection, &inference)?;
     let rows: Vec<(String, String, Option<f64>, String, bool)> = connection
         .prepare(
-            "SELECT pnu, place_tier, place_accuracy, place_accuracy_state, \
+            "SELECT substr(place_id, 3), place_tier, place_accuracy, place_accuracy_state, \
              place_probability > 0.99 AND place_candidate_count = 1 FROM placed \
-             WHERE place_tier IS NOT NULL ORDER BY pnu",
+             WHERE place_tier IS NOT NULL ORDER BY 1",
         )?
         .query_map([], |row| {
             Ok((
@@ -407,7 +419,7 @@ fn parcels_sold_together_are_one_bundle_and_no_deal_spreads_over_its_main_lot() 
         &ownership,
     )?;
     place(&connection, &inference(true))?;
-    let lots = Some(format!("[{first}, {second}]"));
+    let lots = Some(sold_together(&[&first, &second]));
     assert_eq!(
         scored(&connection)?,
         [
@@ -457,7 +469,7 @@ fn a_register_s_site_is_one_bundle_and_a_day_s_bundle_that_is_it_is_not_counted_
         |row| row.get(0),
     )?;
     assert_eq!(candidates, 1);
-    let lots = Some(format!("[{first}, {second}]"));
+    let lots = Some(sold_together(&[&first, &second]));
     assert_eq!(
         scored(&connection)?,
         [
@@ -656,7 +668,7 @@ fn the_training_s_pairs_are_the_pairs_the_scoring_compares() -> anyhow::Result<(
     connection.execute_batch("CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all;")?;
     let pairs: Vec<(String, String, f64, f64)> = connection
         .prepare(&format!(
-            "SELECT dataset_slug, lots[1], area_l, area_r FROM ({}) ORDER BY 2",
+            "SELECT dataset_slug, substr(lots[1], 3), area_l, area_r FROM ({}) ORDER BY 2",
             pairs_sql()
         ))?
         .query_map([], |row| {
@@ -674,48 +686,101 @@ fn the_training_s_pairs_are_the_pairs_the_scoring_compares() -> anyhow::Result<(
 }
 
 #[test]
-fn a_register_ahead_of_the_served_edition_is_read_on_the_served_parcels() -> anyhow::Result<()> {
-    // 가동 (OLD) became 신구 가동 (NEW), and the land and ownership registers moved to the new code
-    // while the served parcels still carry the old one (전남광주통합특별시, 2026-11): the masked deal
-    // written under the new name finds its candidates on the served parcels all the same.
-    let (pick, neighbour, other) = (pnu(OLD, 300, 0), pnu(OLD, 300, 1), pnu(OLD, 301, 0));
-    let ahead = |served: &str| format!("{NEW}{}", &served[10..]);
-    let deals = [deal("m-1", NEW_NAME, "3**", "2098-04-02", 800.0)];
+fn registers_of_two_codes_are_read_on_one_parcel() -> anyhow::Result<()> {
+    // 가동 (OLD) became 신구 가동 (NEW). The land register is of the new code, the ownership register still of the old
+    // one, and the 토지이동이력 says each day under both: the masked deal finds one candidate a parcel, with its sale.
+    let (pick, neighbour, other) = (pnu(NEW, 300, 0), pnu(NEW, 300, 1), pnu(NEW, 301, 0));
+    let before = |shown: &str| format!("{OLD}{}", &shown[10..]);
+    let deals = [deal("m-1", OLD_NAME, "3**", "2098-04-02", 800.0)];
     let land = [
-        (ahead(&pick), "공장용지", 800.0),
-        (ahead(&neighbour), "공장용지", 500.0),
-        (ahead(&other), "공장용지", 900.0),
+        (pick.clone(), "공장용지", 800.0),
+        (neighbour.clone(), "공장용지", 500.0),
+        (other.clone(), "공장용지", 900.0),
     ];
-    let ownership = [(ahead(&pick), "2098-05-01", "소유권이전")];
-    let connection = inputs(
-        &deals,
-        &[(OLD, NEW)],
-        &[pick.clone(), neighbour, other.clone()],
-        &land,
-        &ownership,
-    )?;
+    let ownership = [(before(&pick), "2098-05-01", "소유권이전")];
+    let parcels = [pick.clone(), neighbour, other];
+    let connection = inputs(&deals, &[(OLD, NEW)], &parcels, &land, &ownership)?;
+    for number in [&pick, &before(&pick)] {
+        connection.execute_batch(&format!(
+            "INSERT INTO land_history VALUES ('{number}', '공장용지', 800.0, '2090-01-01', NULL);"
+        ))?;
+    }
+    for parcel in &parcels {
+        had(&connection, parcel, &before(parcel))?;
+    }
     place(&connection, &inference(true))?;
     assert_eq!(
-        placed(&connection)?,
-        [(
-            "m-1".to_owned(),
-            Some(pick.clone()),
-            Some(SCORED_GRADE.to_owned())
-        )]
+        scored(&connection)?,
+        [("m-1".to_owned(), pick, LINKED.to_owned(), 0.995, None)]
     );
-    // The land is left on the served parcels, for the documents.
-    let mut on: Vec<String> = connection
-        .prepare("SELECT pnu FROM land ORDER BY pnu")?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    on.dedup();
-    assert_eq!(on.len(), 3);
-    assert!(on.iter().all(|p| p.starts_with(OLD)), "{on:?}");
-    assert!(on.contains(&other) && on.contains(&pick));
     Ok(())
 }
 
-/// `(row_key, pnu, place_complex_key, place_complex_via)` of one placed row.
+/// A parcel merged into another since was there on the deal's day: the one still standing is not the only parcel the
+/// deal can be on.
+#[test]
+fn a_parcel_gone_since_is_a_candidate_and_no_place() -> anyhow::Result<()> {
+    let (standing, gone) = (pnu(OTHER, 300, 0), pnu(OTHER, 310, 0));
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [(standing.clone(), "공장용지", 800.0)];
+    let of = |sold: &str| -> anyhow::Result<(Vec<Scored>, Vec<Placed>)> {
+        let ownership = [(sold.to_owned(), "2098-05-01", "소유권이전")];
+        let connection = inputs(
+            &deals,
+            &[],
+            std::slice::from_ref(&standing),
+            &land,
+            &ownership,
+        )?;
+        connection.execute_batch(&format!(
+            "INSERT INTO land_history VALUES ('{gone}', '공장용지', 800.0, '2090-01-01', '2098-12-01');"
+        ))?;
+        place(&connection, &inference(true))?;
+        Ok((scored(&connection)?, placed(&connection)?))
+    };
+    // Neither is told apart: the standing one is one of two.
+    let (listed, _) = of(&pnu(OTHER, 999, 0))?;
+    assert_eq!(
+        listed,
+        [(
+            "m-1".to_owned(),
+            standing.clone(),
+            CANDIDATE.to_owned(),
+            0.4,
+            None
+        )]
+    );
+    // The gone one was sold in time: the deal was on it, and is on no parcel today.
+    let (listed, rows) = of(&gone)?;
+    assert!(listed.is_empty(), "{listed:?}");
+    assert_eq!(
+        rows,
+        [("m-1".to_owned(), None, Some("unresolved".to_owned()))]
+    );
+    Ok(())
+}
+
+/// Two entries of one day are one state, and the parcel stands on after them.
+#[test]
+fn a_parcel_whose_history_says_one_day_twice_is_a_candidate_after_it() -> anyhow::Result<()> {
+    let pick = pnu(OTHER, 300, 0);
+    let deals = [deal("m-1", OTHER_NAME, "3**", "2098-04-02", 800.0)];
+    let land = [(pick.clone(), "공장용지", 800.0)];
+    let ownership = [(pick.clone(), "2098-05-01", "소유권이전")];
+    let connection = inputs(&deals, &[], std::slice::from_ref(&pick), &land, &ownership)?;
+    connection.execute_batch(&format!(
+        "INSERT INTO land_history VALUES ('{pick}', '대', 800.0, '2095-01-01', '2095-01-01'), \
+           ('{pick}', '공장용지', 800.0, '2095-01-01', NULL), ('{pick}', '공장용지', 800.0, '2095-01-01', NULL);"
+    ))?;
+    place(&connection, &inference(true))?;
+    assert_eq!(
+        scored(&connection)?,
+        [("m-1".to_owned(), pick, LINKED.to_owned(), 0.995, None)]
+    );
+    Ok(())
+}
+
+/// `(row_key, the number its parcel shows, place_complex_key, place_complex_via)` of one placed row.
 type Linked = (String, Option<String>, Option<String>, Option<String>);
 
 /// An apartment deal no parcel takes is linked to its 주택인허가 project by the first exact key that
@@ -769,7 +834,7 @@ fn an_apartment_deal_no_parcel_takes_is_linked_to_the_one_project_an_exact_key_n
     assert_eq!(counts.complex_linked, 4);
     let rows: Vec<Linked> = connection
         .prepare(
-            "SELECT row_key, pnu, place_complex_key, place_complex_via FROM placed ORDER BY row_key",
+            "SELECT row_key, substr(place_id, 3), place_complex_key, place_complex_via FROM placed ORDER BY row_key",
         )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
         .collect::<Result<_, _>>()?;

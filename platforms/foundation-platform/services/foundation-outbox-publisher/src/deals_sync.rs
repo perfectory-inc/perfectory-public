@@ -13,30 +13,35 @@
 //!
 //! Two more kinds of part say where: [`placed`] holds the deals on parcels inside the industrial complexes, and is
 //! written again when one of the tables it is read from moved; [`mapped`] holds the deals whose lot number is whole at
-//! their parcel's point, of the same years as the files, and is written again when they, the points or the codes moved.
+//! their parcel's point, of the same years as the files, and is written again when they, the points, the codes or the
+//! parcels' numbers moved. A parcel is its place in both: a number becomes one where it is read, by the documents' rules.
 
 mod mapped;
 mod placed;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
-use anyhow::{ensure, Context as _};
+use anyhow::{bail, ensure};
 use foundation_outbox::object_storage::{ServingFile, ServingFileKind, ServingParts, DEAL_YEARS};
 use foundation_publisher_core::code_change;
-use foundation_publisher_silver::duckdb::Connection;
-use foundation_publisher_silver::duckdb_parquet_stage::{
-    table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
+use foundation_publisher_silver::{
+    duckdb::Connection,
+    duckdb_parquet_stage::{
+        with_contract_columns, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
+    },
+    input_source::{InputPins, Source},
+    real_transaction_placement_stage as placement,
 };
 use foundation_shared_kernel::settings;
-use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
     edition_place::EditionPlace,
+    gold_versions_commit::current_pins,
     gold_versions_support::contract as table_contract,
     search_name_index_sync::{
         beside_the_last, copy_pin, index_contract, serving_store, DealYears, IndexContract,
@@ -60,6 +65,10 @@ const YEARS_APART: usize = 2;
 /// The deals a file can say: those with a 법정동, a date and a price.
 const IN_A_FILE: &str =
     "legal_dong_code IS NOT NULL AND deal_date IS NOT NULL AND deal_amount_10k_krw IS NOT NULL";
+
+/// The deals whose lot number the source gives whole (`placement::LOT_MACROS`, which [`years`] makes).
+const WHOLE_LOT: &str =
+    "rt_lot_number(jibun_raw, bonbun) <> '' AND NOT contains(rt_lot_number(jibun_raw, bonbun), '*')";
 
 /// What a file says of each deal so that no request works it out, as SQL columns: the place of its zoning's group,
 /// what it sold and its price of a square metre. `land` says whether the deal is of land alone, as SQL.
@@ -148,6 +157,69 @@ impl KindYears {
     }
 }
 
+/// The tables the files are written from.
+fn inputs(contract: &IndexContract) -> BTreeSet<&str> {
+    let alone = [
+        contract.deals_by_year.source.as_str(),
+        placement::LEGAL_DONG_SOURCE.as_str(),
+    ];
+    alone
+        .into_iter()
+        .chain(mapped::inputs(contract))
+        .chain(placed::inputs(contract))
+        .collect()
+}
+
+/// The snapshot of every one of [`inputs`], and those with the current tables' beside them.
+async fn pins(
+    catalog: &lakehouse_infrastructure::IcebergRestCatalog,
+    contract: &IndexContract,
+) -> anyhow::Result<(ReadFrom, InputPins)> {
+    let mut heads = ReadFrom::new();
+    for table in inputs(contract) {
+        heads.insert(table.to_owned(), copy_pin(catalog, table, "deals").await?);
+    }
+    let mut pins = heads.clone();
+    match current_pins(catalog, &heads).await? {
+        Ok(currents) => pins.extend(currents),
+        Err(unbuilt) => bail!("{unbuilt}: a history is not read in its place"),
+    }
+    Ok((heads, InputPins(pins)))
+}
+
+/// The columns of `table`'s contract as `source` reads it.
+fn read(connection: &Connection, source: &Source<'_>, table: &str) -> anyhow::Result<String> {
+    with_contract_columns(connection, table_contract(table)?, &source.of(table)?)
+}
+
+/// The marker points (`place_id`, `pnu`, `lat`, `lon`) of the places `within` keeps, as SQL.
+fn points(
+    connection: &Connection,
+    contract: &IndexContract,
+    source: &Source<'_>,
+    within: &str,
+) -> anyhow::Result<String> {
+    let points = source.current_rows_sql(
+        connection,
+        table_contract(&contract.parcels.markers)?,
+        &["place_id", "pnu", "marker_lat", "marker_lon"],
+        within,
+    )?;
+    Ok(format!(
+        "SELECT place_id, pnu, round(marker_lat, 6) AS lat, round(marker_lon, 6) AS lon FROM ({points})"
+    ))
+}
+
+/// Leaves `deal_places` (`place_id`, `pnu`, `lat`, `lon`): each place of `place_numbers` with the number it shows and its
+/// point of `points`.
+fn places_at(connection: &Connection, points: &str) -> anyhow::Result<()> {
+    Ok(connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE deal_places AS \
+           SELECT n.place_id, n.shown_pnu AS pnu, p.lat, p.lon \
+           FROM (SELECT DISTINCT place_id, shown_pnu FROM place_numbers) n JOIN ({points}) p USING (place_id);"
+    ))?)
+}
+
 /// Writes the files whose years moved, in the edition of the place registry the run read (`edition_place`).
 ///
 /// # Errors
@@ -156,17 +228,13 @@ impl KindYears {
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
-    let head = copy_pin(&catalog, &contract.deals_by_year.source, "deals").await?;
-    let mut placed_from = ReadFrom::new();
-    for table in placed::inputs(&contract) {
-        let head = copy_pin(&catalog, table, "the deals inside complexes").await?;
-        placed_from.insert(table.to_owned(), head);
-    }
-    let place = EditionPlace::of(DEAL_YEARS, placed_from[&contract.parcels.registry]).await?;
+    let (heads, pins) = pins(&catalog, &contract).await?;
+    let head = heads[&contract.deals_by_year.source];
+    let place = EditionPlace::of(DEAL_YEARS, heads[&contract.parcels.registry]).await?;
     let reads = Reads {
         contract,
-        head,
-        placed_from,
+        heads,
+        pins,
         whole: code_change::whole(code_change::rebuild()?.as_deref()),
         work: settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from),
     };
@@ -194,12 +262,11 @@ pub async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// What a run reads: the deals at `head`, and the tables the deals on parcels are read from at the snapshots of
-/// `placed_from`.
+/// What a run reads: each table at its snapshot of `heads`, which `pins` holds with the current tables' beside them.
 struct Reads {
     contract: IndexContract,
-    head: i64,
-    placed_from: ReadFrom,
+    heads: ReadFrom,
+    pins: InputPins,
     /// Whether every file is written, moved or not.
     whole: bool,
     work: PathBuf,
@@ -216,12 +283,18 @@ impl Reads {
     ) -> anyhow::Result<Option<Value>> {
         let Self {
             contract,
-            head,
-            placed_from,
+            heads,
+            pins,
             whole,
             work,
         } = self;
         let copy = &contract.deals_by_year;
+        let source = Source::Pinned {
+            catalog: LAKEHOUSE_CATALOG,
+            pins,
+        };
+        let of = |table: &str| (table.to_owned(), heads[table]);
+        let placed_from = ReadFrom::from(placed::inputs(contract).map(of));
         let store = serving_store::<YearAbout>(&[], place.clone()).await?;
         let last = store.parts().await?;
         let mut kept = BTreeMap::new();
@@ -231,16 +304,8 @@ impl Reads {
             let duck =
                 DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
             let connection = duck.connection();
-            let pinned = |table: &str, head: i64| -> anyhow::Result<String> {
-                let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(head))?;
-                with_contract_columns(connection, table_contract(table)?, &at)
-            };
-            let source = pinned(&copy.source, *head)?;
             let divided = divided(
-                &pinned(
-                    &contract.regions.codes,
-                    placed_from[&contract.regions.codes],
-                )?,
+                &read(connection, &source, &contract.regions.codes)?,
                 &contract.regions,
             );
             let mut to_map = Vec::new();
@@ -251,9 +316,7 @@ impl Reads {
                 }
                 if on_parcels && years.whole_lots {
                     let mut years = years.clone();
-                    for table in mapped::inputs(contract) {
-                        years.from.insert(table.to_owned(), placed_from[table]);
-                    }
+                    years.from.extend(mapped::inputs(contract).map(of));
                     let part = mapped::part(contract, &years);
                     let held = last.as_ref().and_then(|last| last.parts.get(&part));
                     if let Some(held) = held.filter(|held| !whole && held.about.from == years.from)
@@ -276,26 +339,17 @@ impl Reads {
                 }
             }
             if on_parcels {
-                let read = |table: &str| {
-                    let head = placed_from.get(table).copied().unwrap_or(*head);
-                    pinned(table, head)
-                };
                 moved.extend(mapped::write_files(
-                    connection, contract, &read, to_map, work,
+                    connection, contract, &source, to_map, work,
                 )?);
                 let part = copy.placed.table.clone();
                 let held = last.as_ref().and_then(|last| last.parts.get(&part));
-                if let Some(held) = held.filter(|held| !whole && held.about.from == *placed_from) {
+                if let Some(held) = held.filter(|held| !whole && held.about.from == placed_from) {
                     kept.insert(part, held.clone());
                 } else {
                     let path = work.join(format!("{part}.duckdb"));
-                    let about = placed::write_file(
-                        connection,
-                        contract,
-                        &read,
-                        placed_from.clone(),
-                        &path,
-                    )?;
+                    let about =
+                        placed::write_file(connection, contract, &source, placed_from, &path)?;
                     // The documents, the boundaries and the points each keep to their rows; this only tells a broken reading.
                     ensure!(
                         about.deals > 0 || held.is_none(),
@@ -404,13 +458,15 @@ fn divided(codes: &str, regions: &RegionCopy) -> String {
 fn years(
     connection: &Connection,
     copy: &DealYears,
-    source: &str,
+    source: &Source<'_>,
 ) -> anyhow::Result<Vec<KindYears>> {
+    connection.execute_batch(placement::LOT_MACROS)?;
+    let source = read(connection, source, &copy.source)?;
     let mut years = Vec::new();
     for (kind, dataset_slug) in &copy.kinds {
         let priced = priced(&format!("'{kind}' = 'land'"));
         let mut query = connection.prepare(&format!(
-            "SELECT left(deal_ym, 4) AS y, count(*), epoch_us(max(ingested_at_utc)), count(pnu) > 0, \
+            "SELECT left(deal_ym, 4) AS y, count(*), epoch_us(max(ingested_at_utc)), count(*) FILTER (WHERE {WHOLE_LOT}) > 0, \
                     count(*) FILTER (WHERE standing), count(*) FILTER (WHERE standing AND sold = 'share'), \
                     count(*) FILTER (WHERE standing AND sold = 'unknown'), \
                     count(*) FILTER (WHERE standing AND sold <> 'unknown' AND price_10k_krw_per_m2 IS NULL) \
@@ -450,27 +506,26 @@ fn years(
     Ok(years)
 }
 
-/// The standing deals of `years` in `source`, as SQL.
-fn standing(copy: &DealYears, source: &str, years: &KindYears) -> anyhow::Result<String> {
-    let current = table_contract(&copy.source)?
-        .current_rows_sql_template()
-        .with_context(|| format!("{} keeps no versions per key", copy.source))?
-        .replace(
-            CURRENT_ROWS_COLUMNS,
-            "legal_dong_code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
-             building_use, land_use, jimok, build_year, floor, jibun_raw, pnu, share_dealing_type, cancelled, row_key",
-        )
-        .replace(CURRENT_ROWS_SOURCE, source)
-        .replace(
-            CURRENT_ROWS_FILTER,
-            // As the table's partitions are cut, so the other years' files are not read.
-            &format!(
-                "dataset_slug = '{}' AND deal_ym >= '{}' AND deal_ym < '{}13'",
-                years.dataset_slug, years.first, years.last
-            ),
-        );
+/// The standing deals of `years` in `source` with their `columns`, as SQL.
+fn standing(
+    connection: &Connection,
+    copy: &DealYears,
+    source: &Source<'_>,
+    years: &KindYears,
+    columns: &str,
+) -> anyhow::Result<String> {
+    let current = source.current_rows_sql(
+        connection,
+        table_contract(&copy.source)?,
+        &[columns, "cancelled"],
+        // As the table's partitions are cut, so the other years' files are not read.
+        &format!(
+            "dataset_slug = '{}' AND deal_ym >= '{}' AND deal_ym < '{}13'",
+            years.dataset_slug, years.first, years.last
+        ),
+    )?;
     Ok(format!(
-        "SELECT * FROM ({current}) WHERE NOT coalesce(cancelled, false)"
+        "SELECT {columns} FROM ({current}) WHERE NOT coalesce(cancelled, false)"
     ))
 }
 
@@ -479,22 +534,28 @@ fn standing(copy: &DealYears, source: &str, years: &KindYears) -> anyhow::Result
 fn write_file(
     connection: &Connection,
     copy: &DealYears,
-    source: &str,
+    source: &Source<'_>,
     divided: &str,
     years: KindYears,
     path: &Path,
 ) -> anyhow::Result<YearAbout> {
+    const COLUMNS: &str = "legal_dong_code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
+                           building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type";
     let _ = std::fs::remove_file(path);
     // Smaller row groups than DuckDB's 122,880: a request reads the deals of a few 법정동.
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE standing AS {standing}; \
          ATTACH '{path}' AS deal_part (ROW_GROUP_SIZE 16384); \
-         CREATE TABLE deal_part.{kind} AS \
-           SELECT legal_dong_code, deal_date, deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, \
-                  building_use, land_use, jimok, build_year, floor, jibun_raw, share_dealing_type, {told} \
+         CREATE TABLE deal_part.{kind} AS SELECT {COLUMNS}, {told} \
            FROM standing WHERE {IN_A_FILE} \
            ORDER BY legal_dong_code, deal_date DESC, row_key;",
-        standing = standing(copy, source, &years)?,
+        standing = standing(
+            connection,
+            copy,
+            source,
+            &years,
+            &format!("{COLUMNS}, row_key")
+        )?,
         path = path.to_string_lossy().replace('\'', "''"),
         kind = years.kind,
         told = told_of(&format!("'{}' = 'land'", years.kind))?,
@@ -523,62 +584,73 @@ pub mod tests {
 
     use super::*;
 
+    /// The deals' table, as [`Source::Local`] names it.
+    const DEALS: &str = "silver_real_transaction";
+
     /// The changed codes: one that became another and one that was divided. The deals' own never changed, so it is not here.
     const CODES: &str =
         "(VALUES ('9999920101', 'current'), ('9999930101', 'split')) AS t(code, status)";
 
-    /// The files of `source`, in `dir`, by their parts' names.
+    /// The tables the files are written from, empty.
+    pub fn empty_inputs(connection: &Connection, contract: &IndexContract) -> anyhow::Result<()> {
+        connection.execute_batch("INSTALL spatial; LOAD spatial;")?;
+        for table in inputs(contract) {
+            create_contract_table(
+                connection,
+                table_contract(table)?,
+                &Source::Local.of(table)?,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The files of the deals, in `dir`, by their parts' names.
     pub fn write_years(
         connection: &Connection,
         copy: &DealYears,
-        source: &str,
         dir: &Path,
     ) -> anyhow::Result<BTreeMap<String, YearAbout>> {
         let divided = divided(CODES, &index_contract()?.regions);
-        years(connection, copy, source)?
+        years(connection, copy, &Source::Local)?
             .into_iter()
             .map(|years| {
                 let part = years.part();
                 let path = dir.join(&part);
                 Ok((
                     part,
-                    write_file(connection, copy, source, &divided, years, &path)?,
+                    write_file(connection, copy, &Source::Local, &divided, years, &path)?,
                 ))
             })
             .collect()
     }
 
-    /// The parts of the mapped deals of `deals`, in `dir`, each table read through the reference `source`
-    /// gives.
+    /// The parts of the mapped deals, in `dir`.
     pub fn write_mapped(
         connection: &Connection,
-        contract: &crate::search_name_index_sync::IndexContract,
-        deals: &str,
-        source: &dyn Fn(&str) -> anyhow::Result<String>,
+        contract: &IndexContract,
         dir: &Path,
     ) -> anyhow::Result<Vec<(String, PathBuf, YearAbout)>> {
-        let years = years(connection, &contract.deals_by_year, deals)?;
-        mapped::write_files(connection, contract, source, years, dir)
+        let years = years(connection, &contract.deals_by_year, &Source::Local)?;
+        mapped::write_files(connection, contract, &Source::Local, years, dir)
     }
 
     /// The file of the deals inside complexes at `path`, written from empty tables: refused, and its table there.
     pub fn write_no_placed(
         connection: &Connection,
-        contract: &crate::search_name_index_sync::IndexContract,
+        contract: &IndexContract,
         path: &Path,
     ) -> anyhow::Result<()> {
-        let names = placed::tests::empty_inputs(connection, contract)?;
-        let source = |table: &str| Ok(names[table].clone());
-        let written = placed::write_file(connection, contract, &source, ReadFrom::new(), path);
+        let written =
+            placed::write_file(connection, contract, &Source::Local, ReadFrom::new(), path);
         ensure!(written.is_err(), "no parcel lies in a complex");
         Ok(())
     }
 
-    /// The source's table as `deals`, with rows of `land` and `factory`.
+    /// The source's table, with rows of `land` and `factory`.
     fn source(connection: &Connection, copy: &DealYears) -> anyhow::Result<()> {
-        create_contract_table(connection, table_contract(&copy.source)?, "deals")?;
+        create_contract_table(connection, table_contract(&copy.source)?, DEALS)?;
         connection.execute_batch(&format!(
-            "INSERT INTO deals (dataset_slug, deal_ym, row_key, legal_dong_code, deal_date, deal_amount_10k_krw, \
+            "INSERT INTO {DEALS} (dataset_slug, deal_ym, row_key, legal_dong_code, deal_date, deal_amount_10k_krw, \
                                 cancelled, source_snapshot_id, ingested_at_utc, row_state, pnu, jibun_raw) VALUES \
                ('{land}', '209901', 'placed', '9999910101', '2099-01-02', 1, false, '1', '2099-01-01', NULL, \
                 '9999910101100010000', '1'), \
@@ -613,7 +685,7 @@ pub mod tests {
         let connection = Connection::open_in_memory()?;
         source(&connection, &copy)?;
         let dir = tempfile::tempdir()?;
-        let written = write_years(&connection, &copy, "deals", dir.path())?;
+        let written = write_years(&connection, &copy, dir.path())?;
         let counts: Vec<_> = written
             .iter()
             .map(|(part, about)| (part.as_str(), about.deals, about.left_out))
@@ -686,11 +758,11 @@ pub mod tests {
     fn a_new_year_leaves_every_year_in_one_file() -> anyhow::Result<()> {
         let copy = index_contract()?.deals_by_year;
         let connection = Connection::open_in_memory()?;
-        create_contract_table(&connection, table_contract(&copy.source)?, "deals")?;
+        create_contract_table(&connection, table_contract(&copy.source)?, DEALS)?;
         // A deal's price is its month: which file holds a year is read off the prices.
         let reported = |months: &str| {
             connection.execute_batch(&format!(
-                "INSERT INTO deals BY NAME SELECT '{}' AS dataset_slug, month::VARCHAR AS deal_ym, 'r' || month AS row_key, \
+                "INSERT INTO {DEALS} BY NAME SELECT '{}' AS dataset_slug, month::VARCHAR AS deal_ym, 'r' || month AS row_key, \
                    '9999910101' AS legal_dong_code, strptime(month || '01', '%Y%m%d')::DATE AS deal_date, \
                    month AS deal_amount_10k_krw, '1' AS source_snapshot_id, TIMESTAMP '2099-01-01' AS ingested_at_utc \
                  FROM (VALUES {months}) AS t(month);",
@@ -699,7 +771,7 @@ pub mod tests {
         };
         let files = || -> anyhow::Result<BTreeMap<String, (ReadFrom, Vec<i64>)>> {
             let dir = tempfile::tempdir()?;
-            write_years(&connection, &copy, "deals", dir.path())?
+            write_years(&connection, &copy, dir.path())?
                 .into_iter()
                 .map(|(part, about)| {
                     let held = prices(&dir.path().join(&part), "land")?;
@@ -768,12 +840,12 @@ pub mod tests {
         let copy = index_contract()?.deals_by_year;
         let connection = Connection::open_in_memory()?;
         source(&connection, &copy)?;
-        connection.execute_batch(
-            "UPDATE deals SET legal_dong_code = '9999930101' WHERE row_key = 'masked'; \
-             UPDATE deals SET legal_dong_code = '9999920101' WHERE row_key = 'placed';",
-        )?;
+        connection.execute_batch(&format!(
+            "UPDATE {DEALS} SET legal_dong_code = '9999930101' WHERE row_key = 'masked'; \
+             UPDATE {DEALS} SET legal_dong_code = '9999920101' WHERE row_key = 'placed';"
+        ))?;
         let dir = tempfile::tempdir()?;
-        let written = write_years(&connection, &copy, "deals", dir.path())?;
+        let written = write_years(&connection, &copy, dir.path())?;
         let land = &written["land-2099"];
         assert_eq!((land.deals, land.no_dong_in_force), (3, 1));
         Ok(())
@@ -787,16 +859,16 @@ pub mod tests {
         let connection = Connection::open_in_memory()?;
         source(&connection, &copy)?;
         let state = || -> anyhow::Result<BTreeMap<String, ReadFrom>> {
-            Ok(years(&connection, &copy, "deals")?
+            Ok(years(&connection, &copy, &Source::Local)?
                 .into_iter()
                 .map(|year| (year.part(), year.from))
                 .collect())
         };
         let before = state()?;
-        connection.execute_batch(
-            "INSERT INTO deals BY NAME SELECT * REPLACE ('2' AS source_snapshot_id, true AS cancelled) FROM deals \
-             WHERE row_key = 'masked' OR dataset_slug = 'another';",
-        )?;
+        connection.execute_batch(&format!(
+            "INSERT INTO {DEALS} BY NAME SELECT * REPLACE ('2' AS source_snapshot_id, true AS cancelled) FROM {DEALS} \
+             WHERE row_key = 'masked' OR dataset_slug = 'another';"
+        ))?;
         let after = state()?;
         let moved: Vec<&str> = after
             .iter()
@@ -804,7 +876,7 @@ pub mod tests {
             .map(|(part, _)| part.as_str())
             .collect();
         assert_eq!(moved, ["land-2099"]);
-        let whole: Vec<String> = years(&connection, &copy, "deals")?
+        let whole: Vec<String> = years(&connection, &copy, &Source::Local)?
             .into_iter()
             .filter(|year| year.whole_lots)
             .map(|year| year.part())
@@ -815,7 +887,7 @@ pub mod tests {
             "no other year has a whole lot number to map"
         );
         let dir = tempfile::tempdir()?;
-        write_years(&connection, &copy, "deals", dir.path())?;
+        write_years(&connection, &copy, dir.path())?;
         assert_eq!(prices(&dir.path().join("land-2099"), "land")?, [3, 1]);
         Ok(())
     }
