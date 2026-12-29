@@ -370,13 +370,18 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
         }
     }
 
-    let summary = json!({
+    let mut summary = json!({
         "relations": relations,
         "derive": {"derived": derived, "deferred": derive["deferred"], "unpaired": unpaired,
                    "waiting": derive.get("waiting")},
         "folded": folded,
         "queue": {"outcome": queue_outcome, "summary": queue["queue"]},
     });
+    // Groups left for the next run: the run names the one table it finished, so Dagster asks again for the lineage and
+    // the queue read from it (orchestration/foundation_dagster/lanes.py, finished_keys).
+    if derive["deferred"] != 0 {
+        summary["tables"] = json!([relation::RELATION_TABLE.as_str()]);
+    }
     println!("lineage-stewardship-summary-json {summary}");
     // The lineage table is not there yet (before the first parcel load): nothing to queue.
     if queue_outcome == "waiting" {
