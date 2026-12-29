@@ -876,7 +876,8 @@ export async function answerFromCache(fingerprint: string, pnu: string, page = 1
 }
 
 export type Resolved =
-  | ({ kind: "document" } & ServedDocument)
+  /// `place`: whose document it is, where the packs are keyed by place and the answer is no edge copy.
+  | ({ kind: "document"; place?: string } & ServedDocument)
   | { kind: "tombstone" }
   | { kind: "absent" };
 
@@ -1032,7 +1033,9 @@ export async function resolvePacks(
   const pnu = asked.slice(0, PNU_BYTES);
   const found = (await findPlace(reads, places, pnu)) ?? (await findUnderRegisteredCodes(reads, places, pnu));
   if (found === null) return { kind: "absent" };
-  return findDocument(reads, plan, section, placeKey(found.unit, found.place, asked.slice(PNU_BYTES)), page, found.place);
+  const key = placeKey(found.unit, found.place, asked.slice(PNU_BYTES));
+  const resolved = await findDocument(reads, plan, section, key, page, found.place);
+  return resolved.kind === "document" ? { ...resolved, place: found.place } : resolved;
 }
 
 /// A synthetic two-entry pack's head, parsed and searched for a hit and a miss: the isolate's

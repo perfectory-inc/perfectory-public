@@ -7,6 +7,7 @@
   "exports": {
     "./cors": "./cors.ts",
     "./edition": "./edition.ts",
+    "./held-file": "./held-file.ts",
     "./visitor": "./visitor.ts",
     "./limits": {
       "types": "./limits.d.mts",

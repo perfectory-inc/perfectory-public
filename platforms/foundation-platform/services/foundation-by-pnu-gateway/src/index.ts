@@ -1,5 +1,6 @@
 import { corsHeaders, parseAllowedOrigins, preflight, withCors } from "@perfectory/edge-worker/cors";
-import { type EditionSource, editionPolicy, forgetEdition, heldEdition, servedEdition } from "@perfectory/edge-worker/edition";
+import { edition as editionFile, editionPolicy } from "@perfectory/edge-worker/edition";
+import type { FileSource } from "@perfectory/edge-worker/held-file";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
 import documents from "./documents.json";
@@ -39,6 +40,7 @@ import {
   policy,
   type ServedLane,
 } from "./lane";
+import { type Closed, closedFile, closedPlaces, closedPolicy, NOTHING_CLOSED } from "./closed";
 import originals from "./originals.json";
 import { underOtherCode } from "./renumbered";
 import { recordsReadableDocuments, subjectOfLane } from "./schemas";
@@ -112,6 +114,8 @@ interface ServingPlan {
   fingerprint: string;
   /// The section packs the lane serves from; a manifest without them is an outage.
   packs?: PackPlan;
+  /// The newest revision of the closed file whose cases none of the packs' documents names (`closedPlaces`).
+  closedRevision: number;
 }
 
 /// A canonical request: the key (a PNU, or a PNU and the lane's key suffix), and
@@ -209,10 +213,13 @@ function parseManifest(raw: unknown, lane: ServedLane = OWN): ServingPlan | null
     patches.push({ generation, prefixes: new Set(prefixes as string[]) });
   }
   const newest = patches[0];
+  const closedRevision = manifest.closed_revision ?? 0;
+  if (typeof closedRevision !== "number") return null;
   const plan: ServingPlan = {
     base: manifest.base_generation,
     prefixLength,
     patches,
+    closedRevision,
     fingerprint: `${lane.cacheScope}${newest === undefined ? `v${manifest.base_generation}` : `v${manifest.base_generation}p${newest.generation}`}`,
   };
   if (manifest.section_packs === undefined) return plan;
@@ -233,7 +240,8 @@ const MANIFEST_VERSION_HEADER = "X-Manifest-Etag";
 /// Forgets every parsed plan and the edition (tests, to stand for a new isolate).
 function forgetPlans(): void {
   planMemory.clear();
-  forgetEdition();
+  editionFile.forget();
+  closedFile.forget();
 }
 
 function parsedJson(text: string | undefined): unknown {
@@ -384,7 +392,13 @@ async function packResponse(
   origin: string | null,
   allowed: ReadonlySet<string>,
   timing: { started: number } | null,
+  closing: Promise<Closed | null>,
+  closedRevision = 0,
 ): Promise<Response> {
+  const closed = await closing;
+  if (closed === null) return withCors(outageResponse("closed-unavailable"), origin, allowed);
+  if (closed.lanes.has(plan.lane.name)) return withCors(outageResponse("closed", 403), origin, allowed);
+  const notServed = closedPlaces(closed, plan.lane.name, closedRevision);
   const paused = PAUSED.get(plan.lane.name) ?? 0;
   if (plan.sections.some((section) => section.generation <= paused)) {
     return withCors(outageResponse("paused", 403), origin, allowed);
@@ -398,8 +412,9 @@ async function packResponse(
     // The place a PNU is of comes from the parcel lane's `places` index, so
     // the served state an answer is copied under names both.
     const places = await placesOf(reads, plan);
-    const fingerprint =
-      places === null || places === plan ? plan.fingerprint : `${plan.fingerprint}~${places.fingerprint}`;
+    const state = places === null || places === plan ? plan.fingerprint : `${plan.fingerprint}~${places.fingerprint}`;
+    // An edge copy does not say whose document it is, so none made before a place of this lane was closed is read.
+    const fingerprint = notServed.size === 0 ? state : `${state}~c${closed.revision}`;
     // A PNU read before under this served state is one edge lookup, as on the object path; a
     // tombstone or an absence is never copied, so only documents answer from here.
     const cached = await answerFromCache(fingerprint, pnu, page);
@@ -413,6 +428,10 @@ async function packResponse(
         const other = await underOtherCode(reads.ctx, pnu);
         const there = other === null ? resolved : await resolvePacks(reads, plan, null, other, page);
         if (there.kind === "document") resolved = there;
+      }
+      // Packs keyed by number do not say whose document it is, so none of the lane's is served while a place is closed.
+      if (resolved.kind === "document" && notServed.size > 0 && (resolved.place === undefined || notServed.has(resolved.place))) {
+        return withCors(outageResponse("closed", 403), origin, allowed);
       }
       if (resolved.kind === "document") {
         reads.ctx.waitUntil(caches.default.put(answerCacheUrl(fingerprint, pnu, page), answerCacheResponse(resolved)));
@@ -547,6 +566,14 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   const key = url.pathname.slice(1);
   // Asked before the edge cache, which may still hold a copy.
   if (await isShut(key)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  try {
+    const hash = key.slice(key.lastIndexOf("/") + 1, key.lastIndexOf("."));
+    if ((await closedNow(packReads(bucket, ctx))).files.has(hash)) {
+      return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+    }
+  } catch {
+    return outageResponse("closed-unavailable");
+  }
   const cacheRequest = new Request(url.toString());
   if (request.method === "GET") {
     const cached = await caches.default.match(cacheRequest);
@@ -635,36 +662,43 @@ async function photoFile(bucket: Pick<R2Bucket, "get">, url: URL): Promise<Respo
   return new Response(object.body, { status: 200, headers });
 }
 
-/// How this Worker reads the edition file.
-function editionSource(reads: PackReads): EditionSource {
+/// How this Worker reads a small file it holds (`heldFile`).
+function fileSource(reads: PackReads, name: string, key: string): FileSource {
   return {
-    read: async () => (await readWhole(reads, "edition", editionPolicy.object_key))?.text ?? null,
-    copyUrl: `${cacheOrigin}/serving-edition`,
+    read: async () => (await readWhole(reads, name, key))?.text ?? null,
+    copyUrl: `${cacheOrigin}/serving-${name}`,
     ctx: reads.ctx,
   };
+}
+
+const editionSource = (reads: PackReads) => fileSource(reads, "edition", editionPolicy.object_key);
+
+/// What is not served now. It throws only where the file was never read and cannot be read now.
+async function closedNow(reads: PackReads): Promise<Closed> {
+  return (await closedFile.served(fileSource(reads, "closed", closedPolicy.object_key))) ?? NOTHING_CLOSED;
 }
 
 /// `answer` in the edition in service, whose name it then carries. It is found in the last edition read while the file
 /// is asked again, so a request waits for the file alone only when the edition has changed.
 async function inServedEdition(reads: PackReads, answer: (reads: PackReads) => Promise<Response>): Promise<Response> {
   const source = editionSource(reads);
-  const held = await heldEdition(source);
-  const early = held === null ? null : answer({ ...reads, edition: held.edition });
+  const held = await editionFile.held(source);
+  const early = held === null ? null : answer({ ...reads, edition: held.file });
   early?.catch(() => undefined);
   // Never read before and not now either: every list is where it always was.
-  const edition = await servedEdition(source).catch(() => null);
-  const same = early !== null && edition?.name === held?.edition?.name;
+  const edition = await editionFile.served(source).catch(() => null);
+  const same = early !== null && edition?.name === held?.file?.name;
   const response = await (same ? early : answer({ ...reads, edition }));
   if (edition !== null) response.headers.set(editionPolicy.header, edition.name);
   return response;
 }
 
 /// The edition file (contract `serving_edition.request_path`). That it cannot be read is never said as "there is none".
-async function editionFile(request: Request, reads: PackReads): Promise<Response> {
+async function editionAnswer(request: Request, reads: PackReads): Promise<Response> {
   if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   const headers = { "Cache-Control": "no-store", "Content-Type": policy.content_type, "X-Content-Type-Options": "nosniff" };
   try {
-    const edition = await servedEdition(editionSource(reads));
+    const edition = await editionFile.served(editionSource(reads));
     if (edition === null) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
     return new Response(request.method === "HEAD" ? null : edition.text, { headers });
   } catch {
@@ -690,7 +724,7 @@ async function answerByPnu(
   const bucket = env[policy.r2_binding];
   const reads = typeof bucket === "object" && "get" in bucket ? packReads(bucket, ctx) : null;
   if (url.pathname === editionPolicy.request_path && url.search === "") {
-    return reads === null ? new Response(null, { status: 500 }) : editionFile(request, reads);
+    return reads === null ? new Response(null, { status: 500 }) : editionAnswer(request, reads);
   }
   // One Worker serves its own lane and the lanes derived from its block.
   const lane = laneOfPath(url.pathname);
@@ -741,9 +775,11 @@ async function laneAnswer(
   // its first publish, which that very gate opens. 2026-10-13 every zoning probe read answered
   // 503 here, the manifest read failing first.
   const timing = env[lanePacks.preview_binding] === "true" ? { started } : null;
+  // Read beside the lane's list. Only the lanes whose documents name people wait for a file that was never read.
+  const closing = closedNow(reads).catch(() => (closedPolicy.lanes_that_wait.includes(lane.name) ? null : NOTHING_CLOSED));
   if (previewGeneration !== null && timing !== null) {
     const preview = previewPlan(previewGeneration, workerVersion(env), lane, previewRun);
-    return packResponse(request, reads, preview, canonical, origin, allowed, timing);
+    return packResponse(request, reads, preview, canonical, origin, allowed, timing, closing);
   }
   // One recorded manifest state, served exactly as its packs and patches say, so the
   // rollback rehearsal reads the state a rollback would serve. Only a preview version reads the
@@ -755,7 +791,7 @@ async function laneAnswer(
     const recorded = stored === null || !("body" in stored) ? null : parseManifest(await stored.json().catch(() => null), lane);
     if (recorded?.packs === undefined) return missing();
     const state = { ...recorded.packs, fingerprint: `${recorded.packs.fingerprint}-preview-h-${workerVersion(env) ?? "local"}` };
-    return packResponse(request, reads, state, canonical, origin, allowed, timing);
+    return packResponse(request, reads, state, canonical, origin, allowed, timing, closing, recorded.closedRevision);
   }
 
   let plan: ServingPlan;
@@ -779,7 +815,7 @@ async function laneAnswer(
   }
   if (packs === undefined) return withCors(outageResponse("no-section-packs"), origin, allowed);
   // The per-PNU edge copy is the member itself under the pack plan's fingerprint (packResponse).
-  return packResponse(request, reads, packs, canonical, origin, allowed, timing);
+  return packResponse(request, reads, packs, canonical, origin, allowed, timing, closing, plan.closedRevision);
 }
 
 /// The request path's pure steps, run once per isolate at startup: global scope
