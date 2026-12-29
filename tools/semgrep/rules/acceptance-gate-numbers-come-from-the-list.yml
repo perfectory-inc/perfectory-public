@@ -17,9 +17,6 @@ rules:
         - /**/foundation_dagster/table_health.py
         - /**/foundation_dagster/*_checks.py
         - /tools/semgrep/rules/acceptance-gate-numbers-come-from-the-list.rs
-      exclude:
-        # Which regulation zones a parcel's page names: a rule of the page, not a judgement of the data.
-        - /**/regulation_zone_stage.rs
     pattern-either:
       - pattern-regex: (?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+\w*(?:SHARE|FRACTION|SIGMAS|TOLERANCE|THRESHOLD)\w*\s*:[^=\n]+=\s*[\d.]
       - pattern-regex: (?m)^\w*(?:SHARE|FRACTION|SIGMAS|TOLERANCE|THRESHOLD)\w*\s*(?::[^=\n]+)?=\s*[\d.]

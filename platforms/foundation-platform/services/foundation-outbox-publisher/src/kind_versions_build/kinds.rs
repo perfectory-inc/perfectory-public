@@ -82,19 +82,6 @@ pub(crate) const OWNERSHIP_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::Folder("by-pnu/ownership"),
 };
 
-/// The regulation zones, a kind with its own producer built from the zone polygons
-/// (`regulation_zone_stage`).
-pub(crate) const REGULATION_ZONES_BUILD: KindBuild = KindBuild {
-    table: "gold.parcel_regulation_zone",
-    lane: Serves::ByPnuLane("parcel-regulation-zones"),
-    replaced: "gold.parcel_regulation_zones",
-    job: "build-parcel-regulation-zones-versions",
-    partitioning: Partitioning::Sido {
-        stage: &REGULATION_ZONES,
-        per_sido_commits: true,
-    },
-};
-
 /// Lane 7: the registered factories.
 pub(crate) const FACTORIES_BUILD: KindBuild = KindBuild {
     table: "gold.parcel_factory",
@@ -241,7 +228,7 @@ pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
 };
 
 /// Every lane the driver builds, by its command (`describe-checks` answers for them).
-pub(crate) const KIND_BUILDS: [&KindBuild; 21] = [
+pub(crate) const KIND_BUILDS: [&KindBuild; 20] = [
     &REGISTER_MASTERS_BUILD,
     &DEMOLITIONS_BUILD,
     &ENERGY_BUILD,
@@ -250,7 +237,6 @@ pub(crate) const KIND_BUILDS: [&KindBuild; 21] = [
     &PARCEL_PANEL_BUILD,
     &BUILDING_PROFILE_BUILD,
     &OWNERSHIP_BUILD,
-    &REGULATION_ZONES_BUILD,
     &FACTORIES_BUILD,
     &PUBLIC_AUCTION_BUILD,
     &REAL_TRANSACTION_BUILD,
