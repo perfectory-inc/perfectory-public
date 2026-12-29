@@ -374,7 +374,6 @@ pub const SILVER_COURT_AUCTION_ITEM_SPEC: LakehouseTableContract = LakehouseTabl
     quality_gates: &[
         "append_only",
         "(court_office_code, case_no, property_seq, source_snapshot_id, source_line_number) unique",
-        "free text masked by personal-names.contract.json",
     ],
     load: OBJECT_LOAD,
 };
@@ -536,7 +535,6 @@ pub const SILVER_COURT_AUCTION_APPRAISAL_POINT: LakehouseTableContract = Lakehou
         "append_only",
         "(court_office_code, case_no, point_seq, source_snapshot_id) unique",
         "a case's rows of one read are appended together, only when its list changed",
-        "free text masked by personal-names.contract.json",
     ],
     load: OBJECT_LOAD,
 };
@@ -724,7 +722,7 @@ pub const SILVER_COURT_AUCTION_CASE_PARTY: LakehouseTableContract = LakehouseTab
 };
 
 /// A case's 현황조사 of one round (`dma_ordTsCurstExmnMngInf`): its dates, status and the
-/// possession and lease narrative, names masked. Newest per (case, round).
+/// possession and lease narrative. Newest per (case, round).
 pub const SILVER_COURT_AUCTION_SURVEY: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_survey"),
     layer: LakehouseLayer::Silver,
@@ -761,14 +759,12 @@ pub const SILVER_COURT_AUCTION_SURVEY: LakehouseTableContract = LakehouseTableCo
     quality_gates: &[
         "append_only",
         "(court_office_code, case_no, round_seq, source_snapshot_id, source_line_number) unique",
-        "free text masked by personal-names.contract.json",
     ],
     load: OBJECT_LOAD,
 };
 
 /// A 현황조사 round's 목록 (`dlt_ordTsCurstExmnRletLst`): each one's possession code, its 임차 count
-/// and the possession text, names masked. One edition per (case, round) read whose list
-/// changed.
+/// and the possession text. One edition per (case, round) read whose list changed.
 pub const SILVER_COURT_AUCTION_SURVEY_OBJECT: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_survey_property"),
     layer: LakehouseLayer::Silver,
@@ -801,15 +797,13 @@ pub const SILVER_COURT_AUCTION_SURVEY_OBJECT: LakehouseTableContract = Lakehouse
         "append_only",
         "(court_office_code, case_no, round_seq, object_seq, source_snapshot_id) unique",
         "a round's rows of one read are appended together, only when its list changed",
-        "free text masked by personal-names.contract.json",
     ],
     load: OBJECT_LOAD,
 };
 
 /// A case's 감정평가 of one round (`dma_ordTsIndvdAeeWevlInf`), newest per (case, round).
 ///
-/// Its number and dates (the key of its 감정평가서) and the opinion, names masked; never the
-/// appraiser's name.
+/// Its number and dates (the key of its 감정평가서) and the opinion; never the appraiser's name.
 pub const SILVER_COURT_AUCTION_APPRAISAL: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_appraisal"),
     layer: LakehouseLayer::Silver,
@@ -1063,8 +1057,8 @@ pub const SILVER_COURT_AUCTION_CASE_DELIVERY: LakehouseTableContract = Lakehouse
 /// whose list changed.
 ///
 /// Each row is the lessee's place in the list, the 목록 it occupies, the use, the deposit, the rent,
-/// the move-in and fixed dates as the site writes them and the remarks, names masked; never the
-/// lessee's name or resident number field, which stay in Bronze.
+/// the move-in and fixed dates as the site writes them and the remarks; never the lessee's name or
+/// resident number field, which stay in Bronze.
 pub const SILVER_COURT_AUCTION_SURVEY_TENANT: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_survey_tenant"),
     layer: LakehouseLayer::Silver,

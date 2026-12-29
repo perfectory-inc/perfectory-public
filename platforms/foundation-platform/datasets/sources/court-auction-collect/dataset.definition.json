@@ -73,7 +73,7 @@
       "id": "silver-court-auction-item-spec",
       "type": "silver_table",
       "title": "법원경매 매각물건명세서 요약",
-      "description": "물건상세의 매각물건명세서 요약(작성일·인수되는 권리·지상권 개요·비고·최선순위 설정)과 물건 비고·매각결정기일·보증금률을 물건마다 바뀔 때 쌓는다. 서술 속 사람 이름은 가린다.",
+      "description": "물건상세의 매각물건명세서 요약(작성일·인수되는 권리·지상권 개요·비고·최선순위 설정)과 물건 비고·매각결정기일·보증금률을 물건마다 바뀔 때 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -125,7 +125,7 @@
       "id": "silver-court-auction-appraisal-point",
       "type": "silver_table",
       "title": "법원경매 감정요항표",
-      "description": "물건상세의 감정요항표(표·항목·내용)를 사건마다 한 판으로, 바뀐 때만 쌓는다. 서술 속 사람 이름은 가린다.",
+      "description": "물건상세의 감정요항표(표·항목·내용)를 사건마다 한 판으로, 바뀐 때만 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -204,7 +204,7 @@
       "id": "silver-court-auction-survey",
       "type": "silver_table",
       "title": "법원경매 현황조사",
-      "description": "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다. 서술 속 사람 이름은 가린다.",
+      "description": "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -217,7 +217,7 @@
       "id": "silver-court-auction-survey-property",
       "type": "silver_table",
       "title": "법원경매 현황조사 목록",
-      "description": "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다. 서술 속 사람 이름은 가린다.",
+      "description": "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -309,7 +309,7 @@
       "id": "silver-court-auction-survey-tenant",
       "type": "silver_table",
       "title": "법원경매 현황조사서 임대차관계",
-      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고(이름 가림). 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다.",
+      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -460,7 +460,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세의 매각물건명세서 요약(작성일·인수되는 권리·지상권 개요·비고·최선순위 설정)과 물건 비고·매각결정기일·보증금률을 물건마다 바뀔 때 쌓는다. 서술 속 사람 이름은 가린다."
+      "description": "물건상세의 매각물건명세서 요약(작성일·인수되는 권리·지상권 개요·비고·최선순위 설정)과 물건 비고·매각결정기일·보증금률을 물건마다 바뀔 때 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -520,7 +520,7 @@
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "물건상세의 감정요항표(표·항목·내용)를 사건마다 한 판으로, 바뀐 때만 쌓는다. 서술 속 사람 이름은 가린다."
+      "description": "물건상세의 감정요항표(표·항목·내용)를 사건마다 한 판으로, 바뀐 때만 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -700,7 +700,7 @@
       "source_slugs": [
         "courtauctiongokr__case_survey"
       ],
-      "description": "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다. 서술 속 사람 이름은 가린다."
+      "description": "현황조사서 회차마다 조사일시·송부일·점유관계·임대차관계 서술을 싣는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -715,7 +715,7 @@
       "source_slugs": [
         "courtauctiongokr__case_survey"
       ],
-      "description": "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다. 서술 속 사람 이름은 가린다."
+      "description": "현황조사서 회차의 목록마다 점유관계 코드·임차 수·점유 서술을 회차마다 목록이 바뀐 때 판으로 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -730,7 +730,7 @@
       "source_slugs": [
         "courtauctiongokr__case_survey_report"
       ],
-      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고(이름 가림). 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다."
+      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다."
     },
     {
       "from": "source-courtauction-go-kr",
