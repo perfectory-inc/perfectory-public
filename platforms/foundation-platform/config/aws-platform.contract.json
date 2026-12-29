@@ -525,7 +525,7 @@
     "run_task_definition_prefix": "platform-run",
     "automation": {
       "minimum_interval_seconds": 300,
-      "paused": true,
+      "paused": false,
       "paused_from": "2026-12-19",
       "paused_from_reason": "What the console's data status says of the pause, and what lateness is the pause's (orchestration/foundation_dagster/data_status.py), a Seoul date.",
       "paused_reason": "What collects or builds data waits (owner 2026-12-19: every code change lands first, then one paid run; that run has no date since 2026-12-23): each lane's sensor, and what follows a lane, starts STOPPED in code (instigators.default_status), so a sensor new in a release starts no run. The restart is the commit that sets this false; prod-check instigators reset first hands each state back to its code, so that commit alone starts them. The jobs that keep the platform itself (audit, the event log's cleanup, the members' erasure and standing: instigators.job_status) do not wait: a pause with no end date left the audit chain, the leavings and the standings unread. One of them is held by its own `paused` and `paused_reason`. Alarms, observers and sweeps start no run and stay RUNNING.",
@@ -3590,7 +3590,13 @@
     "code_changed": {
       "vcpu_hour_usd": 0.03725,
       "gb_hour_usd": 0.00409,
-      "approved": {},
+      "approved": {
+        "silver_refresh_building_permit_demolition_loss": {
+          "version": "add33a44cd895b1c928a0c684869babe39bae838dd4eb98007996956bbc49893",
+          "approved": "one small lane first: a lane written here is rebuilt by its own conditions, and no other",
+          "max_cost_usd": 0.05
+        }
+      },
       "approved_reason": "Owner 2026-12-19: the national run after the code freeze, started by the lanes' own conditions (their automation, in their dependency order), not lane by lane. Each entry is the owner's approval of one lane's rebuild under one code version (lane id: {\"version\": the code version code-changed-lanes prints, \"approved\": the owner's word with its date, \"max_cost_usd\": the approved cost of one run, its ceiling on time}); code_change.approval lets that version's runs rebuild and build a current table never built, and a later code change of the lane is approved by nobody. Empty outside that run.",
       "approved_stop_usd": 25,
       "approved_stop_reason": "Coordinator 2026-12-22: the approved runs together stop asking for new lanes once their task hours, at these on-demand prices, reach this. Counted from the runs themselves because the bill arrives a day late. The plan's runs come to under 18 on demand (12-22, one-off replays taken out of the lanes' longest runs) and the map tile bakes, stages of the plan since 12-23, to about 1.7 more, so this is a repeat or a runaway caught early; a lane under way still ends at its own max_cost_usd. R2 uploads (data transfer out) are not in it. Raising it resumes the plan.",
