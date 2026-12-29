@@ -89,12 +89,15 @@ pub async fn end(pool: &PgPool, organization_id: Uuid, member_id: Uuid) -> TestR
     Ok(())
 }
 
-/// A complete load of the roster, which its rows name.
+/// A complete load of the roster's next file, which its rows name.
 pub async fn load(pool: &PgPool) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
         "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id,
              office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
-         VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
+         SELECT 1, 1, day, day, 1, 1, 0, true
+           FROM (SELECT to_char(timestamp '2099-01-01' + count(*) * interval '1 day', 'YYYY-MM-DD HH24:MI:SS') AS day
+                   FROM member.real_estate_broker_lookup_load) next
+         RETURNING id",
     )
     .fetch_one(pool)
     .await?)

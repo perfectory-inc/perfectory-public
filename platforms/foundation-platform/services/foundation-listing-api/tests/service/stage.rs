@@ -657,12 +657,15 @@ impl Stage {
     }
 }
 
-/// The next load of the broker roster.
+/// A load of the broker roster's next file.
 async fn roster_load(admin: &PgPool) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, \
              office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
-         VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
+         SELECT 1, 1, day, day, 1, 1, 0, true \
+           FROM (SELECT to_char(timestamp '2099-01-01' + count(*) * interval '1 day', 'YYYY-MM-DD HH24:MI:SS') AS day \
+                   FROM member.real_estate_broker_lookup_load) next \
+         RETURNING id",
     )
     .fetch_one(admin)
     .await
