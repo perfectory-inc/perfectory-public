@@ -51,6 +51,7 @@ fn loaded() -> anyhow::Result<Connection> {
                ('카타금속', NULL, '가상도 하나시 산단로 8', NULL), \
                ('파하화학', NULL, '가북 세시 나래길 1', NULL), \
                ('거너식품', NULL, '가상도 옛시 다래길 1', NULL), \
+               ('너더기계', NULL, '가상도 하나시 산단로 9', NULL), \
                ('더러목재', NULL, NULL, NULL)) \
                t(company_name, complex_name, factory_address_raw, pnu)",
         ),
@@ -75,7 +76,8 @@ fn loaded() -> anyhow::Result<Connection> {
                ('카타금속', '가상도 하나시 산단로 80', '24111', 1, 1, NULL, NULL), \
                ('카타금속', '가상도 하나시 산단로 81', '46109', 1, 1, NULL, NULL), \
                ('파하화학', '가상북도 세시 나래길 1', '20423', 1, 1, 8, NULL), \
-               ('거너식품', '가상도 하나시 다래길 1', '10111', 1, 1, 9, NULL)) \
+               ('거너식품', '가상도 하나시 다래길 1', '10111', 1, 1, 9, NULL), \
+               ('너더기계(주)(둘동공장)', '가상도 하나시 산단로 9', '29271', 1, 1, 14, NULL)) \
                t(company_name, workplace_address_raw, industry_code, employment_worker_count, \
                  accident_worker_count, business_first_line, pnu)",
         ),
@@ -105,6 +107,8 @@ fn a_factory_takes_its_own_companys_industry_and_no_namesakes() -> anyhow::Resul
             "가나공업(주) | P-1 | 9999910100 | true | 2 | [\"25922\",\"29293\"] | same_place | 20",
             // The register names a 시군구 that is no more: the one it became.
             "거너식품 | - | 9999900000 | false | 1 | [\"10111\"] | same_place | 1",
+            // The insurance says which plant of the company a workplace is.
+            "너더기계 | - | 9999900000 | false | 1 | [\"29271\"] | same_place | 1",
             "다라산업 | - | 9999900000 | false | 1 | [\"22299\"] | same_place | 4",
             "더러목재 | - | - | false | 1 | [] | - | -",
             "마바정밀 | P-2 | 9999910100 | false | 1 | [\"29294\"] | one_business_in_country | 7",
