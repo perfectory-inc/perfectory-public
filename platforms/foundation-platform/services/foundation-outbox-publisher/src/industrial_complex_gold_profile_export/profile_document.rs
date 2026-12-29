@@ -264,6 +264,7 @@ mod tests {
             iceberg_snapshot_id: "999990000000000002".to_owned(),
             run_id: run_id.to_owned(),
             kinds: kinds.clone(),
+            unnamed_excerpt_count: 0,
         };
         let without = build(&provenance(), &attributes())?;
         let first = build_with_facts(
