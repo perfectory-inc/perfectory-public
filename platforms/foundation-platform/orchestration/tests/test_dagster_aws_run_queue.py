@@ -17,14 +17,19 @@ INSTANCE_ENVIRONMENT = {name: "synthetic" for name in (
     "DAGSTER_RUN_TASK_DEFINITION_PREFIX")} | {"DAGSTER_PG_PORT": "5432"}
 
 
-def aws_concurrency():
-    """The `concurrency` section of deploy/dagster.yaml, as Dagster loads it (2026-11-23: a section the host's Dagster
+def aws_instance():
+    """deploy/dagster.yaml as Dagster loads it (2026-11-23: a section the host's Dagster
     refused restarted its daemon in a loop; a test that reads the file as text would not have seen it)."""
     from dagster._core.instance.config import dagster_instance_config
 
     with mock.patch.dict(os.environ, INSTANCE_ENVIRONMENT):
         config, _ = dagster_instance_config(str(AWS.parent / "deploy"), config_filename="dagster.yaml")
-    return config["concurrency"]
+    return config
+
+
+def aws_concurrency():
+    """Its `concurrency` section."""
+    return aws_instance()["concurrency"]
 
 
 def dequeued(in_progress, queued, seen=True):
@@ -91,6 +96,14 @@ class OneRunOfALaneAtATime(unittest.TestCase):
         concurrency = aws_concurrency()
         self.assertEqual(concurrency["pools"], {"granularity": "run", "default_limit": 1})
         self.assertEqual(set(concurrency["runs"]), {"max_concurrent_runs"})
+
+    def test_a_queued_run_waits_out_a_code_server_that_is_being_replaced(self):
+        # 2026-12-29: a taken Spot task left the code location without a server for three minutes.
+        from dagster._core.run_coordinator import QueuedRunCoordinator
+
+        asked = aws_instance()["run_coordinator"]["config"]
+        queue = QueuedRunCoordinator(**asked).get_run_queue_config()
+        self.assertGreaterEqual(queue.max_user_code_failure_retries * queue.user_code_failure_retry_delay, 2 * 180)
 
     def test_a_lane_s_second_run_waits_whatever_started_it_and_another_lane_s_run_starts(self):
         started = [("rtms backfill", self.RTMS, "sensor")]
