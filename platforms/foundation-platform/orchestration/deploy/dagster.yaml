@@ -21,6 +21,11 @@ storage:
 run_coordinator:
   module: dagster._core.run_coordinator
   class: QueuedRunCoordinator
+  config:
+    # The code server is one Spot task: while a taken one is replaced (3 minutes on 2026-12-29), a queued run whose turn
+    # comes goes back to the queue for a minute. Dagster's default, 0, fails it.
+    max_user_code_failure_retries: 10
+    user_code_failure_retry_delay: 60
 
 # One run of a lane at a time, whatever starts it: each lane's asset op is in the Dagster pool
 # named for the lane (foundation_dagster/lanes.py), and a pool holds one slot for a whole run (granularity run). A second
