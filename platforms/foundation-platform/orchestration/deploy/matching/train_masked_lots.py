@@ -158,29 +158,29 @@ def sides(con, dataset, model):
     land_fit = (f"abs(area_l - area_r) < 0.05 AND (jimok_l IS NULL OR jimok_l = jimok_r) AND (zone_l IS NULL OR {zone})")
     sold = condition(comparisons, "owner", "0-120d")
     unique = "GROUP BY row_id HAVING count(DISTINCT lots[1]) = 1"
-    con.execute(f"CREATE OR REPLACE TABLE truth_fit AS SELECT row_id, min(lots[1]) AS pnu FROM ({singles}) "
+    con.execute(f"CREATE OR REPLACE TABLE truth_fit AS SELECT row_id, min(lots[1]) AS lot FROM ({singles}) "
                 f"WHERE {land_fit} AND {sold} {unique}")
     if dataset != LAND:
         building = [name for name in names if name in BUILDING]
         year, floor = condition(comparisons, "byear", "exact"), condition(comparisons, "floor", "exact")
-        con.execute(f"CREATE OR REPLACE TABLE truth AS SELECT row_id, min(lots[1]) AS pnu FROM ({singles}) "
+        con.execute(f"CREATE OR REPLACE TABLE truth AS SELECT row_id, min(lots[1]) AS lot FROM ({singles}) "
                     f"WHERE {year} AND {floor} AND (zone_l IS NULL OR {zone}) {unique}")
         views = [("labels_register", land_names, "SELECT * FROM truth"),
                  ("labels_fit", building, "SELECT * FROM truth_fit")]
         con.execute("""CREATE OR REPLACE TABLE truth_site AS
-          WITH site AS (SELECT pnu, list(DISTINCT sub_pnu) AS subs FROM export_sub_parcels WHERE sub_pnu IS NOT NULL GROUP BY pnu)
-          SELECT t.row_id, t.pnu, list_distinct(list_append(coalesce(s.subs, []), t.pnu)) AS site
-          FROM truth t LEFT JOIN site s USING (pnu)""")
-        truths = {"truth_site": "(list_contains(q.lots, t.pnu) OR list_has_all(t.site, q.lots))",
-                  "truth_fit": "list_contains(q.lots, t.pnu)"}
+          WITH site AS (SELECT lot, list(DISTINCT sub_lot) AS subs FROM export_sub_parcels WHERE sub_lot IS NOT NULL GROUP BY lot)
+          SELECT t.row_id, t.lot, list_distinct(list_append(coalesce(s.subs, []), t.lot)) AS site
+          FROM truth t LEFT JOIN site s USING (lot)""")
+        truths = {"truth_site": "(list_contains(q.lots, t.lot) OR list_has_all(t.site, q.lots))",
+                  "truth_fit": "list_contains(q.lots, t.lot)"}
     else:
-        con.execute(f"CREATE OR REPLACE TABLE truth_area AS SELECT row_id, min(lots[1]) AS pnu FROM ({singles}) "
+        con.execute(f"CREATE OR REPLACE TABLE truth_area AS SELECT row_id, min(lots[1]) AS lot FROM ({singles}) "
                     f"WHERE {land_fit} {unique}")
-        con.execute(f"CREATE OR REPLACE TABLE truth_sold AS SELECT row_id, min(lots[1]) AS pnu FROM ({singles}) "
+        con.execute(f"CREATE OR REPLACE TABLE truth_sold AS SELECT row_id, min(lots[1]) AS lot FROM ({singles}) "
                     f"WHERE {sold} {unique}")
         views = [("labels_sold", [name for name in names if name != "owner"], "SELECT * FROM truth_sold"),
                  ("labels_area", ["owner"], "SELECT * FROM truth_area")]
-        truths = {"truth_sold": "list_contains(q.lots, t.pnu)", "truth_area": "list_contains(q.lots, t.pnu)"}
+        truths = {"truth_sold": "list_contains(q.lots, t.lot)", "truth_area": "list_contains(q.lots, t.lot)"}
     return linker, pairs, candidates, truths, views
 
 
@@ -196,11 +196,11 @@ def fit(con, dataset, model):
     source_l, source_r = f"deals_{dataset}", f"pairs_{dataset}"
     m_weight = {}
     for name, view_names, truth in views:
-        # Label pairs: the train half's deals and the one single candidate of their truth's PNU.
+        # Label pairs: the train half's deals and the one single candidate of their truth's parcel.
         con.execute(f"""CREATE OR REPLACE TABLE {name} AS
           SELECT '{source_l}' AS source_dataset_l, t.row_id AS unique_id_l, '{source_r}' AS source_dataset_r,
                  r.unique_id AS unique_id_r, 1.0 AS clerical_match_score
-          FROM ({truth}) t JOIN sr r ON r.row_id = t.row_id AND r.lots = [t.pnu] WHERE {TRAIN.replace('row_id', 't.row_id')}""")
+          FROM ({truth}) t JOIN sr r ON r.row_id = t.row_id AND r.lots = [t.lot] WHERE {TRAIN.replace('row_id', 't.row_id')}""")
         labelled = con.execute(f"SELECT count(*) FROM {name}").fetchall()[0][0]
         if labelled == 0:
             # A 시도 with no label of a view fits none of its m: it weighs nothing in that view's national m.
