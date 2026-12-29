@@ -10,7 +10,9 @@ name here: lane.py says the rows of the tables it reads (`rows`), the settings o
 another value (`ENVIRONMENT`) and what each of its runs says and leaves (`RUNS`, job.py); objects/ holds what the
 lakehouse's bucket has, by its key, and `BRONZE` the ZIPs the Bronze ledger has too: {key: (their day, their bytes)}. A
 run's own `bronze` is what is under a key from it on: bytes in the place of those there, or a ZIP that arrives, as `BRONZE`
-has it. All of it is made up.
+has it; its `arrived` are rows of tables no run here writes, put before it. A run that names another `lane` is that lane's,
+on what the runs before it left: what several lanes make one after another is looked at whole. `SIDOS` are the 시도 its
+rows are of, in the place of the contract's. All of it is made up.
 """
 
 from __future__ import annotations
@@ -115,12 +117,13 @@ def main(argv: list[str]) -> int:
     platform = load(PLATFORM / CONTRACT)
     region, bucket, secret = platform["region"], os.environ["R2_BUCKET"], os.environ["SECRET"]
     said = {lane: module(HERE / lane / "lane.py") for lane in lanes}
+    every = sorted({run.get("lane", lane) for lane in lanes for run in said[lane].RUNS})
     work = directory / "lanes"
     work.mkdir()
 
     # The one certificate authority, where every client of these images looks for theirs: nothing leaves the network.
     trust = ("--volume", f"{directory / 'ca.pem'}:/etc/ssl/certs/ca-certificates.crt:ro")
-    c = catalog_contract(lanes, bucket)
+    c = catalog_contract(every, bucket)
     names = {**canary.names("lanes"), "network": NETWORK}
     secrets = canary.run_secrets(c)
     canary.mask(list(canary.secret_values(secrets).values()))
@@ -131,13 +134,13 @@ def main(argv: list[str]) -> int:
     catalog = {"token_uri": f"{canary.issuer_url(c)}/token", "scope": c["identity"]["scope"],
                "catalog_uri": f"{canary.catalog_url(c)}/catalog", "warehouse": bucket}
     name, foundation = load(PLATFORM / "config" / "lakekeeper-prod.contract.json")["name"], platform["database"]["foundation"]
-    roles = {platform["collect"]["lanes"][lane].get("database", "runtime") for lane in lanes}
+    roles = {platform["collect"]["lanes"][lane].get("database", "runtime") for lane in every}
     aws("""
 for name, value in given["parameters"].items(): client("ssm").put_parameter(Name=name, Value=value, Type="SecureString")
 for name, value in given["secrets"].items(): client("secretsmanager").create_secret(Name=name, SecretString=value)
 """, {"region": region, "parameters": {
         **{f"/{name}/catalog/{field}": value for field, value in catalog.items()},
-        **{f"/{name}/principal/{lane}/{field}": value for lane in lanes for field, value in (
+        **{f"/{name}/principal/{lane}/{field}": value for lane in every for field, value in (
             ("client_id", canary.client_id(lane)), ("client_secret", secrets["clients"][lane]))}},
           "secrets": {foundation[f"{role}_secret"]: json.dumps({
               "username": foundation[f"{role}_username"], "password": secret, "host": "db", "port": 5432,
@@ -164,21 +167,27 @@ for path in root.rglob("*"):
     # The rows, by the engine and its extensions as the release carries them, as the operator.
     extensions = canary.docker("create", "--volume", EXTENSIONS, images["code-location"]).strip()
     operator = c["identity"]["operator"]
-    for lane in lanes:
+
+    def fill(rows: dict) -> None:
         canary.docker(
             "run", "--rm", "--interactive", "--network", NETWORK, *trust, "--volume", f"{HERE / 'put.py'}:/put.py:ro",
             "--volumes-from", f"{extensions}:ro", images["matching"], "python", "/put.py", EXTENSIONS,
             stdin=json.dumps({**catalog, "client_id": canary.client_id(operator), "client_secret": secrets["clients"][operator],
-                              "rows": said[lane].rows()}))
+                              "rows": rows}))
+
+    for lane in lanes:
+        fill(said[lane].rows())
         print(f"lanes: {lane}'s inputs are in the catalog", flush=True)
-    canary.docker("rm", "--volumes", extensions)
 
     # The contract the images carry, with this run's settings of the lanes over it.
     for lane in lanes:
         held = platform["collect"]["lanes"][lane]
         held["environment"] = {**held.get("environment", {}), **said[lane].ENVIRONMENT}
-        held.pop("paused", None)
-        held.pop("paused_reason", None)
+    if sidos := sorted({sido for lane in lanes for sido in getattr(said[lane], "SIDOS", ())}):
+        platform["collect"]["sido_partitions"]["codes"] = sidos
+    for lane in every:
+        platform["collect"]["lanes"][lane].pop("paused", None)
+        platform["collect"]["lanes"][lane].pop("paused_reason", None)
     (work / "contract.json").write_text(json.dumps(platform), encoding="utf-8")
     # A run refuses keys in its environment: on AWS it has its task's role.
     (work / "credentials").write_text("[default]\naws_access_key_id = e2e\naws_secret_access_key = e2e\n", encoding="utf-8")
@@ -186,7 +195,8 @@ for path in root.rglob("*"):
                    "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt",
                    "PGSSLROOTCERT": "/etc/ssl/certs/ca-certificates.crt"}
     failed = [lane for lane in lanes if not through(
-        lane, said[lane].RUNS, images, platform, work, trust, environment, place)]
+        lane, said[lane].RUNS, images, platform, work, trust, environment, place, fill)]
+    canary.docker("rm", "--volumes", extensions)
     if not failed:
         subprocess.run(["docker", "rm", "--force", "--volumes", *(names[role] for role in canary.ROLES)],
                        capture_output=True, check=True)
@@ -195,23 +205,27 @@ for path in root.rglob("*"):
 
 
 def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pathlib.Path, trust: tuple, environment: dict,
-            place) -> bool:
+            place, fill) -> bool:
     """Whether every run of the lane did as `runs` says, each in a code location of its own (job.py) over one Dagster
-    storage, after `place` put its `bronze`. Each task its job starts is run here, as ECS would."""
+    storage, after `place` put its `bronze` and `fill` the rows that arrived. Each task its job starts is run here, as ECS
+    would."""
     shared = work / lane
     shared.mkdir()
     shared.chmod(0o777)
-    (shared / "runs.json").write_text(json.dumps([{name: value for name, value in run.items() if name != "bronze"}
+    (shared / "runs.json").write_text(json.dumps([{name: value for name, value in run.items() if name not in ("bronze", "arrived")}
                                                   for run in runs]), encoding="utf-8")
     given = ("--network", NETWORK, *trust, "--volume", f"{shared}:/shared", "--volume", f"{work / 'credentials'}:/credentials:ro",
              "--volume", f"{work / 'contract.json'}:{CURRENT}/{CONTRACT}:ro")
-    task = platform["collect"]["lanes"][lane].get("task")
     for number, run in enumerate(runs, 1):
+        named = run.get("lane", lane)
+        task = platform["collect"]["lanes"][named].get("task")
         if "bronze" in run:
             place(run["bronze"])
+        if "arrived" in run:
+            fill(run["arrived"])
         job = subprocess.Popen(
             ["docker", "run", "--rm", "--name", f"e2e-lane-{lane}", *given, "--volume", f"{HERE / 'job.py'}:/job.py:ro",
-             *canary.env_args(environment), images["code-location"], "python", "/job.py", lane, str(number)],
+             *canary.env_args(environment), images["code-location"], "python", "/job.py", named, str(number)],
             env=canary.with_env(environment))
         while job.poll() is None:
             for asked in sorted(shared.glob("*.task")):
