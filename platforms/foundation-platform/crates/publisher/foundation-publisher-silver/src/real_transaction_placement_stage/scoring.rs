@@ -386,6 +386,19 @@ LEFT JOIN (SELECT lot, any_value(zone_name_1 ORDER BY data_reference_date DESC N
 WHERE v.valid_from < v.valid_to;
 ";
 
+/// The numbers of a parcel no 토지이동이력 row of it is written under, which the door or another register alone knows: its
+/// states under each of them too, as a deal is written under the number of its day whatever the register says since.
+const KNOWN_NUMBERS: &str = "INSERT INTO score_numbers
+SELECT v.* REPLACE (n.pnu AS pnu, n.dong AS dong, substr(n.pnu, 11, 1) AS mtn,
+                    TRY_CAST(substr(n.pnu, 12, 4) AS INTEGER) AS bon)
+FROM score_versions v JOIN (
+  SELECT p.place_id AS lot, coalesce(x.current_code, substr(p.pnu, 1, 10)) AS dong, min(p.pnu) AS pnu
+  FROM place_numbers p LEFT JOIN crosswalk x ON x.old_code = substr(p.pnu, 1, 10)
+  GROUP BY 1, 2, substr(p.pnu, 11)
+) n USING (lot)
+ANTI JOIN score_numbers s ON s.lot = n.lot AND s.dong = n.dong AND substr(s.pnu, 11) = substr(n.pnu, 11);
+";
+
 /// The candidates, once per placement: `score_versions` (a parcel's 지목, area and range of days,
 /// today's zone), `score_numbers` (the same of each number the parcel had), `score_sold` (its sale
 /// days), `score_titles` (its main buildings' 사용승인 years and floor areas) and `score_candidates`
@@ -394,8 +407,8 @@ WHERE v.valid_from < v.valid_to;
 /// Reads `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`, `erased_at`), `land` (`pnu`,
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `ownership` (`pnu`,
 /// `ownership_changed_on`, `ownership_change_reason`, `data_reference_date`), `titles` (`pnu`, `approval_year`,
-/// `floor_area_m2`: the main buildings'), `sub_parcels`, each with the `lot` its rows are of (`registers.sql`), and
-/// `crosswalk`.
+/// `floor_area_m2`: the main buildings'), `sub_parcels`, each with the `lot` its rows are of (`registers.sql`),
+/// `place_numbers` and `crosswalk`.
 #[must_use]
 pub fn candidates_sql(scoring: &Scoring) -> String {
     let causes = if scoring.ownership_causes.is_empty() {
@@ -428,7 +441,7 @@ pub fn candidates_sql(scoring: &Scoring) -> String {
     let versions = states("score_versions", "lot");
     let numbers = states("score_numbers", "lot, dong, substr(pnu, 11)");
     format!(
-        "{versions}{numbers}CREATE OR REPLACE TABLE score_sold AS
+        "{versions}{numbers}{KNOWN_NUMBERS}CREATE OR REPLACE TABLE score_sold AS
   SELECT lot, list(DISTINCT TRY_CAST(ownership_changed_on AS DATE)) AS sold_on FROM ownership
   WHERE ownership_change_reason IN ({causes}) AND TRY_CAST(ownership_changed_on AS DATE) IS NOT NULL
   GROUP BY lot;
