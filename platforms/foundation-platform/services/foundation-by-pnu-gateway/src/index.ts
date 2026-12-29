@@ -561,19 +561,19 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   if (typeof bucket !== "object" || bucket === null || !("get" in bucket)) {
     return new Response(null, { status: 500 });
   }
-  if (sized !== null) return sizedPhoto(request, bucket, ctx, url, sized[1] ?? "", sized[2] ?? "");
-  if (marked) return photoFile(bucket, url);
-  const key = url.pathname.slice(1);
-  // Asked before the edge cache, which may still hold a copy.
-  if (await isShut(key)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  // Asked for every address of a file, and before the edge cache, which may still hold a copy.
   try {
-    const hash = key.slice(key.lastIndexOf("/") + 1, key.lastIndexOf("."));
+    const hash = url.pathname.slice(url.pathname.lastIndexOf("/") + 1, url.pathname.lastIndexOf("."));
     if ((await closedNow(packReads(bucket, ctx))).files.has(hash)) {
       return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
     }
   } catch {
     return outageResponse("closed-unavailable");
   }
+  if (sized !== null) return sizedPhoto(request, bucket, ctx, url, sized[1] ?? "", sized[2] ?? "");
+  if (marked) return photoFile(bucket, url);
+  const key = url.pathname.slice(1);
+  if (await isShut(key)) return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
   const cacheRequest = new Request(url.toString());
   if (request.method === "GET") {
     const cached = await caches.default.match(cacheRequest);

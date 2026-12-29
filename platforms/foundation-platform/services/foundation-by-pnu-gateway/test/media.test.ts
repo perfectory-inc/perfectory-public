@@ -288,6 +288,19 @@ describe("a listing photo", () => {
 		expect(asked).toEqual([]);
 	});
 
+	it("is at no address of it while the closed file names it, though its marker is there", async () => {
+		const bucket = await runtime?.getR2Bucket(BINDING);
+		const marker = await bucket?.put(MARKER, new Uint8Array());
+		const { object_key, schema_version } = connectionContract.public_closing;
+		const none = { lanes: [], documents: {}, case_documents: {} };
+		await bucket?.put(object_key, JSON.stringify({ schema_version, revision: 1, files: [HASH], ...none }));
+		for (const path of [sized(options(400)), `${PHOTO}?version=${marker?.version}`]) {
+			const answer = await get(path);
+			expect([path, answer.status, answer.headers.get("cache-control")]).toEqual([path, 404, "no-store"]);
+		}
+		expect(asked).toEqual([]);
+	});
+
 	it("answers 502 and keeps nothing when the size was not made", async () => {
 		await (await runtime?.getR2Bucket(BINDING))?.put(MARKER, new Uint8Array());
 		answer = () => new Response("quota", { status: 429 });
