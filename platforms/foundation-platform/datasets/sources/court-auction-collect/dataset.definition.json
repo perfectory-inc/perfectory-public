@@ -60,7 +60,7 @@
       "id": "silver-court-auction-case",
       "type": "silver_table",
       "title": "법원경매 사건",
-      "description": "사건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다.",
+      "description": "사건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사법보좌관의 이름은 보이는 곳이 없어 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -191,7 +191,7 @@
       "id": "silver-court-auction-case-party",
       "type": "silver_table",
       "title": "법원경매 당사자 구분",
-      "description": "사건상세의 당사자 목록에서 구분(채권자·채무자·임차인 등)과 순서만 싣는다. 사람 이름은 Bronze 에만 둔다.",
+      "description": "사건상세의 당사자 목록에서 구분(채권자·채무자·임차인 등)과 이름과 순서를 싣는다. 이름은 사이트가 적은 글자 그대로다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -230,7 +230,7 @@
       "id": "silver-court-auction-appraisal",
       "type": "silver_table",
       "title": "법원경매 감정평가",
-      "description": "감정평가 회차마다 평가번호·가격시점·조사일·작성일(감정평가서의 열쇠)과 평가 의견을 싣는다. 감정평가사 이름은 싣지 않는다.",
+      "description": "감정평가 회차마다 평가번호·가격시점·조사일·작성일(감정평가서의 열쇠)과 감정평가사와 평가 의견을 싣는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -309,7 +309,7 @@
       "id": "silver-court-auction-survey-tenant",
       "type": "silver_table",
       "title": "법원경매 현황조사서 임대차관계",
-      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다.",
+      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 임차인·점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 주민번호 칸은 싣지 않고 Bronze 에만 둔다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -348,7 +348,7 @@
       "id": "silver-court-auction-dividend-notice",
       "type": "silver_table",
       "title": "법원경매 배당요구종기공고",
-      "description": "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자 이름은 사이트가 가리지 않고 주지만 싣지 않는다(Bronze 에만).",
+      "description": "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자는 사건의 당사자 목록에 있어 여기 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -445,7 +445,7 @@
       "source_slugs": [
         "courtauctiongokr__case_detail"
       ],
-      "description": "사건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다."
+      "description": "사건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사법보좌관의 이름은 보이는 곳이 없어 싣지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -595,7 +595,7 @@
       "source_slugs": [
         "courtauctiongokr__case_detail"
       ],
-      "description": "사건상세의 당사자 목록에서 구분(채권자·채무자·임차인 등)과 순서만 싣는다. 사람 이름은 Bronze 에만 둔다."
+      "description": "사건상세의 당사자 목록에서 구분(채권자·채무자·임차인 등)과 이름과 순서를 싣는다. 이름은 사이트가 적은 글자 그대로다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -625,7 +625,7 @@
       "source_slugs": [
         "courtauctiongokr__dividend_notice"
       ],
-      "description": "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자 이름은 사이트가 가리지 않고 주지만 싣지 않는다(Bronze 에만)."
+      "description": "법원 담당계마다 배당요구종기공고 목록의 사건(개시결정일·공고일·배당요구종기일·대표지번·물건 수), 사건마다 최신. 채권자·채무자·소유자는 사건의 당사자 목록에 있어 여기 싣지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -730,7 +730,7 @@
       "source_slugs": [
         "courtauctiongokr__case_survey_report"
       ],
-      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 임차인 이름과 주민번호 칸은 싣지 않고 Bronze 에만 둔다."
+      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 임차인·점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 주민번호 칸은 싣지 않고 Bronze 에만 둔다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -745,7 +745,7 @@
       "source_slugs": [
         "courtauctiongokr__case_appraisal"
       ],
-      "description": "감정평가 회차마다 평가번호·가격시점·조사일·작성일(감정평가서의 열쇠)과 평가 의견을 싣는다. 감정평가사 이름은 싣지 않는다."
+      "description": "감정평가 회차마다 평가번호·가격시점·조사일·작성일(감정평가서의 열쇠)과 감정평가사와 평가 의견을 싣는다."
     },
     {
       "from": "source-courtauction-go-kr",
