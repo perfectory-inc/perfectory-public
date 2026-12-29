@@ -319,7 +319,8 @@ struct Chunk {
 
 /// Converts the member on `DuckDB` (W138): the reader frames each row (its line, a value's line
 /// break joined, a wrong width refused, the member's CRC) and appends it as it is; one `SELECT`
-/// a part maps its `rows_per_part` rows on every thread the engine has, into its Parquet part.
+/// a part maps its `rows_per_part` rows on every thread the engine has, into its Parquet part,
+/// before the next part is read.
 fn convert<R: Read + Seek>(
     source: R,
     config: &Config,
@@ -332,24 +333,39 @@ fn convert<R: Read + Seek>(
     let mut report = Report::new(config, layout);
     report.sigungu_crosswalk = sigungu_crosswalk.provenance().clone();
     let attempt = format!("{}/run={}", config.object_stem()?, Uuid::new_v4());
+    let output_of =
+        |number: u64| config.output(&format!("{attempt}/part-{number:04}{HANDOFF_SUFFIX}"));
     let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
     let connection = stage.connection();
-    connection.execute_batch("CREATE TABLE staged (ordinal UBIGINT, line UBIGINT, row VARCHAR)")?;
+    let parts = stage.directory().join("parts");
     let mut chunks = ChunkReader::new(member.decoder, layout)?;
-    {
-        let mut appender = connection.appender("staged")?;
-        let mut ordinal = 0_u64;
-        while let Some(chunk) = chunks.next_chunk(layout, &mut report)? {
+    let mut number = 0_u64;
+    // The stage holds one part, whatever the member's size: the 공동주택가격 member (202 million
+    // rows), staged whole and cut by one COPY, filled the task's 28.6 GiB of spill (2026-12-16).
+    while let Some(chunk) = chunks.next_chunk(layout, &mut report)? {
+        number += 1;
+        connection.execute_batch("CREATE OR REPLACE TABLE staged (line UBIGINT, row VARCHAR)")?;
+        {
+            let mut appender = connection.appender("staged")?;
             let mut start = 0;
             for &(line, end) in &chunk.rows {
                 let text = std::str::from_utf8(&chunk.bytes[start..end])
                     .context("HUB row is not UTF-8")?;
                 start = end;
-                ordinal += 1;
-                appender.append_row(duckdb::params![ordinal, line, text])?;
+                appender.append_row(duckdb::params![line, text])?;
             }
+            appender.flush()?;
         }
-        appender.flush()?;
+        let key = output_name(&output_of(number));
+        let dir = parts.join(format!("part={number}"));
+        std::fs::create_dir_all(&dir)?;
+        connection
+            .execute_batch(&format!(
+                "COPY ({}) TO '{}' (FORMAT parquet, COMPRESSION zstd)",
+                mapping_select(layout, config, sigungu_crosswalk, &key)?,
+                sql_path(&dir.join("data_0.parquet"))?
+            ))
+            .with_context(|| format!("DuckDB could not map the HUB rows of part {number}"))?;
     }
     let (decoder, crc) = chunks.finish();
     ensure!(
@@ -358,27 +374,6 @@ fn convert<R: Read + Seek>(
             && crc == member.crc32,
         "HUB ZIP CRC/size integrity check failed"
     );
-    let parts = stage.directory().join("parts");
-    let part_key = output_name(&config.output(&format!("{attempt}/part-")));
-    // One part at a time, by its ordinals (the staged table holds them in order, so each part's
-    // scan skips the others' row groups): a single COPY … PARTITION_BY over every part held a
-    // buffer per open part at once and spilled past its 28.6 GiB temp ceiling on the 공동주택가격
-    // member (2026-12-16, five runs), never writing a part. The files are as that COPY left them:
-    // `part=<n>/data_0.parquet` without the `part` column.
-    let staged: u64 = connection.query_row("SELECT count(*) FROM staged", [], |row| row.get(0))?;
-    for number in 1..=staged.div_ceil(layout.rows_per_part) {
-        let first = (number - 1) * layout.rows_per_part + 1;
-        let last = number * layout.rows_per_part;
-        let dir = parts.join(format!("part={number}"));
-        std::fs::create_dir_all(&dir)?;
-        connection
-            .execute_batch(&format!(
-                "COPY (SELECT * EXCLUDE (part) FROM ({})) TO '{}' (FORMAT parquet, COMPRESSION zstd)",
-                mapping_select(layout, config, sigungu_crosswalk, &part_key, (first, last))?,
-                sql_path(&dir.join("data_0.parquet"))?
-            ))
-            .with_context(|| format!("DuckDB could not map the HUB rows of part {number}"))?;
-    }
     let extra: Vec<&String> = layout.extra_pnus.keys().collect();
     let counts = std::iter::once(if layout.parcel_link.is_some() {
         "0".to_owned()
@@ -408,7 +403,7 @@ fn convert<R: Read + Seek>(
             usize::try_from(number)? == index + 1,
             "HUB export parts are not contiguous"
         );
-        let output = config.output(&format!("{attempt}/part-{number:04}{HANDOFF_SUFFIX}"));
+        let output = output_of(number);
         let mut sink = open(&output)?;
         let file = parts.join(format!("part={number}")).join("data_0.parquet");
         std::io::copy(
@@ -575,15 +570,13 @@ fn valid_width(
 /// The row's own 지번, which every HUB layout consumes under these names (`Layout::validate`).
 const PRIMARY_PNU: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
 
-/// The `SELECT` that maps `staged` to the handoff's rows, with `part` (the rows' part number by
-/// their order) to cut the parts by. A field is the row split on every `|`, as the provider
-/// writes it; `raw_columns` is the whole split.
+/// The `SELECT` that maps `staged` to the handoff's rows of the part `part_key`. A field is the row
+/// split on every `|`, as the provider writes it; `raw_columns` is the whole split.
 fn mapping_select(
     layout: &Layout,
     config: &Config,
     sigungu_crosswalk: &SigunguCrosswalk,
     part_key: &str,
-    (first, last): (u64, u64),
 ) -> anyhow::Result<String> {
     let field = |name: &str| -> anyhow::Result<String> {
         let index = layout
@@ -652,11 +645,7 @@ fn mapping_select(
         "f AS raw_columns".to_owned(),
         format!("{} AS vintage", literal(&config.vintage)),
         format!("{} AS source_record_id", literal(&config.input_object_key)),
-        format!(
-            "{} || printf('%04d', part) || {} AS source_part_id",
-            literal(part_key),
-            literal(HANDOFF_SUFFIX)
-        ),
+        format!("{} AS source_part_id", literal(part_key)),
         "line::BIGINT AS source_line_number".to_owned(),
         format!(
             "{} AS source_snapshot_id",
@@ -667,12 +656,9 @@ fn mapping_select(
             "TIMESTAMP {} AS ingested_at_utc",
             literal(&Utc::now().format("%Y-%m-%d %H:%M:%S").to_string())
         ),
-        "part".to_owned(),
     ]);
     Ok(format!(
-        "SELECT {} FROM (SELECT line, row, string_split(row, '|') AS f, \
-         (ordinal - 1) // {} + 1 AS part FROM staged WHERE ordinal BETWEEN {first} AND {last})",
-        columns.join(", "),
-        layout.rows_per_part
+        "SELECT {} FROM (SELECT line, row, string_split(row, '|') AS f FROM staged)",
+        columns.join(", ")
     ))
 }
