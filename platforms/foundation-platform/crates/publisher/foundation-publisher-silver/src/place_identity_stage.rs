@@ -373,34 +373,6 @@ fn read_served_from(
     })
 }
 
-/// Places the rows in `place_rows` (`offers.sql` then `place.sql`) as `place_result`, and returns
-/// how many each grade placed (`pnu_basis`, or `unresolved:<reason>`).
-///
-/// # Errors
-/// Returns a `DuckDB` failure.
-pub fn place(
-    stage: &DuckDbParquetStage,
-) -> anyhow::Result<std::collections::BTreeMap<String, u64>> {
-    let connection = stage.connection();
-    connection
-        .execute_batch(&format!("{ADDRESS_SQL}\n{OFFERS_SQL}\n{PLACE_SQL}"))
-        .context("DuckDB failed to place the rows")?;
-    let mut grades = connection.prepare(
-        "SELECT coalesce(pnu_basis, 'unresolved:' || coalesce(pnu_unresolved_reason, 'None')), count(*) \
-         FROM place_result GROUP BY 1 ORDER BY 1",
-    )?;
-    let found = grades
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })?
-        .map(|row| {
-            let (grade, n) = row?;
-            Ok((grade, u64::try_from(n)?))
-        })
-        .collect::<anyhow::Result<_>>()?;
-    Ok(found)
-}
-
 /// Places the rows by the `place_offers` already on the stage (`place.sql` alone), for a load
 /// that makes one offer of several address columns: `place_code_result`, `place_address_result`
 /// and `place_result`.
