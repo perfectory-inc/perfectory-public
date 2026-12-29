@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 import { editionPolicy } from "@perfectory/edge-worker/edition";
@@ -7,6 +6,7 @@ import connectionContract from "../../../config/r2-connections.contract.json";
 import { fetchByPnu, forgetPlans } from "../src/index";
 import { packPolicy } from "../src/lane";
 import { forgetPacks, packKey, parseSectionPacks } from "../src/packs";
+import { colo, fakeBucket } from "./fakes";
 import { keyOf, parcelManifest, placeOf, placesKey, placesPack, writePack } from "./places";
 
 // The edition file (contract serving_edition) as the building Worker reads it: which list each lane answers from, and
@@ -51,41 +51,13 @@ const edition = (name: string, files: object = NAMED, over: object = {}) =>
 
 let objects: Map<string, string | Uint8Array>;
 let asked: string[];
-let down: boolean;
-
-const bucket = {
-  async get(key: string, options?: { range?: Headers | { offset: number; length: number } }) {
-    asked.push(key);
-    if (down && key === FILE) throw new Error("synthetic R2 failure");
-    const stored = objects.get(key);
-    if (stored === undefined) return null;
-    const bytes = typeof stored === "string" ? new TextEncoder().encode(stored) : stored;
-    const range = options?.range;
-    const part = range === undefined || range instanceof Headers ? bytes : bytes.slice(range.offset, range.offset + range.length);
-    return Object.assign(new Response(part), { size: bytes.length, etag: createHash("md5").update(bytes).digest("hex") });
-  },
-};
-
-/// The colo's cache, which keeps an answer for its max-age.
-function colo() {
-  const kept = new Map<string, { answer: Response; until: number }>();
-  return {
-    match: async (key: string) => {
-      const found = kept.get(key);
-      return found !== undefined && Date.now() < found.until ? found.answer.clone() : undefined;
-    },
-    put: async (key: string, answer: Response) => {
-      const age = Number(/max-age=(\d+)/.exec(answer.headers.get("Cache-Control") ?? "")?.[1] ?? 0);
-      kept.set(key, { answer, until: Date.now() + age * 1000 });
-    },
-  };
-}
+let down: Set<string>;
 
 async function ask(path: string, init: RequestInit = {}): Promise<Response> {
   const left: Promise<unknown>[] = [];
   const answer = await fetchByPnu(
     new Request(`https://buildings.example.test${path}`, init),
-    { [BUILDING.r2_binding]: bucket as unknown as Pick<R2Bucket, "get">, [BUILDING.allowed_origins_binding]: "" },
+    { [BUILDING.r2_binding]: fakeBucket(objects, asked, down), [BUILDING.allowed_origins_binding]: "" },
     { waitUntil: (work: Promise<unknown>) => left.push(work) } as unknown as ExecutionContext,
   );
   await Promise.all(left);
@@ -114,7 +86,7 @@ beforeEach(() => {
   forgetPlans();
   forgetPacks();
   asked = [];
-  down = false;
+  down = new Set();
   objects = new Map<string, string | Uint8Array>([
     [PARCEL.object_key.manifest_object, parcelManifest()],
     [placesKey(DONG), placesPack([PNU])],
@@ -174,10 +146,10 @@ it("the last edition read stays while the file is gone, is none this Worker read
     expect(await said(), String(file)).toMatchObject({ edition: "209911-1", said: "next" });
   }
   objects.set(FILE, edition("209912-1"));
-  down = true;
+  down.add(FILE);
   pass(held);
   expect(await said()).toMatchObject({ edition: "209911-1", said: "next" });
-  down = false;
+  down.clear();
   pass(held);
   expect(await said()).toMatchObject({ edition: "209912-1", said: "next" });
 });
@@ -214,11 +186,11 @@ it("two lists that end in one patch and differ in another are two states", () =>
 
 it("the file is public as it is held, and that it cannot be read is not said as that there is none", async () => {
   const path = editionPolicy.request_path;
-  down = true;
+  down.add(FILE);
   expect((await ask(path)).status).toBe(503);
   // The documents do not wait for it: their lists are where they always were.
   expect(await said()).toMatchObject({ edition: null, status: 200, said: "today" });
-  down = false;
+  down.clear();
   expect((await ask(path)).status).toBe(404);
   const file = edition("209911-1");
   objects.set(FILE, file);
