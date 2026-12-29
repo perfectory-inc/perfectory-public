@@ -213,16 +213,14 @@ AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 
 
 ## 어느 파일을 내주는가
 
-`media/display/` 의 그림은 `src/originals.json` 에 없으면 내준다. 서류(PDF·HWP·HWPX)는 거꾸로 `src/documents.json` 에 있는 것만
-내준다. 아무도 적지 않은 서류는 새로 들어와도 닫혀 있다. 지금 적힌 것은 산업단지 고시에서 떼어 낸 쪽이다. 새로 떼어 낸 쪽은
-`industrial_complex_edge_export` 를 돌리기 전에 여기에 더한다.
+`media/document/` 에는 확인을 통과한 서류만 놓이고, 거기 놓인 것은 배포 없이 나간다. `media/display/` 는 그림만 내주며,
+그 가운데 수집한 원본인 그림은 `src/originals.json` 에 적혀 있어 나가지 않는다.
 
-## 서류 파일 하나 내리기
+## 파일 하나 내리기
 
-1. 신고를 받은 사람은 그 파일의 주소(`https://api.perfectory.io/media/display/sha256/<해시>.pdf`)를 main 에 올릴 수 있는 개발자에게 준다. 커밋 글과 이슈에는 주소를 적지 않는다.
-2. 개발자는 `printf %s <해시> | sha256sum | cut -c1-12` 의 값을 `src/originals.json` 의 `files` 에 정렬한 자리에 한 줄 더해 main 에 올린다.
-3. `cloudflare-apply` 가 초록이 되면(앞문의 사본도 이때 비운다) `curl -s -o /dev/null -w "%{http_code}" <주소>` 가 `404` 인지 본다. `200` 이면 아직 내려가지 않은 것이다.
-4. 문서에는 그 파일의 이름이 다음에 지을 때 빠진다. 목록이 바뀌면 `gold_court_auction_versions_build`·`gold_public_auction_versions_build`·`industrial_complex_edge_export` 의 코드 판이 바뀌므로, 셋을 승인된 실행으로 다시 돌리고 경매·공매는 이어서 굽는다. 그 전까지는 문서의 링크가 `404` 로 열린다.
+1. 신고를 받은 사람은 그 파일의 주소(`https://api.perfectory.io/media/…/sha256/<해시>.<형식>`)를 레인을 띄울 수 있는 개발자에게 준다. 커밋 글과 이슈에는 주소를 적지 않는다.
+2. 개발자는 `public_closing` 레인을 `{"lane": "public_closing", "close": {"file_hash": "<해시>"}, "reason": "…"}` 로 띄운다. 배포는 없다.
+3. 레인이 끝나면 `curl -s -o /dev/null -w "%{http_code}" <주소>` 가 `404` 인지 본다. `200` 이면 아직 내려가지 않은 것이다.
 
 ## Gold와 웹 계약 검증
 

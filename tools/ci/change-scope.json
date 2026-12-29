@@ -84,7 +84,6 @@
       "platforms/foundation-platform/orchestration/foundation_dagster/restore_validation.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py",
       "platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py",
-      "platforms/foundation-platform/services/foundation-by-pnu-gateway/src/documents.json",
       "platforms/foundation-platform/services/foundation-by-pnu-gateway/src/originals.json",
       "platforms/identity-platform/config/**",
       "platforms/identity-platform/infra/compose/*.sql",

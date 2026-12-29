@@ -3,7 +3,6 @@ import { edition as editionFile, editionPolicy } from "@perfectory/edge-worker/e
 import type { FileSource } from "@perfectory/edge-worker/held-file";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { tooManyRequests, type VisitorRateLimit, visitorRateLimitBinding, visitorSpent } from "@perfectory/edge-worker/visitor";
-import documents from "./documents.json";
 import {
   answerCacheResponse,
   answerCacheUrl,
@@ -56,9 +55,6 @@ const mediaPath = new RegExp(`^/(?:${mediaPolicy.path_pattern})$`);
 const markedPath = new RegExp(`^/(?:${mediaPolicy.marked.path_pattern})$`);
 /// The collected originals kept in the served folder that the edge does not serve, by the digest of their file name's hash.
 const originalFiles = new Set<string>(originals.files);
-/// A document in the served folder is served only where it is named, so one nobody listed stays shut (documents.json).
-const documentPath = /^media\/display\/.*\.(?:pdf|hwpx?)$/;
-const namedDocuments = new Set<string>(documents.files);
 /// The display sizes a listing photo is served at, by the options its address names: each contract width in each format
 /// that reaches it, written as Cloudflare's own transformation URLs write them.
 const photoSizes = new Map<string, RequestInitCfPropertiesImage>(
@@ -587,12 +583,12 @@ async function serveMedia(request: Request, env: Env, ctx: ExecutionContext, url
   return response;
 }
 
-/// Whether the edge keeps a stored file to itself: a collected original (originals.json), or a document nobody named.
+/// Whether the edge keeps a stored picture to itself: a collected original (originals.json).
 async function isShut(key: string): Promise<boolean> {
   const hash = key.slice(key.lastIndexOf("/") + 1, key.lastIndexOf("."));
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(hash)));
   const name = Array.from(digest.subarray(0, 6), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return originalFiles.has(name) || (documentPath.test(key) && !namedDocuments.has(name));
+  return originalFiles.has(name);
 }
 
 /// The version of a listing photo's marker, `null` while no published listing names the photo. R2 gives every write of an
