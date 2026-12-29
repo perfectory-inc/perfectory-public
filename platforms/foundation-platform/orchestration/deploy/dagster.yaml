@@ -25,10 +25,10 @@ run_coordinator:
 # One run of a lane at a time, whatever starts it: each lane's asset op is in the Dagster pool
 # named for the lane (foundation_dagster/lanes.py), and a pool holds one slot for a whole run (granularity run). A second
 # run of a lane waits in the queue, be it the sensor's, a backfill's or one started in the UI.
-# The queue's one limit is the database's connection budget, not the lane count:
-# the most runs whose worst case (the costliest lanes' runs, each holding its worker's and its command's pool as the
-# contract's dagster.run_queue declares, and the maintenance's) fits under the connections alarm on
-# database.max_connections. A further run waits in the queue.
+# The queue's one limit is not the lane count: the most lanes at the same moment that the catalog's authorizer was
+# measured to answer at its size (lakekeeper-prod contract authz.reason), whose worst case (the costliest lanes' runs,
+# each holding its worker's and its command's pool as the contract's dagster.run_queue declares, and the maintenance's)
+# fits in the database's connection budget. A further run waits in the queue.
 # Dagster 1.13.27 makes a pool it has never seen on one dequeue pass and holds it from the next:
 # the sensor never asks for a lane's second run, so only a person's run in the same seconds as a lane's very first
 # queued run could slip through, once.
@@ -41,7 +41,7 @@ concurrency:
     granularity: run
     default_limit: 1
   runs:
-    max_concurrent_runs: 12
+    max_concurrent_runs: 8
 
 # Every run is an ECS task of its own. Its task definition is this one, not a copy of
 # the service's (dagster-aws 0.29.27: a `task_definition` mapping registers a definition from it): the
