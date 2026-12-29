@@ -397,6 +397,8 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == lakehouse_domain::SILVER_REAL_TRANSACTION.table_name
             || contract.table_name == lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS.table_name
             || contract.table_name == lakehouse_domain::SILVER_JUSO_RELATED_LOT.table_name
+            // What was opened again is no longer closed.
+            || contract.table_name == lakehouse_domain::SILVER_PUBLIC_CLOSING.table_name
             || appends_as_a_declared_family(contract.table_name.as_str())
             // A Gold born as appended row versions: `gold_versions_table`.
             || lakehouse_domain::replaced_of(contract.table_name.as_str()).is_some()
