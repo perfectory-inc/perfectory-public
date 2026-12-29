@@ -23,6 +23,11 @@ class PagesTest(unittest.TestCase):
     def shown(self, *texts, picture=0.0):
         return pages_to_show(list(texts), [picture] * len(texts))
 
+    def test_who_a_page_tells_of_is_asked_as_the_caller_says(self):
+        terms = "입찰보증금은 온비드 지정계좌에 입금하여야 합니다."
+        self.assertEqual(self.shown(terms), [])
+        self.assertEqual(pages_to_show([terms, ""], [0.0, 0.0], lambda _: False), [1])
+
     def test_a_name_alone_holds_no_page_back(self):
         self.assertEqual(
             self.shown(COVER, TABLE, OPINION, MAP, PHOTO), [1, 2, 3, 4, 5]

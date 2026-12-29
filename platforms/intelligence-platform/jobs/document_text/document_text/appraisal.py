@@ -13,6 +13,7 @@ import ctypes
 import re
 import tempfile
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 from .extract import draw_page, pdf_page_words, read_image
@@ -175,7 +176,11 @@ def says_more(drawn: str) -> bool:
     )
 
 
-def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
+def pages_to_show(
+    texts: list[str],
+    pictures: list[float],
+    tells: Callable[[str], bool] = tells_of_a_person,
+) -> list[int]:
     """The numbers of the pages that may be shown, as far as their texts say."""
     return [
         number
@@ -187,11 +192,14 @@ def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
             if is_a_drawing(text) or is_photographs(text)
             else A_LITTLE
         )
-        and not tells_of_a_person(text)
+        and not tells(text)
     ]
 
 
-def shown_pages(pdf: Path) -> list[int]:
+def shown_pages(
+    pdf: Path, tells: Callable[[str], bool] = tells_of_a_person
+) -> list[int]:
+    """The numbers of the pages that may be shown; `tells` says whether a text tells who a person is."""
     import pypdfium2  # pdfplumber's own dependency; unit tests never reach here
 
     texts = pdf_page_words(pdf)
@@ -207,10 +215,12 @@ def shown_pages(pdf: Path) -> list[int]:
                     Path(scratch) / "page.pgm",
                 )
                 # The words in a photograph are those on signs.
-                return not tells_of_a_person(drawn) and (
+                return not tells(drawn) and (
                     is_photographs(text) or not says_more(drawn)
                 )
 
             return [
-                number for number in pages_to_show(texts, pictures) if is_known(number)
+                number
+                for number in pages_to_show(texts, pictures, tells)
+                if is_known(number)
             ]

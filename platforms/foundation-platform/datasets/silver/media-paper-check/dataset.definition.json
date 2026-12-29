@@ -103,7 +103,7 @@
       "id": "media_paper_check",
       "dagster_group": "silver",
       "started_by": "inputs",
-      "description": "Which papers of the sales still open may be shown (publisher check-media-papers): each appraisal and notice attachment of Onbid's open rounds and each appraisal report of a court auction still to be held is read once to its end, a scanned page by Tesseract, and gets one appended row in silver.media_paper_check; the ones that may be shown are put where the edge serves from first, of an appraisal its pages that may be as a file of their own. A row names the rules it was read by, so changed rules read them again; a stopped run goes on where it was.",
+      "description": "Which papers of the sales still open may be shown (publisher check-media-papers): each appraisal and notice attachment of Onbid's open rounds and each appraisal report of a court auction still to be held is read once to its end and gets one appended row in silver.media_paper_check; the ones that may be shown are put where the edge serves from first, the pages that may be as a file of their own where they are not all of them. A row names the rules it was read by, so changed rules read them again unless they keep its answer; a stopped run goes on where it was.",
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-to-silver-media-paper-check",
         "silver-onbid-real-estate-item-photo-to-silver-media-paper-check",
