@@ -2,6 +2,7 @@
 // The browser holds no token. Reads go to `/api/foundation/...`; every write carries the session's
 // CSRF value, and a decision carries an idempotency key so a retry cannot decide twice.
 
+import { asked } from "@perfectory/web-session/again";
 import type { components as CatalogComponents } from "./catalog";
 import type { components as DataComponents } from "./data";
 import type { components as DataCatalogComponents } from "./data-catalog";
@@ -276,12 +277,14 @@ export class DawneerClient {
 		}
 		if (init.idempotencyKey)
 			headers.set("idempotency-key", init.idempotencyKey);
-		const response = await this.fetchImpl(`/api/${api}/${path}`, {
-			...init,
-			method,
-			headers,
-			credentials: "same-origin",
-		});
+		const response = await asked(headers, () =>
+			this.fetchImpl(`/api/${api}/${path}`, {
+				...init,
+				method,
+				headers,
+				credentials: "same-origin",
+			}),
+		);
 		if (response.status === 401) throw new NotSignedIn();
 		if (!response.ok) throw await refused(response);
 		if (response.status === 204) return undefined as T;

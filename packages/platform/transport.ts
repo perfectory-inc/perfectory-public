@@ -1,3 +1,4 @@
+import { asked } from "@perfectory/web-session/again";
 /** What a platform service refused: its status, the code it gives (`code`), and its whole answer. */
 export class PlatformError extends Error {
   override name = "PlatformError";
@@ -24,7 +25,7 @@ export function through(prefix: () => string, send: typeof fetch = (...a) => fet
     const headers = new Headers(init.headers);
     // The generated call says the document's first media type; the file knows its own.
     if (init.body instanceof Blob && init.body.type) headers.set("content-type", init.body.type);
-    const answer = await send(prefix() + path, { ...init, headers });
+    const answer = await asked(headers, () => send(prefix() + path, { ...init, headers }));
     if (answer.ok) return answer;
     const body: unknown = await answer.json().catch(() => undefined);
     const code = (body as { code?: unknown } | undefined)?.code;

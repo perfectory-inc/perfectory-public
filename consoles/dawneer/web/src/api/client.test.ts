@@ -69,6 +69,23 @@ describe("DawneerClient", () => {
     expect(sent[0]?.get("if-match")).toBe('"3"');
   });
 
+  it("asks a write with a key once more when no answer came, and a read not", async () => {
+    const { calls, fetchImpl } = recording(200, {});
+    let cut = 1;
+    const cutting: Fetch = async (url, init) => {
+      const answer = await fetchImpl(url, init);
+      if (cut-- > 0) throw new TypeError("Failed to fetch");
+      return answer;
+    };
+    const client = new DawneerClient(SESSION, cutting);
+    await client.sendMessage(ITEM, "say-key-0001", "합성");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
+    cut = 1;
+    await expect(client.listItems({})).rejects.toThrow("Failed to fetch");
+    expect(calls).toHaveLength(3);
+  });
+
   it("a dry run carries no idempotency key and stores nothing", async () => {
     const { calls, fetchImpl } = recording(200, { disposition: "dry_run_passed", requires_approval: true });
     const result = await new DawneerClient(SESSION, fetchImpl).dryRun(ITEM, {

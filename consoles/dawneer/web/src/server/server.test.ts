@@ -279,6 +279,30 @@ describe("the relay", () => {
     expect((await relay(LIST, { cookie })).status).toBe(502);
   });
 
+  it("asks once more what has a key when the service closed the connection without an answer", async () => {
+    const { cookie, csrf } = await signIn();
+    const say = (headers: Record<string, string>) => {
+      services.asked = [];
+      services.answer = (response) => {
+        services.answer = null;
+        response.destroy();
+      };
+      return relay("member/staff/conversations/00000000-0000-5000-8000-000000000001/messages", {
+        method: "POST",
+        cookie,
+        headers: { ...csrf, "content-type": "application/json", ...headers },
+        body: '{"text":"x"}',
+      });
+    };
+    expect((await say({ "idempotency-key": "k" })).status).toBe(200);
+    expect(services.asked.map(({ headers, body }) => [headers["idempotency-key"], String(body)])).toEqual([
+      ["k", '{"text":"x"}'],
+      ["k", '{"text":"x"}'],
+    ]);
+    expect((await say({})).status).toBe(502);
+    expect(services.asked).toHaveLength(1);
+  });
+
   it("passes a stream as it comes", async () => {
     const { cookie } = await signIn();
     const closed = new Promise((done) => {
