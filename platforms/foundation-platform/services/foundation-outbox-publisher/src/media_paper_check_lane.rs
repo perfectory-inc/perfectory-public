@@ -5,7 +5,7 @@
 //! reports of the court auctions still to be held; a PDF among the photos of either is a paper too. One is owed a check when `silver.media_paper_check` has no row of it
 //! by these rules, the soonest sale first. The intelligence platform's reader (`document_text.paper_check`, a child
 //! process of this image) reads every page. What it lets through is put where the edge serves from before the row says so:
-//! the paper itself, or of an appraisal the pages that may be shown, cut out as a file of their own (`shown_sha256`).
+//! the paper itself, or the pages of it that may be shown, cut out as a file of their own (`shown_sha256`).
 //! Any other stays where it was received. Each batch is one append, so a run that was stopped goes on where it
 //! was. A paper that did not come keeps no row and is named to a person (`findings.to_see`).
 
@@ -37,8 +37,11 @@ use serde_json::{json, Value as JsonValue};
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 
 /// The version of the reader's rules (`document_text/paper_check.py` with `person.py`, `household.py`
-/// and `appraisal.py`): raised with them, it checks every paper of an open sale again.
-const CODE_VERSION: &str = "paper-check.v5";
+/// and `appraisal.py`): raised with them, it checks every paper of an open sale again but those of `STANDS`.
+const CODE_VERSION: &str = "paper-check.v6";
+/// The version whose answers are kept: these rules differ from it only in the pages shown of a paper that is not an
+/// appraisal. Emptied when a rule changes that an earlier answer could have got wrong.
+const STANDS: &str = "paper-check.v5";
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
 const PREFIX: &str = "FOUNDATION_PLATFORM_MEDIA_PAPER_CHECK";
 /// An address outlives the batch it is read in.
@@ -131,7 +134,7 @@ fn owed_sql(
          )
          SELECT sha256, min(media_format) AS media_format, bool_or(appraisal) AS appraisal FROM named
          WHERE sha256 IS NOT NULL
-           AND sha256 NOT IN (SELECT sha256 FROM ({checks}) WHERE checker_version = '{CODE_VERSION}')
+           AND sha256 NOT IN (SELECT sha256 FROM ({checks}) WHERE checker_version IN ('{CODE_VERSION}', '{STANDS}'))
          GROUP BY sha256 ORDER BY min(ends_at), sha256",
         now_ms = now.timestamp_millis(),
         today = kst_date(now),
@@ -485,6 +488,7 @@ mod tests {
         assert_eq!(owed(&at)?, ["R", "s", "A", "n", "q"]);
         let checked = [
             format!("'a' AS sha256, '{CODE_VERSION}' AS checker_version"),
+            format!("'q' AS sha256, '{STANDS}' AS checker_version"),
             "'n' AS sha256, 'paper-check.v0' AS checker_version".to_owned(),
         ];
         hold(
@@ -492,7 +496,7 @@ mod tests {
             &SILVER_MEDIA_PAPER_CHECK,
             &checked.each_ref().map(String::as_str),
         );
-        assert_eq!(owed(&at)?, ["R", "s", "n", "q"]);
+        assert_eq!(owed(&at)?, ["R", "s", "n"]);
         Ok(())
     }
 
