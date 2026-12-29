@@ -10,7 +10,7 @@ import hashlib
 import re
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from pathlib import Path
 
 from . import person
@@ -23,6 +23,10 @@ LETTER_POINTS = 12
 LOST_GREY = 40
 # Letters are lost of a font Ghostscript may not embed, or whose two subsets it joins: then they are drawn as outlines.
 WAYS = ((), ("-dNoOutputFonts",))
+# A photograph of a door at this many dots an inch shows the door, and no letter of the papers on it.
+COARSE = 72
+# Ghostscript leaves some pictures finer, as the strips it draws a see-through mark in: a page with one is not taken.
+STILL_COARSE = 1.5
 # A line of a 토지조서: lot number, 지목, area. One may be a sentence; two are a list.
 LOT = re.compile(
     r"(?:산\s?)?\d{1,4}(?:\s?-\s?\d{1,4})?\s?(?:번지)?\s*"
@@ -70,21 +74,45 @@ def of_table(texts: list[str], first: int, last_area_m2: float) -> int:
     return first + 1 if first < len(texts) and not prints(first) and prints(first + 1) else first
 
 
-def cut(pdf: Path, pages: list[int], to: Path, *way: str) -> None:
+def coarsely(places: list[int]) -> list[str]:
+    """What makes Ghostscript draw every picture on the pages at these places of the new file coarsely."""
+    kinds = (("Color", "Bicubic"), ("Gray", "Bicubic"), ("Mono", "Subsample"))
+    how = " ".join(
+        f"/{kind}ImageResolution {COARSE} /{kind}ImageDownsampleThreshold 1.0 /{kind}ImageDownsampleType /{way}" for kind, way in kinds
+    )
+    whether = " ".join(f"/Downsample{kind}Images is_coarse" for kind, _ in kinds)
+    at = " ".join(f"{place} true" for place in places)
+    page = f"{{/is_coarse <<{at}>> 3 -1 roll known def <<{whether}>> setdistillerparams}}"
+    return ["-c", f"<<{how}>> setdistillerparams <</BeginPage {page}>> setpagedevice", "-f"]
+
+
+def cut(pdf: Path, pages: list[int], to: Path, *way: str, coarse: Collection[int] = ()) -> None:
     """Ghostscript draws the pages anew, so the file holds what they show and nothing else: PDFium's import takes with a page
     every picture its file's shared resources name (140 of 2,288 excerpts, 2026-12-27). The same pages are the same bytes."""
     undated = ("-dOmitInfoDate=true", "-dOmitID=true", "-dOmitXMP=true")
     listed = f"-sPageList={','.join(map(str, pages))}"
+    places = [at for at, page in enumerate(pages) if page in coarse]
     subprocess.run(
-        ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dPreserveAnnots=false", *way, *undated, listed, "-o", str(to), str(pdf)],
+        ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dPreserveAnnots=false", *way, *undated, listed, "-o", str(to), *(coarsely(places) if places else ()), str(pdf)],
         check=True,
         timeout=CUT_SECONDS,
         capture_output=True,
     )
 
 
-def come_out(pdf: Path, pages: list[int], cut_out: Path) -> list[int]:
-    """Those of `pages` that the file cut of them shows as they were."""
+def is_coarse(page) -> bool:
+    """Whether every picture on a drawn page is as coarse as it was asked to be."""
+    from pypdfium2.raw import FPDF_PAGEOBJ_IMAGE
+
+    for picture in page.get_objects(filter=(FPDF_PAGEOBJ_IMAGE,)):
+        (left, bottom, right, top), (wide, high) = picture.get_bounds(), picture.get_px_size()
+        if wide * high * 72**2 > STILL_COARSE * COARSE**2 * max(right - left, 1) * max(top - bottom, 1):
+            return False
+    return True
+
+
+def come_out(pdf: Path, pages: list[int], cut_out: Path, coarse: Collection[int] = ()) -> list[int]:
+    """Those of `pages` that the file cut of them shows as they were, and coarsely where asked."""
     import pypdfium2  # pdfplumber's own dependencies; unit tests never reach here
     from PIL import ImageChops
 
@@ -94,32 +122,32 @@ def come_out(pdf: Path, pages: list[int], cut_out: Path) -> list[int]:
             return []
         for at, number in enumerate(pages):
             before, after = (page.render(scale=1, grayscale=True).to_pil() for page in (whole[number - 1], part[at]))
-            if before.size != after.size:
+            if before.size != after.size or (number in coarse and not is_coarse(part[at])):
                 continue
             if ImageChops.difference(before.reduce(LETTER_POINTS), after.reduce(LETTER_POINTS)).getextrema()[1] <= LOST_GREY:
                 same.append(number)
     return same
 
 
-def cut_out(pdf: Path, pages: list[int], folder: Path, some: bool = False) -> str | None:
+def cut_out(pdf: Path, pages: list[int], folder: Path, some: bool = False, coarse: Collection[int] = ()) -> str | None:
     """The pages as a file in `folder` named by its hash, which is given; none when they do not come out as they were, or
-    with `some` those of them that do."""
+    with `some` those of them that do. The pictures on `coarse` pages are drawn coarsely."""
     most: list[int] = []
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         part = Path(scratch) / "pages.pdf"
         for way in WAYS:
             try:
-                cut(pdf, pages, part, *way)
+                cut(pdf, pages, part, *way, coarse=coarse)
             except subprocess.CalledProcessError as error:
                 if error.returncode < 0:  # it crashed on this file, which the other way may not
                     continue
                 raise
-            same = come_out(pdf, pages, part)
+            same = come_out(pdf, pages, part, coarse)
             if same == pages:
                 break
             most = max(most, same, key=len)
         else:
-            return cut_out(pdf, most, folder) if some and most else None
+            return cut_out(pdf, most, folder, coarse=coarse) if some and most else None
         digest = hashlib.sha256(part.read_bytes()).hexdigest()
         part.replace(folder / f"{digest}.pdf")
     return digest

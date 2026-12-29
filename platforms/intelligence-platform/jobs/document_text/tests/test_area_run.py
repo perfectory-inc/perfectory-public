@@ -52,8 +52,8 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run, "pdf_page_words", side_effect=[text if isinstance(text, Exception) else [text] for text in words]),
                 unittest.mock.patch.object(area_run.urllib.request, "urlopen", side_effect=lambda *_, **__: source.open("rb")),
                 unittest.mock.patch.object(area_run, "signal"),
-                unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way: to.write_text(f"{pages}{way}")),
-                unittest.mock.patch.object(excerpt, "come_out", lambda _pdf, pages, _cut: pages),
+                unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way, **_: to.write_text(f"{pages}{way}")),
+                unittest.mock.patch.object(excerpt, "come_out", lambda _pdf, pages, *_: pages),
                 unittest.mock.patch.multiple(excerpt, drawn=lambda _pdf, pages, _to: iter(pages), read_scan=lambda _page: ""),
             ):
                 return json.loads(json.dumps(area_run.read_complex(plan, Path(folder))))

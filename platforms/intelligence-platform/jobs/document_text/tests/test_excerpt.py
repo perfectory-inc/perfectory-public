@@ -44,13 +44,13 @@ class ExcerptTest(unittest.TestCase):
         self.assertEqual(excerpt.of_table(["글자가 달리 적힌 표", "다른 쪽"], 1, 400.0), 1)
 
     def test_the_pages_end_before_the_first_one_withheld(self) -> None:
-        def whole(_pdf: Path, pages: list[int], _cut: Path) -> list[int]:
+        def whole(_pdf: Path, pages: list[int], _cut: Path, _coarse: object = ()) -> list[int]:
             return pages
 
         same = unittest.mock.Mock(side_effect=whole)
         with (
             tempfile.TemporaryDirectory() as folder,
-            unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way: to.write_text(f"{pages}{way}")),
+            unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way, **_: to.write_text(f"{pages}{way}")),
             unittest.mock.patch.object(excerpt, "come_out", same),
         ):
             kept = excerpt.excerpt(Path("x"), ["제조업", "제조업", LEDGER], 1, 3, Path(folder))
@@ -76,6 +76,25 @@ class ExcerptTest(unittest.TestCase):
             self.assertEqual((Path(folder) / f"{some}.pdf").read_text(), "[1, 3]()")
             same.side_effect = [[], []]
             self.assertIsNone(excerpt.cut_out(Path("x"), [1, 2], Path(folder), some=True))
+
+    def test_the_pictures_of_a_page_are_drawn_coarsely_where_asked(self) -> None:
+        with unittest.mock.patch.object(excerpt.subprocess, "run") as run:
+            excerpt.cut(Path("x"), [2, 5, 9], Path("to"), coarse={5, 7})
+            told = run.call_args.args[0]
+            self.assertIn("/is_coarse <<1 true>> 3 -1 roll known def", told[told.index("-c") + 1])
+            self.assertEqual(told[-2:], ["-f", "x"])
+            # A file without one is cut as it always was, to the same bytes.
+            excerpt.cut(Path("x"), [2, 9], Path("to"), coarse={5})
+            self.assertNotIn("-c", run.call_args.args[0])
+
+    def test_a_picture_left_fine_is_seen(self) -> None:
+        def page(*pictures: tuple[tuple[int, int, int, int], tuple[int, int]]) -> unittest.mock.Mock:
+            drawn = [unittest.mock.Mock(**{"get_bounds.return_value": at, "get_px_size.return_value": size}) for at, size in pictures]
+            return unittest.mock.Mock(**{"get_objects.return_value": drawn})
+
+        self.assertTrue(excerpt.is_coarse(page()))
+        self.assertTrue(excerpt.is_coarse(page(((0, 0, 248, 331), (331, 248)))))
+        self.assertFalse(excerpt.is_coarse(page(((0, 0, 248, 331), (248, 331)), ((0, 0, 248, 331), (1200, 1600)))))
 
     def test_a_crash_on_one_file_is_that_files_and_a_refusal_is_told(self) -> None:
         for code, told in ((-11, None), (1, subprocess.CalledProcessError)):

@@ -4,6 +4,7 @@ import unittest
 
 from document_text.appraisal import (
     is_a_letter_read,
+    pages_of_doors,
     pages_to_show,
     says_more,
     tells_of_a_lease,
@@ -119,11 +120,16 @@ class PagesTest(unittest.TestCase):
     def test_a_font_that_says_other_syllables_leaves_its_page_out(self):
         self.assertEqual(self.shown(OPINION + "\n임눀가계 위입쀸눀", OPINION), [2])
 
-    def test_a_photograph_of_a_homes_door_is_left_out_by_its_caption(self):
-        for caption in ("본건 현관문", "402호 출입문 전경", "공동 출입구", "3층 복도", "전기공급 제한 예정 알림", "제 1 7 층 제1701호"):
-            self.assertEqual(self.shown(f"사 진 용 지\n{caption}", picture=0.3), [], caption)
+    def test_a_photograph_of_a_door_is_known_by_its_caption_and_one_of_a_paper_is_left_out(self):
+        for caption in ("본건 현관문", "402호 출입문 전경", "공동 출입구", "3층 복도", "제 1 7 층 제1701호"):
+            sheet = f"사 진 용 지\n{caption}"
+            self.assertEqual(self.shown(sheet, picture=0.3), [1], caption)
+            self.assertEqual(pages_of_doors([OPINION, sheet]), {2}, caption)
+        self.assertEqual(self.shown("사 진 용 지\n전기공급 제한 예정 알림", picture=0.3), [])
         for caption in ("본건 전경", "주위 환경", "소 재 지  가상시 가상동 1 제601호", "가상시 가상구 가상동 12-3 가상타워 6층 601호", "본건 내부"):
-            self.assertEqual(self.shown(f"사 진 용 지\n{caption}", picture=0.3), [1], caption)
+            sheet = f"사 진 용 지\n{caption}"
+            self.assertEqual(self.shown(sheet, picture=0.3), [1], caption)
+            self.assertEqual(pages_of_doors([sheet]), set(), caption)
         # An opinion that only speaks of the sheet.
         self.assertEqual(self.shown(OPINION + "\n별첨 사진용지와 같이 현관문이 있음."), [1])
 
