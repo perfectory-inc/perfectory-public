@@ -661,8 +661,9 @@ impl Stage {
 async fn roster_load(admin: &PgPool) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, \
-             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
-         SELECT 1, 1, day, day, 1, 1, 0, true \
+             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load, \
+             office_file) \
+         SELECT 1, 1, day, day, 1, 1, 0, true, day \
            FROM (SELECT to_char(timestamp '2099-01-01' + count(*) * interval '1 day', 'YYYY-MM-DD HH24:MI:SS') AS day \
                    FROM member.real_estate_broker_lookup_load) next \
          RETURNING id",
