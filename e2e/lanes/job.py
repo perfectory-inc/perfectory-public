@@ -3,7 +3,8 @@ it to what it says: the runs and every check pass, the command's summary, and th
 edition is asked for as the approved plan asks (approved_rebuilds.stages): its listing, an export for each edition that
 lacks one, its commit. A lane cut into 시도 is asked for all of them in one run. A run's `code` names the lane's code
 version, `past` the older editions a person named for it, `alone` starts the lane's last job alone, and `fails` says that
-it must."""
+it must. `before` are the rows a reader finds before it, and `unmet` the checks by which a run that ended well says what it
+waits for."""
 
 import json
 import os
@@ -94,6 +95,7 @@ def main(job_id, number):
     storage.mkdir(exist_ok=True)
     tags = {collect_lane.APPROVED_TAG: "e2e", collect_lane.PAST_EDITIONS_TAG: ",".join(expected.get("past", [])),
             **(collect_lane.every_sido(collect_lane.contract()) if collect_lane.cut_into_sido(job_id, lane) else {})}
+    before = found(job_id, expected["before"]) if "before" in expected else None
     success, checks, summary = True, [], {}
     # Dagster's usage statistics go to its makers, by way of a home folder this container's user has not.
     quiet = {"telemetry": {"enabled": False}}
@@ -109,15 +111,16 @@ def main(job_id, number):
                 break
         summary = next((event.materialization.metadata["summary"].value for event in result.get_asset_materialization_events()
                         if "summary" in event.materialization.metadata), {})
-    failed = [f"{check.asset_key.to_user_string()} {check.check_name}: "
-              f"{({name: value.value for name, value in check.metadata.items()})}"
-              for check in checks if not check.passed and alerts.NOT_JUDGED not in check.metadata]
+    failed = sorted((check.check_name, check.asset_key.to_user_string(),
+                     str({name: value.value for name, value in check.metadata.items()}))
+                    for check in checks if not check.passed and alerts.NOT_JUDGED not in check.metadata)
     fails = expected.get("fails", False)
     said = {name: summary.get(name) for name in expected.get("summary", {})}
     rows = found(job_id, expected["rows"]) if success != fails else {}
     print(f"lanes: {job_id} run {number}: success {success}, checks {len(checks)}, said {said}, rows {rows}", flush=True)
-    if success == fails or (failed and not fails) or said != expected.get("summary", {}) or rows != expected["rows"]:
-        print(f"lanes: {job_id} run {number}: expected {expected}; checks that failed: {failed}", flush=True)
+    if (success == fails or ([name for name, *_ in failed] != expected.get("unmet", []) and not fails)
+            or said != expected.get("summary", {}) or rows != expected["rows"] or before != expected.get("before")):
+        print(f"lanes: {job_id} run {number}: expected {expected}; before it {before}; checks that failed: {failed}", flush=True)
         return 1
     return 0
 

@@ -2,6 +2,10 @@
 between them, their parcels in the registry, every edition it lacks in one run, the numbers the release answers and the
 shape each place is served with.
 
+On the way the registry's run is killed once it wrote, and a reader finds nothing of it. The next one comes while the land
+ledger has not reached the third edition: it writes the second alone, which the release then serves. What it wrote stands as
+it was when the run after the ledger writes the rest.
+
 A place keeps its id through a number an official record changes (its 동 or its 시도 renumbered, a 등록전환, a 지번변경, a
 record of the provider's) and through an edition that lacks it. A lot split off another is a place of its own, and one
 merged away or gone from the ledger ends. The first three editions are the source contract's; the last was accepted since."""
@@ -83,6 +87,14 @@ def boundaries(*editions):
                                        for number, (_, first) in numbers(edition).items()]}
 
 
+def ledger(edition, on, before=()):
+    """The land ledger as of a day in `edition`: its lots, and those of `before` that left it."""
+    held = numbers(edition)
+    return {"silver.land_forest_ledger": [{
+        "pnu": number, "area_m2": 1.0, "data_reference_date": on, "row_state": None if number in held else "removed",
+        "source_record_id": number, "source_snapshot_id": on, "ingested_at_utc": AT} for number in {**held, **dict(before)}]}
+
+
 def moved(number, code, reason, on):
     return {"pnu": number, "transfer_history_seq": 1, "parcel_history_seq": "1", "reason_code": code, "reason": reason,
             "moved_at": on, "source_record_id": "e2e", "source_snapshot_id": "e2e", "ingested_at_utc": AT}
@@ -124,10 +136,7 @@ def rows():
             *({"code": old, "level": "eupmyeondong", "current_code": new, "status": "current", "hops": 1,
                "last_hop_effective": on.replace("-", "")} for old, new, on in pairs),
             *({"code": new, "level": "eupmyeondong", "current_code": new, "status": "current", "hops": 0} for _, new, _ in pairs)],
-        # The register after the last edition, which still holds the lot the third lacks.
-        "silver.land_forest_ledger": [{
-            "pnu": number, "area_m2": 1.0, "data_reference_date": "2026-11-30", "source_record_id": number,
-            "source_snapshot_id": "e2e", "ingested_at_utc": AT} for number in numbers(LAST)],
+        **ledger(SECOND, "2026-09-15"),
         "silver.administrative_boundary": [{
             "administrative_unit_id": UNIT, "scope_kind": "legal-dong", "canonical_code": STANDS, "display_name": "가상동",
             "parent_canonical_code": "9999900000", "parent_display_name": "가상도", "geometry_wkb": shape["geometry_wkb"],
@@ -162,14 +171,33 @@ def shaped(*places):
 # A lot of a renumbered 동 shows its new number before an edition draws it so.
 SHOWN = [(RENUMBERED.get(number[:10], number[:10]) + number[10:], at) for number, (at, _) in numbers(FIRST).items()]
 LINKS = [(FORMER[0], FORMER[1], METHOD, SECOND)] * 2 + [(old, new, method, since) for since, old, new, method in KEPT]
-REGISTERED = {"lane": "parcel_registry", "rows": {"silver.parcel_registry": said(
-    ("pnu", "parcel_id", "status", "valid_from", "valid_to", "method", "to_snapshot_id"),
-    [*((number, at, "current", day(FIRST), None, None, snapshot(FIRST)) for number, (at, _) in numbers(FIRST).items()),
-     *(line for since, old, new, method in KEPT for at in [numbers(since)[new][0]]
-       for line in ((old, at, "historic", None, day(since), None, snapshot(since)),
-                    (new, at, "current", day(since), None, method, snapshot(since)))),
-     *((number, place(number, since), "current", day(since), None, None, snapshot(since)) for since, number in NEW),
-     *((number, place(number), "historic", None, day(since), None, snapshot(since)) for since, number, _ in ENDED)])}}
+REGISTRY = {"lane": "parcel_registry"}
+
+
+def registered(edition):
+    """What the registry holds with every edition through `edition` in it."""
+    lines = [*((number, at, "current", day(FIRST), None, None, snapshot(FIRST)) for number, (at, _) in numbers(FIRST).items()),
+             *(line for since, old, new, method in KEPT for at in [numbers(since)[new][0]]
+               for line in ((old, at, "historic", None, day(since), None, snapshot(since)),
+                            (new, at, "current", day(since), None, method, snapshot(since)))),
+             *((number, place(number, since), "current", day(since), None, None, snapshot(since)) for since, number in NEW),
+             *((number, place(number), "historic", None, day(since), None, snapshot(since)) for since, number, _ in ENDED)]
+    return {"silver.parcel_registry": said(("pnu", "parcel_id", "status", "valid_from", "valid_to", "method", "to_snapshot_id"),
+                                           [line for line in lines if line[-1] <= snapshot(edition)])}
+
+
+def released(edition):
+    """What a release that serves `edition` answers for each number, and what it says of each place."""
+    here = numbers(edition)
+    return {
+        PLACED: said(("pnu", "place_id"), [
+            *((number, at) for number, (at, _) in here.items()), (FORMER[0], place(FORMER[1])),
+            *((old, here.get(new, numbers(since)[new])[0]) for since, old, new, _ in KEPT if since <= edition)]),
+        "gold.place_id_registry": said(("place_id", "status", "current_code", "now_at"), [
+            *((at, "current", number, None) for number, (at, _) in here.items()), (UNIT, "current", STANDS, None),
+            *((place(number), "historic", None, now) for since, number, now in ENDED if since <= edition)])}
+
+
 RUNS = [
     {"code": "before", "summary": {"served_edition": snapshot(FIRST), "editions_waiting": 0},
      "rows": {PLACED: len(DRAWN) + 3 * len(RENUMBERED) + 1}},
@@ -178,15 +206,14 @@ RUNS = [
      "summary": {"derive": {"derived": 6, "deferred": 0, "unpaired": 0, "waiting": []}, "folded": 0},
      "rows": {"silver.parcel_lineage": said(("predecessor_pnu", "successor_pnu", "evidence_kind", "to_snapshot_id"),
                                             [(old, new, method, snapshot(since)) for old, new, method, since in LINKS])}},
-    REGISTERED,
-    REGISTERED,
-    {"summary": {"served_edition": snapshot(LAST), "editions_waiting": 0}, "rows": {
-        PLACED: said(("pnu", "place_id"), [
-            *((number, at) for number, (at, _) in numbers(LAST).items()), (FORMER[0], place(FORMER[1])),
-            *((old, numbers(LAST).get(new, numbers(since)[new])[0]) for since, old, new, _ in KEPT)]),
-        "gold.place_id_registry": said(("place_id", "status", "current_code", "now_at"), [
-            *((at, "current", number, None) for number, (at, _) in numbers(LAST).items()), (UNIT, "current", STANDS, None),
-            *((place(number), "historic", None, now) for _, number, now in ENDED)])}},
+    {**REGISTRY, "dies_after": "parcel-registry-summary-json"},
+    {**REGISTRY, "before": registered(FIRST), "unmet": ["ready"], "rows": registered(SECOND)},
+    {"summary": {"served_edition": snapshot(SECOND), "editions_waiting": 2}, "unmet": ["newest_edition_served"],
+     "rows": released(SECOND)},
+    # The ledger after the last edition still holds the lot the third lacks.
+    {**REGISTRY, "arrived": ledger(LAST, "2026-11-30", numbers(SECOND)), "rows": registered(LAST)},
+    {**REGISTRY, "rows": registered(LAST)},
+    {"summary": {"served_edition": snapshot(LAST), "editions_waiting": 0}, "rows": released(LAST)},
     # Written again only where the number or the shape is another.
     shaped(*((number, at, snapshot(FIRST if (number, at) in SHOWN and number != MERGED_INTO else LAST))
              for number, (at, _) in numbers(LAST).items())),
