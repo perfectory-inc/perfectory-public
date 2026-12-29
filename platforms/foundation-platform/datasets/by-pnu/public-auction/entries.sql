@@ -1,10 +1,12 @@
 -- 회차마다 한 줄: 온비드가 적은 필지 번호와, 문서에 실릴 조각 셋(회차, 그 물건, 그 공고).
 -- 문서의 칸은 이름 순이다(사진과 물건 묶음의 겉만 빼고). 차례를 바꾸면 내용이 같은 문서도 지문이 달라져 모두 다시 쓰인다.
 -- 온비드가 목록에 올려 둔 회차를 모두 싣는다. 입찰 마감이 없는 회차는 열렸는지 알 수 없어 뺀다.
--- 적재가 필지를 찾지 못한 회차는 온비드가 적은 번호로 싣는다.
-WITH rounds AS (
+-- 적재가 필지를 찾지 못한 회차는 온비드가 적은 번호로 싣는다. 지금 싣지 않는 물건은 여기서 빠진다.
+WITH closed_items AS (SELECT cltr_mng_no FROM closings WHERE kind = 'case' AND cltr_mng_no IS NOT NULL),
+closed_files AS (SELECT file_hash FROM closings WHERE file_hash IS NOT NULL),
+rounds AS (
   SELECT * REPLACE (coalesce(pnu, CASE WHEN is_pnu(ltno_pnu_raw) THEN ltno_pnu_raw END) AS pnu)
-  FROM items
+  FROM items ANTI JOIN closed_items USING (cltr_mng_no)
   WHERE bid_ends_at IS NOT NULL
 ),
 -- 목록 사진은 축소본이고 원본은 따로 받아 둔 같은 순번의 파일이다. 어느 종류가 어느 축소본의 원본인지는 원천 계약이 정한다.
@@ -14,10 +16,10 @@ original_kinds AS (
     document ->> ('$.media.fields.list.' || field) AS thumbnail_kind
   FROM (SELECT document, unnest(json_keys(document, '$.media.fields.originals')) AS field FROM onbid)
 ),
--- 서류는 검사 표가 보여 주는 파일로 적은 것만 부르고(감정평가서는 내도 되는 쪽만 모은 파일), 나머지는 이름과 형식만 남긴다. 형식이 없는 줄은 처음부터 파일이 없다. 어느 종류가 서류인지는 원천 계약이 정하고, 다른 종류로 온 PDF 도 서류다. 서류든 사진이든 앞문이 내지 않는 파일은 부르지 않는다.
+-- 서류는 검사 표가 보여 주는 파일로 적은 것만 부르고(감정평가서는 내도 되는 쪽만 모은 파일), 나머지는 이름과 형식만 남긴다. 형식이 없는 줄은 처음부터 파일이 없다. 어느 종류가 서류인지는 원천 계약이 정하고, 다른 종류로 온 PDF 도 서류다. 서류든 사진이든 앞문이 내지 않는 파일과 지금 싣지 않는 파일은 부르지 않는다.
 shown_papers AS (
   SELECT sha256, {'sha256': shown_sha256, 'size_bytes': CAST(shown_size_bytes AS BIGINT)} AS shown FROM paper_checks
-  WHERE shown_sha256 IS NOT NULL AND NOT not_served(shown_sha256)
+  WHERE shown_sha256 IS NOT NULL AND NOT not_served(shown_sha256) AND shown_sha256 NOT IN (FROM closed_files)
 ),
 paper_kinds AS (
   SELECT document ->> ('$.media.fields.list.' || field) AS paper_kind
@@ -26,7 +28,7 @@ paper_kinds AS (
 files AS (
   SELECT photos.* REPLACE (coalesce(shown.sha256, photos.sha256) AS sha256, coalesce(shown.size_bytes, photos.size_bytes) AS size_bytes)
   FROM photos LEFT JOIN shown_papers ON shown_papers.sha256 = photos.sha256
-  WHERE (media_format <> 'pdf' AND media_kind NOT IN (SELECT paper_kind FROM paper_kinds) AND NOT not_served(photos.sha256)) OR shown IS NOT NULL
+  WHERE (media_format <> 'pdf' AND media_kind NOT IN (SELECT paper_kind FROM paper_kinds) AND NOT not_served(photos.sha256) AND photos.sha256 NOT IN (FROM closed_files)) OR shown IS NOT NULL
 ),
 originals AS (
   SELECT
@@ -104,8 +106,8 @@ item_details AS (
         'size_bytes': CAST(papers[entry."sha256"].size_bytes AS VARCHAR)
       }), []),
     'batc_bid_cltr_clg_list': coalesce(list_transform(
-      from_json(CASE WHEN starts_with(trim(details.batc_bid_cltr_clg_list_json), '{') THEN '[' || details.batc_bid_cltr_clg_list_json || ']' ELSE details.batc_bid_cltr_clg_list_json END,
-        '[{"dspsMthodCd": "VARCHAR", "dspsMthodNm": "VARCHAR", "cltrUsgLclsCtgrId": "VARCHAR", "cltrUsgMclsCtgrId": "VARCHAR", "cltrUsgSclsCtgrId": "VARCHAR", "cltrUsgLclsCtgrNm": "VARCHAR", "cltrUsgMclsCtgrNm": "VARCHAR", "cltrUsgSclsCtgrNm": "VARCHAR", "onbidCltrNm": "VARCHAR", "usbdNft": "VARCHAR", "landSqms": "VARCHAR", "bldSqms": "VARCHAR", "apslEvlAmt": "VARCHAR", "cltrMngNo": "VARCHAR", "prptDivCd": "VARCHAR", "prptDivNm": "VARCHAR"}]'),
+      list_filter(from_json(CASE WHEN starts_with(trim(details.batc_bid_cltr_clg_list_json), '{') THEN '[' || details.batc_bid_cltr_clg_list_json || ']' ELSE details.batc_bid_cltr_clg_list_json END,
+        '[{"dspsMthodCd": "VARCHAR", "dspsMthodNm": "VARCHAR", "cltrUsgLclsCtgrId": "VARCHAR", "cltrUsgMclsCtgrId": "VARCHAR", "cltrUsgSclsCtgrId": "VARCHAR", "cltrUsgLclsCtgrNm": "VARCHAR", "cltrUsgMclsCtgrNm": "VARCHAR", "cltrUsgSclsCtgrNm": "VARCHAR", "onbidCltrNm": "VARCHAR", "usbdNft": "VARCHAR", "landSqms": "VARCHAR", "bldSqms": "VARCHAR", "apslEvlAmt": "VARCHAR", "cltrMngNo": "VARCHAR", "prptDivCd": "VARCHAR", "prptDivNm": "VARCHAR"}]'), lambda entry: list_contains(closed_numbers, entry."cltrMngNo") IS NOT TRUE),
       lambda entry: {
         'apsl_evl_amt': entry."apslEvlAmt",
         'bld_sqms': entry."bldSqms",
@@ -224,6 +226,7 @@ item_details AS (
     'zadr_nm': details.zadr_nm
   } AS detail
   FROM details LEFT JOIN detail_papers USING (cltr_mng_no)
+  CROSS JOIN (SELECT list(cltr_mng_no) AS closed_numbers FROM closed_items)
 ),
 item_bid_infos AS (
   SELECT cltr_mng_no, {

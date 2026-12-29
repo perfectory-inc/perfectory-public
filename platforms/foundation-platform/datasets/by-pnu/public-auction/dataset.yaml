@@ -94,6 +94,12 @@ steps:
           - sha256
           - shown_sha256
           - shown_size_bytes
+      closings:
+        table: silver.public_closing
+        columns:
+          - kind
+          - cltr_mng_no
+          - file_hash
       details:
         table: silver.onbid_real_estate_item_detail
         columns:

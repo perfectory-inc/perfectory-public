@@ -12,6 +12,7 @@
         "silver-onbid-real-estate-item-to-gold-parcel-public-auction",
         "silver-onbid-real-estate-item-photo-to-gold-parcel-public-auction",
         "silver-media-paper-check-to-gold-parcel-public-auction",
+        "silver-public-closing-to-gold-parcel-public-auction",
         "silver-onbid-real-estate-item-detail-to-gold-parcel-public-auction",
         "silver-onbid-item-bid-info-to-gold-parcel-public-auction",
         "silver-onbid-item-bid-result-to-gold-parcel-public-auction",
@@ -106,6 +107,16 @@
         "platforms/foundation-platform/datasets/by-pnu/public-auction/document.sql"
       ],
       "description": "서류마다의 검사 결과: 열어도 되는 서류만 파일을 부르고, 나머지는 이름만 남는다."
+    },
+    {
+      "from": "silver-public-closing",
+      "to": "gold-parcel-public-auction",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/by-pnu/public-auction/document.sql"
+      ],
+      "description": "지금 싣지 않는 것: 닫은 물건과 파일은 문서에 넣지 않는다."
     },
     {
       "from": "silver-onbid-real-estate-item-detail",

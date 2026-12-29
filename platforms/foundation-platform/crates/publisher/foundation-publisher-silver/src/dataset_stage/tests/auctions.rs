@@ -29,6 +29,9 @@ const GONE: &str = "9999910100100040000";
 /// The number [`OTHER`]'s place comes to stand under.
 const MOVED: &str = "9999910100100060000";
 
+/// What the documents leave out.
+const CLOSED: &str = "silver.public_closing";
+
 /// The columns the inputs are joined by: one value in every table.
 const KEYS: [&str; 15] = [
     "appraisal_no",
@@ -165,11 +168,12 @@ fn value(table: &str, column: &str, kind: &str) -> String {
     }
 }
 
-/// Every table `auction` reads of its own source, each with one row on [`PNU`], and the checks of its papers.
+/// Every table `auction` reads of its own source, each with one row on [`PNU`], the checks of its papers, and nothing
+/// closed.
 fn fill(connection: &Connection, auction: &Auction) -> anyhow::Result<()> {
     let papers = lakehouse_domain::SILVER_MEDIA_PAPER_CHECK.table_name;
     for table in auction.stage()?.inputs() {
-        if !table.starts_with(auction.inputs) && table != papers.as_str() {
+        if !table.starts_with(auction.inputs) && table != papers.as_str() && table != CLOSED {
             continue;
         }
         let columns = crate::dataset_stage::contract(table)?
@@ -197,6 +201,7 @@ fn fill(connection: &Connection, auction: &Auction) -> anyhow::Result<()> {
             table.replace('.', "_")
         ))?;
     }
+    connection.execute_batch("DELETE FROM silver_public_closing;")?;
     Ok(())
 }
 
@@ -548,6 +553,124 @@ fn a_document_names_no_file_the_front_serves_nobody() -> anyhow::Result<()> {
                 let text = &documents(auction, &change)?[0].1;
                 assert_eq!(text.contains(&file), named, "{} {change}", auction.lane);
             }
+        }
+    }
+    Ok(())
+}
+
+/// One row of [`CLOSED`]: `thing`, closed in `revision` or, `removed`, opened again.
+fn closing(revision: i64, state: &str, thing: &str) -> String {
+    format!(
+        "INSERT INTO silver_public_closing BY NAME \
+           SELECT {revision} AS revision, '{state}' AS row_state, 'one' AS subject, {thing};"
+    )
+}
+
+/// The sale both places have, and the one the second alone has beside it.
+const SALES: [(&Auction, [&str; 2]); 2] = [
+    (
+        &COURT,
+        [
+            "'case' AS kind, 'court_office_code' AS court_office_code, 'case_no' AS case_no",
+            "'case' AS kind, 'court_office_code' AS court_office_code, 'unread' AS case_no",
+        ],
+    ),
+    (
+        &PUBLIC,
+        [
+            "'case' AS kind, 'cltr_mng_no' AS cltr_mng_no",
+            "'case' AS kind, 'unknown' AS cltr_mng_no",
+        ],
+    ),
+];
+
+/// A sale closed now is in no document, its results and its line among the items sold with another included, and neither is
+/// a file closed now. What was opened again, or is another court's case of the same number, is as it was.
+#[test]
+fn a_document_leaves_out_what_is_closed() -> anyhow::Result<()> {
+    for (auction, [sale, _]) in SALES {
+        let (list, number, left) = if auction.section == COURT.section {
+            ("cases", "case_no", "unread")
+        } else {
+            ("items", "cltr_mng_no", "unknown")
+        };
+        let all = documents(auction, "")?;
+        let closed = closing(1, "closed", sale);
+        let rows = documents(auction, &closed)?;
+        let [(OTHER, text)] = rows
+            .iter()
+            .map(|(pnu, text, ..)| (pnu.as_str(), text))
+            .collect::<Vec<_>>()[..]
+        else {
+            anyhow::bail!("the place of the closed sale alone has no document: {rows:?}");
+        };
+        assert!(!text.contains(&format!("\"{number}\":\"{number}\"")));
+        let document: Value = serde_json::from_str(text)?;
+        assert_eq!(each(&document[list], number), [left]);
+        let opened = closed + &closing(2, "removed", sale);
+        assert_eq!(documents(auction, &opened)?, all);
+        for file in ["b", "paper-shown"] {
+            let thing = format!("'file' AS kind, '{file}' AS file_hash");
+            let rows = documents(auction, &closing(1, "closed", &thing))?;
+            let named = [&all, &rows].map(|rows| rows[0].1.contains(&format!("\"{file}\"")));
+            assert_eq!(named, [true, false], "{} {file}", auction.lane);
+        }
+    }
+    let elsewhere = SALES[0].1[0].replace("'court_office_code'", "'another court'");
+    assert_eq!(
+        documents(&COURT, &closing(1, "closed", &elsewhere))?,
+        documents(&COURT, "")?
+    );
+    let sold_together =
+        "UPDATE silver_onbid_real_estate_item_detail SET batc_bid_cltr_clg_list_json = \
+        '[{\"cltrMngNo\":\"unknown\"},{\"cltrMngNo\":\"other\"},{}]';";
+    let listed = |change: &str| -> anyhow::Result<Vec<Value>> {
+        let [own, _] = said(&PUBLIC, &format!("{sold_together}{change}"))?;
+        let detail = &own["items"][0]["detail"];
+        Ok(each(&detail["batc_bid_cltr_clg_list"], "cltr_mng_no"))
+    };
+    assert_eq!(listed("")?, [json!("unknown"), json!("other"), Value::Null]);
+    assert_eq!(
+        listed(&closing(1, "closed", SALES[1].1[1]))?,
+        [json!("other"), Value::Null]
+    );
+    Ok(())
+}
+
+/// Only what is closed moves: the places of the sale alone are built again, one with nothing else to no document, and the run
+/// is held to that.
+#[test]
+fn a_closing_builds_the_documents_of_its_places_again() -> anyhow::Result<()> {
+    for (auction, sales) in SALES {
+        for (sale, places) in sales.into_iter().zip([2, 1]) {
+            let folder = auction.stage()?;
+            let closed = closing(1, "closed", sale);
+            let connection = open_engine(None, None)?;
+            setup(&connection, auction)?;
+            stand(&connection, &[OTHER])?;
+            let (_, targets) = partial_for_test(
+                folder,
+                &connection,
+                EDITION,
+                &[CLOSED],
+                &|| Ok(connection.execute_batch("DELETE FROM silver_public_closing;")?),
+                &|| Ok(connection.execute_batch(&closed)?),
+            )?;
+            assert_eq!(targets, places, "{} {sale}", auction.lane);
+            folder.build(
+                &connection,
+                false,
+                "999990000000000002",
+                "2099-01-02T00:00:00Z",
+            )?;
+            let rows = built(&connection, auction)?;
+            let whole = documents(auction, &closed)?;
+            assert_eq!(rows.len(), 1, "{} {sale}", auction.lane);
+            assert_eq!(
+                rows.last().map(|row| &row.1),
+                whole.last().map(|row| &row.1)
+            );
+            assert_eq!(refused(auction, &connection)?, 0);
         }
     }
     Ok(())

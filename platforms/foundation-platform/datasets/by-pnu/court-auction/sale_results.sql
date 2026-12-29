@@ -1,4 +1,4 @@
--- 매각결과마다 한 줄.
+-- 매각결과마다 한 줄. 지금 싣지 않는 사건의 것은 뺀다.
 -- 문서의 칸은 이름 순이다. 차례를 바꾸면 내용이 같은 문서도 지문이 달라져 모두 다시 쓰인다.
 SELECT
   sales.pnu,
@@ -28,4 +28,4 @@ SELECT
     'usage_scls_code': sales.usage_scls_code,
     'user_case_no': sales.user_case_no
   })::VARCHAR AS entry_json
-FROM sales
+FROM sales ANTI JOIN (SELECT court_office_code, case_no FROM closings WHERE kind = 'case') USING (court_office_code, case_no)
