@@ -7,9 +7,10 @@
 //! A prefix both editions hold is its own group; the prefixes only one edition holds (a sido
 //! renumbered or merged, 29+46 -> 12) form one group, because their parcels pair only with each
 //! other. A group is held when the latest run marker of its later sido (`silver.parcel_lineage_run`,
-//! written after the run's rows) names the rules version, unless official evidence changed after
-//! that run: a 동 pair of the group was withdrawn, or the number change history gained a record dated in its
-//! window. Then that group alone is derived again.
+//! written after the run's rows) names the rules version, unless its evidence changed after
+//! that run: a 동 pair of the group was recorded or withdrawn, a relation line of it changed, or the
+//! number change history gained a record dated in its window. Then that group alone is derived again
+//! ([`standing`]). The parcel registry asks the same before it issues ids over the lineage ([`owed`]).
 //!
 //! A group is derived with the link methods that reach it ([`methods_reaching`]), and its rows name
 //! them with their versions: a change to one method in the contract derives again only the groups
@@ -22,8 +23,13 @@ use chrono::{DateTime, Utc};
 use duckdb::types::{TimeUnit, ValueRef};
 
 use crate::{
-    duckdb_parquet_stage::{DuckDbParquetStage, LAKEHOUSE_CATALOG},
-    parcel_lineage_stage::{in_sido, LineageGroup, LineagePins, LinkMethod, LINEAGE_RUN_TABLE},
+    duckdb_parquet_stage::{
+        table_at, with_contract_columns, DuckDbParquetStage, LAKEHOUSE_CATALOG,
+    },
+    parcel_lineage_stage::{
+        in_sido, rules_version, LineageGroup, LineagePins, LinkMethod, LINEAGE_RUN_TABLE,
+    },
+    vworld_parcel_editions::valid_from_utc,
 };
 
 /// The tables a pair's inputs are pinned on, as the pins name them.
@@ -33,9 +39,8 @@ pub const BOUNDARIES_TABLE: lakehouse_domain::TableName =
 pub const CODE_CHANGE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name;
 /// The relation lines of the land movement history.
-pub const RELATION_TABLE: &str = lakehouse_domain::SILVER_LAND_TRANSFER_RELATION
-    .table_name
-    .as_str();
+pub const RELATION_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_LAND_TRANSFER_RELATION.table_name;
 /// The provider's official old -> new PNU records (`VWorld` 30527).
 pub const NUMBER_CHANGE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_PARCEL_NUMBER_CHANGE_HISTORY.table_name;
@@ -49,6 +54,23 @@ pub struct Edition {
     pub snapshot_id: String,
     /// The first day of its provider base month, `YYYY-MM-DD`.
     pub date: String,
+}
+
+impl Edition {
+    /// The edition whose rows carry `snapshot_id`, which ends in its name.
+    ///
+    /// # Errors
+    /// Returns an error when the id does not end in `-YYYYMM`.
+    pub fn of_snapshot(snapshot_id: &str) -> anyhow::Result<Self> {
+        let (_, name) = snapshot_id
+            .rsplit_once('-')
+            .with_context(|| format!("{snapshot_id} names no edition"))?;
+        Ok(Self {
+            name: name.to_owned(),
+            snapshot_id: snapshot_id.to_owned(),
+            date: valid_from_utc(name)?.format("%Y-%m-%d").to_string(),
+        })
+    }
 }
 
 /// Each edition `contract` holds with the one after it, oldest first.
@@ -71,33 +93,8 @@ pub fn edition_pairs(contract: &serde_json::Value) -> anyhow::Result<Vec<(Editio
         .collect::<Vec<_>>();
     names.sort();
     let editions = names
-        .into_iter()
-        .map(|name| {
-            ensure!(
-                name.len() == 6
-                    && name.bytes().all(|byte| byte.is_ascii_digit())
-                    && matches!(
-                        &name[4..],
-                        "01" | "02"
-                            | "03"
-                            | "04"
-                            | "05"
-                            | "06"
-                            | "07"
-                            | "08"
-                            | "09"
-                            | "10"
-                            | "11"
-                            | "12"
-                    ),
-                "edition {name:?} is not YYYYMM"
-            );
-            Ok(Edition {
-                snapshot_id: format!("{prefix}{name}"),
-                date: format!("{}-{}-01", &name[..4], &name[4..]),
-                name,
-            })
-        })
+        .iter()
+        .map(|name| Edition::of_snapshot(&format!("{prefix}{name}")))
         .collect::<anyhow::Result<Vec<_>>>()?;
     Ok(editions
         .iter()
@@ -150,13 +147,79 @@ pub fn sido_groups(
     Ok(groups)
 }
 
-/// The sido prefixes of the parcels edition `snapshot_id` holds in the pinned boundaries.
+/// The tables a pair is derived from, each as a query names it.
+#[derive(Clone, Debug)]
+pub struct LineageSources {
+    /// The parcel boundaries' rows.
+    pub boundaries: String,
+    /// The code change table's rows.
+    pub code_changes: String,
+    /// The relation lines' rows, every version of each.
+    pub relations: String,
+    /// The number change history's rows.
+    pub number_changes: String,
+}
+
+impl LineageSources {
+    /// The tables at `pins`.
+    ///
+    /// # Errors
+    /// Returns an error when a table is outside the run's list or the relation lines cannot be read.
+    pub fn at(stage: &DuckDbParquetStage, pins: LineagePins) -> anyhow::Result<Self> {
+        let at = |table: lakehouse_domain::TableName, pin| {
+            table_at(
+                table.as_str(),
+                lakehouse_infrastructure::SnapshotPin::head(pin),
+            )
+        };
+        Ok(Self {
+            boundaries: at(BOUNDARIES_TABLE, pins.boundaries)?,
+            code_changes: at(CODE_CHANGE_TABLE, pins.code_changes)?,
+            relations: with_contract_columns(
+                stage.connection(),
+                &lakehouse_domain::SILVER_LAND_TRANSFER_RELATION,
+                &at(RELATION_TABLE, pins.relations)?,
+            )?,
+            number_changes: at(NUMBER_CHANGE_TABLE, pins.number_changes)?,
+        })
+    }
+}
+
+/// The groups the pair `from` -> `to` is derived in ([`sido_groups`]); `None` while `to` is not
+/// loaded ([`awaits_load`]).
 ///
 /// # Errors
-/// Returns an error when the snapshot cannot be read.
-pub fn sido_of_edition(
+/// Returns an error when an edition's parcels cannot be read, or as [`sido_groups`].
+pub fn pair_groups(
     stage: &DuckDbParquetStage,
-    pins: LineagePins,
+    sources: &LineageSources,
+    from: &Edition,
+    to: &Edition,
+    from_start: bool,
+) -> anyhow::Result<Option<Vec<LineageGroup>>> {
+    let before = sido_of_edition(stage, sources, &from.snapshot_id)?;
+    let after = sido_of_edition(stage, sources, &to.snapshot_id)?;
+    if awaits_load(&before, &after) {
+        return Ok(None);
+    }
+    let groups = sido_groups(&before, &after)?
+        .into_iter()
+        .map(|(from_sido, to_sido)| LineageGroup {
+            from_snapshot_id: from.snapshot_id.clone(),
+            to_snapshot_id: to.snapshot_id.clone(),
+            from_date: from.date.clone(),
+            to_date: to.date.clone(),
+            from_sido,
+            to_sido,
+            from_start,
+        });
+    Ok(Some(groups.collect()))
+}
+
+/// The sido prefixes of the parcels edition `snapshot_id` holds.
+fn sido_of_edition(
+    stage: &DuckDbParquetStage,
+    sources: &LineageSources,
     snapshot_id: &str,
 ) -> anyhow::Result<BTreeSet<String>> {
     ensure!(
@@ -172,36 +235,29 @@ pub fn sido_of_edition(
         .prepare(&format!(
             "SELECT DISTINCT substr(pnu, 1, 2) FROM {} \
              WHERE source_snapshot_id = '{snapshot_id}' AND pnu IS NOT NULL",
-            crate::duckdb_parquet_stage::table_at(
-                BOUNDARIES_TABLE.as_str(),
-                lakehouse_infrastructure::SnapshotPin::head(pins.boundaries)
-            )?
+            sources.boundaries
         ))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<BTreeSet<_>, _>>()
         .context("DuckDB failed to read an edition's sido prefixes")
 }
 
-/// When the last 동 pair of the group was withdrawn by official evidence, to the whole second.
+/// When a 동 pair of the group was last recorded or withdrawn, to the whole second.
 ///
-/// The newest `recorded_at_utc` of a `supersession` row of the pinned code change table whose old
-/// code lies in `from_sido`, or `None`.
-///
-/// # Errors
-/// Returns an error when the snapshot cannot be read.
-pub fn superseded_since(
+/// The newest `recorded_at_utc` of a `pair` row that may carry lots of the group
+/// ([`pairs_reaching`]) or of a `supersession` row whose old code lies in its earlier sido, or
+/// `None`. The official record of a pair may be published after the group was derived.
+fn code_changes_since(
     stage: &DuckDbParquetStage,
-    pins: LineagePins,
-    from_sido: &[String],
+    sources: &LineageSources,
+    group: &LineageGroup,
 ) -> anyhow::Result<Option<DateTime<Utc>>> {
     let sql = format!(
         "SELECT max(recorded_at_utc) FROM {} \
-         WHERE kind = 'supersession' AND {}",
-        crate::duckdb_parquet_stage::table_at(
-            CODE_CHANGE_TABLE.as_str(),
-            lakehouse_infrastructure::SnapshotPin::head(pins.code_changes)
-        )?,
-        in_sido("old_code", from_sido)?
+         WHERE (kind = 'supersession' AND {}) OR ({})",
+        sources.code_changes,
+        in_sido("old_code", &group.from_sido)?,
+        pairs_reaching(group)?
     );
     newest(stage, &sql, "recorded_at_utc")
 }
@@ -212,26 +268,16 @@ pub fn superseded_since(
 /// the pinned table whose old PNU lies in the group's earlier sido and whose date is before the
 /// later edition, or `None`. The provider publishes a renumber months late, after its group was
 /// derived, and draws one months after its record.
-///
-/// # Errors
-/// Returns an error when a date is not `YYYY-MM-DD` or the snapshot cannot be read.
-pub fn number_changes_since(
+fn number_changes_since(
     stage: &DuckDbParquetStage,
-    pins: LineagePins,
+    sources: &LineageSources,
     group: &LineageGroup,
 ) -> anyhow::Result<Option<DateTime<Utc>>> {
-    for date in [&group.from_date, &group.to_date] {
-        chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-            .with_context(|| format!("{date:?} must be YYYY-MM-DD"))?;
-    }
     let sql = format!(
         "SELECT max(ingested_at_utc) FROM {} \
          WHERE NOT is_dong_level AND coalesce(quarantine_reason, '') = '' \
          AND changed_on < DATE '{}' AND {}",
-        crate::duckdb_parquet_stage::table_at(
-            NUMBER_CHANGE_TABLE.as_str(),
-            lakehouse_infrastructure::SnapshotPin::head(pins.number_changes)
-        )?,
+        sources.number_changes,
         group.to_date,
         in_sido("old_pnu", &group.from_sido)?
     );
@@ -243,41 +289,20 @@ pub fn number_changes_since(
 /// The newest `ingested_at_utc` of a row of the pinned relation lines, a removal marker included,
 /// under the group's sido and dated before the later edition, or `None`. A new history edition adds
 /// and withdraws lines of months already derived.
-///
-/// # Errors
-/// Returns an error when a date is not `YYYY-MM-DD` or the snapshot cannot be read.
-pub fn relations_since(
+fn relations_since(
     stage: &DuckDbParquetStage,
-    pins: LineagePins,
+    sources: &LineageSources,
     group: &LineageGroup,
 ) -> anyhow::Result<Option<DateTime<Utc>>> {
-    for date in [&group.from_date, &group.to_date] {
-        chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
-            .with_context(|| format!("{date:?} must be YYYY-MM-DD"))?;
-    }
     let mut all_sido = group.from_sido.clone();
     all_sido.extend(group.to_sido.iter().cloned());
     let sql = format!(
         "SELECT max(ingested_at_utc) FROM {} WHERE moved_at IS NOT NULL AND moved_at < '{}' AND {}",
-        crate::duckdb_parquet_stage::table_at(
-            RELATION_TABLE,
-            lakehouse_infrastructure::SnapshotPin::head(pins.relations)
-        )?,
+        sources.relations,
         group.to_date,
         in_sido("pnu", &all_sido)?
     );
     newest(stage, &sql, "ingested_at_utc")
-}
-
-/// The tables the link methods read, each as a query names it.
-#[derive(Clone, Copy, Debug)]
-pub struct MethodSources<'a> {
-    /// The code change table's rows.
-    pub code_changes: &'a str,
-    /// The relation lines' rows, every version of each.
-    pub relations: &'a str,
-    /// The number change history's rows.
-    pub number_changes: &'a str,
 }
 
 /// The methods of `methods` that reach the group, in their order: the ones its derivation depends on.
@@ -292,49 +317,10 @@ pub struct MethodSources<'a> {
 /// reaches. The boundaries are not read.
 ///
 /// # Errors
-/// Returns an error when a date is not `YYYY-MM-DD` or a snapshot cannot be read.
-pub fn methods_reaching(
-    stage: &DuckDbParquetStage,
-    pins: LineagePins,
-    group: &LineageGroup,
-    methods: &[LinkMethod],
-) -> anyhow::Result<Vec<LinkMethod>> {
-    let connection = stage.connection();
-    let relations = crate::duckdb_parquet_stage::with_contract_columns(
-        connection,
-        &lakehouse_domain::SILVER_LAND_TRANSFER_RELATION,
-        &crate::duckdb_parquet_stage::table_at(
-            RELATION_TABLE,
-            lakehouse_infrastructure::SnapshotPin::head(pins.relations),
-        )?,
-    )?;
-    let code_changes = crate::duckdb_parquet_stage::table_at(
-        CODE_CHANGE_TABLE.as_str(),
-        lakehouse_infrastructure::SnapshotPin::head(pins.code_changes),
-    )?;
-    let number_changes = crate::duckdb_parquet_stage::table_at(
-        NUMBER_CHANGE_TABLE.as_str(),
-        lakehouse_infrastructure::SnapshotPin::head(pins.number_changes),
-    )?;
-    methods_reaching_in(
-        connection,
-        MethodSources {
-            code_changes: &code_changes,
-            relations: &relations,
-            number_changes: &number_changes,
-        },
-        group,
-        methods,
-    )
-}
-
-/// [`methods_reaching`] over `sources`.
-///
-/// # Errors
 /// Returns an error when a date is not `YYYY-MM-DD` or a source cannot be read.
-pub fn methods_reaching_in(
-    connection: &duckdb::Connection,
-    sources: MethodSources<'_>,
+fn methods_reaching(
+    stage: &DuckDbParquetStage,
+    sources: &LineageSources,
     group: &LineageGroup,
     methods: &[LinkMethod],
 ) -> anyhow::Result<Vec<LinkMethod>> {
@@ -342,19 +328,13 @@ pub fn methods_reaching_in(
         chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
             .with_context(|| format!("{date:?} must be YYYY-MM-DD"))?;
     }
-    let (from, to) = (&group.from_date, &group.to_date);
-    let (from_day, to_day) = (from.replace('-', ""), to.replace('-', ""));
     let mut all_sido = group.from_sido.clone();
     all_sido.extend(group.to_sido.iter().cloned());
     // The rows each method reads in `derive.sql`, less its other conditions.
     let sql = format!(
         "SELECT CASE WHEN starts_with(source, 'official:') THEN 'code_change_official' \
                      WHEN starts_with(source, 'derived:code-go-kr:date+name:') THEN 'code_change_by_name' END \
-         FROM {code_changes} \
-         WHERE kind = 'pair' AND level IN ('eupmyeondong', 'ri') AND old_code <> new_code \
-           AND replace(effective_date, '-', '') <> '' AND replace(effective_date, '-', '') <= '{to_day}' \
-           AND (replace(effective_date, '-', '') >= '{from_day}' OR source = 'official:parcel-history') \
-           AND ({old_code} OR {new_code}) \
+         FROM {code_changes} WHERE {pairs} \
          UNION \
          SELECT CASE relation_kind WHEN 'jibun_change_from' THEN 'jibun_change' ELSE 'registration_conversion' END \
          FROM {relations} \
@@ -368,12 +348,13 @@ pub fn methods_reaching_in(
         code_changes = sources.code_changes,
         relations = sources.relations,
         number_changes = sources.number_changes,
-        old_code = in_sido("old_code", &all_sido)?,
-        new_code = in_sido("new_code", &all_sido)?,
+        to = group.to_date,
+        pairs = pairs_reaching(group)?,
         pnu = in_sido("pnu", &all_sido)?,
         old_pnu = in_sido("old_pnu", &group.from_sido)?,
     );
-    let reached = connection
+    let reached = stage
+        .connection()
         .prepare(&sql)?
         .query_map([], |row| row.get::<_, Option<String>>(0))?
         .collect::<Result<BTreeSet<_>, _>>()
@@ -383,6 +364,23 @@ pub fn methods_reaching_in(
         .filter(|method| reached.contains(&Some(method.name.clone())))
         .cloned()
         .collect())
+}
+
+/// The rows of the code change table that pair a 동 of the group: a `pair` row under one of its sido,
+/// dated in the window or, for an official record, before it.
+fn pairs_reaching(group: &LineageGroup) -> anyhow::Result<String> {
+    let mut all_sido = group.from_sido.clone();
+    all_sido.extend(group.to_sido.iter().cloned());
+    Ok(format!(
+        "kind = 'pair' AND level IN ('eupmyeondong', 'ri') AND old_code <> new_code \
+         AND replace(effective_date, '-', '') <> '' AND replace(effective_date, '-', '') <= '{}' \
+         AND (replace(effective_date, '-', '') >= '{}' OR source = 'official:parcel-history') \
+         AND ({} OR {})",
+        group.to_date.replace('-', ""),
+        group.from_date.replace('-', ""),
+        in_sido("old_code", &all_sido)?,
+        in_sido("new_code", &all_sido)?
+    ))
 }
 
 /// The one timestamp the aggregate `sql` returns, to the whole second, or `None`.
@@ -428,49 +426,113 @@ fn checked(group: &LineageGroup, rules: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether `silver.parcel_lineage` already holds the group under `rules`.
+/// When the group was last derived under `rules`, to the whole second; `None` when it was not.
 ///
-/// That is: the latest run marker of each sido of its later edition (`parcel_lineage_run`, written
-/// after the run's rows) names `rules`, the rules version of the methods that reach it
-/// ([`methods_reaching`]), and was written at or after `since` when official evidence of the
-/// group changed. A group never derived holds nothing.
-///
-/// # Errors
-/// Returns an error when the table cannot be read or `rules` is not a rules version.
-pub fn is_held(
+/// The oldest of the latest run markers of its later edition's sido (`parcel_lineage_run`, written
+/// after the run's rows), when each names `rules`, the rules version of the methods that reach the
+/// group ([`methods_reaching`]).
+fn derived_at(
     stage: &DuckDbParquetStage,
     group: &LineageGroup,
     rules: &str,
-    since: Option<DateTime<Utc>>,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<Option<DateTime<Utc>>> {
     checked(group, rules)?;
-    let after = since.map_or_else(String::new, |since| {
-        format!("AND marked_at >= to_timestamp({}) ", since.timestamp())
-    });
-    let sidos = group.to_sido.iter().collect::<BTreeSet<_>>().len();
-    let current: i64 = stage.connection().query_row(
-        &format!(
-            "SELECT count(*) FROM (SELECT sido, arg_max(rules_version, derived_at_utc) AS rules, \
-               max(derived_at_utc) AS marked_at FROM {LAKEHOUSE_CATALOG}.{LINEAGE_RUN_TABLE} \
-             WHERE from_snapshot_id = '{}' AND to_snapshot_id = '{}' AND {} GROUP BY sido) \
-             WHERE rules = '{rules}' {after}",
-            group.from_snapshot_id,
-            group.to_snapshot_id,
-            in_sido("sido", &group.to_sido)?
-        ),
-        [],
-        |row| row.get(0),
-    )?;
-    Ok(usize::try_from(current)? == sidos)
+    let sql = format!(
+        "SELECT CASE WHEN count(*) = {} THEN min(marked_at) END FROM (\
+           SELECT sido, arg_max(rules_version, derived_at_utc) AS rules, max(derived_at_utc) AS marked_at \
+           FROM {LAKEHOUSE_CATALOG}.{LINEAGE_RUN_TABLE} \
+           WHERE from_snapshot_id = '{}' AND to_snapshot_id = '{}' AND {} GROUP BY sido) \
+         WHERE rules = '{rules}'",
+        group.to_sido.iter().collect::<BTreeSet<_>>().len(),
+        group.from_snapshot_id,
+        group.to_snapshot_id,
+        in_sido("sido", &group.to_sido)?
+    );
+    newest(stage, &sql, "derived_at_utc")
+}
+
+/// How the lineage of one group stands.
+#[derive(Clone, Debug)]
+pub struct Standing {
+    /// The methods that reach the group, which it is derived with ([`methods_reaching`]).
+    pub reaching: Vec<LinkMethod>,
+    /// Why the group must be derived again; `None` when the lineage holds it.
+    pub owed: Option<String>,
+}
+
+/// How the lineage of `group` stands under `methods` and the evidence of `sources`.
+///
+/// The derivation passes over a group by this answer and the parcel registry waits by it.
+///
+/// # Errors
+/// Returns an error when a date is not `YYYY-MM-DD` or a table cannot be read.
+pub fn standing(
+    stage: &DuckDbParquetStage,
+    sources: &LineageSources,
+    group: &LineageGroup,
+    methods: &[LinkMethod],
+) -> anyhow::Result<Standing> {
+    // The methods the group's rows depend on: a change to another one leaves it as it is.
+    let reaching = methods_reaching(stage, sources, group, methods)?;
+    let rules = rules_version(&reaching);
+    let changed = code_changes_since(stage, sources, group)?
+        .max(number_changes_since(stage, sources, group)?)
+        .max(relations_since(stage, sources, group)?);
+    let owed = match (derived_at(stage, group, &rules)?, changed) {
+        (None, _) => Some(format!("is not derived under {rules}")),
+        (Some(derived), Some(changed)) if derived < changed => Some(format!(
+            "was derived at {derived}, before its evidence changed at {changed}"
+        )),
+        _ => None,
+    };
+    Ok(Standing { reaching, owed })
+}
+
+/// Why the lineage must be derived again before the editions after `editions[from]` are registered
+/// over it, one after the other; `None` when it holds every group of every pair.
+///
+/// An id is issued for good: over links of older rules, or of evidence that has changed since, a
+/// renumbered parcel would take a new one.
+///
+/// # Errors
+/// Returns an error when an edition holds no parcel, or as [`pair_groups`] and [`standing`].
+pub fn owed(
+    stage: &DuckDbParquetStage,
+    sources: &LineageSources,
+    editions: &[String],
+    from: usize,
+    methods: &[LinkMethod],
+) -> anyhow::Result<Option<String>> {
+    for (index, pair) in editions.windows(2).enumerate().skip(from) {
+        let (before, after) = (
+            Edition::of_snapshot(&pair[0])?,
+            Edition::of_snapshot(&pair[1])?,
+        );
+        let groups = pair_groups(stage, sources, &before, &after, index == 0)?
+            .with_context(|| format!("{} holds no parcel", after.snapshot_id))?;
+        for group in groups {
+            if let Some(why) = standing(stage, sources, &group, methods)?.owed {
+                return Ok(Some(format!(
+                    "the parcel lineage {} -> {} of 시도 {} {why}: run lineage_derive first",
+                    before.name,
+                    after.name,
+                    group.to_sido.join(", ")
+                )));
+            }
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, path::Path};
 
-    use crate::parcel_lineage_stage::{rules_version, run_markers, MethodKind};
+    use chrono::TimeZone as _;
+
+    use crate::parcel_lineage_stage::{run_markers, MethodKind};
 
     fn set(prefixes: &[&str]) -> BTreeSet<String> {
         prefixes.iter().map(|&prefix| prefix.to_owned()).collect()
@@ -505,65 +567,155 @@ mod tests {
         }
     }
 
-    #[test]
-    fn dropping_a_method_derives_again_only_the_groups_it_reaches() -> anyhow::Result<()> {
-        let root = tempfile::tempdir()?;
-        let stage = DuckDbParquetStage::open(root.path())?;
+    /// Three editions of sido 99, the sources of the links between them (all in by 2099-12-05), and
+    /// the lineage's run markers, none written yet.
+    fn synthetic(root: &Path) -> anyhow::Result<(DuckDbParquetStage, LineageSources)> {
+        let stage = DuckDbParquetStage::open(root)?;
         stage.connection().execute_batch(
-            "CREATE TABLE code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
-                                        effective_date VARCHAR, source VARCHAR); \
+            "CREATE TABLE boundaries AS SELECT 'synthetic__parcel-' || edition AS source_snapshot_id, \
+               '9999920100100010000' AS pnu FROM (VALUES ('209906'), ('209909'), ('209912')) AS held (edition); \
+             CREATE TABLE code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
+                                        effective_date VARCHAR, source VARCHAR, recorded_at_utc TIMESTAMPTZ); \
              INSERT INTO code_changes VALUES ('pair', '9999920100', '9999930100', 'eupmyeondong', \
-                                              '2099-08-01', 'derived:code-go-kr:date+name:synthetic'); \
+               '2099-08-01', 'derived:code-go-kr:date+name:synthetic', '2099-12-05T00:00:00Z'); \
              CREATE TABLE relations (pnu VARCHAR, relation_kind VARCHAR, related_pnu VARCHAR, \
-                                     parse_status VARCHAR, moved_at VARCHAR); \
+                                     parse_status VARCHAR, moved_at VARCHAR, ingested_at_utc TIMESTAMPTZ); \
              INSERT INTO relations VALUES \
-               ('9999920100100020000', 'jibun_change_from', '9999920100100010000', 'parsed', '2099-07-15'), \
+               ('9999920100100020000', 'jibun_change_from', '9999920100100010000', 'parsed', '2099-07-15', \
+                '2099-12-05T00:00:00Z'), \
                ('9999920100100040000', 'registration_conversion_from', '9999920100200030000', 'parsed', \
-                '2099-10-02'); \
+                '2099-10-02', '2099-12-05T00:00:00Z'); \
              CREATE TABLE number_changes (old_pnu VARCHAR, is_dong_level BOOLEAN, quarantine_reason VARCHAR, \
-                                          changed_on DATE); \
+                                          changed_on DATE, ingested_at_utc TIMESTAMPTZ); \
              ATTACH ':memory:' AS lakehouse; CREATE SCHEMA lakehouse.silver; \
              CREATE TABLE lakehouse.silver.parcel_lineage_run (from_snapshot_id VARCHAR, to_snapshot_id VARCHAR, \
                sido VARCHAR, rules_version VARCHAR, derivation_run_id VARCHAR, row_count BIGINT, \
                derived_at_utc TIMESTAMPTZ, marker_id VARCHAR);",
         )?;
-        let sources = MethodSources {
-            code_changes: "code_changes",
-            relations: "relations",
-            number_changes: "number_changes",
+        let sources = LineageSources {
+            boundaries: "boundaries".to_owned(),
+            code_changes: "code_changes".to_owned(),
+            relations: "relations".to_owned(),
+            number_changes: "number_changes".to_owned(),
         };
+        Ok((stage, sources))
+    }
+
+    /// The marker of a derivation of `group` under `rules` on `day` of 2099-12, as the lane writes it
+    /// after the run's rows.
+    fn mark(
+        stage: &DuckDbParquetStage,
+        group: &LineageGroup,
+        rules: &str,
+        rows: u64,
+        day: u32,
+    ) -> anyhow::Result<()> {
+        let derived_at = Utc
+            .with_ymd_and_hms(2099, 12, day, 0, 0, 0)
+            .single()
+            .context("one instant")?;
+        let (_, query) = run_markers(
+            group,
+            "parcel-lineage-synthetic",
+            rules,
+            derived_at,
+            &BTreeMap::from([("99".to_owned(), rows)]),
+        )?;
+        stage.connection().execute_batch(&format!(
+            "INSERT INTO lakehouse.silver.parcel_lineage_run {query}"
+        ))?;
+        Ok(())
+    }
+
+    /// [`synthetic`] with both windows derived under every method on 2099-12-10.
+    fn derived(root: &Path) -> anyhow::Result<(DuckDbParquetStage, LineageSources)> {
+        let (stage, sources) = synthetic(root)?;
+        for group in [
+            window("209906", "209909", true),
+            window("209909", "209912", false),
+        ] {
+            let reaching = methods_reaching(&stage, &sources, &group, &every_method())?;
+            mark(&stage, &group, &rules_version(&reaching), 1, 10)?;
+        }
+        Ok((stage, sources))
+    }
+
+    /// Why the registry would wait before the editions after the one at `from`.
+    fn waits(
+        stage: &DuckDbParquetStage,
+        sources: &LineageSources,
+        from: usize,
+        methods: &[LinkMethod],
+    ) -> anyhow::Result<Option<String>> {
+        let editions =
+            ["209906", "209909", "209912"].map(|name| format!("synthetic__parcel-{name}"));
+        owed(stage, sources, &editions, from, methods)
+    }
+
+    #[test]
+    fn the_registry_starts_over_a_lineage_of_the_rules_and_evidence_in_force() -> anyhow::Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        let (stage, sources) = derived(root.path())?;
+        assert_eq!(waits(&stage, &sources, 0, &every_method())?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn the_registry_waits_over_a_lineage_of_older_rules() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
+        let (stage, sources) = derived(root.path())?;
+        let mut newer = every_method();
+        newer[4].version = 2;
+        assert_eq!(
+            waits(&stage, &sources, 0, &newer)?.as_deref(),
+            Some(
+                "the parcel lineage 209906 -> 209909 of 시도 99 is not derived under \
+                 parcel-lineage.v3+jibun_change.1,code_change_by_name.2: run lineage_derive first"
+            )
+        );
+        // An edition registered already is not registered again, so its lineage is not asked about.
+        assert_eq!(waits(&stage, &sources, 1, &newer)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn the_registry_waits_over_a_lineage_older_than_its_evidence() -> anyhow::Result<()> {
+        for late in [
+            "INSERT INTO relations VALUES ('9999920100100060000', 'jibun_change_from', \
+               '9999920100100050000', 'parsed', '2099-07-20', '2099-12-15T00:00:00Z')",
+            "INSERT INTO code_changes VALUES ('pair', '9999920300', '9999930300', 'eupmyeondong', \
+               '2099-08-20', 'derived:code-go-kr:date+name:synthetic', '2099-12-15T00:00:00Z')",
+        ] {
+            let root = tempfile::tempdir()?;
+            let (stage, sources) = derived(root.path())?;
+            stage.connection().execute_batch(late)?;
+            assert_eq!(
+                waits(&stage, &sources, 0, &every_method())?.as_deref(),
+                Some(
+                    "the parcel lineage 209906 -> 209909 of 시도 99 was derived at 2099-12-10 00:00:00 UTC, \
+                     before its evidence changed at 2099-12-15 00:00:00 UTC: run lineage_derive first"
+                ),
+                "{late}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn dropping_a_method_derives_again_only_the_groups_it_reaches() -> anyhow::Result<()> {
+        let root = tempfile::tempdir()?;
         // The earliest pair holds a number change and a 동 pair by name, the next also a conversion.
+        let (stage, sources) = derived(root.path())?;
         let groups = [
             window("209906", "209909", true),
             window("209909", "209912", false),
         ];
         let rules = |group: &LineageGroup, methods: &[LinkMethod]| -> anyhow::Result<String> {
-            Ok(rules_version(&methods_reaching_in(
-                stage.connection(),
-                sources,
-                group,
-                methods,
-            )?))
+            Ok(rules_version(
+                &standing(&stage, &sources, group, methods)?.reaching,
+            ))
         };
-        // A derivation's marker, as the lane writes it after the run's rows.
-        let start = Utc::now();
-        let mark =
-            |group: &LineageGroup, rules: &str, rows: u64, minute: i64| -> anyhow::Result<()> {
-                let (_, query) = run_markers(
-                    group,
-                    "parcel-lineage-synthetic",
-                    rules,
-                    start + chrono::Duration::minutes(minute),
-                    &BTreeMap::from([("99".to_owned(), rows)]),
-                )?;
-                stage.connection().execute_batch(&format!(
-                    "INSERT INTO lakehouse.silver.parcel_lineage_run {query}"
-                ))?;
-                Ok(())
-            };
-        for group in &groups {
-            mark(group, &rules(group, &every_method())?, 1, 0)?;
-        }
         assert_eq!(
             [
                 rules(&groups[0], &every_method())?,
@@ -577,7 +729,7 @@ mod tests {
         let derived_again = |methods: &[LinkMethod]| -> anyhow::Result<Vec<bool>> {
             groups
                 .iter()
-                .map(|group| Ok(!is_held(&stage, group, &rules(group, methods)?, None)?))
+                .map(|group| Ok(standing(&stage, &sources, group, methods)?.owed.is_some()))
                 .collect()
         };
         let without = |name: &str| -> Vec<LinkMethod> {
@@ -607,7 +759,7 @@ mod tests {
         // Every method of the later group off: it is marked with no row, and then held.
         let off = [&every_method()[..1], &every_method()[3..]].concat();
         assert_eq!(rules(&groups[1], &off)?, "parcel-lineage.v3");
-        mark(&groups[1], &rules(&groups[1], &off)?, 0, 1)?;
+        mark(&stage, &groups[1], &rules(&groups[1], &off)?, 0, 11)?;
         assert_eq!(derived_again(&off)?, [true, false]);
         assert_eq!(derived_again(&every_method())?, [false, true]);
         Ok(())

@@ -104,6 +104,10 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "silver.land_forest_ledger"
+      - "silver.land_transfer_history"
+      - "silver.land_transfer_relation"
+      - "silver.legal_dong_code_change"
       - "silver.parcel_boundary"
       - "silver.parcel_lineage"
       - "silver.parcel_lineage_run"
+      - "silver.parcel_number_change_history"
