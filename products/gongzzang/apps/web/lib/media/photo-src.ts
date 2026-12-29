@@ -1,7 +1,8 @@
 // The one way the web names a stored photo and its display sizes: every photo the screens show — 공매, 경매
 // and 매물 — is stored once under its content hash in a media store
-// (`<prefix>/<folder>/sha256/<hex>.<ext>`: display, or listing-photo for a customer's listing photo, which the edge
-// serves only while a published listing names it, and at its display sizes alone). Its display sizes are made at the edge when it is viewed:
+// (`<prefix>/<folder>/sha256/<hex>.<ext>`: display, document for a paper (PDF) checked to be shown, or listing-photo for
+// a customer's listing photo, which the edge serves only while a published listing names it, and at its display sizes
+// alone). Its display sizes are made at the edge when it is viewed:
 // Cloudflare's image transformation of the stored file, at a width and in a format of the contract's
 // list (`config/r2-connections.contract.json` `parcel_media.display`), and the zone's WAF rule lets
 // only those through (`infra/cdn/photos.tf`); a listing photo's sizes are the parcel gateway's, named by the same
@@ -18,7 +19,10 @@ export type MediaStore =
   | { readonly base: string; readonly prefix: string }
   | { readonly file: (file: StoredFile) => string };
 
-/** A stored file: its content hash, the extension it was stored under, and its folder (`display` when unnamed). */
+/**
+ * A stored file: its content hash, the extension it was stored under, and its folder (when unnamed, `document` for a PDF
+ * and `display` for the rest).
+ */
 export type StoredFile = {
   readonly sha256: string;
   readonly media_format: string;
@@ -68,7 +72,8 @@ export function storedPhoto(key: string): StoredFile | null {
 }
 
 function storedPath(file: StoredFile): string {
-  return `${file.folder ?? "display"}/sha256/${file.sha256}.${file.media_format}`;
+  const folder = file.folder ?? (file.media_format === "pdf" ? "document" : "display");
+  return `${folder}/sha256/${file.sha256}.${file.media_format}`;
 }
 
 /**

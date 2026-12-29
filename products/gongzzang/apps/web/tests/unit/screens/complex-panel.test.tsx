@@ -129,7 +129,7 @@ describe("what a complex's notices state", () => {
   });
   const INCOMPLETE =
     "업종이나 입주제한 내용이 일부 빠져 있을 수 있어요. 계약 전에 고시 전체를 확인하세요.";
-  const PAGES = `https://catalog.example.test/media/display/sha256/${SHA}.pdf`;
+  const PAGES = `https://catalog.example.test/media/document/sha256/${SHA}.pdf`;
 
   it("labels what the notices state as read by machine and opens the pages it stands on", () => {
     show(complexInfo({ document_facts: facts() }));

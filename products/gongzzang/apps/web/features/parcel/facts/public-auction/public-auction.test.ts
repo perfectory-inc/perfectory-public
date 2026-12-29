@@ -240,7 +240,7 @@ describe("public auction media", () => {
       `https://catalog.example.test/media/display/sha256/${photoSha}.jpg`,
     );
     expect(onbidMediaSrc({ sha256: appraisalSha, media_format: "pdf" })).toBe(
-      `https://catalog.example.test/media/display/sha256/${appraisalSha}.pdf`,
+      `https://catalog.example.test/media/document/sha256/${appraisalSha}.pdf`,
     );
   });
 });

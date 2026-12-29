@@ -13,6 +13,13 @@ describe("a media store names a file and its display sizes one way", () => {
     );
   });
 
+  it("opens a PDF from the folder of the papers that may be shown", () => {
+    const store = { base: "https://edge.example", prefix: "media" };
+    expect(mediaFileSrc(store, { sha256: sha, media_format: "pdf" })).toBe(
+      `https://edge.example/media/document/sha256/${sha}.pdf`,
+    );
+  });
+
   it("lists each format's widths, smallest first, AVIF only within its limit", () => {
     const store = { base: "https://media.example", prefix: "media" };
     expect(displayWidths("avif")).toEqual([400, 960]);

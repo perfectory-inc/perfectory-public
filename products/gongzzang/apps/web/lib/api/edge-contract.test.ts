@@ -248,6 +248,9 @@ describe("the web reads what the foundation publishes", () => {
       }
     }
     const served = new RegExp(`^(?:${connections.parcel_media.path_pattern})$`);
-    expect(`media/display/sha256/${sha}.jpg`).toMatch(served);
+    for (const media_format of ["jpg", "pdf"]) {
+      const { pathname } = new URL(mediaFileSrc(store, { sha256: sha, media_format }));
+      expect(pathname.slice(1)).toMatch(served);
+    }
   });
 });
