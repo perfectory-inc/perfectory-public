@@ -11,7 +11,6 @@
       "pipeline_graph_edges": [
         "silver-real-estate-broker-office-to-serving-real-estate-broker-lookup",
         "silver-real-estate-broker-member-to-serving-real-estate-broker-lookup",
-        "silver-legal-dong-code-change-to-serving-real-estate-broker-lookup",
         "silver-legal-dong-code-current-to-serving-real-estate-broker-lookup",
         "silver-legal-dong-code-to-serving-real-estate-broker-lookup",
         "silver-parcel-boundary-to-serving-real-estate-broker-lookup",
@@ -66,16 +65,6 @@
         "load-real-estate-broker-lookup"
       ],
       "description": "바뀐 사무소의 소속 인원 전부(이름·종별·자격증번호·직위)를 명부에 싣는다."
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "serving-real-estate-broker-lookup",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each changed office by its address (the run's table list refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",

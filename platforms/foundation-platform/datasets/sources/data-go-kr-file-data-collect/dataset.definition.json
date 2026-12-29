@@ -36,25 +36,15 @@
         "source-data-go-kr-file-data-to-silver-standard-land-price",
         "source-data-go-kr-file-data-to-silver-elevator-installation",
         "source-data-go-kr-file-data-to-silver-knowledge-industry-center",
-        "silver-legal-dong-code-change-to-silver-airport",
         "silver-legal-dong-code-current-to-silver-airport",
-        "silver-legal-dong-code-change-to-silver-commercial-district",
         "silver-legal-dong-code-current-to-silver-commercial-district",
-        "silver-legal-dong-code-change-to-silver-elevator-installation",
         "silver-legal-dong-code-current-to-silver-elevator-installation",
-        "silver-legal-dong-code-change-to-silver-knowledge-industry-center",
         "silver-legal-dong-code-current-to-silver-knowledge-industry-center",
-        "silver-legal-dong-code-change-to-silver-port",
         "silver-legal-dong-code-current-to-silver-port",
-        "silver-legal-dong-code-change-to-silver-railway-station",
         "silver-legal-dong-code-current-to-silver-railway-station",
-        "silver-legal-dong-code-change-to-silver-school-location",
         "silver-legal-dong-code-current-to-silver-school-location",
-        "silver-legal-dong-code-change-to-silver-standard-land-price",
         "silver-legal-dong-code-current-to-silver-standard-land-price",
-        "silver-legal-dong-code-change-to-silver-subway-station",
         "silver-legal-dong-code-current-to-silver-subway-station",
-        "silver-legal-dong-code-change-to-silver-university",
         "silver-legal-dong-code-current-to-silver-university",
         "silver-legal-dong-code-to-silver-airport",
         "silver-legal-dong-code-to-silver-commercial-district",
@@ -117,7 +107,6 @@
         "silver-administrative-dong-to-legal-dong-to-silver-university",
         "silver-building-register-title-to-silver-university",
         "source-data-go-kr-file-data-to-silver-employment-insurance-workplace",
-        "silver-legal-dong-code-change-to-silver-employment-insurance-workplace",
         "silver-legal-dong-code-current-to-silver-employment-insurance-workplace",
         "silver-legal-dong-code-to-silver-employment-insurance-workplace",
         "silver-parcel-boundary-to-silver-employment-insurance-workplace",
@@ -573,16 +562,6 @@
       "description": "새 판을 Bronze 에서 받아 바뀐 행만 쌓고, 땅을 찾은 입력이 바뀌면 모든 행을 다시 물어 달라진 행만 더한다."
     },
     {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-airport",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
-    },
-    {
       "from": "silver-legal-dong-code-current",
       "to": "silver-airport",
       "relation": "feeds",
@@ -591,16 +570,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-commercial-district",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -613,16 +582,6 @@
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
     },
     {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-elevator-installation",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
-    },
-    {
       "from": "silver-legal-dong-code-current",
       "to": "silver-elevator-installation",
       "relation": "feeds",
@@ -631,16 +590,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-knowledge-industry-center",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -653,16 +602,6 @@
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
     },
     {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-port",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
-    },
-    {
       "from": "silver-legal-dong-code-current",
       "to": "silver-port",
       "relation": "feeds",
@@ -671,16 +610,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-railway-station",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -693,16 +622,6 @@
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
     },
     {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-school-location",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
-    },
-    {
       "from": "silver-legal-dong-code-current",
       "to": "silver-school-location",
       "relation": "feeds",
@@ -711,16 +630,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-standard-land-price",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -733,16 +642,6 @@
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
     },
     {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-subway-station",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
-    },
-    {
       "from": "silver-legal-dong-code-current",
       "to": "silver-subway-station",
       "relation": "feeds",
@@ -751,16 +650,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-university",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
@@ -1387,16 +1276,6 @@
         "datagokr__employment_insurance_workplace"
       ],
       "description": "새 판을 Bronze 에서 받아 통째로 쌓고, 땅을 찾은 입력(필지 판과 법정동)이 바뀌면 모든 행을 다시 물어 달라진 행이 있을 때 통째로 다시 쌓는다."
-    },
-    {
-      "from": "silver-legal-dong-code-change",
-      "to": "silver-employment-insurance-workplace",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
       "from": "silver-legal-dong-code-current",
