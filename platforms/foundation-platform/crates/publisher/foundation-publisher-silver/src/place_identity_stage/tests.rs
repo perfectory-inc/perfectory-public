@@ -206,6 +206,118 @@ fn a_number_is_read_whole_however_the_source_spaced_it() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Places `rows` (a lot, a road address) by `cells`, where 마바로 is a road and the 법정동 2.
+///
+/// Each row as its 법정동 and lot, how it was placed or why not, and how many parcels it could be.
+fn placed_where_a_road_and_a_dong_share_a_name(
+    rows: &str,
+    cells: &[&str],
+) -> anyhow::Result<Vec<String>> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    let reference = super::reference_sql()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
+         effective_date VARCHAR, source VARCHAR);
+         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
+           ('9900000000', '합성도', '존재'), ('9999900000', '합성도 가상시 첫구', '존재'),
+           ('9999910100', '합성도 가상시 첫구 가나동', '존재'), ('9999910200', '합성도 가상시 첫구 마바로', '존재'),
+           ('9999910300', '합성도 가상시 첫구 사아로1가', '존재'), ('9999920100', '합성도 합성시 가나동', '존재'))
+           t(region_cd, full_name, status);
+         {reference}
+         CREATE TABLE input AS SELECT row_number() OVER () AS _row, lot, road FROM (VALUES {rows}) t(lot, road);"
+    ))?;
+    let cells: Vec<String> = cells.iter().map(|cell| (*cell).to_owned()).collect();
+    super::offer_addresses(&stage, "input", None, &cells)?;
+    connection.execute_batch(&format!(
+        "-- No edition holds a lot 11 or 13. The titles know the buildings 3, 7, 9 (two lots), 12 and 13, the
+         -- official base 10, on a lot no edition holds, and 14.
+         CREATE TABLE place_parcels AS SELECT pnu FROM place_asked WHERE substr(pnu, 12, 4) NOT IN ('0011', '0013');
+         CREATE TABLE place_titles AS SELECT * FROM (VALUES
+           ('9999910100100010000', '합성도 가상시 첫구 마바로 7', true), ('9999910100100020000', '합성도 가상시 첫구 마바로 9', true),
+           ('9999910100100030000', '합성도 가상시 첫구 마바로 9', true), ('9999910100100030000', '합성도 가상시 첫구 다라로 3', true),
+           ('9999910200100120000', '합성도 가상시 첫구 마바로 12', true), ('9999910100100050000', '합성도 가상시 첫구 마바로 13', true))
+           t(pnu, road_address_raw, served);
+         CREATE TABLE place_official AS SELECT pnu, served, '마바로' AS road_name, main_no AS road_main_no, 0 AS road_sub_no,
+           false AS ended FROM (VALUES ('9999910100100040000', false, 10), ('9999910100100060000', true, 14)) t(pnu, served, main_no);
+         {PLACE_SQL}"
+    ))?;
+    let mut query = connection.prepare(
+        "SELECT concat_ws(' ', substr(pnu, 8, 1) || '-' || CAST(substr(pnu, 12, 4) AS INTEGER), coalesce(pnu_basis, reason), candidate_count) \
+         FROM place_address_result ORDER BY _row",
+    )?;
+    let found = query
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(found)
+}
+
+#[test]
+fn words_that_are_a_road_address_and_a_lot_alike_place_where_one_parcel_is_meant(
+) -> anyhow::Result<()> {
+    let found = placed_where_a_road_and_a_dong_share_a_name(
+        "(NULL, '합성도 가상시 첫구 마바로 7'), (NULL, '합성도 가상시 첫구 마바로 14'),
+         (NULL, '합성도 가상시 첫구 마바로 7 (가나동)'), (NULL, '합성도 가상시 첫구 마바로 7, 2층 (마바로, 합성빌딩)'),
+         (NULL, '합성도 가상시 첫구 마바로 8 (가나동)'), (NULL, '합성도 가상시 첫구 마바로 8'),
+         (NULL, '합성도 가상시 첫구 마바로 13'), (NULL, '합성도 가상시 첫구 마바로 12'),
+         (NULL, '합성도 가상시 첫구 마바로 9'), (NULL, '합성도 가상시 첫구 마바로 10'), (NULL, '합성도 가상시 첫구 마바로 11'),
+         (NULL, '합성도 가상시 첫구 마바로 7번지'), (NULL, '합성도 가상시 첫구 사아로1가 7'),
+         (NULL, '합성도 합성시 마바로 8'), (NULL, '합성도 가상시 첫구 7')",
+        &["road"],
+    )?;
+    assert_eq!(
+        found,
+        [
+            // A building and a lot, each a parcel of its own.
+            "road_ambiguous 2",
+            "road_ambiguous 2",
+            // The 법정동 in parentheses says it is a road address, found or not.
+            "1-1 road_address 1",
+            "1-1 road_address 1",
+            "road_not_found 0",
+            // Only one of the two is a parcel, or both are the same one.
+            "2-8 jibun_address 1",
+            "1-5 road_address 1",
+            "2-12 road_address 1",
+            // A building there is, of no one parcel, is not left for the lot.
+            "road_ambiguous 2",
+            "road_not_found 0",
+            "parcel_absent 0",
+            // No road address is written so.
+            "2-7 jibun_address 1",
+            "3-7 jibun_address 1",
+            // The road of that name in another 시.
+            "road_not_found 0",
+            "unparsed",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_column_of_lots_and_one_of_road_addresses_say_which_their_words_are() -> anyhow::Result<()> {
+    let found = placed_where_a_road_and_a_dong_share_a_name(
+        "('합성도 가상시 첫구 마바로 7', '합성도 가상시 첫구 다라로 3'), ('합성도 가상시 첫구 마바로 7', NULL),
+         ('합성도 가상시 첫구 마바로 11', '합성도 가상시 첫구 다라로 3'), ('합성도 가상시 첫구 마바로 7 (가나동)', NULL),
+         (NULL, '합성도 가상시 첫구 마바로 7'), (NULL, '합성도 가상시 첫구 마바로 8')",
+        &["lot", "road"],
+    )?;
+    assert_eq!(
+        found,
+        [
+            "2-7 jibun_address 1",
+            "2-7 jibun_address 1",
+            // A lot no edition holds leaves the row to its road address.
+            "1-3 road_address 1",
+            // The words say more than their column.
+            "1-1 road_address 1",
+            "1-1 road_address 1",
+            "road_not_found 0",
+        ]
+    );
+    Ok(())
+}
+
 #[test]
 fn a_superseded_code_is_carried_and_a_split_or_withdrawn_pair_is_not() -> anyhow::Result<()> {
     let (_directory, stage) = stage()?;
