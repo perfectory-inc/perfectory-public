@@ -550,6 +550,7 @@ const INDUSTRIAL_COMPLEX_LAKEHOUSE_CONTRACTS: &[LakehouseTableContract] = &[
     crate::INTELLIGENCE_DOCUMENT_FACT_OUTCOME,
     crate::GOLD_COMPLEX_DOCUMENT_FACTS,
     crate::SILVER_MEDIA_PAPER_CHECK,
+    crate::SILVER_PUBLIC_CLOSING,
 ];
 
 /// Returns every lakehouse table contract.
