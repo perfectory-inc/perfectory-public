@@ -18,7 +18,8 @@
 //! The files the tables of `media.reconcile.received_tables` name are kept as received, under
 //! `<object_prefix>/received/sha256/`, which the edge does not serve: one that store lacks is missing. The copies the
 //! served store still holds of them are counted (`served_copies_left`), not called orphans.
-//! A file the other indexes name that only the received store holds is a paper no screen opens (`received_only`).
+//! A file the other indexes name that only the received store holds is a paper no screen opens (`received_only`), and one
+//! under `<object_prefix>/document/sha256/`, where the edge serves what was checked, is not missing (`in_documents`).
 //!
 //! Every run reads the indexes at their heads (a few hundred thousand keys, one `DuckDB` query each)
 //! and lists the prefix (about one call per thousand objects; the keys are hashes, so the listing
@@ -50,6 +51,7 @@ const DAY_SAMPLE: usize = 3;
 struct Store {
     prefix: String,
     received_prefix: String,
+    document_prefix: String,
     index_tables: Vec<String>,
     received_tables: Vec<String>,
     shown_tables: Vec<String>,
@@ -151,6 +153,10 @@ fn store() -> anyhow::Result<Store> {
         ),
         received_prefix: format!(
             "{}/received/sha256/",
+            media.object_prefix.trim_end_matches('/')
+        ),
+        document_prefix: format!(
+            "{}/document/sha256/",
             media.object_prefix.trim_end_matches('/')
         ),
         index_tables: media.reconcile.index_tables,
@@ -257,11 +263,16 @@ fn compare<'a>(
     Ok(verdict)
 }
 
-/// Takes from the served store's missing keys the files the received store holds, and says how many they were.
-fn leave_received(store: &Store, missing: &mut Vec<String>, held: &[R2InventoryObject]) -> usize {
+/// Takes from the served store's missing keys the files `held` under `other`, and says how many they were.
+fn leave_held(
+    store: &Store,
+    missing: &mut Vec<String>,
+    other: &str,
+    held: &[R2InventoryObject],
+) -> usize {
     let held: BTreeSet<&str> = held
         .iter()
-        .filter_map(|object| object.key.strip_prefix(&store.received_prefix))
+        .filter_map(|object| object.key.strip_prefix(other))
         .collect();
     let all = missing.len();
     missing.retain(|key| {
@@ -369,6 +380,13 @@ pub async fn run() -> anyhow::Result<()> {
         )?)
         .await
         .with_context(|| format!("failed to list {}", store.received_prefix))?;
+    let documents = objects
+        .inventory_audit(R2InventoryRequest::new(
+            Some(&store.document_prefix),
+            Some(1000),
+        )?)
+        .await
+        .with_context(|| format!("failed to list {}", store.document_prefix))?;
     // A file kept as received that no table shows is no orphan of the served store: its copy there is left as it is.
     let (left, listed): (Vec<_>, Vec<_>) = listing.objects().iter().partition(|object| {
         !referenced.contains(&object.key)
@@ -379,7 +397,18 @@ pub async fn run() -> anyhow::Result<()> {
     });
     let cutoff = Utc::now() - Duration::hours(store.orphan_min_age_hours);
     let mut verdict = compare(&referenced, listed, cutoff)?;
-    let received_only = leave_received(&store, &mut verdict.missing, kept.objects());
+    let in_documents = leave_held(
+        &store,
+        &mut verdict.missing,
+        &store.document_prefix,
+        documents.objects(),
+    );
+    let received_only = leave_held(
+        &store,
+        &mut verdict.missing,
+        &store.received_prefix,
+        kept.objects(),
+    );
     let received: BTreeSet<&str> = kept
         .objects()
         .iter()
@@ -400,8 +429,11 @@ pub async fn run() -> anyhow::Result<()> {
         "received_keys": names.len(),
         "received_objects": kept.objects().len(),
         "received_only": received_only,
+        "in_documents": in_documents,
         "served_copies_left": left.len(),
-        "list_requests": listing.list_request_count() + kept.list_request_count(),
+        "list_requests": listing.list_request_count()
+            + kept.list_request_count()
+            + documents.list_request_count(),
         "missing": verdict.missing.len(),
         "orphans": verdict.orphans.len(),
         "orphans_new": verdict.orphans.len().saturating_sub(store.kept_orphans),
@@ -532,7 +564,8 @@ mod tests {
             &format!("{}{}", store.received_prefix, name('a')),
             None,
         )];
-        assert_eq!(leave_received(&store, &mut missing, &held), 1);
+        let received = &store.received_prefix;
+        assert_eq!(leave_held(&store, &mut missing, received, &held), 1);
         assert_eq!(missing, [format!("{}{}", store.prefix, name('b'))]);
     }
 

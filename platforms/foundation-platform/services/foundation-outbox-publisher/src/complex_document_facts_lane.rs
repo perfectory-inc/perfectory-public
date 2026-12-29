@@ -19,8 +19,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{bail, ensure, Context};
-use collect::media_store::{store_bytes, Stored};
+use anyhow::{ensure, Context};
+use collect::media_store::store_document;
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
 use foundation_publisher_core::code_change;
@@ -37,9 +37,9 @@ use crate::intelligence_documents_load::{media_prefix, Lakehouse};
 use crate::silver_load_lane::{contract, head};
 
 /// The versions of the reader's rules (`document_text/area_table.py` with `area_run.py`,
-/// `industry_page.py`, and `excerpt.py`): raised with them, it reads every complex again. Those of [`KINDS`] come first,
+/// `industry_page.py`, and `excerpt.py` with where its files are stored): raised with them, it reads every complex again. Those of [`KINDS`] come first,
 /// and are stated once the intelligence contract's hand check names them (`stated_kinds`).
-pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v5+excerpt.v4";
+pub(crate) const CODE_VERSION: &str = "land-use-area.v3+industry-page.v5+excerpt.v5";
 /// The values read of a complex, by their name in the contract and in the document.
 const KINDS: [&str; 1] = ["land_use_area"];
 /// The 구역 of its 관리기본계획, read by the rules of [`KINDS`] and admitted with them. It counts something
@@ -273,7 +273,7 @@ fn excerpts_of(line: &JsonValue) -> BTreeSet<&str> {
     .collect()
 }
 
-/// Stores the excerpts of `lines` where the edge serves media from, each once, before the rows that name them.
+/// Stores the excerpts of `lines` where the edge serves documents from, each once, before the rows that name them.
 async fn store_excerpts<'a>(
     lines: impl Iterator<Item = &'a JsonValue>,
     folder: &Path,
@@ -285,12 +285,11 @@ async fn store_excerpts<'a>(
         let path = folder.join(format!("{sha256}.{}", EXCERPT_FORMAT.extension()));
         let bytes =
             std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
-        match store_bytes(&bytes, prefix, storage, EXCERPT_MAX_BYTES).await? {
-            Stored::New(stored) | Stored::Deduplicated(stored)
-                if stored.sha256 == sha256 && stored.media_format == EXCERPT_FORMAT.extension() => {
-            }
-            _ => bail!("the reader's excerpt {sha256} is not the file it names"),
-        }
+        ensure!(
+            bytes.len() as u64 <= EXCERPT_MAX_BYTES,
+            "the reader's excerpt {sha256} is larger than an excerpt is"
+        );
+        store_document(sha256, bytes, prefix, storage).await?;
     }
     Ok(())
 }
@@ -779,7 +778,7 @@ mod tests {
         // Its excerpts are stored where the edge serves them.
         for (may, at) in [
             ("read_prefixes", key.as_str()),
-            ("write_prefixes", "media/display/sha256/"),
+            ("write_prefixes", "media/document/sha256/"),
         ] {
             assert!(lanes["complex_document_facts"][may]
                 .as_array()
@@ -984,7 +983,7 @@ mod tests {
         std::fs::write(&path, bytes)?;
         store().await?;
         store().await?;
-        let key = format!("media/display/sha256/{}.pdf", named.as_str());
+        let key = format!("media/document/sha256/{}.pdf", named.as_str());
         assert!(storage.read_object_sha256(&key).await?.is_some());
         Ok(())
     }
