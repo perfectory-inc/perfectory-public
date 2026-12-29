@@ -455,6 +455,20 @@ async fn stands(pool: &PgPool, asked: &[Uuid]) -> sqlx::Result<HashMap<Uuid, Str
     Ok(said.into_iter().collect())
 }
 
+/// A complete load of the roster from before a load named its file.
+async fn load_naming_no_file(pool: &PgPool) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, office_watermark, \
+             member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
+         SELECT 1, 1, day, day, 1, 1, 0, true \
+           FROM (SELECT to_char(timestamp '2098-01-01' + count(*) * interval '1 day', 'YYYY-MM-DD HH24:MI:SS') AS day \
+                   FROM member.real_estate_broker_lookup_load) next \
+         RETURNING id",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_members_bear_it_out(
@@ -498,27 +512,20 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         };
         tax_office_says(&admin, suspended, "closed").await?;
         assert_eq!(of(suspended).await?, "closed");
-        // An office one file left out is stopped, two in a row closed; one held under another district now is not closed,
+        // An office one file left out is stopped, two in a row closed; a load that names no file may be of the same file as
+        // one that does, and counts among its like alone. One held under another district now is not closed,
         // and another office of the same number there says nothing of it.
-        let second = load(&admin).await?;
+        let second = load_naming_no_file(&admin).await?;
         // The 업무정지 over, the office is open again with the members it had.
         retire(&admin, "real_estate_broker_office", "99999-2026-00006", second).await?;
         roster_office(&admin, second, "99999-2026-00006", "영업중").await?;
         assert_eq!(of(offices[5]).await?, "open");
         retire(&admin, "real_estate_broker_office", "99999-2026-00001", second).await?;
         assert_eq!(of(offices[0]).await?, "stopped");
-        let third = load(&admin).await?;
+        load(&admin).await?;
+        assert_eq!(of(offices[0]).await?, "stopped");
+        let third = load_naming_no_file(&admin).await?;
         assert_eq!(of(offices[0]).await?, "closed");
-        // Two loads from before they named their file count as they did; one of them and a named one may be one file.
-        for (named, said) in [("NULL", "closed"), ("CASE WHEN id = $1 THEN office_watermark END", "stopped"), ("office_watermark", "closed")] {
-            sqlx::query(&format!(
-                "UPDATE member.real_estate_broker_lookup_load SET office_file = {named} WHERE id <= $1"
-            ))
-            .bind(third)
-            .execute(&admin)
-            .await?;
-            assert_eq!(of(offices[0]).await?, said, "{named}");
-        }
         for (district, name, said) in [("99997", "합성 남의 사무소", "closed"), ("99998", "합성중개사무소", "stopped")] {
             sqlx::query(
                 "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, \
