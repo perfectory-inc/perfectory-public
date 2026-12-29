@@ -48,9 +48,9 @@ pub const MEMORY_SHARE: (u64, u64) = (3, 5);
 /// collectors). `DuckDB`'s own default would be 90% (v2.0.0 `TemporaryFileManager::GetDefaultMax`).
 ///
 /// An ECS task's disk is its own ephemeral storage, which nothing else writes: there the spill takes
-/// what is free past the files the job declares it holds ([`DISK_MAX_ENV`]). On 2026-12-10 the
-/// ownership build's national stage hit a third of a 50 GiB task disk (16.52 GB, run b7130359,
-/// attempts 1-2) with two thirds of it unused.
+/// what is free past the files the job declares it holds ([`DISK_MAX_ENV`]), or `DuckDB`'s own 90%
+/// when it declares none. On 2026-12-10 the ownership build's national stage hit a third of a 50 GiB
+/// task disk (16.52 GB, run b7130359, attempts 1-2) with two thirds of it unused.
 pub const DISK_SHARE: (u64, u64) = (1, 3);
 
 /// What a `DuckDB` of the publisher holds per thread: it runs at most one thread per this many
@@ -89,7 +89,7 @@ pub const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// `CGroups::GetCPULimit`). On ECS Fargate the task's quota is on the cgroup above the container,
 /// so `DuckDB` sees the micro VM's threads, which can pass the task's vCPUs; the task metadata's
 /// `Limits.CPU` bounds them as its `Limits.Memory` bounds the memory. `max_temp_directory_size` is [`DISK_SHARE`] of what the filesystem of `spill` has
-/// free (on a task's own disk, what is free past the files its job declares), set on the live
+/// free (on a task's own disk, what is free past the files its job declares, or 90%), set on the live
 /// buffer manager: `DuckDB` bounds the spill by it and fails the query that would pass it. A cap
 /// given before the database starts went unenforced (duckdb#28211, fixed by #28333); one `SET` on
 /// the live engine is enforced. No check of ours measures the disk again (a second measure raced
@@ -344,12 +344,13 @@ fn declared_disk() -> anyhow::Result<Option<u64>> {
 }
 
 /// The spill ceiling of `free` bytes: on a disk the process's task owns (`own_disk`, an ECS task's
-/// ephemeral storage) whose job declares what it holds, what is free past that; else
-/// [`DISK_SHARE`] of it.
+/// ephemeral storage), what is free past what its job declares it holds, or `DuckDB`'s own 90% when it
+/// declares nothing; on a shared disk, [`DISK_SHARE`] of it.
 const fn ceiling_of(free: u64, own_disk: bool, declared: Option<u64>) -> u64 {
     match (own_disk, declared) {
         (true, Some(declared)) => free.saturating_sub(declared),
-        _ => disk_share(free),
+        (true, None) => free / 10 * 9,
+        (false, _) => disk_share(free),
     }
 }
 
