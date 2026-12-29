@@ -69,22 +69,26 @@ fn a_changed_definition_takes_a_new_name() {
 
 /// The digest is the served boundary's, so the two tables' rows are compared by it.
 #[test]
-fn every_parcel_that_stands_is_built_with_the_boundary_s_digest_and_no_point_yet(
+fn every_place_that_stands_is_built_with_the_boundary_s_digest_and_no_point_yet(
 ) -> anyhow::Result<()> {
     let connection = spatial()?;
-    connection.execute_batch(&crate::parcel_shape::test_places_with_codes(
-        &["9999910100100010000"],
-        &["9999910100100020000", "9999920200100020000"],
-    ))?;
+    // One the edition draws and one it still draws under its former number; no place holds the rest.
+    connection.execute_batch(&crate::place_door::test_places(&[
+        ("pl-1", "9999910100", &["9999910100100010000"]),
+        (
+            "pl-2",
+            "9999910200",
+            &["9999910300100030000", "9999910200100030000"],
+        ),
+    ]))?;
     connection.execute_batch(
         "CREATE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB,
            geometry_checksum_sha256 VARCHAR, source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP);
          INSERT INTO silver_parcel_boundary VALUES
            ('9999910100100010000', '\\x01'::BLOB, 'aa', 'edition-b', NULL),
            ('9999910100100020000', '\\x02'::BLOB, 'bb', 'edition-b', TIMESTAMP '2099-01-01'),
-           ('9999920200100020000', '\\x04'::BLOB, 'dd', 'edition-a', NULL);
-         CREATE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR,
-           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR);",
+           ('9999910200100030000', '\\x03'::BLOB, 'cc', 'edition-b', NULL),
+           ('9999920200100020000', '\\x04'::BLOB, 'dd', 'edition-a', NULL);",
     )?;
     crate::kind_versions_stage::read_for_test(&PARCEL_MARKERS, &connection, "edition-b", "")?;
     load_ranged(
@@ -92,7 +96,7 @@ fn every_parcel_that_stands_is_built_with_the_boundary_s_digest_and_no_point_yet
         &connection,
         &Source::Local,
         "edition-b",
-        "(pnu >= '99')",
+        "(place_unit >= '99')",
     )?;
     crate::kind_versions_parts::build_in_parts(
         &PARCEL_MARKERS,
@@ -102,24 +106,28 @@ fn every_parcel_that_stands_is_built_with_the_boundary_s_digest_and_no_point_yet
         "2099-01-01T00:00:00Z",
     )?;
     let rows = connection
-        .prepare("SELECT pnu, row_digest, marker_rule, marker_lon IS NULL FROM built")?
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, bool>(3)?,
-            ))
+        .prepare(
+            "SELECT place_id, place_unit, pnu, row_digest FROM built \
+             WHERE marker_rule = ? AND marker_lon IS NULL AND marker_lat IS NULL ORDER BY place_id",
+        )?
+        .query_map([MARKER_RULE], |row| {
+            Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?])
         })?
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<[String; 4]>, _>>()?;
+    let row = |place: &str, unit: &str, pnu: &str, shape: &str| {
+        [
+            place.to_owned(),
+            unit.to_owned(),
+            pnu.to_owned(),
+            row_digest(pnu, shape, "source"),
+        ]
+    };
     assert_eq!(
         rows,
-        [(
-            "9999910100100010000".to_owned(),
-            row_digest("9999910100100010000", "aa", "source"),
-            MARKER_RULE.to_owned(),
-            true
-        )]
+        [
+            row("pl-1", "9999910100", "9999910100100010000", "aa"),
+            row("pl-2", "9999910200", "9999910300100030000", "cc"),
+        ]
     );
     assert!(PARCEL_MARKERS.build(&connection, true, "1'", "x").is_err());
     Ok(())

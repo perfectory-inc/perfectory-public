@@ -117,8 +117,12 @@ fn under_other_codes_sql(numbers: &str, codes: &str, held: &str) -> String {
     )
 }
 
-/// The numbers of [`under_other_codes_sql`] that name one place, with it.
-fn other_numbers_sql(numbers: &str, codes: &str) -> String {
+/// `(pnu, place_id, place_unit)`: the numbers no place has held as written, each with the one place that has it.
+///
+/// Each is under a code of [`other_codes_sql`] (`codes`), and its place has it among `numbers` under the codes the
+/// registry knows. A number two places have names neither.
+#[must_use]
+pub fn other_numbers_sql(numbers: &str, codes: &str) -> String {
     // Only the few 동 held under several codes are grouped: the others' lots are tens of millions.
     format!(
         "{} UNION ALL SELECT pnu, min(place_id), min(place_unit) FROM ({}) GROUP BY pnu \
