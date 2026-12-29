@@ -11,8 +11,9 @@ another value (`ENVIRONMENT`) and what each of its runs says and leaves (`RUNS`,
 lakehouse's bucket has, by its key, and `BRONZE` the ZIPs the Bronze ledger has too: {key: (their day, their bytes)}. A
 run's own `bronze` is what is under a key from it on: bytes in the place of those there, or a ZIP that arrives, as `BRONZE`
 has it; its `arrived` are rows of tables no run here writes, put before it. A run that names another `lane` is that lane's,
-on what the runs before it left: what several lanes make one after another is looked at whole. `SIDOS` are the 시도 its
-rows are of, in the place of the contract's. All of it is made up.
+on what the runs before it left: what several lanes make one after another is looked at whole. One that `dies_after` a text
+is killed once its log has it, as its host would go. `SIDOS` are the 시도 its rows are of, in the place of the contract's.
+All of it is made up.
 """
 
 from __future__ import annotations
@@ -175,10 +176,6 @@ for path in root.rglob("*"):
             stdin=json.dumps({**catalog, "client_id": canary.client_id(operator), "client_secret": secrets["clients"][operator],
                               "rows": rows}))
 
-    for lane in lanes:
-        fill(said[lane].rows())
-        print(f"lanes: {lane}'s inputs are in the catalog", flush=True)
-
     # The contract the images carry, with this run's settings of the lanes over it.
     for lane in lanes:
         held = platform["collect"]["lanes"][lane]
@@ -194,8 +191,13 @@ for path in root.rglob("*"):
     environment = {"AWS_REGION": region, "AWS_DEFAULT_REGION": region, "AWS_SHARED_CREDENTIALS_FILE": "/credentials",
                    "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt",
                    "PGSSLROOTCERT": "/etc/ssl/certs/ca-certificates.crt"}
-    failed = [lane for lane in lanes if not through(
-        lane, said[lane].RUNS, images, platform, work, trust, environment, place, fill)]
+    failed = []
+    for lane in lanes:
+        # Not before the runs of another, which may write the same tables.
+        fill(said[lane].rows())
+        print(f"lanes: {lane}'s inputs are in the catalog", flush=True)
+        if not through(lane, said[lane].RUNS, images, platform, work, trust, environment, place, fill):
+            failed.append(lane)
     canary.docker("rm", "--volumes", extensions)
     if not failed:
         subprocess.run(["docker", "rm", "--force", "--volumes", *(names[role] for role in canary.ROLES)],
@@ -217,17 +219,20 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
     given = ("--network", NETWORK, *trust, "--volume", f"{shared}:/shared", "--volume", f"{work / 'credentials'}:/credentials:ro",
              "--volume", f"{work / 'contract.json'}:{CURRENT}/{CONTRACT}:ro")
     for number, run in enumerate(runs, 1):
-        named = run.get("lane", lane)
+        named, host = run.get("lane", lane), f"e2e-lane-{lane}"
         task = platform["collect"]["lanes"][named].get("task")
         if "bronze" in run:
             place(run["bronze"])
         if "arrived" in run:
             fill(run["arrived"])
         job = subprocess.Popen(
-            ["docker", "run", "--rm", "--name", f"e2e-lane-{lane}", *given, "--volume", f"{HERE / 'job.py'}:/job.py:ro",
+            ["docker", "run", "--rm", "--name", host, *given, "--volume", f"{HERE / 'job.py'}:/job.py:ro",
              *canary.env_args(environment), images["code-location"], "python", "/job.py", named, str(number)],
             env=canary.with_env(environment))
         while job.poll() is None:
+            if "dies_after" in run and run["dies_after"] in subprocess.run(
+                    ["docker", "logs", host], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False).stdout:
+                subprocess.run(["docker", "kill", host], stdout=subprocess.DEVNULL, check=False)
             for asked in sorted(shared.glob("*.task")):
                 container = json.loads(asked.read_text(encoding="utf-8"))
                 values = {**environment, **container["environment"]}
@@ -238,7 +243,8 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
                 asked.rename(asked.with_suffix(".done"))
                 asked.with_suffix(".ended").write_text(str(ended), encoding="utf-8")
             time.sleep(1)
-        if job.returncode != 0:
+        print(f"lanes: {named} run {number}: ended with {job.returncode}", flush=True)
+        if job.returncode != (137 if "dies_after" in run else 0):
             return False
     return True
 
