@@ -156,10 +156,14 @@ class ACodeChange(unittest.TestCase):
         def held(*args, **kwargs):  # an input's current table is not built, or a rollback holds the lane
             return base.ran_current(self.JOB, "held")
 
+        def says_it_waits(*args, **kwargs):  # for a table that has no snapshot yet, with no check of it (parcel_registry_load.rs)
+            return base.ran_current(self.JOB, "waiting")
+
         # The plan asks once more for the lane that switches the edition: its own run may wait for the edition's parts.
         switches = collect_lane.contract()["collect"]["serving_edition_lane"]
         for command, planned, succeeds in ((waits, None, True), (held, None, True), (waits, self.JOB, False), (held, self.JOB, False),
-                                           (waits, switches, True), (held, switches, False)):
+                                           (waits, switches, True), (held, switches, False),
+                                           (says_it_waits, None, True), (says_it_waits, self.JOB, False)):
             with self.subTest(command=command.__name__, planned=planned):
                 result, _ = self.run_lane(command, instance, tags={collect_lane.PLAN_TAG: f"{planned}@0"} if planned else None)
                 self.assertEqual(result.success, succeeds)
