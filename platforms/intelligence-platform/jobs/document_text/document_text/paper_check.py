@@ -18,7 +18,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
-from .appraisal import shown_pages
+from .appraisal import pages_of_doors, shown_pages
 from .area_run import Unreachable, download
 from .excerpt import cut_out
 from .extract import pages_needing_ocr, pdf_page_words
@@ -41,7 +41,7 @@ def check(source: Path, media_format: str, cut: Path) -> dict:
         return {"outcome": "unread", **counts}
     pages = [page for page in shown_pages(source, texts) if not names_someone(texts[page - 1])]
     # A title in a font the file does not hold is lost with the page it heads, most often of photographs.
-    digest = cut_out(source, pages, cut, some=True) if pages else None
+    digest = cut_out(source, pages, cut, some=True, coarse=pages_of_doors(texts)) if pages else None
     if digest is None:
         return {"outcome": "withheld", **counts}
     return {"outcome": "shown", **counts, "shown_sha256": digest, "shown_size_bytes": (cut / f"{digest}.pdf").stat().st_size}
