@@ -1,0 +1,193 @@
+"""A made-up map of four editions, from the release that serves the first to the one that serves the last: the lineage
+between them, their parcels in the registry, every edition it lacks in one run, the numbers the release answers and the
+shape each place is served with.
+
+A place keeps its id through a number an official record changes (its 동 or its 시도 renumbered, a 등록전환, a 지번변경, a
+record of the provider's) and through an edition that lacks it. A lot split off another is a place of its own, and one
+merged away or gone from the ledger ends. The first three editions are the source contract's; the last was accepted since."""
+
+import hashlib
+import json
+import struct
+import uuid
+
+FIRST, SECOND, THIRD, LAST = "202606", "202609", "202610", "202611"
+AT = "2026-12-01T00:00:00Z"
+STANDS = "9999920200"
+# A 동 renumbered, and two 시도 made one: 98 and 97 are no 시도's codes, nor is 96.
+RENUMBERED = {"9999920100": "9999930100", "9899920100": "9699920100", "9799920100": "9699920200"}
+GROWN = RENUMBERED["9899920100"]
+PLACED, SHAPED, METHOD = "gold.place_number", "gold.parcel_boundary", "registration_conversion"
+
+
+def lot(dong, main, sub=0, ledger=1):
+    return f"{dong}{ledger}{main:04}{sub:04}"
+
+
+def day(edition):
+    return f"{edition[:4]}-{edition[4:]}-01"
+
+
+def snapshot(edition):
+    return f"vworldkr__parcel-{edition}"
+
+
+def place(number, edition=FIRST):
+    """The id of the place an edition drew first, under `number`."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"parcel:{number}:{day(edition)}"))
+
+
+# What the first edition draws, and what each later one changes. A 시도 may lose one place in a hundred, so it has more.
+WOODLAND, MERGED_INTO, LACKED = lot(STANDS, 5, ledger=2), lot(STANDS, 1), lot(STANDS, 7)
+DRAWN = [*(lot(dong, main) for dong in RENUMBERED for main in (1, 2, 3)), WOODLAND,
+         *(lot(STANDS, main) for main in (1, 2, 3, 4, *range(6, 101)))]
+KEPT = [*((SECOND, lot(old, main), lot(new, main), "code_change_official") for old, new in RENUMBERED.items() for main in (1, 2, 3)),
+        (SECOND, lot(STANDS, 4), lot(STANDS, 104), "jibun_change"),
+        (THIRD, WOODLAND, lot(STANDS, 5), METHOD),
+        (LAST, lot(STANDS, 6), lot(STANDS, 106), "parcel_number_change")]
+NEW = [(THIRD, lot(STANDS, 3, 1)), (THIRD, lot(GROWN, 4)), (LAST, lot(GROWN, 5))]
+ENDED = [(SECOND, lot(STANDS, 8), None), (LAST, lot(STANDS, 2), place(MERGED_INTO))]
+# A record of long before the first edition: the number no edition drew answers too.
+FORMER = (lot(STANDS, 9, ledger=2), lot(STANDS, 9))
+
+
+def numbers(edition):
+    """{number: (its place, the number the place was drawn under first)} of an edition."""
+    held = {number: (place(number), number) for number in DRAWN}
+    for since, old, new, _ in KEPT:
+        if since <= edition:
+            held[new] = held.pop(old)
+    for since, number in NEW:
+        if since <= edition:
+            held[number] = (place(number, since), number)
+    for since, number, _ in ENDED:
+        if since <= edition:
+            del held[number]
+    return {number: at for number, at in held.items() if (number, edition) != (LACKED, THIRD)}
+
+
+def boundary(edition, number, first):
+    """A square where the place was drawn first; the lot another went to is drawn over both."""
+    left, low = 127.123 + 0.0001 * int(first[11:15]), 36.123 + 0.0001 * [*RENUMBERED, STANDS, GROWN].index(first[:10])
+    right, high = left + (0.0002 if (number, edition) == (MERGED_INTO, LAST) else 0.0001), low + 0.0001
+    shape = struct.pack("<BIII10d", 1, 3, 1, 5, left, low, right, low, right, high, left, high, left, low)
+    return {"boundary_id": f"{number}-{edition}", "pnu": number, "sido_code": number[:2], "sigungu_code": number[:5],
+            "bjdong_code": number[:10], "geometry_wkb": "".join(f"\\x{byte:02X}" for byte in shape), "geometry_srid": 4326,
+            "bbox_min_x": left, "bbox_min_y": low, "bbox_max_x": right, "bbox_max_y": high,
+            "geometry_checksum_sha256": hashlib.sha256(shape).hexdigest(), "source_record_id": f"e2e-{edition}",
+            "source_snapshot_id": snapshot(edition), "valid_from_utc": f"{day(edition)}T00:00:00Z", "ingested_at_utc": AT}
+
+
+def boundaries(*editions):
+    return {"silver.parcel_boundary": [boundary(edition, number, first) for edition in editions
+                                       for number, (_, first) in numbers(edition).items()]}
+
+
+def moved(number, code, reason, on):
+    return {"pnu": number, "transfer_history_seq": 1, "parcel_history_seq": "1", "reason_code": code, "reason": reason,
+            "moved_at": on, "source_record_id": "e2e", "source_snapshot_id": "e2e", "ingested_at_utc": AT}
+
+
+# The lineage of the first pair as other rules left it: derived again under the rules in force.
+BEFORE = {"from_snapshot_id": snapshot(FIRST), "to_snapshot_id": snapshot(SECOND), "rules_version": "parcel-lineage.before",
+          "derivation_run_id": "e2e-before", "derived_at_utc": "2026-12-02T00:00:00Z"}
+
+
+def rows():
+    shape = boundary(FIRST, lot(STANDS, 1), lot(STANDS, 1))
+    pairs = [(old, new, "2026-07-01") for old, new in RENUMBERED.items()]
+    return {
+        **boundaries(FIRST),
+        "silver.parcel_registry": [{
+            "parcel_id": held, "pnu": number, "status": "current", "valid_from": day(FIRST), "to_snapshot_id": snapshot(FIRST),
+            "id_rules_version": "parcel-identity.v2", "derivation_run_id": "e2e", "recorded_at_utc": AT}
+            for number, (held, _) in numbers(FIRST).items()],
+        "silver.parcel_lineage": [{
+            **BEFORE, "predecessor_pnu": FORMER[0], "successor_pnu": FORMER[1], "relation": METHOD, "cardinality": "1:1",
+            "effective_date": "1995-05-05", "grade": "official", "evidence_kind": METHOD}],
+        "silver.parcel_lineage_run": [{**BEFORE, "sido": sido, "row_count": count, "marker_id": f"e2e-before-{sido}"}
+                                      for sido, count in (("99", 1), ("96", 0))],
+        "silver.land_transfer_history": [
+            moved(FORMER[0], "11", "9번으로 등록전환되어 말소", "1995-05-05"), moved(FORMER[1], "10", "산 9번에서 등록전환", "1995-05-05"),
+            moved(lot(STANDS, 104), "43", "4에서 지번변경", "2026-08-03"),
+            moved(WOODLAND, "11", "5번으로 등록전환되어 말소", "2026-09-10"), moved(lot(STANDS, 5), "10", "산 5번에서 등록전환", "2026-09-10"),
+            moved(lot(STANDS, 3, 1), "21", "3번에서 분할", "2026-09-20"), moved(lot(STANDS, 2), "31", "1번과 합병되어 말소", "2026-10-15")],
+        "silver.parcel_number_change_history": [{
+            "old_pnu": lot(STANDS, 6), "new_pnu": lot(STANDS, 106), "is_dong_level": False, "changed_on": "2026-10-20",
+            "source_line_number": 1, "duplicate_count": 1, "source_file_name": "e2e", "source_region_code": "99999",
+            "source_record_id": "e2e", "source_snapshot_id": "e2e", "provider_updated_on": "2026-11-20", "ingested_at_utc": AT}],
+        "silver.legal_dong_code_change": [{
+            "change_key": f"{old}-{new}", "kind": "pair", "old_code": old, "new_code": new, "level": "eupmyeondong",
+            "effective_date": on, "source": "official:parcel-history", "derivation_run_id": "e2e", "recorded_at_utc": AT}
+            for old, new, on in pairs],
+        "silver.legal_dong_code_current": [
+            *({"code": old, "level": "eupmyeondong", "current_code": new, "status": "current", "hops": 1,
+               "last_hop_effective": on.replace("-", "")} for old, new, on in pairs),
+            *({"code": new, "level": "eupmyeondong", "current_code": new, "status": "current", "hops": 0} for _, new, _ in pairs)],
+        # The register after the last edition, which still holds the lot the third lacks.
+        "silver.land_forest_ledger": [{
+            "pnu": number, "area_m2": 1.0, "data_reference_date": "2026-11-30", "source_record_id": number,
+            "source_snapshot_id": "e2e", "ingested_at_utc": AT} for number in numbers(LAST)],
+        "silver.administrative_boundary": [{
+            "administrative_unit_id": UNIT, "scope_kind": "legal-dong", "canonical_code": STANDS, "display_name": "가상동",
+            "parent_canonical_code": "9999900000", "parent_display_name": "가상도", "geometry_wkb": shape["geometry_wkb"],
+            "geometry_srid": 4326, "geometry_checksum_sha256": shape["geometry_checksum_sha256"], "source_record_id": "e2e",
+            "source_snapshot_id": "e2e", "ingested_at_utc": AT}],
+    }
+
+
+UNIT = str(uuid.uuid5(uuid.NAMESPACE_URL, f"legal-dong:{STANDS}"))
+ENVIRONMENT = {}
+# 96 holds no place until an edition draws a lot there first.
+SIDOS = ("96", "97", "98", "99")
+BRONZE = {"control/parcel-editions/accepted/202611/e2e.json": json.dumps({
+    "schema_version": "foundation-platform.vworld_parcel_accepted_edition.v1", "edition": LAST, "accepted_at_utc": AT, "entry": {
+        "provider_base_month": "2026-11", "extracted_on": {"earliest": "2026-11-01", "latest": "2026-11-12"},
+        "handoff_prefix": "work/e2e/edition=202611", "granularity_counts": {"sido": 0, "sigungu": 1},
+        "objects": [{"object_key": "bronze/source=vworldkr__parcel/e2e.zip", "bytes": 1, "granularity": "sigungu",
+                     "region_code": "99999", "dataset_name": "LSMD_CONT_LDREG_99999_202611"}]}}).encode()}
+
+
+def said(columns, lines):
+    """The rows a reader finds, in the order of their columns, nothing last."""
+    return [dict(zip(columns, line, strict=True)) for line in sorted(lines, key=lambda line: [(cell is None, cell or "") for cell in line])]
+
+
+def shaped(*places):
+    """A run of the lane after the release, and the edition each place's shape is of."""
+    return {"lane": "gold_parcel_boundary_served_versions_build",
+            "rows": {SHAPED: said(("pnu", "place_id", "source_snapshot_id"), places)}}
+
+
+# A lot of a renumbered 동 shows its new number before an edition draws it so.
+SHOWN = [(RENUMBERED.get(number[:10], number[:10]) + number[10:], at) for number, (at, _) in numbers(FIRST).items()]
+LINKS = [(FORMER[0], FORMER[1], METHOD, SECOND)] * 2 + [(old, new, method, since) for since, old, new, method in KEPT]
+REGISTERED = {"lane": "parcel_registry", "rows": {"silver.parcel_registry": said(
+    ("pnu", "parcel_id", "status", "valid_from", "valid_to", "method", "to_snapshot_id"),
+    [*((number, at, "current", day(FIRST), None, None, snapshot(FIRST)) for number, (at, _) in numbers(FIRST).items()),
+     *(line for since, old, new, method in KEPT for at in [numbers(since)[new][0]]
+       for line in ((old, at, "historic", None, day(since), None, snapshot(since)),
+                    (new, at, "current", day(since), None, method, snapshot(since)))),
+     *((number, place(number, since), "current", day(since), None, None, snapshot(since)) for since, number in NEW),
+     *((number, place(number), "historic", None, day(since), None, snapshot(since)) for since, number, _ in ENDED)])}}
+RUNS = [
+    {"code": "before", "summary": {"served_edition": snapshot(FIRST), "editions_waiting": 0},
+     "rows": {PLACED: len(DRAWN) + 3 * len(RENUMBERED) + 1}},
+    shaped(*((number, at, snapshot(FIRST)) for number, at in SHOWN)),
+    {"lane": "lineage_derive", "arrived": boundaries(SECOND, THIRD, LAST),
+     "summary": {"derive": {"derived": 6, "deferred": 0, "unpaired": 0, "waiting": []}, "folded": 0},
+     "rows": {"silver.parcel_lineage": said(("predecessor_pnu", "successor_pnu", "evidence_kind", "to_snapshot_id"),
+                                            [(old, new, method, snapshot(since)) for old, new, method, since in LINKS])}},
+    REGISTERED,
+    REGISTERED,
+    {"summary": {"served_edition": snapshot(LAST), "editions_waiting": 0}, "rows": {
+        PLACED: said(("pnu", "place_id"), [
+            *((number, at) for number, (at, _) in numbers(LAST).items()), (FORMER[0], place(FORMER[1])),
+            *((old, numbers(LAST).get(new, numbers(since)[new])[0]) for since, old, new, _ in KEPT)]),
+        "gold.place_id_registry": said(("place_id", "status", "current_code", "now_at"), [
+            *((at, "current", number, None) for number, (at, _) in numbers(LAST).items()), (UNIT, "current", STANDS, None),
+            *((place(number), "historic", None, now) for _, number, now in ENDED)])}},
+    # Written again only where the number or the shape is another.
+    shaped(*((number, at, snapshot(FIRST if (number, at) in SHOWN and number != MERGED_INTO else LAST))
+             for number, (at, _) in numbers(LAST).items())),
+]
