@@ -4,7 +4,7 @@
 //! The papers are the appraisals and the notices' attachments of the Onbid rounds still open to bids, and the appraisal
 //! reports of the court auctions still to be held; a PDF among the photos of either is a paper too. One is owed a check when `silver.media_paper_check` has no row of it
 //! by these rules, the soonest sale first. The intelligence platform's reader (`document_text.paper_check`, a child
-//! process of this image) reads every page. What it lets through is put where the edge serves from before the row says so:
+//! process of this image) reads every page. What it lets through is put where the edge serves documents from before the row says so:
 //! the pages known to be ones that may be shown, cut out as a file of their own (`shown_sha256`).
 //! The paper itself stays where it was received. Each batch is one append, so a run that was stopped goes on where it
 //! was. A paper that did not come keeps no row and is named to a person (`findings.to_see`).
@@ -14,13 +14,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{bail, ensure, Context};
-use collect::{
-    data_go_kr::kst_date,
-    media_store::{store_bytes, Stored},
-};
+use anyhow::{ensure, Context};
+use collect::{data_go_kr::kst_date, media_store::store_document};
 use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_outbox::{ObjectStorageService, R2ObjectStorage};
+use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{
     content_addressed_key, settings, source_key, MediaFormat, ObjectKeyPrefix, Sha256Hex,
@@ -68,8 +65,8 @@ struct Paper {
 struct Keys {
     /// As it was received, which no address serves.
     received: String,
-    /// Where the edge serves from.
-    served: String,
+    /// Among the photos, where a paper received before the two were kept apart may stand alone.
+    photos: String,
 }
 
 impl Paper {
@@ -79,7 +76,7 @@ impl Paper {
             .with_context(|| format!("not a media format: {:?}", self.media_format))?;
         Ok(Keys {
             received: source_key(prefix, &hash, format)?.as_str().to_owned(),
-            served: content_addressed_key(prefix, &hash, format)?
+            photos: content_addressed_key(prefix, &hash, format)?
                 .as_str()
                 .to_owned(),
         })
@@ -207,24 +204,6 @@ async fn check(plan: &Path, out: &Path, cut: &Path) -> anyhow::Result<HashMap<St
         .collect()
 }
 
-/// Puts a file that may be shown where the edge serves from.
-async fn serve(
-    sha256: &str,
-    media_format: &str,
-    bytes: &[u8],
-    prefix: &ObjectKeyPrefix,
-    storage: &dyn ObjectStorageService,
-) -> anyhow::Result<()> {
-    match store_bytes(bytes, prefix, storage, u64::MAX).await? {
-        Stored::New(stored) | Stored::Deduplicated(stored)
-            if stored.sha256 == sha256 && stored.media_format == media_format =>
-        {
-            Ok(())
-        }
-        _ => bail!("the paper {sha256} is not the file it names"),
-    }
-}
-
 /// The row of `silver.media_paper_check` a reader's line becomes.
 fn check_row(paper: &Paper, line: &JsonValue, now: &str) -> JsonValue {
     json!({
@@ -274,8 +253,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let mut plan = String::new();
         for paper in batch {
             let keys = paper.keys(&prefix)?;
-            let key = if reader.object_exists(&keys.served).await? {
-                keys.served
+            let key = if reader.object_exists(&keys.photos).await? {
+                keys.photos
             } else {
                 keys.received
             };
@@ -323,7 +302,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                     .as_str()
                     .context("a shown paper names no file")?;
                 let bytes = std::fs::read(cut.join(format!("{shown}.pdf")))?;
-                serve(shown, &paper.media_format, &bytes, &prefix, &storage).await?;
+                store_document(shown, bytes, &prefix, &storage).await?;
             }
             *outcomes.entry(outcome.to_owned()).or_default() += 1;
             pages += line["page_count"].as_u64().unwrap_or(0);
@@ -362,11 +341,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::object_storage::FileObjectStorage;
+    use foundation_outbox::{object_storage::FileObjectStorage, ObjectStorageService};
     use foundation_publisher_silver::{
         duckdb_parquet_stage::DuckDbParquetStage,
         intelligence_documents_stage::{relation, stage_run_rows},
     };
+    use foundation_shared_kernel::document_key;
 
     use super::*;
 
@@ -521,7 +501,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_paper_is_served_only_as_the_file_it_names_from_where_the_lane_may_read_and_write(
+    async fn a_paper_shown_is_the_file_it_names_among_the_documents_the_lane_may_write(
     ) -> anyhow::Result<()> {
         let root = tempfile::tempdir()?;
         let storage = FileObjectStorage::new(root.path().join("store"))?;
@@ -532,13 +512,16 @@ mod tests {
             media_format: "pdf".to_owned(),
         };
         let another = b"%PDF-1.7 another";
-        assert!(serve(&paper.sha256, "pdf", another, &prefix, &storage)
-            .await
-            .is_err());
+        assert!(
+            store_document(&paper.sha256, another.to_vec(), &prefix, &storage)
+                .await
+                .is_err()
+        );
+        let shown = document_key(&prefix, &Sha256Hex::of(bytes))?;
+        assert!(storage.read_object_sha256(shown.as_str()).await?.is_none());
+        store_document(&paper.sha256, bytes.to_vec(), &prefix, &storage).await?;
+        assert!(storage.read_object_sha256(shown.as_str()).await?.is_some());
         let keys = paper.keys(&prefix)?;
-        assert!(storage.read_object_sha256(&keys.served).await?.is_none());
-        serve(&paper.sha256, "pdf", bytes, &prefix, &storage).await?;
-        assert!(storage.read_object_sha256(&keys.served).await?.is_some());
 
         let platform = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let contract: JsonValue = serde_json::from_slice(&std::fs::read(
@@ -546,9 +529,9 @@ mod tests {
         )?)?;
         let lane = &contract["collect"]["lanes"]["media_paper_check"];
         for (may, key) in [
-            ("read_prefixes", &keys.received),
-            ("read_prefixes", &keys.served),
-            ("write_prefixes", &keys.served),
+            ("read_prefixes", keys.received.as_str()),
+            ("read_prefixes", keys.photos.as_str()),
+            ("write_prefixes", shown.as_str()),
         ] {
             assert!(
                 lane[may]
@@ -560,6 +543,29 @@ mod tests {
                 "{may} {key}"
             );
         }
+        // The edge serves every file among the documents, so only what checks a file first may write there.
+        let writers: Vec<&str> = contract["collect"]["lanes"]
+            .as_object()
+            .context("the contract names no lane")?
+            .iter()
+            .filter(|(_, lane)| {
+                lane["write_prefixes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(JsonValue::as_str)
+                    .any(|may| shown.as_str().starts_with(may))
+            })
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(
+            writers,
+            [
+                "complex_document_facts",
+                "court_auction_collect",
+                "media_paper_check"
+            ]
+        );
         Ok(())
     }
 }
