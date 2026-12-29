@@ -1,7 +1,7 @@
 //! `run-lineage-stewardship`: the lineage stewardship as one AWS lane command.
 //!
 //! The host ran it as the AWS lane's `run-lineage-stewardship`: the 법정동 pairing (the AWS lane's `run-lineage-stewardship`
-//! `legal_dong_pair`), then the lineage derive, the steward fold and the review queue. Each step
+//! `legal_dong_pair`), then the lineage derive and the steward fold. Each step
 //! stays what it was: a publisher command, started here as a child of this one with this run's
 //! environment and the step's variables as the host set them. The pairing's rules are the
 //! publisher's own (`legal_dong_pairing_rules`, SSOT 25): the inputs export, the append and the
@@ -10,9 +10,9 @@
 //!
 //! Two lanes run it, each its steps (`STEPS` in the lane's contract environment): `pairing` (the
 //! pairing, the crosswalk and the pairing's steward lists) and `lineage` (the relation lines of the
-//! land transfer history, then the derive, the steward fold and the review queue,
-//! which read tables of later switches: the real transactions and the land transfer history). Each
-//! table has one writer lane (a lane's tables are its assets).
+//! land transfer history, then the derive and the steward fold). Each table has one writer lane (a
+//! lane's tables are its assets). The review queue of what they leave open is
+//! `lineage_review_queue_lane`.
 //!
 //! Where AWS has no host file, the lane differs from the host:
 //! - the table to pair is the newest of `silver.legal_dong_code`, paired every time the
@@ -71,8 +71,6 @@ const FOLD_OUTPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_STE
 const FOLD_SUMMARY: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_SUMMARY;
 const REVIEW_INPUT: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_INPUT;
 const REVIEW_CONFIRM: &str = foundation_shared_kernel::settings::names::LINEAGE_REVIEW_LOAD_CONFIRM;
-/// The review queue's units, each loaded into the steward database from its own handoff.
-const QUEUE_UNITS: [&str; 2] = ["parcel", "place_reference"];
 
 fn lane_env(name: &str) -> anyhow::Result<String> {
     Ok(settings::required(&format!("{PREFIX}_{name}"))?)
@@ -283,8 +281,8 @@ async fn relations(work: &Path) -> anyhow::Result<Value> {
     }))
 }
 
-/// The lineage: the derive, the steward fold, the review queue, reported with `relations`: what the
-/// relation build did.
+/// The lineage: the derive and the steward fold, reported with `relations`: what the relation build
+/// did.
 fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
     let deadline = lane_env("DERIVE_DEADLINE_MINUTES")?;
     // The lineage derive: each group the lineage does not hold yet, within the
@@ -335,64 +333,23 @@ fn lineage(work: &Path, relations: &Value) -> anyhow::Result<()> {
         folded = count(&read_json(&fold_summary)?, "fold-summary.json", "rows")?;
     }
 
-    // The review queue: the changed items, loaded into the steward database
-    // when the queue table took a commit (the database holds the list of every earlier one).
-    let queue_dir = work.join("queue");
-    let queue_summary = work.join("queue-summary.json");
-    publisher(
-        "build-lineage-review-queue-versions",
-        &[
-            (
-                foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY,
-                queue_summary.clone().into(),
-            ),
-            (
-                foundation_shared_kernel::settings::names::LINEAGE_REVIEW_HANDOFF_DIR,
-                queue_dir.clone().into(),
-            ),
-        ],
-    )?;
-    let queue = read_json(&queue_summary)?;
-    let queue_outcome = queue["outcome"]
-        .as_str()
-        .context("queue-summary.json names no outcome")?
-        .to_owned();
-    let queue_loaded = queue_outcome == "committed";
-    if queue_loaded {
-        for unit in QUEUE_UNITS {
-            publisher(
-                "load-lineage-review-items",
-                &[
-                    (REVIEW_INPUT, queue_dir.join(format!("{unit}.json")).into()),
-                    (REVIEW_CONFIRM, "true".into()),
-                ],
-            )?;
-        }
-    }
-
     let mut summary = json!({
         "relations": relations,
         "derive": {"derived": derived, "deferred": derive["deferred"], "unpaired": unpaired,
                    "waiting": derive.get("waiting")},
         "folded": folded,
-        "queue": {"outcome": queue_outcome, "summary": queue["queue"]},
     });
-    // Groups left for the next run: the run names the one table it finished, so Dagster asks again for the lineage and
-    // the queue read from it (orchestration/foundation_dagster/lanes.py, finished_keys).
+    // Groups left for the next run: the run names the one table it finished, so Dagster asks again for the lineage
+    // (orchestration/foundation_dagster/lanes.py, finished_keys).
     if derive["deferred"] != 0 {
         summary["tables"] = json!([relation::RELATION_TABLE.as_str()]);
     }
     println!("lineage-stewardship-summary-json {summary}");
-    // The lineage table is not there yet (before the first parcel load): nothing to queue.
-    if queue_outcome == "waiting" {
-        pipes::outcome("waiting", Some(&summary));
-        return Ok(());
-    }
     // The relation lines are judged whole, and a derivation is named by its rules and its inputs' snapshots, so a run
     // that left no group for the next leaves nothing new code owes.
     let settled = code_change::rebuild()?.filter(|_| derive["deferred"] == 0);
     let summary = code_change::settled(summary, settled.as_deref());
-    let wrote = derived != 0 || folded != 0 || queue_loaded || relations["appended"] == true;
+    let wrote = derived != 0 || folded != 0 || relations["appended"] == true;
     let word = if wrote { "changed" } else { "unchanged" };
     if unpaired == 0 {
         pipes::outcome(word, Some(&summary));

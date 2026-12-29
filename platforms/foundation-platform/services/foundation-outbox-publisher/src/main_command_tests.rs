@@ -461,6 +461,7 @@ fn the_silver_lane_commands_are_explicit() -> anyhow::Result<()> {
             Command::RunComplexBoundaryRelease,
         ),
         ("run-lineage-stewardship", Command::RunLineageStewardship),
+        ("run-lineage-review-queue", Command::RunLineageReviewQueue),
         (
             "run-computed-current-table",
             Command::RunComputedCurrentTable,

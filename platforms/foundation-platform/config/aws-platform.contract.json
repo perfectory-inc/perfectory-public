@@ -1117,6 +1117,7 @@
       "run-industrial-complex-silver": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_SILVER",
       "run-legal-dong-code-snapshot-silver": "FOUNDATION_PLATFORM_LEGAL_DONG_CODE_SNAPSHOT_SILVER",
       "run-lineage-stewardship": "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP",
+      "run-lineage-review-queue": "FOUNDATION_PLATFORM_LINEAGE_REVIEW_QUEUE",
       "run-map-edit-fold": "FOUNDATION_PLATFORM_MAP_EDIT_FOLD",
       "reconcile-media": "FOUNDATION_PLATFORM_MEDIA_RECONCILE",
       "run-onbid-public-auction-silver": "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER",
@@ -3265,7 +3266,7 @@
         "reason": "V-World 토지고유번호 변경이력 (MK/30527), the collection half of the host job (W101e 2026-12-03, coordinator: S moves silver.parcel_number_change_history to Lakekeeper, so its collector moves to AWS in or before S). A handoff lane: it runs only while the host job is off (S's switch turns it off). Bronze only: every listed file content-addressed, a release the ledger holds (file number and provider update date) skipped, so it keeps no state of its own (state: ledger); the AWS load parcel_number_change_history_silver reads the objects and checks their shape. The V-World login is the edition lane's slot (perfectory-platform/source/vworld-dataset-login, coordinator 2026-12-03)."
       },
       "lineage_stewardship": {
-        "$comment": "The 법정동 pairing, the crosswalk build and the pairing's steward lists (STEPS=pairing), each step the publisher's own command (the pairing rules are the publisher's, SSOT 25); the derive, the fold and the queue are lineage_derive's (coordinator 2026-12-03). xlarge: the whole cycle's host peak was 7.1 GB (2026-11-26, journal, read-only). The pairing's first runs (2026-12-18, one 시도 shadows d74fecaa at 16 GB and 9c11ed03 at 30 GB) were killed in the Rust validate: each abolished code held its own copy of its edition pair's land sets; one shared copy per pair since, and the shadow 50bc492d peaked at 11.0 GB. It reads the editions the collector accepted.",
+        "$comment": "The 법정동 pairing, the crosswalk build and the pairing's steward lists (STEPS=pairing), each step the publisher's own command (the pairing rules are the publisher's, SSOT 25); the derive and the fold are lineage_derive's, the queue lineage_review_queue's. xlarge: the whole cycle's host peak was 7.1 GB (2026-11-26, journal, read-only). The pairing's first runs (2026-12-18, one 시도 shadows d74fecaa at 16 GB and 9c11ed03 at 30 GB) were killed in the Rust validate: each abolished code held its own copy of its edition pair's land sets; one shared copy per pair since, and the shadow 50bc492d peaked at 11.0 GB. It reads the editions the collector accepted.",
         "role": "lineage-stewardship",
         "command": "run-lineage-stewardship",
         "size": "xlarge",
@@ -3313,7 +3314,7 @@
         "read_prefixes": []
       },
       "lineage_derive": {
-        "$comment": "The same command with STEPS=lineage: the derive per sido group within DERIVE_DEADLINE_MINUTES, the steward fold, the review queue. xlarge: the queue build peaked 7.0 GB on the host (2026-11-26). It reads the editions the collector accepted.",
+        "$comment": "The same command with STEPS=lineage: the relation lines, the derive per sido group within DERIVE_DEADLINE_MINUTES, the steward fold. xlarge: its measured runs also built the review queue (lineage_review_queue), so the derive's own peak is not measured. It reads the editions the collector accepted.",
         "role": "lineage-derive",
         "command": "run-lineage-stewardship",
         "size": "xlarge",
@@ -3329,6 +3330,19 @@
         "read_prefixes": [
           "control/parcel-editions/accepted/"
         ]
+      },
+      "lineage_review_queue": {
+        "$comment": "The stewards' review queue: the lots the lineage left open and the source rows no lot was found for, loaded into the steward database when the table took a commit. Apart from lineage_derive, since the sources place their rows by the parcel edition the place release chose: with them above the lineage, no edition could be registered before they had run. xlarge: the queue build peaked 7.0 GB (2026-11-26).",
+        "role": "lineage-review-queue",
+        "command": "run-lineage-review-queue",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [],
+        "read_prefixes": []
       },
       "building_register_titles_collect": {
         "role": "collect-building-register-titles",

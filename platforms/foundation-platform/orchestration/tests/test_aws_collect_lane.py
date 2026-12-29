@@ -1089,6 +1089,19 @@ class LoadsAfterLoads(unittest.TestCase):
         self.assertLessEqual({"silver_refresh_land_ownership", "gold_place_id_versions_build"},
                              set(collect_lane.producers("gold_parcel_ownership_versions_build")))
 
+    def test_no_load_above_the_place_release_places_its_rows_by_the_edition_it_chooses(self):
+        # Above the release such a load would read the edition before, and every edition would wait for its source before
+        # it is registered. The 읍면동 boundaries alone read it there: for the lots a code of that edition held.
+        above, todo = set(), ["gold_place_id_versions_build"]
+        while todo:
+            new = set(collect_lane.producers(todo.pop())) - above
+            above |= new
+            todo += new
+        self.assertIn("parcel_registry", above)
+        granted = collect_lane.lakekeeper_declaration()["lanes"]
+        self.assertEqual({job_id for job_id in above if "gold.place_id_registry" in granted.get(job_id, {}).get("select", [])},
+                         {"admin_boundary_release"})
+
     def test_an_anchors_edge_is_a_pinned_read_of_the_lane_that_carries_it(self):
         # An `anchors` edge is no dependency in the observer (observe_assets.feedback_edges): it is only true of a read
         # its lane makes at a recorded snapshot, never at the head (W135).
