@@ -330,6 +330,17 @@ fn says_what_it_offers(listing: &mut Fields) {
                 let unit = json!(building_unit_id_for_register_pk(key));
                 space.insert("unit_id".to_owned(), unit);
             }
+            for (name, said) in [("name", "ho_name"), ("area_m2", "exclusive_area_m2")] {
+                if let Some(said) = asset.remove(said) {
+                    space.insert(name.to_owned(), said);
+                }
+            }
+            // Which way its floor counts is said of a unit typed by hand alone.
+            let number = asset.get("floor_number").and_then(Value::as_i64);
+            if let (Some(kind), Some(number)) = (asset.get("floor_type"), number) {
+                let floor = json!({ "floor_kind": kind, "floor_number": number.unsigned_abs() });
+                space.insert("floors".to_owned(), json!([floor]));
+            }
         }
         let mut facilities = Fields::new();
         for options in ["building_options", "unit_options"] {
@@ -348,15 +359,15 @@ fn says_what_it_offers(listing: &mut Fields) {
             .iter()
             .any(|asset| is(asset, "land") && asset.get("pnu") == Some(pnu))
     };
+    let any = |kind: &str| assets.iter().any(|asset| is(asset, kind));
     let land_only = spaces.is_empty() || listing.get("category").is_some_and(|is| is == "land");
     let scope = if land_only {
         None
-    } else if spaces.iter().all(|space| space.contains_key("unit_id")) {
+    } else if any("unit") && !any("building") {
         Some("part")
     } else if listing["deal_type"] == "sale"
-        && spaces
-            .iter()
-            .all(|space| !space.contains_key("unit_id") && land_at(&space["pnu"]))
+        && !any("unit")
+        && spaces.iter().all(|space| land_at(&space["pnu"]))
     {
         Some("all")
     } else {
@@ -367,6 +378,40 @@ fn says_what_it_offers(listing: &mut Fields) {
     }
     listing.insert("parcels".to_owned(), json!(parcels));
     listing.insert("spaces".to_owned(), json!(spaces));
+}
+
+/// Names each unit of `fields` by the register, or as its lister wrote it, and says which.
+///
+/// The old site gives a unit picked from the register that unit's number, and one typed by hand its building's or one of
+/// the site's own, so until here its line has the id its number would give it ([`says_what_it_offers`]). An id the
+/// register knows says all of the unit. Any other goes with the number, and the ho, the area and the floor its lister
+/// wrote tell the unit, never the register's unit of that ho: they are often of a part of it.
+async fn name_units(
+    places: &place::Places,
+    fields: &mut Fields,
+) -> anyhow::Result<Vec<&'static str>> {
+    let mut named = Vec::new();
+    let is_unit = |space: &&mut Fields| {
+        let said = ["unit_id", "name", "area_m2"];
+        said.iter().any(|name| space.contains_key(*name))
+    };
+    for space in lines_mut(fields, "spaces").filter(is_unit) {
+        let text = |name: &str| space.get(name).and_then(Value::as_str);
+        let known = match (text("pnu"), text("unit_id")) {
+            (Some(pnu), Some(unit)) => places.named(pnu).await?.contains(unit),
+            _ => false,
+        };
+        let otherwise: &[&str] = if known {
+            &["name", "area_m2", "floors"]
+        } else {
+            &["unit_id"]
+        };
+        for name in otherwise.iter().chain(&["building_register_key"]) {
+            space.remove(*name);
+        }
+        named.push(if known { "registered" } else { "as_written" });
+    }
+    Ok(named)
 }
 
 /// `fields` as they are written over `before`: each parcel's place and each space's id the ones it had.
@@ -449,6 +494,12 @@ impl Import {
         if let Some(Value::Array(assets)) = listing.get_mut("assets") {
             for asset in assets.iter_mut().filter_map(Value::as_object_mut) {
                 asset.retain(|key, _| !official.contains(key));
+                // A building typed by hand has a number of the old site's own: the register's are digits alone.
+                let key = asset.get("building_register_key").and_then(Value::as_str);
+                if key.is_some_and(|key| !key.bytes().all(|byte| byte.is_ascii_digit())) {
+                    asset.remove("building_register_key");
+                    left_empty.insert("building_register_key of the old site's own".to_owned());
+                }
             }
         }
         let deal = if listing.contains_key("deposit_krw") {
@@ -812,7 +863,8 @@ pub const COPIED: &str = "SELECT p.id, p.active, p.review_status, p.business_mem
      ARRAY(SELECT t.tag FROM gz_core.sale_property_tag t WHERE t.sale_property_id = p.id ORDER BY t.order_number) AS tags, \
      (SELECT jsonb_agg(jsonb_build_object('asset_type', a.asset_type, 'is_primary', a.is_primary, \
           'order_number', a.order_number, 'pnu', a.pnu, 'building_register_key', a.building_register_key, \
-          'building_register_type', a.building_register_type, 'facility_type', a.category, \
+          'building_register_type', a.building_register_type, 'facility_type', a.category, 'ho_name', a.ho_name, \
+          'exclusive_area_sqm', a.exclusive_area_sqm, 'floor_type', a.floor_type, 'floor_number', a.floor_number, \
           lower(a.asset_type::text) || '_options', coalesce(a.options, '{}') || coalesce(a.multi_select_options, '{}') || \
               coalesce((SELECT jsonb_build_object('hoist_cranes', jsonb_agg(jsonb_build_object( \
                   'capacity_ton', c.capacity_ton, 'structure_type', c.structure_type, 'operation_type', c.operation_type, \
@@ -1075,6 +1127,8 @@ struct Imported {
     differing_fields: BTreeMap<String, u64>,
     /// The listings by what their land is now ([`land`]).
     land: BTreeMap<String, u64>,
+    /// The units by how they are named ([`name_units`]).
+    units: BTreeMap<&'static str, u64>,
 }
 
 /// Writes each of `olds` and its photos into the listing store ([`carry`]); a rehearsal takes each write back.
@@ -1108,6 +1162,10 @@ async fn carry_all(
         if written_here(&pool, id).await? {
             done.a_members += 1;
             continue;
+        }
+        let units = name_units(&places, &mut old.fields).await;
+        for named in units.with_context(|| format!("listing {id}'s units"))? {
+            *done.units.entry(named).or_default() += 1;
         }
         carry_photos(
             http,
@@ -1620,6 +1678,67 @@ mod tests {
             let said = |name: &str| lines(&listing, name).count();
             assert_eq!((said("parcels"), said("spaces")), (parcels, spaces));
         }
+    }
+
+    /// Two units typed by hand under their building's number read as one unit said twice, and the listing was refused.
+    #[tokio::test]
+    async fn a_unit_is_named_by_the_register_or_told_as_its_lister_wrote_it() -> anyhow::Result<()>
+    {
+        use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
+        let pnu = "9999910100100010000";
+        let register = MockServer::start().await;
+        let unit = building_unit_id_for_register_pk("702");
+        Mock::given(path(format!("/v1/buildings/by-pnu/{pnu}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "buildings": [{ "register_pk": "7", "units": [{ "id": unit }] }]
+            })))
+            .mount(&register)
+            .await;
+        let line = |key: &str, ho: &str, floor: Value| {
+            let mut line = json!({ "assetType": "UNIT", "pnu": pnu, "buildingRegisterKey": key,
+                "hoName": ho, "exclusiveAreaSqm": 26.4 });
+            for (name, said) in floor.as_object().into_iter().flatten() {
+                line[name] = said.clone();
+            }
+            line
+        };
+        let typed = |kind: &str, number: i64| json!({ "floorType": kind, "floorNumber": number });
+        let mut old = old();
+        let assets = json!([
+            line("702", "702", json!({ "floorNumber": 7 })),
+            line("7", "801호", typed("GROUND", 8)),
+            line("7", "801", typed("UNDERGROUND", -1)),
+            line("m-7", "901호 B", typed("GROUND", 9)),
+        ]);
+        old.insert("assets".to_owned(), assets);
+        let contract = Contract::load()?;
+        let mut old = Import::declared()?.to_contract(old)?.context("published")?;
+        assert_eq!(contract.violations(&old.fields), []);
+        let places = place::Places::new(&register.uri(), Some(&register.uri()))?;
+        assert_eq!(
+            name_units(&places, &mut old.fields).await?,
+            ["registered", "as_written", "as_written", "as_written"]
+        );
+        assert_eq!(contract.violations(&old.fields), []);
+        let told = |ho: &str, kind: &str, number: u64| {
+            json!({ "pnu": pnu, "name": ho, "area_m2": 26.4,
+                "floors": [{ "floor_kind": kind, "floor_number": number }] })
+        };
+        assert_eq!(
+            old.fields["spaces"],
+            json!([
+                { "pnu": pnu, "unit_id": unit },
+                told("801호", "above_ground", 8),
+                told("801", "basement", 1),
+                told("901호 B", "above_ground", 9),
+            ])
+        );
+        assert_eq!(old.fields["scope"], "part");
+        assert_eq!(
+            old.left_empty.into_iter().collect::<Vec<_>>(),
+            ["building_register_key of the old site's own"]
+        );
+        Ok(())
     }
 
     #[tokio::test]

@@ -685,10 +685,13 @@ mod tests {
                 CREATE TABLE gz_core.sale_property_tag (sale_property_id int, order_number int, tag text);
                 CREATE TABLE gz_core.sale_property_asset (id int, sale_property_id int, asset_type text, is_primary boolean,
                     order_number int, pnu text, building_register_key text, building_register_type text, category text,
-                    options jsonb, multi_select_options jsonb);
+                    options jsonb, multi_select_options jsonb, ho_name text, exclusive_area_sqm numeric, floor_type text,
+                    floor_number int);
                 INSERT INTO gz_core.sale_property_asset VALUES
                     (1, 1, 'BUILDING', true, 1, '9999910100100010000', 'k', NULL, NULL, '{\"hasParking\": true}', NULL),
                     (2, 1, 'LAND', false, 2, '9999910100100010000', NULL, NULL, NULL, NULL, NULL);
+                INSERT INTO gz_core.sale_property_asset VALUES
+                    (3, 1, 'UNIT', false, 3, '9999910100100010000', '7', NULL, NULL, NULL, NULL, '801호', 26.5, 'GROUND', 8);
                 CREATE TABLE gz_core.sale_property_asset_hoist_crane (sale_property_asset_id int, capacity_ton int,
                     structure_type text, operation_type text, lifting_height_m numeric, installation_type text,
                     order_number int, lifting_type text);
@@ -703,6 +706,11 @@ mod tests {
             assert_eq!(found[0]["assets"][0]["building_options"]["hasParking"], json!(true));
             assert_eq!(found[0]["assets"][0]["building_options"]["hoist_cranes"][0]["capacity_ton"], json!(5));
             assert_eq!(found[0]["assets"][1]["land_options"], json!({}));
+            let unit = &found[0]["assets"][2];
+            assert_eq!(
+                ["ho_name", "exclusive_area_sqm", "floor_type", "floor_number"].map(|name| &unit[name]),
+                [&json!("801호"), &json!(26.5), &json!("GROUND"), &json!(8)]
+            );
             assert!(!found.to_string().contains("contact"));
             Ok(())
         })
