@@ -228,16 +228,18 @@ async fn missing_table_returns_none_instead_of_infrastructure_error() -> Result<
 async fn load_table_retries_transient_failures_until_success() -> Result<(), Box<dyn Error>> {
     let server = MockServer::start().await;
     mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
-    // One transient 503, then the real table: the adapter must retry past the failure.
-    Mock::given(method("GET"))
-        .and(path(
-            "/v1/cloudflare-catalog-prefix/namespaces/silver/tables/industrial_complexes",
-        ))
-        .respond_with(ResponseTemplate::new(503))
-        .up_to_n_times(1)
-        .expect(1)
-        .mount(&server)
-        .await;
+    // One transient 503 and one 412 (the catalog got no storage credential), then the real table.
+    for transient in [503, 412] {
+        Mock::given(method("GET"))
+            .and(path(
+                "/v1/cloudflare-catalog-prefix/namespaces/silver/tables/industrial_complexes",
+            ))
+            .respond_with(ResponseTemplate::new(transient))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
     Mock::given(method("GET"))
         .and(path(
             "/v1/cloudflare-catalog-prefix/namespaces/silver/tables/industrial_complexes",

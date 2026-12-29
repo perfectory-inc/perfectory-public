@@ -72,7 +72,8 @@ pub async fn open_with_session(
 /// never come, and is longer than three asks of 30 s.
 const CATALOG_CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// The catalog's HTTP client: a read the catalog answers 503 is asked again, up to twice.
+/// The catalog's HTTP client: a read that got no answer, or one that may pass ([`may_pass`]), is
+/// asked again, up to twice.
 ///
 /// iceberg-rust asks once, and a load that has computed for an hour then fails on one 503 (Lakekeeper
 /// answers it when its authorizer misses its deadline). A commit is never sent again: whether a
@@ -80,15 +81,16 @@ const CATALOG_CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(1
 ///
 /// It is asked at once: reqwest's retries have no pause (0.13.5), and iceberg-rust takes no other client.
 /// The wait that grows, with jitter, is the lane step's own retry (contract `collect.step_retry`).
-fn asking_again(uri: &str) -> anyhow::Result<reqwest::Client> {
+///
+/// # Errors
+/// Returns a `uri` that names no host.
+pub fn asking_again(uri: &str) -> anyhow::Result<reqwest::Client> {
     let host = reqwest::Url::parse(uri)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
         .context("the catalog's uri names no host")?;
     let policy = reqwest::retry::for_host(host).classify_fn(|answer| {
-        if answer.method() == reqwest::Method::GET
-            && answer.status() == Some(reqwest::StatusCode::SERVICE_UNAVAILABLE)
-        {
+        if answer.method().is_safe() && answer.status().is_none_or(may_pass) {
             answer.retryable()
         } else {
             answer.success()
@@ -98,6 +100,15 @@ fn asking_again(uri: &str) -> anyhow::Result<reqwest::Client> {
         .retry(policy)
         .timeout(CATALOG_CALL_LIMIT)
         .build()?)
+}
+
+/// Whether the catalog may answer the same read otherwise a moment later: a 5xx, or a 412.
+///
+/// Lakekeeper answers a table's load 412 (`ShortTermCredentialError`) when R2 did not give the table's
+/// short-lived credential, a 502 of Cloudflare's included. No read here states a precondition, so a
+/// 412 to one means nothing else.
+fn may_pass(status: reqwest::StatusCode) -> bool {
+    status.is_server_error() || status == reqwest::StatusCode::PRECONDITION_FAILED
 }
 
 /// The catalog's own authentication session.
@@ -415,9 +426,73 @@ fn token_expiry(header: &reqwest::header::HeaderValue) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        client_key, fresh, handed, keep_token, kept, kept_token, token_expiry,
+        asking_again, client_key, fresh, handed, keep_token, kept, kept_token, token_expiry,
         RENEW_BEFORE_EXPIRY_SECONDS,
     };
+
+    /// The status a catalog that answers `first` once and 200 from then on gives one `method` call.
+    async fn answered(method: reqwest::Method, first: u16) -> u16 {
+        use wiremock::{matchers::any, Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        Mock::given(any())
+            .respond_with(ResponseTemplate::new(first))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(any())
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        asking_again(&server.uri())
+            .expect("a client")
+            .request(method, server.uri())
+            .send()
+            .await
+            .expect("an answer")
+            .status()
+            .as_u16()
+    }
+
+    #[tokio::test]
+    async fn a_read_that_may_pass_is_asked_again_and_a_commit_never_is() {
+        for passing in [412, 500, 502, 503, 504] {
+            assert_eq!(answered(reqwest::Method::GET, passing).await, 200);
+            assert_eq!(answered(reqwest::Method::HEAD, passing).await, 200);
+            assert_eq!(answered(reqwest::Method::POST, passing).await, passing);
+        }
+        for refused in [400, 401, 403, 404, 409] {
+            assert_eq!(answered(reqwest::Method::GET, refused).await, refused);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_read_whose_connection_broke_is_asked_again_and_a_commit_never_is() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        for (method, asked) in [(reqwest::Method::GET, 2), (reqwest::Method::POST, 1)] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("a port");
+            let uri = format!("http://{}", listener.local_addr().expect("an address"));
+            let server = tokio::spawn(async move {
+                for call in 1..=asked {
+                    let (mut socket, _) = listener.accept().await.expect("a call");
+                    let _ = socket.read(&mut [0; 1024]).await;
+                    // The first call's connection is closed unanswered.
+                    if call > 1 {
+                        let answer = b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n";
+                        socket.write_all(answer).await.expect("the answer");
+                    }
+                }
+            });
+            let answer = asking_again(&uri)
+                .expect("a client")
+                .request(method, &uri)
+                .send()
+                .await;
+            assert_eq!(answer.is_ok(), asked == 2);
+            server.await.expect("every call was made");
+        }
+    }
 
     #[tokio::test]
     async fn a_token_the_process_exchanged_itself_is_the_one_its_catalogs_attach() {
