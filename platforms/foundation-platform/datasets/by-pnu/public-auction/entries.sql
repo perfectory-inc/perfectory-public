@@ -95,7 +95,7 @@ item_details AS (
       from_json(CASE WHEN starts_with(trim(details.apsl_evl_clg_list_json), '{') THEN '[' || details.apsl_evl_clg_list_json || ']' ELSE details.apsl_evl_clg_list_json END,
         '[{"apslEvlOrgNm": "VARCHAR", "apslApprNm": "VARCHAR", "apslEvlYmd": "VARCHAR", "apslEvlAmt": "VARCHAR", "sha256": "VARCHAR", "media_format": "VARCHAR", "size_bytes": "VARCHAR"}]'),
       lambda entry: {
-        'apsl_appr_nm': entry."apslApprNm",
+        'apsl_appr_nm': person_name(entry."apslApprNm"),
         'apsl_evl_amt': entry."apslEvlAmt",
         'apsl_evl_org_nm': entry."apslEvlOrgNm",
         'apsl_evl_ymd': entry."apslEvlYmd",
@@ -138,8 +138,9 @@ item_details AS (
     'dspl_vld_cont': details.dspl_vld_cont,
     'dtbt_rqr_mtrs_list': coalesce(list_transform(
       from_json(CASE WHEN starts_with(trim(details.dtbt_rqr_mtrs_list_json), '{') THEN '[' || details.dtbt_rqr_mtrs_list_json || ']' ELSE details.dtbt_rqr_mtrs_list_json END,
-        '[{"rgtRelCdNm": "VARCHAR", "stngYmd": "VARCHAR", "bondDclrStngAmt": "VARCHAR", "dtbtRqrYn": "VARCHAR", "dtbtRqrYmd": "VARCHAR", "dtbtRqrAmt": "VARCHAR", "ersrPsblYn": "VARCHAR", "etcCont": "VARCHAR"}]'),
+        '[{"acpmPrptBondDclFlnm": "VARCHAR", "rgtRelCdNm": "VARCHAR", "stngYmd": "VARCHAR", "bondDclrStngAmt": "VARCHAR", "dtbtRqrYn": "VARCHAR", "dtbtRqrYmd": "VARCHAR", "dtbtRqrAmt": "VARCHAR", "ersrPsblYn": "VARCHAR", "etcCont": "VARCHAR"}]'),
       lambda entry: {
+        'acpm_prpt_bond_dcl_flnm': person_name(entry."acpmPrptBondDclFlnm"),
         'bond_dclr_stng_amt': entry."bondDclrStngAmt",
         'dtbt_rqr_amt': entry."dtbtRqrAmt",
         'dtbt_rqr_ymd': entry."dtbtRqrYmd",
@@ -153,10 +154,11 @@ item_details AS (
     'icdl_cdtn_cont': details.icdl_cdtn_cont,
     'leas_inf_list': coalesce(list_transform(
       from_json(CASE WHEN starts_with(trim(details.leas_inf_list_json), '{') THEN '[' || details.leas_inf_list_json || ']' ELSE details.leas_inf_list_json END,
-        '[{"irstDivNm": "VARCHAR", "bidGrteeAmt": "VARCHAR", "mthrAmt": "VARCHAR", "convGrteeAmt": "VARCHAR", "cfmtnYmd": "VARCHAR", "mvinYmd": "VARCHAR"}]'),
+        '[{"cltrInprNm": "VARCHAR", "irstDivNm": "VARCHAR", "bidGrteeAmt": "VARCHAR", "mthrAmt": "VARCHAR", "convGrteeAmt": "VARCHAR", "cfmtnYmd": "VARCHAR", "mvinYmd": "VARCHAR"}]'),
       lambda entry: {
         'bid_grtee_amt': entry."bidGrteeAmt",
         'cfmtn_ymd': entry."cfmtnYmd",
+        'cltr_inpr_nm': person_name(entry."cltrInprNm"),
         'conv_grtee_amt': entry."convGrteeAmt",
         'irst_div_nm': entry."irstDivNm",
         'mthr_amt': entry."mthrAmt",
@@ -165,9 +167,10 @@ item_details AS (
     'loc_vnty_pscd_cont': details.loc_vnty_pscd_cont,
     'ocpy_rel_list': coalesce(list_transform(
       from_json(CASE WHEN starts_with(trim(details.ocpy_rel_list_json), '{') THEN '[' || details.ocpy_rel_list_json || ']' ELSE details.ocpy_rel_list_json END,
-        '[{"ocpyRelCdNm": "VARCHAR", "ctrtYmd": "VARCHAR", "mvinYmd": "VARCHAR", "cfmtnYmd": "VARCHAR", "acpmGrteeAmt": "VARCHAR", "rntAmt": "VARCHAR", "lsdPartCont": "VARCHAR"}]'),
+        '[{"acpmPrptOcpyIrpsFlnm": "VARCHAR", "ocpyRelCdNm": "VARCHAR", "ctrtYmd": "VARCHAR", "mvinYmd": "VARCHAR", "cfmtnYmd": "VARCHAR", "acpmGrteeAmt": "VARCHAR", "rntAmt": "VARCHAR", "lsdPartCont": "VARCHAR"}]'),
       lambda entry: {
         'acpm_grtee_amt': entry."acpmGrteeAmt",
+        'acpm_prpt_ocpy_irps_flnm': person_name(entry."acpmPrptOcpyIrpsFlnm"),
         'cfmtn_ymd': entry."cfmtnYmd",
         'ctrt_ymd': entry."ctrtYmd",
         'lsd_part_cont': entry."lsdPartCont",
@@ -201,8 +204,9 @@ item_details AS (
     'pytn_mtrs_cont': details.pytn_mtrs_cont,
     'rgst_prmr_inf_list': coalesce(list_transform(
       from_json(CASE WHEN starts_with(trim(details.rgst_prmr_inf_list_json), '{') THEN '[' || details.rgst_prmr_inf_list_json || ']' ELSE details.rgst_prmr_inf_list_json END,
-        '[{"inprStngAmt": "VARCHAR", "irstDivNm": "VARCHAR", "rgstYmd": "VARCHAR"}]'),
+        '[{"cltrInprNm": "VARCHAR", "inprStngAmt": "VARCHAR", "irstDivNm": "VARCHAR", "rgstYmd": "VARCHAR"}]'),
       lambda entry: {
+        'cltr_inpr_nm': person_name(entry."cltrInprNm"),
         'inpr_stng_amt': entry."inprStngAmt",
         'irst_div_nm': entry."irstDivNm",
         'rgst_ymd': entry."rgstYmd"

@@ -247,9 +247,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 10,
+        "revision": 11,
         "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-        "reason": "an appraisal names its appraiser as well as its firm (apsl_appr_nm), as its source does",
+        "reason": "an item's 임차인, 등기 권리자, 배분요구 권리자 and 점유관계인 are named, as its source does",
         "aliases": [
           "foundation-platform.parcel_public_auction_by_pnu.v2"
         ]
