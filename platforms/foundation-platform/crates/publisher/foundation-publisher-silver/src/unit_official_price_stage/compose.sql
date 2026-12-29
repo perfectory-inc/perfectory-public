@@ -48,7 +48,8 @@ FROM (
 ) ranked
 WHERE notice_rank = 1;
 
-CREATE OR REPLACE TEMP TABLE unit_prices AS
+-- A view, so the part is written as it is joined: a stored copy of the nation's rows fills the task's disk.
+CREATE OR REPLACE TEMP VIEW unit_prices AS
 SELECT d.mgmt_key AS mgm_bldrgst_pk, d.pnu, d.dong_name, d.ho_name, p.base_date, p.price_won,
        substr(d.pnu, 1, 2) AS sido,
        '@batch@' AS source_snapshot_id,
