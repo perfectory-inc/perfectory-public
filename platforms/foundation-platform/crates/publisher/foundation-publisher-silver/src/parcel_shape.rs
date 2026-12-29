@@ -149,31 +149,6 @@ pub fn shapes_template(served: &str, suffix: &str) -> anyhow::Result<String> {
     ))
 }
 
-/// The shapes of the parcels of `sido` spooled as `served<suffix>` under `dir_text`, after
-/// [`leave_elsewhere`].
-///
-/// # Errors
-/// As [`leave_elsewhere`].
-pub fn shapes_of_sido_sql(
-    source: &Source<'_>,
-    edition: &str,
-    suffix: &str,
-    dir_text: &str,
-    sido: &str,
-) -> anyhow::Result<String> {
-    Ok(crate::kind_versions_stage::fill(
-        &shapes_template(&served_spool(dir_text, suffix, sido), suffix)?,
-        &[
-            ("table", &source.of(PARCEL_SOURCE.as_str())?),
-            ("edition", edition),
-            (
-                "range",
-                &sido_range("pnu", sido).with_context(|| format!("{sido:?} is no 시도"))?,
-            ),
-        ],
-    ))
-}
-
 /// The place table and the bridge a test's shapes are read by: each parcel a place of its own code.
 #[cfg(test)]
 #[must_use]
@@ -231,10 +206,17 @@ mod tests {
         )?;
         let sidos = leave_elsewhere(&connection, &Source::Local, "parcel-03", "", &dir_text)?;
         assert_eq!(sidos, BTreeSet::from(["99".to_owned()]));
+        let read = crate::kind_versions_stage::fill(
+            &shapes_template(&served_spool(&dir_text, "", "99"), "")?,
+            &[
+                ("table", "silver_parcel_boundary"),
+                ("edition", "parcel-03"),
+                ("range", "TRUE"),
+            ],
+        );
         let shapes = connection
             .prepare(&format!(
-                "SELECT pnu, geometry_checksum_sha256, source_snapshot_id FROM ({}) ORDER BY pnu",
-                shapes_of_sido_sql(&Source::Local, "parcel-03", "", &dir_text, "99")?
+                "SELECT pnu, geometry_checksum_sha256, source_snapshot_id FROM ({read}) ORDER BY pnu"
             ))?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<Result<Vec<(String, String, String)>, _>>()?;
