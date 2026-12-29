@@ -37,9 +37,11 @@ class RunScope(Config):
     """A lane's run config (`ops.<lane id>.config`): `sido`, the one 시도 (two digits) a person's run of a lane built
     whole narrows to, which its command reads as `<env_prefix>_SIDO` (the pairing's lineage stewardship, the place
     link, the search index). Empty, as an automated run's, for every 시도. Owner 2026-12-17: until January a person's
-    AWS run covers one 시도 (prod_check launch-run)."""
+    AWS run covers one 시도 (prod_check launch-run). `request`: what a person's run of the closing lane closes or opens
+    (public_closing.py), which its command reads as `<env_prefix>_REQUEST`."""
 
     sido: str = Field(default="", pattern=r"^([0-9]{2})?$")
+    request: str = ""
 
 
 def codes(platform):
@@ -57,11 +59,12 @@ def run_partitions(context):
     return list(context.partition_keys) if context.has_partition_key or context.has_partition_key_range else []
 
 
-def environment(lane, partitions, sido=""):
+def environment(lane, partitions, sido="", request=""):
     """What the run's 시도 give its command: its partitions (`<env_prefix>_PARTITIONS`, the build's), or the one its
-    config narrows a lane built whole to (`<env_prefix>_SIDO`, RunScope)."""
+    config narrows a lane built whole to (`<env_prefix>_SIDO`, RunScope), and its request (`<env_prefix>_REQUEST`)."""
     return {**({f"{lane['env_prefix']}_PARTITIONS": ",".join(partitions)} if partitions else {}),
-            **({f"{lane['env_prefix']}_SIDO": sido} if sido else {})}
+            **({f"{lane['env_prefix']}_SIDO": sido} if sido else {}),
+            **({f"{lane['env_prefix']}_REQUEST": request} if request else {})}
 
 
 def refused(job_id, report, partitions):

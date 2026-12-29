@@ -632,6 +632,16 @@ fn media_paper_check_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What the public may not see, the lane public_closing.
+#[test]
+fn public_closing_command_is_explicit() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "close-public"])?,
+        Command::ClosePublic
+    );
+    Ok(())
+}
+
 #[test]
 fn every_silver_refresh_lane_exports_through_a_publisher_command() -> anyhow::Result<()> {
     let exports =

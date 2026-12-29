@@ -36,6 +36,7 @@ mod bronze_ledger_objects;
 mod building_register_title_silver_export;
 mod building_register_unit_area_silver_export;
 mod building_register_unit_silver_export;
+mod closings_left_out;
 mod command_line;
 mod complex_catalog_current;
 mod computed_current_lane;
@@ -119,6 +120,7 @@ mod lineage_stewardship_lane;
 mod media_paper_check_lane;
 mod parcel_boundaries_silver_load;
 mod parcel_registry_load;
+mod public_closing_lane;
 mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
 mod scoring_pairs_export;
@@ -175,6 +177,9 @@ enum Command {
     /// Reads the papers of the open sales and says which may be shown.
     #[command(name = "check-media-papers")]
     CheckMediaPapers,
+    /// Closes or opens one thing the public could see.
+    #[command(name = "close-public")]
+    ClosePublic,
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "run-silver-refresh")]
@@ -554,6 +559,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
         Command::CheckMediaPapers => Box::pin(media_paper_check_lane::run()),
+        Command::ClosePublic => Box::pin(public_closing_lane::run()),
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }
