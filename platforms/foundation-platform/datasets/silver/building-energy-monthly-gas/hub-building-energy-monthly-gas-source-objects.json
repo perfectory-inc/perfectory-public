@@ -7,7 +7,7 @@
   "field_layout_authority": "2026-10 판 실측 표본의 값(사용년월·지번·도로명 주소 칸)",
   "unmapped_columns": "이름을 붙이지 않은 칸(순번·시도·시군구·읍면동명·도로명코드·도로명·지하여부·지상/지하·건물본번·부번)은 뜻을 추정하지 않고 raw_columns 의 원래 index 로만 보존한다. 순번(칸 1)은 판 사이에 같은 건물을 가리키지 않아 키에 넣지 않는다.",
   "load_granularity": "national",
-  "release_rule": "판 하나는 Bronze 장부(catalog.bronze_object)의 객체 하나다(release_unit object). 객체 하나는 사용 월 하나를 싣고, 나중 장부 월이 앞 사용 월을 다시 싣기도 한다(2026-10 장부: 202605·202606). run 마다 장부 월, 객체 키 순으로 아직 표에 없는 첫 객체를 적재한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM(장부 월)이라 다시 실린 사용 월이 앞 판보다 앞선다.",
+  "release_rule": "판 하나는 Bronze 장부(catalog.bronze_object)의 객체 하나다(release_unit object). 객체 하나는 사용 월 하나를 싣고, 나중 장부 월이 앞 사용 월을 다시 싣기도 한다(2026-10 장부: 202605·202606). run 마다 아직 표에 없는 객체를 장부 월, 객체 키 순으로 모두, 객체마다 커밋 하나로 적재한다. vintage 는 그 ZIP 이름 OPN<YYYYMMDD> 의 YYYYMM(장부 월)이라 다시 실린 사용 월이 앞 판보다 앞선다.",
   "inner_file": "eais_gas_{YYYYMM}.txt",
   "csv_delimiter": "|",
   "encoding": "utf-8",
