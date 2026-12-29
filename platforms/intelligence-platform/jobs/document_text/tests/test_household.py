@@ -63,7 +63,6 @@ class HouseholdTest(unittest.TestCase):
     def test_a_sale_s_paper_with_one_is_withheld(self):
         row = HEAD + "1 세대주 홍길동 2099-01-02 거주자"
         self.assertTrue(paper_check.named(row))
-        self.assertTrue(paper_check.scan_named(row))
 
 
 if __name__ == "__main__":

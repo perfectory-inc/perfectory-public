@@ -1,10 +1,12 @@
-"""Whether each paper of a sale may be opened on a screen: every page read, as written and as drawn, and held to `person.py` and `household.py`.
+"""Whether each paper of a sale may be opened on a screen: every page held to `person.py` and `household.py`, and shown only where its letters are known.
 
     python -m document_text.paper_check --plan plan.jsonl --out checked.jsonl --cut folder [--jobs N]
 
 A plan line is one file: its hash, its format, whether its sale calls it an appraisal and the address its bytes are fetched
-from. An appraisal is bound with the debtor's papers, so the pages of it that may be shown
-(`appraisal.py`) are cut into `folder` as a file of their own. An output line says `shown` with the file that is, `withheld` (a page tells who a person is; the reading ends there), `unread` (a page could not be read, so nothing is
+from. A page that is a scan, handwriting or a photograph cannot be answered for, so the pages that may be shown
+(`appraisal.py`) are cut into `folder` as a file of their own where they are not all of them. An appraisal is bound with the
+debtor's papers and loses the pages that tell who a person is; any other paper with one is not shown. An output line says
+`shown` with the file that is, `withheld`, `unread` (a page could not be read, so nothing is
 known of it) or `unreachable` (it did not download, which says nothing of the file).
 """
 
@@ -22,49 +24,11 @@ from . import household, person
 from .appraisal import FRONT, MOBILE, is_table, shown_pages
 from .area_run import Unreachable, download
 from .excerpt import cut_out
-from .extract import drawn, pages_needing_ocr, pdf_page_words, read_scan
+from .extract import pages_needing_ocr, pdf_page_words
 
 IMAGES = ("jpg", "png", "gif")
 # A page whose own text is a number or a stamp is a scan under it.
 SCAN_CHARS = 30
-# A certificate of the register prints the owner beside their birth date, which Tesseract misreads (its mask * as a digit):
-# a scanned page with this many of its words is one.
-REGISTER_WORDS = 4
-REGISTER = [
-    re.compile(word)
-    for word in (
-        r"순위\s?번호",
-        r"등\s?기\s?목\s?적",
-        r"접\s?수",
-        r"등\s?기\s?원\s?인",
-        r"권리자\s?및\s?기타",
-        r"소유권\s?이전|소유권\s?보존|근저당권\s?설정",
-        r"갑\s?구|을\s?구",
-        r"고유\s?번호",
-        r"등기명의인",
-        r"최종\s?지분",
-        r"열람\s?일시|발행번호|발급확인번호",
-        r"표\s?제\s?부",
-        r"거래가액|채권최고액",
-        r"소유자|공유자|채무자",
-    )
-]
-
-# A tax office's survey of what it sells (공매대상 재산 현황조사서) prints the debtor's name, birth date and home on one sheet.
-SURVEY_WORDS = 2
-SURVEY = [
-    re.compile(word)
-    for word in (
-        r"현\s?황\s?조\s?사\s?서",
-        r"공\s?매\s?대\s?상\s?재\s?산",
-        r"압\s?류\s?일\s?자",
-        r"처\s?분\s?청",
-        r"점\s?유\s?관\s?계",
-        r"[체제]\s?[납남]\s?자",
-    )
-]
-# The words themselves, one letter misread: what stands beside them on a scan may be a birth date that was not read.
-SPEAKS_OF_BIRTH = re.compile(r"생\s?년\s?\S\s?일|주\s?민\s?(?:\S\s?법\s?인\s?\S\s?)?등\s?\S\s?번\s?\S")
 
 
 def named(text: str) -> bool:
@@ -76,44 +40,27 @@ def _own_telephone(text: str) -> bool:
     return any(re.sub(r"\D", "", found.group())[3:6] != "000" for found in MOBILE.finditer(text))
 
 
-def scan_named(text: str) -> bool:
-    return (
-        named(text)
-        or SPEAKS_OF_BIRTH.search(text) is not None
-        or _holds(REGISTER, text) >= REGISTER_WORDS
-        or _holds(SURVEY, text) >= SURVEY_WORDS
-    )
-
-
-def _holds(words: list[re.Pattern[str]], text: str) -> int:
-    return sum(word.search(text) is not None for word in words)
-
-
 def check(source: Path, media_format: str, appraisal: bool, cut: Path) -> dict:
-    """The file's outcome, its pages and how many of them are scans; of an appraisal the file its shown pages are."""
+    """The file's outcome, its pages and how many of them are scans; of a file shown in part the file its shown pages are."""
     if media_format in IMAGES:
-        withheld = appraisal or scan_named(read_scan(source))
-        return {"outcome": "withheld" if withheld else "shown", "page_count": 1, "scan_count": 1}
+        return {"outcome": "withheld", "page_count": 1, "scan_count": 1}
     if media_format != "pdf":
         return {"outcome": "unread", "page_count": 0, "scan_count": 0}
     texts = pdf_page_words(source)
-    scans = pages_needing_ocr(texts, SCAN_CHARS)
-    counts = {"page_count": len(texts), "scan_count": len(scans)}
+    counts = {"page_count": len(texts), "scan_count": len(pages_needing_ocr(texts, SCAN_CHARS))}
     if not texts:
         return {"outcome": "unread", **counts}
     if appraisal or any(map(is_table, texts[:FRONT])):
         pages = shown_pages(source)
-        # A title in a font the file does not hold is lost with the page it heads, most often of photographs.
-        digest = cut_out(source, pages, cut, some=True) if pages else None
-        return {"outcome": "shown", **counts, **file_shown(cut / f"{digest}.pdf", digest)} if digest else {"outcome": "withheld", **counts}
-    if any(map(named, texts)):
+    elif any(map(named, texts)):
         return {"outcome": "withheld", **counts}
-    # A page with a text of its own is read as it is drawn too: letters drawn as lines are not in its text.
-    pages = range(1, len(texts) + 1)
-    images = drawn(source, pages, source.with_suffix(".pgm"))
-    if any((scan_named if page in scans else named)(read_scan(image)) for page, image in zip(pages, images, strict=True)):
-        return {"outcome": "withheld", **counts}
-    return {"outcome": "shown", **counts}
+    else:
+        pages = shown_pages(source, named)
+        if len(pages) == len(texts):
+            return {"outcome": "shown", **counts}
+    # A title in a font the file does not hold is lost with the page it heads, most often of photographs.
+    digest = cut_out(source, pages, cut, some=True) if pages else None
+    return {"outcome": "shown", **counts, **file_shown(cut / f"{digest}.pdf", digest)} if digest else {"outcome": "withheld", **counts}
 
 
 def file_shown(path: Path, sha256: str) -> dict:
