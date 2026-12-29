@@ -108,8 +108,9 @@ class AServicesErrorLineIsTold(unittest.TestCase):
         read = json.loads((aws_stack.PLATFORM / "config" / "reader-log-groups.v1.json").read_text(encoding="utf-8"))
         project = aws_stack.contract()["tags"]["project"]
         services = {name.removeprefix(f"/{project}/") for name in read["log_groups"] if name.startswith(f"/{project}/")}
-        # Dagster's lanes tell their own errors; the base's tasks fail the apply that runs them.
-        services -= {"dagster", "base"}
+        # Dagster's lanes tell their own errors; the base's tasks fail the apply that runs them; the restore check's
+        # failed run tells the alarm topic itself (restore-validation.tf restore_validation_failed).
+        services -= {"dagster", "base", "restore-validation"}
         self.assertEqual(set(counted), services, "a service whose errors nobody is told")
         for name in services:
             self.assertEqual(counted[name], {"group": "${aws_cloudwatch_log_group.%s.name}" % name.replace("-", "_"),

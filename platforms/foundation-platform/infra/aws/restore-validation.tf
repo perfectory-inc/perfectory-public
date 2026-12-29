@@ -23,9 +23,10 @@ locals {
   restore_masterkey = {
     instance = local.database.identifier
     database = local.identity.zitadel.database
-    owner    = local.identity.zitadel.username
     secret   = aws_secretsmanager_secret.identity_masterkey.arn
   }
+  # The instance and database whose copy also says how many tables the catalog lists.
+  restore_catalog = { instance = local.catalog_databases.instance.identifier, database = local.catalog_databases.catalog.name }
   # A sign-in that could not run still leaves the check to run, which fails the restore for it.
   restore_sign_in_not_run = [{ ErrorEquals = ["States.ALL"], Assign = { signIn = "{% $states.errorOutput.Error %}" }, Next = "CheckTheCopy" }]
 }
@@ -63,7 +64,7 @@ resource "aws_vpc_security_group_ingress_rule" "restore_drill_from_validation" {
 }
 
 resource "aws_cloudwatch_log_group" "restore_validation" {
-  name              = "/${local.project}/restore-validation"
+  name              = local.contract.backup.log_group
   retention_in_days = local.contract.logs.retention_days
 }
 
@@ -153,6 +154,7 @@ resource "aws_ecs_task_definition" "restore_validation" {
       { name = "RESTORE_EXPECTED_DATABASES", value = jsonencode(local.restore_expected_databases) },
       { name = "RESTORE_CANARY", value = jsonencode(local.restore_canary) },
       { name = "RESTORE_MASTERKEY", value = jsonencode(local.restore_masterkey) },
+      { name = "RESTORE_CATALOG", value = jsonencode(local.restore_catalog) },
       # foundation-member-api check-canary's keys, as the member task has them (member-api.tf).
       { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
       { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },

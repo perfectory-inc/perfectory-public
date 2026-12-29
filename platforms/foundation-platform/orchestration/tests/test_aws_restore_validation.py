@@ -5,6 +5,7 @@ logged in to, passing as a backup we can come back from; and a check that stops 
 """
 
 import base64
+import collections
 import json
 import pathlib
 import shutil
@@ -47,8 +48,8 @@ class FakeSecrets:
 
 
 class FakeConnection:
-    def __init__(self, row):
-        self.row = row
+    def __init__(self, row, asked):
+        self.row, self.every = row, asked
 
     def cursor(self):
         return self
@@ -61,6 +62,7 @@ class FakeConnection:
 
     def execute(self, query):
         self.asked = query
+        self.every.append(query)
 
     def fetchone(self):
         return self.row[self.asked] if isinstance(self.row, dict) else self.row
@@ -70,10 +72,18 @@ class FakeConnection:
 
 
 def connector(snapshot_password, rows):
+    """A copy whose databases are their owners' alone (`<database>_owner`): each opens once the master took its owner."""
+    owners = {restore_validation.OWNER.format(name): (f"{name}_owner",) for name in rows}
+    asked = []
+
     def connect(dbname, password, **_):
         if password != snapshot_password:
             raise ValueError("password authentication failed")
-        return FakeConnection(rows[dbname])
+        if dbname == "postgres":
+            return FakeConnection(collections.defaultdict(lambda: None, owners), asked)
+        if f"GRANT {dbname}_owner TO CURRENT_USER WITH INHERIT TRUE" not in asked:
+            raise ValueError(f"permission denied for database {dbname}")
+        return FakeConnection(rows[dbname], asked)
     return connect
 
 
@@ -93,13 +103,15 @@ class FakeBoto:
         return self.clients[name]
 
 
-def run(stages, password, rows, expected=EXPECTED, canary=None, opens=None, masterkey=None, sign_in="exit 0"):
+def run(stages, password, rows, expected=EXPECTED, canary=None, opens=None, masterkey=None, sign_in="exit 0", catalog=None):
     backup = FakeBackup()
     env = {"RESTORE_EXPECTED_DATABASES": json.dumps(expected)}
     if canary:
         env["RESTORE_CANARY"] = json.dumps(canary)
     if masterkey:
         env["RESTORE_MASTERKEY"] = json.dumps(masterkey)
+    if catalog:
+        env["RESTORE_CATALOG"] = json.dumps(catalog)
     code = restore_validation.main(["restore_validation.py", json.dumps({**DETAIL, "signIn": sign_in})], env=env,
                                    boto3=FakeBoto(FakeSecrets(stages), backup), connect=connector(password, rows),
                                    run=opens or CheckCanary(password))
@@ -145,6 +157,28 @@ class TheVerdictIsOnTheJob(unittest.TestCase):
         self.assertEqual((code, result["ValidationStatus"]), (1, "FAILED"))
 
 
+class TheCatalogsCopySaysHowManyTablesItLists(unittest.TestCase):
+    CATALOG = {"instance": "synthetic-db", "database": "beta"}
+
+    def drill(self, listed, catalog=CATALOG):
+        return run({"AWSCURRENT": "now"}, "now", {"alpha": (3, 10), "beta": {
+            restore_validation.TABLES: (1, 2), restore_validation.LISTED: (listed,)}}, catalog=catalog)
+
+    def test_the_number_is_in_the_verdict(self):
+        code, result = self.drill(7)
+        self.assertEqual((code, result["ValidationStatus"]), (0, "SUCCESSFUL"))
+        self.assertIn("7 tables listed", result["ValidationStatusMessage"])
+
+    def test_a_catalog_that_lists_none_fails(self):
+        code, result = self.drill(0)
+        self.assertEqual((code, result["ValidationStatus"]), (1, "FAILED"))
+        self.assertIn("beta lists no table", result["ValidationStatusMessage"])
+
+    def test_another_instances_copy_is_not_asked(self):
+        code, result = self.drill(0, {**self.CATALOG, "instance": "other"})
+        self.assertEqual((code, result["ValidationStatus"]), (0, "SUCCESSFUL"))
+
+
 class TheCanaryOpensInThePlatformsCopy(unittest.TestCase):
     CANARY = {"instance": "synthetic-db", "database": "beta"}
     ROWS = {"alpha": (3, 10), "beta": (1, 2)}
@@ -182,13 +216,13 @@ def sealed(key, plain):
 
 @unittest.skipUnless(shutil.which("openssl"), "no openssl here")
 class TheMasterKeyOpensThePlatformsCopy(unittest.TestCase):
-    HELD = {"instance": "synthetic-db", "database": "beta", "owner": "beta_owner", "secret": "master"}
+    HELD = {"instance": "synthetic-db", "database": "beta", "secret": "master"}
 
     def drill(self, master, held=HELD, opens=subprocess.run, sign_in="exit 0"):
         own_key = bytes(range(200, 232))
         signing = (base64.urlsafe_b64encode(sealed(master.encode(), own_key)).decode(),
                    base64.b64encode(sealed(own_key, b'{"kty": "RSA"}')).decode())
-        rows = {"alpha": (3, 10), "postgres": None,
+        rows = {"alpha": (3, 10),
                 "beta": {restore_validation.TABLES: (1, 2), restore_validation.SIGNING_KEY: signing}}
         return run({"AWSCURRENT": "now"}, "now", rows, masterkey=held, opens=opens, sign_in=sign_in)
 

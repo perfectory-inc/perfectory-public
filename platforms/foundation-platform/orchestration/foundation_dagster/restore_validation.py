@@ -11,6 +11,7 @@ verdict. On the platform instance's copy (RESTORE_CANARY) it also runs `foundati
 the canary member's contact with the live keys: a copy whose contacts no longer open is no backup to come back from.
 The same for Zitadel's master key (RESTORE_MASTERKEY): the live key must open the copy's sign-in key, and Zitadel itself
 must have signed a token on the copy just before (restore_sign_in.py; the state machine adds its end as `signIn`).
+The catalog's copy (RESTORE_CATALOG) also says how many tables it lists, to hold against the declared ones.
 
 A restore from a snapshot keeps the password the snapshot holds (RDS restores a managed master secret for Oracle
 alone), and RDS rotates the source's managed secret, so the secret's previous version is tried after its current one.
@@ -41,6 +42,10 @@ ORDER BY w.creation_date DESC LIMIT 1
 """
 # How restore_sign_in.py prove ends when the copy's Zitadel signed a token.
 SIGNED_IN = "exit 0"
+# The owner of a database, unless the login owns it itself.
+OWNER = "SELECT quote_ident(pg_get_userbyid(datdba)) FROM pg_database WHERE datname = '{}' AND pg_get_userbyid(datdba) <> current_user"
+# The tables Lakekeeper answers (v0.15.3 migrations/20260813000000: neither dropped nor still being made).
+LISTED = "SELECT count(*) FROM tabular WHERE typ = 'table' AND deleted_at IS NULL AND metadata_location IS NOT NULL"
 TABLES = """
 SELECT count(*), coalesce(sum(greatest(c.reltuples, 0)), 0)::bigint
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -83,6 +88,14 @@ def ask(connect, endpoint, logins, database, statement, answers=True):
     raise RuntimeError(f"no login of the source's secret opens {database}: {type(refused).__name__}")
 
 
+def take(connect, endpoint, logins, database):
+    """Gives the master the rights of the copy's `database`'s owner. A database that is its role's alone lets no one else
+    connect, and the master holds the role without its rights (database-bootstrap.sql). The copy is deleted after."""
+    owner = ask(connect, endpoint, logins, "postgres", OWNER.format(database))
+    if owner:
+        ask(connect, endpoint, logins, "postgres", f"GRANT {owner[0]} TO CURRENT_USER WITH INHERIT TRUE", answers=False)
+
+
 def decrypt(run, key, sealed):
     """AES-256-CFB by the image's openssl. A failure is told without the command, whose arguments hold the key."""
     done = run(["openssl", "enc", "-d", "-aes-256-cfb", "-K", key.hex(), "-iv", sealed[:16].hex()], input=sealed[16:],
@@ -95,8 +108,7 @@ def decrypt(run, key, sealed):
 def masterkey_opens(run, connect, endpoint, logins, held, master):
     """Whether the master key opens the copy's signing key. CFB refuses no wrong key: it answers noise, and Zitadel
     starts on it. So only what reads as a JSON Web Key counts as opened."""
-    # The database is its owner's alone; the master takes that role in the copy, which is deleted after.
-    ask(connect, endpoint, logins, "postgres", f'GRANT "{held["owner"]}" TO CURRENT_USER WITH INHERIT TRUE', answers=False)
+    take(connect, endpoint, logins, held["database"])
     row = ask(connect, endpoint, logins, held["database"], SIGNING_KEY)
     if not row:
         raise RuntimeError(f"{held['database']} holds no signing key")
@@ -121,7 +133,7 @@ def open_canary(run, endpoint, logins, database, env):
     return False
 
 
-def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=None, masterkey=None):
+def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=None, masterkey=None, catalog=None):
     """(status, message, rows) for one completed restore job's copy."""
     source = instance_id(detail["sourceResourceArn"])
     wanted = expected.get(source)
@@ -132,6 +144,7 @@ def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=No
     logins = list(secret_logins(secrets, master))
     rows, short = [], []
     for database in wanted:
+        take(connect, copy["Endpoint"], logins, database)
         tables, estimated = ask(connect, copy["Endpoint"], logins, database, TABLES)
         rows.append({"database": database, "tables": tables, "estimated_rows": estimated})
         if not tables or not estimated:
@@ -139,6 +152,12 @@ def check(detail, expected, rds, secrets, connect, canary=None, run=None, env=No
     counts = ", ".join(f"{row['database']} {row['tables']} tables ~{row['estimated_rows']} rows" for row in rows)
     if short:
         return "FAILED", f"{source}: empty {', '.join(short)} ({counts})", rows
+    if catalog and catalog["instance"] == source:
+        listed = ask(connect, copy["Endpoint"], logins, catalog["database"], LISTED)[0]
+        if not listed:
+            return "FAILED", f"{source}: {catalog['database']} lists no table ({counts})", rows
+        rows.append({"database": catalog["database"], "listed": listed})
+        counts += f", {listed} tables listed"
     if canary and canary["instance"] == source:
         if not open_canary(run, copy["Endpoint"], logins, canary["database"], env):
             return "FAILED", f"{source}: the canary member's contact does not open ({counts})", rows
@@ -166,7 +185,8 @@ def main(argv, env=os.environ, boto3=None, connect=None, run=subprocess.run):
     try:
         status, message, rows = check(detail, json.loads(env["RESTORE_EXPECTED_DATABASES"]), boto3.client("rds"),
                                       boto3.client("secretsmanager"), connect, json.loads(env.get("RESTORE_CANARY", "null")),
-                                      run, dict(env), json.loads(env.get("RESTORE_MASTERKEY", "null")))
+                                      run, dict(env), json.loads(env.get("RESTORE_MASTERKEY", "null")),
+                                      json.loads(env.get("RESTORE_CATALOG", "null")))
     except Exception as error:  # noqa: BLE001 - a check that cannot finish is a failed restore, said on the job
         status, message, rows = "FAILED", f"the check stopped: {type(error).__name__}: {error}", []
     for row in rows:
