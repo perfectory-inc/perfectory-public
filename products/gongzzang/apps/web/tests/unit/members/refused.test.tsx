@@ -2,6 +2,7 @@ import { PlatformError } from "@perfectory/platform";
 import { renderHook } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { expect, it } from "vitest";
+import { refusalDetail } from "@/lib/api/refusal";
 import messages from "@/lib/i18n/ko.json";
 import { useRefusal } from "@/lib/members/use-refusal";
 
@@ -20,4 +21,12 @@ it.each([
     ),
   });
   expect(result.current(new PlatformError(status, body?.code, body), "다시 해 주세요")).toBe(words);
+});
+
+it.each([
+  ["own_listing", "내 매물은 신고할 수 없습니다.", "내 매물은 신고할 수 없습니다."],
+  ["internal", "처리하지 못했습니다.", "다시 눌러 주세요"],
+])("says what to do when the listing service itself failed: %s", (code, detail, words) => {
+  const error = new PlatformError(500, code, { code, detail });
+  expect(refusalDetail(error, "다시 눌러 주세요")).toBe(words);
 });
