@@ -18,7 +18,7 @@ import {
   submitListing,
   withdrawListing,
 } from "@perfectory/platform/listing";
-import { queryOptions } from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { Listing, ListingView } from "@/lib/listings/platform";
 import { createListingBody, editListingBody, type SaidAnswers } from "@/lib/listings/schema";
 
@@ -47,9 +47,18 @@ export const restrictionQuery = (organization_id: string) =>
 /** Whose listings a member's list reads: their own, or their offices' and businesses'. */
 export type MyListingsScope = "own" | "office";
 
-/** The query key of a member's lists (both scopes), and of one scope's. */
-export const MY_LISTINGS_KEY = ["listings-mine"] as const;
-export const myListingsKey = (scope: MyListingsScope) => [...MY_LISTINGS_KEY, scope] as const;
+/** The query key of one scope's list. */
+export const myListingsKey = (scope: MyListingsScope) => ["listings-mine", scope] as const;
+
+/**
+ * After a listing changed: all that was read of listings is read again, what is on the screen now and the map's list
+ * and the panels as they open. A key that holds listings has a word that starts with `listing`.
+ */
+export const rereadListings = (client: QueryClient): Promise<void> =>
+  client.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      queryKey.some((part) => typeof part === "string" && part.startsWith("listing")),
+  });
 
 const VIEW = { own: "mine", office: "organization" } as const satisfies Record<
   MyListingsScope,

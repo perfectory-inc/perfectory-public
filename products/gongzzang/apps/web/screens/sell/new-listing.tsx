@@ -26,7 +26,7 @@ import {
   actOnListing,
   agreeToShare,
   createListing,
-  MY_LISTINGS_KEY,
+  rereadListings,
   restrictionQuery,
 } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
@@ -163,7 +163,7 @@ function useSend(
         lister.kind === "business"
           ? ROUTES.me.listingPapers(listing.listing_id)
           : await publish(listing);
-      void queryClient.invalidateQueries({ queryKey: MY_LISTINGS_KEY });
+      void rereadListings(queryClient);
       router.push(to as Route);
     },
   });
