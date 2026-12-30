@@ -114,6 +114,11 @@ locals {
       paths           = door.paths
     }
   }
+  # The web's static files of the releases a window may still have open (contract gongzzang_app.kept_static): the store,
+  # then the web, whose 404 no one keeps. So a store that is empty, closed to the front or down changes no answer.
+  kept_static        = local.platform.gongzzang_app.kept_static
+  kept_static_store  = "kept-static-store"
+  kept_static_fronts = { gongzzang = local.kept_static }
   # Every front's path behaviours, in order: the photo paths of a photo host first (CloudFront takes the first
   # behaviour that matches, and /media/* would match a listing photo's sizes), then each door's paths.
   # The public files and their sizes, which may be closed (contract cache.media_ttl_seconds).
@@ -126,6 +131,7 @@ locals {
       flatten([for door_name, door in local.doors : [
         { path = local.photo_path_pattern, origin = "${door_name}-photos", cache = "origin" }
       ] if door.front == name && contains(local.photo_hosts, door.origin_hostname)]),
+      [for front_name, kept in local.kept_static_fronts : { path = "/${kept.prefix}*", origin = "kept-static", cache = "origin" } if front_name == name],
       flatten([for door_name, door in local.doors : [
         for path in door.paths : { path = path, origin = door_name, cache = door.caching == "origin" ? "origin" : "pass-through" }
       ] if door.front == name]),
@@ -307,6 +313,15 @@ resource "aws_cloudfront_response_headers_policy" "timing" {
   }
 }
 
+# The store lets this account's distributions read it (infra/aws-ci-root kept-static.tf), by the signature of this control.
+resource "aws_cloudfront_origin_access_control" "kept_static" {
+  name                              = local.kept_static.bucket
+  description                       = "The web's static files of the releases a window may still have open"
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
 resource "aws_cloudfront_distribution" "front" {
   for_each        = local.fronts
   enabled         = true
@@ -352,6 +367,34 @@ resource "aws_cloudfront_distribution" "front" {
         origin_ssl_protocols     = [local.contract.origin.tls]
         origin_keepalive_timeout = local.contract.origin.keepalive_timeout_seconds
         origin_read_timeout      = origin.value.read_timeout
+      }
+    }
+  }
+
+  # One short try of the store: the web is asked next.
+  dynamic "origin" {
+    for_each = [for name, kept in local.kept_static_fronts : kept if name == each.key]
+    content {
+      origin_id                = local.kept_static_store
+      domain_name              = "${origin.value.bucket}.s3.${local.platform.region}.amazonaws.com"
+      origin_access_control_id = aws_cloudfront_origin_access_control.kept_static.id
+      connection_attempts      = 1
+      connection_timeout       = 2
+    }
+  }
+
+  dynamic "origin_group" {
+    for_each = [for name, kept in local.kept_static_fronts : kept if name == each.key]
+    content {
+      origin_id = "kept-static"
+      failover_criteria {
+        status_codes = [403, 404, 500, 502, 503, 504]
+      }
+      member {
+        origin_id = local.kept_static_store
+      }
+      member {
+        origin_id = each.value.default_door
       }
     }
   }
