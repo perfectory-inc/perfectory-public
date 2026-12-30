@@ -1,4 +1,4 @@
-import { formatDay } from "@/lib/data/business";
+import { formatDay } from "@perfectory/korean";
 import { ROUTES } from "@/lib/routes";
 import { answerFirst } from "@/lib/session/answer-first";
 import { NotReady } from "@/screens/gate/not-ready";

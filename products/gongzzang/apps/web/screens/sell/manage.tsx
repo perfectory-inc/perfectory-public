@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type { Removal } from "@perfectory/platform/listing";
 import {
   Alert,
@@ -18,7 +19,6 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDay } from "@/lib/data/business";
 import { firstLacking, type Step } from "@/lib/listings/answers";
 import type { MemberAction, MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";

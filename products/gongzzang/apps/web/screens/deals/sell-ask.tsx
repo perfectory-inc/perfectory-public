@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatPriceKrw } from "@perfectory/korean";
+import { formatDay, formatPriceKrw } from "@perfectory/korean";
 import type {
   DealConditions,
   DealNotice,
@@ -25,7 +25,6 @@ import { useTranslations } from "next-intl";
 import { z } from "zod";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
-import { formatDay } from "@/lib/data/business";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
 import { leftIn } from "@/lib/kept";
 import { BLANK as NOTHING_SAID } from "@/lib/listings/answers";

@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type { OrganizationMember } from "@perfectory/platform/member";
 import {
   endMembershipMutation,
@@ -24,7 +25,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDay, peopleChanged, STAFF_ROLES, type StaffRole } from "@/lib/data/business";
+import { peopleChanged, STAFF_ROLES, type StaffRole } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel } from "./waiting-panel";

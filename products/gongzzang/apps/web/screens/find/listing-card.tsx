@@ -1,19 +1,14 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { descriptionText } from "@perfectory/korean";
 import { Badge, type PanelCard, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { complexIndexQuery } from "@/lib/api/complexes";
 import { formatAreaRound, formatPricePerPyeong } from "@/lib/listings/format";
-import {
-  descriptionText,
-  kindOf,
-  type Listing,
-  type ListingView,
-  violatesOn,
-} from "@/lib/listings/platform";
+import { kindOf, type Listing, type ListingView, violatesOn } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { isUnit } from "@/lib/listings/schema";
 import { dotsOf } from "@/lib/map/dots-of";

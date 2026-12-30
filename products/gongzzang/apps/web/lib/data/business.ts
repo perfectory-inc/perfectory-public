@@ -230,10 +230,3 @@ export function formatBusinessNo(businessNo: string): string {
 export function organizationName({ name, registration_number, workplaces }: Organization): string {
   return name ?? registration_number ?? formatBusinessNo(workplaces[0]?.registration_number ?? "");
 }
-
-const DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
-
-/** 날짜나 때를 서울의 "2026년 12월 1일"로. */
-export function formatDay(at: string): string {
-  return DAY.format(new Date(at));
-}
