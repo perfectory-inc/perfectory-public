@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { Activity, type ReactElement, useLayoutEffect, useState } from "react";
+import { Activity, type ReactElement, type ReactNode, useLayoutEffect, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -1067,6 +1067,97 @@ test("Panel 의 물음은 Esc 로 물음만 닫고, 그동안 판의 나머지�
   await userEvent.keyboard("{Escape}");
   expect(ask).toHaveBeenCalledOnce();
   expect(panel).not.toHaveBeenCalled();
+});
+
+test("Panel 이 다음 것을 물으면 초점이 새 물음의 제목으로 간다: 처음 열 때와 물음의 칸을 쓰는 동안에는 옮기지 않는다", async () => {
+  const asks = (question: string) => (
+    <Panel title="매물 올리기" footer={<Button onPress={noop}>다음</Button>}>
+      <PanelSection key={question} look="question" title={question}>
+        <input aria-label="칸" />
+      </PanelSection>
+    </Panel>
+  );
+  const { rerender } = show(asks("얼마에 파나요?"));
+  expect(document.activeElement).toBe(document.body);
+  await userEvent.click(screen.getByRole("button", { name: "다음" }));
+  rerender(<main>{asks("사진을 올려 주세요")}</main>);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "사진을 올려 주세요" }));
+  await userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "칸" }));
+  // Enter 로 넘기면 쓰던 칸이 함께 사라진다.
+  rerender(<main>{asks("누구에게 보여 줄까요?")}</main>);
+  expect(document.activeElement?.textContent).toBe("누구에게 보여 줄까요?");
+  const said = (question: string) => (
+    <Panel title="매물 올리기">
+      <PanelSection look="question" title={question}>
+        <input aria-label="칸" />
+      </PanelSection>
+    </Panel>
+  );
+  rerender(<main>{said("누구에게 보여 줄까요?")}</main>);
+  screen.getByRole("textbox", { name: "칸" }).focus();
+  rerender(<main>{said("몇 층인가요?")}</main>);
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "칸" }));
+});
+
+test("초점을 쥔 Panel 이 다른 Panel 로 바뀌면 새 판의 물음이나 이름이 초점을 받는다", async () => {
+  const at = (panel: ReactNode) => (
+    <main>
+      <Button onPress={noop}>열기</Button>
+      {panel}
+    </main>
+  );
+  const next = <Button onPress={noop}>다음</Button>;
+  const { rerender } = render(
+    at(
+      <Panel key="0" title="불러오는 중">
+        가
+      </Panel>,
+    ),
+  );
+  // 처음 여는 판이 다 불러온 판으로 바뀐 것은 초점을 옮길 일이 아니다.
+  rerender(
+    at(
+      <Panel key="00" title="인증">
+        가
+      </Panel>,
+    ),
+  );
+  await act(async () => {});
+  expect(document.activeElement).toBe(document.body);
+  rerender(at(null));
+  await act(async () => {});
+  screen.getByRole("button", { name: "열기" }).focus();
+  rerender(
+    at(
+      <Panel key="1" title="인증" footer={next}>
+        가
+      </Panel>,
+    ),
+  );
+  expect(document.activeElement?.textContent).toBe("열기");
+  screen.getByRole("button", { name: "다음" }).focus();
+  rerender(
+    at(
+      <Panel key="2" title="인증" footer={next}>
+        <PanelSection look="question" title="등록증을 올려 주세요">
+          나
+        </PanelSection>
+      </Panel>,
+    ),
+  );
+  await act(async () => {});
+  expect(document.activeElement?.textContent).toBe("등록증을 올려 주세요");
+  screen.getByRole("button", { name: "다음" }).focus();
+  rerender(
+    at(
+      <Panel key="3" title="내 소속" footer={next}>
+        다
+      </Panel>,
+    ),
+  );
+  await act(async () => {});
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "내 소속" }));
 });
 
 test("PhotoUpload 는 첫 장을 빼면 초점이 고르는 단추로 가고, 뒤의 것을 대표로 옮긴다", async () => {
