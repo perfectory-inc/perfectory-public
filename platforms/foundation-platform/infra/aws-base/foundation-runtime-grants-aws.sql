@@ -70,8 +70,9 @@ GRANT SELECT (organization_id) ON TABLE member.deal_brokerage TO foundation_list
 -- not who they are.
 GRANT INSERT ON TABLE listing.validity_answer TO foundation_listing;
 GRANT SELECT ON TABLE member.buyer_wants TO foundation_listing;
--- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
+-- The photo uploads a member asked for, counted over a day (x-listing.photo_upload), and the photo each became.
 GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
+GRANT UPDATE (photo) ON TABLE listing.photo_upload TO foundation_listing;
 -- What it held in the catalog goes.
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
@@ -235,8 +236,8 @@ GRANT EXECUTE ON FUNCTION
 -- source erasure (listing.erase, listing.hand_over); the version's trigger holds it to those. Deleting a closed listing
 -- once its period ends comes with its own narrow function, not a DELETE: listing.photos_past_retention names its photos
 -- for the erasure run to delete first, then listing.listings_past_retention deletes it with its versions. A report
--- leaves once its own period (dispute_record) ends through listing.listing_reports_past_retention. The count of a
--- leaving member's photo uploads, and of anyone's past its day, leaves through listing.photo_uploads_ended.
+-- leaves once its own period (dispute_record) ends through listing.listing_reports_past_retention. A leaving
+-- member's photo uploads, and anyone's that came to no photo in its day, leave through listing.photo_uploads_ended.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
 GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_eraser;
