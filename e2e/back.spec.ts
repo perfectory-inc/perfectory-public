@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { call, setting, signIn, test } from "./people.ts";
 
 // After every other test (playwright.config.ts): it stops the services they use.
@@ -58,3 +58,62 @@ for (const service of ["member-api", "gongzzang-web"]) {
     expect(await seen()).toEqual(all);
   });
 }
+
+// It holds six seconds after it was last heard (packages/ui/typing.ts), and nothing says it again.
+test("상대가 치고 있다는 표시는 두 사람이 함께 쳐도 서로에게만 보이고, 끊기거나 창을 닫으면 남지 않는다", async ({ browser }) => {
+  const [seller, buyer] = await Promise.all([1, 2].map(async () => (await browser.newContext()).newPage()));
+  await signIn(seller, "/me");
+  await signIn(buyer, "/me", setting("MEMBER_LOGIN").replace(/1$/, "3"));
+  const [talk] = (await call(buyer, "GET", "/me/conversations")).json.items;
+  let opened = 0;
+  buyer.on("request", (asked) => {
+    if (new URL(asked.url()).pathname.endsWith("/v1/stream")) opened += 1;
+  });
+  const words = (who: Page) => who.getByRole("textbox", { name: "보낼 글" });
+  const typing = (who: Page) => who.getByText(/ 입력 중$/);
+  const gone = { timeout: 8_000 };
+  // One who types says so once in three seconds: they go on until it is seen.
+  const types = (who: Page, seenBy: Page) =>
+    expect(async () => {
+      await words(who).pressSequentially("가");
+      await expect(typing(seenBy)).toHaveCount(1, { timeout: 500 });
+    }).toPass({ timeout: 20_000 });
+  for (const who of [seller, buyer]) {
+    const heard = who.waitForResponse((answer) => new URL(answer.url()).pathname.endsWith("/v1/stream"));
+    await who.goto(`/me/contact/${talk.conversation_id}`);
+    await heard;
+    await expect(words(who)).toBeEditable();
+  }
+
+  await types(seller, buyer);
+  await expect(typing(seller)).toHaveCount(0);
+  await types(buyer, seller);
+  await types(seller, buyer);
+  await expect(typing(seller)).toHaveCount(1);
+  // Their message takes its place, and leaves the other's alone.
+  await words(seller).fill("치던 글");
+  await seller.getByRole("button", { name: "보내기", exact: true }).click();
+  await expect(buyer.getByRole("log").getByText("치던 글", { exact: true })).toHaveCount(1);
+  await expect(typing(buyer)).toHaveCount(0, { timeout: 1_000 });
+  await expect(typing(seller)).toHaveCount(0, gone);
+
+  // The news is cut while they type, and they stop meanwhile.
+  await types(seller, buyer);
+  await buyer.evaluate((moment) => {
+    Math.random = () => moment;
+  }, HALF_WAY);
+  const before = opened;
+  execFileSync("docker", ["restart", "--time", "1", "e2e-member-api-1"]);
+  await expect(typing(buyer)).toHaveCount(0, gone);
+  expect(opened, "it went by itself, before the news came back").toBe(before);
+  const back = buyer.waitForResponse((answer) => new URL(answer.url()).pathname.endsWith("/v1/stream"));
+  expect((await back).status()).toBe(200);
+  await expect(typing(buyer)).toHaveCount(0);
+
+  // And whoever closes the window with words unsent leaves nothing behind.
+  await types(seller, buyer);
+  await seller.close();
+  await expect(typing(buyer)).toHaveCount(0, gone);
+  await buyer.waitForTimeout(4_000);
+  await expect(typing(buyer)).toHaveCount(0);
+});
