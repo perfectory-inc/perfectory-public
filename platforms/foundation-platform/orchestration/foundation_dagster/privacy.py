@@ -19,10 +19,11 @@ are over is erased, every day again. One who asked not to wait is erased by a ru
    as it is, without its owner, and an old one of none is closed, so a restore's reopened listing closes again. One who
    left and may come back is left out: their old listing is not seen meanwhile, nor is one of an organization with no one
    in it, which the standing run ends (member_standing.py). Then it deletes every listing closed longer ago than its days with its outbox
-   events, and every report decided, or filed and never decided, longer ago than its days, every day. Before it, `erase-owner --photos` names the
-   photo keys only those listings name, and the run
+   events, and every report decided, or filed and never decided, longer ago than its days, every day. Before all of it,
+   `erase-owner --photos` names the photo keys only those listings name and those the erased members uploaded that no
+   listing names, and the run
    deletes them from R2 (its own alias of the credential vendor, the photo prefix alone) and from the copy bucket (its
-   role alone may delete there), so a run that fails between leaves the listings for the next run to finish. After it,
+   role alone may delete there), so a run that fails between leaves them for the next run to finish. After it,
    `erase-owner --shown-photos` names the photos a version the public sees names, and the run deletes every other
    photo's marker (r2-connections parcel_media.marked), so a closed or deleted listing's photos leave the parcel edge;
    the keys of the photos it deleted and of the markers it swept go to the photo purge queue (listing_api.photo_purge),
@@ -184,9 +185,10 @@ def erase_owner(arguments, url, run):
     return answer
 
 
-def listing_photos(url, days, run=subprocess.run):
-    """The photo keys only the listings past their period ({kind: days}) name; the listing store changes nothing."""
-    return erase_owner(["--photos", *keep_arguments(days)], url, run)
+def listing_photos(members, url, days, run=subprocess.run):
+    """The photo keys only the listings past their period ({kind: days}) name, and those the erased members uploaded that
+    no listing names; the listing store changes nothing."""
+    return erase_owner(["--photos", *keep_arguments(days), *members], url, run)
 
 
 def shown_photos(url, run=subprocess.run):
@@ -425,7 +427,7 @@ def definitions(platform=None, terms=None):
             return sorted(member for member, line in lines.items() if what in line)
 
         erased, waiting, returned = those("deleted"), those("waiting"), those("returned")
-        photos = listing_photos(listing_url, listing_days)
+        photos = listing_photos(erased, listing_url, listing_days)
         # A key under no photo prefix is no customer photo of this store (an old import's shared key): left, counted.
         ours = customer_photos(platform, photos)
         purge(sqs, platform, ours)
