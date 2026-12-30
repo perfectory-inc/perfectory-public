@@ -688,7 +688,8 @@ mod tests {
                     options jsonb, multi_select_options jsonb, ho_name text, exclusive_area_sqm numeric, floor_type text,
                     floor_number int);
                 INSERT INTO gz_core.sale_property_asset VALUES
-                    (1, 1, 'BUILDING', true, 1, '9999910100100010000', 'k', NULL, NULL, '{\"hasParking\": true}', NULL),
+                    (1, 1, 'BUILDING', true, 1, '9999910100100010000', 'k', NULL, NULL, '{\"BUILDING_HAS_PARKING\": true}',
+                     '{\"VEHICLE_ACCESS\": [\"FIVE_TON\"]}'),
                     (2, 1, 'LAND', false, 2, '9999910100100010000', NULL, NULL, NULL, NULL, NULL);
                 INSERT INTO gz_core.sale_property_asset VALUES
                     (3, 1, 'UNIT', false, 3, '9999910100100010000', '7', NULL, NULL, NULL, NULL, '801호', 26.5, 'GROUND', 8);
@@ -703,8 +704,10 @@ mod tests {
             let found = rows(&mut conn, "gz_core", gongzzang_listing_import::COPIED).await?;
             assert_eq!(found.as_array().map(Vec::len), Some(1));
             assert_eq!(found[0]["photos"], json!(["a.jpg", "b.jpg"]));
-            assert_eq!(found[0]["assets"][0]["building_options"]["hasParking"], json!(true));
-            assert_eq!(found[0]["assets"][0]["building_options"]["hoist_cranes"][0]["capacity_ton"], json!(5));
+            let options = &found[0]["assets"][0]["building_options"];
+            assert_eq!(options["BUILDING_HAS_PARKING"], json!(true));
+            assert_eq!(options["VEHICLE_ACCESS"], json!(["FIVE_TON"]));
+            assert_eq!(options["hoist_cranes"][0]["capacity_ton"], json!(5));
             assert_eq!(found[0]["assets"][1]["land_options"], json!({}));
             let unit = &found[0]["assets"][2];
             assert_eq!(
