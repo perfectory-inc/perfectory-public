@@ -201,6 +201,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/by-pnu/court-auction/sale_results.sql"),
             ),
             (
+                "datasets/functions/homes_hidden.sql",
+                include_str!("../../../../datasets/functions/homes_hidden.sql"),
+            ),
+            (
                 "datasets/functions/html_plain.sql",
                 include_str!("../../../../datasets/functions/html_plain.sql"),
             ),
@@ -291,6 +295,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "entries.sql",
                 include_str!("../../../../datasets/by-pnu/public-auction/entries.sql"),
+            ),
+            (
+                "datasets/functions/homes_hidden.sql",
+                include_str!("../../../../datasets/functions/homes_hidden.sql"),
             ),
             (
                 "datasets/functions/html_plain.sql",

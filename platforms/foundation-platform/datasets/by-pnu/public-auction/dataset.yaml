@@ -6,6 +6,7 @@ contracts:
   onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
   unserved_files: services/foundation-by-pnu-gateway/src/originals.json
 functions:
+  homes_hidden: datasets/functions/homes_hidden.sql
   html_plain: datasets/functions/html_plain.sql
   not_served: datasets/functions/not_served.sql
   onbid_paper_kind: datasets/functions/onbid_paper_kind.sql

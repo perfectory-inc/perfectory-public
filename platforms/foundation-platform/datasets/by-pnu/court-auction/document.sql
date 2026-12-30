@@ -37,10 +37,10 @@ sale_lists AS (
 )
 SELECT
   place_id,
-  personal_numbers_hidden('{"rounds":[' || coalesce(round_lists.entries, '')
+  homes_hidden(personal_numbers_hidden('{"rounds":[' || coalesce(round_lists.entries, '')
   || '],"items":[' || coalesce(round_lists.items, '')
   || '],"cases":[' || coalesce(round_lists.cases, '')
   || '],"sale_results":[' || coalesce(sale_lists.entries, '')
   || '],"sale_result_total":' || coalesce(total, 0)
-  || ',"source_datasets":["courtauction.go.kr"],"source_attribution":"대한민국법원 법원경매정보"}') AS court_auction_json
+  || ',"source_datasets":["courtauction.go.kr"],"source_attribution":"대한민국법원 법원경매정보"}')) AS court_auction_json
 FROM round_lists FULL JOIN sale_lists USING (place_id)

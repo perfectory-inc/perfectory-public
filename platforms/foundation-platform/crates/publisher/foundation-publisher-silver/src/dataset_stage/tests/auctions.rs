@@ -737,12 +737,42 @@ fn a_document_names_the_people_its_source_names() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The two documents show `lines` of what a site wrote, each with what is shown of it: nothing, when all of it is.
+fn shows(lines: &[(&str, &str)]) -> anyhow::Result<()> {
+    let written = lines.iter().map(|(said, _)| *said).collect::<Vec<_>>();
+    let shown = lines
+        .iter()
+        .map(|(said, shown)| if shown.is_empty() { *said } else { *shown })
+        .collect::<Vec<_>>();
+    for (auction, change, at) in [
+        (
+            &COURT,
+            "UPDATE silver_court_auction_survey SET possession_summary",
+            "/cases/0/survey/possession_summary",
+        ),
+        (
+            &PUBLIC,
+            "UPDATE silver_onbid_announcement_detail SET anncm_al_cont",
+            "/announcements/0/anncm_al_cont",
+        ),
+    ] {
+        let [own, _] = said(auction, &format!("{change} = '{}';", written.join("\n")))?;
+        assert_eq!(
+            own.pointer(at),
+            Some(&json!(shown.join("\n"))),
+            "{}",
+            auction.lane
+        );
+    }
+    Ok(())
+}
+
 /// A person's numbers in what a site wrote lose their digits. A day, another number, an office's telephone and the digest of a
 /// file stay.
 #[test]
 fn a_document_hides_the_numbers_of_a_person() -> anyhow::Result<()> {
     let digest = format!("01099999999{}01099999999", "a".repeat(42));
-    let lines = [
+    shows(&[
         ("주민번호 999999-9******", "주민번호 ○○○○○○-○******"),
         ("홍길동(999999-9999999)", "홍길동(○○○○○○-○○○○○○○)"),
         (
@@ -767,27 +797,31 @@ fn a_document_hides_the_numbers_of_a_person() -> anyhow::Result<()> {
         ("문의 02-9999-9999, 사업자 999-99-99999", ""),
         ("사건 2099타경999999, 비율 0.01099999999", ""),
         (digest.as_str(), ""),
-    ];
-    let written = lines.map(|(said, _)| said).join("\n");
-    let shown = lines
-        .map(|(said, shown)| if shown.is_empty() { said } else { shown })
-        .join("\n");
-    for (auction, change, at) in [
+    ])
+}
+
+/// The home written after a person's name is left out, down to its floor and its unit. The name, what goes on after the home and
+/// an address that follows no name, as where a lot stands, stay.
+#[test]
+fn a_document_leaves_out_the_home_of_a_person() -> anyhow::Result<()> {
+    shows(&[
         (
-            &COURT,
-            "UPDATE silver_court_auction_survey SET possession_summary",
-            "/cases/0/survey/possession_summary",
+            "임차인 홍길동 서울특별시 합성구 합성로 99, 101동 202호(합성동, 합성아파트) 보증금 9,000원",
+            "임차인 홍길동 (주소 생략) 보증금 9,000원",
         ),
         (
-            &PUBLIC,
-            "UPDATE silver_onbid_announcement_detail SET anncm_al_cont",
-            "/announcements/0/anncm_al_cont",
+            "채무자 홍길순 합성시 합성읍 합성리 산 99-9 합성주택 제1층 제101호",
+            "채무자 홍길순 (주소 생략)",
         ),
-    ] {
-        let [own, _] = said(auction, &format!("{change} = '{written}';"))?;
-        assert_eq!(own.pointer(at), Some(&json!(shown)), "{}", auction.lane);
-    }
-    Ok(())
+        // The line after the name holds it.
+        ("점유자 홍길동", ""),
+        (
+            "주소: 합성군 합성면 합성길 99에 거주",
+            "주소: (주소 생략)에 거주",
+        ),
+        ("물건 소재지 서울특별시 합성구 합성로 99, 101동 202호", ""),
+        ("임차인 홍길순이 합성시 합성동을 점유", ""),
+    ])
 }
 
 /// A source writes some texts in HTML and escapes others, once or twice: a document holds the words, a line where the
