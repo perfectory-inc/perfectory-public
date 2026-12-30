@@ -1,7 +1,8 @@
 """The pages of a notice that a reader opens, cut out as a small PDF of their own: the notice itself stays private.
 
 A page that lists lots with what they are, tells a person's home or birth date, or carries a notice served on someone
-is not cut out: `withheld`. A name alone does not keep a page back: the notice itself names who develops a complex.
+is not cut out: `withheld`. A name alone does not keep a page back: the notice itself names who develops a complex. A list of
+people does, for which a second reader is asked too (`second_look.py`).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pathlib import Path
 
 from . import person
 from .extract import drawn, read_scan
+from .second_look import lists_people
 
 CUT_SECONDS = 60
 # A cut page is held to its original by the mean grey of each square about a letter wide: of 2,297 cut pages 2,294 are
@@ -46,12 +48,19 @@ def withheld(text: str, rows: int = 2) -> bool:
     return lots >= rows or any(rule.search(text) for rule in (HOME, SERVED, BORN)) or person.named(text)
 
 
+def tells(text: str, is_drawn: bool = False) -> bool:
+    """What is read off a drawn page has words that are not on it, so more of them make a list."""
+    if is_drawn:
+        return withheld(text.replace(ROAD, ""), ROWS_DRAWN) or lists_people(text, ROWS_DRAWN)
+    return withheld(text) or lists_people(text)
+
+
 def kept(pdf: Path, texts: list[str], pages: list[int]) -> Iterator[tuple[int, bool]]:
     """Each of `pages`, and whether it may be shown. It is read as it is drawn too: letters a file draws as lines, as a
     word processor does its bold ones, are not in its text."""
     with tempfile.TemporaryDirectory(prefix="kept-") as scratch:
         for page in pages:
-            told = withheld(texts[page - 1]) or any(withheld(read_scan(image).replace(ROAD, ""), ROWS_DRAWN) for image in drawn(pdf, [page], Path(scratch) / "page.pgm"))
+            told = tells(texts[page - 1]) or any(tells(read_scan(image), is_drawn=True) for image in drawn(pdf, [page], Path(scratch) / "page.pgm"))
             yield page, not told
 
 

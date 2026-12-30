@@ -3,9 +3,10 @@
     python -m document_text.paper_check --plan plan.jsonl --out checked.jsonl --cut folder [--jobs N]
 
 A plan line is one file: its hash, its format and the address its bytes are fetched from. Whatever its sale calls it, it is
-held to one rule: the pages known to be ones that may be shown (`appraisal.py`) are cut into `folder` as a file of their
-own. An output line says `shown` with that file, `withheld`, `unread` (a page could not be read, so nothing is known of it)
-or `unreachable` (it did not download, which says nothing of the file).
+held to one rule: the pages known to be ones that may be shown (`appraisal.py`), and on which a second reader finds no
+one's name (`second_look.py`), are cut into `folder` as a file of their own. An output line says `shown` with that file,
+`withheld`, `unread` (a page could not be read, so nothing is known of it) or `unreachable` (it did not download, which says
+nothing of the file).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from .appraisal import shown_pages
 from .area_run import Unreachable, download
 from .excerpt import cut_out
 from .extract import pages_needing_ocr, pdf_page_words
+from .second_look import names_someone
 
 IMAGES = ("jpg", "png", "gif")
 # A page whose own text is a number or a stamp is a scan under it.
@@ -37,7 +39,7 @@ def check(source: Path, media_format: str, cut: Path) -> dict:
     counts = {"page_count": len(texts), "scan_count": len(pages_needing_ocr(texts, SCAN_CHARS))}
     if not texts:
         return {"outcome": "unread", **counts}
-    pages = shown_pages(source, texts)
+    pages = [page for page in shown_pages(source, texts) if not names_someone(texts[page - 1])]
     # A title in a font the file does not hold is lost with the page it heads, most often of photographs.
     digest = cut_out(source, pages, cut, some=True) if pages else None
     if digest is None:

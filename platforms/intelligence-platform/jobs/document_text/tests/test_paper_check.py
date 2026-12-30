@@ -17,12 +17,15 @@ def checked(texts, pages, part="part"):
         tempfile.TemporaryDirectory() as folder,
         mock.patch.object(paper_check, "pdf_page_words", return_value=list(texts)),
         mock.patch.object(paper_check, "shown_pages", return_value=pages) as shown,
-        mock.patch.object(paper_check, "cut_out", return_value=part),
+        mock.patch.object(paper_check, "names_someone", side_effect=lambda text: "홍길동" in text),
+        mock.patch.object(paper_check, "cut_out", return_value=part) as cut_out,
     ):
         (Path(folder) / "part.pdf").write_bytes(b"cut")
         line = paper_check.check(PDF, "pdf", Path(folder))
         if shown.called:
             assert shown.call_args.args == (PDF, list(texts))
+        if cut_out.called:
+            assert not any("홍길동" in texts[page - 1] for page in cut_out.call_args.args[1])
         return line
 
 
@@ -35,6 +38,11 @@ class PaperCheckTest(unittest.TestCase):
         self.assertEqual(checked(["", ""], []), {"outcome": "withheld", "page_count": 2, "scan_count": 2})
         # None of them comes out as it was.
         self.assertEqual(checked([page], [1], None)["outcome"], "withheld")
+
+    def test_a_page_the_second_reader_finds_a_name_on_is_closed(self):
+        page, named = "본건은 북측으로 도로에 접함.", "101호 홍길동 45.20 12,000,000"
+        self.assertEqual(checked([page, named], [1, 2])["outcome"], "shown")
+        self.assertEqual(checked([named], [1])["outcome"], "withheld")
 
     def test_what_cannot_be_read_is_not_shown(self):
         self.assertEqual(checked([], [])["outcome"], "unread")

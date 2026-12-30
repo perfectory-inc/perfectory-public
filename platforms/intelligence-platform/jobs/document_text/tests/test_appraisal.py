@@ -64,6 +64,11 @@ class PagesTest(unittest.TestCase):
         self.assertEqual(self.shown("공매공고\n" + terms), [1])
         self.assertEqual(self.shown(OPINION + "\n" + terms), [])
 
+    def test_what_a_place_is_let_for_holds_its_page_back_whatever_the_table_calls_who_rents_it(self):
+        for said in ("호수 성명 면적(㎡) 보 증 금 비고\n101호 홍길동 45.20 12,000,000 -", "2층 홍길동 월세 500,000원", "이용자 차임\n홍길동 500,000"):
+            self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)
+        self.assertEqual(self.shown("공매공고\n입찰보증금은 입찰금액의 10% 이상으로 합니다."), [1])
+
     def test_a_number_that_is_a_persons_holds_its_page_back(self):
         for said in (
             "임꺽정 990101-*******",
