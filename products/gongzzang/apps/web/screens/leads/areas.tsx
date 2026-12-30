@@ -40,7 +40,7 @@ export function Areas(): React.ReactElement {
 }
 
 function Change({
-  now: { areas, version },
+  now: { areas: saved, version },
   office,
   way,
 }: {
@@ -52,6 +52,8 @@ function Change({
   const title = useTranslations("leads")("areas");
   const acts = useActs(office);
   const set = useSetAreas(office);
+  // 누른 대로 바로 보여요. 저장하지 못하면 저장된 것으로 돌아가요.
+  const areas = set.isPending ? set.variables.areas : saved;
   const labelOf = useAreaLabel();
   const on = useAreaLabels(areas)(areas);
   const [text, setText] = useState("");
@@ -96,7 +98,7 @@ function Change({
                   title={name}
                   onPress={() => {
                     save([...areas, area.code], t("added", { name }));
-                    setText("");
+                    if (!set.isPending) setText("");
                   }}
                 />
               );

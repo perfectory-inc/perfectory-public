@@ -94,9 +94,11 @@ export function Propose({
         {...way}
         note={
           propose.error ? (
-            <Alert color="red" icon="warning" title={t("failed")}>
-              {refusalDetail(propose.error, t("failedWhat"))}
-            </Alert>
+            <div role="alert">
+              <Alert color="red" icon="warning" title={t("failed")}>
+                {refusalDetail(propose.error, t("failedWhat"))}
+              </Alert>
+            </div>
           ) : (
             !shared && (
               <Text typography="caption" color="tertiary">
