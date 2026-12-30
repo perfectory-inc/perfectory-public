@@ -48,7 +48,7 @@ let deals: DealRequestDetail[];
 let mine: MyListing[];
 let required: unknown[];
 let photos: MyListing["photos"];
-let make: () => Response;
+let make: () => Response | Promise<Response>;
 let sent: ReturnType<typeof answerPlatform>;
 
 beforeEach(() => {
@@ -231,6 +231,20 @@ describe("의뢰 하나", () => {
         { listing_id: "one", answer: "visit" },
       ]),
     );
+  });
+
+  it("누른 답은 서비스가 답하기 전에 보이고, 거절되면 되돌아가며 이유를 말해요", async () => {
+    got([sentListing("one")]);
+    let refuse = () => {};
+    make = () =>
+      new Promise((answer) => {
+        refuse = () => answer(refusal(500, "internal"));
+      });
+    fireEvent.click(await screen.findByRole("button", { name: D.got.no }));
+    expect(await screen.findByText(D.got.said.no)).toBeTruthy();
+    refuse();
+    expect(await screen.findByText(T.refused.other)).toBeTruthy();
+    expect(screen.queryByText(D.got.said.no)).toBeNull();
   });
 
   it("모두에게 보이지 않는 매물도 받은 손님에게는 사진이 보여요", async () => {

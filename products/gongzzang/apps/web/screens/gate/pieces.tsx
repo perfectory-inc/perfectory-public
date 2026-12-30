@@ -56,9 +56,9 @@ export function LookAround({ soft }: { readonly soft?: boolean }): React.ReactEl
 /** 답하지 않고 나가는 길. 로그아웃하면 지도가 열려요. */
 export function LogOut({ children }: { readonly children?: string }): React.ReactElement {
   const t = useTranslations("gate");
-  const { logOut } = useLogOut();
+  const { sending, logOut } = useLogOut();
   return (
-    <TextButton size="body-small" color="neutral" onPress={() => logOut()}>
+    <TextButton size="body-small" color="neutral" disabled={sending} onPress={() => logOut()}>
       {children ?? t("logOut")}
     </TextButton>
   );
