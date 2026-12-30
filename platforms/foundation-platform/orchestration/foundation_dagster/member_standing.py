@@ -1,5 +1,5 @@
 """The daily standing run (EGM review item 5, 2026-12-21), in this code location: one daily asset, defined once the
-member service runs (member_api.service.desired_count > 0).
+member service runs (member_api.service.scaling.min_tasks > 0).
 
 `members/standing` runs the member API's `check-standing` as the member service's role (database.foundation
 member_secret) with the tax office's key (member_api.business_registry_key): it ends the office memberships the

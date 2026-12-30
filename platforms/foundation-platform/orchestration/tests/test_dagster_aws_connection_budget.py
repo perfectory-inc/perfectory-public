@@ -59,7 +59,7 @@ class EveryLoginInOneBudget(unittest.TestCase):
         worst = sorted(costs.values(), reverse=True)
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 69, 53))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 66, 53))
 
     def test_each_pool_in_the_budget_is_where_its_code_or_task_sets_it(self):
         # A pool grown where it is set, without its share here, would pass the budget unseen.
@@ -90,11 +90,10 @@ class EveryLoginInOneBudget(unittest.TestCase):
                           f'{name}.per_task) }}', (PLATFORM / "infra" / "aws" / stack).read_text(encoding="utf-8"), name)
         # A client counted at one task runs as one: no autoscaling entry gives it more.
         platform = load()[1].contract()
-        for name in ("member_api", "staff"):
-            self.assertNotIn("scaling", platform[name].get("service", {}), name)
+        self.assertNotIn("scaling", platform["staff"].get("service", {}))
         # A client that scales is counted at its scaling's most.
         clients = platform["database"]["connection_budget"]["clients"]
-        for name, block in (("gongzzang_web", "gongzzang_app"), ("listing_api", "listing_api")):
+        for name, block in (("gongzzang_web", "gongzzang_app"), ("listing_api", "listing_api"), ("member_api", "member_api")):
             self.assertEqual(clients[name]["tasks"], f"{block}.service.scaling.max_tasks", name)
 
 
