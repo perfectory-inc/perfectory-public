@@ -1,10 +1,9 @@
 "use client";
 
-import { formatPriceKrw, formatPriceShort } from "@perfectory/korean";
+import { formatDay, formatPriceKrw, formatPriceShort } from "@perfectory/korean";
 import type { DealConditions, DealRequest } from "@perfectory/platform/member";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { formatDay } from "@/lib/data/business";
 import { areaNamesQuery, shortArea } from "@/lib/data/regions";
 import { formatAreaRound } from "@/lib/listings/format";
 import { fetchNewestListing, type MyListing, newestListingKey } from "@/lib/listings/mutations";

@@ -1,11 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type { ConsentAction, ConsentTerms } from "@perfectory/platform/member";
 import { Button, Checkbox, Dialog, Divider, Stack, Text, TextButton } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDay } from "@/lib/data/business";
 
 /** 약관의 전문. 글이 길면 창 안에서 움직여요. */
 export function TermsText({

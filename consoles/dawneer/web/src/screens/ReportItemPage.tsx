@@ -1,5 +1,5 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatNumber, formatTime } from "@perfectory/korean";
+import { descriptionText, formatNumber, formatTime } from "@perfectory/korean";
 import { Badge, Card, Checkbox, Grid, InfoList, MultilineTextField, SegmentedControl, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -22,7 +22,7 @@ import {
   staffOnly,
   toldLister,
 } from "../lib/listingReport";
-import { descriptionText, listingRefusal, listingStatus, listingTitle, whereText } from "../lib/listingReview";
+import { listingRefusal, listingStatus, listingTitle, whereText } from "../lib/listingReview";
 import { useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
 import { ListingReports } from "./ListingReports";
@@ -166,7 +166,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
                       : "매물이 바뀌었습니다. 여기 보이는 것은 바뀐 뒤의 내용입니다.",
                   ],
                   ["주소", whereText(seen)],
-                  ["설명", descriptionText(listing.description)],
+                  ["설명", descriptionText(listing.description, "\n")],
                 ]}
               />
             ) : (

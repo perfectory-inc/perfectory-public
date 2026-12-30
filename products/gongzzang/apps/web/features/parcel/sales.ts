@@ -1,9 +1,9 @@
+import { koreaToday } from "@perfectory/korean";
 import { groupBy } from "es-toolkit";
 import {
   type CourtAuction,
   type CourtAuctionRound,
   itemOf,
-  todayKst,
 } from "./facts/court-auction/court-auction";
 import type { PublicAuctionRound, PublicAuctions } from "./facts/public-auction/public-auction";
 
@@ -38,7 +38,7 @@ export type Sale = CourtSale | OnbidSale;
 
 const DAY_MS = 86_400_000;
 const daysTo = (day: string, now: Date) =>
-  Math.round((Date.parse(day) - Date.parse(todayKst(now))) / DAY_MS);
+  Math.round((Date.parse(day) - Date.parse(koreaToday(now))) / DAY_MS);
 
 /** Each item the court sells on the parcel, the nearest sale day first; its several 목록 here are one. */
 export function courtSales(
@@ -105,10 +105,10 @@ export function waitOf(
   { bid_begins_at, bid_ends_at }: PublicAuctionRound,
   now = new Date(),
 ): { day: string; wait: Wait | null } {
-  const ends = todayKst(new Date(bid_ends_at));
+  const ends = koreaToday(new Date(bid_ends_at));
   if (Date.parse(bid_ends_at) <= now.getTime()) return { day: ends, wait: null };
   if (bid_begins_at && Date.parse(bid_begins_at) > now.getTime()) {
-    const begins = todayKst(new Date(bid_begins_at));
+    const begins = koreaToday(new Date(bid_begins_at));
     return { day: begins, wait: { until: "begins", days: daysTo(begins, now) } };
   }
   return { day: ends, wait: { until: "ends", days: daysTo(ends, now) } };
