@@ -166,6 +166,10 @@ jobs:
           aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-platform-${{ github.run_id }}
           role-duration-seconds: 14400
+      - name: Keep the web's static files for the windows of older releases
+        env:
+          COMMIT: ${{ needs.target.outputs.commit }}
+        run: python3 scripts/deploy/keep-web-static.py "$COMMIT"
       - name: Plan and apply
         env:
           COMMIT: ${{ needs.target.outputs.commit }}
