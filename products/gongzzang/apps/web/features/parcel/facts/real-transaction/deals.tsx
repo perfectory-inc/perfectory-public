@@ -12,11 +12,9 @@ import type { TownDeals } from "@/lib/search/data-api";
 import { Dated, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
 import {
-  accuracyPercent,
   type Deal,
   isInferred,
   isLandSale,
-  isSettled,
   kindOf,
   lotOfPnu,
   type RealTransaction,
@@ -38,10 +36,11 @@ export function OwnDeals({
   town?: Pick<TownDeals, "kind" | "years"> | undefined;
 }) {
   const t = useTranslations("parcel.realTransaction");
-  const note = useTranslations("find.against");
+  const say = useTranslations("find");
   const compared = useAgainst(town);
-  const shown = splitDeals(data).own.slice(0, only);
-  const inferred = shown.filter((deal) => isInferred(deal.place_identity_grade));
+  const { own } = splitDeals(data);
+  const shown = own.slice(0, only);
+  const inferred = own.filter(isInferred);
   const all = only === undefined;
   const priceIn = (deal: Deal) => {
     const kind = kindOf(deal);
@@ -51,11 +50,11 @@ export function OwnDeals({
     <Stack gap="16">
       {town?.kind === "factory" &&
         shown.some((deal) => kindOf(deal) === "factory" && deal.land_area_m2) && (
-          <Quiet>{note("note", { place: "town" })}</Quiet>
+          <Quiet>{say("against.note", { place: "town" })}</Quiet>
         )}
       <Dated
         of={shown.map((deal) => ({
-          ...dealRow(t, deal),
+          ...dealRow(t, deal, isInferred(deal) && say("inferred")),
           against: priceIn(deal),
         }))}
       />
@@ -83,12 +82,10 @@ export function MaybeDeals({ data }: { data: RealTransaction }) {
           children: (
             <Stack gap="16">
               <Dated
-                of={maybe.map((deal) => {
-                  const row = dealRow(t, deal);
+                of={maybe.map((deal) =>
                   // One candidate alone is still not sure to be the deal's, so its number says nothing.
-                  const candidate = t("candidate", { count: deal.place_candidate_count ?? 1 });
-                  return { ...row, marks: [candidate, ...(row.marks ?? [])] };
-                })}
+                  dealRow(t, deal, t("candidate", { count: deal.place_candidate_count ?? 1 })),
+                )}
               />
               {maybe.some(isLandSale) && <Quiet>{t("landUnmeasured")}</Quiet>}
             </Stack>
@@ -97,12 +94,6 @@ export function MaybeDeals({ data }: { data: RealTransaction }) {
       ]}
     />
   );
-}
-
-/** A masked lot settled on this parcel says so with the accuracy its band measured: 위치 추정 · 정확도 N%. */
-function inferredMark(t: T, deal: Deal): string {
-  const percent = accuracyPercent(deal.place_accuracy);
-  return percent == null ? t("inferred") : t("inferredAccuracy", { percent });
 }
 
 const marksOf = (marks: (string | null | undefined | false)[]) =>
@@ -122,7 +113,8 @@ function priceOf(t: T, deal: Deal): string {
   return price.filter(Boolean).join(" · ") || UNSAID;
 }
 
-function dealRow(t: T, deal: Deal): Row {
+/** `placed` says how it came to this parcel, when the provider did not write the whole lot. */
+function dealRow(t: T, deal: Deal, placed: string | false): Row {
   const lots = deal.place_lots ?? [];
   const kind = kindOf(deal);
   return {
@@ -142,11 +134,11 @@ function dealRow(t: T, deal: Deal): Row {
       deal.build_year != null && t("buildYear", { year: deal.build_year }),
     ],
     marks: marksOf([
+      placed,
       deal.cancelled && t("cancelled", { date: dayLabel(deal.cancel_date ?? "") }).trim(),
       kind && pricedOf(deal, kind).sold === "unit" && t("unit"),
       // The provider's own word (지분구분): with it the areas are the share's.
       deal.share_dealing_type,
-      isSettled(deal) && inferredMark(t, deal),
       lots.length > 1 && t("bundleLots", { lots: lots.map(lotOfPnu).join(", ") }),
     ]),
   };

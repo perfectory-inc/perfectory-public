@@ -94,7 +94,6 @@ describe("the parcel panel", () => {
       },
     ],
     transactions_omitted: 0,
-    transactionTotal: 1,
   };
 
   it("sets the parcel's own deals on its 법정동's years, by the building and uncompared when they give no land, and opens them all", async () => {
@@ -127,7 +126,6 @@ describe("the parcel panel", () => {
         deal,
         deal,
       ],
-      transactionTotal: 4,
     };
     renderParcel(factory, { realTransaction: read }, async (url) =>
       url.includes("/v1/deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
@@ -137,6 +135,31 @@ describe("the parcel panel", () => {
     await expect.poll(() => document.querySelectorAll(".line-chart__dot").length).toBe(1);
     fireEvent.pointerDown(document.querySelector(".line-chart__plot") as Element);
     expect(screen.getByText("5억 2,300만에 거래 · 같은 값 2건")).toBeVisible();
+  });
+
+  it("says a deal is placed here by inference wherever it shows it: the count, the chart and the list", async () => {
+    const [unit] = own.transactions;
+    const whole = {
+      ...unit,
+      place_identity_grade: "inferred_score",
+      place_tier: "linked",
+      land_area_m2: 330.5,
+      building_type: "일반",
+    };
+    renderParcel(
+      factory,
+      { realTransaction: { ...own, transactions: [whole, unit] } },
+      async (url) =>
+        url.includes("/v1/deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
+    );
+    expect(await screen.findByText("이 땅의 거래 2건 (위치 추정 1건)")).toBeVisible();
+    expect(screen.getAllByText("위치 추정")).toHaveLength(1);
+    expect(await screen.findByText("이 땅의 거래 (위치 추정 포함)")).toBeVisible();
+    fireEvent.pointerDown(document.querySelector(".line-chart__plot") as Element);
+    expect(screen.getByText("5억 2,300만에 거래 · 위치 추정")).toBeVisible();
+    // 호실의 거래는 원천이 지번을 다 적은 것뿐이다.
+    fireEvent.click(screen.getByRole("radio", { name: "호실" }));
+    expect(screen.getByText("이 땅의 거래")).toBeVisible();
   });
 
   it("does not count the years before the deals were opened as years without one", async () => {

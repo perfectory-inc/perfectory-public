@@ -16,7 +16,7 @@ const WORDS: DealWords = {
   land: "땅",
   perArea: "3.3㎡당",
   lastYear: "최근 1년",
-  guessed: "추정",
+  guessed: "위치 추정",
 };
 const ON: DealsOnMap = { kinds: ["factory"], per: "total", since: "all" };
 const [ONE, TWO] = ["9999900501100010000", "9999900501100020000"];
@@ -62,7 +62,12 @@ describe("the prices of parcels", () => {
   it("passes over a deal with no price for its area, and says a worked-out place is one", () => {
     expect(near({ per: "area" })[1]).toEqual([
       ONE,
-      expect.objectContaining({ what: "땅", below: "90.01 추정 · 2건", guessed: true, age: 1 }),
+      expect.objectContaining({
+        what: "땅",
+        below: "90.01 위치 추정 · 2건",
+        guessed: true,
+        age: 1,
+      }),
     ]);
   });
 

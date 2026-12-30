@@ -350,14 +350,6 @@
               "required": false
             },
             {
-              "path": "real_transaction.transactions[].place_accuracy",
-              "required": false
-            },
-            {
-              "path": "real_transaction.transactions[].place_accuracy_state",
-              "required": false
-            },
-            {
               "path": "real_transaction.transactions[].place_lots",
               "required": false
             },
@@ -368,10 +360,6 @@
             {
               "path": "real_transaction.transactions_omitted",
               "required": true
-            },
-            {
-              "path": "transaction_total",
-              "required": false
             }
           ]
         },

@@ -2,7 +2,6 @@ import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import { gasConnection } from "@/features/parcel/facts/energy/energy";
-import { accuracyPercent } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { developmentStageLabel } from "@/lib/complexes/wire-values";
 import koMessages from "@/lib/i18n/ko.json";
 
@@ -52,16 +51,6 @@ describe.each([
       [0.4, "0.4㎡"],
       [3960, "3,960㎡"],
       [1234.567, "1,234.57㎡"],
-    ],
-  ],
-  [
-    "추정 정확도",
-    accuracyPercent,
-    [
-      [0.9957, 99],
-      [1, 99],
-      [0.4571, 45],
-      [null, null],
     ],
   ],
   [

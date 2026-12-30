@@ -77,6 +77,7 @@ function once<T>(say: (of: T) => string): (of: T) => string {
 function useWords(): DealWords {
   const t = useTranslations("find.layers");
   const kind = useTranslations("find.townDeals.kinds");
+  const guessed = useTranslations("find")("inferred");
   return useMemo(
     () => ({
       // Looked up once: thousands of deals are worded with the same few words.
@@ -87,9 +88,9 @@ function useWords(): DealWords {
       land: t("land"),
       perArea: t("per.area"),
       lastYear: t("lastYear"),
-      guessed: t("guessed"),
+      guessed,
     }),
-    [t, kind],
+    [t, kind, guessed],
   );
 }
 

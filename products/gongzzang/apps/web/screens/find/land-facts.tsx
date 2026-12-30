@@ -128,7 +128,6 @@ function TownOnly({ id, pnu, read, land }: DealsProps) {
 function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTransaction }) {
   const t = useTranslations("find.parcel");
   const { push } = usePanelStack();
-  const { count, cancelled } = splitDeals(read);
   // 집이나 전월세만 있는 땅은 견줄 것이 없어요.
   const kind = soldAs(read);
   const town = useTown({ pnu }, kind ?? "land", {
@@ -141,7 +140,7 @@ function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTra
       title={t("deals")}
       side={
         <Text typography="caption" color="tertiary">
-          {t("dealsHere", { count, cancelled })}
+          {t("dealsHere", splitDeals(read).counted)}
         </Text>
       }
     >

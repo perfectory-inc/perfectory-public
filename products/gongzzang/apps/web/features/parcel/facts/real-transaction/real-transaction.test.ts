@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stopsWith } from "@/tests/stops";
-import { fetchRealTransaction, isInferred, lotOfPnu } from "./real-transaction";
+import { type Deal, fetchRealTransaction, isInferred, lotOfPnu } from "./real-transaction";
 
 vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
@@ -77,15 +77,14 @@ describe("real transaction edge", () => {
       schema_version: "foundation-platform.parcel_real_transaction_by_pnu.v1",
     };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(served)));
-    expect((await fetchRealTransaction(pnu))?.transactionTotal).toBe(2);
+    expect((await fetchRealTransaction(pnu))?.transactions).toHaveLength(2);
   });
 
-  it("requests the lane directly and returns the parcel's deals with their total", async () => {
+  it("requests the lane directly and returns the parcel's deals", async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json(document()));
     vi.stubGlobal("fetch", fetcher);
     const caller = new AbortController();
     const found = await fetchRealTransaction(pnu, caller.signal);
-    expect(found?.transactionTotal).toBe(2);
     expect(found?.transactions.map((d) => d.deal_date)).toEqual(["2098-02-01", "2097-11-03"]);
     expect(fetcher).toHaveBeenCalledWith(
       `https://catalog.example.test/v1/parcels/real-transaction/by-pnu/${pnu}`,
@@ -99,12 +98,14 @@ describe("real transaction edge", () => {
   });
 
   it("tells an inferred link apart", () => {
-    expect(isInferred("inferred_ownership_change")).toBe(true);
-    expect(isInferred("code_exact")).toBe(false);
-    expect(isInferred(null)).toBe(false);
+    const reached = (place_identity_grade: string | null): Deal =>
+      deal("2098-02-01", { place_identity_grade });
+    expect(isInferred(reached("inferred_ownership_change"))).toBe(true);
+    expect(isInferred(reached("code_exact"))).toBe(false);
+    expect(isInferred(reached(null))).toBe(false);
   });
 
-  it("carries a scored deal's tier, accuracy and bundle as the API serves them", async () => {
+  it("carries a scored deal's tier and bundle as the API serves them, and leaves its accuracy", async () => {
     const neighbour = "9999900000100050001";
     const scored = document();
     scored.real_transaction.transactions = [
@@ -119,12 +120,9 @@ describe("real transaction edge", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(scored)));
     const found = await fetchRealTransaction(pnu);
     const [linked] = found?.transactions ?? [];
-    expect([linked?.place_tier, linked?.place_accuracy, linked?.place_lots]).toEqual([
-      "linked",
-      0.9957,
-      [pnu, neighbour],
-    ]);
-    expect(isInferred("inferred_score")).toBe(true);
+    expect([linked?.place_tier, linked?.place_lots]).toEqual(["linked", [pnu, neighbour]]);
+    expect(linked).not.toHaveProperty("place_accuracy");
+    expect(linked && isInferred(linked)).toBe(true);
     expect(lotOfPnu(neighbour)).toBe("5-1");
     expect(lotOfPnu("9999900000203000000")).toBe("산 300");
   });

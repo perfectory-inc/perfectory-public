@@ -30,12 +30,9 @@ export const ParcelRealTransactionByPnuSchema = z.object({
       cancel_date: z.string().nullish(),
       place_identity_grade: z.string().nullish(),
       place_tier: z.string().nullish(),
-      place_accuracy: z.number().nullish(),
-      place_accuracy_state: z.string().nullish(),
       place_lots: z.array(z.string().regex(/^[0-9]{19}$/)).nullish(),
       place_candidate_count: z.number().int().nullish(),
     })),
     transactions_omitted: z.number().int(),
   }),
-  transaction_total: z.number().int().nullish(),
 });

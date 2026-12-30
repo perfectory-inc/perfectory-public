@@ -14,7 +14,11 @@ import {
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet, UNSAID } from "@/features/parcel/fact";
-import { type Deal, kindOf } from "@/features/parcel/facts/real-transaction/real-transaction";
+import {
+  type Deal,
+  isInferred,
+  kindOf,
+} from "@/features/parcel/facts/real-transaction/real-transaction";
 import { dayLabel } from "@/features/parcel/provider-values";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import {
@@ -48,6 +52,8 @@ type Dot = Point & {
   readonly day: string;
   /** 지분만 판 것. */
   readonly share: boolean;
+  /** 자리를 추정한 거래가 든 것. */
+  readonly inferred: boolean;
   readonly byBuilding?: number | undefined;
   readonly prices: readonly number[];
 };
@@ -79,18 +85,26 @@ function dotsOf(deals: readonly Deal[], kind: DealKind, basis: Basis): Dot[] {
     if (own !== basis || value === undefined || !day || amount == null) continue;
     const [, month = 1, date = 1] = day.split("-").map(Number);
     const key = `${day} ${say(value)} ${sold}`;
+    const same = dots.get(key);
     dots.set(key, {
       // 한 해의 자리는 그해 한가운데다.
       at: yearOf(deal) - 0.5 + (month - 1 + date / 31) / 12,
       value,
       day,
       share: sold === "share",
+      inferred: isInferred(deal) || same?.inferred === true,
       byBuilding,
-      prices: [...(dots.get(key)?.prices ?? []), amount * 10_000],
+      prices: [...(same?.prices ?? []), amount * 10_000],
     });
   }
   return [...dots.values()];
 }
+
+/** 그래프에 찍는 점과 그 이름. 추정한 자리의 거래가 들었으면 이름이 그렇다고 말한다. */
+const ownDots = (t: T, dots: Dot[]) => ({
+  name: t("own", { inferred: dots.some(({ inferred }) => inferred) ? "some" : "none" }),
+  of: drawnAt(dots),
+});
 
 /** 건수는 땅으로 나눈 것과 다를 때만 있다: 넓이가 빈 거래가 서로 다르다. */
 type Built = { readonly price: string; readonly count: number };
@@ -117,10 +131,15 @@ type Shown = {
   readonly counts: Point[];
 };
 
-/** 그 해나 점, 고르지 않았으면 마지막 해가 말하는 것. */
-function readout(t: T, picked: ChartPick | undefined, shown: Shown): Said | undefined {
+/** 그 해나 점, 고르지 않았으면 마지막 해가 말하는 것. `placed` 는 자리를 추정한 거래에 붙이는 말이다. */
+function readout(
+  t: T,
+  placed: string,
+  picked: ChartPick | undefined,
+  shown: Shown,
+): Said | undefined {
   const dot = picked && "dot" in picked ? shown.dots[picked.dot] : undefined;
-  if (dot) return dotSays(t, dot);
+  if (dot) return dotSays(t, placed, dot);
   if (picked && "at" in picked) return yearSays(t, picked.at, shown);
   const last = shown.line.at(-1);
   if (!last) return undefined;
@@ -145,7 +164,8 @@ const byBuildingIn = (shown: Shown, year: number): Built | undefined => {
   );
 };
 
-function dotSays(t: T, { day, value, share, prices, byBuilding }: Dot): Said {
+function dotSays(t: T, placed: string, dot: Dot): Said {
+  const { day, value, share, inferred, prices, byBuilding } = dot;
   return {
     title: t("ownOn", { day: dayLabel(day) }),
     price: say(value),
@@ -154,6 +174,7 @@ function dotSays(t: T, { day, value, share, prices, byBuilding }: Dot): Said {
       t("sold", { price: formatPrice(prices[0] ?? 0) }),
       prices.length > 1 && t("same", { count: prices.length }),
       share && t("share"),
+      inferred && placed,
     ],
   };
 }
@@ -275,6 +296,7 @@ function Drawn({
   small,
 }: ChartOf & { readonly drawn: [Basis, ...Basis[]]; readonly whole: Said | undefined }) {
   const t = useTranslations("find.dealsChart");
+  const placed = useTranslations("find")("inferred");
   const { kind } = town;
   const sold = own?.deals.filter((deal) => kindOf(deal) === kind) ?? [];
   const [chosen, setBasis] = useState(() => firstBasis(kind, sold));
@@ -297,7 +319,7 @@ function Drawn({
   const { from, to, long, seen } = within(all, period);
   const { line, dots, official, counts } = seen;
   const end = line.at(-1);
-  const said = picked || !whole ? readout(t, picked, seen) : whole;
+  const said = picked || !whole ? readout(t, placed, picked, seen) : whole;
   const turn = <Value,>(set: (value: Value) => void) => {
     return (value: Value) => {
       setPicked(undefined);
@@ -331,14 +353,14 @@ function Drawn({
           from={from}
           to={to}
           line={{ name: t("middle", { place }), of: drawnAt(line) }}
-          dots={{ name: t("own"), of: drawnAt(dots) }}
+          dots={ownDots(t, dots)}
           // 한 해뿐이면 선이 되지 않는다. 그 해를 고르면 글로 말한다.
           beside={{ name: t("official"), of: official.length > 1 ? drawnAt(official) : [] }}
           bars={{ name: t("count"), of: counts }}
           picked={picked}
           onPick={setPicked}
           say={(at) => {
-            const of = readout(t, { at }, seen);
+            const of = readout(t, placed, { at }, seen);
             if (!of) return "";
             const also = of.byBuilding && t("byBuilding", of.byBuilding);
             return [of.title, priceOf(t, of), also, ...of.notes].filter(Boolean).join(", ");
