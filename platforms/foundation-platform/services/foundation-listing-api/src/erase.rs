@@ -8,9 +8,11 @@
 //! nothing. One who left and may still come back is not asked for: until then what is theirs is only not seen.
 //!
 //! Then, whoever left, every listing whose newest version was closed longer ago than the store's kept kind's days
-//! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`, its versions with it. Before it, the erasure run asks `erase-owner --photos` for the photo keys
-//! only those listings name (`listing.photos_past_retention`, which changes nothing) and deletes them from the photo
-//! store and its copy, so a run that fails between leaves the listings for the next run.
+//! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`, its versions with it. Before all of it, the erasure run asks
+//! `erase-owner --photos`, which changes nothing, for the photo keys only those listings name
+//! (`listing.photos_past_retention`) and those the erased members uploaded that no listing names
+//! (`listing.photos_of_no_listing`), and deletes them from the photo store and its copy, so a run that fails between
+//! leaves the listings and the uploads for the next run.
 //!
 //! Last, every report decided longer ago than the reports' kept kind's days (`dispute_record`) leaves with its
 //! decision through `listing.listing_reports_past_retention`, and so does every report still waiting
@@ -47,8 +49,9 @@ pub struct EraseSettings {
     /// run passes: [`EXPIRES`] and [`REPORTS_EXPIRE`], each at most once and nothing else.
     #[arg(long = "keep", value_parser = kept)]
     pub keep: Vec<(String, u16)>,
-    /// Print only the photo keys the listings past their period alone name, as one JSON list, and change nothing.
-    #[arg(long, conflicts_with = "members")]
+    /// Print only the photo keys the listings past their period alone name, and those the members uploaded that no
+    /// listing names, as one JSON list, and change nothing.
+    #[arg(long)]
     pub photos: bool,
     /// Print only the photo keys a version the public sees names (the photos whose markers stay), as one JSON list,
     /// and change nothing: the erasure run deletes every other marker after it closes and deletes listings.
@@ -144,7 +147,7 @@ async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> an
 ///
 /// Past it is every listing closed
 /// longer ago than [`EXPIRES`]' days in `keep`, every report decided, or filed and never decided, longer ago than
-/// [`REPORTS_EXPIRE`]' days, and the members' photo upload counts.
+/// [`REPORTS_EXPIRE`]' days, and the members' photo uploads.
 ///
 /// # Errors
 /// `keep` does not name both kinds once and nothing else, or the store refuses a read or a write (a second run finishes
@@ -197,7 +200,7 @@ pub async fn erase_owners(
         .bind(&members)
         .execute(pool)
         .await
-        .context("ending the count of photo uploads")?;
+        .context("ending the photo uploads")?;
     let expired: Vec<Uuid> = sqlx::query_scalar("SELECT listing.listings_past_retention($1)")
         .bind(i32::from(days))
         .fetch_all(pool)
@@ -229,8 +232,20 @@ pub async fn photos_past_retention(
         .context("reading the photos of the listings past their period")
 }
 
+/// The photo keys `members` uploaded that no listing names and no one else uploaded, sorted; changes nothing.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn photos_of_no_listing(pool: &PgPool, members: &[Uuid]) -> anyhow::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT listing.photos_of_no_listing($1)")
+        .bind(members)
+        .fetch_one(pool)
+        .await
+        .context("reading the members' photos of no listing")
+}
+
 /// Runs `erase-owner`: connects as the eraser and closes the members' listings and deletes the listings past their
-/// period; with `--photos`, reads only their photo keys.
+/// period; with `--photos`, reads only the photo keys that leave with them.
 ///
 /// # Errors
 /// The store does not connect, or [`erase_owners`] fails.
@@ -239,7 +254,9 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<serde_json::Value> 
         .await
         .context("the listing store does not connect")?;
     if settings.photos {
-        return Ok(json!(photos_past_retention(&pool, &settings.keep).await?));
+        let mut photos = photos_past_retention(&pool, &settings.keep).await?;
+        photos.extend(photos_of_no_listing(&pool, &settings.members).await?);
+        return Ok(json!(photos));
     }
     if settings.shown_photos {
         let mut reads = pool.acquire().await?;

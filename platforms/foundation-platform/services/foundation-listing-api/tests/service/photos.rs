@@ -2,8 +2,8 @@
 
 use axum::http::StatusCode;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
-use foundation_listing_api::photo::counted;
-use serde_json::json;
+use foundation_listing_api::{erase::photos_of_no_listing, photo::counted};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::stage::{land_but, As, Stage, ERASER, LISTING};
@@ -39,6 +39,16 @@ async fn a_member_asks_for_so_many_photo_uploads_a_day() -> TestResult<()> {
     .await
 }
 
+fn photo(at: u32) -> String {
+    format!("media/listing-photo/sha256/{at:064}.webp")
+}
+
+/// A listing's fields with these photos.
+fn with(photos: &[u32]) -> Value {
+    let keys: Vec<String> = photos.iter().map(|at| photo(*at)).collect();
+    land_but(&json!({ "photos": keys }))
+}
+
 /// A listing names its writer's own uploads and what it had, whoever of its people put it there.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
@@ -52,13 +62,6 @@ async fn a_listing_names_its_writers_photos_and_those_it_had() -> TestResult {
         );
         let firm = stage.business(&[owner, partner]).await?;
         let elsewhere = stage.business(&[other]).await?;
-        let with = |photos: &[u32]| {
-            let keys: Vec<String> = photos
-                .iter()
-                .map(|at| format!("media/listing-photo/sha256/{at:064}.webp"))
-                .collect();
-            land_but(&json!({ "photos": keys }))
-        };
         let refused = (422, "photo_not_ready");
         let listing = stage.shown(owner, firm, &with(&[1])).await?;
 
@@ -110,6 +113,41 @@ async fn a_listing_names_its_writers_photos_and_those_it_had() -> TestResult {
                 status
             );
         }
+        Ok(())
+    })
+    .await
+}
+
+/// A photo in no listing leaves with who uploaded it, unless another uploaded the same file.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_photo_in_no_listing_leaves_with_who_uploaded_it() -> TestResult {
+    run_in_production_database("listing_photos_left", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let (leaver, stays) = (stage.member().await?, stage.member().await?);
+        let firm = stage.business(&[leaver]).await?;
+        let listing = stage.shown(leaver, firm, &with(&[1, 2])).await?;
+        stage.edit(leaver, listing, &with(&[1])).await?.ok()?;
+        stage.puts_up(leaver, &with(&[3, 4])).await?;
+        stage.puts_up(stays, &with(&[4, 5])).await?;
+        assert!(
+            counted(&stage.pool, leaver, Uuid::now_v7(), 9).await?,
+            "one that came to no photo"
+        );
+        let eraser = login(&stage.admin, ERASER).await?;
+        assert_eq!(
+            photos_of_no_listing(&eraser, &[]).await?,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            photos_of_no_listing(&eraser, &[leaver]).await?,
+            [photo(3)],
+            "an earlier version's stays too"
+        );
+        assert_eq!(
+            photos_of_no_listing(&eraser, &[leaver, stays]).await?,
+            [photo(3), photo(4), photo(5)]
+        );
         Ok(())
     })
     .await
