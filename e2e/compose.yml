@@ -62,7 +62,7 @@ services:
     <<: *service
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "${RUN}/edge.pem:/e2e/edge.pem:ro", "${RUN}/edge.key:/e2e/edge.key:ro", "${RUN}/tax:/e2e/tax:ro"]
-    environment: { ISSUER_HOST: "${ISSUER_HOST}", API_HOST: "${API_HOST}", WEB_HOST: "${WEB_HOST}", CONSOLE_HOST: "${CONSOLE_HOST}", R2_BUCKET: "${R2_BUCKET}", REGION: "${REGION}", MEMBER_KEYS_BUCKET: "${MEMBER_KEYS_BUCKET}", LEDGER_BUCKET: "${LEDGER_BUCKET}", MEMBER_PAPERS_BUCKET: "${MEMBER_PAPERS_BUCKET}", WORK_BUCKET: "${WORK_BUCKET}" }
+    environment: { ISSUER_HOST: "${ISSUER_HOST}", API_HOST: "${API_HOST}", WEB_HOST: "${WEB_HOST}", CONSOLE_HOST: "${CONSOLE_HOST}", R2_BUCKET: "${R2_BUCKET}", REGION: "${REGION}", MEMBER_KEYS_BUCKET: "${MEMBER_KEYS_BUCKET}", LEDGER_BUCKET: "${LEDGER_BUCKET}", MEMBER_PAPERS_BUCKET: "${MEMBER_PAPERS_BUCKET}", WORK_BUCKET: "${WORK_BUCKET}", COPY_BUCKET: "${COPY_BUCKET}" }
     ports: ["127.0.0.1:443:443"]
     networks:
       default:
@@ -81,11 +81,13 @@ services:
           - s3.${REGION}.amazonaws.com
           - secretsmanager.${REGION}.amazonaws.com
           - ssm.${REGION}.amazonaws.com
+          - states.${REGION}.amazonaws.com
           - api.cloudflare.com
           - ${MEMBER_KEYS_BUCKET}.s3.${REGION}.amazonaws.com
           - ${LEDGER_BUCKET}.s3.${REGION}.amazonaws.com
           - ${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
           - ${WORK_BUCKET}.s3.${REGION}.amazonaws.com
+          - ${COPY_BUCKET}.s3.${REGION}.amazonaws.com
 
   zitadel:
     <<: *service
@@ -240,7 +242,7 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS: s3://${MEMBER_KEYS_BUCKET}/members/
       FOUNDATION_PLATFORM_MEMBER_API_PAPERS: s3://${MEMBER_PAPERS_BUCKET}/papers/
       FOUNDATION_PLATFORM_MEMBER_API_LISTING_CALLER: ${SECRET:?run.sh sets it}
-      FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/erasure/
+      FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/${LEDGER_PREFIX}
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL: http://zitadel:8080
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_TOKEN: ${MEMBER_LINK_TOKEN:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_ORGANIZATION: ${MEMBER_ORG_ID:-}
@@ -269,7 +271,7 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY: ${LOOKUP_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS: s3://${MEMBER_KEYS_BUCKET}/members/
       FOUNDATION_PLATFORM_MEMBER_API_PAPERS: s3://${MEMBER_PAPERS_BUCKET}/papers/
-      FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/erasure/
+      FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/${LEDGER_PREFIX}
       DATA_GO_KR_SERVICE_KEY: ${SECRET:?run.sh sets it}
   listing-api:
     <<: *service
@@ -290,13 +292,13 @@ services:
       FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: https://${API_HOST}
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR: r2-vend
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS: listing_photos
-  # The daily standing run as Dagster runs it: its asset, from the code location's own definitions.
-  standing:
+  # A daily asset as Dagster runs it, from the code location's own definitions: `once asset --select 'key:"…"'`.
+  asset:
     <<: *service
     profiles: [once]
     image: e2e-code-location:local
     # Compute logs as deployed (orchestration/deploy/dagster.yaml): captured, a step's own lines never reach the output.
-    command:
+    entrypoint:
       - sh
       - -c
       - |
@@ -304,11 +306,22 @@ services:
         telemetry: {enabled: false}
         compute_logs: {module: dagster._core.storage.noop_compute_log_manager, class: NoOpComputeLogManager}
         YAML
-        exec dagster asset materialize --module-name foundation_dagster.definitions --select 'key:"members/standing"'
+        exec dagster asset materialize --module-name foundation_dagster.definitions "$$@"
+      - --
     environment:
       <<: [*trust, *aws]
       AWS_CA_BUNDLE: /e2e/ca.pem
       DAGSTER_HOME: /tmp/dagster
+  # What starts the task that deletes the erased members' users (infra/aws privacy.tf), beside the Zitadel here.
+  launcher:
+    <<: *service
+    image: e2e-code-location:local
+    command: [python, /e2e/launcher.py]
+    volumes: ["./launcher.py:/e2e/launcher.py:ro"]
+    environment:
+      ZITADEL_URL: http://zitadel:8080
+      ISSUER_HOST: ${ISSUER_HOST}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?run.sh sets it}
   # What a deploy asks last, by the same script (infra/aws gongzzang_sign_in_proof): a load member signs in, answers the
   # terms, reads, uploads a photo, is refused a listing and signs out. Its times are the runner's, so no threshold holds.
   member-steps:

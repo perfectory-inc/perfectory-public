@@ -5,7 +5,8 @@
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "scripts": {
-    "test": "playwright test",
+    "test": "playwright test --project chrome iphone back",
+    "test:leave": "playwright test --project leave",
     "test:screens": "playwright test --config screens.config.ts"
   },
   "devDependencies": {
