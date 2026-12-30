@@ -15,6 +15,7 @@ OWN_POLICY = {
     contract()["state"]["bucket"]: ("data.aws_iam_policy_document.state", BASE),
     contract()["trail"]["bucket"]: ("data.aws_iam_policy_document.trail_bucket", ROOT_STACK),
     contract()["member_api"]["contact_keys"]["bucket"]: ("data.aws_iam_policy_document.member_keys_guard", ROOT_STACK),
+    contract()["gongzzang_app"]["kept_static"]["bucket"]: ("data.aws_iam_policy_document.kept_static", ROOT_STACK),
 }
 
 
@@ -41,6 +42,15 @@ class TlsOnly(unittest.TestCase):
                            if {"test": "Bool", "variable": "aws:SecureTransport", "values": ["false"]} in each.get("condition", [])]
             self.assertEqual((statement["effect"], statement["actions"], len(statement["resources"])), ("Deny", ["s3:*"], 2), document)
             self.assertEqual(statement["principals"], [{"type": "*", "identifiers": ["*"]}], document)
+
+    def test_the_web_s_static_files_are_read_by_this_account_s_front_alone(self) -> None:
+        policy = statements("data.aws_iam_policy_document.kept_static", ROOT_STACK)
+        self.assertEqual(set(policy), {"TheFrontReadsTheFiles", "TlsOnly"})
+        read = policy["TheFrontReadsTheFiles"]
+        self.assertEqual((read["actions"], read["principals"]), (["s3:GetObject"], [{"type": "Service", "identifiers": ["cloudfront.amazonaws.com"]}]))
+        self.assertEqual(read["condition"], [{"test": "ArnLike", "variable": "aws:SourceArn", "values": ["arn:aws:cloudfront::${local.account}:distribution/*"]}])
+        block = body("aws_s3_bucket_public_access_block.kept_static", ROOT_STACK)
+        self.assertEqual({value for key, value in block.items() if key != "bucket"}, {True})
 
 
 if __name__ == "__main__":

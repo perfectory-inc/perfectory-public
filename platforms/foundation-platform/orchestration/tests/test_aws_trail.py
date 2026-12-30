@@ -60,12 +60,14 @@ class TheTrail(unittest.TestCase):
         # CI role may write (the ceiling refuses s3:PutBucketPolicy), on a bucket that is not the layer's; and the other
         # buckets' TLS rule for the same reason (tls-only.tf, test_aws_tls_only). The members' papers' bucket is made there
         # too, so it never stands without that rule or open to the public (keep.tf holds both); its other
-        # settings are infra/aws's.
+        # settings are infra/aws's. And the web's static files' bucket, whose policy lets the front read it (kept-static.tf).
         made = aws_stack.stack(ROOT_STACK)["resource"]
         for kind, blocks in made.items():
             if kind.startswith("aws_s3_bucket"):
-                beside = {"aws_s3_bucket_policy": {"member_keys_guard", "tls_only"}, "aws_s3_bucket": {"member_papers"},
-                          "aws_s3_bucket_public_access_block": {"member_papers"}}
+                beside = {"aws_s3_bucket_policy": {"member_keys_guard", "tls_only", "kept_static"},
+                          "aws_s3_bucket": {"member_papers", "kept_static"},
+                          "aws_s3_bucket_public_access_block": {"member_papers", "kept_static"},
+                          "aws_s3_bucket_lifecycle_configuration": {"kept_static"}}
                 self.assertEqual(set(blocks), {"trail"} | beside.get(kind, set()), kind)
         self.assertEqual(set(made["aws_cloudtrail"]), {"management"})
 
