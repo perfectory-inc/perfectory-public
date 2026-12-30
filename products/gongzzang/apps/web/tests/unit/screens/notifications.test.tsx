@@ -255,6 +255,24 @@ describe("the notifications", () => {
     expect(screen.getByText(T.said.listing_rejected.title)).toBeInTheDocument();
   });
 
+  it("look read before the service has answered", async () => {
+    news = [one("listing_rejected")];
+    let answer = () => {};
+    answerPlatform((call) => {
+      if (call === "GET /me/notifications?limit=200") return Response.json(news);
+      if (call === "POST /me/notifications/read")
+        return new Promise<Response>((done) => {
+          answer = () => done(new Response(null, { status: 204 }));
+        });
+      return undefined;
+    });
+    open();
+    await screen.findByText(T.said.listing_rejected.title);
+    press(T.readAll);
+    await waitFor(() => expect(screen.queryByRole("button", { name: T.readAll })).toBeNull());
+    answer();
+  });
+
   it("say when there are none", async () => {
     news = [];
     open();
