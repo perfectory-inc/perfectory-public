@@ -2,9 +2,9 @@
 text (korean-pii-e5-base, MIT).
 
 A page it closes no one looks at again, so it says too much rather than too little (2026-12-31):
-- a page of a sale's paper with a name on it (`names_someone`): of 2,400 pages of appraisals known to name no one it closes
-  8.5%, and with the rules 787 of 800 made-up pages that name who rents or uses a place;
-- a page of a notice that lists people (`lists_people`): of 2,553 excerpts known to list no one it closes 68, and with the
+- a page of a sale's paper with a name on it (`names_someone`): of 900 pages of appraisals known to name no one it closes
+  73, and with the rules 787 of 800 made-up pages that name who rents or uses a place;
+- a page of a notice that lists people (`lists_people`): of 2,553 excerpts known to list no one it closes 77, and with the
   rules 378 of 400 made-up lists.
 """
 
@@ -26,9 +26,11 @@ SURE = 0.7
 # An appraiser signs what they wrote.
 _OFFICE = r"(?:감정평가사|평가사|심사자|심사역|지사장|사무소장)"
 # A notice names who develops a complex, each company with its head, and that is told everyone: the names on a line that says
-# so and in the table under it, up to a line that heads a list of others.
-_HEADS = re.compile("대표(?!전화|번호|지번|필지|토지|적)")
-_OTHERS = re.compile("성명|이름|소유자|공유자|권리자|점유자|대상자|보상|지번|소재지")
+# so and in the table under it, up to a line that heads a list of others. Who owns or uses a place is never one of them.
+_COMPANY, _HEAD = "(?:회사|법인|업체|기업|시행자|상호)", "대표(?!전화|번호|연락처|지번|필지|토지|적)"
+_HEADS = re.compile(f"대표(?:이사|자)|{_COMPANY}.*{_HEAD}|{_HEAD}.*{_COMPANY}")
+_PARTIES = re.compile("소유자|공유자|권리자|점유자|대상자|보상")
+_OTHERS = re.compile("성명|이름|지번|소재지")
 # What a notice is full of and the model takes for names: a city, a county, their heads and their notices, and a company.
 _NO_PERSON = re.compile(r"(?:시|군|시장|군수|[시군]고시?|일원)$|주식회사|건설|산업|정밀")
 # Two names are a list; one may be the mayor's.
@@ -51,7 +53,9 @@ def _heads_a_company(name: str, text: str) -> bool:
     is_of_heads, said = False, []
     for line in text.splitlines():
         line = re.sub(r"\s+", "", line)
-        if _HEADS.search(line):
+        if _PARTIES.search(line):
+            is_of_heads = False
+        elif _HEADS.search(line):
             is_of_heads = True
         elif _OTHERS.search(line):
             is_of_heads = False
@@ -67,13 +71,14 @@ def names(text: str) -> set[str]:
 
 
 def is_a_person(word: str, text: str) -> bool:
-    """Whether what the model calls a person is a word, and not of someone who stands on the page by their office."""
-    name, whole, lines = (re.sub(space, "", part) for space, part in ((r"\s+", word), (r"\s+", text), (r"[^\S\n]+", text)))
+    """Whether what the model calls a person is a word, and stands somewhere on the page without an office beside it."""
+    name, lines = re.sub(r"\s+", "", word), re.sub(r"[^\S\n]+", "", text)
     if not re.search("[가-힣A-Za-z]{2}", name):
         return False
-    name = re.escape(name)
-    # A form has the office over the name; an office under a name is the next one's.
-    return not (re.search(rf"{_OFFICE}[:()]*{name}", whole) or re.search(rf"{name}(?:씨|님)?{_OFFICE}", lines))
+    signer = re.escape(name)
+    # On another line it is theirs only where a form has the office alone over the name alone.
+    form = rf"^{_OFFICE}[:()]*\n+{signer}(?:\(?인\)?)?$"
+    return name not in lines or name in re.sub(rf"{form}|{_OFFICE}[:()]*{signer}|{signer}(?:씨|님)?{_OFFICE}", " ", lines, flags=re.MULTILINE)
 
 
 def words(text: str, pieces: Iterable[tuple[tuple[int, int], float]], least: float = 0.02) -> list[tuple[str, float]]:
