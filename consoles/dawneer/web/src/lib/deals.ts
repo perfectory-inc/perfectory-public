@@ -2,17 +2,17 @@
 import { formatAreaM2, formatDay, formatPriceKrw, koreaToday } from "@perfectory/korean";
 import type { BadgeColor } from "@perfectory/ui";
 
-import {
-  ApiError,
-  type Deal,
-  type DealCard,
-  type DealClosing,
-  type DealConditions,
-  type DealStep,
+import type {
+  Deal,
+  DealCard,
+  DealClosing,
+  DealConditions,
+  DealStep,
 } from "../api/client";
 import { CATEGORY_LABEL } from "./listingReview";
 import type { NameOf } from "./regions";
 import type { StaffNameOf } from "./staffNames";
+import { noRight, refusal, type Words } from "./refusal";
 
 export const DEAL_STATUS: Record<Deal["status"], [label: string, color: BadgeColor]> = {
   received: ["접수됨", "yellow"],
@@ -281,6 +281,7 @@ const REASON: Record<string, string> = {
   already_entrusted: "다른 의뢰가 이미 파는 매물입니다.",
   wrong_stage: "지금 단계에서는 적을 수 없습니다. 의뢰를 맡았는지, 매매 계약을 적었는지 확인하세요.",
   called_too_few: "서로 다른 날 세 번 전화한 기록이 있어야 이 이유로 끝낼 수 있습니다.",
+  no_such_listing: "없는 매물입니다.",
   version_changed: "그 사이에 의뢰가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 누르세요.",
 };
 
@@ -297,12 +298,14 @@ export const LISTING_REASON: Record<string, string> = {
 };
 
 /** What a refused look or act on a request means to staff; `here` says it for one act where the common words mislead. */
-export function dealRefusal(error: Error, here: Record<string, string> = {}): string {
-  if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
-  const why = here[error.reason ?? ""] ?? REASON[error.reason ?? ""];
-  if (why) return why;
-  if (error.status === 403) return "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요.";
-  if (error.status === 404) return error.reason === "no_such_listing" ? "없는 매물입니다." : "없는 의뢰입니다.";
-  if (error.status === 422) return "적은 글이 너무 길거나 날짜가 맞지 않습니다.";
-  return "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
-}
+export const dealRefusal = (error: Error, here: Words = {}): string =>
+  refusal(error, {
+    ...REASON,
+    403: "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요.",
+    404: "없는 의뢰입니다.",
+    422: "적은 글이 너무 길거나 날짜가 맞지 않습니다.",
+    ...here,
+  });
+
+/** What a refused look at the requests means to staff: more than those who act on them may look. */
+export const dealUnread = (error: Error): string => dealRefusal(error, { 403: noRight("의뢰를 볼") });

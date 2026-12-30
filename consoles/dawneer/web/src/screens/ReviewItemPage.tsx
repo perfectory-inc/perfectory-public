@@ -17,6 +17,7 @@ import {
   legalDongRuleLabel,
   levelLabel,
   lineageRefusal,
+  lineageUnread,
   lotsSeen,
   OUTCOME_LABEL,
   officialHistoryLabel,
@@ -106,7 +107,7 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
     return (
       <Stack as="section" gap="16">
         {back}
-        <Failed title="항목을 불러오지 못했습니다" why={lineageRefusal(item.error)} query={item} />
+        <Failed title="항목을 불러오지 못했습니다" why={lineageUnread(item.error)} query={item} />
       </Stack>
     );
   if (item.isPending)
