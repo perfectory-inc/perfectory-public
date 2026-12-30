@@ -192,11 +192,11 @@ resource "aws_vpc_security_group_egress_rule" "catalog" {
   for_each = {
     https    = { port = 443, cidr = "0.0.0.0/0", group = null }
     database = { port = 5432, cidr = null, group = local.database.security_group }
-    authz    = { port = local.authz.grpc_port, from = local.authz.plain_grpc_port, cidr = null, group = aws_security_group.authz.id }
+    authz    = { port = local.authz.grpc_port, cidr = null, group = aws_security_group.authz.id }
   }
   security_group_id            = aws_security_group.catalog.id
   ip_protocol                  = "tcp"
-  from_port                    = lookup(each.value, "from", each.value.port)
+  from_port                    = each.value.port
   to_port                      = each.value.port
   cidr_ipv4                    = each.value.cidr
   referenced_security_group_id = each.value.group
