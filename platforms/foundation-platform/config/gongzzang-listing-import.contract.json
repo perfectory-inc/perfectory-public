@@ -54,6 +54,13 @@
     "isPriceNegotiable": "price_negotiable",
     "isMoveInDateNegotiable": "move_in_negotiable"
   },
+  "renamed_options": {
+    "DIRECTION": "directions",
+    "SEWAGE_TREATMENT_METHOD": "sewageTreatmentMethods",
+    "VEHICLE_ACCESS": "vehicleAccessTypes",
+    "WAREHOUSE_PURPOSE": "warehousePurposes"
+  },
+  "renamed_options_reason": "The old database names an option in upper case, most behind the asset's kind (BUILDING_CONTRACT_POWER_KW, UNIT_DIRECTION); its API answers it in camelCase without the kind (contractPowerKw), and these four by another word. So read, each name the copy holds is one name of the API and no two are the same one. A name our contract does not know is refused by its name.",
   "lowercased": [
     "asset_type",
     "building_register_type",
