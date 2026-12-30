@@ -8,7 +8,7 @@ holding the two .geojsons:
                           parcels; no --full-detail, no feature filter)
   joined.pmtiles          tile-join of the two: 21 tiles, 8 of them in both partitions
 
-joined.pmtiles is the takeover's evidence and is frozen: nothing runs tile-join after ADR-0613.
+joined.pmtiles is the takeover's evidence and is frozen: nothing runs tile-join any more.
 If the pinned tippecanoe changes, bake a and b again with the first two commands below and keep holding the
 merge to the features of the two (the test's other assertions), not to a new tile-join output.
 

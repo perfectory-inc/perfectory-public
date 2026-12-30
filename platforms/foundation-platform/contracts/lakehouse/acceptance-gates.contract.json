@@ -1,7 +1,6 @@
 {
-  "$comment": "The acceptance gates: every bound that accepts or refuses data, declared once. One entry is one ODCS v3.1.0 DataQuality object (type custom, engine foundation): `description` says what the gate measures, `businessImpact` what a failure does, `authoritativeDefinitions` the decision, and `implementation` its numbers. `implementation.thresholds.<name>` compares a measured value by one ODCS operator (mustBeLessThan, mustBeLessOrEqualTo, mustBeGreaterThan, mustBeGreaterOrEqualTo); `implementation.arguments.<name>` is a parameter of the measure (a floor, a minimum sample). Every number carries its `unit` and its `reason`: the measurement it was set from, or, when none was recorded, the commit that set it and `measured: false`. `implementation.evaluatedBy` names the files that read the gate by its id; the gate is judged there, in the run, before anything is written (a run refuses), and a Dagster asset check of that id shows it. Readers: acceptance_gates.py (orchestration/foundation_dagster) and foundation_publisher_core::acceptance_gates. The semgrep rule acceptance-gate-numbers-come-from-the-list refuses a bound written as a number in that code.",
+  "$comment": "The acceptance gates: every bound that accepts or refuses data, declared once. One entry is one ODCS v3.1.0 DataQuality object (type custom, engine foundation): `description` says what the gate measures, `businessImpact` what a failure does, and `implementation` its numbers. `implementation.thresholds.<name>` compares a measured value by one ODCS operator (mustBeLessThan, mustBeLessOrEqualTo, mustBeGreaterThan, mustBeGreaterOrEqualTo); `implementation.arguments.<name>` is a parameter of the measure (a floor, a minimum sample). Every number carries its `unit` and its `reason`: the measurement it was set from, or, when none was recorded, the commit that set it and `measured: false`. `implementation.evaluatedBy` names the files that read the gate by its id; the gate is judged there, in the run, before anything is written (a run refuses), and a Dagster asset check of that id shows it. Readers: acceptance_gates.py (orchestration/foundation_dagster) and foundation_publisher_core::acceptance_gates. The semgrep rule acceptance-gate-numbers-come-from-the-list refuses a bound written as a number in that code.",
   "schema_version": "foundation-platform.acceptance_gates.v1",
-  "decision": "ADR-0647",
   "gates": [
     {
       "id": "parcel_source_resolution",
@@ -12,12 +11,6 @@
       "severity": "warning",
       "description": "Of a parcel source's current Silver rows, the share with a pnu, against the check's previous evaluation (read from Dagster's event log); and the rows that became unresolved beyond what the previous unresolved rows and the rows added since, at the previous rate, explain.",
       "businessImpact": "The Dagster asset check fails (WARN, not blocking: a source's resolved rows always serve) and pages through Alertmanager once per table, held a day.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0288"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/orchestration/foundation_dagster/table_health.py"
@@ -65,16 +58,6 @@
       "severity": "error",
       "description": "Of an export's rows that name a lot the provider did not mask (not a block or provisional lot), the share that found no current parcel; read only when enough such lots were read.",
       "businessImpact": "Above the bound the load lands its rows and then fails, so the broken link is seen.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0349"
-        },
-        {
-          "type": "decision",
-          "url": "ADR-0469"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs"
@@ -100,16 +83,6 @@
       "severity": "error",
       "description": "Of a Gold versions table's current rows (the whole table, or one 시도 of a by-PNU kind), the share of keys one commit changes, when neither the code that builds the table nor the rule the rows of an input it reads were written by moved since. A key whose document moved on to a later reference period (base_date, or base_year with base_month) and holds no fewer periods is not counted: a price published once a year changes every document at once.",
       "businessImpact": "The build stops before anything is appended; a code version or an input's rule that moved is recorded instead and explains a change of any size, once.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0346"
-        },
-        {
-          "type": "decision",
-          "url": "ADR-0564"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
@@ -155,20 +128,6 @@
       "severity": "error",
       "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it, and a table built anew on a branch is held to it, whole and by 시도, at the step that would make it the served one (lakehouse-rebuild-publish): to the threshold <table>@<branch> when the loss of that one rebuild is explained, else to the table's. The search's served files (the names' snapshot, and the copy's parcels and places) are held to the bound of the table each is read from, against the file they would replace.",
       "businessImpact": "A rebuild past it is refused before it writes, and the served Gold stays: an input that lost a region or a broken join never reaches the bake.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0139"
-        },
-        {
-          "type": "decision",
-          "url": "ADR-0193"
-        },
-        {
-          "type": "decision",
-          "url": "ADR-0564"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
@@ -252,16 +211,6 @@
       "severity": "error",
       "description": "The share of the units (the row key's first column) with current rows that a release would leave with fewer records than they hold, or none. The publisher's compare append counts it over every compare bucket and refuses the release before its one commit. The verdict also shows how many records the release gives another content (`rewritten_records`, `rewritten_share`), which no bound judges yet.",
       "businessImpact": "A price vintage loaded in part never replaces one that has the records: the table keeps the rows it holds.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0185"
-        },
-        {
-          "type": "decision",
-          "url": "ADR-0190"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/release_compare_stage.rs"
@@ -289,12 +238,6 @@
       "severity": "error",
       "description": "Every table that carries served sections (the host panel of a by-PNU kind line, and each kind's table): per section and per 시도 (the one its place was born in), and over the whole table, a panel's share of PNUs whose section is non-empty, or a kind table's count of them, may fall by at most this share of what the served snapshot has. A region may lose the larger of this share and noise_sigmas (the parcel_source_resolution gate's) square roots of its own served count, so a small 시도 is held to its own noise and one emptied is refused. The publisher's versions commits (gold_versions_commit) refuse a build past it before it writes. The auctions' tables are not listed: their documents are of the places of the Silver current set, so a round the source took off its list leaves by rule, and they are held to those places themselves (kind_versions_stage input_places_check).",
       "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0272"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_commit.rs"
@@ -331,12 +274,6 @@
       "severity": "error",
       "description": "The 법정동 전체 표 code.go.kr answers (every code, current and abolished): how far it shrank from the last accepted table, reported on every run with its rows (`rows`, `previous_rows`). The table lists abolished codes too, so it only grows; a smaller one is a broken response, not a real change, and so is an empty one. The collection refuses either before anything is staged. With no accepted table only an empty one is refused: until 2026-12-18 a fixed floor (53,403 rows measured 2026-10-04 less about 6%) held the first run too, and no run measured it again.",
       "businessImpact": "A broken response would retire every code it misses; refused, the accepted table stays.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0143"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/legal_dong_table.rs"
@@ -363,12 +300,6 @@
       "severity": "error",
       "description": "The 지번 step of the legal-dong pairing reads each edition's parcels with their area from the boundary; a boundary that is not a polygon cannot be the same land, so the step skips and counts it (reported per edition). Of an edition's rows read, the share skipped this way.",
       "businessImpact": "Past it the column is wrong, not a few rows, and pairs would be judged on missing land: the run is refused.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0144"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_pairing_stage.rs"
@@ -395,16 +326,6 @@
       "severity": "error",
       "description": "An edition of a data.go.kr file may hold at most this share fewer rows than the current rows of its Silver table (the registered factory: than the newest edition it loaded; a file that is one month each: than the newest month the table holds). A table with no current row judges no shrink. The publisher's file data and registered factory Silver loads judge every edition before they write, and report every verdict with the edition's rows (`rows`, `previous_rows`), so each run measures the file again. Until 2026-12-18 a second gate also held each file to a fixed floor, its first edition's rows less about 10%, measured once; this gate, against the table's own rows, replaced it.",
       "businessImpact": "A refused edition loads nothing and is named by its run (the lane's check load_clean); the Silver table keeps the rows it holds, and the run's other files load.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0280"
-        },
-        {
-          "type": "decision",
-          "url": "ADR-0401"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs"
@@ -446,12 +367,6 @@
       "severity": "warning",
       "description": "Per 시도 a parcel profile build loads, the served parcels whose PNU (the one code their place stands under now in the place registry) has a 법정동 code the newest silver.legal_dong_code does not hold: their documents carry no legal_dong, and the screen shows a raw code. Counted over every served parcel of the 시도, not only the keys a partial run rebuilds; reported with how many show another 동 than the one their place was born under (relabelled).",
       "businessImpact": "The Dagster asset check fails (WARN, not blocking: the documents serve as built) and is the lane's incident, so a number of no known 동 is said where the profile is built, not found by a person whose screen showed a raw code.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0646"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/dataset_stage.rs"
@@ -478,12 +393,6 @@
       "severity": "error",
       "description": "Per 시도 (the PNU's first two digits), the share of the current parcels of the search's served copy whose place no current row of gold.parcel_marker gives a point. A copy past it is not left, and the last one serves.",
       "businessImpact": "A renumbered 시도 whose parcels lose their points is refused: a parcel without one is on no map and in no nearby search, and a listing on it is left off the map, with nothing said.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0646"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"
@@ -575,12 +484,6 @@
       "severity": "error",
       "description": "Of a Lakekeeper table's current rows (its contract's current_rows_sql), the keys two or more rows share: the contract's current-row key, or in a table that keeps every row tied as newest, the whole row. Declared on every table by its data contract (duplicateValues), judged after each load that changed it.",
       "businessImpact": "The Dagster asset check fails with ERROR: it blocks what reads the table, on any shared key, new or there already (no tier for old ones, coordinator 2026-12-16). A key shared by two versions of one read (a re-derivation) is told apart by the version order, which ends with what the commit stamps (lakehouse-domain current_rows version_order).",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0609"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/orchestration/foundation_dagster/table_health.py"
@@ -604,12 +507,6 @@
       "severity": "error",
       "description": "Of a Lakekeeper table's current rows per 시도 (the first two digits of its code column; the table as one group without one), the rows each lost against the check's previous evaluation, read from Dagster's event log; a 시도 the official code change table renumbered counts under its new code, and rows without a code that a load gave one are not lost. Declared on every table by its data contract, judged after each load that changed it.",
       "businessImpact": "The Dagster asset check fails with ERROR: it blocks, so nothing downstream reads a load that lost a region's rows.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0609"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/orchestration/foundation_dagster/table_health.py"
@@ -640,12 +537,6 @@
       "severity": "warning",
       "description": "Of an industrial-complex export's complexes that ILIS lists parts of (silver.industrial_complex.parent_official_complex_code, official or inferred from the code scheme), those whose official area differs from the sum of their parts' official areas, counted where the complex and every part state an area. The Silver load judges every export over all its complexes, before it stages anything.",
       "businessImpact": "The Dagster asset check fails (WARN, not blocking: the rows load as built) and is the lane's incident, so a part the code-scheme rule gave the wrong complex, or a tree ILIS changed, is said where the tree is loaded and not found by a list that counts a complex twice.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0329"
-        }
-      ],
       "implementation": {
         "evaluatedBy": [
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/industrial_complex_silver_stage.rs"

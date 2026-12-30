@@ -791,7 +791,7 @@ mod tests {
         for excluded in ["frst_regist_de", "rent_hsmp_se_code"] {
             assert!(
                 !REQUIRED_HEADERS.contains(&excluded) && !OPTIONAL_HEADERS.contains(&excluded),
-                "{excluded} is read despite root ADR-0044"
+                "{excluded} is read"
             );
         }
     }

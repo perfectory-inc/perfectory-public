@@ -25,8 +25,6 @@ DATA_RELATION = "feeds"
 RESOLVER_VIA = {
     "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs",
 }
-# A decision is named by its id: the root ADR-NNNN or a frozen area sequence (GZ-ADR-NNNN ...).
-DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
 # The stable place id is the join key of every parcel source. A Gold of parcels that a resolver-placed Silver
 # feeds carries `place_id`, read by a feeds edge from the door of the place, or from the bridge while its key is the PNU.
 # 2026-11-11 (read-only): no Gold carried one, so a join across a 법정동 code change fell back to the PNU.
@@ -223,9 +221,6 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         if verdict not in COLLECTION_VERDICTS:
             problems.append(f"unknown collection_decision verdict: {slug}")
             continue
-        adr = decision.get("decision", "")
-        if not (isinstance(adr, str) and DECISION_ID.fullmatch(adr)):
-            problems.append(f"collection_decision names no decision record: {slug}")
         if not str(decision.get("reason_ko", "")).strip():
             problems.append(f"collection_decision gives no reason: {slug}")
         if any(slug in (e.get("source_slugs") or []) and e["status"] in {"implemented", "partial"}
@@ -267,7 +262,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
             problems.append(f"edge via: {edge['id']}")
         else:
             for step in via:
-                if step not in commands and not DECISION_ID.fullmatch(step) and not (root / step).is_file():
+                if step not in commands and not (root / step).is_file():
                     problems.append(f"unknown via {step!r}: {edge['id']}")
         source = by_id[edge["from"]]
         target = by_id[edge["to"]]
