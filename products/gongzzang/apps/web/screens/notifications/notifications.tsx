@@ -1,11 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import {
-  type Notification,
-  readAllNotifications,
-  readNotification,
-} from "@perfectory/platform/member";
+import type { Notification } from "@perfectory/platform/member";
 import { notificationsOptions } from "@perfectory/platform/member/query";
 import {
   List,
@@ -18,11 +14,11 @@ import {
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { notificationsRead } from "@/lib/data/notifications";
+import { useReadNotifications } from "@/lib/data/notifications";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Failed } from "../find/listing-list";
@@ -48,14 +44,11 @@ export function NotificationsScreen(): React.ReactElement {
 
 function NotificationsPanel() {
   const t = useTranslations("notifications");
-  const queryClient = useQueryClient();
   const wayOut = useWayOut(undefined, ROUTES.listings.index);
   const news = useQuery(notificationsOptions({ query: { limit: MOST } }));
-  const readAll = useMutation({
-    mutationFn: () => readAllNotifications(),
-    onSuccess: () => notificationsRead(queryClient),
-    onError: () => toast(t("readFailed"), { done: false }),
-  });
+  const read = useReadNotifications();
+  const readAll = () =>
+    read.mutate(null, { onError: () => toast(t("readFailed"), { done: false }) });
   const all = news.data ?? [];
   const now = Date.now();
   const items: PanelCard[] = news.isLoadingError
@@ -74,7 +67,7 @@ function NotificationsPanel() {
       {...wayOut}
       actions={
         all.some(({ read_at }) => read_at === null) && (
-          <TextButton size="body-small" color="neutral" onPress={() => readAll.mutate()}>
+          <TextButton size="body-small" color="neutral" onPress={readAll}>
             {t("readAll")}
           </TextButton>
         )
@@ -94,14 +87,10 @@ function Group({
   readonly now: number;
 }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
   const saidOf = useSaid();
   const whenOf = useWhen();
   // 못 적었으면 다음에 또 새 소식으로 보일 뿐이에요.
-  const read = useMutation({
-    mutationFn: (notification_id: string) => readNotification({ path: { notification_id } }),
-    onSuccess: () => notificationsRead(queryClient),
-  });
+  const read = useReadNotifications();
   return (
     <Stack gap="4">
       <Text as="h3" typography="caption" color="tertiary" strong>
