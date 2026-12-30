@@ -31,6 +31,11 @@ class SecondLookTest(unittest.TestCase):
         self.assertTrue(found("감정평가사 임꺽정, 101호 홍길동", ("홍길동", 0.99)))
         self.assertFalse(found("감정평가사\n홍 길 동", ("홍 길 동", 0.99)))
         self.assertTrue(found("101호 임꺽정\n감정평가사 홍길동", ("임꺽정", 0.99), ("홍길동", 0.99)))
+        self.assertFalse(found("감정평가사\n\n홍 길 동 (인)", ("홍 길 동", 0.99)))
+        # An office at the end of one line is not of the name that starts the next, nor of the same name elsewhere.
+        self.assertTrue(found("홍길동 감정평가사\n임꺽정 101호", ("홍길동", 0.99), ("임꺽정", 0.99)))
+        self.assertTrue(found("감정평가사 홍길동\n101호 홍길동", ("홍길동", 0.99)))
+        self.assertTrue(found("감정평가사 홍길\n동", ("홍길\n동", 0.99)))
         # The head of a shop is a person of it, and what the shop does is no office.
         self.assertTrue(found("101호 홍길동 법무사", ("홍길동", 0.99)))
         self.assertTrue(found("대표자 홍길동", ("홍길동", 0.99)))
@@ -48,6 +53,8 @@ class SecondLookTest(unittest.TestCase):
         heads = "회사명 대 표 자\n가상 홍길동\n모의 임꺽정"
         self.assertFalse(listed(heads, "홍길동", "임꺽정"))
         self.assertTrue(listed("대표전화 02-0000-0000\n가상 홍길동\n모의 임꺽정", "홍길동", "임꺽정"))
+        for head in ("대표소유자", "공유자 대표 성명", "공유자 대표자", "대표 연락처", "회사 대표전화 02-0000-0000", "상호 대표번호"):
+            self.assertTrue(listed(head + "\n가상 홍길동\n모의 임꺽정", "홍길동", "임꺽정"), head)
         # Others may be listed under them, or before.
         others = "연번 성 명 금액\n1 성춘향 1,000\n2 이몽룡 2,000"
         for text in (heads + "\n" + others, others + "\n" + heads):
