@@ -81,7 +81,7 @@ class ThePersonsNumbersAreCounted(unittest.TestCase):
 
     def test_a_name_masked_in_one_field_and_whole_in_another_is_counted_by_case(self):
         said = [("1", "홍○○", "lease", "임차인 홍길동이 점유"), ("1", "홍○○", "lease", "임차인 홍길동이 점유"),
-                ("2", "홍O동", "remarks", "홍길동 전입"), ("3", "김**", "remarks", "김철수(임차인)"),
+                ("2", "홍O동", "remarks", ["점유자 없음", "홍길동 전입"]), ("3", "김**", "remarks", "김철수(임차인)"),
                 ("4", "임○○", "lease", "점유자 임차인 홍길동"), ("5", "홍길순", "lease", "임차인 홍길순"),
                 *((case, "이○○", "remarks", "이외의 부분") for case in "6789")]
         documents = {
@@ -93,7 +93,7 @@ class ThePersonsNumbersAreCounted(unittest.TestCase):
         for table, document in documents.items():
             engine.execute(f"""CREATE OR REPLACE TABLE held AS SELECT unnest(range(len(told)))::VARCHAR AS pnu,
                 1 AS version_seq, NULL AS row_state, unnest(told) AS {personal_number_count.DOCUMENTS[table]}
-                FROM (SELECT ?::VARCHAR[] AS told)""", [[json.dumps(document(*row)) for row in said]])
+                FROM (SELECT ?::VARCHAR[] AS told)""", [[json.dumps(document(*row), ensure_ascii=False) for row in said]])
             found = engine.execute(personal_number_count.whole(table).replace("{source}", "held")).fetchall()
             # The word that is no name is written by four cases; the two parcels of the first are one case.
             self.assertEqual(found, [("masked", 8, None, None), ("any", 7, 2, 3), ("remarks", 6, 1, 2), ("lease", 1, 1, 1)])

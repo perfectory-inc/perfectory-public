@@ -18,15 +18,9 @@ FUNCTION = "datasets/functions/personal_numbers_hidden.sql"
 # theirs until they are built again, for the place their contracts key them by is empty.
 ASKED_WITH = "silver.media_paper_check"
 DOCUMENTS = {"gold.parcel_court_auction": "court_auction_json", "gold.parcel_public_auction": "public_auction_json"}
-# Where each document says a person's name.
-NAMES = {
-    "gold.parcel_court_auction": ("cases[*].parties[*].names[*]", "cases[*].survey.tenants[*].name",
-                                  "cases[*].appraisal.appraiser_name"),
-    "gold.parcel_public_auction": tuple(f"items[*].detail.{name}" for name in (
-        "apsl_evl_clg_list[*].apsl_appr_nm", "dtbt_rqr_mtrs_list[*].acpm_prpt_bond_dcl_flnm",
-        "leas_inf_list[*].cltr_inpr_nm", "ocpy_rel_list[*].acpm_prpt_ocpy_irps_flnm",
-        "rgst_prmr_inf_list[*].cltr_inpr_nm")),
-}
+# The fields each document says a person's name in, alone or in a list.
+NAMES = {"gold.parcel_court_auction": "names|name|appraiser_name",
+         "gold.parcel_public_auction": "apsl_appr_nm|acpm_prpt_bond_dcl_flnm|cltr_inpr_nm|acpm_prpt_ocpy_irps_flnm"}
 # What a source writes over a letter of a name, the words a person's name stands beside, those written onto its end, and
 # how the words begin that stand there and look like a name.
 MASK = "○◯〇●OoＯ0*＊xX×ㅇ"
@@ -44,6 +38,9 @@ COMPANY = "(?:은행|회사|조합|금고|신탁|공사|공단|보험|.시|.군)
 # The field that says a telephone other than a mobile one: an office's, which its source writes for the reader to call.
 OFFICE = (r'"([a-z0-9_]+)": ?"(?:(?:[^"\\]|\\.)*?(?:[^"\\0-9-]|\\.))?'
           "(?:0(?:2|[3-6][0-9]|70|80)[ .)-]{1,3}[0-9]{3,4}[ .-]{1,3}[0-9]{4}|1[5-8][0-9]{2}[ -][0-9]{4})(?:[^0-9-]|$)")
+# A text of a JSON document, or a list of them. What a document says is taken by it and by no JSON function: json_tree
+# writes the whole document beside each of its values, 1.4 GB for 27 of 126 KB, and a path parses 2,048 of them at once.
+TEXTS = r'(\[(?:"(?:[^"\\]|\\.)*"(?:, ?)?)*\]|"(?:[^"\\]|\\.)*")'
 # What is looked for, an invented text each: the forms in their order, then the home.
 INVENTED = ("임차인 홍길동 999999-9******", "연락처 010-9999-9999", "1999. 9. 9.생", "홍길동(990909)",
             "채무자 홍길동 서울특별시 합성구 합성로 99")
@@ -78,8 +75,8 @@ FROM newest WHERE row_state IS DISTINCT FROM 'removed'"""
 
 def names(table):
     """`names`: the names each current document says."""
-    said = ", ".join(f"json_extract_string({DOCUMENTS[table]}, '$.{path}')" for path in NAMES[table])
-    return f"""WITH named AS MATERIALIZED (SELECT pnu, version_seq, row_state, flatten([{said}]) AS names FROM {{source}}),
+    return f"""WITH named AS MATERIALIZED (SELECT pnu, version_seq, row_state, regexp_extract_all(array_to_string(
+    regexp_extract_all({DOCUMENTS[table]}, '"(?:{NAMES[table]})": ?{TEXTS}', 1), ' '), '"([^"]*)"', 1) AS names FROM {{source}}),
 newest AS (SELECT * FROM named QUALIFY rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC) = 1),
 names AS (SELECT pnu, version_seq, unnest(names) AS name FROM newest WHERE row_state IS DISTINCT FROM 'removed')"""
 
@@ -97,17 +94,16 @@ ORDER BY shape IS NOT NULL, contains(shape, '9') DESC, names DESC, shape LIMIT 2
 def whole(table):
     """How many cases name a person masked, then by field how many of them write a name of the same letters whole: beside
     a word a name stands by, or anywhere. A word that four cases write is a word and not a name (`rare`)."""
-    column = DOCUMENTS[table]
+    own = ", ".join(f"""regexp_extract(document, '"{of}": ?\\[.*?"{number}": ?"([^"]*)"', 1)""" for of, number in (
+        ("cases", "court_office_code"), ("cases", "case_no"), ("items", "cltr_mng_no")))
     return f"""{names(table)},
 masked AS MATERIALIZED (SELECT DISTINCT pnu, version_seq, regexp_replace(name, '[{MASK}]', '_', 'g') AS letters FROM (
     SELECT pnu, version_seq, unnest(regexp_split_to_array(name, '[^가-힣{MASK}]+')) AS name FROM names)
   WHERE regexp_full_match(name, '[가-힣]{{1,2}}[{MASK}]{{1,3}}[가-힣]?')),
-documents AS (SELECT pnu, {column} AS document, concat_ws(' ', {column} ->> '$.cases[0].court_office_code',
-    {column} ->> '$.cases[0].case_no', {column} ->> '$.items[0].cltr_mng_no') AS own
-  FROM {{source}} SEMI JOIN masked USING (pnu, version_seq)),
-texts AS MATERIALIZED (SELECT DISTINCT pnu, own, regexp_extract(leaf.fullkey, '([a-z0-9_]+)"?(?:\\[[0-9]+\\])*$', 1) AS field,
-    regexp_split_to_array(leaf.value ->> '$', '[^가-힣]+') AS words
-  FROM documents, json_tree(document) AS leaf WHERE leaf.type = 'VARCHAR'),
+documents AS (SELECT pnu, {DOCUMENTS[table]} AS document FROM {{source}} SEMI JOIN masked USING (pnu, version_seq)),
+texts AS MATERIALIZED (SELECT DISTINCT pnu, own, field, regexp_split_to_array(said, '[^가-힣]+') AS words FROM (
+    SELECT pnu, concat_ws(' ', {own}) AS own, unnest(regexp_extract_all(document, '"([a-z0-9_]+)": ?{TEXTS}', 1)) AS field,
+      unnest(regexp_extract_all(document, '"([a-z0-9_]+)": ?{TEXTS}', 2)) AS said FROM documents)),
 words AS (SELECT pnu, own, field, unnest(words) AS word, unnest(list_prepend('', words)) AS before,
     unnest(words[2:]) AS after FROM texts),
 found AS (SELECT DISTINCT own, field, word, regexp_matches(before, '(?:{BESIDE})$')
