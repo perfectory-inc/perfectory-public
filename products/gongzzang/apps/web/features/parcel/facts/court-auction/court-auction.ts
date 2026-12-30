@@ -1,4 +1,4 @@
-import { z } from "zod";
+import type { z } from "zod";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelCourtAuctionByPnuSchema as Generated } from "./court-auction.generated";
@@ -10,22 +10,7 @@ import { ParcelCourtAuctionByPnuSchema as Generated } from "./court-auction.gene
 // `source_attribution` stays in the document but is not shown.
 export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-// A document baked before its items and cases stood once in it says both in every 목록. Goes once each is baked again.
-const { court_auction } = DocumentSchema.shape;
-const Item = court_auction.shape.items.unwrap().unwrap().element;
-const Case = court_auction.shape.cases.unwrap().unwrap().element;
-const ReadSchema = DocumentSchema.extend({
-  court_auction: court_auction.extend({
-    rounds: z.array(
-      court_auction.shape.rounds.element.extend({
-        photos: Case.shape.photos.nullish(),
-        detail: Item.extend(Case.shape).partial().nullish(),
-      }),
-    ),
-  }),
-});
-
-type Served = z.infer<typeof ReadSchema>["court_auction"];
+type Served = z.infer<typeof DocumentSchema>["court_auction"];
 
 /** Each 목록 with what the document says once of its item and of its case; what was not read of either is absent or null. */
 function joinBlocks({ rounds, items, cases, ...auction }: Served) {
@@ -33,11 +18,9 @@ function joinBlocks({ rounds, items, cases, ...auction }: Served) {
   const casesAt = new Map((cases ?? []).map((it) => [`${it.court_office_code} ${it.case_no}`, it]));
   return {
     ...auction,
-    rounds: rounds.map(({ photos, detail, ...round }) => ({
+    rounds: rounds.map((round) => ({
       ...round,
       detail: {
-        photos,
-        ...detail,
         ...casesAt.get(`${round.court_office_code} ${round.case_no}`),
         ...itemsAt.get(`${round.court_office_code} ${itemOf(round)}`),
       },
@@ -78,7 +61,7 @@ export async function fetchCourtAuction(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<CourtAuction | null> {
-  const document = await parcelLaneDocument("court-auction", ReadSchema, pnu, signal);
+  const document = await parcelLaneDocument("court-auction", DocumentSchema, pnu, signal);
   if (document === null) return null;
   return {
     ...unsettled(joinBlocks(document.court_auction)),

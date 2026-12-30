@@ -7,6 +7,8 @@
   "share": "지분 물건",
   "appraisalDocument": "감정평가서",
   "seeAnnouncement": "온비드 공고에서 확인하세요",
+  "seeOnbid": "온비드에서 확인하세요",
+  "somePages": "일부 쪽만 보여 드려요. 전체는 온비드에서 확인하세요.",
   "fields": {
     "round": {
       "cltr_mng_no": "물건관리번호",
@@ -65,6 +67,7 @@
     },
     "leas": {
       "irst_div_nm": "임대차내용",
+      "cltr_inpr_nm": "성명",
       "bid_grtee_amt": "보증금액",
       "mthr_amt": "차임(월세금액)",
       "conv_grtee_amt": "환산보증금액",
@@ -73,11 +76,13 @@
     },
     "rgst": {
       "irst_div_nm": "권리종류명",
+      "cltr_inpr_nm": "권리자명",
       "rgst_ymd": "등기 설정일자",
       "inpr_stng_amt": "설정금액"
     },
     "dtbt": {
       "rgt_rel_cd_nm": "권리종류",
+      "acpm_prpt_bond_dcl_flnm": "권리자명",
       "stng_ymd": "설정일자",
       "bond_dclr_stng_amt": "설정금액",
       "dtbt_rqr_yn": "배분요구여부",
@@ -88,6 +93,7 @@
     },
     "ocpy": {
       "ocpy_rel_cd_nm": "점유관계명",
+      "acpm_prpt_ocpy_irps_flnm": "점유관계인성명",
       "ctrt_ymd": "계약일자",
       "mvin_ymd": "전입일자",
       "cfmtn_ymd": "확정(설정)일자",

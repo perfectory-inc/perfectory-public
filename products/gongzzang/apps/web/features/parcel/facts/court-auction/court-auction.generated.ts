@@ -80,6 +80,7 @@ export const ParcelCourtAuctionByPnuSchema = z.object({
       appraisal: z.object({
         price_basis_date: z.string().nullish(),
         written_date: z.string().nullish(),
+        appraiser_name: z.string().nullish(),
         opinion: z.string().nullish(),
         report: z.object({
           sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -120,6 +121,7 @@ export const ParcelCourtAuctionByPnuSchema = z.object({
       parties: z.array(z.object({
         kind_name: z.string().nullish(),
         count: z.number().int(),
+        names: z.array(z.string()).nullish(),
       })),
       photos: z.array(z.object({
         sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -142,6 +144,7 @@ export const ParcelCourtAuctionByPnuSchema = z.object({
         })),
         tenants: z.array(z.object({
           object_seq: z.number().int().nullish(),
+          name: z.string().nullish(),
           usage_raw: z.string().nullish(),
           deposit_raw: z.string().nullish(),
           monthly_rent_raw: z.string().nullish(),

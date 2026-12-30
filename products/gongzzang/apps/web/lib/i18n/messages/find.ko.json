@@ -143,7 +143,7 @@
         "record": "기록"
       },
       "papers": "서류",
-      "appraisalSoon": "감정평가서는 준비 중이에요",
+      "scan": "첨부 서류 {number}",
       "copy": "번호 복사",
       "copied": {
         "court": "법원과 사건번호를 복사했어요",
@@ -152,7 +152,8 @@
       "copyFailed": "복사하지 못했어요",
       "site": {
         "court": "법원경매정보에서 찾기",
-        "onbid": "온비드에서 찾기"
+        "onbid": "온비드에서 찾기",
+        "onbidItem": "온비드에서 보기"
       }
     },
     "trades": {

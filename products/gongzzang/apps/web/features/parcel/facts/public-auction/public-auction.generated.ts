@@ -57,6 +57,7 @@ export const ParcelPublicAuctionByPnuSchema = z.object({
         })).nullish(),
         leas_inf_list: z.array(z.object({
           irst_div_nm: z.string().nullish(),
+          cltr_inpr_nm: z.string().nullish(),
           bid_grtee_amt: z.string().nullish(),
           mthr_amt: z.string().nullish(),
           conv_grtee_amt: z.string().nullish(),
@@ -66,10 +67,12 @@ export const ParcelPublicAuctionByPnuSchema = z.object({
         rgst_prmr_inf_list: z.array(z.object({
           inpr_stng_amt: z.string().nullish(),
           irst_div_nm: z.string().nullish(),
+          cltr_inpr_nm: z.string().nullish(),
           rgst_ymd: z.string().nullish(),
         })).nullish(),
         dtbt_rqr_mtrs_list: z.array(z.object({
           rgt_rel_cd_nm: z.string().nullish(),
+          acpm_prpt_bond_dcl_flnm: z.string().nullish(),
           stng_ymd: z.string().nullish(),
           bond_dclr_stng_amt: z.string().nullish(),
           dtbt_rqr_yn: z.string().nullish(),
@@ -80,6 +83,7 @@ export const ParcelPublicAuctionByPnuSchema = z.object({
         })).nullish(),
         ocpy_rel_list: z.array(z.object({
           ocpy_rel_cd_nm: z.string().nullish(),
+          acpm_prpt_ocpy_irps_flnm: z.string().nullish(),
           ctrt_ymd: z.string().nullish(),
           mvin_ymd: z.string().nullish(),
           cfmtn_ymd: z.string().nullish(),
@@ -262,8 +266,10 @@ export const ParcelPublicAuctionByPnuSchema = z.object({
       item_name: z.string().nullish(),
       land_area_m2: z.number().nullish(),
       lowest_bid_price_krw: z.number().int().nullish(),
+      onbid_cltr_no: z.number().int().nullish(),
       onbid_pbanc_no: z.number().int().nullish(),
       org_name: z.string().nullish(),
+      pbct_cdtn_no: z.number().int(),
       pbct_no: z.number().int().nullish(),
       pbct_nsq: z.string().nullish(),
       pbct_stat_nm: z.string().nullish(),

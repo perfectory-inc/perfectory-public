@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import platformHosts from "@/lib/platform-hosts.json";
 import { PNU, renderFound, unfold } from "@/tests/parcel-panel";
@@ -42,13 +42,14 @@ const round = {
     ],
     objects: [{ object_seq: 1, realty_kind: "토지", land_category: "공장용지", area_raw: "330㎡" }],
     annexes: [{ object_seq: 1, usage_raw: "창고", structure_raw: "판넬조" }],
-    appraisal_points: [{ content: "합성도 가나동 소재" }],
+    appraisal_points: [{ content: "합성도 가나동 소재\n합성역 북쪽" }],
     related_cases: [
       { list: "related", related_user_case_no: "2099타경9", relation_kind_name: "중복" },
     ],
     parties: [
-      { kind_name: "채권자", count: 1 },
-      { kind_name: "임차인", count: 2 },
+      { kind_name: "채권자", count: 3, names: ["합성 은행", "김○○(○○○○○○)"] },
+      { kind_name: "임차인", count: 2, names: [] },
+      { kind_name: "압류권자", count: 1 },
     ],
     survey: {
       round_seq: 1,
@@ -58,6 +59,7 @@ const round = {
       tenants: [
         {
           object_seq: 1,
+          name: "합성 임차인",
           usage_raw: "사무실",
           deposit_raw: "10,000,000원",
           monthly_rent_raw: "500,000원",
@@ -70,6 +72,7 @@ const round = {
     appraisal: {
       round_seq: 1,
       price_basis_date: "2099-01-10",
+      appraiser_name: "합성 평가사",
       opinion: "합성 의견",
       report: { sha256: "a".repeat(64), media_format: "pdf", size_bytes: 1000 },
     },
@@ -148,23 +151,47 @@ describe("what a court sells", () => {
       "2099년01월02일",
       "임차인 ○○○ 점유",
       "10,000,000원",
+      "합성 임차인",
     ]) {
       expect(rights.getByText(word)).toBeVisible();
     }
   });
 
-  it("shows the item itself, and its appraisal as a paper to come", () => {
+  it("shows the item itself, and opens the pages of its appraisal that may be shown", () => {
     showCourt(round);
     const items = within(part("물건"));
     expect(items.getByText("토지 · 공장용지 · 330㎡")).toBeVisible();
     expect(items.getByText("합성 의견")).toBeVisible();
-    expect(items.getByText("합성도 가나동 소재")).toBeVisible();
+    expect(items.getByText("합성 평가사")).toBeVisible();
+    expect(items.getByText(/^합성도 가나동 소재\s합성역 북쪽$/)).toHaveClass("text--lines");
     expect(screen.queryByText("물건종류"), "no name, no row").toBeNull();
-    expect(screen.getByText("감정평가서는 준비 중이에요")).toBeVisible();
-    expect(screen.queryByRole("link", { name: /감정평가서/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /감정평가서/ }).getAttribute("href")).toContain(
+      sha("a"),
+    );
+    expect(
+      screen.getByText("일부 쪽만 보여 드려요. 전체는 법원경매정보에서 확인하세요."),
+    ).toBeVisible();
   });
 
-  it("folds the case's record: the role and kind of each, never a name", () => {
+  it("names no paper where the appraisal may not be shown", () => {
+    const appraisal = { ...round.detail.appraisal, report: null };
+    showCourt({ ...round, detail: { ...round.detail, appraisal } });
+    expect(screen.queryByRole("heading", { name: "서류" })).toBeNull();
+  });
+
+  it("opens a paper that came among the photos as a paper", () => {
+    const photos = [
+      { sha256: sha("b"), media_kind: "photo", media_format: "jpg" },
+      { sha256: sha("c"), media_kind: "photo", media_format: "pdf" },
+    ];
+    showCourt({ ...round, detail: { ...round.detail, photos } });
+    expect(screen.getAllByRole("button", { name: /크게 보기/ })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /첨부 서류 1/ }).getAttribute("href")).toContain(
+      sha("c"),
+    );
+  });
+
+  it("folds the case's record: the role of each and the names the site gives", () => {
     showCourt(round);
     unfold("문건처리내역");
     expect(screen.getByText("채권자 보정서 제출")).toBeVisible();
@@ -173,11 +200,36 @@ describe("what a court sells", () => {
     unfold("관련사건내역");
     expect(screen.getByText("2099타경9")).toBeVisible();
     unfold("당사자내역");
-    expect(screen.getByText("임차인").parentElement).toHaveTextContent("임차인2");
+    const parties = within(part("기록"));
+    // A name the site masks stays as it wrote it; those it does not name are counted.
+    expect(parties.getByText("채권자").parentElement).toHaveTextContent(
+      "채권자합성 은행 · 김○○(○○○○○○) · 그 밖에 1건",
+    );
+    expect(parties.getByText("임차인").parentElement).toHaveTextContent("임차인2");
+    expect(parties.getByText("압류권자").parentElement).toHaveTextContent("압류권자1");
   });
 
-  it("shows an item whose detail is not read yet with what the list says", () => {
-    showCourt({ ...round, detail: { case: null, spec: null } });
+  it("has no column of names, and no appraiser, where the document gives none", () => {
+    const { survey, appraisal } = round.detail;
+    const tenants = survey.tenants.map(({ name: _, ...tenant }) => tenant);
+    showCourt({
+      ...round,
+      detail: {
+        ...round.detail,
+        survey: { ...survey, tenants },
+        appraisal: { ...appraisal, appraiser_name: null },
+      },
+    });
+    const heads = within(part("권리")).getAllByRole("columnheader");
+    expect(heads[0]).toHaveTextContent("점유부분");
+    expect(screen.queryByText("감정평가사")).toBeNull();
+  });
+
+  it.each([
+    ["not read yet", { case: null, spec: null }],
+    ["taken down whole", {}],
+  ])("shows an item whose detail is %s with what the list says", (_, detail) => {
+    showCourt({ ...round, detail });
     expect(screen.queryByRole("heading", { name: "권리" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "기록" })).toBeNull();
     expect(screen.getByText("합성지방법원 2099타경1")).toBeVisible();
@@ -246,9 +298,9 @@ describe("what Onbid sells", () => {
     ]);
     fireEvent.click(viewer.getByRole("button", { name: "닫기" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("감정평가서 · 합성 감정평가법인")).toBeVisible();
-    expect(screen.getByText("감정평가서는 준비 중이에요")).toBeVisible();
-    expect(screen.queryByRole("link")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /감정평가서 · 합성 감정평가법인/ }).getAttribute("href"),
+    ).toContain(sha("b"));
   });
 
   it("asks the edge for a size of the original, and the stored file when it cannot make one", () => {
@@ -308,7 +360,17 @@ describe("what Onbid sells", () => {
         cltr_mng_no: "X-0001",
         detail: {
           icdl_cdtn_cont: "현 상태대로 매각",
-          leas_inf_list: [{ irst_div_nm: "주거", bid_grtee_amt: "10000000", mvin_ymd: "20990101" }],
+          leas_inf_list: [
+            {
+              irst_div_nm: "주거",
+              cltr_inpr_nm: "합성 임차인",
+              bid_grtee_amt: "10000000",
+              mvin_ymd: "20990101",
+            },
+          ],
+          rgst_prmr_inf_list: [{ irst_div_nm: "근저당권", cltr_inpr_nm: "합성 권리자" }],
+          dtbt_rqr_mtrs_list: [{ rgt_rel_cd_nm: "압류", acpm_prpt_bond_dcl_flnm: "합성 세무서" }],
+          ocpy_rel_list: [{ ocpy_rel_cd_nm: "점유", acpm_prpt_ocpy_irps_flnm: "김○○" }],
           apsl_evl_clg_list: [
             {
               apsl_evl_org_nm: "합성 감정평가법인",
@@ -340,7 +402,16 @@ describe("what Onbid sells", () => {
         ],
       },
     });
-    for (const word of ["재산유형", "압류재산", "일반경쟁", "현 상태대로 매각"]) {
+    for (const word of [
+      "재산유형",
+      "압류재산",
+      "일반경쟁",
+      "현 상태대로 매각",
+      "합성 임차인",
+      "합성 권리자",
+      "합성 세무서",
+      "김○○",
+    ]) {
       expect(screen.getByText(word)).toBeVisible();
     }
     expect(screen.getByText("전자보증서가능여부")).toBeVisible(); // Y: shown as a mark
@@ -350,11 +421,12 @@ describe("what Onbid sells", () => {
     expect(screen.getAllByText("2099.01.01").length).toBeGreaterThan(0); // the provider's yyyyMMdd, as a date
     unfold("이전 회차 입찰결과");
     expect(screen.getByText("유찰")).toBeVisible();
-    // An appraisal is to come, whether its file has landed or not.
-    expect(screen.getByText("감정평가서 · 합성 감정평가법인")).toBeVisible();
+    // An appraisal opens the pages of it that may be shown; one with none is a name alone.
+    expect(screen.getByRole("link", { name: /감정평가서 · 합성 감정평가법인/ })).toBeVisible();
     expect(screen.getByText("감정평가서 · 합성 다른 법인")).toBeVisible();
-    expect(screen.getAllByText("감정평가서는 준비 중이에요")).toHaveLength(3);
-    expect(screen.queryByRole("link", { name: /감정평가서/ })).toBeNull();
+    expect(screen.getByText("온비드에서 확인하세요")).toBeVisible();
+    expect(screen.getAllByRole("link", { name: /감정평가서/ })).toHaveLength(2);
+    expect(screen.getAllByText(/^일부 쪽만 보여 드려요. 전체는 온비드에서/)).toHaveLength(2);
     unfold("공고");
     expect(screen.getByText("합성 공고문")).toBeVisible();
     expect(screen.getByRole("link", { name: "공고·입찰 안내 1" })).toBeVisible();
@@ -372,5 +444,27 @@ describe("what Onbid sells", () => {
     expect(screen.queryByText("감정평가서 · 합성 금액만")).toBeNull();
     // The map of where it is comes after the photos.
     expect(screen.getByRole("button", { name: /크게 보기/ })).toBeVisible();
+  });
+
+  it("opens the round's own page at Onbid, and Onbid's front page when a number of it is missing", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const numbers = { onbid_cltr_no: 1, onbid_pbanc_no: 2, pbct_no: 3, pbct_cdtn_no: 4 };
+    showOnbid({ ...ends, ...numbers, photos: [] });
+    press("온비드에서 보기");
+    expect(open).toHaveBeenLastCalledWith(
+      "https://www.onbid.co.kr/op/cltrpbancinf/cltrdtl/CltrDtlController/mvmnCltrDtl.do?onbidCltrno=1&onbidPbancNo=2&pbctNo=3&pbctCdtnNo=4",
+      "_blank",
+      "noopener",
+    );
+    cleanup();
+    showOnbid({ ...ends, ...numbers, pbct_no: null, photos: [] });
+    press("온비드에서 찾기");
+    expect(open).toHaveBeenLastCalledWith("https://www.onbid.co.kr/", "_blank", "noopener");
+  });
+
+  it("shows a round whose item says nothing with what the list says", () => {
+    showOnbid({ ...ends, photos: [], item: { cltr_mng_no: "X-0001", detail: null } });
+    expect(screen.queryByRole("heading", { name: "권리" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "서류" })).toBeNull();
   });
 });

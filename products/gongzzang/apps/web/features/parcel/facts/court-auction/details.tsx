@@ -1,8 +1,9 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatPrice } from "@perfectory/korean";
-import { Stack } from "@perfectory/ui";
+import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { Dated, Group, Quiet, Records, UNSAID } from "../../fact";
+import { onbidMediaSrc } from "@/lib/media/parcel-media";
+import { Dated, Group, Records, UNSAID } from "../../fact";
 import { dayLabel, day as dayOf } from "../../provider-values";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
 import type { CourtSale } from "../../sales";
@@ -19,7 +20,7 @@ const joined = (...said: (string | number | null | undefined | false)[]) =>
 const at = (day: string | null | undefined, time: string | null | undefined) =>
   [dayOf(day), time?.replace(/^(\d{2})(\d{2})$/, "$1:$2")].filter(Boolean).join(" ");
 
-/** One item of the court's, in the site's words; a code shows the name the site gives it. Names of people are not in the document. */
+/** One item of the court's, in the site's words; a code shows the name the site gives it. People are named as the site writes them. */
 export function useCourtDetails({ rounds, day, failed }: CourtSale): SaleDetails {
   const t = useTranslations("parcel.courtAuction");
   const [round] = rounds;
@@ -29,6 +30,7 @@ export function useCourtDetails({ rounds, day, failed }: CourtSale): SaleDetails
     ...new Set(rounds.flatMap((one) => one.print_address_raw ?? one.building_name ?? [])),
   ];
   const kept = spec?.deposit_rate_percent;
+  const report = detail.appraisal?.report;
   return {
     address: here[0] ?? null,
     photos: detail.photos ?? [],
@@ -42,8 +44,8 @@ export function useCourtDetails({ rounds, day, failed }: CourtSale): SaleDetails
     rights: rights(t, detail),
     items: <Items t={t} here={here} round={round} detail={detail} />,
     record: record(t, detail),
-    papers: detail.appraisal?.report
-      ? [{ name: t("detail.appraisalReport"), appraisal: true }]
+    papers: report
+      ? [{ name: t("detail.appraisalReport"), href: onbidMediaSrc(report), note: t("somePages") }]
       : [],
   };
 }
@@ -151,6 +153,7 @@ function rights(t: Translate, detail: Detail) {
           <SourceTable
             label={t("detail.lease")}
             heads={[
+              t("detail.tenant"),
               t("detail.tenantPart"),
               t("detail.tenantUsage"),
               t("detail.tenantDeposit"),
@@ -159,6 +162,7 @@ function rights(t: Translate, detail: Detail) {
               t("detail.tenantFixed"),
             ]}
             rows={(survey.tenants ?? []).map((tenant) => [
+              tenant.name,
               tenant.leased_part_raw,
               tenant.usage_raw,
               tenant.deposit_raw,
@@ -236,6 +240,7 @@ function Items({
             rows={[
               [t("detail.priceBasis"), dayOf(appraisal.price_basis_date)],
               [t("detail.written"), dayOf(appraisal.written_date)],
+              [t("detail.appraiser"), appraisal.appraiser_name],
               [t("detail.opinion"), appraisal.opinion],
             ]}
           />
@@ -244,14 +249,16 @@ function Items({
       {points.map(({ item_name, content }, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the site's list order is the row's identity.
         <Group key={at} title={item_name ?? t("detail.appraisalPoints")}>
-          <Quiet>{content}</Quiet>
+          <Text as="p" typography="caption" color="secondary" lines>
+            {content}
+          </Text>
         </Group>
       ))}
     </Stack>
   );
 }
 
-/** The case's own record, each list folded with its count. The site masks names; the document keeps only roles. */
+/** The case's own record, each list folded with its count. */
 function record(t: Translate, detail: Detail): SaleDetails["record"] {
   const filings = detail.filings ?? [];
   const deliveries = detail.deliveries ?? [];
@@ -300,7 +307,17 @@ function record(t: Translate, detail: Detail): SaleDetails["record"] {
       id: "parties",
       count: parties.reduce((all, { count }) => all + count, 0),
       children: (
-        <Written rows={parties.map(({ kind_name, count }) => [kind_name ?? UNSAID, count])} />
+        <Written
+          rows={parties.map(({ kind_name, count, names }) => {
+            const others = count - (names?.length ?? 0);
+            return [
+              kind_name ?? UNSAID,
+              names?.length
+                ? joined(...names, others > 0 && t("detail.others", { count: others }))
+                : count,
+            ];
+          })}
+        />
       ),
     },
   ] as const;

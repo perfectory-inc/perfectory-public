@@ -19,8 +19,8 @@ export interface SaleDetails {
   rights: ReactNode;
   items: ReactNode;
   record: AccordionProps["items"];
-  /** `note`: where to see a paper we do not open. `appraisal`: one no file of is ready to open. */
-  papers: { name: string; href?: string; note?: string; appraisal?: true }[];
+  /** `note`: where to see one we do not open, or the whole of one we open in part. */
+  papers: { name: string; href?: string; note?: string | undefined }[];
 }
 
 /** Names and what the source wrote under them, its line breaks kept; a name it left empty is not shown. */

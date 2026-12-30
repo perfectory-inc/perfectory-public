@@ -1,4 +1,4 @@
-import { z } from "zod";
+import type { z } from "zod";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.generated";
@@ -13,16 +13,7 @@ import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.ge
 // extends it.
 export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-// A document baked before an item carried its photos says them in every round. Goes once each is baked again.
-const { public_auction } = DocumentSchema.shape;
-const { photos } = public_auction.shape.items.unwrap().unwrap().element.shape;
-const ReadSchema = DocumentSchema.extend({
-  public_auction: public_auction.extend({
-    rounds: z.array(public_auction.shape.rounds.element.extend({ photos })),
-  }),
-});
-
-type PublicAuction = z.infer<typeof ReadSchema>["public_auction"];
+type PublicAuction = z.infer<typeof DocumentSchema>["public_auction"];
 export type PublicAuctionItem = NonNullable<PublicAuction["items"]>[number];
 export type PublicAuctionAnnouncement = NonNullable<PublicAuction["announcements"]>[number];
 
@@ -41,7 +32,7 @@ export function joinBlocks(auction: PublicAuction) {
     const item = round.cltr_mng_no == null ? undefined : items.get(round.cltr_mng_no);
     return {
       ...round,
-      photos: item?.photos ?? round.photos ?? [],
+      photos: item?.photos ?? [],
       item,
       announcement: announced.get(`${round.onbid_pbanc_no}:${round.pbct_no}`),
     };
@@ -72,7 +63,7 @@ export async function fetchPublicAuction(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<PublicAuctions> {
-  const document = await parcelLaneDocument("public-auction", ReadSchema, pnu, signal);
+  const document = await parcelLaneDocument("public-auction", DocumentSchema, pnu, signal);
   if (document === null) return { rounds: [] };
   return {
     rounds: unsettled(joinBlocks(document.public_auction)),

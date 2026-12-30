@@ -25,6 +25,7 @@ const document = () => ({
         cltr_mng_no: "X-0001",
         onbid_pbanc_no: 1,
         pbct_no: 11,
+        pbct_cdtn_no: 21,
         item_name: "테스트 물건 1",
         appraisal_amount_krw: 100000000,
         lowest_bid_price_krw: 70000000,
@@ -195,16 +196,6 @@ describe("public auction media", () => {
         }),
       ),
     ).toEqual([["photo", "appraisal"], ["photo", "appraisal"], []]);
-  });
-
-  it("reads a document that still says an item's photos in every round", async () => {
-    const rounds = [{ ...document().public_auction.rounds[0], photos: [photo, appraisal] }];
-    const public_auction = { rounds, items: [{ cltr_mng_no: "X-0001" }] };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json({ ...document(), public_auction })),
-    );
-    expect(kinds((await fetchPublicAuction(pnu)).rounds)).toEqual([["photo", "appraisal"]]);
   });
 
   // Major 1's strings, `.v1` (which every later revision of the major carries) and

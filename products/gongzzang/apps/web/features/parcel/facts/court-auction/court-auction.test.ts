@@ -93,27 +93,6 @@ describe("court auction edge", () => {
     );
   });
 
-  it("reads a document that still says the item and the case in every 목록", async () => {
-    const { rounds, items, cases, ...rest } = document().court_auction;
-    const detail = { ...cases[0], ...items[0] };
-    const court_auction = {
-      ...rest,
-      rounds: [
-        { ...rounds[0], photos: [photo], detail },
-        { ...rounds[0], photos: [], detail: null },
-      ],
-    };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json({ ...document(), court_auction })),
-    );
-    const auction = await fetchCourtAuction(pnu);
-    expect(auction?.rounds.map((round) => said(round.detail))).toEqual([
-      ["부동산임의경매", "2099.1.5. 근저당권", 1],
-      [undefined, undefined, 0],
-    ]);
-  });
-
   it("reads 404 as no auctions and propagates outages", async () => {
     const fetcher = vi
       .fn()

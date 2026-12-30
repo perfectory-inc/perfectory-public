@@ -16,6 +16,7 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
+import { partition } from "es-toolkit";
 import { useTranslations } from "next-intl";
 import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { useCourtDetails } from "@/features/parcel/facts/court-auction/details";
@@ -32,7 +33,7 @@ import {
   type Sale,
 } from "@/features/parcel/sales";
 import { useAddresses } from "@/lib/api/use-addresses";
-import { parcelMediaStore } from "@/lib/media/parcel-media";
+import { onbidMediaSrc, parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
 import { Photos } from "@/parts/photos";
@@ -97,6 +98,18 @@ const SITE = {
   onbid: "https://www.onbid.co.kr/",
 } as const;
 
+/** 온비드에서 그 회차의 물건을 바로 여는 주소. 번호 넷이 다 있어야 열려요. */
+function onbidItemAt({ onbid_cltr_no, onbid_pbanc_no, pbct_no, pbct_cdtn_no }: OnbidSale["at"]) {
+  if (!onbid_cltr_no || !onbid_pbanc_no || !pbct_no || !pbct_cdtn_no) return null;
+  const at = new URLSearchParams({
+    onbidCltrno: String(onbid_cltr_no),
+    onbidPbancNo: String(onbid_pbanc_no),
+    pbctNo: String(pbct_no),
+    pbctCdtnNo: String(pbct_cdtn_no),
+  });
+  return `${SITE.onbid}op/cltrpbancinf/cltrdtl/CltrDtlController/mvmnCltrDtl.do?${at}`;
+}
+
 function Sheet({
   sale,
   number,
@@ -121,6 +134,16 @@ function Sheet({
   const parts = (["days", "rights", "items"] as const).filter((part) => details[part]);
   const tabs = [...parts, ...(details.record.length > 0 ? (["record"] as const) : [])];
   const share = ofAppraisal(sale);
+  const itemAt = sale.way === "onbid" ? onbidItemAt(sale.at) : null;
+  // 원천이 사진 목록에 넣은 PDF 는 그림으로 그릴 수 없어서 서류로 열어요.
+  const [scans, photos] = partition(details.photos, ({ media_format }) => media_format === "pdf");
+  const papers = [
+    ...details.papers,
+    ...scans.map((file, at): SaleDetails["papers"][number] => ({
+      name: file.title || t("scan", { number: at + 1 }),
+      href: onbidMediaSrc(file),
+    })),
+  ];
   return (
     <Panel
       title={t(`way.${way}`)}
@@ -130,14 +153,18 @@ function Sheet({
           <Button size="l" color="neutral" variant="weak" onPress={() => void copy()}>
             {t("copy")}
           </Button>
-          <Button block size="l" onPress={() => window.open(SITE[way], "_blank", "noopener")}>
-            {t(`site.${way}`)}
+          <Button
+            block
+            size="l"
+            onPress={() => window.open(itemAt ?? SITE[way], "_blank", "noopener")}
+          >
+            {t(itemAt ? "site.onbidItem" : `site.${way}`)}
           </Button>
         </>
       }
       {...usePanelWay()}
     >
-      <Photos store={parcelMediaStore()} photos={details.photos} name={t(`photos.${way}`)} />
+      <Photos store={parcelMediaStore()} photos={photos} name={t(`photos.${way}`)} />
       <PanelSection>
         <Stack gap="16">
           <Stack gap="4">
@@ -186,23 +213,25 @@ function Sheet({
           <Accordion items={details.record} />
         </PanelSection>
       )}
-      {details.papers.length > 0 && (
+      {papers.length > 0 && (
         <PanelSection title={t("papers")}>
           <Stack gap="12" align="start">
-            {details.papers.map(({ name, href, note, appraisal }) =>
-              href ? (
-                <TextButton key={href} size="body-small" href={href} newWindow>
-                  {name}
-                </TextButton>
-              ) : (
-                <Stack key={name} gap="4">
+            {papers.map(({ name, href, note }) => (
+              <Stack key={href ?? name} gap="4" align="start">
+                {href ? (
+                  <TextButton size="body-small" href={href} newWindow>
+                    {name}
+                  </TextButton>
+                ) : (
                   <Text typography="body-small">{name}</Text>
+                )}
+                {note && (
                   <Text typography="caption" color="tertiary">
-                    {appraisal ? t("appraisalSoon") : note}
+                    {note}
                   </Text>
-                </Stack>
-              ),
-            )}
+                )}
+              </Stack>
+            ))}
           </Stack>
         </PanelSection>
       )}

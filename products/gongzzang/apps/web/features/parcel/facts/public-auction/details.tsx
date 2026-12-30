@@ -122,6 +122,7 @@ const STATEMENT = [
 ] as const;
 const LEASES = [
   "irst_div_nm",
+  "cltr_inpr_nm",
   "bid_grtee_amt",
   "mthr_amt",
   "conv_grtee_amt",
@@ -130,6 +131,7 @@ const LEASES = [
 ] as const;
 const OCCUPANCY = [
   "ocpy_rel_cd_nm",
+  "acpm_prpt_ocpy_irps_flnm",
   "ctrt_ymd",
   "mvin_ymd",
   "cfmtn_ymd",
@@ -137,9 +139,10 @@ const OCCUPANCY = [
   "rnt_amt",
   "lsd_part_cont",
 ] as const;
-const REGISTRY = ["irst_div_nm", "rgst_ymd", "inpr_stng_amt"] as const;
+const REGISTRY = ["irst_div_nm", "cltr_inpr_nm", "rgst_ymd", "inpr_stng_amt"] as const;
 const DISTRIBUTION = [
   "rgt_rel_cd_nm",
+  "acpm_prpt_bond_dcl_flnm",
   "stng_ymd",
   "bond_dclr_stng_amt",
   "dtbt_rqr_yn",
@@ -301,6 +304,8 @@ const FLAGS = [
   "twtm_gthr_bid_psbl_yn",
 ] as const;
 
+type Paper = { sha256?: string | null; media_format?: string | null };
+
 const some = (list: readonly unknown[] | null | undefined): boolean => (list ?? []).length > 0;
 
 /** One item of Onbid's, in the provider's words. */
@@ -311,18 +316,23 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
   const appraisals = item?.detail?.apsl_evl_clg_list ?? [];
   const area = (m2: number | null | undefined) => (m2 ? formatAreaM2(m2) : UNSAID);
   const number = announcement?.pbanc_mng_no ?? round.onbid_pbanc_no;
-  const appraisalBy = (firm: string | null | undefined): SaleDetails["papers"][number] => ({
-    name: [t("appraisalDocument"), firm].filter(Boolean).join(" · "),
-    appraisal: true,
-  });
-  // A paper without its file is one we do not open: its name, and the announcement that has it.
+  // A paper without its file is one we do not open: its name, and where the whole of it is.
   const paperOf = (
     name: string,
-    { sha256, media_format }: { sha256?: string | null; media_format?: string | null },
+    { sha256, media_format }: Paper,
+    seeAt: string,
+    opened?: string,
   ): SaleDetails["papers"][number] =>
     sha256
-      ? { name, href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }) }
-      : { name, note: [t("seeAnnouncement"), number].filter(Boolean).join(" · ") };
+      ? { name, href: onbidMediaSrc({ sha256, media_format: media_format ?? "pdf" }), note: opened }
+      : { name, note: seeAt };
+  const appraisalBy = (firm: string | null | undefined, paper: Paper) =>
+    paperOf(
+      [t("appraisalDocument"), firm].filter(Boolean).join(" · "),
+      paper,
+      t("seeOnbid"),
+      t("somePages"),
+    );
   const documents = round.photos.filter(({ media_kind }) => media_kind === "appraisal");
   const listed = [...documents, ...appraisals].map(({ sha256 }) => sha256);
   const attached = (announcement?.atch_file_list ?? [])
@@ -356,15 +366,19 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
     record: record(t, item, announcement),
     papers: [
       // The provider titles an appraisal with its firm.
-      ...documents.map(({ title }) => appraisalBy(title)),
+      ...documents.map((paper) => appraisalBy(paper.title, paper)),
       ...appraisals
         // Many appraisals come as an amount and a firm alone: Onbid has no file of them either.
         .filter(({ media_format }) => media_format)
-        .map(({ apsl_evl_org_nm }) => appraisalBy(apsl_evl_org_nm)),
+        .map((paper) => appraisalBy(paper.apsl_evl_org_nm, paper)),
       ...attached.map(({ word, paper }, order): SaleDetails["papers"][number] => {
         const nth = attached.slice(0, order + 1).filter((one) => one.word === word).length;
-        const name = `${word} ${nth}`;
-        return paper.paper_kind === "appraisal" ? { name, appraisal: true } : paperOf(name, paper);
+        return paperOf(
+          `${word} ${nth}`,
+          paper,
+          [t("seeAnnouncement"), number].filter(Boolean).join(" · "),
+          paper.paper_kind === "appraisal" ? t("somePages") : undefined,
+        );
       }),
     ].filter(
       (paper, order, all) =>

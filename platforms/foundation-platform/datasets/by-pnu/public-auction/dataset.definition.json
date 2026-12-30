@@ -391,11 +391,19 @@
               "required": false
             },
             {
+              "path": "public_auction.rounds[].onbid_cltr_no",
+              "required": false
+            },
+            {
               "path": "public_auction.rounds[].onbid_pbanc_no",
               "required": false
             },
             {
               "path": "public_auction.rounds[].pbct_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].pbct_cdtn_no",
               "required": false
             },
             {
@@ -611,6 +619,10 @@
               "required": false
             },
             {
+              "path": "public_auction.items[].detail.leas_inf_list[].cltr_inpr_nm",
+              "required": false
+            },
+            {
               "path": "public_auction.items[].detail.leas_inf_list[].bid_grtee_amt",
               "required": false
             },
@@ -639,6 +651,10 @@
               "required": false
             },
             {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list[].cltr_inpr_nm",
+              "required": false
+            },
+            {
               "path": "public_auction.items[].detail.rgst_prmr_inf_list[].rgst_ymd",
               "required": false
             },
@@ -652,6 +668,10 @@
             },
             {
               "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].rgt_rel_cd_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].acpm_prpt_bond_dcl_flnm",
               "required": false
             },
             {
@@ -688,6 +708,10 @@
             },
             {
               "path": "public_auction.items[].detail.ocpy_rel_list[].ocpy_rel_cd_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].acpm_prpt_ocpy_irps_flnm",
               "required": false
             },
             {
