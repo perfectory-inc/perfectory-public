@@ -108,12 +108,14 @@ pub(crate) async fn by_complex(
 ) -> Answer<Json<Vec<ComplexListingCount>>> {
     let reader = caller.member.as_ref().map(|member| member.member_id);
     let filter = read(filter.as_deref(), &state.properties)?;
-    let mut sql = QueryBuilder::new(
-        "SELECT l.enclosing_complex_id, count(*) AS count FROM listing.listing l \
-         WHERE l.enclosing_complex_id IS NOT NULL AND ",
-    );
-    visible::to(reader, visible::OUT, &mut sql);
+    let mut sql = QueryBuilder::new(format!(
+        "WITH near AS MATERIALIZED (SELECT {}, l.enclosing_complex_id FROM listing.listing l \
+         WHERE l.publication = 'published' AND l.enclosing_complex_id IS NOT NULL",
+        visible::SAID
+    ));
     narrowed(None, None, filter.as_ref(), &mut sql);
+    sql.push(") SELECT l.enclosing_complex_id, count(*) AS count FROM near l WHERE ");
+    visible::to(reader, visible::OUT_OF_NEAR, &mut sql);
     sql.push(" GROUP BY 1 ORDER BY 1");
     Ok(Json(sql.build_query_as().fetch_all(&state.pool).await?))
 }
