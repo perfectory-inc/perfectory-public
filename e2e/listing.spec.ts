@@ -423,6 +423,12 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     expect((await call(buyer, "POST", `${talk}/visits/${again.json.number}/agree`)).status).toBe(200);
   });
 
+  await test.step("손님이 사진을 골라 두고 보내지는 않는다", async () => {
+    // Its files and its row are what their leaving has to find (run.sh).
+    const kept = await call(buyer, "POST", `${talk}/photos`, { png: [...(await buyer.screenshot())] });
+    expect(kept.status, JSON.stringify(kept.json)).toBe(200);
+  });
+
   await test.step("두 사람이 대화를 열어 두면 서로의 글이 새로 고치지 않아도 나온다", async () => {
     for (const who of [buyer, seller]) {
       await who.goto(talk.replace("conversations", "contact"));
