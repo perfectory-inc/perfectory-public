@@ -36,7 +36,9 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
 use foundation_shared_kernel::{pnu::sidos_range, settings};
-use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use lakehouse_domain::{
+    CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE, LEDGER_ONLY_METHOD,
+};
 use meilisearch_sdk::{
     client::{Client, SwapIndexes},
     indexes::Index,
@@ -642,7 +644,6 @@ fn write_parcel_copy(
         &source(&copy.markers)?,
         &parts,
     )?;
-    parcels_have_points(connection, &format!("parcel_copy.{}", copy.table))?;
     connection.execute_batch(&format!(
         "CREATE TABLE parcel_copy.{place_current_table} AS \
            SELECT * FROM copy_place_current ORDER BY place_id; \
@@ -660,6 +661,10 @@ fn write_parcel_copy(
         connection,
         &contract.places,
         &source(&contract.places.bridge)?,
+    )?;
+    parcels_have_points(
+        connection,
+        &drawn_parcels(&format!("parcel_copy.{}", copy.table), &contract.places),
     )?;
     // Every 시도, whatever the search serves: a listing anywhere asks its PNU's place (coordinator 2026-12-21).
     write_place_of_code(
@@ -773,6 +778,16 @@ fn write_parcels(
         ))?;
     }
     Ok(())
+}
+
+/// The rows of the copy's `parcels` that are held to a point: a lot the land ledger alone held has no shape yet to have one
+/// by, as its line of the bridge ([`hold_bridge`]) says.
+fn drawn_parcels(parcels: &str, places: &PlaceCopy) -> String {
+    format!(
+        "(SELECT * FROM {parcels} ANTI JOIN \
+            (SELECT place_id FROM {bridge} WHERE method = '{LEDGER_ONLY_METHOD}') USING (place_id))",
+        bridge = places.bridge.replace('.', "_"),
+    )
 }
 
 /// Refuses the copy's parcels `table` when more of a 시도's have no point than the gate [`POINT_GATE`] admits.

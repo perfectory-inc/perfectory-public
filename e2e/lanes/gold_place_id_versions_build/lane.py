@@ -8,7 +8,8 @@ it was when the run after the ledger writes the rest.
 
 A place keeps its id through a number an official record changes (its 동 or its 시도 renumbered, a 등록전환, a 지번변경, a
 record of the provider's) and through an edition that lacks it. A lot split off another is a place of its own, and one
-merged away or gone from the ledger ends. The first three editions are the source contract's; the last was accepted since."""
+merged away or gone from the ledger ends. Beside the last edition come the lots the ledger holds and it does not draw, once.
+The first three editions are the source contract's; the last was accepted since."""
 
 import hashlib
 import json
@@ -51,6 +52,12 @@ KEPT = [*((SECOND, lot(old, main), lot(new, main), "code_change_official") for o
         (LAST, lot(STANDS, 6), lot(STANDS, 106), "parcel_number_change")]
 NEW = [(THIRD, lot(STANDS, 3, 1)), (THIRD, lot(GROWN, 4)), (LAST, lot(GROWN, 5))]
 ENDED = [(SECOND, lot(STANDS, 8), None), (LAST, lot(STANDS, 2), place(MERGED_INTO))]
+# What the ledger alone holds after the last edition: a lot split off another, and one that ended under the number it had before.
+# The new number of a lot the edition still draws waits for the next, a number no movement tells of and one in a 동 no
+# edition draws stay out, and so does a lot that came to the ledger once the edition's were in.
+SPLIT, AGAIN, LATE = lot(STANDS, 1, 1), lot(STANDS, 108), lot(STANDS, 1, 2)
+ONLY = {SPLIT: (place(SPLIT, LAST), "ledger_only"), AGAIN: (place(lot(STANDS, 8)), "jibun_change")}
+OUT = [lot(STANDS, 110), lot(STANDS, 71), lot("9999940100", 1)]
 # A record of long before the first edition: the number no edition drew answers too.
 FORMER = (lot(STANDS, 9, ledger=2), lot(STANDS, 9))
 
@@ -87,9 +94,9 @@ def boundaries(*editions):
                                        for number, (_, first) in numbers(edition).items()]}
 
 
-def ledger(edition, on, before=()):
-    """The land ledger as of a day in `edition`: its lots, and those of `before` that left it."""
-    held = numbers(edition)
+def ledger(edition, on, before=(), beside=()):
+    """The land ledger as of a day in `edition`: its lots and those `beside` it, and those of `before` that left it."""
+    held = {**numbers(edition), **dict.fromkeys(beside)}
     return {"silver.land_forest_ledger": [{
         "pnu": number, "area_m2": 1.0, "data_reference_date": on, "row_state": None if number in held else "removed",
         "source_record_id": number, "source_snapshot_id": on, "ingested_at_utc": AT} for number in {**held, **dict(before)}]}
@@ -121,7 +128,9 @@ def rows():
                                       for sido, count in (("99", 1), ("96", 0))],
         "silver.land_transfer_history": [
             moved(FORMER[0], "11", "9번으로 등록전환되어 말소", "1995-05-05"), moved(FORMER[1], "10", "산 9번에서 등록전환", "1995-05-05"),
-            moved(lot(STANDS, 104), "43", "4에서 지번변경", "2026-08-03"),
+            moved(lot(STANDS, 104), "43", "4에서 지번변경", "2026-08-03"), moved(AGAIN, "43", "8에서 지번변경", "2026-08-20"),
+            moved(SPLIT, "21", "1번에서 분할", "2026-11-10"), moved(OUT[0], "43", "10에서 지번변경", "2026-11-12"),
+            moved(LATE, "21", "1번에서 분할", "2026-12-05"),
             moved(WOODLAND, "11", "5번으로 등록전환되어 말소", "2026-09-10"), moved(lot(STANDS, 5), "10", "산 5번에서 등록전환", "2026-09-10"),
             moved(lot(STANDS, 3, 1), "21", "3번에서 분할", "2026-09-20"), moved(lot(STANDS, 2), "31", "1번과 합병되어 말소", "2026-10-15")],
         "silver.parcel_number_change_history": [{
@@ -170,7 +179,8 @@ def shaped(*places):
 
 # A lot of a renumbered 동 shows its new number before an edition draws it so.
 SHOWN = [(RENUMBERED.get(number[:10], number[:10]) + number[10:], at) for number, (at, _) in numbers(FIRST).items()]
-LINKS = [(FORMER[0], FORMER[1], METHOD, SECOND)] * 2 + [(old, new, method, since) for since, old, new, method in KEPT]
+LINKS = [(FORMER[0], FORMER[1], METHOD, SECOND)] * 2 + [(old, new, method, since) for since, old, new, method in KEPT] \
+    + [(lot(STANDS, 8), AGAIN, "jibun_change", SECOND)]
 REGISTRY = {"lane": "parcel_registry"}
 
 
@@ -181,21 +191,24 @@ def registered(edition):
                for line in ((old, at, "historic", None, day(since), None, snapshot(since)),
                             (new, at, "current", day(since), None, method, snapshot(since)))),
              *((number, place(number, since), "current", day(since), None, None, snapshot(since)) for since, number in NEW),
-             *((number, place(number), "historic", None, day(since), None, snapshot(since)) for since, number, _ in ENDED)]
+             *((number, place(number), "historic", None, day(since), None, snapshot(since)) for since, number, _ in ENDED),
+             *((number, at, "current", day(LAST), None, method, snapshot(LAST)) for number, (at, method) in ONLY.items())]
     return {"silver.parcel_registry": said(("pnu", "parcel_id", "status", "valid_from", "valid_to", "method", "to_snapshot_id"),
                                            [line for line in lines if line[-1] <= snapshot(edition)])}
 
 
 def released(edition):
     """What a release that serves `edition` answers for each number, and what it says of each place."""
-    here = numbers(edition)
+    here = {**numbers(edition), **(ONLY if edition == LAST else {})}
+    ended = [(number, now) for since, number, now in ENDED if since <= edition and place(number) not in {at for at, _ in here.values()}]
+    again = [(lot(STANDS, 8), here[AGAIN][0])] if AGAIN in here else []
     return {
         PLACED: said(("pnu", "place_id"), [
-            *((number, at) for number, (at, _) in here.items()), (FORMER[0], place(FORMER[1])),
+            *((number, at) for number, (at, _) in here.items()), (FORMER[0], place(FORMER[1])), *again,
             *((old, here.get(new, numbers(since)[new])[0]) for since, old, new, _ in KEPT if since <= edition)]),
         "gold.place_id_registry": said(("place_id", "status", "current_code", "now_at"), [
             *((at, "current", number, None) for number, (at, _) in here.items()), (UNIT, "current", STANDS, None),
-            *((place(number), "historic", None, now) for since, number, now in ENDED if since <= edition)])}
+            *((place(number), "historic", None, now) for number, now in ended)])}
 
 
 RUNS = [
@@ -211,8 +224,8 @@ RUNS = [
     {"summary": {"served_edition": snapshot(SECOND), "editions_waiting": 2}, "unmet": ["newest_edition_served"],
      "rows": released(SECOND)},
     # The ledger after the last edition still holds the lot the third lacks.
-    {**REGISTRY, "arrived": ledger(LAST, "2026-11-30", numbers(SECOND)), "rows": registered(LAST)},
-    {**REGISTRY, "rows": registered(LAST)},
+    {**REGISTRY, "arrived": ledger(LAST, "2026-11-30", numbers(SECOND), [*ONLY, *OUT]), "rows": registered(LAST)},
+    {**REGISTRY, "arrived": ledger(LAST, "2026-12-06", beside=[*ONLY, *OUT, LATE]), "rows": registered(LAST)},
     {"summary": {"served_edition": snapshot(LAST), "editions_waiting": 0}, "rows": released(LAST)},
     # Written again only where the number or the shape is another.
     shaped(*((number, at, snapshot(FIRST if (number, at) in SHOWN and number != MERGED_INTO else LAST))

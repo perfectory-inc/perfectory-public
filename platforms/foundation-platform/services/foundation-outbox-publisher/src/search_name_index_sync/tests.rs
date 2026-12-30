@@ -203,6 +203,24 @@ fn a_copy_that_lost_the_points_of_one_sido_is_refused() -> anyhow::Result<()> {
     parcels_have_points(&connection, "parcels")
 }
 
+#[test]
+fn a_lot_the_ledger_alone_held_is_not_held_to_a_point() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    connection.execute_batch(
+        "CREATE TABLE parcels AS SELECT '99' || lpad(n::VARCHAR, 17, '0') AS pnu, 'p' || n AS place_id, \
+           CASE WHEN n % 10 > 0 THEN 36.123 END AS lat FROM range(1000) lots(n); \
+         CREATE TABLE gold_place_id_bridge AS SELECT place_id, CASE WHEN lat IS NULL THEN 'ledger_only' END AS method \
+         FROM parcels;",
+    )?;
+    let drawn = drawn_parcels("parcels", &index_contract()?.places);
+    assert!(parcels_have_points(&connection, "parcels").is_err());
+    parcels_have_points(&connection, &drawn)?;
+    // One the map drew is.
+    connection.execute_batch("UPDATE gold_place_id_bridge SET method = NULL;")?;
+    assert!(parcels_have_points(&connection, &drawn).is_err());
+    Ok(())
+}
+
 /// A marker is found by its place: a row that names none, as before its table is built again, is no point.
 #[test]
 fn a_copy_of_markers_that_name_no_place_is_refused_for_each_such_sido() -> anyhow::Result<()> {
