@@ -48,6 +48,10 @@ jobs:
         run: python3 scripts/deploy/images.py missing
       - name: Copy the images we do not build
         run: python3 scripts/deploy/images.py mirrors
+      # A release that builds the web puts them after its push (images). No apply follows a release that could not.
+      - name: Keep the web's static files for the windows of older releases
+        if: ${{ !contains(steps.missing.outputs.jobs, '"gongzzang-web"') }}
+        run: python3 scripts/deploy/images.py static
       - name: Whether this commit's own branch run already went through its images
         id: flow
         env:
@@ -100,6 +104,9 @@ jobs:
           CI_SCCACHE_ACCESS_KEY_ID: ${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}
           CI_SCCACHE_SECRET_ACCESS_KEY: ${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}
         run: python3 scripts/deploy/images.py build "$JOB"
+      - name: Keep the web's static files for the windows of older releases
+        if: ${{ matrix.job == 'gongzzang-web' }}
+        run: python3 scripts/deploy/images.py static
       - name: Save pinned release binaries
         if: ${{ matrix.job == 'lanes' }}
         uses: ./.github/actions/pinned-cache

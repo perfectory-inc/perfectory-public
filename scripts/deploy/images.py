@@ -8,6 +8,7 @@ the registry holds is an image already built and checked, and an apply knows eve
     images.py build <job>         builds what the registry lacks of one job, checks it with no network, pushes it
     images.py check <file.json>   builds and checks every image this machine can, pushes nothing; the file names them
     images.py mirrors             copies the images we do not build into the registry, by their pinned digest
+    images.py static              puts the static files of the web's image where windows of older releases find them
     images.py bases               the public images ours are built from and the ones AWS runs as they are, one
                                   `name platform reference` a line
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 import argparse
 import functools
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -26,6 +28,8 @@ import shlex
 import subprocess
 import sys
 import tarfile
+import tempfile
+import urllib.request
 from typing import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -169,6 +173,51 @@ def bases() -> list[str]:
     return [name for name, digest in PINS.items() if name in CONTRACT["images"]["mirrors"] or f"{name}@{digest}" in dockerfiles]
 
 
+# --- the web's static files -----------------------------------------------------------------------------
+
+WEB = "gongzzang-web"
+# Where its image has them (products/gongzzang/apps/web/Dockerfile).
+STATIC = "/app/products/gongzzang/apps/web/.next/static"
+# The script and style files say their characters are UTF-8; the AWS CLI names the others by their extension.
+TEXT = {"*.js": "text/javascript; charset=utf-8", "*.css": "text/css; charset=utf-8"}
+
+
+def static_layer(image: dict, manifest: dict) -> str:
+    """The digest of the one layer the files came in: the history names what made each layer, in the layers' order."""
+    made = [each["created_by"] for each in image["history"] if not each.get("empty_layer")]
+    [at] = [index for index, by in enumerate(made) if by.startswith("COPY ") and f" {STATIC} " in by]
+    return manifest["layers"][at]["digest"]
+
+
+def copies(directory: pathlib.Path, target: str) -> list[list[str]]:
+    """The AWS CLI calls that put every file of `directory` but a source map at `target`, each written anew. A file's
+    name is its content's, as Next itself answers it."""
+    whole = ["aws", "s3", "cp", str(directory), target, "--recursive", "--only-show-errors", "--cache-control", "public, max-age=31536000, immutable"]
+    rest = [word for pattern in ("*.map", *TEXT) for word in ("--exclude", pattern)]
+    return [[*whole, *rest]] + [[*whole, "--exclude", "*", "--include", pattern, "--content-type", kind] for pattern, kind in TEXT.items()]
+
+
+def static() -> None:
+    """Every release puts its web's files again, built in it or not, so they outlive the store's days for as long as that
+    web runs. Only their layer is fetched, 2 MB of the image's 101: what leaves the registry is paid for."""
+    image, manifest = (json.loads(run("docker", "buildx", "imagetools", "inspect", *how, reference(WEB), capture_output=True).stdout)
+                       for how in (("--format", "{{json .Image}}"), ("--raw",)))
+    digest = static_layer(image, manifest)
+    asked = run("aws", "ecr", "get-download-url-for-layer", "--region", CONTRACT["region"], "--repository-name", PREFIX + WEB,
+                "--layer-digest", digest, capture_output=True)
+    with urllib.request.urlopen(json.loads(asked.stdout)["downloadUrl"], timeout=60) as answer:
+        layer = answer.read()
+    if f"sha256:{hashlib.sha256(layer).hexdigest()}" != digest:
+        raise SystemExit(f"FAIL images: the registry's layer {digest} is not what its name says")
+    kept = CONTRACT["gongzzang_app"]["kept_static"]
+    with tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=io.BytesIO(layer)) as files:
+        files.extractall(folder, filter="data")
+        directory = pathlib.Path(folder, STATIC.lstrip("/"))
+        for command in copies(directory, f"s3://{kept['bucket']}/{kept['prefix']}"):
+            run(*command)
+        print(f"images: kept {sum(each.is_file() for each in directory.rglob('*'))} static files of {reference(WEB)}")
+
+
 # --- builds ---------------------------------------------------------------------------------------------
 
 
@@ -256,6 +305,7 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("missing")
     sub.add_parser("mirrors")
+    sub.add_parser("static")
     sub.add_parser("bases")
     sub.add_parser("build").add_argument("job", choices=sorted(jobs()))
     sub.add_parser("check").add_argument("out", type=pathlib.Path)
@@ -271,6 +321,10 @@ def main() -> int:
     if arguments.command == "mirrors":
         sign_in()
         mirrors()
+        return 0
+    if arguments.command == "static":
+        sign_in()
+        static()
         return 0
     if arguments.command == "bases":
         for name in bases():
