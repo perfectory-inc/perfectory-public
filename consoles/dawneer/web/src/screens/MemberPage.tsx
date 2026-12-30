@@ -33,6 +33,7 @@ import {
   VERIFIED_LABEL,
 } from "../lib/claims";
 import { shortId, TONE_COLOR } from "../lib/documents";
+import { type NameOf, useRegionNames } from "../lib/regions";
 import { Failed } from "../parts/Failed";
 import { DocumentCard, MemberLink } from "./DocumentCard";
 import { MemberTabs } from "./MemberTabs";
@@ -136,6 +137,7 @@ function OneMember({
     refetchOnReconnect: false,
     gcTime: 0,
   });
+  const nameOf = useRegionNames(client, places.data?.memberships.flatMap(({ organization }) => organization.sigungu_code ?? []) ?? []);
   /** Does the act and reads the places again, whether it was taken or refused: a refusal says they moved. */
   const act = async (moved: Promise<unknown>, said: string) => {
     setDone(null);
@@ -198,7 +200,7 @@ function OneMember({
                     </Stack>
                   ),
               },
-              { title: "이름", rowHeader: true, wide: true, cell: (one) => <Organization of={one.organization} /> },
+              { title: "이름", rowHeader: true, wide: true, cell: (one) => <Organization of={one.organization} nameOf={nameOf} /> },
               { title: "역할", nowrap: true, cell: (one) => ROLE_LABEL[one.role] },
               { title: "확인한 방법", nowrap: true, cell: (one) => VERIFIED_LABEL[one.verified_through] },
               { title: "들어온 때", nowrap: true, cell: (one) => formatTime(one.joined_at) },
@@ -312,7 +314,7 @@ function Suspension({
   );
 }
 
-function Organization({ of }: { of: StaffMembership["organization"] }) {
+function Organization({ of, nameOf }: { of: StaffMembership["organization"]; nameOf: NameOf }) {
   const [tone, standing] = STANDING[of.standing];
   return (
     <Stack gap="4">
@@ -321,8 +323,7 @@ function Organization({ of }: { of: StaffMembership["organization"] }) {
         <Badge color={TONE_COLOR[tone]}>{standing}</Badge>
       </Stack>
       <Text color="tertiary">
-        {KIND_LABEL[of.kind]}
-        {of.sigungu_code && ` ${of.sigungu_code}`} · {organizationNumbers(of)}
+        {[KIND_LABEL[of.kind], of.sigungu_code && nameOf(of.sigungu_code), organizationNumbers(of)].filter(Boolean).join(" · ")}
       </Text>
     </Stack>
   );

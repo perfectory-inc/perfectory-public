@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
 import { ActDialog } from "../components/ConfirmAction";
-import { bubbles, mayTakeBack, type Quoted, quoted, SHUT, talkRefusal, talkRefused } from "../lib/talk";
+import { bubbles, mayTakeBack, type Quoted, quoted, SHUT, talkRefusal, talkUnread, talkRefused } from "../lib/talk";
 import { useTalk } from "../lib/useTalk";
 import { Failed } from "../parts/Failed";
 import { TalkBox } from "../parts/TalkBox";
@@ -135,7 +135,7 @@ export function Talk({
           )}
         </>
       ) : talk.isError ? (
-        <Failed title="대화를 불러오지 못했습니다" why={talkRefusal(talk.error)} query={talk} />
+        <Failed title="대화를 불러오지 못했습니다" why={talkUnread(talk.error)} query={talk} />
       ) : (
         <Result title="불러오는 중입니다" />
       )}

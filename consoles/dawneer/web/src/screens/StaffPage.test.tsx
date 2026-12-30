@@ -131,7 +131,7 @@ it("calls a person without a name by their address until one is written", async 
   const { user } = show([account(2, nameless), account(3, { ...nameless, state: "inactive" })], { renameStaff, inviteStaff });
   const line = await row("staff2@example.com");
   await user.click(line.getByRole("button", { name: "이름 적기" }));
-  expect(dialog().getByText("staff2@example.com 직원의 이름을 적습니까?")).toBeTruthy();
+  expect(dialog().getByText("staff2@example.com 직원의 이름을 적을까요?")).toBeTruthy();
   await user.type(dialog().getByRole("textbox", { name: "이름" }), "보기 둘");
   await user.type(dialog().getByRole("textbox", { name: "이유" }), "처음 적음");
   await user.click(dialog().getByRole("button", { name: "저장하기" }));

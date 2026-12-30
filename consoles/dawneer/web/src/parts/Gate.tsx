@@ -44,8 +44,8 @@ export function SignInFailed() {
   return (
     <Gate
       urgent
-      title="로그인하지 못했어요"
-      description="시간이 지났거나 다른 창에서 이미 로그인했을 수 있어요. 처음부터 다시 로그인해 주세요."
+      title="로그인하지 못했습니다"
+      description="시간이 지났거나 다른 창에서 이미 로그인했을 수 있습니다. 처음부터 다시 로그인해 주세요."
       action={
         <Button size="xl" block onPress={() => window.location.assign("/auth/login")}>
           다시 로그인
@@ -60,8 +60,8 @@ export function SignedOut() {
   return (
     <Gate
       urgent
-      title="로그아웃됐어요"
-      description="로그인은 12시간 동안 이어져요. 새 창에서 로그인하고 돌아오면 쓰던 내용이 그대로 있어요."
+      title="로그아웃됐습니다"
+      description="로그인은 12시간 동안 이어집니다. 새 창에서 로그인하고 돌아오면 쓰던 내용이 그대로 있습니다."
       action={
         <Button size="xl" block onPress={() => window.open("/auth/login", "_blank", "noopener")}>
           새 창에서 로그인

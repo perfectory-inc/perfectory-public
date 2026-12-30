@@ -1,4 +1,5 @@
-import { ApiError, type InviteSteps, type StaffInvited } from "../api/client";
+import type { InviteSteps, StaffInvited } from "../api/client";
+import { refusal } from "./refusal";
 
 const STEP: Record<keyof InviteSteps, string> = {
   account: "계정",
@@ -28,14 +29,16 @@ export const LINK_FORBIDDEN =
   "데이터를 고치는 권한도 있는 직원입니다. 그 권한을 주고 뺄 수 있는 관리자만 이 직원의 링크를 만들 수 있습니다.";
 
 /** Why an act on a staff account was refused. `unanswered` is what may have happened when the sign-in server did not answer. */
-export function accountRefusal(
+export const accountRefusal = (
   error: Error,
   { unanswered = "잠시 뒤 다시 하세요.", forbidden = "관리자만 할 수 있습니다." } = {},
-): string {
-  if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
-  if (error.status === 403) return forbidden;
-  if (error.status === 404) return "없는 직원입니다.";
-  if (error.status === 409) return REASON[error.reason ?? ""] ?? "그 사이에 바뀌었습니다. 창을 닫고 다시 확인하세요.";
-  if (error.status === 400 || error.status === 422) return "적은 것이 맞지 않습니다. 고쳐서 다시 하세요.";
-  return `로그인 서버가 답하지 않았습니다. ${unanswered}`;
-}
+): string =>
+  refusal(error, {
+    ...REASON,
+    400: "적은 것이 맞지 않습니다. 고쳐서 다시 하세요.",
+    403: forbidden,
+    404: "없는 직원입니다.",
+    409: "그 사이에 바뀌었습니다. 창을 닫고 다시 확인하세요.",
+    422: "적은 것이 맞지 않습니다. 고쳐서 다시 하세요.",
+    "5xx": `로그인 서버가 답하지 않았습니다. ${unanswered}`,
+  });

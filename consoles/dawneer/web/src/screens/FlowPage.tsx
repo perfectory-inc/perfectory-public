@@ -16,6 +16,7 @@ import { ListAndOne } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
 import { DataStatusTab, StateBadge, useDataStatus } from "./DataStatusTab";
 import { FlowOne } from "./FlowOne";
+import { noRight, refusal } from "../lib/refusal";
 
 const PAGE = 50;
 const options = <Word extends string>(words: readonly Word[]) => words.map((word) => ({ value: word, label: word }));
@@ -41,7 +42,7 @@ export function FlowPage({ client, tab, focus }: { client: DawneerClient; tab: F
   const status = useDataStatus(client);
   const states = status.data?.current && !status.isError ? status.data.datasets : undefined;
   const failed = read.isError && (
-    <Failed title="데이터 흐름을 불러오지 못했습니다" why="서버가 답하지 않았습니다. 잠시 뒤 다시 하세요." query={read} />
+    <Failed title="데이터 흐름을 불러오지 못했습니다" why={refusal(read.error, { 403: noRight("데이터 흐름을 볼") })} query={read} />
   );
   return (
     <ListAndOne
@@ -52,7 +53,7 @@ export function FlowPage({ client, tab, focus }: { client: DawneerClient; tab: F
               데이터 흐름
             </Text>
             <Text as="p" typography="body-small" color="tertiary">
-              공공 자료를 받아 정리하고, 합치고, 구워서 서비스에 내보냅니다. 실행 기록은 Dagster 화면에서 봅니다.
+              공공 자료를 받아 정리하고, 합친 뒤 화면에서 쓸 파일로 만들어 서비스에 내보냅니다. 실행 기록은 Dagster 화면에서 봅니다.
             </Text>
           </Stack>
           <Stack row>
