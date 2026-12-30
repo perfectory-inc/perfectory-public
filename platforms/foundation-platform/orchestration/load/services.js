@@ -104,9 +104,11 @@ for (const [stage] of stageEnds.entries()) {
 }
 
 const shape = Object.assign({}, scenario, { exec: scenario.flow });
-for (const own of ["round", "instances", "flow", "budget_requests", "size", "beside", "cut_at", "egress"]) delete shape[own];
+for (const own of ["round", "instances", "flow", "budget_requests", "size", "beside", "typing", "cut_at", "egress"]) delete shape[own];
 const scenarios = { [SCENARIO]: shape };
 if (scenario.beside) scenarios.beside = Object.assign({ exec: "beside_the_talk" }, scenario.beside);
+for (const [nth, each] of (scenario.typing || []).entries())
+  scenarios["typing_" + nth] = Object.assign({ exec: "typing_in_a_talk", executor: "constant-arrival-rate", timeUnit: "3s", preAllocatedVUs: 20, maxVUs: 200 }, each);
 
 export const options = {
   scenarios,
@@ -216,6 +218,17 @@ export function setup() {
     const answers = requiredTerms();
     data.sessions = gongzzang.members.map((member) => signInMember(member, answers));
     hearsAtOnce(data.sessions[0]);
+    // many.sh makes them once these members are.
+    data.talks = data.sessions.map((session) => {
+      const headers = Object.assign({ Accept: "application/json", Cookie: session }, siteHeaders);
+      for (let tries = 0; tries < 60; tries += 1) {
+        const ids = read(gongzzang.site + signedIn.member_talks, headers, "setup talks").items.map((each) => each.conversation_id);
+        const loud = ids.find((id) => id.startsWith("aaaaaaaa")), silent = ids.find((id) => id.startsWith("bbbbbbbb"));
+        if (loud && silent) return { loud, silent };
+        sleep(2);
+      }
+      throw new Error("a load member has no talk");
+    });
   }
   data.started_ms = Date.now();
   return data;
@@ -448,6 +461,7 @@ export function gongzzang_stream(data) {
   caughtUp.add(passed + Math.max(...answered));
   if (cutOff) back.add(started + passed + answered[0] - cutOff);
   const said = heard.body || "";
+  typingHeard.add((said.match(/^event: ?typing$/gm) || []).length);
   // Nobody is written to, so nothing was missed.
   if (heardTo && said) readAgain.add(!/^event: ?still$/m.test(said.split("\n\n")[0]));
   for (const [, number] of said.matchAll(/^id: ?(\d+)$/gm)) heardTo = number;
@@ -456,6 +470,19 @@ export function gongzzang_stream(data) {
   if (!cut) streamRefused.add(refused);
   if (!cut && !refused) streamCut.add(heard.status !== 200 || heard.timings.duration < flow.whole_seconds * 1000);
   sleep(/^event: ?over$/m.test(said) ? flow.next_after_seconds : Math.random() * flow.back_within_seconds);
+}
+
+const typingLoud = new Counter("typing_loud");
+const typingHeard = new Counter("typing_heard");
+// One who types says so. A member here stands for the 17 screens open as them, so one in 17 says it to one of them and
+// the rest to someone who has none open: as many are told as say it, as when each screen is a person's own.
+export function typing_in_a_talk(data) {
+  const nth = Math.floor(Math.random() * data.sessions.length);
+  const loud = Math.random() < data.sessions.length / 500;
+  const headers = Object.assign({ Accept: "application/json", Cookie: data.sessions[nth], Origin: gongzzang.site }, siteHeaders);
+  const url = gongzzang.site + signedIn.member_talks + "/" + data.talks[nth][loud ? "loud" : "silent"] + "/typing";
+  const said = http.post(url, null, { headers, redirects: 0, tags: { kind: "typing", name: "typing" }, responseType: "none", responseCallback: http.expectedStatuses(204) });
+  if (loud && said.status === 204) typingLoud.add(1);
 }
 
 export function beside_the_talk(data) {
