@@ -114,8 +114,8 @@ def verify(images: dict, commit: str, target: str) -> None:
     print(f"aws-release-images: verified {target}", flush=True)
 
 
-def verified_digests(images: dict, commit: str, directory: Path) -> dict[str, str]:
-    """{image name: digest} of the commit's record, after the record and each digest passed `verify`."""
+def verified_digests(images: dict, commit: str, directory: Path, only: set[str] | None = None) -> dict[str, str]:
+    """{image name: digest} of the commit's record (of `only`, when given), after the record and each digest passed `verify`."""
     path = read_record(images, commit, directory)
     verify(images, commit, str(path))
     record = json.loads(path.read_text(encoding="utf-8"))
@@ -123,6 +123,8 @@ def verified_digests(images: dict, commit: str, directory: Path) -> dict[str, st
         raise SystemExit(f"FAIL aws-release-images: the record of {commit} is not a {SCHEMA} record of that commit")
     digests = {}
     for name, image in record["images"].items():
+        if only is not None and name not in only:
+            continue
         if not DIGEST.fullmatch(image.get("digest", "")):
             raise SystemExit(f"FAIL aws-release-images: {name} in the record of {commit} has no sha256 digest")
         source = image.get("source_commit", commit)
