@@ -1,4 +1,4 @@
-# The monthly restore drill's sign-in (orchestration/foundation_dagster/restore_sign_in.py; coordinator 2026-12-22,
+# The restore drill's sign-in (orchestration/foundation_dagster/restore_sign_in.py; coordinator 2026-12-22,
 # scale-ledger S32): Zitadel itself starts on the platform instance's restored copy with the live master key and signs a
 # token. restore-validation.tf's state machine runs it before its own check, which puts one verdict for both.
 #

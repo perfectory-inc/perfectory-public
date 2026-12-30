@@ -1,4 +1,4 @@
-# The monthly restore drill's content check (infra/aws-base backup.tf; orchestration/foundation_dagster/restore_validation.py): AWS Backup
+# The restore drill's content check (infra/aws-base backup.tf; orchestration/foundation_dagster/restore_validation.py): AWS Backup
 # calls a restore COMPLETED once the instance exists; this logs in to the copy and puts a verdict on the job
 # (PutRestoreValidationResult) before the validation window ends and the copy is deleted.
 #
