@@ -13,13 +13,12 @@ import {
   packKey,
   packReads,
   parseSectionPacks,
-  previewPlan,
   readPack,
   resolvePacks,
   type PackPlan,
   type PackReads,
 } from "../src/packs";
-import { PARCEL } from "../src/lane";
+import { OWN, PARCEL } from "../src/lane";
 import { parcelManifest, placesKey, placesPack } from "./places";
 
 // The read path: every pack, whatever its size, is read by its head (kept in isolate memory and the colo's
@@ -33,30 +32,51 @@ const PACKS = GATEWAY.section_packs;
 const READ = connectionContract.by_pnu_section_packs.read_path;
 const fixtures = new URL("fixtures/section-packs/", import.meta.url);
 const key = (section: string) => packKey({ name: section, generation: 1 }, null, UNIT);
-/// The served manifest the preview reads go under: generation 1, no patches, no packs of its own.
-const PREVIEW_MANIFEST = JSON.stringify({
+/// Generation 1 as the lane's manifest serves it: no patches, no parts.
+const SERVED_MANIFEST = JSON.stringify({
   schema_version: 2,
   unit: "building-by-pnu",
-  base_generation: 1,
+  base_generation: 7,
+  base_object_count: 2,
+  document_schema_version: "foundation-platform.building_by_pnu_profile.v4",
+  gold_table: "gold.building_panel",
+  gold_iceberg_snapshot_id: "999990000000000001",
+  reflected_gold_iceberg_snapshot_id: "999990000000000001",
   pnu_prefix_length: 5,
   patches: [],
+  object_count: 2,
+  published_at_utc: "2026-01-01T00:00:00Z",
+  section_packs: {
+    schema_version: connectionContract.by_pnu_section_packs.manifest_section_packs_schema_version,
+    format_version: connectionContract.by_pnu_section_packs.format_version,
+    unit_prefix_length: connectionContract.by_pnu_section_packs.unit_prefix_length,
+    document_schema_version: "foundation-platform.building_by_pnu_profile.v4",
+    gold_table: "gold.building_panel",
+    reflected_gold_iceberg_snapshot_id: "999990000000000001",
+    document_count: 2,
+    sections: PACKS.sections.map((name) => ({
+      name,
+      generation: 1,
+      gold_iceberg_snapshot_id: "999990000000000001",
+      document_count: 2,
+      pack_count: 1,
+      patch_floor: 0,
+    })),
+    patches: [],
+  },
 });
 
-/// Generation 1 as a manifest without parts names it: these tests count the pack reads, and a
-/// preview's parts index probe (section-pack-parts.test.ts) is a read of its own.
-function unpartedPlan(): PackPlan {
-  const plan = previewPlan(1, null);
-  return { ...plan, sections: plan.sections.map(({ name, generation, patchFloor }) => ({ name, generation, patchFloor })), edgeHeads: true };
+/// What `manifest` serves of `lane`.
+function served(manifest: string, lane = OWN): PackPlan {
+  const plan = parseSectionPacks((JSON.parse(manifest) as { section_packs: unknown }).section_packs, 64, lane);
+  if (plan === null) throw new Error("the manifest serves no packs");
+  return plan;
 }
-
-/// The parcel lane's place index the requests find their place in: generation
-/// 1, unparted, as served.
-function places(): PackPlan {
-  const plan = previewPlan(1, null, PARCEL);
-  return { ...plan, sections: plan.sections.map(({ name, generation, patchFloor }) => ({ name, generation, patchFloor })), edgeHeads: true };
-}
+const unpartedPlan = (): PackPlan => served(SERVED_MANIFEST);
+/// The parcel lane's place index the requests find their place in, unparted.
+const places = (): PackPlan => served(parcelManifest(), PARCEL);
 /// The fingerprint of the parcel lane's served state the answers are copied under, beside the lane's.
-const PLACES_FINGERPRINT = parseSectionPacks(JSON.parse(parcelManifest()).section_packs, 64, PARCEL)?.fingerprint ?? "";
+const PLACES_FINGERPRINT = places().fingerprint;
 const PLACES_ROOT = `${connectionContract.parcel_by_pnu_gateway.section_packs.root}/`;
 const PARCEL_MANIFEST = connectionContract.parcel_by_pnu_gateway.object_key.manifest_object;
 
@@ -265,7 +285,7 @@ describe("one read rule: head, then the document by range", () => {
     const objects = await goldenPacks();
     const name = key(PACKS.anchor_section);
     const { bucket } = strictBucket(objects, { headerBytes: 25, rangeEtag: "a-newer-tag" });
-    await expect(readPack(reads(bucket), PACKS.anchor_section, name, true)).rejects.toThrow("changed or vanished");
+    await expect(readPack(reads(bucket), PACKS.anchor_section, name)).rejects.toThrow("changed or vanished");
   });
 
   it("the ranged member is the publisher's document (golden documents unchanged)", async () => {
@@ -288,7 +308,7 @@ describe("one read rule: head, then the document by range", () => {
     const whole = objects[name];
     if (whole === undefined) throw new Error("no fixture");
     const { bucket } = strictBucket({ [name]: whole.slice(0, 30) });
-    await expect(readPack(reads(bucket), PACKS.anchor_section, name, true)).rejects.toThrow("shorter than declared");
+    await expect(readPack(reads(bucket), PACKS.anchor_section, name)).rejects.toThrow("shorter than declared");
   });
 });
 
@@ -331,7 +351,7 @@ describe("copies: heads in isolate memory and the colo's edge cache, answers at 
     edge.set(headCacheUrl(name), new Response(objects[name]?.slice(0, 64)));
     const { bucket, asked } = strictBucket(objects);
     const trace = new ReadTrace();
-    await readPack(reads(bucket, { trace }), PACKS.anchor_section, name, true);
+    await readPack(reads(bucket, { trace }), PACKS.anchor_section, name);
     expect(asked.filter((read) => read.key === name)).toHaveLength(1);
     expect(trace.sections.get(PACKS.anchor_section)).toBe("r2-head");
   });
@@ -398,7 +418,7 @@ describe("R2 retries within a deadline", () => {
     const { bucket } = strictBucket(objects, { hang: true });
     const started = Date.now();
     await expect(
-      readPack(reads(bucket, { deadline: Date.now() + 150 }), PACKS.anchor_section, key(PACKS.anchor_section), true),
+      readPack(reads(bucket, { deadline: Date.now() + 150 }), PACKS.anchor_section, key(PACKS.anchor_section)),
     ).rejects.toBeInstanceOf(PackReadUnavailable);
     expect(Date.now() - started).toBeLessThan(1000);
   });
@@ -410,7 +430,7 @@ describe("R2 retries within a deadline", () => {
     const bucket = {
       get: vi.fn(async (wanted: string, options?: unknown) => {
         if (wanted === policy.object_key.manifest_object) {
-          return { body: null, text: async () => PREVIEW_MANIFEST };
+          return { body: null, text: async () => SERVED_MANIFEST };
         }
         if (wanted === key(PACKS.anchor_section)) throw new Error("get: We encountered an internal error. Please try again. (10001)");
         return packs.get(wanted, options as R2GetOptions);
@@ -418,7 +438,7 @@ describe("R2 retries within a deadline", () => {
     };
     const started = Date.now();
     const response = await fetchByPnu(
-      new Request(`https://buildings.example.test${policy.request_path.prefix}${PNU_A}?packs=g1`),
+      new Request(`https://buildings.example.test${policy.request_path.prefix}${PNU_A}`),
       {
         [policy.r2_binding]: bucket as unknown as Pick<R2Bucket, "get">,
         [policy.allowed_origins_binding]: "https://app.example.test",
@@ -438,40 +458,7 @@ describe("R2 retries within a deadline", () => {
   // same read 200 a minute later; the manifest read was the one R2 read with no retry.
   describe("the live route's manifest read", () => {
     const LIVE = `https://buildings.example.test${GATEWAY.request_path.prefix}${PNU_A}`;
-    const servedManifest = JSON.stringify({
-      schema_version: 2,
-      unit: "building-by-pnu",
-      base_generation: 7,
-      base_object_count: 2,
-      document_schema_version: "foundation-platform.building_by_pnu_profile.v4",
-      gold_table: "gold.building_panel",
-      gold_iceberg_snapshot_id: "999990000000000001",
-      reflected_gold_iceberg_snapshot_id: "999990000000000001",
-      pnu_prefix_length: 5,
-      patches: [],
-      object_count: 2,
-      published_at_utc: "2026-01-01T00:00:00Z",
-      section_packs: {
-        schema_version: connectionContract.by_pnu_section_packs.manifest_section_packs_schema_version,
-        format_version: connectionContract.by_pnu_section_packs.format_version,
-        unit_prefix_length: connectionContract.by_pnu_section_packs.unit_prefix_length,
-        document_schema_version: "foundation-platform.building_by_pnu_profile.v4",
-        gold_table: "gold.building_panel",
-        reflected_gold_iceberg_snapshot_id: "999990000000000001",
-        document_count: 2,
-        sections: PACKS.sections.map((name) => ({
-          name,
-          generation: 1,
-          gold_iceberg_snapshot_id: "999990000000000001",
-          document_count: 2,
-          pack_count: 1,
-          patch_floor: 0,
-        })),
-        patches: [],
-      },
-    });
-
-    async function live(manifestFailures: number, manifestBody = servedManifest) {
+    async function live(manifestFailures: number, manifestBody = SERVED_MANIFEST) {
       forgetPlans();
       const { bucket: packs } = strictBucket(await goldenPacks());
       let manifestReads = 0;
@@ -512,7 +499,7 @@ describe("R2 retries within a deadline", () => {
 
     it("names an unreadable manifest and one without section packs apart from R2", async () => {
       expect((await live(0, "not json")).response.headers.get(READ.outage_header)).toBe("manifest-invalid");
-      const withoutPacks = JSON.stringify({ ...JSON.parse(servedManifest), section_packs: undefined });
+      const withoutPacks = JSON.stringify({ ...JSON.parse(SERVED_MANIFEST), section_packs: undefined });
       const { response } = await live(0, withoutPacks);
       expect(response.status).toBe(503);
       expect(response.headers.get(READ.outage_header)).toBe("no-section-packs");
@@ -526,7 +513,7 @@ describe("R2 retries within a deadline", () => {
     const bucket = {
       get: async (wanted: string, options?: unknown) =>
         wanted === policy.object_key.manifest_object
-          ? { body: null, text: async () => PREVIEW_MANIFEST }
+          ? { body: null, text: async () => SERVED_MANIFEST }
           : packs.get(wanted, options as R2GetOptions),
     };
     const env = {
@@ -534,15 +521,16 @@ describe("R2 retries within a deadline", () => {
       [policy.allowed_origins_binding]: "https://app.example.test",
       [PACKS.preview_binding]: "true",
     };
-    const url = `https://buildings.example.test${policy.request_path.prefix}${PNU_A}?packs=g1`;
+    const url = `https://buildings.example.test${policy.request_path.prefix}${PNU_A}`;
     const get = () => fetchByPnu(new Request(url, { headers: { "Accept-Encoding": "gzip" } }), env, ctx);
     const cold = await get();
     const coldBody = new Uint8Array(await cold.arrayBuffer());
     expect(cold.headers.get("server-timing")).toContain('desc="r2-head+range"');
     await Promise.all(pending);
     // The copy sits under the plan's fingerprint: another generation names another entry.
-    expect(edge.has(answerCacheUrl(`${previewPlan(1, null).fingerprint}~${PLACES_FINGERPRINT}`, PNU_A))).toBe(true);
-    expect(answerCacheUrl(previewPlan(2, null).fingerprint, PNU_A)).not.toBe(answerCacheUrl(previewPlan(1, null).fingerprint, PNU_A));
+    expect(edge.has(answerCacheUrl(`${unpartedPlan().fingerprint}~${PLACES_FINGERPRINT}`, PNU_A))).toBe(true);
+    const next = SERVED_MANIFEST.replaceAll('"generation":1', '"generation":2');
+    expect(answerCacheUrl(served(next).fingerprint, PNU_A)).not.toBe(answerCacheUrl(unpartedPlan().fingerprint, PNU_A));
     // A new isolate, the pack copy gone from it: only the answer's edge copy is left.
     forgetPacks();
     expect([...edge.keys()].filter((url) => url.includes("/pack/"))).toEqual([]);
@@ -558,57 +546,24 @@ describe("R2 retries within a deadline", () => {
     expect(new Uint8Array(await warm.arrayBuffer())).toEqual(coldBody);
   });
 
-  // 2026-10-07: gate (b) passed with 9,952 of its 10,000 cold reads answered from edge copies an
-  // earlier probe of the same sample had left, so a fresh preview upload must start cold.
-  it("a new preview version reads R2 for a PNU an earlier version left an edge copy of", async () => {
-    const policy = GATEWAY;
-    const objects = await goldenPacks();
-    const { bucket: packs, asked } = strictBucket(objects);
-    const bucket = {
-      get: async (wanted: string, options?: unknown) =>
-        wanted === policy.object_key.manifest_object
-          ? { body: null, text: async () => PREVIEW_MANIFEST }
-          : packs.get(wanted, options as R2GetOptions),
-    };
-    const env = (version: string) => ({
-      [policy.r2_binding]: bucket as unknown as Pick<R2Bucket, "get">,
-      [policy.allowed_origins_binding]: "https://app.example.test",
-      [PACKS.preview_binding]: "true",
-      [policy.version_metadata_binding]: { id: version, tag: "" },
-    });
-    const url = `https://buildings.example.test${policy.request_path.prefix}${PNU_A}?packs=g1`;
-    const get = (version: string) =>
-      fetchByPnu(new Request(url, { headers: { "Accept-Encoding": "gzip" } }), env(version), ctx);
-    const first = await get("11111111-1111-4111-8111-111111111111");
-    expect(first.headers.get("server-timing")).toContain('desc="r2-head+range"');
-    await Promise.all(pending);
-    forgetPacks();
-    // The same version answers from its copy; a new upload of the preview does not see it.
-    expect((await get("11111111-1111-4111-8111-111111111111")).headers.get("server-timing")).toContain('desc="edge-answer"');
-    const before = asked.length;
-    const next = await get("22222222-2222-4222-8222-222222222222");
-    expect(next.status).toBe(200);
-    const timing = next.headers.get("server-timing") ?? "";
-    expect(timing).not.toContain("edge-answer");
-    expect(timing).toContain('desc="r2-head+range"');
-    expect(asked.length).toBeGreaterThan(before);
-    // A preview's generation is unpublished and its gate measures first reads: no head of it goes to
-    // the edge (the served place index's heads do).
-    expect([...edge.keys()].some((url) => url.includes("/pack-head/") && !url.includes(PLACES_ROOT))).toBe(false);
-  });
-
   // Gunzip costs the Worker 5.8 ms per decompressed MB and a building document
   // reaches 11.5 MB, so a client that takes no gzip is answered by the edge's conversion.
   it("a client that takes no gzip still gets the stored member from the Worker, never a decoded body", async () => {
     const policy = GATEWAY;
     const objects = await goldenPacks();
-    const { bucket } = strictBucket(objects);
+    const { bucket: packs } = strictBucket(objects);
+    const bucket = {
+      get: async (wanted: string, options?: unknown) =>
+        wanted === policy.object_key.manifest_object
+          ? { body: null, text: async () => SERVED_MANIFEST }
+          : packs.get(wanted, options as R2GetOptions),
+    };
     const env = {
-      [policy.r2_binding]: bucket,
+      [policy.r2_binding]: bucket as unknown as Pick<R2Bucket, "get">,
       [policy.allowed_origins_binding]: "https://app.example.test",
       [PACKS.preview_binding]: "true",
     };
-    const url = `https://buildings.example.test${policy.request_path.prefix}${PNU_A}?packs=g1`;
+    const url = `https://buildings.example.test${policy.request_path.prefix}${PNU_A}`;
     const gzip = await fetchByPnu(new Request(url, { headers: { "Accept-Encoding": "gzip" } }), env, ctx);
     for (const acceptEncoding of ["identity", "gzip;q=0", "br"]) {
       forgetPacks();
@@ -627,7 +582,7 @@ describe("R2 retries within a deadline", () => {
     const bucket = {
       get: async (wanted: string, options?: unknown) =>
         wanted === policy.object_key.manifest_object
-          ? { body: null, text: async () => PREVIEW_MANIFEST }
+          ? { body: null, text: async () => SERVED_MANIFEST }
           : packs.get(wanted, options as R2GetOptions),
     };
     const env = (preview: boolean) => ({
@@ -635,7 +590,7 @@ describe("R2 retries within a deadline", () => {
       [policy.allowed_origins_binding]: "https://app.example.test",
       ...(preview ? { [PACKS.preview_binding]: "true" } : {}),
     });
-    const url = `https://buildings.example.test${policy.request_path.prefix}${PNU_A}?packs=g1`;
+    const url = `https://buildings.example.test${policy.request_path.prefix}${PNU_A}`;
     const preview = await fetchByPnu(new Request(url, { headers: { "Accept-Encoding": "gzip" } }), env(true), ctx);
     expect(preview.headers.get("content-encoding")).toBe("gzip");
     expect(preview.status).toBe(200);
@@ -646,7 +601,7 @@ describe("R2 retries within a deadline", () => {
     for (const section of PACKS.sections) expect(timing).toContain(`pack-${section};dur=`);
     expect(timing).toMatch(/total;dur=\d+/);
     const live = await fetchByPnu(new Request(url), env(false), ctx);
-    expect(live.status).toBe(404);
+    expect(live.status).toBe(200);
     expect(live.headers.get("server-timing")).toBeNull();
   });
 });

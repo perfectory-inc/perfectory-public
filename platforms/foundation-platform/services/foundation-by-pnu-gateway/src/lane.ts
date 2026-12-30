@@ -52,7 +52,7 @@ export interface ServedLane {
   capabilities: string;
   acceptedQueries: readonly string[];
   manifestObject: string;
-  /// Where the publisher keeps every manifest it replaced (a preview reads one state).
+  /// Where the publisher keeps every manifest it replaced.
   manifestHistoryDir: string;
   packRoot: string;
   /// Prefixed to every served-state fingerprint, so two lanes' edge copies never share a key. The

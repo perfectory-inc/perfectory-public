@@ -158,7 +158,6 @@ describe("section_packs schema 4: a section may name its parts index", () => {
   it("a version 4 block carries its index's key, sha256 and parted dongs, and parted patch units", () => {
     const plan = parseSectionPacks(sectionPacks({ patches: [{ patch: 1, units: [PART_A, "9999900001"] }] }), 64);
     expect(plan?.sections[0]?.parts).toEqual({
-      kind: "named",
       key: `${PACKS.root}/${SECTION}/g1/${PARTS.index_file_name}`,
       sha256: sha256(partsIndex()),
       partedUnits: 1,
@@ -379,25 +378,6 @@ describe("a parted section generation, served", () => {
     put(packKey(DONG, 1), await golden("g1-p1-documents.pack"));
     serve(sectionPacks({ patches: [{ patch: 1, units: [DONG] }] }));
     expect((await get(PNU_A)).status).toBe(503);
-  });
-
-  it("a preview reads a parted generation by the index at its conventional key", async () => {
-    // No manifest block names the generation: the preview finds its index by convention.
-    serve(undefined);
-    const answer = await get(PNU_A, "?packs=g1", preview);
-    expect(answer.status).toBe(200);
-    expect(await text(answer)).toBe(documents.base[PNU_A]);
-    expect(answer.headers.get("server-timing")).toContain('desc="r2 gets=1"');
-    expect((await get(PNU_B, "?packs=g1", preview)).status).toBe(404);
-  });
-
-  it("a preview of a generation with no index reads it unparted", async () => {
-    put(packKey(DONG), await golden("g1-documents.pack"));
-    serve(undefined, null);
-    const answer = await get(PNU_B, "?packs=g1", preview);
-    expect(answer.status).toBe(200);
-    expect(await text(answer)).toBe(documents.base[PNU_B]);
-    expect(answer.headers.get("server-timing")).toContain('desc="absent gets=1"');
   });
 
   it("the gateway says it reads the parted block before any is published", async () => {

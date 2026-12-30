@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
 import { canonicalRequest } from "../src/index";
 import {
@@ -11,11 +11,11 @@ import {
   packKey,
   packReads,
   parseHead,
-  previewPlan,
   resolvePacks,
   type PackPlan,
 } from "../src/packs";
 import { OWN, PARCEL } from "../src/lane";
+import { colo } from "./fakes";
 import { keyOf, placesKey, placesPack, type Written, writePack } from "./places";
 
 // A document past what one request may copy is served as pages. Page 1 is the
@@ -65,10 +65,14 @@ function bucketOf(objects: Record<string, Uint8Array>) {
 const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined } as unknown as ExecutionContext;
 
 function plan(patches: number[] = [], lane = OWN): PackPlan {
-  const preview = previewPlan(1, null, lane);
   return {
-    ...preview,
-    sections: preview.sections.map(({ name, generation, patchFloor }) => ({ name, generation, patchFloor })),
+    keyedBy: "place",
+    sections: lane.sections.map((name) => ({ name, generation: 1, patchFloor: 0 })),
+    unitLength: UNIT.length,
+    fingerprint: "packs-g1",
+    lane,
+    dataThrough: "",
+    closedRevision: 0,
     patches: patches.map((patch) => ({ patch, units: new Set([UNIT]), indexUnits: new Map() })),
   };
 }
@@ -85,7 +89,11 @@ const base = packKey({ name: "documents", generation: 1 }, null, UNIT);
 const patchOne = packKey({ name: "documents", generation: 1 }, 1, UNIT);
 
 describe("a document past one request is served as pages", () => {
-  beforeEach(() => forgetPacks());
+  beforeEach(() => {
+    forgetPacks();
+    vi.stubGlobal("caches", { default: colo() });
+  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it("answers page 1 on the PNU's own path and page n from the pages table, one member each", async () => {
     const objects = {
