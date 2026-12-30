@@ -25,7 +25,7 @@ import { movesOn, termsOf } from "@/lib/listings/terms";
 import { unitOf } from "./number-field";
 
 /** 한 줄에 말하는 시설의 수. */
-const FACTS = 4;
+const FACTS = 3;
 
 /** 이 물음부터는 없어도 올릴 수 있어요. */
 const SPARE_FROM = STEPS.indexOf("photo");
@@ -222,13 +222,10 @@ function useSaid(answers: Answers): Said {
     text: { value: description.trim() },
     // 처음부터 골라 둔 답이라, 바로 앞에서 꼭 답할 것까지 답한 뒤에 보여요.
     open: { value: when(price !== "", words(`values.Visibility.${visibility}`)) },
+    // 나머지의 수는 다음 줄이에요: 한 줄로 이으면 휴대폰에서 끝이 잘려요.
     facility: {
-      value: [
-        ...facts.slice(0, FACTS),
-        facts.length > FACTS && t("answers.more", { count: facts.length - FACTS }),
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      value: facts.slice(0, FACTS).join(" · "),
+      note: facts.length > FACTS ? t("answers.more", { count: facts.length - FACTS }) : "",
     },
   };
 }
