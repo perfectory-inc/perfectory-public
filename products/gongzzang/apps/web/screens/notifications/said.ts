@@ -1,9 +1,9 @@
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type { Notification } from "@perfectory/platform/member";
 import type { IconName } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { formatDay } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { heldFor, reportReasonOf } from "@/lib/listings/report";

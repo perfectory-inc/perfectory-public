@@ -1,12 +1,12 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import { Alert, Button, InfoList, Panel, PanelSection, Result, Stack } from "@perfectory/ui";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { formatDay } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
