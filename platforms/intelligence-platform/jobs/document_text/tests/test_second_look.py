@@ -29,6 +29,8 @@ class SecondLookTest(unittest.TestCase):
         for text in ("감정평가사 홍 길 동 (인)", "감정평가사: 홍길동", "홍길동 감정평가사"):
             self.assertFalse(found(text, ("홍길동", 0.99)), text)
         self.assertTrue(found("감정평가사 임꺽정, 101호 홍길동", ("홍길동", 0.99)))
+        self.assertFalse(found("감정평가사\n홍 길 동", ("홍 길 동", 0.99)))
+        self.assertTrue(found("101호 임꺽정\n감정평가사 홍길동", ("임꺽정", 0.99), ("홍길동", 0.99)))
         # The head of a shop is a person of it, and what the shop does is no office.
         self.assertTrue(found("101호 홍길동 법무사", ("홍길동", 0.99)))
         self.assertTrue(found("대표자 홍길동", ("홍길동", 0.99)))
@@ -45,6 +47,7 @@ class SecondLookTest(unittest.TestCase):
         # Nor are the heads of the companies that develop it.
         heads = "회사명 대 표 자\n가상 홍길동\n모의 임꺽정"
         self.assertFalse(listed(heads, "홍길동", "임꺽정"))
+        self.assertTrue(listed("대표전화 02-0000-0000\n가상 홍길동\n모의 임꺽정", "홍길동", "임꺽정"))
         # Others may be listed under them, or before.
         others = "연번 성 명 금액\n1 성춘향 1,000\n2 이몽룡 2,000"
         for text in (heads + "\n" + others, others + "\n" + heads):
