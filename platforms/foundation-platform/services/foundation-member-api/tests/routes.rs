@@ -217,6 +217,59 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     Ok(())
 }
 
+/// What the staff of the member API may be.
+const ROLES: [&str; 4] = ["Admin", "BrokerVerifier", "DealAgent", "Operator"];
+
+#[tokio::test]
+async fn every_route_refuses_whoever_it_is_not_for() -> TestResult {
+    let issuer = issuer().await;
+    // No request here reads the store: one that would is a caller let in, and fails.
+    let pool = PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none")?;
+    let (state, identities) = parts(pool, &issuer.uri(), &issuer.uri())?;
+    let app = router(&state, identities)?;
+    let document = openapi_document()?;
+    let member = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
+    let administrator = token(&issuer.uri(), STAFF, "staff-sub", &["Admin"])?;
+    let mut wrong = Vec::new();
+    for (path, operations) in document["paths"].as_object().ok_or("no paths")? {
+        for (method, operation) in operations.as_object().ok_or("no operations")? {
+            let door = operation["security"][0].as_object().ok_or("no door")?;
+            let (unknown, forbidden) = (StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN);
+            let callers = match door.iter().next() {
+                None => continue,
+                Some((kind, _)) if kind == "memberToken" => vec![(administrator.clone(), unknown)],
+                Some((kind, roles)) if kind == "staffToken" => {
+                    let others: Vec<&str> = (ROLES.into_iter())
+                        .filter(|role| {
+                            !roles.as_array().is_some_and(|of| of.contains(&json!(role)))
+                        })
+                        .collect();
+                    let named = roles.as_array().map_or(0, Vec::len);
+                    assert_eq!(others.len() + named, ROLES.len(), "{roles}");
+                    let without = token(&issuer.uri(), STAFF, "staff-sub", &others)?;
+                    vec![(member.clone(), unknown), (without, forbidden)]
+                }
+                Some(_) => vec![(member.clone(), unknown), (administrator.clone(), unknown)],
+            };
+            let method: Method = method.to_uppercase().parse()?;
+            for (named, expected) in callers {
+                let mut request = unsigned(&document, &method, path)?;
+                request
+                    .headers_mut()
+                    .insert(header::AUTHORIZATION, format!("Bearer {named}").parse()?);
+                let answered = app.clone().oneshot(request).await?.status();
+                if answered != expected {
+                    wrong.push(format!(
+                        "{method} {path} answered {answered}, not {expected}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    Ok(())
+}
+
 /// An agency whose token is the CI of the person it names.
 struct Agency;
 
