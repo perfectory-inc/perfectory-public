@@ -7,7 +7,7 @@ import { BodyRefused, inPlace, readWhole } from "@/lib/platform/body";
 import { isNews, SERVICE_ORIGIN, sendAs, sendAsNobody, whileSignedIn } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
 import { memberOf, members, SessionUnavailable } from "@/lib/session/members";
-import { siteOrigin } from "@/lib/site-origin";
+import { fromOurSite } from "@/lib/site-origin";
 
 // The browser's one way to the platform services. `proxy.ts` does not run on this path: Next.js would hold every body a
 // second time for it. What that file does for a page is done here, or is no matter for data.
@@ -98,8 +98,7 @@ async function admit(req: NextRequest, pathname: string) {
     ({ method, pattern }) => method === req.method && pattern.test({ pathname }),
   );
   if (!operation) throw new Refused("not-relayed");
-  // A browser says where a write comes from; the session's cookie alone would also ride on a sibling site's.
-  if (!reads(req) && req.headers.get("origin") !== siteOrigin()) throw new Refused("other-origin");
+  if (!reads(req) && !fromOurSite(req)) throw new Refused("other-origin");
   const who = await memberOf(req.cookies.get(members.cookieName)?.value);
   if (!who && operation.signedIn) throw new Refused("session-required");
   const { key, limit } = rateOf(req, operation.operationId);
