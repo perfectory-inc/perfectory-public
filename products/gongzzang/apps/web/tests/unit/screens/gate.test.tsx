@@ -1,5 +1,5 @@
 import type { ConsentAction } from "@perfectory/platform/member";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HTTPError } from "ky";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ErrorPage from "@/app/error";
@@ -7,12 +7,13 @@ import { SOCIAL_LOGOS } from "@/parts/social-button";
 import { AccountScreen } from "@/screens/gate/account";
 import { Invited } from "@/screens/gate/invite";
 import { Login } from "@/screens/gate/login";
+import { Renew } from "@/screens/gate/renew";
 import { SignUp } from "@/screens/gate/sign-up";
-import { ComeBack } from "@/screens/gate/verify-once";
+import { ComeBack, VerifyOnce } from "@/screens/gate/verify-once";
 import { answerPlatform, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
-const account = vi.hoisted(() => ({ findAccount: vi.fn(), setSignIn: vi.fn() }));
+const account = vi.hoisted(() => ({ findAccount: vi.fn(), setSignIn: vi.fn(), leave: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/login" }));
 vi.mock("@/lib/auth/account", () => ({ ...account, startAccountIdentity: vi.fn() }));
 vi.mock("@/lib/members/identity", async (original) => ({
@@ -170,6 +171,26 @@ describe("가입", () => {
     press(T.signUp.submit);
     expect(await screen.findByText(T.linked.title)).toBeTruthy();
   });
+});
+
+it.each([
+  ["바뀐 약관에 동의하지 않아도", <Renew key="terms" terms={TERMS} next="/me" />],
+  ["본인인증하지 않아도", <VerifyOnce key="identity" next="/me" />],
+])("%s 그 자리에서 탈퇴할 수 있어요", async (_who, gate) => {
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  account.leave.mockRejectedValueOnce(failed(502, "auth/withdraw-failed"));
+  account.leave.mockResolvedValueOnce("/signed-out");
+  show(gate);
+  const { title, failed: notTaken } = words.me.leave;
+  press(title);
+  const ask = within(await screen.findByRole("alertdialog"));
+  const leave = () => fireEvent.click(ask.getByRole("button", { name: title }));
+  leave();
+  expect(await ask.findByText(notTaken)).toBeTruthy();
+  expect(assign).not.toHaveBeenCalled();
+  leave();
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("/signed-out"));
 });
 
 it.each([
