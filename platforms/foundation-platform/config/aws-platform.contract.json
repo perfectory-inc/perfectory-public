@@ -44,6 +44,7 @@
       "perfectory-lakekeeper-dev/r2-warehouse-credential": {"writers": ["person:owner"], "readers": ["aws-ci:canary"]},
       "perfectory-lakekeeper-prod/authz-database": {"writers": ["terraform:aws-lakekeeper"], "readers": ["aws-lakekeeper:authz_execution", "aws-lakekeeper:database_bootstrap_execution"]},
       "perfectory-lakekeeper-prod/authz-preshared-key": {"writers": ["terraform:aws-lakekeeper"], "readers": ["aws-lakekeeper:authz_execution", "aws-lakekeeper:catalog_execution"]},
+      "perfectory-lakekeeper-prod/authz-tls-key": {"writers": ["terraform:aws-lakekeeper"], "readers": ["aws-lakekeeper:authz_execution"]},
       "perfectory-lakekeeper-prod/catalog-database": {"writers": ["terraform:aws-lakekeeper"], "readers": ["aws-lakekeeper:catalog_execution", "aws-lakekeeper:database_bootstrap_execution"]},
       "perfectory-lakekeeper-prod/catalog-encryption-key": {"writers": ["terraform:aws-lakekeeper"], "readers": ["aws-lakekeeper:catalog_execution"]},
       "perfectory-lakekeeper-prod/r2-warehouse-credential": {"writers": ["person:owner"], "readers": ["aws-lakekeeper:reconciler_execution"]},

@@ -30,7 +30,7 @@
     "reason": "Prod's pools (config/lakekeeper-prod.contract.json catalog), never a write pool of 1, which deadlocks warehouse creation."
   },
   "authz": {
-    "grpc_port": 8081,
+    "grpc_port": 8082,
     "max_open_connections": 16,
     "max_idle_connections": 16,
     "min_open_connections": 16,

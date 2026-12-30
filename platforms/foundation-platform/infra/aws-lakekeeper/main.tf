@@ -60,6 +60,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "6.72.0"
     }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "4.4.2"
+    }
   }
   # The platform's state bucket, under a key of its own: this stack's state never mixes with the platform's.
   backend "s3" {

@@ -53,6 +53,8 @@ ISSUER_PORT = 8080
 # first probe fetched its own, and one refused fetch failed the canary.
 NO_PULL = "--pull=never"
 DATABASE_ROOT = "/trust/ca.pem"
+# Where the catalog and OpenFGA find OpenFGA's certificate, and OpenFGA its key (authz-tls.tf).
+AUTHZ_CERTIFICATE, AUTHZ_KEY = "/trust/authz/certificate.pem", "/trust/authz/key.pem"
 # The containers of a run, by role: each one's network alias is its role.
 ROLES = ("postgres", "authz", "issuer", "catalog")
 
@@ -165,7 +167,7 @@ def catalog_settings(c: dict, s: dict) -> dict:
         "LAKEKEEPER__LISTEN_PORT": str(c["catalog"]["port"]),
         "LAKEKEEPER__BASE_URI": catalog_url(c),
         "LAKEKEEPER__AUTHZ_BACKEND": "openfga",
-        "LAKEKEEPER__OPENFGA__ENDPOINT": f"http://authz:{c['authz']['grpc_port']}",
+        "LAKEKEEPER__OPENFGA__ENDPOINT": f"https://authz:{c['authz']['grpc_port']}",
         "LAKEKEEPER__OPENFGA__API_KEY": s["authz_key"],
         "LAKEKEEPER__OPENID_PROVIDER_URI": issuer_url(c),
         "LAKEKEEPER__OPENID_SUBJECT_CLAIM": "sub",
@@ -177,6 +179,7 @@ def catalog_settings(c: dict, s: dict) -> dict:
         "LAKEKEEPER__OPENID_DISPLAY_NAME_TEMPLATE": "machine {client_id}",
         "LAKEKEEPER__SERVE_SWAGGER_UI": "false",
         "LAKEKEEPER__UI__ENABLE_SURVEYS": "false",
+        "SSL_CERT_DIR": f"/etc/ssl/certs:{pathlib.PurePosixPath(AUTHZ_CERTIFICATE).parent}",
         "RUST_LOG": "info",
     }
 
@@ -197,8 +200,12 @@ def authz_settings(c: dict, s: dict) -> dict:
     return {
         **authz_datastore(s),
         "OPENFGA_GRPC_ADDR": f"0.0.0.0:{c['authz']['grpc_port']}",
+        "OPENFGA_GRPC_TLS_ENABLED": "true",
+        "OPENFGA_GRPC_TLS_CERT": AUTHZ_CERTIFICATE,
+        "OPENFGA_GRPC_TLS_KEY": AUTHZ_KEY,
         "OPENFGA_HTTP_ENABLED": "false",
         "OPENFGA_PLAYGROUND_ENABLED": "false",
+        "OPENFGA_METRICS_ENABLED": "false",
         "OPENFGA_AUTHN_METHOD": "preshared",
         "OPENFGA_AUTHN_PRESHARED_KEYS": s["authz_key"],
         "OPENFGA_DATASTORE_MAX_OPEN_CONNS": str(c["authz"]["max_open_connections"]),
@@ -342,8 +349,9 @@ def up(commit: str, run: str) -> int:
     return 0
 
 
-def database_certificate(directory: pathlib.Path) -> None:
-    """A root of this run's own (ca.pem) and the certificate it signs for the database (db.pem, db.key)."""
+def certificates(directory: pathlib.Path) -> None:
+    """A root of this run's own (ca.pem) and the certificate it signs for the database (db.pem, db.key); and OpenFGA's,
+    which signs itself (authz.pem, authz.key; authz-tls.tf)."""
     def openssl(*args: str) -> None:
         subprocess.run(["openssl", *args], cwd=directory, check=True, capture_output=True)
 
@@ -352,7 +360,11 @@ def database_certificate(directory: pathlib.Path) -> None:
     (directory / "db.ext").write_text("subjectAltName=DNS:postgres", encoding="ascii")
     openssl("x509", "-req", "-in", "db.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2",
             "-extfile", "db.ext", "-out", "db.pem")
-    for name in ("ca.pem", "db.pem"):
+    openssl("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-subj", "/CN=authz", "-keyout", "authz.key", "-out", "authz.csr")
+    (directory / "authz.ext").write_text("basicConstraints=critical,CA:FALSE\nsubjectAltName=DNS:authz", encoding="ascii")
+    openssl("x509", "-req", "-in", "authz.csr", "-signkey", "authz.key", "-days", "2", "-extfile", "authz.ext", "-out", "authz.pem")
+    # OpenFGA's own user reads its key; the directory is the run's.
+    for name in ("ca.pem", "db.pem", "authz.pem", "authz.key"):
         (directory / name).chmod(0o644)
 
 
@@ -361,8 +373,9 @@ def stand(directory: pathlib.Path, c: dict, n: dict, s: dict, image: str, declar
     reconciler of the release's `image` makes of `declared_lake`. `trust`: docker's arguments that give a container
     another certificate authority (e2e/lanes/run.py, whose R2 is a stand-in's); none for the canary. `directory` keeps
     the database's certificate."""
-    database_certificate(directory)
+    certificates(directory)
     root = ("--volume", f"{directory / 'ca.pem'}:{DATABASE_ROOT}:ro")
+    authz_trust = ("--volume", f"{directory / 'authz.pem'}:{AUTHZ_CERTIFICATE}:ro")
     images = c["images"]
     network = ["--network", n["network"]]
     # The server refuses a key that is not its own user's.
@@ -389,7 +402,8 @@ def stand(directory: pathlib.Path, c: dict, n: dict, s: dict, image: str, declar
            env=with_env(authz_datastore(s)), quiet=True)
     # At prod's size: a canary on the whole runner passes what prod's task refuses.
     size = ["--cpus", str(prod_authz()["cpu"] / 1024), "--memory", f"{prod_authz()['memory']}m"]
-    docker("run", NO_PULL, "-d", "--name", n["authz"], *network, *root, "--network-alias", "authz", *size, *env_args(authz_settings(c, s)),
+    docker("run", NO_PULL, "-d", "--name", n["authz"], *network, *root, *authz_trust,
+           "--volume", f"{directory / 'authz.key'}:{AUTHZ_KEY}:ro", "--network-alias", "authz", *size, *env_args(authz_settings(c, s)),
            images["authz"], "run", env=with_env(authz_settings(c, s)), quiet=True)
 
     issuer = {"JSON_CONFIG": json.dumps(issuer_config(c)), "SERVER_PORT": str(ISSUER_PORT)}
@@ -399,9 +413,9 @@ def stand(directory: pathlib.Path, c: dict, n: dict, s: dict, image: str, declar
     wait_until("issuer", lambda: http_ok(f"http://{issuer_host}/{c['identity']['issuer_id']}/.well-known/openid-configuration"))
 
     settings = catalog_settings(c, s)
-    docker("run", NO_PULL, "--rm", *network, *root, *env_args(settings), images["catalog"], "migrate", env=with_env(settings), quiet=True)
+    docker("run", NO_PULL, "--rm", *network, *root, *authz_trust, *trust, *env_args(settings), images["catalog"], "migrate", env=with_env(settings), quiet=True)
     port = c["catalog"]["port"]
-    docker("run", NO_PULL, "-d", "--name", n["catalog"], *network, *root, *trust, "--network-alias", "catalog", "-p", f"127.0.0.1::{port}",
+    docker("run", NO_PULL, "-d", "--name", n["catalog"], *network, *root, *authz_trust, *trust, "--network-alias", "catalog", "-p", f"127.0.0.1::{port}",
            *env_args(settings), images["catalog"], "serve", env=with_env(settings), quiet=True)
     catalog_host = published(n["catalog"], port)
     wait_until("catalog", lambda: http_ok(f"http://{catalog_host}/health"))

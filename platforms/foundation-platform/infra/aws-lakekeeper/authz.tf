@@ -2,7 +2,7 @@
 # later, tested against 1.14; ours is newer for its security fixes). Its own service, so it can be stopped alone (T7). Its store lives in its own
 # database (database.tf); `openfga migrate` makes the schema as a one-off task before the service starts, and
 # Lakekeeper's own migrate (catalog.tf) then writes Lakekeeper's model into the store. Lakekeeper reaches it by
-# gRPC at authz.<namespace> with a pre-shared key; nothing else can reach it.
+# gRPC over TLS (authz-tls.tf) at authz.<namespace> with a pre-shared key; nothing else can reach it.
 
 locals {
   authz = local.env.authz
@@ -49,7 +49,7 @@ resource "aws_security_group" "authz" {
 resource "aws_vpc_security_group_ingress_rule" "authz_from_catalog" {
   security_group_id            = aws_security_group.authz.id
   ip_protocol                  = "tcp"
-  from_port                    = local.authz.grpc_port
+  from_port                    = local.authz.plain_grpc_port
   to_port                      = local.authz.grpc_port
   referenced_security_group_id = aws_security_group.catalog.id
 }
@@ -82,7 +82,7 @@ data "aws_iam_policy_document" "authz_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.database["authz"].arn, aws_secretsmanager_secret.authz_key.arn]
+    resources = [aws_secretsmanager_secret.database["authz"].arn, aws_secretsmanager_secret.authz_key.arn, aws_secretsmanager_secret.authz_tls_key.arn]
   }
 }
 
@@ -140,6 +140,23 @@ resource "terraform_data" "authz_migrate" {
   depends_on = [terraform_data.database_bootstrap, aws_vpc_security_group_egress_rule.authz]
 }
 
+locals {
+  # Two servers in one task: the second without TLS, for the catalog that still asks there while a deploy replaces it, or
+  # puts it back.
+  authz_servers = {
+    openfga = {
+      port = local.authz.grpc_port
+      environment = [
+        { name = "OPENFGA_GRPC_TLS_ENABLED", value = "true" },
+        { name = "OPENFGA_GRPC_TLS_CERT", value = local.authz_tls.certificate },
+        { name = "OPENFGA_GRPC_TLS_KEY", value = local.authz_tls.key },
+      ]
+      probe = ["-tls", "-tls-ca-cert=${local.authz_tls.certificate}", "-tls-server-name=${local.authz_host}"]
+    }
+    openfga-plain = { port = local.authz.plain_grpc_port, environment = [], probe = [] }
+  }
+}
+
 resource "aws_ecs_task_definition" "authz" {
   family                   = "${local.name}-authz"
   requires_compatibilities = ["FARGATE"]
@@ -154,17 +171,24 @@ resource "aws_ecs_task_definition" "authz" {
   volume {
     name = module.database_trust.volume
   }
-  container_definitions = jsonencode([merge(module.database_trust.container, { logConfiguration = local.logs["authz"] }), {
-    name         = "openfga"
+  container_definitions = jsonencode(concat([merge(module.database_trust.container, {
+    command          = ["${local.authz_trust.command[0]} && printf '%s' \"$AUTHZ_KEY\" > ${local.authz_tls.key}"]
+    environment      = local.authz_trust.environment
+    secrets          = [{ name = "AUTHZ_KEY", valueFrom = aws_secretsmanager_secret.authz_tls_key.arn }]
+    logConfiguration = local.logs["authz"]
+    })], [for name, server in local.authz_servers : {
+    name         = name
     image        = local.authz_image
     essential    = true
     command      = ["run"]
-    portMappings = [{ containerPort = local.authz.grpc_port, protocol = "tcp" }]
+    portMappings = [{ containerPort = server.port, protocol = "tcp" }]
     environment = concat(local.authz_database_environment, [
-      { name = "OPENFGA_GRPC_ADDR", value = "0.0.0.0:${local.authz.grpc_port}" },
+      { name = "OPENFGA_GRPC_ADDR", value = "0.0.0.0:${server.port}" },
       # Only gRPC is served: no HTTP API, no playground.
       { name = "OPENFGA_HTTP_ENABLED", value = "false" },
       { name = "OPENFGA_PLAYGROUND_ENABLED", value = "false" },
+      # Nothing reads its metrics, and the task's two servers cannot both hold their port.
+      { name = "OPENFGA_METRICS_ENABLED", value = "false" },
       { name = "OPENFGA_AUTHN_METHOD", value = "preshared" },
       { name = "OPENFGA_DATASTORE_MAX_OPEN_CONNS", value = tostring(local.authz.max_open_connections) },
       { name = "OPENFGA_DATASTORE_MAX_IDLE_CONNS", value = tostring(local.authz.max_idle_connections) },
@@ -176,7 +200,7 @@ resource "aws_ecs_task_definition" "authz" {
       { name = "OPENFGA_CACHE_CONTROLLER_ENABLED", value = "true" },
       { name = "OPENFGA_CHECK_QUERY_CACHE_ENABLED", value = "true" },
       { name = "OPENFGA_CHECK_ITERATOR_CACHE_ENABLED", value = "true" },
-    ])
+    ], server.environment)
     secrets = concat(local.authz_database_secrets, [
       { name = "OPENFGA_AUTHN_PRESHARED_KEYS", valueFrom = "${aws_secretsmanager_secret.authz_key.arn}:key::" },
     ])
@@ -185,7 +209,7 @@ resource "aws_ecs_task_definition" "authz" {
     # timeouts are 5 s, not the probe's 1 s default: a busy server is not a dead one, and stopping it under load sends
     # the load, with a cold cache, to its replacement (2026-12-09: eight replacements in a day; the contract's reason).
     healthCheck = {
-      command     = ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:${local.authz.grpc_port}", "-connect-timeout=5s", "-rpc-timeout=5s"]
+      command     = concat(["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:${server.port}", "-connect-timeout=5s", "-rpc-timeout=5s"], server.probe)
       interval    = 15
       timeout     = 10
       retries     = 10 # the database is in its answer too: as the catalog's (catalog.tf)
@@ -194,8 +218,8 @@ resource "aws_ecs_task_definition" "authz" {
     dependsOn        = [module.database_trust.after]
     mountPoints      = [module.database_trust.mount]
     logConfiguration = local.logs["authz"]
-  }])
-  depends_on = [aws_secretsmanager_secret_version.database, aws_secretsmanager_secret_version.authz_key]
+  }]))
+  depends_on = [aws_secretsmanager_secret_version.database, aws_secretsmanager_secret_version.authz_key, aws_secretsmanager_secret_version.authz_tls_key]
 }
 
 resource "aws_service_discovery_service" "authz" {
@@ -233,6 +257,6 @@ resource "aws_ecs_service" "authz" {
     registry_arn = aws_service_discovery_service.authz.arn
   }
   wait_for_steady_state = true
-  depends_on            = [terraform_data.authz_migrate]
+  depends_on            = [terraform_data.authz_migrate, aws_iam_role_policy.authz_execution]
   # T7 stops this service by hand (desired count 0) and starts it again; an apply puts the declared count back.
 }

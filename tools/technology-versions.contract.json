@@ -8,6 +8,7 @@
     "hashicorp/aws": "6.72.0",
     "hashicorp/cloudinit": "2.4.1",
     "hashicorp/random": "3.9.1",
+    "hashicorp/tls": "4.4.2",
     "zitadel/zitadel": "3.8.8"
   },
   "cargo_version_requirements": {

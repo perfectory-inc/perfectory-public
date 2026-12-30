@@ -46,7 +46,7 @@ class ItRunsWhatProdRuns(unittest.TestCase):
 
     def test_the_catalog_gets_every_setting_and_secret_the_stack_gives_it(self) -> None:
         text = (STACK / "catalog.tf").read_text(encoding="utf-8")
-        wanted = set(re.findall(r"\b(LAKEKEEPER__[A-Z0-9_]+|RUST_LOG)\b", block(text, "catalog_settings = {")))
+        wanted = set(re.findall(r"\b(LAKEKEEPER__[A-Z0-9_]+|RUST_LOG|SSL_CERT_DIR)\b", block(text, "catalog_settings = {")))
         wanted |= set(re.findall(r'name = "(LAKEKEEPER__[A-Z0-9_]+)"', block(text, "catalog_secrets = [")))
         self.assertEqual(set(self.module.catalog_settings(self.contract, self.secrets)), wanted)
 
