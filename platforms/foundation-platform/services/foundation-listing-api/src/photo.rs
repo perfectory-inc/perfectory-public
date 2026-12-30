@@ -2,9 +2,10 @@
 //!
 //! A member asks for a presigned PUT at an upload key (the naming contract's
 //! `listing_photo_upload`), puts the file there, and confirms it; the confirm copies it to the key of its bytes
-//! (`listing_photo`), which a listing then names in `photos`. The PUT signs the file's SHA-256 (`x-amz-checksum-sha256`)
-//! and its size, so the store refuses any other bytes, and its type; a member asks for so many in a day. The confirm reads back the hash the PUT signed, the type and the
-//! size, and copies. Nothing is deleted here: the bucket's lifecycle expires the upload key after a day, and only the
+//! (`listing_photo`), which a listing the member writes then names in `photos` ([`put_up`]). The PUT signs the file's
+//! SHA-256 (`x-amz-checksum-sha256`) and its size, so the store refuses any other bytes, and its type; a member asks for
+//! so many in a day. The confirm reads back the hash the PUT signed, the type and the size, copies, and writes down
+//! which photo the upload became. Nothing is deleted here: the bucket's lifecycle expires the upload key after a day, and only the
 //! erasure run deletes a photo. The service's keys are the R2 credential vendor's, on the photo prefixes alone
 //! (`listing_api.photos` of the AWS contract), minted for an hour and asked again before they expire.
 
@@ -356,6 +357,37 @@ pub async fn counted(
     Ok(true)
 }
 
+/// Refuses `fields` when they name a photo that neither `member` uploaded nor a version of `listing` (none for a new
+/// one) has.
+///
+/// # Errors
+/// They name one, or the store refuses the read.
+pub async fn put_up(
+    reads: &mut PgConnection,
+    member: Uuid,
+    listing: Option<Uuid>,
+    fields: &Fields,
+) -> Answer<()> {
+    let unknown: Vec<i64> = sqlx::query_scalar(
+        "SELECT named.place \
+         FROM jsonb_array_elements_text(coalesce($3::jsonb, '[]')) WITH ORDINALITY AS named (photo, place) \
+         WHERE NOT EXISTS (SELECT FROM listing.photo_upload u WHERE u.member_id = $1 AND u.photo = named.photo) \
+           AND named.photo NOT IN (SELECT jsonb_array_elements_text(v.body->'photos') \
+                                   FROM listing.listing_version v WHERE v.listing_id = $2) \
+         ORDER BY named.place",
+    )
+    .bind(member)
+    .bind(listing)
+    .bind(fields.get("photos"))
+    .fetch_all(reads)
+    .await?;
+    if unknown.is_empty() {
+        Ok(())
+    } else {
+        Err(Reason::PhotosNotReady(unknown).into())
+    }
+}
+
 /// A key form's fixed head, up to its first placeholder.
 fn head(form: &str) -> &str {
     form.split('{').next().unwrap_or(form)
@@ -632,7 +664,7 @@ fn checksum(hash: &Sha256Hex) -> String {
     base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)
 }
 
-/// 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다.
+/// 부른 회원이 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다.
 #[utoipa::path(
     post,
     path = "/v1/listings/photos/{upload_id}",
@@ -642,9 +674,19 @@ fn checksum(hash: &Sha256Hex) -> String {
 )]
 pub(crate) async fn confirm(
     Shared(state): Shared<AppState>,
-    _caller: Caller<Member>,
+    caller: Caller<Member>,
     Path(upload_id): Path<Uuid>,
 ) -> Answer<Json<Photo>> {
+    let asked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM listing.photo_upload WHERE upload_id = $1 AND member_id = $2)",
+    )
+    .bind(upload_id)
+    .bind(caller.member_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if !asked {
+        return Err(Reason::NoSuchUpload.into());
+    }
     let photos = store(&state)?;
     let (client, bucket) = (photos.storage.client(), photos.storage.bucket_name());
     let upload = photos.upload_key(upload_id);
@@ -697,6 +739,12 @@ pub(crate) async fn confirm(
         }
         Err(error) => return Err(failed("reading a photo's key", error)),
     }
+    // Not when it is asked for: anyone may name a hash, and its bytes in the store are what say they have the file.
+    sqlx::query("UPDATE listing.photo_upload SET photo = $2 WHERE upload_id = $1")
+        .bind(upload_id)
+        .bind(&key)
+        .execute(&state.pool)
+        .await?;
     Ok(Json(Photo { key }))
 }
 
