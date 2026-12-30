@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type {
   DealAnswer,
   DealNotice,
@@ -29,7 +30,6 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDay } from "@/lib/data/business";
 import { dealNoticeQuery, dealQuery, useDealAct, useSeeDeal } from "@/lib/data/deals";
 import type { MyListing } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";

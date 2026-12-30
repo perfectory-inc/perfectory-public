@@ -1,8 +1,9 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import { useTranslations } from "next-intl";
-import { type BusinessField, type BusinessValues, formatDay } from "@/lib/data/business";
+import type { BusinessField, BusinessValues } from "@/lib/data/business";
 import { PaperDoc } from "@/parts/paper-doc";
 import { FIELDS } from "./fields";
 

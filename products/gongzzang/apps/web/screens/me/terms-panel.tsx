@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type { ConsentTerms } from "@perfectory/platform/member";
 import {
   Button,
@@ -19,7 +20,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDay } from "@/lib/data/business";
 import { answerTerms, type MyTerms, myTermsOptions } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
 import { TermsText } from "../gate/agree";

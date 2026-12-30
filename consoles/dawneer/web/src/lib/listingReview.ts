@@ -2,7 +2,8 @@
 import { formatAreaM2, formatPnu, formatPriceKrw } from "@perfectory/korean";
 import type { BadgeColor } from "@perfectory/ui";
 
-import { ApiError, type Listing, type ListingState, type ListingView, type PlaceParcel, type ToMend } from "../api/client";
+import type { Listing, ListingState, ListingView, PlaceParcel, ToMend } from "../api/client";
+import { noRight, refusal } from "./refusal";
 
 const CLOSED: Record<NonNullable<ListingState["closed_reason"]>, string> = {
   sold: "거래됨",
@@ -117,23 +118,5 @@ export function listingTitle(listing: Listing): string {
   return `${(listing.category && CATEGORY_LABEL[listing.category]) || "매물"} · ${priceText(listing)}`;
 }
 
-type ProseNode = { text?: unknown; content?: unknown };
-
-/** The description's text (a ProseMirror document): blocks on their own lines, a block's runs joined. */
-export function descriptionText(doc: unknown): string {
-  const node = (doc ?? {}) as ProseNode;
-  if (typeof node.text === "string") return node.text;
-  if (!Array.isArray(node.content)) return "";
-  const inline = node.content.some((child) => typeof (child as ProseNode)?.text === "string");
-  return node.content
-    .map(descriptionText)
-    .filter((t) => t !== "")
-    .join(inline ? "" : "\n");
-}
-
-/** What a refused look or decision means to staff: the listing service's own words, or that it did not answer. */
-export function listingRefusal(error: Error): string {
-  if (error instanceof ApiError && error.status >= 500)
-    return "매물 서비스가 답하지 않았습니다. 잠시 뒤 다시 해 주세요.";
-  return error.message;
-}
+/** What a refused look or decision means to staff. */
+export const listingRefusal = (error: Error): string => refusal(error, { 403: noRight("매물 검토와 신고를 다룰") });

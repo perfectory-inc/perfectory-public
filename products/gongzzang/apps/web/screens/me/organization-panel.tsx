@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type { Membership } from "@perfectory/platform/member";
 import {
   changeBrokerageContactMutation,
@@ -28,12 +29,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import {
-  businessChanged,
-  formatBusinessNo,
-  formatDay,
-  organizationName,
-} from "@/lib/data/business";
+import { businessChanged, formatBusinessNo, organizationName } from "@/lib/data/business";
 import { TALKS_KEY } from "@/lib/data/talks";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useRefusal } from "@/lib/members/use-refusal";
