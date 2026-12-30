@@ -42,6 +42,25 @@ async function shownTo(role: string) {
   };
 }
 
+it("names an office's region, not its code", async () => {
+  const [business] = found.memberships;
+  if (!business) throw new Error("no place");
+  const office = { ...business.organization, kind: "brokerage" as const, name: "솔안사무소", sigungu_code: "99999", registration_number: "99999-1" };
+  const client = {
+    staffMemberships: async () => ({ ...found, memberships: [{ ...business, organization: office }] }),
+    regions: async (codes: string[]) => codes.map((asked) => ({ asked, region: { full_name: "가람시 새벽구" } })),
+  } as unknown as DawneerClient;
+  render(
+    <I18nProvider locale="ko-KR">
+      <QueryClientProvider client={new QueryClient()}>
+        <MemberPage client={client} opened={ID} me={{ roles: ["Admin"] } as unknown as SessionInfo} />
+      </QueryClientProvider>
+    </I18nProvider>,
+  );
+  expect(await screen.findByText(/가람시 새벽구/)).toBeTruthy();
+  expect(screen.queryByText(/99999 /)).toBeNull();
+});
+
 it("offers each person only the acts the API takes from them", async () => {
   expect(await shownTo("BrokerVerifier")).toEqual({ acts: ["소속에 넣기", "끝내기", "서류 보기"], claims: true });
   cleanup();

@@ -42,7 +42,7 @@ export function Offices({ client, deal, acts, record }: { client: DawneerClient;
         <Stack align="start">
           <ConfirmAction
             label={total > 0 ? "한 번 더 알리기" : "중개사에게 알리기"}
-            title="지역 중개사에게 이 조건을 알립니까?"
+            title="지역 중개사에게 이 조건을 알릴까요?"
             now={asked(deal, where)}
             effects={[
               "위의 조건만 갑니다. 이름, 연락처, 회원이 적은 글은 가지 않습니다.",

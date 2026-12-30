@@ -23,6 +23,7 @@
 
 .frame__menu {
   display: flex;
+  min-height: 38px;
   flex: 1;
   gap: 4px;
   overflow-x: auto;

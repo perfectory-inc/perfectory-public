@@ -4,17 +4,17 @@ import { Card, InfoList, Result, SearchField, Select, Skeleton, Stack, Table, Te
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
-import { ApiError, type ComplexFilter, type DawneerClient } from "../api/client";
+import type { ComplexFilter, DawneerClient } from "../api/client";
 import { COMPLEX_KIND_LABEL, DEVELOPMENT_STAGE_LABEL, LOT_SALES_LABEL, sourceWord } from "../lib/catalogLabels";
 import { Failed } from "../parts/Failed";
 import { ListAndOne, One } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
+import { noRight, refusal } from "../lib/refusal";
 
 const PAGE_SIZE = 50;
 const STAGES = Object.entries(DEVELOPMENT_STAGE_LABEL).map(([value, label]) => ({ value, label }));
 
-const refusal = (error: Error) =>
-  error instanceof ApiError && error.status === 404 ? "없는 산업단지입니다." : "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
+const complexRefusal = (error: Error) => refusal(error, { 403: noRight("산업단지를 볼"), 404: "없는 산업단지입니다." });
 const day = (date: string | null | undefined) => date && formatDay(date);
 
 /** The industrial complexes, searchable, with the one opened beside them. */
@@ -64,7 +64,7 @@ function ComplexList({ client, openedId }: { client: DawneerClient; openedId: st
           />
         </Stack>
         {list.isError ? (
-          <Failed title="산업단지를 불러오지 못했습니다" why={refusal(list.error)} query={list} />
+          <Failed title="산업단지를 불러오지 못했습니다" why={complexRefusal(list.error)} query={list} />
         ) : list.data?.complexes.length === 0 ? (
           <Result title="그런 산업단지가 없습니다" />
         ) : (
@@ -115,7 +115,7 @@ function ComplexView({ client, complexId }: { client: DawneerClient; complexId: 
   return (
     <One title={one?.name} href="/complexes">
       {complex.isError ? (
-        <Failed title="산업단지를 불러오지 못했습니다" why={refusal(complex.error)} query={complex} />
+        <Failed title="산업단지를 불러오지 못했습니다" why={complexRefusal(complex.error)} query={complex} />
       ) : !one ? (
         <div role="progressbar" aria-busy="true" aria-label="산업단지를 불러오는 중">
           <Skeleton size="block" />

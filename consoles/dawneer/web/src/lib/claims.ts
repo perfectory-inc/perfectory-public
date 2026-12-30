@@ -1,14 +1,14 @@
 // Words for a claim to an office or a business, and for the places members hold in them.
 import { formatBusinessNo } from "@perfectory/korean";
 
-import {
-	ApiError,
-	type NewSuspension,
-	type StaffClaim,
-	type StaffClaimRow,
-	type StaffMembership,
+import type {
+	NewSuspension,
+	StaffClaim,
+	StaffClaimRow,
+	StaffMembership,
 } from "../api/client";
 import type { Tone } from "./documents";
+import { noRight, refusal } from "./refusal";
 
 type Choice = StaffClaim["refusal_choices"][number];
 type Represents = StaffClaim["representatives"][number]["still_represents"];
@@ -72,7 +72,7 @@ export const REFUSAL_LABEL: Record<Choice["reason"], string> = {
 	not_open: "휴업·업무정지·폐업",
 	head_office_number: "본점 번호로 합쳐진 번호임",
 	name_differs: "대표자 이름이 본인인증한 이름과 다름",
-	in_other_kind: "다른 갈래의 소속이 있음",
+	in_other_kind: "중개사무소와 사업자에 함께 속할 수 없음",
 	other_representative: "다른 대표가 맞음",
 	suspected_fraud: "남의 이름이나 서류로 보임",
 	withdrawn: "회원이 스스로 거둠",
@@ -214,13 +214,4 @@ export const STANDING: Record<
 
 /** A refusal of the member service's staff routes, `act` what the refused role may not do; its own words say which
  * claim or member it is about. */
-export function staffRefusal(
-	error: unknown,
-	act = "회원과 인증을 볼",
-): string {
-	if (!(error instanceof ApiError))
-		return error instanceof Error ? error.message : String(error);
-	if (error.status === 403)
-		return `${act} 권한이 없습니다. 관리자에게 권한을 받아 주세요.`;
-	return error.message;
-}
+export const staffRefusal = (error: Error, act = "회원과 인증을 볼"): string => refusal(error, { 403: noRight(act) });

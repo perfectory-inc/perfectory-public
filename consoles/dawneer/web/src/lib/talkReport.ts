@@ -1,14 +1,14 @@
 // What the 대화 신고 screens say about a message a member reported.
 import type { ChatBubble } from "@perfectory/ui";
 
-import {
-  ApiError,
-  type ConversationMessage,
-  type ConversationReportCase,
-  type ConversationReportReason,
-  type ConversationReportVerdict,
+import type {
+  ConversationMessage,
+  ConversationReportCase,
+  ConversationReportReason,
+  ConversationReportVerdict,
 } from "../api/client";
 import { authorText, type PhotoAt, photosOf, saidAt, saidText } from "./talk";
+import { noRight, refusal } from "./refusal";
 
 /** Why a member reported a message. */
 export const REPORT_REASON: Record<ConversationReportReason, string> = {
@@ -53,12 +53,6 @@ export function reportedText({ report, messages }: ConversationReportCase): stri
   return [saidText(found), found.photos.length > 0 && `사진 ${found.photos.length}장`].filter(Boolean).join(" · ");
 }
 
-const REFUSED: Record<string, string> = {
-  report_decided: "다른 직원이 이미 결정한 신고입니다.",
-  no_such_report: "없는 신고입니다.",
-};
 
-export function talkReportRefusal(error: Error): string {
-  const said = error instanceof ApiError && (REFUSED[error.reason ?? ""] ?? (error.status === 403 && "대화 신고를 볼 권한이 없습니다. 관리자에게 권한을 받아 주세요."));
-  return said || "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
-}
+export const talkReportRefusal = (error: Error): string =>
+  refusal(error, { report_decided: "다른 직원이 이미 결정한 신고입니다.", 403: noRight("대화 신고를 볼"), 404: "없는 신고입니다." });
