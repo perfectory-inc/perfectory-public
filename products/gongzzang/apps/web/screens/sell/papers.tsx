@@ -60,7 +60,7 @@ export function Papers({ held }: { readonly held: MyListing }): React.ReactEleme
   const { listing, state } = held;
   const { listing_id: id } = listing;
   const way = useWayOut(ROUTES.me.listing(id), ROUTES.me.listings);
-  const reread = useReread(id);
+  const reread = useReread();
   const answers = answersOf(listing, photosOf(held));
   const [deed, setDeed] = useState<File>();
   const [others, setOthers] = useState<readonly Owner[]>([]);
