@@ -9,21 +9,17 @@ import {
   actOnListing,
   editListing,
   type MemberAction,
-  MY_LISTINGS_KEY,
   type MyListing,
-  newestListingKey,
+  rereadListings,
 } from "@/lib/listings/mutations";
 import { answersOf, type Photo, type SaidAnswers } from "@/lib/listings/schema";
 import { isMoved } from "./not-saved";
 import { undoOf } from "./standing";
 
-/** 매물이 바뀐 뒤: 목록과 그 매물을 다시 읽어요. */
-export function useReread(id: string): () => Promise<void> {
+/** 매물이 바뀐 뒤 부를 것. */
+export function useReread(): () => Promise<void> {
   const queryClient = useQueryClient();
-  return useCallback(async () => {
-    void queryClient.invalidateQueries({ queryKey: MY_LISTINGS_KEY });
-    await queryClient.invalidateQueries({ queryKey: newestListingKey(id) });
-  }, [queryClient, id]);
+  return useCallback(() => rereadListings(queryClient), [queryClient]);
 }
 
 /** 매물의 사진과 그 서명된 주소. */
@@ -34,7 +30,7 @@ export const photosOf = ({ photos }: MyListing): Photo[] =>
 export function useAct(held: MyListing) {
   const t = useTranslations("sell");
   const { listing, state } = held;
-  const reread = useReread(listing.listing_id);
+  const reread = useReread();
   return useMutation({
     mutationFn: async ({ to, again = false }: { to: MemberAction; again?: boolean }) => {
       const answers = answersOf(listing, photosOf(held)) as SaidAnswers;
