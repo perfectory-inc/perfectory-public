@@ -25,7 +25,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { colleaguesQuery, organizationName } from "@/lib/data/business";
-import { MY_LISTINGS_KEY, type MyListing, newestListingKey } from "@/lib/listings/mutations";
+import { type MyListing, rereadListings } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
@@ -119,11 +119,8 @@ function Handing({
     },
     onSettled: () =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: MY_LISTINGS_KEY }),
+        rereadListings(queryClient),
         queryClient.invalidateQueries({ queryKey: listingsInChargeOptions({ path }).queryKey }),
-        ...moving.map(({ listing }) =>
-          queryClient.invalidateQueries({ queryKey: newestListingKey(listing.listing_id) }),
-        ),
       ]),
   });
 

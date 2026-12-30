@@ -22,7 +22,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { colleaguesQuery } from "@/lib/data/business";
-import { MY_LISTINGS_KEY, newestListingKey } from "@/lib/listings/mutations";
+import { rereadListings } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useBusiness, useOffice } from "../me/use-business";
@@ -76,15 +76,10 @@ function Answering({
   const ids = every.filter((id) => !out.has(id));
   const say = useMutation({
     ...listingsStillOfferedMutation(),
-    onSuccess: async ({ answered, unfinished }, { body }) => {
+    onSuccess: async ({ answered, unfinished }) => {
       if (answered > 0) toast(t("done", { count: answered }));
       if (unfinished.length === 0) router.push(ROUTES.me.listings as Route);
-      await Promise.all([
-        client.invalidateQueries({ queryKey: MY_LISTINGS_KEY }),
-        ...(body.listing_ids ?? []).map((id) =>
-          client.invalidateQueries({ queryKey: newestListingKey(id) }),
-        ),
-      ]);
+      await rereadListings(client);
     },
   });
   if (say.data && say.data.unfinished.length > 0) {

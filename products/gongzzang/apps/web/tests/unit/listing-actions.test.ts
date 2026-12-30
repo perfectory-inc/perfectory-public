@@ -3,22 +3,29 @@
  * since is refused (412) instead of changed unseen, and a new listing carries its key, so it is made once.
  */
 
+import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { listings } from "@/features/parcel/facts/listings";
+import { parcelQuery } from "@/lib/api/parcels";
 import {
   actOnListing,
   createListing,
   editListing,
   fetchMyListings,
   fetchNewestListing,
+  myListingsKey,
+  newestListingKey,
+  rereadListings,
 } from "@/lib/listings/mutations";
-import type { Listing } from "@/lib/listings/platform";
+import { type Listing, listingPanelKey } from "@/lib/listings/platform";
 import { reportListing } from "@/lib/listings/report";
 import type { SaidAnswers } from "@/lib/listings/schema";
 
 const ID = "0192f0aa-0000-7000-8000-000000000001";
 const listing = { listing_id: ID, version: 3, parcels: [], spaces: [] } as unknown as Listing;
+const PNU = "9999900000100010000";
 const values: SaidAnswers = {
-  places: [{ pnu: "9999900000100010000", utilities: {}, spaces: null }],
+  places: [{ pnu: PNU, utilities: {}, spaces: null }],
   category: "land",
   deal_type: "sale",
   scope: "all",
@@ -53,6 +60,22 @@ function sent() {
     ...(headers.has("idempotency-key") && { key: headers.get("idempotency-key") }),
   };
 }
+
+it("after a change, all that was read of listings is read again, and nothing else", async () => {
+  const held = [
+    myListingsKey("own"),
+    newestListingKey(ID),
+    listingPanelKey(ID),
+    listings.query(PNU).queryKey,
+    ["listings", "newest", "", ""],
+    ["listing-count", "", ""],
+  ];
+  const client = new QueryClient();
+  for (const key of [...held, parcelQuery(PNU).queryKey]) client.setQueryData<unknown>(key, {});
+  await rereadListings(client);
+  const again = client.getQueryCache().findAll({ predicate: ({ state }) => state.isInvalidated });
+  expect(again.map(({ queryKey }) => queryKey)).toEqual(held);
+});
 
 describe("a change of a listing", () => {
   it.each(["publish", "submit", "withdraw", "discard"] as const)(
