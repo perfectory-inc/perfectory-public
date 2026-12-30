@@ -93,17 +93,19 @@ pub(crate) async fn tile(
     let [west, south, east, north] = corners(across, x, y);
     // Its box as numbers, not asked of the database: the planner tells by them how many listings are in it.
     let mut sql = QueryBuilder::new(format!(
-        "WITH placed AS MATERIALIZED (SELECT l.listing_id, l.now_at[1] AS land, l.pnu, l.published_at, \
+        "WITH near AS MATERIALIZED (SELECT {}, l.listing_id, l.now_at[1] AS land, l.pnu, l.published_at, \
              ((public.ST_X(l.point) + 180) / 360 * {across} - {x}) * {EXTENT} AS across, \
              ((1 - asinh(tan(radians(public.ST_Y(l.point)))) / pi()) / 2 * {across} - {y}) * {EXTENT} AS down \
-             FROM listing.listing l WHERE l.point OPERATOR(public.&&) \
-                 public.ST_MakeEnvelope({west}, {south}, {east}, {north}, 4326) AND "
+             FROM listing.listing l WHERE l.publication = 'published' AND l.point OPERATOR(public.&&) \
+                 public.ST_MakeEnvelope({west}, {south}, {east}, {north}, 4326)",
+        visible::SAID
     ));
-    visible::to(reader, visible::OUT, &mut sql);
     if let Some(filter) = &filter {
         sql.push(" AND ");
         filter.condition(&mut sql);
     }
+    sql.push("), placed AS (SELECT * FROM near l WHERE ");
+    visible::to(reader, visible::OUT_OF_NEAR, &mut sql);
     sql.push(format!(
         "), \
          dot AS (SELECT public.ST_MakePoint(round(avg(across)), round(avg(down))) AS geom, count(*)::integer AS count, \

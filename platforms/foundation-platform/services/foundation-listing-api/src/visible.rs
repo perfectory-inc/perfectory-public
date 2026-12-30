@@ -10,11 +10,16 @@ use uuid::Uuid;
 /// it is) is its owner's, while they are a member who may act; no new one is ever out so (`rules::may_be_public`).
 macro_rules! listed_by_someone {
     ($exists:literal) => {
+        listed_by_someone!(
+            $exists "(SELECT true FROM member.organization_open o WHERE o.organization_id = l.organization_id)",
+            $exists
+        )
+    };
+    ($($open:literal)+, $exists:literal) => {
         concat!(
             "CASE WHEN l.organization_id IS NOT NULL THEN ",
-            $exists,
-            "(SELECT true FROM member.organization_open o WHERE o.organization_id = l.organization_id) \
-             ELSE l.owner_member_id IS NULL OR ",
+            $($open,)+
+            " ELSE l.owner_member_id IS NULL OR ",
             $exists,
             "(SELECT true FROM member.acting_member a WHERE a.member_id = l.owner_member_id) END"
         )
@@ -58,6 +63,25 @@ pub const OUT_ONE_BY_ONE: &str = concat!(
     answered_for!()
 );
 
+/// [`OUT`], asked of the many listings of `near`: each of their organizations is asked about once.
+///
+/// The question defines `near` itself, its listings with their [`SAID`]. With an organization asked about for each of ten
+/// thousand listings, nearly all of the time of the country's map went to that, and it took twice as long.
+pub const OUT_OF_NEAR: &str = concat!(
+    "l.publication = 'published' AND ",
+    listed_by_someone!(
+        "l.organization_id IN (SELECT o.organization_id FROM member.organization_open o \
+         WHERE o.organization_id IN (SELECT near.organization_id FROM near))",
+        "EXISTS "
+    ),
+    under_contract!(),
+    answered_for!()
+);
+
+/// What whether a listing is seen goes by, of the listing's own.
+pub const SAID: &str = "l.publication, l.visibility, l.organization_id, l.owner_member_id, \
+    l.contract_ends_on, l.lapses_on";
+
 /// Whether anyone at all sees the listing: its photos are open at the edge.
 pub const PUBLIC: &str = concat!(
     "l.publication = 'published' AND l.visibility = 'public' AND ",
@@ -66,7 +90,7 @@ pub const PUBLIC: &str = concat!(
     answered_for!()
 );
 
-/// Whether the listing is out ([`OUT`] or [`OUT_ONE_BY_ONE`]) and `reader` sees it.
+/// Whether the listing is out ([`OUT`], [`OUT_ONE_BY_ONE`] or [`OUT_OF_NEAR`]) and `reader` sees it.
 ///
 /// Anyone sees a public one, a representative of a business a `verified_business` one (a member of an office alone is not one: a rival office would read what an owner sells
 /// quietly), and its own lister any.
