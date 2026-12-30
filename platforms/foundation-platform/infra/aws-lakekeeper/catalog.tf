@@ -30,7 +30,7 @@ locals {
     LAKEKEEPER__LISTEN_PORT               = tostring(local.catalog.port)
     LAKEKEEPER__BASE_URI                  = local.catalog_url
     LAKEKEEPER__AUTHZ_BACKEND             = "openfga"
-    LAKEKEEPER__OPENFGA__ENDPOINT         = "http://authz.${aws_service_discovery_private_dns_namespace.lakekeeper.name}:${local.authz.grpc_port}"
+    LAKEKEEPER__OPENFGA__ENDPOINT         = "https://${local.authz_host}:${local.authz.grpc_port}"
     LAKEKEEPER__OPENID_PROVIDER_URI       = local.issuer
     # Cognito's machine tokens name the app client in sub (and client_id); upstream asks for the claim to be set.
     LAKEKEEPER__OPENID_SUBJECT_CLAIM = "sub"
@@ -44,7 +44,9 @@ locals {
     LAKEKEEPER__OPENID_DISPLAY_NAME_TEMPLATE             = "machine {client_id}"
     LAKEKEEPER__SERVE_SWAGGER_UI                         = "false"
     LAKEKEEPER__UI__ENABLE_SURVEYS                       = "false"
-    RUST_LOG                                             = coalesce(var.catalog_rust_log, local.platform.logs.level)
+    # The image's own authorities, for the issuer and R2, and OpenFGA's certificate (rustls-native-certs reads each directory).
+    SSL_CERT_DIR = "/etc/ssl/certs:${local.authz_tls.directory}"
+    RUST_LOG     = coalesce(var.catalog_rust_log, local.platform.logs.level)
   }
   catalog_secrets = [
     { name = "LAKEKEEPER__PG_PASSWORD", valueFrom = "${aws_secretsmanager_secret.database["catalog"].arn}:password::" },
@@ -190,11 +192,11 @@ resource "aws_vpc_security_group_egress_rule" "catalog" {
   for_each = {
     https    = { port = 443, cidr = "0.0.0.0/0", group = null }
     database = { port = 5432, cidr = null, group = local.database.security_group }
-    authz    = { port = local.authz.grpc_port, cidr = null, group = aws_security_group.authz.id }
+    authz    = { port = local.authz.grpc_port, from = local.authz.plain_grpc_port, cidr = null, group = aws_security_group.authz.id }
   }
   security_group_id            = aws_security_group.catalog.id
   ip_protocol                  = "tcp"
-  from_port                    = each.value.port
+  from_port                    = lookup(each.value, "from", each.value.port)
   to_port                      = each.value.port
   cidr_ipv4                    = each.value.cidr
   referenced_security_group_id = each.value.group
@@ -246,7 +248,7 @@ resource "aws_ecs_task_definition" "catalog_migrate" {
   volume {
     name = module.database_trust.volume
   }
-  container_definitions = jsonencode([merge(module.database_trust.container, { logConfiguration = local.logs["catalog-migrate"] }), {
+  container_definitions = jsonencode([merge(module.database_trust.container, local.authz_trust, { logConfiguration = local.logs["catalog-migrate"] }), {
     name             = "migrate"
     image            = local.catalog_image
     essential        = true
@@ -300,7 +302,7 @@ resource "aws_ecs_task_definition" "catalog" {
   volume {
     name = module.database_trust.volume
   }
-  container_definitions = jsonencode([merge(module.database_trust.container, { logConfiguration = local.logs["catalog"] }), {
+  container_definitions = jsonencode([merge(module.database_trust.container, local.authz_trust, { logConfiguration = local.logs["catalog"] }), {
     name                   = "lakekeeper"
     image                  = local.catalog_image
     essential              = true

@@ -29,6 +29,9 @@ import pathlib
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -113,6 +116,35 @@ INSERT INTO catalog.bronze_object_member (measurement_id, bronze_object_id, memb
 COMMIT;""")
 
 
+def grants_hold(c: dict, names: dict, secrets: dict) -> None:
+    """The catalog asks OpenFGA: each lane loads a table its grants name, and is refused a commit to one they do not."""
+    issuer, catalog = canary.published(names["issuer"], canary.ISSUER_PORT), canary.published(names["catalog"], c["catalog"]["port"])
+
+    def answer(url: str, headers: dict, body: bytes | None = None) -> tuple[int, dict]:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=30) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as error:
+            return error.code, {}
+
+    for lane, held in c["reconciler"]["lanes"].items():
+        # The issuer names itself by the address it is asked at: the containers'.
+        _, token = answer(f"http://{issuer}/{c['identity']['issuer_id']}/token", {"Host": f"issuer:{canary.ISSUER_PORT}"},
+                          urllib.parse.urlencode({"grant_type": "client_credentials", "client_id": canary.client_id(lane),
+                                                  "client_secret": secrets["clients"][lane], "scope": c["identity"]["scope"]}).encode())
+        headers = {"Authorization": f"Bearer {token['access_token']}", "Content-Type": "application/json"}
+        _, config = answer(f"http://{catalog}/catalog/v1/config?warehouse={c['warehouse']['bucket']}", headers)
+        namespaces = f"http://{catalog}/catalog/v1/{config['defaults']['prefix']}/namespaces/"
+        granted = {name for tables in held.values() for name in tables}
+        other = next(name for name in c["reconciler"]["tables"] if name not in granted)
+        change = {"requirements": [], "updates": [{"action": "set-properties", "updates": {"e2e": "1"}}]}
+        answers = (answer(namespaces + min(granted).replace(".", "/tables/"), headers)[0],
+                   answer(namespaces + other.replace(".", "/tables/"), headers, json.dumps(change).encode())[0])
+        if answers != (200, 403):
+            raise SystemExit(f"lanes: {lane}: loading {min(granted)} and changing {other} were answered {answers}, not (200, 403)")
+    print("lanes: the grants hold: each lane reads its own and is refused another's", flush=True)
+
+
 def main(argv: list[str]) -> int:
     images, directory, lanes = load(pathlib.Path(argv[1])), pathlib.Path(argv[2]), argv[3:]
     platform = load(PLATFORM / CONTRACT)
@@ -130,6 +162,7 @@ def main(argv: list[str]) -> int:
     canary.mask(list(canary.secret_values(secrets).values()))
     canary.stand(work, c, names, secrets, images["code-location"], canary.declaration(c, "lanes"),
                  f"{ACCOUNT}:{ACCOUNT}:{ACCOUNT}:{ACCOUNT}", trust)
+    grants_hold(c, names, secrets)
 
     # What a lane's run reads of AWS: its catalog client and its database's login.
     catalog = {"token_uri": f"{canary.issuer_url(c)}/token", "scope": c["identity"]["scope"],
