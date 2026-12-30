@@ -7,12 +7,13 @@
 --     registry as of the edition (its rows and the ones before it), of the region's 시도;
 --   registry_after(pnu): the edition's parcels of the region, distinct;
 -- `registry_rows`, the rows a step appends, name the method of the link that carried an id (the
---   link's `evidence_kind`) on the row the carry opens, and none on the others;
+--   link's `evidence_kind`) on the row the carry opens, `{ledger_only}` on a lot no edition had drawn (step
+--   `ledger`), and none on the others;
 --   lineage_pair(predecessor_pnu, successor_pnu, relation, grade, evidence_kind, evidence_ref,
 --     derived_at_utc, from_snapshot_id, to_snapshot_id): the lineage rows of the edition pair. A lot
 --     renumbered with its 동 may have an earlier record of its past beside its code change (derive.sql).
 -- Parts, split by `-- step:` lines; the stage runs the ones its mode needs.
--- Parameters: {to_date} (YYYY-MM-DD, the day the edition reflects).
+-- Parameters: {to_date} (YYYY-MM-DD, the day the edition reflects), {grades}, {ledger_only}.
 
 -- step: macros
 -- `parcel_identity.fold`'s order: the row's date, a current row after the others on one date.
@@ -233,6 +234,48 @@ UNION ALL SELECT original, pnu, 'current', '{to_date}', NULL, NULL, method FROM 
 UNION ALL SELECT original, predecessor_pnu, 'historic', NULL, '{to_date}', NULL, NULL FROM registry_pairs WHERE missing;
 CREATE OR REPLACE TEMP TABLE registry_counts AS
 SELECT (SELECT count(*) FROM registry_pairs) AS redirected;
+
+-- step: unheld
+-- The numbers only the land and forest ledger holds, once the edition is registered: its current ones
+-- (`registry_ledger(pnu)`, the stage's) no row of the registry names, in a 동 the edition draws lots of. A 동 it draws none
+-- of stands on the map under another code.
+CREATE OR REPLACE TEMP TABLE registry_unheld AS
+SELECT pnu FROM registry_ledger
+WHERE is_pnu(pnu) AND pnu NOT IN (SELECT pnu FROM registry_region WHERE pnu IS NOT NULL)
+  AND substr(pnu, 1, 10) IN (SELECT DISTINCT substr(pnu, 1, 10) FROM registry_after);
+
+-- step: ledger
+-- The ledger holds a new lot weeks before an edition draws it, and some lots none ever does: each gets its id here, so that
+-- what the registers say of it is found by its number. The step adds only: it closes nothing and touches no number the
+-- edition draws. An id is never taken back, so a lot enters once it is known where it came from: the ones of
+-- `registry_unheld` the movement history has a line of (`registry_told(pnu)`, the stage's). Of them, the ones an official
+-- record made another lot's new number (`registry_carry`, over the links between what the registry holds and what the ledger
+-- does) are that lot: where it stands under its former number they wait for the map, and where it has ended they take its
+-- id up again, unless two of them would.
+CREATE OR REPLACE TEMP TABLE registry_renumbered AS
+WITH ended AS (
+  SELECT pnu, parcel_id FROM registry_closed WHERE parcel_id NOT IN (SELECT parcel_id FROM registry_current)
+)
+SELECT c.successor_pnu AS pnu, c.method, c.predecessor_pnu IN (SELECT pnu FROM registry_current) AS waits,
+       CASE WHEN count(*) OVER (PARTITION BY e.parcel_id) = 1 THEN e.parcel_id END AS parcel_id
+FROM registry_carry c LEFT JOIN ended e ON e.pnu = c.predecessor_pnu
+WHERE c.successor_pnu IN (SELECT pnu FROM registry_told);
+CREATE OR REPLACE TEMP TABLE registry_rows AS
+SELECT coalesce(r.parcel_id, parcel_id_for(t.pnu, '{to_date}')) AS parcel_id, t.pnu, 'current' AS status,
+       '{to_date}' AS valid_from, NULL::VARCHAR AS valid_to, NULL::VARCHAR AS redirect_to,
+       CASE WHEN r.parcel_id IS NULL THEN '{ledger_only}' ELSE r.method END AS method
+FROM registry_told t LEFT JOIN registry_renumbered r USING (pnu)
+WHERE NOT coalesce(r.waits, false);
+CREATE OR REPLACE TEMP TABLE registry_counts AS
+SELECT (SELECT count(*) FROM registry_rows WHERE method = '{ledger_only}') AS issued,
+       (SELECT count(*) FROM registry_rows WHERE method <> '{ledger_only}') AS carried,
+       (SELECT count(*) FROM registry_renumbered WHERE waits) AS waiting,
+       (SELECT count(*) FROM registry_unheld WHERE pnu NOT IN (SELECT pnu FROM registry_told)) AS untold,
+       (SELECT count(*) FROM registry_ledger WHERE pnu NOT IN (SELECT pnu FROM registry_unheld)
+          AND pnu NOT IN (SELECT pnu FROM registry_region WHERE pnu IS NOT NULL)) AS dong_undrawn,
+       (SELECT count(*) FROM registry_ledger WHERE pnu IN (SELECT pnu FROM registry_closed)) AS ended;
+-- The check holds the lots added as it does the edition's.
+INSERT INTO registry_after SELECT pnu FROM registry_rows;
 
 -- step: check
 -- `check_every_parcel_has_one_current_id` over the registry with the rows appended: every parcel

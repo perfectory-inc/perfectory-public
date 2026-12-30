@@ -557,7 +557,8 @@ pub(super) const SILVER_PARCEL_REGISTRY_COLUMNS: &[LakehouseColumn] = &[
     },
     // The method of the lineage link that carried the id to this PNU (its `evidence_kind`, a
     // `parcel-lineage.contract.json` `link_methods` line or `steward`), on the row a carry opens;
-    // none on a row no link made. The bridge names it on the period.
+    // [`LEDGER_ONLY_METHOD`] on the row of a lot no edition had drawn; none on the others. The bridge names it on the
+    // period.
     LakehouseColumn {
         name: "method",
         logical_type: "string",
@@ -733,7 +734,7 @@ pub(super) const GOLD_PLACE_ID_BRIDGE_COLUMNS: &[LakehouseColumn] = &[
         required: false,
     },
     // The method that made the line (`parcel-lineage.contract.json` `link_methods`): a code
-    // change's line names `code_change_official`; a period the registry gave names none.
+    // change's line names `code_change_official`; a period the registry gave names the one of its row, or none.
     LakehouseColumn {
         name: "method",
         logical_type: "string",
@@ -750,6 +751,10 @@ pub(super) const GOLD_PLACE_ID_BRIDGE_COLUMNS: &[LakehouseColumn] = &[
         required: true,
     },
 ];
+
+/// `method` of the row of [`SILVER_PARCEL_REGISTRY`] that opened a lot no edition had drawn, and of its line of
+/// [`GOLD_PLACE_ID_BRIDGE`]: the land and forest ledger alone held it.
+pub const LEDGER_ONLY_METHOD: &str = "ledger_only";
 
 /// `valid_from` of a line of [`GOLD_PLACE_ID_BRIDGE`] whose number no edition we hold drew: when it began
 /// is not known.

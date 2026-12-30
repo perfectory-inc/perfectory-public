@@ -14,9 +14,9 @@ use anyhow::Context as _;
 use serde_json::Value;
 
 use super::{
-    advance_groups, editions_through, fingerprint, past_limits, resolve_stewarded, run_id,
-    run_step, served, step, steward_resolved, text_rows, LineageRow, Mode, StepRequest,
-    ID_RULES_VERSION, PROBLEMS,
+    advance_groups, editions_through, fingerprint, ledger_group, ledger_rows, ledger_run_id,
+    past_limits, resolve_stewarded, run_id, run_step, served, step, steward_resolved, text_rows,
+    LineageRow, Mode, StepRequest, ID_RULES_VERSION, PROBLEMS,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -992,6 +992,7 @@ fn the_run_id_is_the_one_python_made_of_the_same_inputs() -> anyhow::Result<()> 
             from_sido: None,
             from_snapshot: text(&case[1]),
             bootstrap: mode == Mode::Bootstrap,
+            ledger: None,
         };
         let found = run_id(
             &request,
@@ -1036,5 +1037,103 @@ fn a_renumbered_lot_keeps_its_id_whatever_its_past_records() -> anyhow::Result<(
                 row.get(0)
             })?;
     assert_eq!(conflicts, 0);
+    Ok(())
+}
+
+/// Beside a registered edition, the lots only the ledger holds: a new lot is a place of its own, the new number of a lot that
+/// ended is that lot, and the new number of a lot that stands waits until an edition draws it.
+#[test]
+fn a_lot_only_the_ledger_holds_is_a_place_unless_it_is_another_lots_new_number(
+) -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    // 동 100 and 500 are drawn, 500 as 400 until the edition, and 300 not at all.
+    connection.execute_batch(
+        "CREATE TEMP MACRO lot(dong, main) AS printf('9999910%03d1%04d0000', dong, main);
+         CREATE TEMP MACRO hill(main) AS printf('99999101002%04d0000', main);
+         INSERT INTO registry_region SELECT id, pnu, 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'
+           FROM (VALUES ('p1', lot(100, 1)), ('p2', lot(100, 2)), ('p3', hill(3)), ('p8', lot(500, 8))) t(id, pnu);
+         INSERT INTO registry_after SELECT pnu FROM registry_region;
+         INSERT INTO registry_region SELECT id, pnu, status, since, until, NULL, 'synthetic__parcel-209906'
+           FROM (VALUES ('p4', lot(100, 4)), ('p5', lot(100, 5)), ('p7', lot(400, 7)), ('p9', lot(100, 9))) t(id, pnu),
+                (VALUES ('current', '2099-06-01', NULL), ('historic', NULL, '2099-09-01')) held(status, since, until);
+         CREATE TEMP TABLE registry_ledger AS SELECT unnest([
+           lot(100, 1), lot(500, 8),
+           -- A split: a place of its own. So is a lot whose former number the registry never held.
+           lot(100, 201), lot(100, 301),
+           -- The former number stands: a record of after the edition, and one the map has not followed.
+           lot(100, 102), lot(100, 103),
+           -- It ended: by a line, and with its 동's old code.
+           lot(100, 104), lot(500, 7),
+           -- Two say they had one number: neither is it.
+           lot(100, 109), lot(100, 110),
+           -- No movement tells of it, no lot of its 동 is drawn, its number ended.
+           lot(100, 202), lot(300, 1), lot(100, 5)]) AS pnu;
+         CREATE TEMP TABLE relation_lines AS
+           SELECT pnu, 1::BIGINT AS transfer_history_seq, relation_kind, related_pnu, 'parsed' AS parse_status, 'r' AS reason,
+                  moved_at
+           FROM (VALUES
+             (lot(100, 301), 'jibun_change_from', lot(100, 300), '2099-08-20'),
+             (lot(100, 102), 'jibun_change_from', lot(100, 2), '2099-09-10'),
+             (lot(100, 103), 'registration_conversion_from', hill(3), '2099-08-01'),
+             (hill(3), 'registration_conversion_to', lot(100, 103), '2099-08-01'),
+             (lot(100, 104), 'jibun_change_from', lot(100, 4), '2099-08-15'),
+             (lot(100, 109), 'jibun_change_from', lot(100, 9), '2099-08-15'),
+             (lot(100, 110), 'jibun_change_from', lot(100, 9), '2099-08-15')) t(pnu, relation_kind, related_pnu, moved_at);
+         CREATE TEMP TABLE code_changes AS SELECT 'pair' AS kind, '9999910400' AS old_code, '9999910500' AS new_code,
+           'eupmyeondong' AS level, '2099-07-01' AS effective_date, 'official:parcel-history' AS source;
+         CREATE TEMP TABLE number_changes (old_pnu VARCHAR, new_pnu VARCHAR, is_dong_level BOOLEAN, reason_code VARCHAR,
+           changed_on DATE, quarantine_reason VARCHAR);",
+    )?;
+    run_step(&stage, "unheld", "2099-09-01")?;
+    connection.execute_batch(
+        "CREATE TEMP TABLE registry_told AS SELECT pnu FROM registry_unheld WHERE pnu <> lot(100, 202);
+         CREATE TEMP TABLE before_raw AS SELECT DISTINCT pnu FROM registry_region;
+         CREATE TEMP TABLE after_raw AS SELECT pnu FROM registry_ledger;",
+    )?;
+    let request = StepRequest {
+        to_snapshot: "synthetic__parcel-209909".to_owned(),
+        to_date: "2099-09-01".to_owned(),
+        to_sido: vec!["99".to_owned()],
+        from_sido: None,
+        from_snapshot: None,
+        bootstrap: false,
+        ledger: None,
+    };
+    let counts = ledger_rows(&stage, &ledger_group(&request))?;
+    let rows = |sql: &str| -> anyhow::Result<BTreeSet<(String, String, String)>> {
+        Ok(connection
+            .prepare(sql)?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?)
+    };
+    assert_eq!(
+        rows("SELECT pnu, parcel_id, status || ' ' || valid_from || ' ' || method FROM registry_rows")?,
+        rows(
+            "SELECT pnu, coalesce(id, parcel_id_for(pnu, '2099-09-01')), 'current 2099-09-01 ' || method
+             FROM (VALUES (lot(100, 201), NULL, 'ledger_only'), (lot(100, 301), NULL, 'ledger_only'),
+               (lot(100, 109), NULL, 'ledger_only'), (lot(100, 110), NULL, 'ledger_only'),
+               (lot(100, 104), 'p4', 'jibun_change'), (lot(500, 7), 'p7', 'code_change_official')) t(pnu, id, method)"
+        )?
+    );
+    for (name, count) in [
+        ("issued", 4),
+        ("carried", 2),
+        ("waiting", 2),
+        ("untold", 1),
+        ("dong_undrawn", 1),
+        ("ended", 1),
+    ] {
+        assert_eq!(counts[name], count, "{name}");
+    }
+    // What the step adds is held to the edition's own check.
+    run_step(&stage, "check", "2099-09-01")?;
+    assert!(text_rows(&stage, PROBLEMS)?.is_empty());
+    // One id an edition and region: the step is taken once.
+    let next = StepRequest {
+        to_snapshot: "synthetic__parcel-209910".to_owned(),
+        ..request.clone()
+    };
+    assert_ne!(ledger_run_id(&request)?, ledger_run_id(&next)?);
     Ok(())
 }
