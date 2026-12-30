@@ -1,4 +1,4 @@
-"""The monthly restore drill's sign-in: Zitadel starts on the restored copy and signs a token that the copy's keys verify.
+"""The restore drill's sign-in: Zitadel starts on the restored copy and signs a token that the copy's keys verify.
 
 A copy of the identity database holds real members' addresses and waiting mail, so nothing here may reach the internet.
 The drill's task (infra/aws restore-sign-in.tf) starts with one way out, HTTPS, because Fargate pulls the images and
