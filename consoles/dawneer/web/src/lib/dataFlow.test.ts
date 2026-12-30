@@ -55,7 +55,7 @@ describe("the datasets", () => {
   });
 
   it("baked surfaces come before the services that serve them", () => {
-    expect(placeOf({ type: "serving_surface", surface_kind: "tiles" }).stage).toBe("굽기");
+    expect(placeOf({ type: "serving_surface", surface_kind: "tiles" }).stage).toBe("파일 만들기");
     expect(placeOf({ type: "serving_surface", surface_kind: "gateway" }).stage).toBe("서비스");
     expect(placeOf({ type: "serving_group" }).stage).toBe("서비스");
     expect(placeOf({ type: "reference_table" }).stage).toBe("정리하기");

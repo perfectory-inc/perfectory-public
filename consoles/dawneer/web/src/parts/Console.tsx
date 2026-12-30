@@ -3,7 +3,7 @@
 import { Result } from "@perfectory/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-import { createContext, type ReactNode, use, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { DawneerClient, loadSession, type SessionInfo, signOut } from "../api/client";
 import { menuFor, type Right, RIGHTS, under } from "../lib/routes";
@@ -14,9 +14,10 @@ import { SignedOut, SignIn } from "./Gate";
 interface Signed {
   client: DawneerClient;
   me: SessionInfo;
-  /** Where this person starts: their first menu. */
-  home: string;
+  /** Where this person starts: their first menu, once their menus are known. */
+  home: string | undefined;
 }
+const never = () => () => {};
 const ConsoleContext = createContext<Signed | null>(null);
 
 /** Who is signed in, and their way to the platforms. */
@@ -71,28 +72,31 @@ export function Console({ first, children }: { first: SessionInfo | null | undef
     enabled: client !== null,
     staleTime: Number.POSITIVE_INFINITY,
   });
+  // The server makes the frame alone: the policy (proxy.ts) lets no `style` written in a page through, and the parts hide
+  // what only a screen reader reads with one.
+  const here = useSyncExternalStore(never, () => true, () => false);
   // Unanswered, the menus stay: the screens behind them ask again and say why they do not open.
   const may = (right: Right) => rights.data?.includes(right) ?? true;
 
-  if (session.isPending || another) return <Result title="불러오는 중이에요" />;
+  if (session.isPending || another) return <Result title="불러오는 중입니다" />;
   if (session.isError && !held)
-    return <Failed title="서버에 연결하지 못했어요" why="인터넷 연결을 확인하고 다시 시도해 주세요." query={session} />;
+    return <Failed title="서버에 연결하지 못했습니다" why="인터넷 연결을 확인하고 다시 시도하세요." query={session} />;
   if (!held || !client) return <SignIn />;
-  if (rights.isPending) return <Result title="불러오는 중이에요" />;
 
-  const menu = menuFor(held.roles, may);
+  // The screen does not wait for the menus: only the console's own address does.
+  const menu = rights.isPending ? undefined : menuFor(held.roles, may);
   return (
     <>
       {!now && <SignedOut />}
       <div hidden={!now}>
         <Frame
-          menu={menu.map((item) => ({ ...item, current: under(item, pathname) }))}
+          menu={menu?.map((item) => ({ ...item, current: under(item, pathname) })) ?? []}
           who={held.name || held.email}
           onSignOut={async () => {
             window.location.href = await signOut(held);
           }}
         >
-          <ConsoleContext value={{ client, me: held, home: menu[0]?.href ?? "/complexes" }}>{children}</ConsoleContext>
+          <ConsoleContext value={{ client, me: held, home: menu && (menu[0]?.href ?? "/complexes") }}>{here && children}</ConsoleContext>
         </Frame>
       </div>
     </>

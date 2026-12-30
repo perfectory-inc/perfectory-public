@@ -40,15 +40,15 @@ export function DealContract({ deal, record, entrust }: Acts & { entrust: Entrus
 const PASSES = {
   main: true,
   label: "계약 적고 옮기기",
-  title: "중개 계약을 적고 매물을 옮깁니까?",
+  title: "중개 계약을 적고 매물을 옮길까요?",
   said: "중개 계약을 적고 매물을 옮겼습니다",
   effects: [
     "매물의 담당이 플랫폼중개법인으로 바뀝니다. 매물 번호, 사진, 관심 수는 그대로입니다.",
     "맡은 동안 매도자는 보기만 합니다. 고치는 일은 담당자가 공짱에서 합니다.",
   ],
 };
-const OURS = { main: true, label: "계약 적기", title: "이 매물의 중개 계약을 적습니까?", said: "중개 계약을 적었습니다", effects: [] };
-const AGAIN = { label: "계약 기간 고치기", title: "중개 계약의 기간을 고칩니까?", said: "계약 기간을 고쳤습니다", effects: [] };
+const OURS = { main: true, label: "계약 적기", title: "이 매물의 중개 계약을 적을까요?", said: "중개 계약을 적었습니다", effects: [] };
+const AGAIN = { label: "계약 기간 고치기", title: "중개 계약의 기간을 고칠까요?", said: "계약 기간을 고쳤습니다", effects: [] };
 
 /** Writes the contract with the seller, which makes their listing the brokerage's until it ends; or its days again. */
 function Entrust({ deal, entrust }: { deal: Deal; entrust: EntrustListing }) {
@@ -144,7 +144,7 @@ function Brokerage({ deal, record }: Acts) {
   return (
     <ConfirmAction
       label="중개 계약함"
-      title="매수자와 맺은 중개 계약을 적습니까?"
+      title="매수자와 맺은 중개 계약을 적을까요?"
       effects={["이 의뢰의 「한 일」에 계약 기간이 남습니다."]}
       seen={deal.version}
       onConfirm={async () => {
@@ -182,7 +182,7 @@ function SaleSigned({ deal, record }: Acts) {
   return (
     <ConfirmAction
       label="매매 계약함"
-      title="매매 계약을 적습니까?"
+      title="매매 계약을 적을까요?"
       {...(only ? { now: [["매물", listings[0]?.label]] } : {})}
       effects={["「계약함」이 됩니다.", "잔금을 치른 뒤에 직접 끝내야 합니다. 저절로 끝나지 않습니다."]}
       seen={deal.version}
@@ -235,7 +235,7 @@ function Close({ deal, record }: Acts) {
     <ConfirmAction
       danger
       label="의뢰 끝내기"
-      title="이 의뢰를 끝냅니까?"
+      title="이 의뢰를 끝낼까요?"
       effects={[
         "끝난 의뢰는 다시 열 수 없습니다. 회원이 새로 의뢰해야 합니다.",
         deal.side === "buy" ? "보낸 매물과 연락처 보기가 바로 닫힙니다." : "연락처 보기가 바로 닫힙니다.",
@@ -274,7 +274,7 @@ export function Listed({ deal, record, me }: Acts & { me: SessionInfo }) {
         size="s"
         label={deal.listing_id ? "다른 매물로 바꾸기" : "올린 매물 적기"}
         confirm="적기"
-        title="이 의뢰의 매물을 적습니까?"
+        title="이 의뢰의 매물을 적을까요?"
         now={[["맡긴 곳", deal.conditions.site?.address ?? "주소 모름"]]}
         effects={["회원의 「내 의뢰」에 이 매물이 보입니다."]}
         seen={deal.version}

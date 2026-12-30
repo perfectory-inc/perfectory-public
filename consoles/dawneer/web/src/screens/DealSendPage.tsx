@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import type { DawneerClient, Deal, DealCandidate, DealCard, SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { ANSWER, cardHoists, cardPrice, cardTitle, dealRefusal, HANDLED_BY, onHold, wanted } from "../lib/deals";
+import { ANSWER, cardHoists, cardPrice, cardTitle, dealRefusal, dealUnread, HANDLED_BY, onHold, wanted } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
 import { useDeal } from "../lib/useDeal";
 import { Failed } from "../parts/Failed";
@@ -27,7 +27,7 @@ export function DealSendPage({ client, requestId, me }: { client: DawneerClient;
   const nameOf = useRegionNames(client, regions);
   if (read.data === undefined)
     return read.isError ? (
-      <Failed title="의뢰를 불러오지 못했습니다" why={dealRefusal(read.error)} query={read} />
+      <Failed title="의뢰를 불러오지 못했습니다" why={dealUnread(read.error)} query={read} />
     ) : (
       <Result title="불러오는 중입니다" />
     );
@@ -96,7 +96,7 @@ export function DealSendPage({ client, requestId, me }: { client: DawneerClient;
           />
         </Stack>
         {page.isError ? (
-          <Failed title="매물을 불러오지 못했습니다" why={dealRefusal(page.error)} query={page} />
+          <Failed title="매물을 불러오지 못했습니다" why={dealUnread(page.error)} query={page} />
         ) : page.data?.items.length === 0 ? (
           <Result
             title={match === "all" ? "조건에 맞는 매물이 없습니다" : "이 지역에 보낼 수 있는 매물이 없습니다"}
@@ -199,7 +199,7 @@ export function SendAction({
     <ConfirmAction
       size="s"
       label="보내기"
-      title="이 매물을 매수자에게 보냅니까?"
+      title="이 매물을 매수자에게 보낼까요?"
       now={[
         ["매물", cardTitle(card)],
         ["매매가", cardPrice(card)],

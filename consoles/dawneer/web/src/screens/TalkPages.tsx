@@ -8,7 +8,7 @@ import { useState } from "react";
 
 import type { Conversation, DawneerClient, SessionInfo } from "../api/client";
 import { SIDE, sideOf } from "../lib/deals";
-import { lastText, listingName, talkOf, talkRefusal } from "../lib/talk";
+import { lastText, listingName, talkOf, talkUnread } from "../lib/talk";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 import { Talk } from "./Talk";
@@ -78,7 +78,7 @@ export function TalksPage({ client, me }: { client: DawneerClient; me: SessionIn
           )}
         </Stack>
         {page.isError ? (
-          <Failed title="대화를 불러오지 못했습니다" why={talkRefusal(page.error)} query={page} />
+          <Failed title="대화를 불러오지 못했습니다" why={talkUnread(page.error)} query={page} />
         ) : page.data?.items.length === 0 ? (
           <Result
             title={

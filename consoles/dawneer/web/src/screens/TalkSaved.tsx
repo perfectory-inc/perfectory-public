@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
 import type { DawneerClient } from "../api/client";
-import { talkRefusal } from "../lib/talk";
+import { talkRefusal, talkUnread } from "../lib/talk";
 import { Failed } from "../parts/Failed";
 
 /** The most the member service keeps for one person, and the longest of them. */
@@ -84,7 +84,7 @@ export function useSaved(
             )}
           </Stack>
         ) : saved.isError && !texts ? (
-          <Failed title="자주 쓰는 말을 불러오지 못했습니다" why={talkRefusal(saved.error)} query={saved} />
+          <Failed title="자주 쓰는 말을 불러오지 못했습니다" why={talkUnread(saved.error)} query={saved} />
         ) : !texts ? (
           <Result title="불러오는 중입니다" />
         ) : texts.length === 0 ? (

@@ -9,6 +9,7 @@ import type { AwsLane, DataState, DataStatus, DawneerClient } from "../api/clien
 import { countStates, DATA_STATE_WORD, DATA_STATES, type DataLine, dataLines } from "../lib/dataStatus";
 import { flowHref } from "../lib/routes";
 import { Failed } from "../parts/Failed";
+import { noRight, refusal } from "../lib/refusal";
 
 const COLOR: Record<DataState, BadgeColor> = { failed: "red", late: "yellow", paused: "grey", unjudged: "blue", ok: "green", not_collected: "grey" };
 
@@ -29,7 +30,7 @@ export function DataStatusTab({ read, ...beside }: { read: UseQueryResult<DataSt
   if (read.isError)
     return (
       <Card>
-        <Failed title="자료 상태를 불러오지 못했습니다" why="서버가 답하지 않았습니다. 잠시 뒤 다시 하세요." query={read} />
+        <Failed title="자료 상태를 불러오지 못했습니다" why={refusal(read.error, { 403: noRight("자료 상태를 볼") })} query={read} />
       </Card>
     );
   if (status && !status.current)
