@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { wordOf } from "@/lib/i18n/word-of";
 import { g1Codec } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -24,6 +24,7 @@ import {
 } from "@/lib/search/data-api";
 import { useSearch } from "@/lib/search/use-search";
 import { focusMap } from "@/stores/map";
+import { parcelAhead } from "../find/parcel-ahead";
 
 type Found = { id: string; icon: IconName; label: string; target: HitTarget };
 
@@ -75,6 +76,11 @@ export function Search(): React.ReactElement {
   const { text, setText, found, loading, failed } = useSearch();
   const [unplaced, setUnplaced] = useState<Unplaced>();
   const groups = found ? groupsOf(found, (kind) => wordOf(t, `group.${kind}`) ?? kind) : [];
+  const top = groups[0]?.items[0]?.target;
+  const likely = top && "pnu" in top ? top.pnu : undefined;
+  useEffect(() => {
+    if (likely) parcelAhead(client, likely);
+  }, [client, likely]);
 
   const pick = (id: string) => {
     const target = groups.flatMap(({ items }) => items).find((item) => item.id === id)?.target;

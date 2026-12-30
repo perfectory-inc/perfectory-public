@@ -3,14 +3,16 @@
 
 import { Button, Panel, PanelSection, Result, Skeleton } from "@perfectory/ui";
 import { ErrorBoundary } from "@suspensive/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { type ComponentType, lazy, Suspense } from "react";
+import { type ComponentType, lazy, Suspense, useEffect } from "react";
 import { reportFault } from "@/lib/faults";
 import { OF_PARCEL_PATTERN } from "@/lib/identity/patterns";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { type OfParcel, useParcel } from "@/lib/parcels/place";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { documentAhead } from "./parcel-ahead";
 
 type View = {
   [One in PanelStackEntry as One["kind"]]: `${One["kind"]}.${One["view"]}`;
@@ -38,15 +40,23 @@ function told<Props extends object>(
 
 /**
  * 땅의 판과, 그 땅의 건물이나 거기서 파는 물건의 판으로 들어가는 문. 지도, 찾기, 매물, 받은 링크가 모두 여기를 지나요.
- * 주소는 땅을 장소로도 번호로도 부르고, 판은 번호로 문서를 열어요.
+ * 주소는 땅을 장소로도 번호로도 부르고, 판은 번호로 문서를 열어요. `land` 는 땅의 문서부터 보이는 판이에요.
  */
-function ofParcel(load: () => Promise<{ default: ComponentType<OfParcel> }>): One {
+function ofParcel(
+  load: () => Promise<{ default: ComponentType<OfParcel> }>,
+  { land = false } = {},
+): One {
   const Told = told(load);
   return function Door({ id }) {
     const t = useTranslations("find");
     const way = usePanelWay();
+    const client = useQueryClient();
     const [, name = "", of] = OF_PARCEL_PATTERN.exec(id) ?? [];
     const { pnu, place, read } = useParcel(name);
+    // 문서를 판의 코드와 나란히 물어요. 판이 물으면 코드가 다 와서 그려진 뒤예요.
+    useEffect(() => {
+      if (land && pnu) void documentAhead(client, pnu);
+    }, [client, pnu]);
     if (!pnu) {
       return (
         <WaitingPanel
@@ -68,8 +78,8 @@ function ofParcel(load: () => Promise<{ default: ComponentType<OfParcel> }>): On
 
 /** 주소의 `?p=` 가 여는 판들. 연 것의 코드만 받아요. */
 export const PANELS: Record<View, One> = {
-  "parcel.summary": ofParcel(() => import("./parcel-panel")),
-  "parcel.trades": ofParcel(() => import("./trades-panel")),
+  "parcel.summary": ofParcel(() => import("./parcel-panel"), { land: true }),
+  "parcel.trades": ofParcel(() => import("./trades-panel"), { land: true }),
   "building.summary": ofParcel(() => import("./building-panel")),
   "sale.summary": ofParcel(() => import("./sale-panel")),
   "complex.summary": lazy(() => import("./complex-panel")),

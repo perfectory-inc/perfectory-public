@@ -1,5 +1,8 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+// The door loads these two on its own. Here they are loaded first, so that no test waits for code.
+import "@/features/parcel/fact-words";
+import "@/lib/api/parcels";
 import { KINDS } from "@/lib/panel/codec";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { OpenBoard } from "@/screens/find/open-board";
@@ -15,6 +18,7 @@ const PARCEL: PanelStackEntry = { kind: "parcel", id: "9999900000100120003", vie
 
 let entries: PanelStackEntry[] = [];
 const [pop, truncate] = [vi.fn(), vi.fn()];
+const asked = vi.fn(async (_address: string) => new Response(null, { status: 404 }));
 vi.mock("@/lib/panel/use-panel-stack", () => ({
   usePanelStack: () => ({ stack: { v: 1, entries }, pop, truncate, push: () => {} }),
 }));
@@ -45,6 +49,7 @@ const board = (
 beforeEach(() => {
   entries = [];
   vi.clearAllMocks();
+  vi.stubGlobal("fetch", asked);
 });
 
 it("has a panel for every kind and view an address can name, and for nothing else", () => {
@@ -63,6 +68,7 @@ it("shows the last one opened, beside the page's own panel, with the ways back a
   expect(pop).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
   expect(truncate).toHaveBeenCalledWith(0);
+  expect(asked).not.toHaveBeenCalled();
 });
 
 it("has nowhere to go back to from the only one, and nothing where none is open", async () => {
@@ -79,10 +85,9 @@ it("offers to load the page again when a panel breaks, and can still be closed",
   vi.spyOn(console, "error").mockImplementation(() => {});
   entries = [PARCEL];
   show(board);
-  // The panel's own code is really loaded first, which takes longer than a second beside other tests.
-  await waitFor(() => expect(screen.getByRole("button", { name: "다시 불러오기" })).toBeVisible(), {
-    timeout: 10_000,
-  });
+  // Asked by the door and not by the panel, which here never gets to ask for anything.
+  await waitFor(() => expect(asked.mock.calls.flat().join()).toContain(PARCEL.id));
+  expect(await screen.findByRole("button", { name: "다시 불러오기" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
   expect(truncate).toHaveBeenCalledWith(0);
 });
