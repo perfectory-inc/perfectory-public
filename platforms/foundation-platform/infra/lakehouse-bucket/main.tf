@@ -97,14 +97,9 @@ locals {
 
 provider "cloudflare" {}
 
-# The bucket predates the stacks: imported, never created. Only its name is configured, so nothing the
+# The bucket predates the stacks. Only its name is configured, so nothing the
 # provider replaces on a change (its location) is ever planned; prevent_destroy refuses any plan that
 # would remove it.
-import {
-  to = cloudflare_r2_bucket.lakehouse
-  id = "${var.account_id}/${local.bucket}/default"
-}
-
 resource "cloudflare_r2_bucket" "lakehouse" {
   account_id = var.account_id
   name       = local.bucket
