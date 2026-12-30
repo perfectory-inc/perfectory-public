@@ -199,13 +199,15 @@ class TheProbe(EdgeFixture):
         Edge.routes[path] = [(503, {OUTAGE: "manifest-absent"}, b"")]
         self.assertEqual(self.run_probe(), 0, self.output)
 
-    def test_a_paused_lane_passes_with_or_without_a_sample_and_any_other_outage_fails(self):
-        paused = (403, {OUTAGE: "paused"}, b"")
+    def test_a_lane_shut_on_purpose_passes_with_or_without_a_sample_and_any_other_outage_fails(self):
         sampled, unsampled = f"{prefix(MEDIA_LANE)}{PNU_GONE}", f"{prefix('parcel-court-auction')}{probe.UNBAKED_PNU}"
-        Edge.routes |= {sampled: [paused], unsampled: [paused]}
-        self.assertEqual(self.run_probe(), 0, self.output)
-        self.assertIn(f"{MEDIA_LANE}: paused; nothing to read", self.output)
-        self.assertIn("parcel-court-auction: paused; nothing to read", self.output)
+        for word in ("paused", "closed"):
+            with self.subTest(word):
+                shut = (403, {OUTAGE: word}, b"")
+                Edge.routes |= {sampled: [shut], unsampled: [shut]}
+                self.assertEqual(self.run_probe(), 0, self.output)
+                self.assertIn(f"{MEDIA_LANE}: {word}; nothing to read", self.output)
+                self.assertIn(f"parcel-court-auction: {word}; nothing to read", self.output)
         Edge.routes[sampled] = [(503, {OUTAGE: "manifest-invalid"}, b"")]
         self.assertEqual(self.run_probe(), 1)
 
