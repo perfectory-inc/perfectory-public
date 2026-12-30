@@ -1,5 +1,5 @@
 """The erasure run (owner 2026-12-19, items 13 and 16; config/privacy-retention.contract.json), in this code location:
-one daily asset, defined once the member service runs (member_api.service.desired_count > 0).
+one daily asset, defined once the member service runs (member_api.service.scaling.min_tasks > 0).
 
 `privacy/erasure` reads which members the erasure ledger (the audit bucket, outside every database backup) holds and each
 day makes the stores say again what it says of them, so a restored database or Zitadel loses what a leaving erased the
@@ -69,7 +69,7 @@ def retention():
 
 
 def enabled(platform):
-    return platform["member_api"]["service"]["desired_count"] > 0
+    return platform["member_api"]["service"]["scaling"]["min_tasks"] > 0
 
 
 # ---------------------------------------------------------------- the ledger

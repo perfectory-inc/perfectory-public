@@ -503,11 +503,11 @@ resource "aws_ecs_service" "member_api" {
   name             = local.member_api_service.name
   cluster          = aws_ecs_cluster.platform.id
   task_definition  = aws_ecs_task_definition.member_api.arn
-  desired_count    = local.member_api_service.desired_count
+  desired_count    = local.member_api_service.scaling.min_tasks
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
-  # One task; a new one may start beside the old, since the store is its only state.
+  # A new task may start beside the old, since the store is its only state.
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   deployment_circuit_breaker {
@@ -532,4 +532,8 @@ resource "aws_ecs_service" "member_api" {
   }
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
   depends_on = [aws_iam_role_policy.member_api_execution, aws_secretsmanager_secret_version.member_api_identity_agency, terraform_data.identity_config]
+  # Application Auto Scaling owns the count (autoscaling.tf).
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }
