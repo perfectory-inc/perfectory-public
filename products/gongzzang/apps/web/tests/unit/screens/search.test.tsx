@@ -1,5 +1,7 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+// The box loads it once a lot is likely. Here it is loaded first, so that no test waits for code.
+import "@/lib/api/parcels";
 import { Search } from "@/screens/frame/search";
 import { useMapStore } from "@/stores/map";
 import { show } from "../../show";
@@ -11,6 +13,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
 }));
 vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ open }) }));
+vi.mock("@/screens/find/parcel-panel", () => ({ default: () => null }));
 afterEach(() => vi.unstubAllGlobals());
 
 it("땅을 못 찾은 공장은 지도를 움직이지 않고 등록부에 적힌 것만 보여요", async () => {
@@ -42,7 +45,7 @@ it("땅을 못 찾은 공장은 지도를 움직이지 않고 등록부에 적�
   expect(useMapStore.getState()).toBe(before);
 });
 
-it("적은 주소의 땅이 맨 위에 있고, 고르지 않고 Enter 를 치면 그 땅이 열려요", async () => {
+it("적은 주소의 땅이 맨 위에 있고, 문서는 미리 받아 두고, 고르지 않고 Enter 를 치면 그 땅이 열려요", async () => {
   const named = (kind: string, name: string) => ({
     kind,
     hits: [{ name_id: `${kind}:1`, name, display_name: name }],
@@ -53,7 +56,7 @@ it("적은 주소의 땅이 맨 위에 있고, 고르지 않고 Enter 를 치면
     label,
     matched,
   });
-  vi.stubGlobal("fetch", async () =>
+  const asked = vi.fn(async (_address: string) =>
     Response.json({
       query: "가상동 1-2",
       groups: [named("complex", "가상일반산업단지"), named("region", "가상시 가상동")],
@@ -61,6 +64,7 @@ it("적은 주소의 땅이 맨 위에 있고, 고르지 않고 Enter 를 치면
       ended_lots: [],
     }),
   );
+  vi.stubGlobal("fetch", asked);
   show(<Search />);
   const box = screen.getByRole("combobox");
   act(() => box.focus());
@@ -72,6 +76,11 @@ it("적은 주소의 땅이 맨 위에 있고, 고르지 않고 Enter 를 치면
     "가상시 가상동",
     "가상시 나상동 1-2",
   ]);
+  const documents = () =>
+    asked.mock.calls.flat().filter((address) => /by-pnu|parcel/.test(address));
+  await waitFor(() => expect(documents()).toHaveLength(1));
+  expect(documents()[0]).toContain("9999900001100010002");
+  expect(open).not.toHaveBeenCalled();
   fireEvent.keyDown(box, { key: "Enter" });
   expect(open).toHaveBeenCalledWith({
     kind: "parcel",
