@@ -299,6 +299,7 @@
       "purpose": "조성 목적",
       "industriesInNotice": "고시에 적힌 유치업종",
       "industriesAtNotice": "업종이나 입주제한 내용이 일부 빠져 있을 수 있어요. 계약 전에 고시 전체를 확인하세요.",
+      "industriesNoPages": "업종이 적힌 쪽을 따로 보여 드리지 못해요. 계약 전에 고시 전체를 확인하세요.",
       "industriesNotFound": "고시에서 업종을 찾지 못했어요.",
       "atPublisher": "산업입지정보시스템에서 이 단지 보기",
       "askAgency": "이 단지에서 공장을 하려면 업종과 계약을 관리기관에 먼저 확인해야 해요.",
@@ -326,6 +327,7 @@
         "zonesWhat": "관리기본계획의 구역이에요. 토지이용계획의 용지와는 나누는 기준이 달라서 면적이 서로 다를 수 있어요.",
         "area": "면적",
         "ratio": "비율",
+        "total": "합계",
         "percent": "{value}%",
         "excerpt": {
           "industries": "고시 원문 가운데 업종이 적힌 쪽 · {pages}쪽",

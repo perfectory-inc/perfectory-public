@@ -208,7 +208,7 @@ function Industries({
               {t("industriesInNotice")}
             </Text>
             <Text as="p" typography="body-small">
-              {t(read ? "industriesAtNotice" : "industriesNotFound")}
+              {t(industriesSaid(read))}
             </Text>
           </Stack>
         )}
@@ -229,6 +229,15 @@ function Industries({
     </PanelSection>
   );
 }
+
+type IndustriesExcerpt = NonNullable<Kinds["industries"]>["excerpt"];
+/** 업종 발췌가 담은 쪽들. 쪽을 모두 적기 전에 만든 발췌는 한 쪽을 골라낸 것이라 없는 것으로 봐요. */
+const pagesOf = (excerpt: IndustriesExcerpt) => excerpt?.pages ?? [];
+
+const industriesSaid = (read: Kinds["industries"]) => {
+  if (!read) return "industriesNotFound";
+  return pagesOf(read.excerpt).length > 0 ? "industriesAtNotice" : "industriesNoPages";
+};
 
 const dayOf = (day: Parameters<typeof stated>[0]) => {
   const said = stated(day);
@@ -341,12 +350,11 @@ function NoticePages({
   readonly holds: "industries" | "plan" | "zones";
 }) {
   const t = useTranslations("find.complex.notice");
-  // 쪽을 모두 적기 전에 만든 업종 발췌는 한 쪽을 골라낸 것이라 보여 드리지 않아요.
   const runs = !excerpt
     ? []
     : holds !== "industries"
       ? [[excerpt.first_page, excerpt.last_page] as const]
-      : runsOf(("pages" in excerpt && excerpt.pages) || []);
+      : runsOf(pagesOf(excerpt));
   return (
     <Stack gap="8" align="start">
       <NoticeName of={notice} />
@@ -382,14 +390,20 @@ function NoticePages({
 
 function Plan({ of }: { readonly of: PlanFacts }) {
   const t = useTranslations("find.complex.notice");
+  const { rows, total_m2 } = of;
+  // 고시가 장부보다 새것이면 전체 면적은 위에서 장부의 것과 나란히 보여요.
+  const total: PlanFacts["rows"] =
+    of.standing === "official" && total_m2 != null
+      ? [{ label: t("total"), area_m2: total_m2 }]
+      : [];
   return (
     <Stack gap="16" align="start">
       <NewerNotice of={of.newer_unread_notice} holds="plan" />
       <Ahead of={of} />
-      {of.rows.length > 0 ? (
+      {rows.length > 0 ? (
         <Table
           label={t(isZones(of) ? "zones" : "plan")}
-          rows={of.rows}
+          rows={[...rows, ...total]}
           rowKey={(_, at) => at}
           columns={[
             {
@@ -403,13 +417,17 @@ function Plan({ of }: { readonly of: PlanFacts }) {
               nowrap: true,
               cell: ({ area_m2 }) => formatAreaM2(area_m2),
             },
-            {
-              title: t("ratio"),
-              align: "end",
-              nowrap: true,
-              cell: ({ ratio_pct }) =>
-                ratio_pct == null ? "" : t("percent", { value: ratio_pct }),
-            },
+            ...(rows.some(({ ratio_pct }) => ratio_pct != null)
+              ? [
+                  {
+                    title: t("ratio"),
+                    align: "end" as const,
+                    nowrap: true,
+                    cell: ({ ratio_pct }: PlanFacts["rows"][number]) =>
+                      ratio_pct == null ? "" : t("percent", { value: ratio_pct }),
+                  },
+                ]
+              : []),
           ]}
         />
       ) : (

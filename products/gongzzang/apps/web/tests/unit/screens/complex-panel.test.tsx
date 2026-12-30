@@ -129,6 +129,7 @@ describe("what a complex's notices state", () => {
   });
   const INCOMPLETE =
     "업종이나 입주제한 내용이 일부 빠져 있을 수 있어요. 계약 전에 고시 전체를 확인하세요.";
+  const NO_PAGES = "업종이 적힌 쪽을 따로 보여 드리지 못해요. 계약 전에 고시 전체를 확인하세요.";
   const PAGES = `https://catalog.example.test/media/display/sha256/${SHA}.pdf`;
 
   it("labels what the notices state as read by machine and opens the pages it stands on", () => {
@@ -139,6 +140,7 @@ describe("what a complex's notices state", () => {
     expect(plan.getByText("공공시설용지 · 도로")).toBeVisible();
     expect(plan.getByText("123,456㎡")).toBeVisible();
     expect(plan.getByText("61.5%")).toBeVisible();
+    expect(plan.getByRole("row", { name: /^합계 125,801\.5㎡/ })).toBeVisible();
     expect(
       plan.getByRole("link", { name: /^고시 원문 가운데 토지이용계획이 적힌 쪽 · 4–5쪽/ }),
     ).toHaveAttribute("href", PAGES);
@@ -166,6 +168,24 @@ describe("what a complex's notices state", () => {
     const industries = { notice, excerpt: excerpt(7, 7) };
     show(complexInfo({ document_facts: { ...read, kinds: { ...kinds, industries } } }));
     expect(within(part("업종")).getByRole("link")).toHaveAttribute("href", AT_PUBLISHER);
+    expect(within(part("업종")).getByText(NO_PAGES)).toBeVisible();
+  });
+
+  it("has no column of ratios where the notice gives none", () => {
+    const { kinds, ...read } = facts();
+    const rows = kinds.land_use.rows.map((row) => ({ ...row, ratio_pct: null }));
+    const land_use = { ...kinds.land_use, rows };
+    show(complexInfo({ document_facts: { ...read, kinds: { land_use } } }));
+    const plan = within(part("토지이용계획"));
+    expect(plan.getAllByRole("columnheader").map((head) => head.textContent)).toEqual([
+      "용지",
+      "면적",
+    ]);
+  });
+
+  it("does not take a lone dash for the industries the register states", () => {
+    show(complexInfo({ invited_industries_raw: "-" }));
+    expect(within(part("업종")).queryByText("-")).toBeNull();
   });
 
   const zonesOf = (notice_number: string) => ({
@@ -213,6 +233,7 @@ describe("what a complex's notices state", () => {
     });
     show(complexInfo({ document_facts: ahead }));
     const { textContent } = part("토지이용계획");
+    expect(textContent, "said once, beside the register's").not.toContain("합계");
     expect(textContent).toContain(
       "합성시 고시 제2099-1호(2099.01.01) 기준이에요. 공식 장부에는 아직 반영되지 않았어요.",
     );
@@ -230,7 +251,7 @@ describe("what a complex's notices state", () => {
       }),
     );
     expect(within(part("토지이용계획")).getByText("못 읽음")).toBeVisible();
-    expect(within(part("업종")).getByText(INCOMPLETE)).toBeVisible();
+    expect(within(part("업종")).getByText(NO_PAGES)).toBeVisible();
     for (const name of ["토지이용계획", "업종"]) {
       const said = within(part(name));
       expect(said.getByText("합성시 고시 제2099-1호 · 2099.01.01")).toBeVisible();

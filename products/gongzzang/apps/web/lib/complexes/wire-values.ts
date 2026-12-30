@@ -38,12 +38,12 @@ export function isLotSalesStatus(value: string): value is LotSalesStatus {
 }
 
 /**
- * A value the source actually stated. Blank-but-present text is not a statement.
+ * A value the source actually stated. Blank-but-present text, or a lone dash, is not a statement.
  */
 export function stated(value: string | null | undefined): string | undefined {
   if (value == null) return undefined;
   const trimmed = value.trim();
-  return trimmed === "" ? undefined : trimmed;
+  return trimmed === "" || trimmed === "-" ? undefined : trimmed;
 }
 
 /** A translator scoped to {@link COMPLEX_VALUES_NAMESPACE}. */
