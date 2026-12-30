@@ -1,5 +1,5 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatTime } from "@perfectory/korean";
+import { descriptionText, formatTime } from "@perfectory/korean";
 import { Badge, Button, Card, Checkbox, Grid, InfoList, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -7,18 +7,7 @@ import { useState } from "react";
 import type { DawneerClient, ListingCase, ListingDecision, OwnerAgreed, ToMend } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { documentRefusal } from "../lib/documents";
-import {
-  descriptionText,
-  leftOutText,
-  listingRefusal,
-  listingStatus,
-  listingTitle,
-  offeredText,
-  PLACE_UNRESOLVED_LABEL,
-  TO_MEND,
-  VISIBILITY,
-  whereText,
-} from "../lib/listingReview";
+import { leftOutText, listingRefusal, listingStatus, listingTitle, offeredText, PLACE_UNRESOLVED_LABEL, TO_MEND, VISIBILITY, whereText } from "../lib/listingReview";
 import { staffOnly, toldLister } from "../lib/listingReport";
 import { needsReason, ownersRead } from "../lib/ownership";
 import { Failed } from "../parts/Failed";
@@ -167,7 +156,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
               ["거래 방식", direct ? "직거래" : "중개"],
               ["사진", listing.photos?.length ? `${listing.photos.length}장` : ""],
               ["태그", listing.tags?.join(", ")],
-              ["설명", descriptionText(listing.description)],
+              ["설명", descriptionText(listing.description, "\n")],
             ]}
           />
         </Card>

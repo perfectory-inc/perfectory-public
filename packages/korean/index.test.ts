@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  descriptionText,
   formatAgo,
   formatArea,
   formatAreaM2,
@@ -86,5 +87,30 @@ describe("번호", () => {
     expect(lotOfPnu("9999900000203000001")).toBe("산 300-1");
     expect(formatPnu("9999900000100120000")).toBe("9999900000 12");
     expect(formatPnu("99999")).toBe("99999");
+  });
+});
+
+describe("설명", () => {
+  const text = (text: string) => ({ type: "text", text });
+  const doc = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [text("넓은 마당"), text("과 창고"), { type: "hardBreak" }, text("크레인")],
+      },
+      { type: "paragraph" },
+      { type: "paragraph", content: [text("즉시 입주")] },
+    ],
+  };
+
+  it("조각은 잇고 줄 사이에는 준 것을 둔다", () => {
+    expect(descriptionText(doc)).toBe("넓은 마당과 창고 크레인 즉시 입주");
+    expect(descriptionText(doc, "\n")).toBe("넓은 마당과 창고\n크레인\n즉시 입주");
+  });
+
+  it("설명이 없으면 비어 있다", () => {
+    expect(descriptionText(null)).toBe("");
+    expect(descriptionText({})).toBe("");
   });
 });

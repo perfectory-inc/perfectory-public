@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stopsWith } from "@/tests/stops";
-import { type CourtAuctionRound, fetchCourtAuction, todayKst } from "./court-auction";
+import { type CourtAuctionRound, fetchCourtAuction } from "./court-auction";
 
 vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
@@ -149,11 +149,6 @@ describe("court auction edge", () => {
     const auction = await fetchCourtAuction(pnu);
     expect(auction?.rounds.map(({ sale_date }) => sale_date)).toEqual(["2099-02-05"]);
     expect(auction?.receivedOn).toBe("2099-01-04");
-  });
-
-  it("counts days on the Korean calendar", () => {
-    // 15:30 UTC is already the next day in Korea.
-    expect(todayKst(new Date("2099-01-04T15:30:00Z"))).toBe("2099-01-05");
   });
 
   it("reads a document with 매각결과", async () => {

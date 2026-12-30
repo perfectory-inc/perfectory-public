@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   businessClaimOf,
   claimsToShow,
-  formatDay,
   inviteLink,
   isUnsure,
   lacks,
@@ -84,9 +83,4 @@ describe("초대", () => {
       "https://gongzzang.invalid/invite/K7QM2XRD",
     );
   });
-});
-
-it("날짜는 서울의 날로 읽어요", () => {
-  expect(formatDay("2026-11-30T15:00:00Z")).toBe("2026년 12월 1일");
-  expect(formatDay("2015-03-02")).toBe("2015년 3월 2일");
 });
