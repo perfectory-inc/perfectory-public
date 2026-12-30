@@ -142,9 +142,10 @@ def decoded(answer: Answer) -> Answer:
         return 0, {}, f"a gzip-encoded body that does not decode ({error})".encode()
 
 
-# What a lane that is not served names in its outage header: never published (503), or paused on purpose (403; PAUSED,
-# lane.ts).
-NOT_SERVED = {"manifest-absent": "never published", "paused": "paused"}
+# What a lane that is not served names in its outage header: never published (503), or shut on purpose (403): paused by
+# the Worker's code (PAUSED, lane.ts) or closed by a person's run (closed.ts).
+SHUT = ("paused", "closed")
+NOT_SERVED = {"manifest-absent": "never published"} | {word: word for word in SHUT}
 
 
 class Probe:
@@ -218,8 +219,8 @@ class Probe:
         for key in sample[: self.policy["scan_documents"]]:
             path = f"{prefix}{request_path_of(key)}"
             answer = self.get(path)
-            if self.outage(answer) == "paused":
-                self.log(f"{lane}: paused; nothing to read")
+            if (outage := self.outage(answer)) in SHUT:
+                self.log(f"{lane}: {outage}; nothing to read")
                 return []
             if answer[0] != 404:
                 self.hold(path, content_type, lambda answer: json_document(answer)[1])
