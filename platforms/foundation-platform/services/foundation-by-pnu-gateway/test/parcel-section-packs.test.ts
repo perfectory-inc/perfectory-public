@@ -120,18 +120,6 @@ describe("foundation parcel gateway section packs", () => {
     expect((await runtime.dispatchFetch(url())).status).toBe(404);
   });
 
-  it("serves an unpublished generation only on a preview version, by the parcel bindings", async () => {
-    runtime = await start();
-    await serve(false);
-    expect((await runtime.dispatchFetch(url("?packs=g1"))).status).toBe(404);
-    await runtime.dispose();
-    runtime = await start({ [PACKS.preview_binding]: "true" });
-    await serve(false);
-    const preview = await runtime.dispatchFetch(url("?packs=g1"));
-    expect(preview.status).toBe(200);
-    expect(await preview.text()).toBe(documents.base[PNU_A]);
-  });
-
   // The lane is pack-only. Its per-PNU objects are still in R2 (never deleted
   // without the owner) but hold an older document; the retired serving binding switches nothing.
   it.each([

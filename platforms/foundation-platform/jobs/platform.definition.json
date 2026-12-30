@@ -370,7 +370,6 @@
         },
         "superseded_generation_keep_days": 7,
         "superseded_generation_keep_days_reason": "a pack generation the manifest no longer names is kept this long after the generation that replaced it went live (the first manifest naming it), as the rollback, and then its objects are deleted by retire-<lane>-superseded-pack-generations: serving copies are rebuilt from Gold, which stays the source, so a second full copy is not kept for good",
-        "preview_query_parameter": "packs",
         "read_path": {
           "whole_pack_max_bytes": 262144,
           "whole_pack_max_bytes_reason": "the bound a part of a dong cut into parts was held to so the Worker could read it whole; now the Worker reads every pack by head and range and a base bake no longer cuts, so it only bounds a patch over a generation baked in parts, and retires with the last such generation",
