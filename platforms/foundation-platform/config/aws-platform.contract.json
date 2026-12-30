@@ -1813,10 +1813,10 @@
         }
       },
       "public_closing": {
-        "$comment": "What the public may not see now (public_closing_lane.rs): one sale, document, file or by-PNU lane closed or opened by a person's launch-run (`close` or `open`), as rows appended to silver.public_closing, and the private file every door reads what is closed from (config/r2-connections.contract.json public_closing). The two sale Golds read the table and leave a closed sale out. A run its inputs start closes what a closed sale has come to name since. A closed file's copies leave Cloudflare through the photo purge queue; CloudFront holds a file no longer than config/cdn-front-door.contract.json cache.media_ttl_seconds.",
+        "$comment": "What the public may not see now (public_closing_lane.rs): one sale, document, file or by-PNU lane closed or opened by a person's launch-run (`close` or `open`), as rows appended to silver.public_closing, and the private file every door reads what is closed from (config/r2-connections.contract.json public_closing). The two sale Golds read the table and leave a closed sale out. A run its inputs start closes what a closed sale has come to name since. A closed file's copies leave Cloudflare through the photo purge queue; CloudFront holds a file no longer than config/cdn-front-door.contract.json cache.media_ttl_seconds. Large, for time and not for memory: on a quarter vCPU a closing took five minutes to be seen (2026-12-30), over one of them loading the definitions.",
         "role": "public-closing",
         "command": "close-public",
-        "size": "small",
+        "size": "large",
         "handover": "none",
         "state": "table",
         "secrets": [],
@@ -3754,7 +3754,7 @@
         "silver_refresh_building_permit_annex_parking": { "scope": "whole", "max_cost_usd": 0.08, "per_day": { "succeeded": 3 }, "approved": "coordinator 2026-12-31: the lane whose tables are at AWS Glue first (contract lakehouse.glue_lanes, thread 4), twice: the rows of its new code, then the same edition again, which must add none; about 0.04 USD the first" },
         "silver_refresh_building_energy_monthly_gas": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-29 (a small whole lane, coordinator 2026-12-18): the first build of its current table, which the energy documents of 세종 and 인천 read (thread 3)" },
         "silver_refresh_building_energy_monthly_electricity": { "scope": "whole", "max_cost_usd": 0.04, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16); the refresh now also reads the editions the catalog recorded" },
-        "public_closing": { "scope": "whole", "max_cost_usd": 0.02, "per_day": { "succeeded": 40, "failed": 10 }, "approved": "coordinator 2026-12-29: one thing is closed or opened a run, minutes of a small task, under 0.01 USD; its day has room for every closing a day may ask for" },
+        "public_closing": { "scope": "whole", "max_cost_usd": 0.02, "per_day": { "succeeded": 40, "failed": 10 }, "approved": "coordinator 2026-12-29: one thing is closed or opened a run, minutes of one task, under 0.01 USD; its day has room for every closing a day may ask for" },
         "media_paper_check": { "scope": "whole", "max_cost_usd": 0.38, "per_day": { "succeeded": 6 }, "approved": "coordinator 2026-12-27: every paper of the open sales, in six runs of 450 (MAX_PAPERS) by the first 200's time; its own task (4 vCPU, 8 GiB) is in the price" },
         "complex_document_facts": { "scope": "whole", "max_cost_usd": 0.18, "per_day": { "succeeded": 4 }, "approved": "coordinator 2026-12-29: every complex read again in four runs of 360 (MAX_COMPLEXES), 0.72 USD for the four with what they send, each started once the one before it was checked and published; the longest of the last four took 31 minutes, about 46 with the excerpts read as they are drawn too, and 0.18 is 55; its own task (4 vCPU, 8 GiB) is in the price" },
         "data_go_kr_file_data_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-22: one small real collection of the household counts (at most 0.10 USD) to see the portal's edition of 11-30 arrive now that each run reads the file's number from its page (thread 7); the lane asks for its 14 files together, about 0.01 USD (medium)" },
