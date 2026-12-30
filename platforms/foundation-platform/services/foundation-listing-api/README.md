@@ -43,7 +43,7 @@ last_reviewed: 2026-12-28
 
 | 명령 | 하는 일 | 부르는 곳 |
 |---|---|---|
-| `erase-owner` | 지워진 회원의 매물에서 그 사람을 뗀다. 조직의 매물은 조직에 넘기고 조직 없는 옛 매물은 닫는다. 보관이 끝난 매물과 신고를 지운다. | `orchestration/foundation_dagster/privacy.py` |
+| `erase-owner` | 지워진 회원의 매물에서 그 사람을 뗀다. 조직의 매물은 조직에 넘기고 조직 없는 옛 매물은 닫는다. 보관이 끝난 매물과 신고를 지운다. `--photos` 는 그때 함께 지울 사진의 키만 답한다. | `orchestration/foundation_dagster/privacy.py` |
 | `wind-up` | 폐업했거나 돌아올 사람이 없는 조직의 매물을 닫는다. | `orchestration/foundation_dagster/member_standing.py` |
 
 두 명령은 저마다 다른 DB 역할로 돌고, 그 역할은 닫거나 넘기는 판만 쓸 수 있습니다.
