@@ -6,6 +6,7 @@ import type { ReadyPhoto } from "@perfectory/ui/photo";
 import { ApiError, type Conversation, type ConversationMessage } from "../api/client";
 import { SIDE, sideOf } from "./deals";
 import { CATEGORY_LABEL } from "./listingReview";
+import { noRight, refusal } from "./refusal";
 
 /** A message that one being written answers. */
 export interface Quoted {
@@ -180,4 +181,7 @@ export function talkRefused(error: Error, answers = false): string | undefined {
   return REASON[error.reason ?? ""] ?? (error.status === 403 ? "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요." : undefined);
 }
 
-export const talkRefusal = (error: Error): string => talkRefused(error) ?? "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
+export const talkRefusal = (error: Error): string => talkRefused(error) ?? refusal(error, { 404: "없는 대화입니다." });
+
+/** Why the conversations could not be read. */
+export const talkUnread = (error: Error): string => refusal(error, { ...REASON, 403: noRight("대화를 볼"), 404: "없는 대화입니다." });

@@ -22,7 +22,7 @@ import {
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, type AuditEvent, type DawneerClient } from "../api/client";
+import type { AuditEvent, DawneerClient } from "../api/client";
 import {
   ACTION_LABELS,
   type AuditFilter,
@@ -41,16 +41,14 @@ import {
 } from "../lib/audit";
 import { useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
+import { noRight, refusal } from "../lib/refusal";
 
 const PAGE_SIZE = 100;
 const RESULT_COLOR: Record<string, "green" | "red"> = { succeeded: "green", failed: "red", refused: "red" };
 
 const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
 
-const refusal = (error: Error) =>
-  error instanceof ApiError && error.status === 403
-    ? "감사 기록을 볼 권한이 없습니다."
-    : "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
+const auditRefusal = (error: Error) => refusal(error, { 403: noRight("감사 기록을 볼") });
 
 export function AuditPage({
   client,
@@ -132,7 +130,7 @@ export function AuditPage({
           </Text>
         )}
         {events.isError ? (
-          <Failed title="감사 기록을 불러오지 못했습니다" why={refusal(events.error)} query={events} />
+          <Failed title="감사 기록을 불러오지 못했습니다" why={auditRefusal(events.error)} query={events} />
         ) : rows?.length === 0 ? (
           <Result title="그런 기록이 없습니다" />
         ) : (
@@ -241,7 +239,7 @@ function Download({ client, filter }: { client: DawneerClient; filter: AuditFilt
       ))}
       {download.isError && (
         <Text role="alert" typography="body-small" color="danger">
-          내려받지 못했습니다. {refusal(download.error)}
+          내려받지 못했습니다. {auditRefusal(download.error)}
         </Text>
       )}
       {download.isSuccess && (
@@ -313,7 +311,7 @@ function ChangeChain({ client, changeId, seq }: { client: DawneerClient; changeI
     queryFn: () => client.auditEvents(auditQuery({ changeId }, { limit: "50" })),
   });
   if (chain.isPending) return <Skeleton />;
-  if (chain.isError) return <Failed title="함께 일어난 일을 불러오지 못했습니다" why={refusal(chain.error)} query={chain} />;
+  if (chain.isError) return <Failed title="함께 일어난 일을 불러오지 못했습니다" why={auditRefusal(chain.error)} query={chain} />;
   const others = chain.data.events.filter((event) => event.seq !== seq).reverse();
   if (others.length === 0) return null;
   return (
@@ -344,7 +342,7 @@ function ImportStatus({ client }: { client: DawneerClient }) {
         다른 곳에서 가져오는 기록
       </Text>
       {status.isError ? (
-        <Failed title="가져온 상태를 불러오지 못했습니다" why={refusal(status.error)} query={status} />
+        <Failed title="가져온 상태를 불러오지 못했습니다" why={auditRefusal(status.error)} query={status} />
       ) : (
         <>
           {status.data?.sources.length === 0 ? (

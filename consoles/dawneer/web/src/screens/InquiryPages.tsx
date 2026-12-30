@@ -4,10 +4,11 @@ import { Badge, Card, Result, Skeleton, Stack, Table, Text, TextButton } from "@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, type DawneerClient, type StaffInquiry, type StaffInquiryPage } from "../api/client";
+import type { DawneerClient, StaffInquiry, StaffInquiryPage } from "../api/client";
 import { Failed } from "../parts/Failed";
 import { ListAndOne, One } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
+import { noRight, refusal } from "../lib/refusal";
 
 type Head = StaffInquiryPage["inquiries"][number];
 
@@ -16,13 +17,12 @@ const BLOCKED: Record<NonNullable<StaffInquiry["blocked"]>, string> = {
   too_large: "10MB보다 커서 내용을 열지 않습니다.",
 };
 
-function refusal(error: Error): string {
-  if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
-  if (error.status === 403) return "문의함을 볼 권한이 없습니다.";
-  if (error.status === 404) return "없는 메일이거나 보관 기간(3년)이 지났습니다.";
-  if (error.status === 503) return "문의함이 아직 준비되지 않았습니다.";
-  return "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
-}
+const inquiryRefusal = (error: Error) =>
+  refusal(error, {
+    403: noRight("문의함을 볼"),
+    404: "없는 메일이거나 보관 기간(3년)이 지났습니다.",
+    503: "문의함이 아직 준비되지 않았습니다.",
+  });
 
 const sender = (mail: Head) => [mail.from_name, mail.from_address].filter(Boolean).join(" · ") || "보낸 사람 없음";
 /** A reply in the staff member's own mail program. The address is a stranger's: nothing in it may add a header. */
@@ -72,7 +72,7 @@ function InquiryList({ client, openedId }: { client: DawneerClient; openedId: st
       </Stack>
       <Card gap="16">
         {page.isError ? (
-          <Failed title="문의를 불러오지 못했습니다" why={refusal(page.error)} query={page} />
+          <Failed title="문의를 불러오지 못했습니다" why={inquiryRefusal(page.error)} query={page} />
         ) : page.data?.inquiries.length === 0 ? (
           <Result title="받은 문의가 없습니다" />
         ) : (
@@ -122,7 +122,7 @@ function Inquiry({ client, inquiryId }: { client: DawneerClient; inquiryId: stri
   return (
     <One title={mail.data && subject(mail.data)} href="/inquiries">
       {mail.isError ? (
-        <Failed title="문의를 불러오지 못했습니다" why={refusal(mail.error)} query={mail} />
+        <Failed title="문의를 불러오지 못했습니다" why={inquiryRefusal(mail.error)} query={mail} />
       ) : !mail.data ? (
         <div role="progressbar" aria-busy="true" aria-label="문의를 불러오는 중">
           <Skeleton size="block" />

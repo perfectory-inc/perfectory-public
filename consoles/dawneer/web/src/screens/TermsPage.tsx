@@ -20,11 +20,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, type ConsentTerms, type DawneerClient, type TermsDraft } from "../api/client";
+import type { ConsentTerms, DawneerClient, TermsDraft } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { useStaffNames } from "../lib/staffNames";
 import { asSent, changedLines, TERMS_KIND_LABEL, TERMS_STATUS_LABEL, type TermsStatus, termsStatuses } from "../lib/terms";
 import { Failed } from "../parts/Failed";
+import { noRight, refusal } from "../lib/refusal";
 
 type Kind = ConsentTerms["kind"];
 type Recipient = ConsentTerms["recipients"][number];
@@ -45,14 +46,13 @@ const EMPTY: ConsentTerms = {
 };
 const NOBODY: Recipient = { recipient_id: "", name: "", purpose: "", items: [], retention: "" };
 
-function refusal(error: Error): string {
-  if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
-  if (error.status === 403) return "약관을 다룰 권한이 없습니다.";
-  if (error.status === 404) return "없는 초안입니다.";
-  if (error.status === 409) return "그 사이에 초안이 바뀌었거나 이미 끝났습니다. 닫고 다시 확인하세요.";
-  if (error.status === 422) return "빠지거나 잘못 적은 것이 있습니다. 「확인 필요」로 남긴 곳이 있는지도 보세요.";
-  return "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
-}
+const termsRefusal = (error: Error) =>
+  refusal(error, {
+    403: noRight("약관을 다룰"),
+    404: "없는 초안입니다.",
+    409: "그 사이에 초안이 바뀌었거나 이미 끝났습니다. 닫고 다시 확인하세요.",
+    422: "빠지거나 잘못 적은 것이 있습니다. 「확인 필요」로 남긴 곳이 있는지도 보세요.",
+  });
 
 function CardTitle({ children }: { children: string }) {
   return (
@@ -103,7 +103,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
       ["초안", `${version.title} (${draft.revision}번째 고침)`],
       ["지금 쓰는 판", current ? `${current.title} (${formatDay(current.effective_from)}부터)` : "없음"],
     ];
-    const same = { size: "s", now, seen: `${draft.draft_id}/${draft.revision}`, refusal } as const;
+    const same = { size: "s", now, seen: `${draft.draft_id}/${draft.revision}`, refusal: termsRefusal } as const;
     return (
       <Stack row gap="8">
         <Button
@@ -193,7 +193,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
           )}
         </Stack>
         {drafts.isError ? (
-          <Failed title="초안을 불러오지 못했습니다" why={refusal(drafts.error)} query={drafts} />
+          <Failed title="초안을 불러오지 못했습니다" why={termsRefusal(drafts.error)} query={drafts} />
         ) : drafts.data?.length === 0 ? (
           <Result title="초안이 없습니다" />
         ) : (
@@ -227,7 +227,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
       <Card gap="16">
         <CardTitle>승인한 판</CardTitle>
         {versions.isError ? (
-          <Failed title="승인한 판을 불러오지 못했습니다" why={refusal(versions.error)} query={versions} />
+          <Failed title="승인한 판을 불러오지 못했습니다" why={termsRefusal(versions.error)} query={versions} />
         ) : versions.data?.length === 0 ? (
           <Result title="아직 승인한 판이 없습니다" />
         ) : (
@@ -372,7 +372,7 @@ function DraftForm({
         {thirdParty && <Recipients list={version.recipients} onChange={(recipients) => set({ recipients })} />}
         {save.error && (
           <Text as="p" role="alert" typography="body-small" color="danger">
-            {refusal(save.error)}
+            {termsRefusal(save.error)}
           </Text>
         )}
         <Stack row gap="8">
