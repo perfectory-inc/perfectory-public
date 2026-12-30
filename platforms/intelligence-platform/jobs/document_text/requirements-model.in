@@ -1,0 +1,8 @@
+# What the image's build stage writes the second reader's model down with (export_model.py); none of it is in the image.
+# Each pin equals tools/technology-versions.contract.json python_requirement_pins; requirements-model.txt is compiled from
+# this file with hashes: uv pip compile requirements-model.in --generate-hashes --python-version 3.14 --python-platform aarch64-manylinux_2_28 --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match --emit-index-url -o requirements-model.txt
+onnx==1.24.0
+onnxruntime==1.32.0
+tokenizers==0.23.3
+torch==2.16.0+cpu
+transformers==5.27.1

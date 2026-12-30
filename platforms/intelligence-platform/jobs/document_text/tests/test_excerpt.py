@@ -10,8 +10,8 @@ from pathlib import Path
 
 from document_text import excerpt
 
-# What is drawn on a page is what a test says of it: none, unless it does.
-AS_DRAWN = {"drawn": lambda _pdf, pages, _to: iter(pages), "read_scan": lambda _page: ""}
+# What is drawn on a page is what a test says of it, and what the second reader finds on one: none, unless it does.
+AS_DRAWN = {"drawn": lambda _pdf, pages, _to: iter(pages), "read_scan": lambda _page: "", "lists_people": lambda _text, _least=2: False}
 LEDGER = "연번 지번 지목 면적 소유자\n1 999-1 전 1,234 합성인\n2 산 99-2 임 567 합성인"
 
 
@@ -25,6 +25,14 @@ class ExcerptTest(unittest.TestCase):
         said = {1: "제조업", 2: LEDGER + "\n3 99-3 답 89 합성인", 3: "주소 999동 9999호", 4: "중로 10 도로 37\n" * 3}
         with unittest.mock.patch.object(excerpt, "read_scan", said.get):
             self.assertEqual(list(excerpt.kept(Path("x"), ["제조업"] * 4, [1, 2, 3, 4])), [(1, True), (2, False), (3, False), (4, True)])
+
+    def test_a_page_the_second_reader_finds_a_list_of_people_on_is_withheld(self) -> None:
+        people = "연번 성명 금액\n1 홍길동 1,000\n2 임꺽정 2,000"
+        self.assertFalse(excerpt.withheld(people))
+        with unittest.mock.patch.object(excerpt, "lists_people", lambda text, _least=2: text == people):
+            self.assertEqual(list(excerpt.kept(Path("x"), ["제조업", people], [1, 2])), [(1, True), (2, False)])
+            with unittest.mock.patch.object(excerpt, "read_scan", {1: people, 2: "제조업"}.get):
+                self.assertEqual(list(excerpt.kept(Path("x"), ["제조업"] * 2, [1, 2])), [(1, False), (2, True)])
 
     def test_a_page_of_lots_a_home_or_a_birth_date_is_withheld_and_a_name_alone_is_not(self) -> None:
         for text in (LEDGER, "합성시 합성로 9 합성아파트 999동 9999호", "주민등록번호 990101-1******", "청문통지서 공시송달 공고", "합성인 2099.**.** 남 합성시", "한국명 생년월일 성별"):

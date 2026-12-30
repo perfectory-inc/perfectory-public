@@ -38,6 +38,8 @@ MOST_OF_A_PICTURE = 0.85
 # The words the numbers stand beside, where the number itself may be drawn.
 SPOKEN_OF = re.compile(r"생년월일|주민(?:등록)?번호|주민법인등록번호")
 MONEY = re.compile(r"계좌|예금주|통장|입금|송금처")
+# What a home or a shop is let for stands beside who rents it, whatever the table calls them.
+RENTS = re.compile(r"보증금|월세|차임")
 # An account with its bank before it and nothing that calls it one.
 ACCOUNT = re.compile(
     r"(?:은행|농협|신협|수협|금고|새마을|우체국|국민|우리|신한|하나|기업)[^\d가-힣]{0,6}\d{2,6}-\d{2,6}-\d{2,8}"
@@ -76,7 +78,7 @@ WIDE = 0.3
 
 
 def tells_of_a_person(text: str, is_told_everyone: bool = False) -> bool:
-    """A notice says where its office takes the money, which is no one's own account."""
+    """A notice says where its office takes the money, which is no one's own account, and what a bid puts down."""
     return (
         named(text)
         or beside_a_name(text)
@@ -86,7 +88,7 @@ def tells_of_a_person(text: str, is_told_everyone: bool = False) -> bool:
         or ACCOUNT.search(text) is not None
         or SPOKEN_OF.search(solid(text)) is not None
         or not is_told_everyone
-        and MONEY.search(solid(text)) is not None
+        and (MONEY.search(solid(text)) is not None or RENTS.search(solid(text)) is not None)
     )
 
 

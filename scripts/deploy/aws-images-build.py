@@ -504,8 +504,8 @@ def tiles_loads(archive: Path, config: str) -> None:
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "/usr/bin/python3", config, "-c", TILES_CHECK)
 
 
-# The documents task in its image, with no network: the reader loads and prints an HWP's filter, the publisher starts, and
-# the lane runner's Python has its packages.
+# The documents task in its image, with no network: the reader loads and prints an HWP's filter, the second reader's model
+# answers of two made-up pages, the publisher starts, and the lane runner's Python has its packages.
 DOCUMENTS_CHECK = """
 import json, subprocess, sys
 sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
@@ -517,6 +517,12 @@ for name, reader in (("complex_document_facts", "area_run"), ("media_paper_check
     json.load(open(lane["environment"]["EXTRACTION"]))
     subprocess.run([sys.executable, "-m", f"document_text.{reader}", "--help"], capture_output=True, check=True,
                    env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
+asked = '''
+from document_text.second_look import names_someone
+assert names_someone("호별 임대내역 101호 홍길동 45.20 2027.05.01 102호 김영희 38.10 2026.11.30")
+assert not names_someone("본건은 북측으로 도로에 접하며 급배수설비 및 난방설비가 되어 있음.")
+'''
+subprocess.run([sys.executable, "-c", asked], check=True, env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
 assert "H2Orestart" in subprocess.run(["unopkg", "list", "--shared"], capture_output=True, text=True, check=True).stdout
 subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
 print("aws-images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)

@@ -54,7 +54,7 @@ class AreaRunTest(unittest.TestCase):
                 unittest.mock.patch.object(area_run, "signal"),
                 unittest.mock.patch.object(excerpt, "cut", lambda _pdf, pages, to, *way: to.write_text(f"{pages}{way}")),
                 unittest.mock.patch.object(excerpt, "come_out", lambda _pdf, pages, _cut: pages),
-                unittest.mock.patch.multiple(excerpt, drawn=lambda _pdf, pages, _to: iter(pages), read_scan=lambda _page: ""),
+                unittest.mock.patch.multiple(excerpt, drawn=lambda _pdf, pages, _to: iter(pages), read_scan=lambda _page: "", lists_people=lambda _text, _least=2: False),
             ):
                 return json.loads(json.dumps(area_run.read_complex(plan, Path(folder))))
 
