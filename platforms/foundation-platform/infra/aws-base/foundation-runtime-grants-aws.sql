@@ -183,10 +183,8 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
     member.paper_statement, member.access_record, member.conversation_photo, member.conversation_report,
-    member.conversation_report_memo, member.saved_reply TO foundation_member_erase;
+    member.conversation_report_memo, member.saved_reply, member.conversation TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
--- Which messages staff wrote a member.
-GRANT SELECT ON TABLE member.conversation TO foundation_member_erase;
 -- Which reports of a message taken back wait for staff.
 GRANT SELECT ON TABLE member.conversation_report_decision TO foundation_member_erase;
 GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_erase;
