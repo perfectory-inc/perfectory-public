@@ -1,7 +1,7 @@
 //! Wire contract of the staff data catalog.
 //!
-//! Staff read the data catalog through Foundation; the catalog's own store (`DataHub`) is behind
-//! this API and never reached by a browser. The staff console (Dawneer) uses these types by path.
+//! Staff read the data catalog through Foundation, which answers from the pipeline graph and the
+//! table contracts; a browser reaches neither. The staff console (Dawneer) uses these types by path.
 
 use std::collections::BTreeMap;
 
