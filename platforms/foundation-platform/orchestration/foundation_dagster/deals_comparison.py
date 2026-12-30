@@ -1,9 +1,9 @@
-"""One question of production, asked once and deleted with this file and its SQL: of one 시도's deals, which are placed
-elsewhere by the rules that hang a deal on its place than by the rules in force, which step between the two moved each,
-which of the two is right where the sale after the deal tells its lot by itself, and what the new rules answer otherwise
-once an area is added exactly and not as doubles. contract_check.py asks it beside
-the checks of a small table, as the reader principal, which writes nothing; what it reads and places stands in a file on
-the run's own disk. The run's log holds counts and reasons, never a deal, a lot or an address."""
+"""One question of production, asked once more when 세종 and 인천 are built anew, then deleted with this file and its SQL:
+of one 시도's deals, which are placed elsewhere by the rules that hang a deal on its place than by the rules before them,
+which step between the two moved each, which of the two is right where the sale after the deal tells its lot by itself, and
+what the new rules answer otherwise once an area is added exactly and not as doubles. contract_check.py asks it beside the
+checks of a small table, as the reader principal, which writes nothing; what it reads and places stands in a file on the
+run's own disk. The run's log holds counts and reasons, never a deal, a lot or an address."""
 
 import contextlib
 import json
@@ -123,8 +123,8 @@ def opened(table, sido, read, log):
 def ask(table, sido, slices, minutes, read, log, only=None):
     """What the new rules move in `sido`, asked beside the checks of `table`. The deals that give their lot come first,
     then the masked ones, each in `slices` drawn by their names' hash, as the engine holds a slice's answers in memory;
-    the masked ones done in `minutes` stand for all, or those of `only`, which an asking before this one left open. Then
-    what the new rule's own answers owe to how it adds an area, of every masked deal."""
+    the masked ones done in `minutes` stand for all, or those of `only`. Then what the new rule's own answers owe to how
+    it adds an area, of every masked deal."""
     began = time.monotonic()
 
     def late():
@@ -160,6 +160,7 @@ def ask(table, sido, slices, minutes, read, log, only=None):
                                       "seconds": round(time.monotonic() - began)}))
 
 
-# {the table a run names: the question}. Small tables, so that a run can ask of one 시도 alone.
-ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15, only=()),
+# {the table a run names: the question}. Small tables, so that a run can ask of one 시도 alone. 인천's eight masked slices
+# pass a run's time limit, and its sixth stands for them.
+ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15),
         "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 24, only=(5,))}
