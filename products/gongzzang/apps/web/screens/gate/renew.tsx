@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
 import { Agree } from "./agree";
-import { Head, LogOut } from "./pieces";
+import { Head, Leave, LogOut } from "./pieces";
 
 /** 가입의 필수 약관이 중대하게 바뀌면 다음 로그인 때 다시 물어요. */
 export function Renew({
@@ -46,6 +46,7 @@ export function Renew({
         {t("submit")}
       </Button>
       <LogOut>{t("logOut")}</LogOut>
+      <Leave />
     </Form>
   );
 }
