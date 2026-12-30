@@ -421,7 +421,7 @@ pub(crate) fn in_sido(column: &str, prefixes: &[String]) -> anyhow::Result<Strin
     Ok(format!("({})", ranges.join(" OR ")))
 }
 
-/// Reads one group's inputs from the lakehouse attached to `stage` as `catalog`.
+/// Reads one group's inputs from the lakehouse attached to `stage` as `catalog`: the parcels of its two editions.
 ///
 /// # Errors
 /// Returns an error when a snapshot cannot be read or a value is not what the job's parser admitted.
@@ -435,6 +435,25 @@ pub fn load_inputs(
         is_plain(&group.from_snapshot_id) && is_plain(&group.to_snapshot_id),
         "an edition's snapshot id has characters a snapshot id does not use"
     );
+    let boundaries = crate::duckdb_parquet_stage::table_at_in(
+        catalog,
+        "silver.parcel_boundary",
+        lakehouse_infrastructure::SnapshotPin::head(pins.boundaries),
+    )?;
+    load_inputs_between(stage, catalog, group, pins, [&boundaries, &boundaries])
+}
+
+/// [`load_inputs`] with the relation each side's numbers are read of: `pnu`, and the `source_snapshot_id` the group names.
+///
+/// # Errors
+/// As [`load_inputs`].
+pub(crate) fn load_inputs_between(
+    stage: &DuckDbParquetStage,
+    catalog: &str,
+    group: &LineageGroup,
+    pins: LineagePins,
+    [former, later]: [&str; 2],
+) -> anyhow::Result<()> {
     ensure!(
         !catalog.is_empty()
             && catalog
@@ -455,22 +474,8 @@ pub fn load_inputs(
         &in_sido("pnu", &all_sido)?,
     )?;
     let sql = INPUTS_SQL
-        .replace(
-            "{boundaries_from}",
-            &crate::duckdb_parquet_stage::table_at_in(
-                catalog,
-                "silver.parcel_boundary",
-                lakehouse_infrastructure::SnapshotPin::head(pins.boundaries),
-            )?,
-        )
-        .replace(
-            "{boundaries_to}",
-            &crate::duckdb_parquet_stage::table_at_in(
-                catalog,
-                "silver.parcel_boundary",
-                lakehouse_infrastructure::SnapshotPin::head(pins.boundaries),
-            )?,
-        )
+        .replace("{boundaries_from}", former)
+        .replace("{boundaries_to}", later)
         .replace(
             "{code_changes}",
             &crate::duckdb_parquet_stage::table_at_in(
@@ -619,23 +624,16 @@ fn hold_methods(connection: &duckdb::Connection, methods: &[LinkMethod]) -> anyh
         .context("DuckDB failed to hold the link methods")
 }
 
-/// Derives the group from the inputs `stage` holds with the link `methods` in force, and stages it.
-///
-/// The inputs are `load_inputs`'s or a test's own tables, the methods [`link_methods`]'s, and each
-/// row is stamped `derived_at` (whole seconds).
+/// Derives the links of the group from the inputs `connection` holds with the link `methods` in force: `links`, and
+/// what [`summarize`] counts.
 ///
 /// # Errors
-/// An error when a date is not `YYYY-MM-DD`, one side holds no parcel, a method is not one
-/// `derive.sql` implements as its kind, or `DuckDB` fails. A 동 code no pair carries is no error:
-/// the summary names it ([`Unpaired`]).
-pub fn stage_group(
-    stage: &DuckDbParquetStage,
-    shape: &TableShape,
+/// As [`stage_group`].
+pub(crate) fn derive(
+    connection: &Connection,
     group: &LineageGroup,
-    pins: LineagePins,
     methods: &[LinkMethod],
-    derived_at: DateTime<Utc>,
-) -> anyhow::Result<StagedLineage> {
+) -> anyhow::Result<()> {
     for date in [&group.from_date, &group.to_date] {
         chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
             .with_context(|| format!("{date:?} must be YYYY-MM-DD"))?;
@@ -644,17 +642,11 @@ pub fn stage_group(
         group.from_date < group.to_date,
         "the earlier edition's date must be before the later one's"
     );
-    let rules = rules_version(methods);
-    let derivation_run_id = derivation_run_id(group, pins, &rules)?;
-    let connection = stage.connection();
-    let count = |sql: &str| -> anyhow::Result<u64> {
-        let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
-        Ok(u64::try_from(value)?)
-    };
-    let (before_raw, after_raw) = (
-        count("SELECT count(*) FROM before_raw")?,
-        count("SELECT count(*) FROM after_raw")?,
-    );
+    let (before_raw, after_raw): (i64, i64) = connection.query_row(
+        "SELECT (SELECT count(*) FROM before_raw), (SELECT count(*) FROM after_raw)",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     ensure!(
         before_raw > 0 && after_raw > 0,
         "no parcels for one side: before={before_raw} after={after_raw}"
@@ -674,7 +666,34 @@ pub fn stage_group(
         .context("DuckDB failed to read the code change pairs in force")?;
     connection
         .execute_batch(&sql)
-        .context("DuckDB failed to derive the lineage")?;
+        .context("DuckDB failed to derive the lineage")
+}
+
+/// Derives the group from the inputs `stage` holds with the link `methods` in force, and stages it.
+///
+/// The inputs are `load_inputs`'s or a test's own tables, the methods [`link_methods`]'s, and each
+/// row is stamped `derived_at` (whole seconds).
+///
+/// # Errors
+/// An error when a date is not `YYYY-MM-DD`, one side holds no parcel, a method is not one
+/// `derive.sql` implements as its kind, or `DuckDB` fails. A 동 code no pair carries is no error:
+/// the summary names it ([`Unpaired`]).
+pub fn stage_group(
+    stage: &DuckDbParquetStage,
+    shape: &TableShape,
+    group: &LineageGroup,
+    pins: LineagePins,
+    methods: &[LinkMethod],
+    derived_at: DateTime<Utc>,
+) -> anyhow::Result<StagedLineage> {
+    let rules = rules_version(methods);
+    let derivation_run_id = derivation_run_id(group, pins, &rules)?;
+    let connection = stage.connection();
+    derive(connection, group, methods)?;
+    let count = |sql: &str| -> anyhow::Result<u64> {
+        let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
+        Ok(u64::try_from(value)?)
+    };
     let summary = summarize(connection)?;
     let rows = count("SELECT count(*) FROM lineage_rows")?;
     let rows_by_sido = group

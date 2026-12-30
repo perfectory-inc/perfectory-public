@@ -10,6 +10,9 @@
 //!
 //! Before the first step it asks whether the lineage the steps read is the one the lineage lane would
 //! derive now ([`lineage_owed`]); while it is not, the run writes nothing and waits.
+//!
+//! Once the newest edition is registered whole, the lots only the land and forest ledger holds come in beside it
+//! ([`add_from_ledger`]).
 
 use std::{
     path::{Path, PathBuf},
@@ -26,9 +29,9 @@ use foundation_publisher_silver::{
     parcel_lineage_schedule::{owed, Edition, LineageSources},
     parcel_lineage_stage::link_methods,
     parcel_registry_stage::{
-        advance_regions, build_step, editions, ledger_unready, missing_regions, relations,
-        unregistered_sidos, Pins, StepRequest, BOUNDARY_TABLE, LINEAGE_RUN_TABLE, LINEAGE_TABLE,
-        TABLE,
+        advance_regions, build_step, editions, ledger_regions, ledger_run_id, ledger_unready,
+        missing_regions, relations, unregistered_sidos, LedgerSources, Pins, StepRequest,
+        BOUNDARY_TABLE, LINEAGE_RUN_TABLE, LINEAGE_TABLE, TABLE,
     },
     process_memory,
 };
@@ -130,25 +133,31 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         foundation_publisher_core::pipes::outcome("waiting", None);
         return Ok(());
     }
-    let mut changed = false;
-    let mut steps = Vec::new();
+    let mut found = Registered::default();
     for (index, edition) in editions
         .iter()
         .enumerate()
         .skip(whole.map_or(0, |held| held + 1))
     {
-        let through = &editions[..=index];
-        let registered = register(&stage_dir, edition, through).await?;
-        changed |= registered.changed;
-        steps.extend(registered.steps);
-        if let Some(why) = registered.waits {
-            println!("parcel-registry-waiting {why}");
-            foundation_publisher_core::pipes::not_ready(&why);
-            if !changed {
-                foundation_publisher_core::pipes::outcome("waiting", None);
-                return Ok(());
-            }
+        found.absorb(register(&stage_dir, edition, &editions[..=index]).await?);
+        if found.waits.is_some() {
             break;
+        }
+    }
+    if found.waits.is_none() {
+        found.absorb(add_from_ledger(&stage_dir, &editions).await?);
+    }
+    let Registered {
+        changed,
+        steps,
+        waits,
+    } = found;
+    if let Some(why) = waits {
+        println!("parcel-registry-waiting {why}");
+        foundation_publisher_core::pipes::not_ready(&why);
+        if !changed {
+            foundation_publisher_core::pipes::outcome("waiting", None);
+            return Ok(());
         }
     }
     foundation_publisher_core::pipes::outcome(
@@ -174,17 +183,9 @@ async fn lineage_owed(
         return Ok(None);
     }
     let opened = open(stage_dir).await?;
-    // The lineage's lane reads the movement history into the relation lines first, then derives.
     let history = pinned(&opened.catalog, HISTORY_TABLE).await?;
-    let built = opened
-        .catalog
-        .load_ingested_batch_objects(RELATION_TABLE)
-        .await?
-        .with_context(|| format!("{RELATION_TABLE} does not exist"))?;
-    if !reads_history(&built, history) {
-        return Ok(Some(format!(
-            "{RELATION_TABLE} was built before {HISTORY_TABLE} changed: run lineage_derive first"
-        )));
+    if let Some(why) = relations_behind(&opened.catalog, history).await? {
+        return Ok(Some(why));
     }
     let pins = crate::parcel_lineage_derive::pins(&opened.catalog).await?;
     let stage = &*locked(&opened.stage)?;
@@ -195,6 +196,88 @@ async fn lineage_owed(
         from,
         &link_methods()?,
     )
+}
+
+/// Why the relation lines do not say what the movement history at `history` does, or `None` when they do: the
+/// lineage's lane reads the history into them first, then derives.
+async fn relations_behind(
+    catalog: &IcebergRestCatalog,
+    history: i64,
+) -> anyhow::Result<Option<String>> {
+    let built = catalog
+        .load_ingested_batch_objects(RELATION_TABLE)
+        .await?
+        .with_context(|| format!("{RELATION_TABLE} does not exist"))?;
+    Ok((!reads_history(&built, history)).then(|| {
+        format!(
+            "{RELATION_TABLE} was built before {HISTORY_TABLE} changed: run lineage_derive first"
+        )
+    }))
+}
+
+/// Adds the lots only the land and forest ledger holds beside the newest of `editions`, which is registered whole.
+///
+/// A new lot is in the ledger weeks before an edition draws it. Every table and document of a place is built again when the
+/// registry is released, so a region takes its lots once an edition, in the release the edition makes itself.
+async fn add_from_ledger(stage_dir: &Path, editions: &[String]) -> anyhow::Result<Registered> {
+    let mut added = Registered::default();
+    let Some(edition) = editions.last() else {
+        return Ok(added);
+    };
+    let to_date = Edition::of_snapshot(edition)?.date;
+    let opened = open(stage_dir).await?;
+    let sources = LedgerSources {
+        lineage: crate::parcel_lineage_derive::pins(&opened.catalog).await?,
+        history: pinned(&opened.catalog, HISTORY_TABLE).await?,
+    };
+    let recorded = opened
+        .catalog
+        .load_ingested_batch_objects(TABLE)
+        .await?
+        .with_context(|| format!("{TABLE} does not exist"))?;
+    let (owed, unready) = {
+        let stage = &*locked(&opened.stage)?;
+        let mut owed = Vec::new();
+        for (to_sido, from_sido) in ledger_regions(stage, opened.pins, editions)? {
+            let request = StepRequest {
+                to_snapshot: edition.clone(),
+                to_date: to_date.clone(),
+                to_sido: sido(&to_sido),
+                from_sido: Some(sido(&from_sido)),
+                from_snapshot: None,
+                bootstrap: false,
+                ledger: Some(sources),
+            };
+            let run_id = ledger_run_id(&request)?;
+            if code_change::owed(&recorded, std::iter::once(run_id.as_str()), None) {
+                owed.push(request);
+            }
+        }
+        let regions = owed
+            .iter()
+            .flat_map(|request| request.to_sido.clone())
+            .collect::<Vec<_>>();
+        let unready = if regions.is_empty() {
+            None
+        } else {
+            ledger_unready(stage, opened.pins, &to_date, &regions)?
+        };
+        (owed, unready)
+    };
+    if owed.is_empty() {
+        return Ok(added);
+    }
+    added.waits = match unready {
+        None => relations_behind(&opened.catalog, sources.history).await?,
+        unready => unready,
+    };
+    drop(opened);
+    if added.waits.is_none() {
+        for request in owed {
+            added.add(step(stage_dir, &request, editions).await?);
+        }
+    }
+    Ok(added)
 }
 
 /// Registers `edition` in every region that lacks it; `through` ends with it.
@@ -238,6 +321,7 @@ async fn register(
         from_sido: None,
         from_snapshot: None,
         bootstrap: false,
+        ledger: None,
     };
     for (to_sido, _) in missing {
         let request = StepRequest {
@@ -275,6 +359,13 @@ impl Registered {
     fn add(&mut self, (appended, summary): (bool, serde_json::Value)) {
         self.changed |= appended;
         self.steps.push(summary);
+    }
+
+    /// Takes over what `next` came to.
+    fn absorb(&mut self, next: Self) {
+        self.changed |= next.changed;
+        self.steps.extend(next.steps);
+        self.waits = next.waits;
     }
 }
 
