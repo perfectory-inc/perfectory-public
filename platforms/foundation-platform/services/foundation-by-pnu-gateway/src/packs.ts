@@ -287,6 +287,8 @@ export interface PackReads {
   /// The edition the request answers from, to its end; `null` where there is none yet.
   edition: Edition | null;
   trace: ReadTrace;
+  /// What the request asked for already, by its R2 key (`once`).
+  asked: Map<string, Promise<unknown>>;
   /// `Date.now()` past which no further R2 attempt starts.
   deadline: number;
   sleep?: (ms: number) => Promise<void>;
@@ -295,7 +297,16 @@ export interface PackReads {
 
 /// Starts the reads of one request under the contract's R2 deadline.
 export function packReads(bucket: Pick<R2Bucket, "get">, ctx: ExecutionContext): PackReads {
-  return { bucket, ctx, edition: null, trace: new ReadTrace(), deadline: Date.now() + readPolicy.r2_deadline_ms };
+  return { bucket, ctx, edition: null, trace: new ReadTrace(), asked: new Map(), deadline: Date.now() + readPolicy.r2_deadline_ms };
+}
+
+/// `read`, once a request: a head or a list asked for ahead is the one its answer then waits for.
+export function once<T>(reads: PackReads, key: string, read: () => Promise<T>): Promise<T> {
+  const asked = reads.asked.get(key) as Promise<T> | undefined;
+  if (asked !== undefined) return asked;
+  const reading = read();
+  reads.asked.set(key, reading);
+  return reading;
 }
 
 /// Packs this isolate holds, least recently used first, within a byte budget: a pack key is
@@ -522,7 +533,11 @@ export async function withRetry<T>(
 /// 2026-12-11 cold load test the panel's Worker time was that first R2 read (edge p95 1.0 s). The
 /// copy is the head's bytes under the pack key, which names its section generation and is
 /// create-only, so it is never stale and the parse is this version's; an absent pack is not copied.
-export async function readPack(reads: PackReads, section: string, key: string): Promise<PackCopy | null> {
+export function readPack(reads: PackReads, section: string, key: string): Promise<PackCopy | null> {
+  return once(reads, key, () => headOf(reads, section, key));
+}
+
+async function headOf(reads: PackReads, section: string, key: string): Promise<PackCopy | null> {
   const remembered = recall(key);
   if (remembered !== undefined) {
     reads.trace.note(section, "memory-head");
@@ -866,6 +881,32 @@ function pageEntry(head: PackHead, key: string, entry: Entry, page: number): Ent
 /// The dong of a pack unit: `9999900001`, or `9999900001-0007` for a part of it.
 const dongOf = (unit: string) => unit.split("-", 1)[0];
 
+/// The packs of `section` a document of `unit` may be in: each patch that names the unit, newest first, then the base.
+function packKeysOf(plan: PackPlan, section: PackSection, unit: string): string[] {
+  const dong = dongOf(unit) ?? unit;
+  const patchKeys: string[] = [];
+  for (const patch of plan.patches) {
+    if (patch.patch <= section.patchFloor) continue;
+    const units = unitsOf(patch, section.name);
+    if (unit !== dong && units.has(dong)) {
+      throw new PackFormatError(`patch p${patch.patch} names parted dong ${dong} unparted`);
+    }
+    if (units.has(unit)) patchKeys.push(packKey(section, patch.patch, unit, plan.lane.packRoot));
+  }
+  return [...patchKeys, packKey(section, null, unit, plan.lane.packRoot)];
+}
+
+/// Asks for the heads of `dong`'s packs before the place is known. A place is nearly always kept under the dong its number
+/// names, so a first read waits for one round of heads and not for two: in a town nobody had asked for, a parcel's document
+/// took 0.6-1.1 s, and its neighbour's 0.15 s (2026-12-31). Of a dong renumbered since they decide nothing, and of one cut
+/// into parts only the place says which part.
+function askHeadsAhead(reads: PackReads, plan: PackPlan, section: PackSection, dong: string): void {
+  if (section.parts !== undefined) return;
+  for (const at of packKeysOf(plan, section, dong)) {
+    readPack(reads, section.name, at).catch(() => undefined);
+  }
+}
+
 /// The document of a key in one section: the newest patch naming its unit and holding it, else the
 /// base. A patch the manifest lists but R2 lacks is an outage, not an absence. The base and the
 /// patches of a parted generation share its parts, so a patch naming a parted
@@ -888,17 +929,8 @@ async function findDocument(
 ): Promise<Resolved> {
   const unit = partUnit(await partCounts(reads, section, plan.lane.unit), plan.unitLength, key, anchor);
   const dong = key.slice(0, plan.unitLength);
-  const patchKeys: string[] = [];
-  for (const patch of plan.patches) {
-    if (patch.patch <= section.patchFloor) continue;
-    const units = unitsOf(patch, section.name);
-    if (unit !== dong && units.has(dong)) {
-      throw new PackFormatError(`patch p${patch.patch} names parted dong ${dong} unparted`);
-    }
-    if (units.has(unit)) patchKeys.push(packKey(section, patch.patch, unit, plan.lane.packRoot));
-  }
-  const baseKey = packKey(section, null, unit, plan.lane.packRoot);
-  const packKeys = [...patchKeys, baseKey];
+  const packKeys = packKeysOf(plan, section, unit);
+  const base = packKeys.length - 1;
   const copies = await Promise.allSettled(packKeys.map((at) => readPack(reads, section.name, at)));
   for (const [at, packAt] of packKeys.entries()) {
     const read = copies[at];
@@ -909,7 +941,7 @@ async function findDocument(
     // Another dong's documents under this one's name: nobody's answer here, and told.
     if (ofAnother) console.log(JSON.stringify({ event: "pack_of_another_dong", unit, holds: copy.head.unit }));
     if (copy === null || ofAnother) {
-      if (at < patchKeys.length) throw new PackFormatError(`listed patch pack ${packAt} is missing`);
+      if (at < base) throw new PackFormatError(`listed patch pack ${packAt} is missing`);
       break;
     }
     // Keys of another shape than the asked one hold none of what is asked: the bake's fault, never an absence.
@@ -917,7 +949,7 @@ async function findDocument(
     const entry = findEntry(copy.head, key);
     if (entry === null) continue;
     if (entry.state === STATE_TOMBSTONE) {
-      if (at === patchKeys.length) throw new PackFormatError("tombstone in a base pack");
+      if (at === base) throw new PackFormatError("tombstone in a base pack");
       return { kind: "tombstone" };
     }
     const paged = pageEntry(copy.head, key, entry, page);
@@ -989,6 +1021,7 @@ export async function resolvePacks(
   }
   if (places === null) return findDocument(reads, plan, section, asked, page);
   const pnu = asked.slice(0, PNU_BYTES);
+  askHeadsAhead(reads, plan, section, pnu.slice(0, plan.unitLength));
   const found = (await findPlace(reads, places, pnu)) ?? (await findUnderRegisteredCodes(reads, places, pnu));
   if (found === null) return { kind: "absent" };
   const key = placeKey(found.unit, found.place, asked.slice(PNU_BYTES));
