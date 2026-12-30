@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatPriceShort } from "@perfectory/korean";
+import { descriptionText, formatDay, formatPriceShort } from "@perfectory/korean";
 import type { BrokerageNotice } from "@perfectory/platform/member";
 import { organizationNoticeOptions } from "@perfectory/platform/member/query";
 import {
@@ -27,11 +27,9 @@ import { Group, Records, Rows } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
 import { mainZoning, parcelQuery } from "@/lib/api/parcels";
-import { formatDay } from "@/lib/data/business";
 import { formatAreaRound } from "@/lib/listings/format";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import {
-  descriptionText,
   fetchListing,
   fetchListingPage,
   kindOf,

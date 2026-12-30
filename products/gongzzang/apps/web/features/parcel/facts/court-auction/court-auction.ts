@@ -50,11 +50,6 @@ export type CourtAuction = ReturnType<typeof joinBlocks> & { receivedOn?: string
 export type CourtAuctionRound = CourtAuction["rounds"][number];
 export type CourtAuctionSaleResult = NonNullable<CourtAuction["sale_results"]>[number];
 
-/** Today's date in Korea (the court's sale dates are KST calendar dates), as `YYYY-MM-DD`. */
-export function todayKst(now: Date = new Date()): string {
-  return new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
-}
-
 /**
  * The items with no 매각결과 yet: the document keeps an item until the court takes it off its list, so one
  * whose sale date has a result is dropped here. One whose date passed without a result stays: nobody knows how it went.
