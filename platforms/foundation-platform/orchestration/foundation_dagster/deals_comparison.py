@@ -1,9 +1,10 @@
 """One question of production, asked once more when 세종 and 인천 are built anew, then deleted with this file and its SQL:
 of one 시도's deals, which are placed elsewhere by the rules that hang a deal on its place than by the rules before them,
-which step between the two moved each, which of the two is right where the sale after the deal tells its lot by itself, and
-what the new rules answer otherwise once an area is added exactly and not as doubles. contract_check.py asks it beside the
-checks of a small table, as the reader principal, which writes nothing; what it reads and places stands in a file on the
-run's own disk. The run's log holds counts and reasons, never a deal, a lot or an address."""
+which step between the two moved each, which of the two is right where the sale after the deal tells its lot by itself,
+what the new rules answer otherwise once an area is added exactly and not as doubles, and how often they name the land of
+every deal whose land is known without them. contract_check.py asks it beside the checks of a small table, as the reader
+principal, which writes nothing; what it reads and places stands in a file on the run's own disk. The run's log holds
+counts and reasons, never a deal, a lot or an address."""
 
 import contextlib
 import json
@@ -58,14 +59,19 @@ def lots(side):
                   {"side": side, "path": path, "area": area, "numbers": TEXT.get(f"numbers {side}", TEXT["numbers new"])})
 
 
+def scoring(side, into="inferred", kept="kept"):
+    """What fills the scoring of a masked deal by `side`: the table it fills and what it keeps of the candidates weighed."""
+    rule, path, area = SIDES[side]
+    lot, bundle, one, weighed = ("lot", "lots", TEXT["once"], "once") if rule == "new" else ("pnu", "place_lots", "", "weighed")
+    return {"path": path, "scored": TEXT["scored"], "into": into, "kept": TEXT[kept], "lot": lot, "lots": bundle, "once": one,
+            "weighed": weighed, "area": area}
+
+
 def placed(side, which, carry="", most=5, answers=None):
     """The statements that place, by `side`, the deals `which` keeps, a masked one on `most` candidates, and tell the
     answers as `answers` (`side`'s own); `carry` leaves what the old rule follows."""
-    rule, path, area = SIDES[side]
-    lot, bundle, one, weighed = ("lot", "lots", TEXT["once"], "once") if rule == "new" else ("pnu", "place_lots", "", "weighed")
-    return filled(TEXT[f"deals {rule}"], {"side": answers or side, "path": path, "which": which, "scored": TEXT["scored"],
-                                          "lot": lot, "lots": bundle, "once": one, "weighed": weighed, "carry": carry,
-                                          "most": most, "area": area})
+    return filled(TEXT[f"deals {SIDES[side][0]}"], {**scoring(side), "side": answers or side, "which": which, "carry": carry,
+                                                    "most": most})
 
 
 def slice_of(which, carry=""):
@@ -83,6 +89,12 @@ def slice_of(which, carry=""):
           for side, lot in (("day", "pnu"), ("new", "lot")) for most in (5, 99)],
         placed("dayx", TEXT["unknown deals"]), placed("exact", TEXT["unknown deals"]),
         TEXT["told"]])
+
+
+def how_right(which):
+    """The step that places the deals `which` keeps by the new rule and counts how often it names the land of one whose
+    land is known without it: by kind and tier, and by the probability it gave, as the contract's bands are measured."""
+    return placed("new", which) + filled(TEXT["how right"], {**scoring("new", "posterior", "posterior"), "pairs": TEXT["pairs"]})
 
 
 def moved_by_exact_areas():
@@ -123,8 +135,8 @@ def opened(table, sido, read, log):
 def ask(table, sido, slices, minutes, read, log, only=None):
     """What the new rules move in `sido`, asked beside the checks of `table`. The deals that give their lot come first,
     then the masked ones, each in `slices` drawn by their names' hash, as the engine holds a slice's answers in memory;
-    the masked ones done in `minutes` stand for all, or those of `only`. Then what the new rule's own answers owe to how
-    it adds an area, of every masked deal."""
+    the masked ones done in `minutes` stand for all, or those of `only`. Then, of every masked deal, what the new rule's
+    own answers owe to how it adds an area, and last how right it is, of the slices `minutes` leaves time for."""
     began = time.monotonic()
 
     def late():
@@ -141,7 +153,7 @@ def ask(table, sido, slices, minutes, read, log, only=None):
         for at in range(slices) if asked else ():
             step(f"deals that give their lot {at + 1}/{slices}",
                  slice_of(filled(TEXT["written"], {"slices": slices, "at": at}), TEXT["carry"]))
-        done = {"masked slices done": 0, "slices weighed both ways": 0}
+        done = {"masked slices done": 0, "slices weighed both ways": 0, "slices judged": 0}
         for at in asked:
             if late():
                 break
@@ -156,6 +168,14 @@ def ask(table, sido, slices, minutes, read, log, only=None):
             done["slices weighed both ways"] += 1
         step("moved by exact areas", moved_by_exact_areas())
         step("the edge itself", TEXT["the edge itself"])
+        for at in range(slices):
+            if late():
+                break
+            step(f"how right {at + 1}/{slices}", how_right(masked(at)))
+            done["slices judged"] += 1
+        if done["slices judged"]:
+            step("how right by kind", TEXT["how right by kind"])
+            step("how right by probability", TEXT["how right by probability"])
         log(f"{NAME}: " + json.dumps({"sido": sido, "step": "ended", **done, "of": slices,
                                       "seconds": round(time.monotonic() - began)}))
 
@@ -163,4 +183,4 @@ def ask(table, sido, slices, minutes, read, log, only=None):
 # {the table a run names: the question}. Small tables, so that a run can ask of one 시도 alone. 인천's eight masked slices
 # pass a run's time limit, and its sixth stands for them.
 ONCE = {"silver.real_transaction_rejected": partial(ask, "silver.real_transaction_rejected", "36", 4, 15),
-        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 24, only=(5,))}
+        "silver.legal_dong_code_change": partial(ask, "silver.legal_dong_code_change", "28", 8, 20, only=(5,))}

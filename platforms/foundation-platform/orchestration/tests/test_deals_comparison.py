@@ -29,10 +29,10 @@ LINEAGE = {"predecessor_pnu": f"{NOW}100210000", "successor_pnu": LOTS["E"][0], 
 READ = {"source_snapshot_id": "s1", "ingested_at_utc": "2026-01-01"}
 
 
-def deal(key, town, jibun, area=300.0):
+def deal(key, town, jibun, area=300.0, **more):
     return {"dataset_slug": "real_transaction_land_trade", "deal_ym": "202001", "row_key": key, "deal_date": "2020-01-05",
             "address_raw": f"합성도 {town} 가리", "jibun_raw": jibun, "land_area_m2": area, "land_use": "자연녹지",
-            "jimok": "전", "cancelled": False, **READ}
+            "jimok": "전", "cancelled": False, **READ, **more}
 
 
 def land(pnu, area, **more):
@@ -115,6 +115,32 @@ AT_THE_EDGE = {**SEVEN,
                "silver.land_characteristic": [land(pnu, area, zone_name_1="자연녹지지역", data_reference_date="2026-01-01")
                                               for pnu, area in zip(EDGE, (1000.05, 1000.1), strict=True)]}
 
+# Six factories, the owner of one land of each block changed in the month after its deal: the first of the block, which has
+# no building but in block 1. What the deal says of its building is another land's in blocks 2 to 4: of one, of two alike, of
+# one no place has. In block 5 it says nothing of it, and in block 6 the year alone.
+FACTORIES = {1: (300.0, 2001, 150.0), 2: (400.0, 2002, 250.0), 3: (500.0, 2003, 350.0), 4: (600.0, 2004, 450.0), 5: (700.0, None, None),
+             6: (800.0, 2006, None)}
+BUILT = {"11": 1, "22": 2, "32": 3, "33": 3, "42": 4, "62": 6}
+STANDING = ("11", "12", "21", "22", "31", "32", "33", "41", "51", "52", "61", "62")
+number = "{}100{}0000".format
+KNOWN = {**ROWS,
+         "gold.place_number": [{"pnu": number(NOW, lot), "place_id": lot, "place_unit": NOW, "version_seq": 1} for lot in STANDING],
+         "gold.place_id_registry": [{"unit": "parcel", "scope": "99", "place_id": lot, "status": "current", "current_code": number(NOW, lot),
+                                     "version_seq": 1} for lot in STANDING],
+         "silver.real_transaction": [
+             deal(f"factory {block}", "새시", f"{block}*", area, dataset_slug="real_transaction_industrial_trade", jimok=None,
+                  build_year=str(year) if year else None, building_area_m2=floor) for block, (area, year, floor) in FACTORIES.items()],
+         "silver.land_characteristic": [land(number(NOW, lot), 1.0, zone_name_1="자연녹지지역", data_reference_date="2026-01-01")
+                                        for lot in (*STANDING, "42")],
+         "silver.land_transfer_history": [
+             land(number(NOW, lot), FACTORIES[int(lot[0])][0] + (lot == "12"), moved_at="1990-01-01", transfer_history_seq=1, parcel_history_seq="1")
+             for lot in (*STANDING, "42")],
+         "silver.building_register_title": [
+             {"mgm_bldrgst_pk": lot, "pnu": number(NOW, lot), "approval_year": str(FACTORIES[block][1]), "floor_area_m2": FACTORIES[block][2] or 1.0,
+              "main_or_annex_kind": "main", "valid_from_utc": "2026-01-01"} for lot, block in BUILT.items()],
+         "silver.land_ownership": [{"pnu": number(NOW, f"{block}1"), "ownership_changed_on": "2020-02-01", "ownership_change_reason": "소유권이전",
+                                    "data_reference_date": "2026-01-01", **READ} for block in FACTORIES]}
+
 
 def lakehouse(path, tables):
     """`tables` as the lakehouse holds them, every column typed as its contract types it."""
@@ -168,7 +194,7 @@ class EveryDealIsPlacedBothWays(unittest.TestCase):
                           for row in told if row.get("old_fits") or row.get("new_fits")}, {
             "늘어남": [None, every.replace("이전일×", "이전일○"), None, None, None, None, None, None], "달라짐": [every, every, True, None, None, None, True, True],
             "없어짐": ["앞자리× 면적× 지목○ 용도○ 이전일×", None, None, "맞는 땅이 지금은 없는 지번", 1, 1, False, False]})
-        self.assertEqual([(row["what"], row["old_right"], row["new_right"], row["both_right"]) for row in told if row.get("known")],
+        self.assertEqual([(row["what"], row["old_right"], row["new_right"], row["both_right"]) for row in told if "what" in row and row["known"]],
                          [("늘어남", 0, 1, 0)])
         # D, F, G and H have a history under two numbers, and the one shown tells none of them whole.
         self.assertEqual([(row["lands_of_a_history_under_two_numbers"], row["lands_of_an_older_history_under_a_former_number"])
@@ -204,6 +230,20 @@ class EveryDealIsPlacedBothWays(unittest.TestCase):
         self.assertEqual([[row[name] for name in ("apart", "pairs", "sold", "judged_otherwise")] for row in rows if "apart" in row],
                          [["1 = 0", 1, 1, 0], ["3 = 0.05", 2, 2, 1], ["4 <= 0.1", 1, 1, 0]])
         self.assertEqual((rows[-1]["masked slices done"], rows[-1]["slices weighed both ways"], rows[-1]["of"]), (0, 2, 2))
+        self.assertNotRegex("".join(lines), r"99999\d|가리")
+
+    def test_how_often_the_rule_names_a_land_known_without_it_is_told_by_tier_and_by_the_probability_it_gave(self):
+        lines = answered(partial(deals_comparison.ask, "silver.real_transaction_rejected", "99", 2, 60, only=()), KNOWN)
+        rows = [json.loads(line.removeprefix("deals_comparison: ")) for line in lines]
+        self.assertEqual([[row[name] for name in ("dataset_slug", "now", "one", "deals", "known", "right_now")]
+                          for row in rows if row["step"] == "how right by kind"], [
+            ["real_transaction_industrial_trade", *of] for of in (
+                ["candidate", False, 2, 2, 1], ["linked", True, 2, 2, 1], ["sole", True, 1, 1, 1], [None, True, 1, 1, 0])])
+        # Of each probability, how often the land the building register tells is there, and the one the later sale tells.
+        self.assertEqual({row["p_min"]: (row["best"], row["truths"]) for row in rows if row["step"] == "how right by probability"}, {
+            0.999: (3, [[3, 3], [1, 3]]), 0.99: (1, [[0, 0], [1, 1]]), 0.9: (1, [[0, 0], [0, 1]]), 0.2: (1, [[0, 0], [0, 2]]),
+            0.05: (0, [[0, 0], [1, 1]])})
+        self.assertEqual((rows[-1]["slices judged"], rows[-1]["of"]), (2, 2))
         self.assertNotRegex("".join(lines), r"99999\d|가리")
 
     def test_what_the_engine_says_of_a_value_leaves_the_value_out(self):

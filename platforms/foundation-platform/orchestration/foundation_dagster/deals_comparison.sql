@@ -668,7 +668,7 @@ once AS (
 
 --! scored
 CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = 'real_transaction_commercial_trade';
-INSERT INTO inferred WITH l AS (
+INSERT INTO @into@ WITH l AS (
   SELECT row_id, legal_dong_code AS dong, CASE WHEN lot_mountain THEN '2' ELSE '1' END AS mtn, lot_low, lot_high,
          TRY_CAST(land_area_m2 AS @area@) AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l,
          TRY_CAST(building_year AS INTEGER) AS building_year_l, TRY_CAST(floor_area_m2 AS @area@) AS floor_area_l
@@ -708,38 +708,9 @@ probable AS (
   FROM summed
 ),
 scored AS (SELECT s.*, CASE WHEN s._p >= 0.05 AND s._p < 0.2 THEN 0.2105 WHEN s._p >= 0.2 AND s._p < 0.5 THEN 0.5833 WHEN s._p >= 0.5 AND s._p < 0.9 THEN 0.5641 WHEN s._p >= 0.9 AND s._p < 0.95 THEN 0.625 WHEN s._p >= 0.95 AND s._p < 0.99 THEN NULL::DOUBLE WHEN s._p >= 0.99 AND s._p < 0.995 THEN 0.8182 WHEN s._p >= 0.995 AND s._p < 0.999 THEN 0.9706 WHEN s._p >= 0.999 AND s._p <= 1.0 THEN 0.997 END AS _accuracy, CASE WHEN s._p >= 0.05 AND s._p < 0.2 THEN 0.0851 WHEN s._p >= 0.2 AND s._p < 0.5 THEN 0.3195 WHEN s._p >= 0.5 AND s._p < 0.9 THEN 0.4098 WHEN s._p >= 0.9 AND s._p < 0.95 THEN 0.3057 WHEN s._p >= 0.95 AND s._p < 0.99 THEN NULL::DOUBLE WHEN s._p >= 0.99 AND s._p < 0.995 THEN 0.523 WHEN s._p >= 0.995 AND s._p < 0.999 THEN 0.8508 WHEN s._p >= 0.999 AND s._p <= 1.0 THEN 0.9942 END AS _wilson_low FROM probable s),
-best AS (
-  SELECT row_id, coalesce(max(_wilson_low) FILTER (WHERE _rank = 1), 0) >= 0.99 AS _linked
-  FROM scored GROUP BY row_id
-),
-kept AS (
-  SELECT s.*, b._linked FROM scored s JOIN best b USING (row_id)
-  WHERE (b._linked AND s._rank = 1)
-     OR (NOT b._linked AND s._p >= 0.05 AND coalesce(s._area_fits, true))
-),
-changed AS (
-  SELECT k.* FROM (SELECT *, unnest(lots) AS @lot@ FROM kept) k LEFT JOIN score_owner_changed o USING (@lot@)
-  QUALIFY _linked OR NOT bool_and(coalesce(
-    o.last_change < _deal - 60 AND _deal + 400 <= o.known_until, false))
-    OVER (PARTITION BY row_id, candidate)
-),
-counted AS (
-  SELECT *, count(DISTINCT candidate) OVER (PARTITION BY row_id) AS _candidates,
-         dense_rank() OVER (PARTITION BY row_id ORDER BY _rank) AS _place
-  FROM changed
-)
-SELECT row_id, @lot@, CASE WHEN len(lots) > 1 THEN lots END AS @lots@,
-       'inferred_score' AS place_identity_grade,
-       CASE WHEN _linked THEN 'linked'
-            WHEN _candidates = 1 AND _area_fits AND _p >= 0.5 THEN 'sole' ELSE 'candidate' END AS place_tier,
-       _accuracy AS place_accuracy,
-       CASE WHEN _accuracy IS NULL THEN 'unmeasured' ELSE 'measured' END AS place_accuracy_state,
-       area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of,
-       _candidates AS place_candidate_count, round(_p, 4) AS place_probability
-FROM counted WHERE _place <= @most@
-QUALIFY row_number() OVER (PARTITION BY row_id, @lot@ ORDER BY _p DESC, candidate) = 1;
+@kept@;
 CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = 'real_transaction_detached_house_trade';
-INSERT INTO inferred WITH l AS (
+INSERT INTO @into@ WITH l AS (
   SELECT row_id, legal_dong_code AS dong, CASE WHEN lot_mountain THEN '2' ELSE '1' END AS mtn, lot_low, lot_high,
          TRY_CAST(land_area_m2 AS @area@) AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l,
          TRY_CAST(building_year AS INTEGER) AS building_year_l, TRY_CAST(floor_area_m2 AS @area@) AS floor_area_l
@@ -779,38 +750,9 @@ probable AS (
   FROM summed
 ),
 scored AS (SELECT s.*, CASE WHEN s._p >= 0.05 AND s._p < 0.2 THEN NULL::DOUBLE WHEN s._p >= 0.2 AND s._p < 0.5 THEN 0.4458 WHEN s._p >= 0.5 AND s._p < 0.9 THEN NULL::DOUBLE WHEN s._p >= 0.9 AND s._p < 0.95 THEN 0.6667 WHEN s._p >= 0.95 AND s._p < 0.99 THEN 0.8421 WHEN s._p >= 0.99 AND s._p < 0.995 THEN 0.7222 WHEN s._p >= 0.995 AND s._p < 0.999 THEN 0.875 WHEN s._p >= 0.999 AND s._p <= 1.0 THEN 0.9967 END AS _accuracy, CASE WHEN s._p >= 0.05 AND s._p < 0.2 THEN NULL::DOUBLE WHEN s._p >= 0.2 AND s._p < 0.5 THEN 0.3436 WHEN s._p >= 0.5 AND s._p < 0.9 THEN NULL::DOUBLE WHEN s._p >= 0.9 AND s._p < 0.95 THEN 0.3 WHEN s._p >= 0.95 AND s._p < 0.99 THEN 0.6243 WHEN s._p >= 0.99 AND s._p < 0.995 THEN 0.4913 WHEN s._p >= 0.995 AND s._p < 0.999 THEN 0.69 WHEN s._p >= 0.999 AND s._p <= 1.0 THEN 0.9947 END AS _wilson_low FROM probable s),
-best AS (
-  SELECT row_id, coalesce(max(_wilson_low) FILTER (WHERE _rank = 1), 0) >= 0.99 AS _linked
-  FROM scored GROUP BY row_id
-),
-kept AS (
-  SELECT s.*, b._linked FROM scored s JOIN best b USING (row_id)
-  WHERE (b._linked AND s._rank = 1)
-     OR (NOT b._linked AND s._p >= 0.05 AND coalesce(s._area_fits, true))
-),
-changed AS (
-  SELECT k.* FROM (SELECT *, unnest(lots) AS @lot@ FROM kept) k LEFT JOIN score_owner_changed o USING (@lot@)
-  QUALIFY _linked OR NOT bool_and(coalesce(
-    o.last_change < _deal - 60 AND _deal + 400 <= o.known_until, false))
-    OVER (PARTITION BY row_id, candidate)
-),
-counted AS (
-  SELECT *, count(DISTINCT candidate) OVER (PARTITION BY row_id) AS _candidates,
-         dense_rank() OVER (PARTITION BY row_id ORDER BY _rank) AS _place
-  FROM changed
-)
-SELECT row_id, @lot@, CASE WHEN len(lots) > 1 THEN lots END AS @lots@,
-       'inferred_score' AS place_identity_grade,
-       CASE WHEN _linked THEN 'linked'
-            WHEN _candidates = 1 AND _area_fits AND _p >= 0.5 THEN 'sole' ELSE 'candidate' END AS place_tier,
-       _accuracy AS place_accuracy,
-       CASE WHEN _accuracy IS NULL THEN 'unmeasured' ELSE 'measured' END AS place_accuracy_state,
-       area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of,
-       _candidates AS place_candidate_count, round(_p, 4) AS place_probability
-FROM counted WHERE _place <= @most@
-QUALIFY row_number() OVER (PARTITION BY row_id, @lot@ ORDER BY _p DESC, candidate) = 1;
+@kept@;
 CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = 'real_transaction_industrial_trade';
-INSERT INTO inferred WITH l AS (
+INSERT INTO @into@ WITH l AS (
   SELECT row_id, legal_dong_code AS dong, CASE WHEN lot_mountain THEN '2' ELSE '1' END AS mtn, lot_low, lot_high,
          TRY_CAST(land_area_m2 AS @area@) AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l,
          TRY_CAST(building_year AS INTEGER) AS building_year_l, TRY_CAST(floor_area_m2 AS @area@) AS floor_area_l
@@ -850,38 +792,9 @@ probable AS (
   FROM summed
 ),
 scored AS (SELECT s.*, CASE WHEN s._p >= 0.05 AND s._p < 0.2 THEN 0.375 WHEN s._p >= 0.2 AND s._p < 0.5 THEN 0.5652 WHEN s._p >= 0.5 AND s._p < 0.9 THEN 0.5 WHEN s._p >= 0.9 AND s._p < 0.95 THEN 0.6667 WHEN s._p >= 0.95 AND s._p < 0.99 THEN 0.5 WHEN s._p >= 0.99 AND s._p < 0.995 THEN 1.0 WHEN s._p >= 0.995 AND s._p < 0.999 THEN 1.0 WHEN s._p >= 0.999 AND s._p <= 1.0 THEN 0.9968 END AS _accuracy, CASE WHEN s._p >= 0.05 AND s._p < 0.2 THEN 0.1368 WHEN s._p >= 0.2 AND s._p < 0.5 THEN 0.3681 WHEN s._p >= 0.5 AND s._p < 0.9 THEN 0.2993 WHEN s._p >= 0.9 AND s._p < 0.95 THEN 0.2077 WHEN s._p >= 0.95 AND s._p < 0.99 THEN 0.15 WHEN s._p >= 0.99 AND s._p < 0.995 THEN 0.5655 WHEN s._p >= 0.995 AND s._p < 0.999 THEN 0.8713 WHEN s._p >= 0.999 AND s._p <= 1.0 THEN 0.9906 END AS _wilson_low FROM probable s),
-best AS (
-  SELECT row_id, coalesce(max(_wilson_low) FILTER (WHERE _rank = 1), 0) >= 0.99 AS _linked
-  FROM scored GROUP BY row_id
-),
-kept AS (
-  SELECT s.*, b._linked FROM scored s JOIN best b USING (row_id)
-  WHERE (b._linked AND s._rank = 1)
-     OR (NOT b._linked AND s._p >= 0.05 AND coalesce(s._area_fits, true))
-),
-changed AS (
-  SELECT k.* FROM (SELECT *, unnest(lots) AS @lot@ FROM kept) k LEFT JOIN score_owner_changed o USING (@lot@)
-  QUALIFY _linked OR NOT bool_and(coalesce(
-    o.last_change < _deal - 60 AND _deal + 400 <= o.known_until, false))
-    OVER (PARTITION BY row_id, candidate)
-),
-counted AS (
-  SELECT *, count(DISTINCT candidate) OVER (PARTITION BY row_id) AS _candidates,
-         dense_rank() OVER (PARTITION BY row_id ORDER BY _rank) AS _place
-  FROM changed
-)
-SELECT row_id, @lot@, CASE WHEN len(lots) > 1 THEN lots END AS @lots@,
-       'inferred_score' AS place_identity_grade,
-       CASE WHEN _linked THEN 'linked'
-            WHEN _candidates = 1 AND _area_fits AND _p >= 0.5 THEN 'sole' ELSE 'candidate' END AS place_tier,
-       _accuracy AS place_accuracy,
-       CASE WHEN _accuracy IS NULL THEN 'unmeasured' ELSE 'measured' END AS place_accuracy_state,
-       area_as_of AS place_area_as_of, zone_as_of AS place_zone_as_of,
-       _candidates AS place_candidate_count, round(_p, 4) AS place_probability
-FROM counted WHERE _place <= @most@
-QUALIFY row_number() OVER (PARTITION BY row_id, @lot@ ORDER BY _p DESC, candidate) = 1;
+@kept@;
 CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug = 'real_transaction_land_trade';
-INSERT INTO inferred WITH l AS (
+INSERT INTO @into@ WITH l AS (
   SELECT row_id, legal_dong_code AS dong, CASE WHEN lot_mountain THEN '2' ELSE '1' END AS mtn, lot_low, lot_high,
          TRY_CAST(land_area_m2 AS @area@) AS area_l, zone AS zone_l, jimok AS jimok_l, deal_date AS deal_date_l,
          TRY_CAST(building_year AS INTEGER) AS building_year_l, TRY_CAST(floor_area_m2 AS @area@) AS floor_area_l
@@ -920,6 +833,9 @@ probable AS (
   FROM summed
 ),
 scored AS (SELECT s.*, CASE WHEN s._p >= 0.05 AND s._p < 0.2 THEN NULL::DOUBLE WHEN s._p >= 0.2 AND s._p < 0.5 THEN NULL::DOUBLE WHEN s._p >= 0.5 AND s._p < 0.9 THEN NULL::DOUBLE WHEN s._p >= 0.9 AND s._p < 0.95 THEN NULL::DOUBLE WHEN s._p >= 0.95 AND s._p < 0.99 THEN NULL::DOUBLE WHEN s._p >= 0.99 AND s._p < 0.995 THEN NULL::DOUBLE WHEN s._p >= 0.995 AND s._p < 0.999 THEN NULL::DOUBLE WHEN s._p >= 0.999 AND s._p <= 1.0 THEN NULL::DOUBLE END AS _accuracy, CASE WHEN s._p >= 0.05 AND s._p < 0.2 THEN NULL::DOUBLE WHEN s._p >= 0.2 AND s._p < 0.5 THEN NULL::DOUBLE WHEN s._p >= 0.5 AND s._p < 0.9 THEN NULL::DOUBLE WHEN s._p >= 0.9 AND s._p < 0.95 THEN NULL::DOUBLE WHEN s._p >= 0.95 AND s._p < 0.99 THEN NULL::DOUBLE WHEN s._p >= 0.99 AND s._p < 0.995 THEN NULL::DOUBLE WHEN s._p >= 0.995 AND s._p < 0.999 THEN NULL::DOUBLE WHEN s._p >= 0.999 AND s._p <= 1.0 THEN NULL::DOUBLE END AS _wilson_low FROM probable s),
+@kept@
+
+--! kept
 best AS (
   SELECT row_id, coalesce(max(_wilson_low) FILTER (WHERE _rank = 1), 0) >= 0.99 AS _linked
   FROM scored GROUP BY row_id
@@ -1548,6 +1464,51 @@ SELECT row_id, string_agg(said, ', ' ORDER BY said) AS said FROM kinds GROUP BY 
 SELECT masked, what, reason, unknown, cut.said AS cut, faced.said AS faced, fits.* EXCLUDE (row_id), count(*) AS deals, count(*) FILTER (WHERE lots_differ) AS lots_differ,
   count(*) FILTER (WHERE complex_differs) AS complex_differs, count(*) FILTER (WHERE complex_lost) AS complex_lost, count(*) FILTER (WHERE known) AS known, count(*) FILTER (WHERE old_right) AS old_right, count(*) FILTER (WHERE new_right) AS new_right, count(*) FILTER (WHERE old_right AND new_right) AS both_right
 FROM met LEFT JOIN told USING (row_id) LEFT JOIN fits USING (row_id) LEFT JOIN judged USING (row_id) LEFT JOIN cut USING (row_id) LEFT JOIN faced USING (row_id) GROUP BY ALL ORDER BY ALL
+
+--! posterior
+SELECT row_id, lots, _p, _rank = 1 FROM scored WHERE _p >= 0.05 AND _w >= -6
+
+--! how right
+CREATE TABLE IF NOT EXISTS kept.main.named (dataset_slug VARCHAR, now VARCHAR, one BOOLEAN, deals BIGINT, known BIGINT, right_now BIGINT);
+CREATE TABLE IF NOT EXISTS kept.main.bands (dataset_slug VARCHAR, p_min DOUBLE, best BIGINT, right_1 BIGINT, known_1 BIGINT, right_2 BIGINT, known_2 BIGINT);
+CREATE OR REPLACE TABLE posterior (row_id VARCHAR, lots VARCHAR[], p DOUBLE, best BOOLEAN);
+@scored@;
+CREATE OR REPLACE TEMP VIEW masked AS SELECT * FROM masked_all WHERE dataset_slug IN ('real_transaction_commercial_trade', 'real_transaction_detached_house_trade', 'real_transaction_industrial_trade', 'real_transaction_land_trade');
+CREATE OR REPLACE TEMP MACRO only_one(lots) AS CASE WHEN len(lots) = 1 THEN lots[1] END;
+CREATE OR REPLACE TABLE truth AS @pairs@,
+singles AS (
+  SELECT row_id, lots[1] AS lot, zone_l IS NULL OR (zone_l = zone_r) OR (zone_l = '관리지역' AND zone_r IN ('계획관리지역', '생산관리지역', '보전관리지역')) AS zoned, (abs(area_l - area_r) < 0.05) AND (jimok_l IS NULL OR jimok_l = jimok_r) AS land,
+         (len(list_filter(coalesce(sold_on_r, []), lambda x: date_diff('day', deal_date_l, x) BETWEEN 0 AND 120)) > 0) AS sold, (list_contains(coalesce(years_r, []), building_year_l)) AND (abs(floor_sum_r - floor_area_l) < 0.05 OR len(list_filter(coalesce(floors_r, []), lambda f: abs(f - floor_area_l) < 0.05)) > 0) AS building
+  FROM pairs WHERE len(lots) = 1
+),
+said AS (
+  SELECT row_id, only_one(list(DISTINCT lot) FILTER (WHERE land AND zoned AND sold)) AS sale, only_one(list(DISTINCT lot) FILTER (WHERE building AND zoned)) AS register,
+         only_one(list(DISTINCT lot) FILTER (WHERE sold)) AS sold_alone, only_one(list(DISTINCT lot) FILTER (WHERE land AND zoned)) AS land_alone
+  FROM singles GROUP BY row_id
+)
+SELECT row_id, sale, CASE WHEN dataset_slug = 'real_transaction_land_trade' THEN sold_alone ELSE register END AS truth_1, CASE WHEN dataset_slug = 'real_transaction_land_trade' THEN land_alone ELSE sale END AS truth_2,
+       CASE WHEN dataset_slug <> 'real_transaction_land_trade' THEN list_append(coalesce(subs, []), register) END AS site
+FROM said JOIN masked USING (row_id) LEFT JOIN (SELECT lot AS register, list(DISTINCT sub_lot) AS subs FROM sub_parcels WHERE sub_lot IS NOT NULL GROUP BY lot) USING (register);
+INSERT INTO kept.main.named
+SELECT m.dataset_slug, CASE WHEN n.pnus IS NOT NULL THEN split_part(n.placed_on[1], ' ', 2) END, coalesce(i.listed = 1, false), count(*), count(s.pnu), count(*) FILTER (WHERE list_contains(n.pnus, s.pnu))
+FROM masked m JOIN kept.main.a_new n USING (row_id) LEFT JOIN (SELECT row_id, any_value(place_candidate_count) AS listed FROM inferred GROUP BY row_id) i USING (row_id)
+LEFT JOIN truth t USING (row_id) LEFT JOIN served s ON s.place_id = t.sale GROUP BY ALL;
+INSERT INTO kept.main.bands
+SELECT m.dataset_slug, list_max(list_filter([0.05, 0.2, 0.5, 0.9, 0.95, 0.99, 0.995, 0.999], lambda x: q.p >= x)), count(*) FILTER (WHERE q.best),
+  count(*) FILTER (WHERE list_contains(q.lots, t.truth_1) OR list_has_all(t.site, q.lots)), count(t.truth_1), count(*) FILTER (WHERE list_contains(q.lots, t.truth_2)), count(t.truth_2)
+FROM posterior q JOIN masked m USING (row_id) LEFT JOIN truth t USING (row_id) GROUP BY ALL;
+--=
+SELECT count(*) AS masked, count(sale) AS known FROM masked LEFT JOIN truth USING (row_id)
+
+--! how right by kind
+SET search_path = 'kept.main';
+--=
+SELECT dataset_slug, now, one, CAST(sum(deals) AS BIGINT) AS deals, CAST(sum(known) AS BIGINT) AS known, CAST(sum(right_now) AS BIGINT) AS right_now FROM named GROUP BY ALL ORDER BY ALL
+
+--! how right by probability
+SET search_path = 'kept.main';
+--=
+SELECT dataset_slug, p_min, CAST(sum(best) AS BIGINT) AS best, [[CAST(sum(right_1) AS BIGINT), CAST(sum(known_1) AS BIGINT)], [CAST(sum(right_2) AS BIGINT), CAST(sum(known_2) AS BIGINT)]] AS truths FROM bands GROUP BY ALL ORDER BY ALL
 
 --! lots both
 CREATE SCHEMA kept.both;
