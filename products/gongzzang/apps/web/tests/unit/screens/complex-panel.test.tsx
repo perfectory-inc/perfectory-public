@@ -491,6 +491,16 @@ describe("what factories near a complex sold for", () => {
     expect(deals.getByText("2099.05.06")).toBeVisible();
   });
 
+  it("marks the deals inside whose lot the source masks, and none of the 동's, of which it says no place", async () => {
+    const deals = ["5**", "5-1"].map((jibun_raw) => ({ ...deal("2099-03-02"), jibun_raw }));
+    answer({ ...both, deals, inside: { ...inside, deals } });
+    show(complexInfo());
+    expect(await screen.findByText("위치 추정")).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "동 전체" }));
+    expect(screen.getAllByText("2099.03.02")).toHaveLength(2);
+    expect(screen.queryByText("위치 추정")).toBeNull();
+  });
+
   it("opens on the 동 where nothing is known to have sold inside, and can still be asked", async () => {
     answer({ ...both, inside: { ...inside, deal_count: 0, years: [], deals: [] } });
     show(complexInfo());

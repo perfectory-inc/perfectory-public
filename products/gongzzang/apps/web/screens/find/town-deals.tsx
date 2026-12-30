@@ -17,6 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Dated, Quiet } from "@/features/parcel/fact";
+import { isInferred } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { DEAL_KINDS } from "@/lib/deals/on-map";
 import {
   insideOf,
@@ -361,6 +362,7 @@ function Recent({ of }: { readonly of: TownDeals }) {
   const { kind, regions, deals } = of;
   const t = useTranslations("find.townDeals");
   const note = useTranslations("find.against");
+  const placed = useTranslations("find")("inferred");
   const against = useAgainst(of);
   const [all, setAll] = useState(false);
   const names = new Map(regions.map(({ legal_dong_code, name }) => [legal_dong_code, name]));
@@ -390,6 +392,8 @@ function Recent({ of }: { readonly of: TownDeals }) {
           ],
           against: against(deal, kind),
           marks: [
+            // 동 전체의 목록은 어느 자리라고 말하지 않아요.
+            of.inside && isInferred(deal) && placed,
             pricedOf(deal, kind).sold === "unit" && t("unit"),
             deal.share_dealing_type,
           ].filter((mark) => typeof mark === "string"),

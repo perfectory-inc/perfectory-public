@@ -33,9 +33,12 @@ export function lotOfPnu(pnu: string): string {
   return `${pnu[10] === "2" ? "산 " : ""}${main}${sub > 0 ? `-${sub}` : ""}`;
 }
 
-/** Whether the deal reached its parcel by inference, not by the lot the provider wrote: wherever such a deal is shown or counted, it says 「위치 추정」. */
-export const isInferred = ({ place_identity_grade }: Deal): boolean =>
-  place_identity_grade?.startsWith("inferred_") ?? false;
+/** Whether the deal was placed by inference, not by the lot the provider wrote: wherever such a deal is shown or counted, it says 「위치 추정」. The data API's deals carry no grade: there the masked lot tells. */
+export const isInferred = ({
+  place_identity_grade: grade,
+  jibun_raw: lot,
+}: Partial<Pick<Deal, "place_identity_grade" | "jibun_raw">>): boolean =>
+  grade?.startsWith("inferred_") ?? lot?.includes("*") ?? false;
 
 /** Whether it is a 토지 deal, of whose inference nothing is measured yet. */
 export const isLandSale = ({ dataset_slug }: Deal): boolean =>
