@@ -1,8 +1,9 @@
-"""The one question of the persons' numbers in the auction documents (orchestration/foundation_dagster/
-personal_number_count.py; deleted with it). Its numbers are synthetic."""
+"""The one question of the persons' numbers and homes in the auction documents (orchestration/foundation_dagster/
+personal_number_count.py; deleted with it). Its numbers and homes are synthetic."""
 
 import json
 import unittest
+from unittest import mock
 
 try:
     import duckdb
@@ -36,9 +37,9 @@ class ThePersonsNumbersAreCounted(unittest.TestCase):
                 [(table, sql, _)] = queries
                 document = f"CAST(to_json({SAYS[table] % text}) AS VARCHAR)"
                 source = f"(SELECT *, {document} AS {personal_number_count.DOCUMENTS[table]} FROM held)"
-                found = engine.execute(sql.replace("{source}", source))
-                names = [column[0] for column in found.description]
-                return [{"table": table, "rows": [dict(zip(names, row, strict=True)) for row in found.fetchall()]}]
+                # A row travels as the publisher writes it (each_json_row).
+                found = engine.execute(f"SELECT CAST(to_json(q) AS VARCHAR) FROM ({sql.replace('{source}', source)}) AS q")
+                return [{"table": table, "rows": [json.loads(row) for (row,) in found.fetchall()]}]
 
             contract_check.ONCE[personal_number_count.ASKED_WITH](read, log=lines.append)
             for said in ("홍길동", "전입일", "1999", "010"):
@@ -47,16 +48,36 @@ class ThePersonsNumbersAreCounted(unittest.TestCase):
 
         kept = "가 9999. 9. 9., 99-9999-9999"
         for held, shapes, text in (
-                ({"held": 3, "form_1": 1, "form_2": 1, "form_3": 1, "form_4": 1},
+                ({"held": 3, "form_1": 1, "form_2": 1, "form_3": 1, "form_4": 1, "passed": False},
                  {None: 1, "가(999999), 999-9999-9999": 1, "9999. 9. 9.가": 1, "가 999999-9******": 1, kept: 1}, "said"),
-                ({"held": 0, "form_1": 0, "form_2": 0, "form_3": 0, "form_4": 0},
+                ({"held": 0, "form_1": 0, "form_2": 0, "form_3": 0, "form_4": 0, "passed": True},
                  {None: 1, "가(○○○○○○), ○○○-○○○○-○○○○": 1, "○○○○. ○. ○.가": 1, "가 ○○○○○○-○******": 1, kept: 1},
                  "personal_numbers_hidden(said)")):
             lines = asked(text)
-            for table in personal_number_count.DOCUMENTS:
+            # An office's telephone is told by its field, which a name in a list has not.
+            for table, offices in zip(personal_number_count.DOCUMENTS, (None, {"cltr_inpr_nm": 1}), strict=True):
                 counted, *told = [line for line in lines if line["table"] == table]
-                self.assertEqual(counted, {"table": table, "documents": 5, **held})
+                self.assertEqual(counted, {"table": table, "documents": 5, "home": 0, "invented": 5, "found": 5,
+                                           "offices": offices, **held})
                 self.assertEqual({line["shape"]: line["names"] for line in told if "shape" in line}, shapes)
+
+    def test_a_table_passes_with_documents_no_home_in_them_and_every_invented_text_found(self):
+        engine = duckdb.connect()
+
+        def answer(table):
+            sql = personal_number_count.question(table).replace("{source}", "held")
+            return engine.execute(f"SELECT documents, held, home, found, passed FROM ({sql})").fetchone()
+
+        for table, column in personal_number_count.DOCUMENTS.items():
+            for said, homes in (("채무자 홍길동 서울특별시 합성구 합성로 99", 1), ("점유자 홍길동 ○○○○○○-○******\n합성시 합성동 99", 1),
+                                ("근저당권자 합성은행 서울특별시 합성구 합성로 99", 0), ("임차인 홍길동이 합성시 합성동을 점유", 0)):
+                engine.execute(f"""CREATE OR REPLACE TABLE held AS SELECT '1' AS pnu, 1 AS version_seq, NULL AS row_state,
+                    CAST(to_json({{'said': ?}}) AS VARCHAR) AS {column}""", [said])
+                self.assertEqual(answer(table), (1, homes, homes, 5, not homes), said)
+            with mock.patch.object(personal_number_count, "INVENTED", (*personal_number_count.INVENTED[:4], "없음")):
+                self.assertEqual(answer(table), (1, 0, 0, 4, False))
+            engine.execute("DELETE FROM held")
+            self.assertEqual(answer(table), (0, 0, 0, 5, False))
 
     def test_a_name_masked_in_one_field_and_whole_in_another_is_counted_by_case(self):
         said = [("1", "홍○○", "lease", "임차인 홍길동이 점유"), ("1", "홍○○", "lease", "임차인 홍길동이 점유"),
