@@ -654,7 +654,7 @@ async fn a_price_is_told_by_the_area_it_is_for() -> TestResult {
 }
 
 /// `filter` as a query's value.
-fn in_a_query(filter: &Value) -> String {
+pub fn in_a_query(filter: &Value) -> String {
     let text = filter.to_string();
     text.bytes().fold(String::new(), |mut said, byte| {
         // Writing to a `String` does not fail.

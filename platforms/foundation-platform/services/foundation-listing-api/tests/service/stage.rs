@@ -401,13 +401,27 @@ impl Stage {
         Ok(answer.status == StatusCode::OK)
     }
 
-    /// A new draft of `member`'s for `organization`.
+    /// `member` uploaded the photos `fields` names, as the confirm writes it.
+    pub async fn puts_up(&self, member: Uuid, fields: &Value) -> TestResult {
+        sqlx::query(
+            "INSERT INTO listing.photo_upload (upload_id, member_id, photo) \
+             SELECT gen_random_uuid(), $1, photo FROM jsonb_array_elements_text(coalesce($2::jsonb, '[]')) AS photo",
+        )
+        .bind(member)
+        .bind(fields.get("photos"))
+        .execute(&self.admin)
+        .await?;
+        Ok(())
+    }
+
+    /// A new draft of `member`'s for `organization`, its photos their uploads.
     pub async fn draft(
         &self,
         member: Uuid,
         organization: Uuid,
         fields: &Value,
     ) -> TestResult<Uuid> {
+        self.puts_up(member, fields).await?;
         let made = self
             .post(
                 As::Member(member),
