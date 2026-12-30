@@ -963,6 +963,12 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                           "${local.member_keys_bucket}", "${local.member_papers_bucket}", "${local.work_bucket}"],
                          "the apply role keeps the state bucket's settings")
 
+    def test_the_apply_role_puts_the_web_s_static_files_and_no_other_object(self) -> None:
+        kept = role_statements("apply")["KeepTheWebsStaticFiles"]
+        self.assertEqual((kept["actions"], kept["resources"]), (["s3:PutObject"], ["${local.kept_static}"]))
+        store = contract()["gongzzang_app"]["kept_static"]
+        self.assertTrue(store["prefix"].endswith("/") and not store["prefix"].startswith("/"), "the grant ends at a directory")
+
     def test_no_aws_stack_makes_a_user_or_a_key(self) -> None:
         for name, stack in ci()["stacks"].items():
             types = set(aws_stack.stack(directory(stack))["resource"])
