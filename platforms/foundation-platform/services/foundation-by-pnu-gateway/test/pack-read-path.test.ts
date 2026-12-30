@@ -12,6 +12,7 @@ import {
   headCacheUrl,
   packKey,
   packReads,
+  placeKey,
   parseSectionPacks,
   previewPlan,
   readPack,
@@ -20,7 +21,7 @@ import {
   type PackReads,
 } from "../src/packs";
 import { PARCEL } from "../src/lane";
-import { parcelManifest, placesKey, placesPack } from "./places";
+import { parcelManifest, placeOf, placesKey, placesPack, writePack } from "./places";
 
 // The read path: every pack, whatever its size, is read by its head (kept in isolate memory and the colo's
 // edge cache) and then the one document by range; the answer of a PNU lives in the edge cache; R2 is retried within a
@@ -654,6 +655,74 @@ describe("R2 retries within a deadline", () => {
 describe("an isolate's startup runs the request path once", () => {
   it("every pure step answers at startup as it does for a request", () => {
     expect(warmRequestPath()).toBe(true);
+  });
+});
+
+describe("a document's heads are asked for beside its place", () => {
+  const BORN = "9999900001";
+  const DOCUMENT = '{"pnu":"a place numbered again"}';
+  /// The places of `UNIT` as a dong renumbered since: each was born, and is kept, under another.
+  const renumbered = async () => {
+    const { documents, objects } = await rounds();
+    const entry = { place_id: placeOf(PNU_A), place_unit: BORN };
+    objects[placesKey(UNIT)] = writePack([{ key: PNU_A, pages: [JSON.stringify(entry)] }], { lane: "parcel-by-pnu", section: "places", unit: UNIT });
+    objects[packKey({ name: PACKS.anchor_section, generation: 1 }, null, BORN)] = writePack(
+      [{ key: placeKey(BORN, placeOf(PNU_A), ""), pages: [DOCUMENT] }],
+      { unit: BORN },
+    );
+    return { documents, objects };
+  };
+  /// A bucket that answers a round at a time: every read asked for before the round's first answer is of it.
+  async function rounds() {
+    const objects = await goldenPacks();
+    const asked: string[][] = [];
+    let round: { keys: string[]; done: Promise<void> } | null = null;
+    const documents = {
+      asked,
+      bucket: {
+        async get(wanted: string, opts?: { range?: { offset?: number; length?: number } | Headers }) {
+          if (round === null) {
+            const keys: string[] = [];
+            asked.push(keys);
+            const done = new Promise((resolve) => setTimeout(resolve, 10)).then(() => {
+              round = null;
+            });
+            round = { keys, done };
+          }
+          round.keys.push(wanted);
+          await round.done;
+          return plainly(objects[wanted], opts?.range);
+        },
+      } as unknown as Pick<R2Bucket, "get">,
+    };
+    return { documents, objects };
+  }
+
+  it("a first read waits for one round of heads, and then for the place and the document", async () => {
+    const { documents } = await rounds();
+    const resolved = await resolvePacks(reads(documents.bucket), unpartedPlan(), places(), PNU_A);
+    expect(resolved.kind).toBe("document");
+    const document = key(PACKS.anchor_section);
+    expect(documents.asked.map((keys) => [...keys].sort())).toEqual([[document, placesKey(UNIT)].sort(), [placesKey(UNIT)], [document]]);
+  });
+
+  it("a place kept under the dong it was born in is read there, its number's own deciding nothing", async () => {
+    const { documents, objects } = await renumbered();
+    const read = async (get: Pick<R2Bucket, "get">) => {
+      forgetPacks();
+      const resolved = await resolvePacks(reads(get), unpartedPlan(), places(), PNU_A);
+      if (resolved.kind !== "document") throw new Error(resolved.kind);
+      return new Response(new Blob([resolved.member]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+    };
+    expect(await read(documents.bucket)).toBe(DOCUMENT);
+    const own = key(PACKS.anchor_section);
+    delete objects[own];
+    expect(await read(documents.bucket)).toBe(DOCUMENT);
+    const failing = {
+      get: (wanted: string, opts?: R2GetOptions) =>
+        wanted === own ? Promise.reject(new Error("get: internal error (10001)")) : documents.bucket.get(wanted, opts),
+    } as unknown as Pick<R2Bucket, "get">;
+    expect(await read(failing)).toBe(DOCUMENT);
   });
 });
 

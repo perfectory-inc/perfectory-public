@@ -12,6 +12,7 @@ import {
   PackReadUnavailable,
   type PackReads,
   packReads,
+  once,
   DATA_THROUGH_HEADER,
   keyedByOf,
   parseSectionPacks,
@@ -267,8 +268,12 @@ function readWhole(reads: PackReads, section: string, key: string): Promise<{ te
 }
 
 /// What `lane` serves in the request's edition.
-async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingPlan> {
+function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingPlan> {
   const list = listOf(lane, reads.edition);
+  return once(reads, list, () => planOf(reads, lane, list));
+}
+
+async function planOf(reads: PackReads, lane: ServedLane, list: string): Promise<ServingPlan> {
   const known = planMemory.get(list);
   const cached = await caches.default.match(manifestCacheUrl(list));
   if (cached !== undefined) {
@@ -788,6 +793,8 @@ async function laneAnswer(
     return packResponse(request, reads, state, canonical, origin, allowed, timing, closing);
   }
 
+  // The list the place is found in, read beside the lane's own.
+  if (lane !== PARCEL) resolvePlan(reads, PARCEL).catch(() => undefined);
   let plan: ServingPlan;
   try {
     plan = await resolvePlan(reads, lane);
