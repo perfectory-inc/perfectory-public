@@ -1,7 +1,8 @@
 /** 회원 서비스가 잠깐 답하지 않아 틀이 그냥 연 화면에서, 가입 전인 사람이 회원의 일을 할 때. */
 
 import { takeInterest } from "@perfectory/platform/member";
-import { useMutation } from "@tanstack/react-query";
+import { unreadNotificationsOptions } from "@perfectory/platform/member/query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { SignedInProvider } from "@/lib/session/signed-in";
@@ -15,7 +16,7 @@ import { answerPlatform, press, refusal, show, words } from "@/tests/show";
 vi.mock("@/screens/frame/map-board", () => ({
   MapBoard: ({ children }: { children: React.ReactNode }) => children,
 }));
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   usePathname: () => "/listings",
@@ -95,3 +96,28 @@ it.each([
     expect(router.push).toHaveBeenLastCalledWith(TO_JOIN);
   },
 );
+
+it("다른 창에서 로그아웃한 뒤 누르면 다시 로그인할지 묻고, 로그인하면 보던 매물로 돌아올 주소를 보내요", async () => {
+  const submit = vi.spyOn(HTMLFormElement.prototype, "submit").mockReturnValue();
+  answerPlatform(() => refusal(401, "session-required"));
+  open(<Write />);
+  press("쓰기");
+  await screen.findByText(words.frame.signedOut.title);
+  press(words.frame.signedOut.go);
+  const form = submit.mock.contexts[0] as HTMLFormElement;
+  expect(new FormData(form).get("returnTo")).toBe(HERE);
+  expect(form.action).toContain("/api/auth/login");
+});
+
+it("읽는 일이 로그인이 끝나 거절되면 틀을 한 번만 다시 읽어요", async () => {
+  function Read() {
+    const read = useQuery({ ...unreadNotificationsOptions(), refetchInterval: 5 });
+    return <p>{`읽음 ${Math.min(read.errorUpdateCount, 3)}`}</p>;
+  }
+  router.refresh.mockReset();
+  answerPlatform(() => refusal(401, "session-required"));
+  open(<Read />);
+  await screen.findByText("읽음 3");
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(words.frame.signedOut.title)).toBeNull();
+});
