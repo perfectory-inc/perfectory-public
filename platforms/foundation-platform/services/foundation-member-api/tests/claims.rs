@@ -324,8 +324,15 @@ async fn a_claim_the_tax_office_does_not_answer_for_is_kept_and_asked_again() ->
         let right = claim("9999900006", &[("instead_of", mistyped.1["claim_id"].clone())]).await?;
         assert_eq!((told(&right), &right.1["tax_office_silent"]), ((200, "checking", ""), &json!(false)));
         let given_up = claim("9999900005", &[]).await?;
-        let of = |claim: &Value| TestResult::Ok(format!("{CLAIMS}/{}", id(claim, "claim_id")?));
+        // Another's claim named in place of one's own stays as it was.
         let (other, _) = person(&rig, "sub-2", OTHER).await?;
+        office.represented_by(&[ONE, OTHER]);
+        let instead = [("instead_of", given_up.1["claim_id"].clone())];
+        let theirs_now = rig.get(&theirs, CLAIMS).await?;
+        let named = with(business("9999900007", OTHER), &instead);
+        assert_eq!(rig.post(&other, CLAIMS, named).await?.0, 200);
+        assert_eq!(rig.get(&theirs, CLAIMS).await?, theirs_now);
+        let of = |claim: &Value| TestResult::Ok(format!("{CLAIMS}/{}", id(claim, "claim_id")?));
         for (who, claim, answer) in [
             (&other, &given_up.1, (404, "no_such_claim")),
             (&theirs, &given_up.1, (204, "")),
@@ -848,6 +855,14 @@ async fn a_representatives_agent_claims_with_two_papers_and_sends_only_the_wrong
 
         let again = format!("{CLAIMS}/{claim_id}/papers");
         let better = rows::paper(&rig.admin, agent, "power_of_attorney", None).await?;
+        let theirs = rows::paper(&rig.admin, owner, "power_of_attorney", None).await?;
+        let answer = rig
+            .post(&token, &again, json!({ "power_of_attorney_id": theirs }))
+            .await?;
+        assert_eq!(
+            (answer.0, &answer.1["code"]),
+            (422, &json!("paper_not_theirs"))
+        );
         let answer = rig
             .post(&token, &again, json!({ "seal_certificate_id": seal }))
             .await?;

@@ -7225,6 +7225,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 나의 의뢰가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
                 headers: {
