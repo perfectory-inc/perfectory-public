@@ -349,7 +349,7 @@
     {
       "description": "A new Python minor is a runtime move, with every lock compiled for it.",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["python", "public.ecr.aws/docker/library/python"],
+      "matchPackageNames": ["python"],
       "matchUpdateTypes": ["minor"],
       "groupName": "python runtime"
     },
