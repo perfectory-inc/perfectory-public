@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { Activity, type ReactElement, type ReactNode, useLayoutEffect, useState } from "react";
+import {
+  Activity,
+  createRef,
+  type ReactElement,
+  type ReactNode,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -54,6 +61,7 @@ import {
   Select,
   SideNav,
   Skeleton,
+  SkipToPage,
   Stack,
   Stepper,
   Switch,
@@ -450,6 +458,7 @@ const PARTS: Record<string, ReactElement> = {
   Checkbox: <Checkbox label="내 것만" checked onChange={noop} />,
   SearchField: <SearchField label="이름" value="가" onSearch={noop} />,
   Skeleton: <Skeleton />,
+  SkipToPage: <SkipToPage page={{ current: null }} />,
   Table: (
     <Table
       label="서류"
@@ -1680,6 +1689,24 @@ test.each([
     expect(text.includes("한울정밀")).toBe(narrow !== "none");
     if (narrow === "below") expect(text.indexOf("적는 칸")).toBeLessThan(text.indexOf("한울정밀"));
   });
+});
+
+test("SkipToPage 는 화면의 첫 제목으로, 제목이 없으면 화면으로 간다", () => {
+  const skipped = (inside: ReactNode) => {
+    const page = createRef<HTMLElement>();
+    show(
+      <>
+        <SkipToPage page={page} />
+        <a href="#/map">지도</a>
+        <main ref={page}>{inside}</main>
+      </>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "메뉴 건너뛰기" }));
+    const at = document.activeElement?.localName;
+    cleanup();
+    return at;
+  };
+  expect([skipped(<h2>내 매물</h2>), skipped("아직 없음")]).toEqual(["h2", "main"]);
 });
 
 test("Divider 는 빈 자리의 선을 빼놓는다", () => {

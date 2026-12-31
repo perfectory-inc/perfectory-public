@@ -65,6 +65,30 @@ body {
   outline-offset: 2px;
 }
 
+/* 자판으로 닿았을 때만 보인다. */
+.skip-to-page {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  left: 12px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background-color: var(--bg-solid-strong);
+  color: var(--fg-inverse);
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+  line-height: var(--text-body-small-line);
+}
+
+.skip-to-page:not(:focus-visible) {
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+
 /* 글을 적는 칸은 누구나 초점을 테두리 색으로 본다. */
 .text-field__box.is-focus-visible {
   outline: none;
