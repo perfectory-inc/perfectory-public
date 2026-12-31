@@ -81,28 +81,32 @@ impl Rig {
     }
 }
 
+/// The provider's one file was kept under every name of what is in it.
+#[test]
+fn a_file_two_datasets_would_keep_is_refused() -> anyhow::Result<()> {
+    Spec::of(sources::juso::SOURCE)?;
+    let twice = sources::juso::SOURCE.replace("300002", "300001");
+    assert!(Spec::of(&twice).is_err());
+    Ok(())
+}
+
 /// A day the provider made no file of.
 fn none(code: &str) -> Vec<u8> {
     record("20990101", "", 0, "E1001", code)
 }
 
 #[tokio::test]
-async fn a_code_is_asked_once_for_all_its_datasets_and_goes_on_after_the_last_day_asked(
-) -> anyhow::Result<()> {
+async fn a_code_goes_on_after_the_last_day_asked() -> anyhow::Result<()> {
     let rig = Rig::new().await?;
     rig.serve("300001", "20990101", none("300001"), 1).await;
     let made = file("20990112", "300001", b"PK\x03\x04one");
     rig.serve("300001", "20990111", made, 1).await;
     rig.serve("300001", "20990121", none("300001"), 1).await;
-    let mut outs = [
-        rig.out("building", Seen::nothing("a"))?,
-        rig.out("building_entrance", Seen::nothing("b"))?,
-    ];
+    let mut outs = [rig.out("building", Seen::nothing("a"))?];
     assert!(rig.walk(&mut outs).await?.is_empty());
-    for (_, out) in &outs {
-        assert_eq!(out.landed(), 1);
-        assert_eq!(out.seen.get("asked-until-D"), Some("2099-01-25"));
-    }
+    assert_eq!(outs[0].1.landed(), 1);
+    let asked = outs[0].1.seen.get("asked-until-D");
+    assert_eq!(asked, Some("2099-01-25"));
     // The site would refuse a fourth ask: the same day owes nothing more.
     assert!(rig.walk(&mut outs).await?.is_empty());
     Ok(())
@@ -132,14 +136,14 @@ async fn without_the_note_it_goes_on_from_the_newest_file_and_lands_none_twice(
 #[tokio::test]
 async fn a_month_s_empty_days_are_asked_again_until_they_are_old() -> anyhow::Result<()> {
     let mut rig = Rig::new().await?;
-    rig.first_day_of("legal_ri", "2098-11-10")?;
+    rig.first_day_of("area", "2098-11-10")?;
     for from in [
         "20981110", "20981120", "20981130", "20981210", "20981220", "20981230", "20990109",
         "20990119",
     ] {
         rig.serve("300006", from, none("300006"), 1).await;
     }
-    let mut outs = [rig.out("legal_ri", Seen::nothing("a"))?];
+    let mut outs = [rig.out("area", Seen::nothing("a"))?];
     assert!(rig.walk(&mut outs).await?.is_empty());
     // 62 days before the 25th is 2098-11-24.
     let note = outs[0].1.seen.get("asked-until-M-from-2098-11-10");
@@ -182,9 +186,9 @@ async fn a_failure_stops_its_code_before_the_days_after_it_and_a_refusal_stops_a
     rig.serve("300002", "20990101", refused, 1).await;
     rig.serve("300003", "20990101", none("300003"), 0).await;
     let mut outs = [
-        rig.out("road_width", Seen::nothing("c"))?,
-        rig.out("building_group", Seen::nothing("b"))?,
         rig.out("building", Seen::nothing("a"))?,
+        rig.out("building_group", Seen::nothing("b"))?,
+        rig.out("road_section", Seen::nothing("c"))?,
     ];
     let failed = rig.walk(&mut outs).await?;
     let codes: Vec<_> = failed.iter().map(|(code, _)| code.as_str()).collect();

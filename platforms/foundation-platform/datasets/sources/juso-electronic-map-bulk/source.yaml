@@ -11,6 +11,7 @@ windows:
   # 한 번에 물을 수 있는 날 수의 끝.
   days: 10
 datasets:
+  # 요청 코드 하나가 파일 하나이고 자료 하나다. 한 파일에 든 여러 표는 읽는 쪽이 고른다(juso-electronic-map.contract.json).
   # 도로명주소의 변동(주소마다 한 줄과 관련 지번)이다. 달마다 내는 전체본에 이 자료를 날짜 순서로 얹는다.
   # 전체본에는 폐지된 주소가 없어, 그 주소가 마지막에 선 지번은 전체본보다 앞선 날의 폐지 줄에서만 온다: 첫날부터 받는다.
   road_address_korean:
@@ -20,17 +21,11 @@ datasets:
     mode:
       windows: { operation: juso_road_address_korean, code: "100001", change: D }
   building:
-    name_ko: 도로명주소 건물 도형
+    name_ko: 도로명주소 건물 도형과 출입구
     institution_ko: 행정안전부
     published: daily
     mode:
       windows: { operation: juso_building, code: "300001", change: D }
-  building_entrance:
-    name_ko: 도로명주소 건물 출입구
-    institution_ko: 행정안전부
-    published: daily
-    mode:
-      windows: { operation: juso_building_entrance, code: "300001", change: D }
   building_group:
     name_ko: 건물군 내 상세주소 동 도형
     institution_ko: 행정안전부
@@ -38,52 +33,16 @@ datasets:
     mode:
       windows: { operation: juso_building_group, code: "300002", change: D }
   road_section:
-    name_ko: 도로구간
+    name_ko: 도로구간·기초구간·실폭도로
     institution_ko: 행정안전부
     published: daily
     mode:
       windows: { operation: juso_road_section, code: "300003", change: D }
-  base_interval:
-    name_ko: 기초구간
-    institution_ko: 행정안전부
-    published: daily
-    mode:
-      windows: { operation: juso_base_interval, code: "300003", change: D }
-  road_width:
-    name_ko: 실폭도로
-    institution_ko: 행정안전부
-    published: daily
-    mode:
-      windows: { operation: juso_road_width, code: "300003", change: D }
   # 구역은 달마다 낸다. 날마다(D)로 물으면 모든 날이 "없음"이다. 한 달 치는 그달이 지난 뒤에 만들어지므로 62일이 지날 때까지는
   # 빈 날을 다시 묻는다. 아직 받기로 정하지 않아 하루도 묻지 않는다: 정해지면 first_day 를 받을 첫 달의 1일로 되돌린다.
-  basic_area:
-    name_ko: 국가기초구역
+  area:
+    name_ko: 구역의 도형(시도·시군구·읍면동·리·국가기초구역)
     institution_ko: 행정안전부
     published: monthly
     mode:
-      windows: { operation: juso_basic_area, code: "300006", change: M, settles_in_days: 62, first_day: "9999-12-31" }
-  legal_sido:
-    name_ko: 법정구역 시도
-    institution_ko: 행정안전부
-    published: monthly
-    mode:
-      windows: { operation: juso_legal_sido, code: "300006", change: M, settles_in_days: 62, first_day: "9999-12-31" }
-  legal_sigungu:
-    name_ko: 법정구역 시군구
-    institution_ko: 행정안전부
-    published: monthly
-    mode:
-      windows: { operation: juso_legal_sigungu, code: "300006", change: M, settles_in_days: 62, first_day: "9999-12-31" }
-  legal_emd:
-    name_ko: 법정구역 읍면동
-    institution_ko: 행정안전부
-    published: monthly
-    mode:
-      windows: { operation: juso_legal_emd, code: "300006", change: M, settles_in_days: 62, first_day: "9999-12-31" }
-  legal_ri:
-    name_ko: 법정구역 리
-    institution_ko: 행정안전부
-    published: monthly
-    mode:
-      windows: { operation: juso_legal_ri, code: "300006", change: M, settles_in_days: 62, first_day: "9999-12-31" }
+      windows: { operation: juso_area, code: "300006", change: M, settles_in_days: 62, first_day: "9999-12-31" }

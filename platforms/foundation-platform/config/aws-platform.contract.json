@@ -2982,22 +2982,15 @@
         "secrets": ["FOUNDATION_PLATFORM_JUSO_APP_KEY"],
         "environment": {
           "SOURCE": "juso-electronic-map-bulk",
-          "DATASETS": "road_address_korean,building,building_entrance,building_group,road_section,base_interval,road_width,basic_area,legal_sido,legal_sigungu,legal_emd,legal_ri"
+          "DATASETS": "road_address_korean,building,building_group,road_section,area"
         },
         "work_dirs": [],
         "write_prefixes": [
-          "bronze/source=jusogokr__base_interval/",
-          "bronze/source=jusogokr__basic_area/",
+          "bronze/source=jusogokr__area/",
           "bronze/source=jusogokr__building/",
-          "bronze/source=jusogokr__building_entrance/",
           "bronze/source=jusogokr__building_group/",
-          "bronze/source=jusogokr__legal_emd/",
-          "bronze/source=jusogokr__legal_ri/",
-          "bronze/source=jusogokr__legal_sido/",
-          "bronze/source=jusogokr__legal_sigungu/",
           "bronze/source=jusogokr__road_address_korean/",
-          "bronze/source=jusogokr__road_section/",
-          "bronze/source=jusogokr__road_width/"
+          "bronze/source=jusogokr__road_section/"
         ]
       },
       "juso_public_file_collect": {
