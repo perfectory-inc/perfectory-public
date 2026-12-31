@@ -59,6 +59,7 @@ class EveryLaneIsHeldToItsCadence(unittest.TestCase):
         for name, job in {"audit/import": platform["audit"]["import"], "audit/digest": platform["audit"]["digest"],
                           "dagster/event_log": platform["dagster"]["event_log_cleanup"],
                           "members/standing": platform["member_api"]["standing"],
+                          "listings/wind_up": platform["member_api"]["standing"]["wind_up"],
                           "privacy/erasure": platform["privacy"]["erase"]}.items():
             with self.subTest(asset=name):
                 policy = graph.get(dagster.AssetKey.from_user_string(name)).freshness_policy
