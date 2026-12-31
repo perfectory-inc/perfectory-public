@@ -1,14 +1,11 @@
-# squawk (aqua.yaml, run by ci.yml's repo job over the migrations a branch adds, every area's):
-# the rules that keep a migration from breaking the release before it (expand/contract).
-# The rollout migrates while the previous release still runs, and a rollback moves the code back over the
-# new schema, so a migration only adds; a drop, a rename, a type change or a new NOT NULL ships in its own
-# later migration once no running code reads it, with `-- squawk-ignore <rule>` and that reason above it.
+# squawk (aqua.yaml, run by ci.yml's repo job over the migrations a branch adds, every area's): the rules about the rows
+# production already holds. They can break a new constraint and stop the deploy, so it is added NOT VALID, and VALIDATE
+# CONSTRAINT comes in a migration of the next deploy; in the same deploy, even as a second file, it stops just the same.
 #
-# Excluded: the rules about locks and style, which say nothing about the previous release (each migration
-# runs under sqlx in one transaction, before the service moves, and its runner gives up a lock after 10 seconds:
-# foundation-migrate.rs). One stays on: rows production already holds can
-# break a new constraint and stop the deploy, so it is added NOT VALID, and VALIDATE CONSTRAINT comes in a migration
-# of the next deploy; in the same deploy, even as a second file, it stops just the same.
+# Excluded: what a drop, a rename or a type change breaks is found by running the release production runs on the new
+# database (ci.yml `foundation-db-before`), so no one writes a reason above it; and the rules about locks and style (each
+# migration runs under sqlx in one transaction, before the services move, and its runner gives up a lock after 10
+# seconds: foundation-migrate.rs).
 pg_version = "17.0"
 assume_in_transaction = true
 excluded_rules = [
@@ -17,6 +14,14 @@ excluded_rules = [
     "adding-serial-primary-key-field",
     "ban-char-field",
     "ban-concurrent-index-creation-in-transaction",
+    "ban-drop-column",
+    "ban-drop-constraint",
+    "ban-drop-function",
+    "ban-drop-not-null",
+    "ban-drop-table",
+    "ban-drop-view",
+    "ban-set-schema",
+    "changing-column-type",
     "disallowed-unique-constraint",
     "prefer-bigint-over-int",
     "prefer-bigint-over-smallint",
@@ -24,14 +29,12 @@ excluded_rules = [
     "prefer-robust-stmts",
     "prefer-text-field",
     "prefer-timestamp-tz",
+    "renaming-column",
+    "renaming-table",
     "require-concurrent-index-creation",
     "require-concurrent-index-deletion",
     "require-lock-timeout",
     "require-statement-timeout",
     "require-timeout-settings",
     "transaction-nesting",
-]
-# Off by default, and it breaks the previous release: append-only guards and capability checks are triggers.
-included_rules = [
-    "ban-drop-trigger",
 ]
