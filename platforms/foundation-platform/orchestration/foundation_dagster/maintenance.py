@@ -138,18 +138,19 @@ def failed_tables(messages):
 
 
 def run_spark(context, tables, platform, maintenance, asked=None):
-    """One Spark task for `tables` through Pipes, their maintenance or what else the plan `asked` says of them
-    (table_move.py): the invocation, once the task ended."""
+    """One Spark task for `tables` through Pipes, at the catalog they are at (contract lakehouse.catalog): their
+    maintenance, or what else the plan `asked` says of them (table_move.py). The invocation, once the task ended."""
     import boto3
     from dagster_aws.pipes import PipesCloudWatchMessageReader, PipesECSClient
 
     region = platform["region"]
     ecs = boto3.client("ecs", region_name=region)
     network = collect_lane.child_task_kwargs(platform, ecs, boto3.resource("ec2", region_name=region))
+    at = {"glue": region} if platform["lakehouse"]["catalog"] == "glue" else {}
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
     return client.run(context=context, run_task_params=spark_task(platform, maintenance, network),
-                      extras={"plan": asked or plan(tables, maintenance)})
+                      extras={"plan": asked or {**plan(tables, maintenance), **at}})
 
 
 def definitions(tables, platform=None, maintenance=None, spark=run_spark):

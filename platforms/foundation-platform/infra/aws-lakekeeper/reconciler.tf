@@ -14,7 +14,10 @@
 # the image (W129, 2026-12-04: an image held back to the last canary-input change refused #2021's new contract name
 # gold.industrial_complex_profile, and every apply failed). Only the upgrade canary, the expensive part, runs when its
 # own inputs change (canary-inputs.tf, aws-apply).
+# While the tables are at AWS Glue (the platform contract's lakehouse.catalog) it is not made and does not run: this
+# catalog holds them as they were when they left, and the declaration no longer says that.
 locals {
+  reconciles    = var.code_location_image != null && local.platform.lakehouse.catalog == "lakekeeper"
   release_image = var.code_location_image
   reconciler    = local.env.reconciler
   # What the catalog holds: prod's is generated from the pipeline graph (scripts/catalog/declared_definitions.py),
@@ -140,7 +143,7 @@ resource "aws_ecs_task_definition" "reconciler" {
   # Its role may read the operator's parameters before a task of it runs (the reconcile run in the same apply).
   depends_on = [aws_iam_role_policy.reconciler_execution]
   lifecycle {
-    enabled = var.code_location_image != null
+    enabled = local.reconciles
   }
 }
 
@@ -166,6 +169,6 @@ resource "terraform_data" "reconcile" {
   }
   depends_on = [aws_ecs_service.catalog, aws_vpc_security_group_egress_rule.reconciler, aws_vpc_security_group_ingress_rule.catalog]
   lifecycle {
-    enabled = var.code_location_image != null
+    enabled = local.reconciles
   }
 }

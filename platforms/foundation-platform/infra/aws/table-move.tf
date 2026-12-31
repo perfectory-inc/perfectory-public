@@ -1,8 +1,8 @@
 # The role of the runs that take the tables to AWS Glue's catalog (orchestration table_move.py), under the run path Dagster
 # may pass (dagster.tf). It reads the catalog in use as the checks' reader principal, which writes nothing there (check.tf
-# check_catalog_client), and at Glue makes and moves tables and adds their files. What it takes away is a check's or a
-# trial's, whose names end in _smoke. For the reshape it starts the maintenance's Spark task (maintenance.tf). It goes once
-# the tables have moved.
+# check_catalog_client), and at Glue makes and moves tables and adds their files (lakehouse-tables.tf make_tables). What it
+# takes away is a check's or a trial's, whose names end in _smoke. For the reshape it starts the maintenance's Spark task
+# (maintenance.tf). It goes once the tables have moved.
 
 resource "aws_iam_role" "table_move" {
   name                 = "${local.project}-${local.contract.table_move.role}"
@@ -12,7 +12,7 @@ resource "aws_iam_role" "table_move" {
 }
 
 data "aws_iam_policy_document" "table_move" {
-  source_policy_documents = [data.aws_iam_policy_document.maintenance.json]
+  source_policy_documents = [data.aws_iam_policy_document.maintenance.json, data.aws_iam_policy_document.make_tables.json]
   statement {
     sid       = "ReadTheReadersCatalogClient"
     actions   = ["ssm:GetParameters"]
@@ -36,19 +36,9 @@ data "aws_iam_policy_document" "table_move" {
     }
   }
   statement {
-    sid       = "MakeAndMoveTheTables"
-    actions   = ["glue:CreateTable", "glue:GetCatalog", "glue:GetDatabase", "glue:GetTable", "glue:GetTables", "glue:UpdateTable"]
-    resources = concat(local.glue_over_tables, local.glue_tables)
-  }
-  statement {
     sid       = "ListTheTablesFiles"
     actions   = ["s3:ListBucket"]
     resources = [local.tables_home]
-  }
-  statement {
-    sid       = "AddTheTablesFiles"
-    actions   = ["s3:AbortMultipartUpload", "s3:GetObject", "s3:PutObject"]
-    resources = ["${local.tables_files}/*"]
   }
   statement {
     sid       = "LetAChecksOrATrialsTableGo"

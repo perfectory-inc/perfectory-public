@@ -14,6 +14,7 @@ read-only check of production runs as the check task, which only the launcher st
 """
 
 import datetime
+import gzip
 import importlib.util
 import io
 import json
@@ -1494,7 +1495,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertGreater(prod_check.collect_lane.hourly_usd(CONTRACT, job), 0, job)
             self.assertEqual(set(entry) - {"jobs", "per_day"}, {"scope", "block", "max_cost_usd", "approved"}, job)
             self.assertEqual(entry["scope"], "whole", job)
-            self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
+            # A run that may cost more is the owner's to approve.
+            self.assertTrue(entry["max_cost_usd"] <= 0.1 or entry["approved"].startswith("owner "), job)
             code, _, sent = self.launch({"lane": job, "reason": "count",
                                          **({"tables": ["gold.search_name"]} if job in ("contract_check", "table_move") else {})})
             self.assertEqual(code, 0, job)
@@ -1855,6 +1857,29 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
         printed = json.dumps(lines)
         for secret in ("s3cr3t-value", "tok-123"):
             self.assertNotIn(secret, printed)
+
+    def test_at_glue_it_reads_the_file_the_entry_names_and_no_client(self):
+        platform = {**CONTRACT, "lakehouse": {**CONTRACT["lakehouse"], "catalog": "glue"}}
+        asked, missing = [], type("EntityNotFoundException", (Exception,), {})
+
+        def get_table(DatabaseName, Name):
+            asked.append(f"{DatabaseName}.{Name}")
+            if asked[-1] != self.TABLE:
+                raise missing
+            return {"Table": {"Parameters": {"metadata_location": "s3://synthetic-bucket/tables/x/metadata/00001-a.gz.metadata.json"}}}
+
+        def get_object(Bucket, Key):
+            asked.append(f"{Bucket}/{Key}")
+            return {"Body": io.BytesIO(gzip.compress(json.dumps({"table-uuid": "u", "format-version": 2, "snapshots": []}).encode()))}
+
+        clients = {"glue": types.SimpleNamespace(get_table=get_table, exceptions=types.SimpleNamespace(EntityNotFoundException=missing)),
+                   "s3": types.SimpleNamespace(get_object=get_object)}
+        context = types.SimpleNamespace(contract=platform, client=clients.__getitem__)
+        self.assertEqual(prod_check.catalog_tables(context)(self.TABLE)["table-uuid"], "u")
+        self.assertEqual(asked, [self.TABLE, "synthetic-bucket/tables/x/metadata/00001-a.gz.metadata.json"])
+        self.assertIsNone(prod_check.catalog_tables(context, missing_ok=True)("gold.not_there"))
+        with self.assertRaisesRegex(prod_check.Unfinished, "gold.not_there"):
+            prod_check.catalog_tables(context)("gold.not_there")
 
     def test_property_keeps_the_snapshots_that_carry_it(self):
         code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "property": "foundation.build-source-sha256", "limit": 5})],

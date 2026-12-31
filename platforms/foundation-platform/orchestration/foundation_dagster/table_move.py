@@ -5,14 +5,16 @@ table_move).
 metadata file the catalog in use names now. The bucket has the old one's name, so every address in that file stays right
 (lakehouse_table_copy.rs), and the table's snapshots, branches and tags are there as they are. Asked again it sends the
 files written since and sets each entry to the newer file: until a deployment switches the lanes the catalog in use holds
-the truth, and what a trial wrote at Glue is let go. `table_move_reshape` then drops the columns the contract names and
-writes the rows again without them (spark_maintenance.py `reshape`).
+the truth, and what a trial wrote at Glue is let go. `table_move_reshape` writes the files of a table there again in the
+table's own order (spark_maintenance.py `reshape`), and `table_move_reconcile` asks of the tables there, ahead of its
+day, what the deployment that switches the lanes asks of them first (lakehouse_catalog_reconcile.rs).
 
 Glue answers for a table from its own entry and writes a commit's next metadata file itself, so both are held to the file
 the table was registered by: its answer at once, and what it has written when a later run finds the entry moved on.
 
 It goes with its command, its role and its contract block in the deployment that switches the lanes."""
 
+import base64
 import gzip
 import json
 import os
@@ -25,7 +27,7 @@ from foundation_dagster import collect_lane, maintenance
 
 NAME = "table_move"
 # {the last word of a job's name: its op}. In one repository no op may have a job's name.
-OPS = {"job": f"{NAME}_copy", "reshape": f"{NAME}_change"}
+OPS = {"job": f"{NAME}_copy", "reshape": f"{NAME}_change", "reconcile": f"{NAME}_rehearsal"}
 EVERY = "all"
 CURRENT = "__current"
 # How the name ends that a table is registered under beside its own, for a trial of its change.
@@ -60,13 +62,13 @@ def placed(words, platform):
 
 
 def run_config(args):
-    """launch-run's run config of a run of its `job` (the copy, unless it is the reshape) for its `tables`; ValueError when
+    """launch-run's run config of a run of its `job` (the copy, unless it names another) for its `tables`; ValueError when
     they name none that moves."""
     words = args.get("tables")
     if not isinstance(words, list) or not words or not all(isinstance(each, str) for each in words):
         raise ValueError(f"tables is what {NAME} moves, a list")
     placed(words, collect_lane.contract())
-    return {"ops": {OPS["reshape" if args.get("job") == "reshape" else "job"]: {"config": {"tables": words}}}}
+    return {"ops": {OPS.get(str(args.get("job")), OPS["job"]): {"config": {"tables": words}}}}
 
 
 def run_tags(platform):
@@ -78,13 +80,6 @@ def publisher(command, *arguments, env, **how):
     """The publisher's `command`, under this run's environment and `env`; its log is the step's."""
     program = os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", collect_lane.PUBLISHER)
     return subprocess.run([program, command, *arguments], env=collect_lane.unblank({**os.environ, **env}), check=False, **how)
-
-
-def metadata_at(s3, location):
-    """A table's metadata as the file at `location` holds it."""
-    bucket, _, key = location.removeprefix("s3://").partition("/")
-    held = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
-    return json.loads(gzip.decompress(held) if held.startswith(b"\x1f\x8b") else held)
 
 
 def answered(session, platform, name):
@@ -195,14 +190,14 @@ def told_only(part, held, seen, metadata):
 def move(name, copied, session, glue, s3, platform):
     """Registers one copied table at Glue under `name`: (what its log line says, what is wrong with it)."""
     location = copied["metadata_location"]
-    metadata = metadata_at(s3, location)
+    metadata = collect_lane.metadata_at(s3, location)
     line, wrong = {**copied, "at_glue": name}, []
     if set(copied["differs"]) - OLD_CATALOGS_OWN:
         return line, [f"its file is not what the old catalog says in {copied['differs']}"]
     line["was"] = register(glue, name, location, metadata)
     # A trial's entry has had its change, which is Spark's to write (spark_maintenance.py reshape).
     if line["was"] not in (None, location) and not TRIAL.fullmatch(name):
-        written = metadata_at(s3, line["was"])
+        written = collect_lane.metadata_at(s3, line["was"])
         if location in [each["metadata-file"] for each in written.get("metadata-log") or []]:
             line["written_at_glue"] = otherwise(metadata, written, written=True)
             wrong += [f"what Glue wrote of it is otherwise in {part}" for part in line["written_at_glue"]]
@@ -277,8 +272,19 @@ def others(glue, names):
     return [f"{name}: at Glue, and none of the tables that move" for name in held if name not in names and not TRIAL.fullmatch(name)]
 
 
+def rehearsed(words, platform):
+    """The reconcile at Glue, as the deployment that switches the lanes runs it (infra/aws lakehouse-tables.tf), of those of
+    `words` that have their own name there: whether it ended well. Its own log says what it made."""
+    lakekeeper = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
+    declaration = {**lakekeeper["reconciler"], "warehouse": lakekeeper["warehouse"], "lanes": {}, "operator": "",
+                   "tables": [name for name, table in placed(words, platform).items() if name == table], "drift": "report"}
+    return publisher("reconcile-lakehouse-tables", env={
+        **collect_lane.glue_client(platform),
+        "LAKEHOUSE_RECONCILE_DECLARATION": base64.b64encode(gzip.compress(json.dumps(declaration).encode())).decode()}).returncode == 0
+
+
 def jobs(platform):
-    """Its two jobs."""
+    """Its three jobs."""
     from dagster import job, op
 
     @op(name=OPS["job"], pool=NAME, config_schema={"tables": [str]})
@@ -291,7 +297,7 @@ def jobs(platform):
     def change(context):
         names, held = sorted(placed(context.op_config["tables"], platform)), maintenance.contract()
         invocation = maintenance.run_spark(context, names, platform, held, {
-            **maintenance.plan(names, held), "steps": ["reshape"], "glue": platform["region"], "drops": platform[NAME]["drops"]})
+            **maintenance.plan(names, held), "steps": ["reshape"], "glue": platform["region"]})
         for result in invocation.get_results(implicit_materializations=False):
             context.log.info(f"{NAME}: " + json.dumps({"at_glue": ".".join(result.asset_key.path[1:]), **{
                 step: each.value for step, each in result.metadata.items()}}, ensure_ascii=False))
@@ -299,14 +305,24 @@ def jobs(platform):
         if failed:
             raise collect_lane.deterministic_failure(context, f"not reshaped: {', '.join(failed)}")
 
+    @op(name=OPS["reconcile"], pool=NAME, config_schema={"tables": [str]})
+    def rehearse(context):
+        if not rehearsed(context.op_config["tables"], platform):
+            raise collect_lane.deterministic_failure(context, "the reconcile at AWS Glue refused a table: its log says which")
+
     @job(name=f"{NAME}_job", run_tags=run_tags(platform),
          description="Copies the named tables to AWS Glue's catalog, registers them there and reads them back, by hand.")
     def moved():
         copy_and_register()
 
     @job(name=f"{NAME}_reshape", run_tags=run_tags(platform),
-         description="Writes the named tables at AWS Glue's catalog again without the columns the contract drops, by hand.")
+         description="Writes the named tables' files at AWS Glue's catalog again in the tables' own order, by hand.")
     def reshaped():
         change()
 
-    return [moved, reshaped]
+    @job(name=f"{NAME}_reconcile", run_tags=run_tags(platform),
+         description="Asks of the named tables at AWS Glue's catalog what a deployment asks of them first, by hand.")
+    def reconciled():
+        rehearse()
+
+    return [moved, reshaped, reconciled]

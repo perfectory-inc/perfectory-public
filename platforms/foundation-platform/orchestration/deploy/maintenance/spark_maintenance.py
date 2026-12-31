@@ -196,25 +196,31 @@ def orphan_cleanup(spark, table, plan, now):
                        f"older_than => TIMESTAMP '{older:%Y-%m-%d %H:%M:%S}', prefix_listing => true)")
 
 
+def order_id(spark, table):
+    """The id of the table's sort order, which no table of its metadata names."""
+    held = spark._jvm.org.apache.iceberg.spark.Spark3Util.loadIcebergTable(spark._jsparkSession, quoted(table))
+    return held.sortOrder().orderId()
+
+
 def reshape(spark, table, plan, now):
-    """The columns the plan drops, taken out of the table and out of its files, each written again; refused when what the
-    other columns hold is not what it was. No step of the maintenance: the tables' move asks for it (table_move.py) and
-    takes it away."""
-    held = spark.table(quoted(table)).columns
-    kept = ", ".join(f"`{name}`" for name in held if name not in plan["drops"])
+    """Every file of the table written again in the table's own order, which a change of it leaves the files out of; refused
+    when the rows are not what they were. A table whose files are all in it is passed over, so a run cut short is asked
+    again. No step of the maintenance: the tables' move asks for it (table_move.py) and takes it away."""
+    order = order_id(spark, table)
+    if not rows(spark, f"SELECT 1 FROM {quoted(table)}.data_files WHERE sort_order_id IS DISTINCT FROM {order} LIMIT 1"):
+        return [{"in_order": order}]
+    columns = ", ".join(f"`{name}`" for name in spark.table(quoted(table)).columns)
 
     def summed():
         return rows(spark, "SELECT count(*) AS held, CAST(sum(CAST(xxhash64("
-                           f"{kept}) AS DECIMAL(38, 0))) AS STRING) AS hashed FROM {quoted(table)}")
+                           f"{columns}) AS DECIMAL(38, 0))) AS STRING) AS hashed FROM {quoted(table)}")
 
-    before, dropped = summed(), [name for name in held if name in plan["drops"]]
-    for name in dropped:
-        spark.sql(f"ALTER TABLE {quoted(table)} DROP COLUMN `{name}`")
-    made = rows(spark, f"CALL {CATALOG}.system.rewrite_data_files(table => '{table}', options => map('rewrite-all', 'true', "
-                       f"'target-file-size-bytes', '{plan['compaction']['target-file-size-bytes']}'))")
+    before = summed()
+    made = rows(spark, f"CALL {CATALOG}.system.rewrite_data_files(table => '{table}', strategy => 'sort', options => map("
+                       f"'rewrite-all', 'true', 'target-file-size-bytes', '{plan['compaction']['target-file-size-bytes']}'))")
     if summed() != before:
-        raise RuntimeError(f"the columns left held {before} before {dropped} were dropped, and do not now")
-    return [{"dropped": dropped, **before[0]}, *made]
+        raise RuntimeError(f"the rows were {before} before they were written in order {order}, and are not now")
+    return [{"order": order, **before[0]}, *made]
 
 
 STEPS = {
