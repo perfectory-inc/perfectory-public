@@ -8,11 +8,11 @@
 //! nothing. One who left and may still come back is not asked for: until then what is theirs is only not seen.
 //!
 //! Then, whoever left, every listing whose newest version was closed longer ago than the store's kept kind's days
-//! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`, its versions with it. Before all of it, the erasure run asks
-//! `erase-owner --photos`, which changes nothing, for the photo keys only those listings name
-//! (`listing.photos_past_retention`) and those the erased members uploaded that no listing names
-//! (`listing.photos_of_no_listing`), and deletes them from the photo store and its copy, so a run that fails between
-//! leaves the listings and the uploads for the next run.
+//! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`, its versions with it, and so do the
+//! erased members' photo uploads and anyone's older than a listing is written for ([`unnamed_days`]), through
+//! `listing.photo_uploads_let_go`. Each writes the photos it named to `listing.photo_leaving` as it goes. The erasure run
+//! then asks `erase-owner --photos` for those of them that no row names any more, deletes their files from the photo
+//! store and its copy, and says so with `erase-owner --photos-left`; one that fails between leaves them for the next.
 //!
 //! Last, every report decided longer ago than the reports' kept kind's days (`dispute_record`) leaves with its
 //! decision through `listing.listing_reports_past_retention`, and so does every report still waiting
@@ -36,6 +36,7 @@ use crate::{
         store::{commit_in, load_to_write, Listing, Write},
         write::ended_by_program,
     },
+    photo::unnamed_days,
 };
 
 /// `erase-owner`'s settings.
@@ -49,13 +50,16 @@ pub struct EraseSettings {
     /// run passes: [`EXPIRES`] and [`REPORTS_EXPIRE`], each at most once and nothing else.
     #[arg(long = "keep", value_parser = kept)]
     pub keep: Vec<(String, u16)>,
-    /// Print only the photo keys the listings past their period alone name, and those the members uploaded that no
-    /// listing names, as one JSON list, and change nothing.
-    #[arg(long)]
+    /// Print only the photo keys whose files are to be deleted, those that left with the last row that named them, as one
+    /// JSON list, and change nothing.
+    #[arg(long, conflicts_with = "members")]
     pub photos: bool,
+    /// Forget the photo keys of the JSON list on standard input, whose files are deleted, and print how many they were.
+    #[arg(long, conflicts_with_all = ["members", "photos"])]
+    pub photos_left: bool,
     /// Print only the photo keys a version the public sees names (the photos whose markers stay), as one JSON list,
     /// and change nothing: the erasure run deletes every other marker after it closes and deletes listings.
-    #[arg(long, conflicts_with_all = ["members", "photos"])]
+    #[arg(long, conflicts_with_all = ["members", "photos", "photos_left"])]
     pub shown_photos: bool,
     /// The members erased; none on a day with no erasing, when the run only ends the listings past their period.
     pub members: Vec<Uuid>,
@@ -147,7 +151,7 @@ async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> an
 ///
 /// Past it is every listing closed
 /// longer ago than [`EXPIRES`]' days in `keep`, every report decided, or filed and never decided, longer ago than
-/// [`REPORTS_EXPIRE`]' days, and the members' photo uploads.
+/// [`REPORTS_EXPIRE`]' days, the members' photo uploads, and anyone's asked for [`unnamed_days`] ago.
 ///
 /// # Errors
 /// `keep` does not name both kinds once and nothing else, or the store refuses a read or a write (a second run finishes
@@ -196,11 +200,12 @@ pub async fn erase_owners(
             erased.already_closed += 1;
         }
     }
-    sqlx::query("SELECT listing.photo_uploads_ended($1)")
+    sqlx::query("SELECT listing.photo_uploads_let_go($1, $2)")
         .bind(&members)
+        .bind(i32::from(unnamed_days()?))
         .execute(pool)
         .await
-        .context("ending the photo uploads")?;
+        .context("letting the photo uploads go")?;
     let expired: Vec<Uuid> = sqlx::query_scalar("SELECT listing.listings_past_retention($1)")
         .bind(i32::from(days))
         .fetch_all(pool)
@@ -216,47 +221,47 @@ pub async fn erase_owners(
     Ok(erased)
 }
 
-/// The photo keys only the listings past [`EXPIRES`]' days in `keep` name, sorted; changes nothing.
-///
-/// # Errors
-/// `keep` names another kind or one twice, or no [`EXPIRES`], or the store refuses the read.
-pub async fn photos_past_retention(
-    pool: &PgPool,
-    keep: &[(String, u16)],
-) -> anyhow::Result<Vec<String>> {
-    let days = expiry_days(keep, EXPIRES)?;
-    sqlx::query_scalar("SELECT listing.photos_past_retention($1)")
-        .bind(i32::from(days))
-        .fetch_one(pool)
-        .await
-        .context("reading the photos of the listings past their period")
-}
-
-/// The photo keys `members` uploaded that no listing names and no one else uploaded, sorted; changes nothing.
+/// The photo keys whose files are to be deleted, sorted: a row that named each left, and none names it now. Changes
+/// nothing.
 ///
 /// # Errors
 /// The store refuses the read.
-pub async fn photos_of_no_listing(pool: &PgPool, members: &[Uuid]) -> anyhow::Result<Vec<String>> {
-    sqlx::query_scalar("SELECT listing.photos_of_no_listing($1)")
-        .bind(members)
-        .fetch_one(pool)
+pub async fn photos_leaving(pool: &PgPool) -> anyhow::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT photo FROM listing.photo_to_delete ORDER BY photo")
+        .fetch_all(pool)
         .await
-        .context("reading the members' photos of no listing")
+        .context("reading the photos that leave")
+}
+
+/// Forgets `photos`, whose files are deleted: how many of them were to be.
+///
+/// # Errors
+/// The store refuses the write.
+pub async fn photos_left(pool: &PgPool, photos: &[String]) -> anyhow::Result<u64> {
+    let left = sqlx::query("DELETE FROM listing.photo_leaving WHERE photo = ANY($1)")
+        .bind(photos)
+        .execute(pool)
+        .await
+        .context("forgetting the photos that left")?;
+    Ok(left.rows_affected())
 }
 
 /// Runs `erase-owner`: connects as the eraser and closes the members' listings and deletes the listings past their
-/// period; with `--photos`, reads only the photo keys that leave with them.
+/// period, or does only what one of the photo flags of `settings` says.
 ///
 /// # Errors
-/// The store does not connect, or [`erase_owners`] fails.
+/// The store does not connect, standard input is not a list of photos, or what it runs fails.
 pub async fn run(settings: &EraseSettings) -> anyhow::Result<serde_json::Value> {
     let pool = PgPool::connect(&settings.database_url)
         .await
         .context("the listing store does not connect")?;
     if settings.photos {
-        let mut photos = photos_past_retention(&pool, &settings.keep).await?;
-        photos.extend(photos_of_no_listing(&pool, &settings.members).await?);
-        return Ok(json!(photos));
+        return Ok(json!(photos_leaving(&pool).await?));
+    }
+    if settings.photos_left {
+        let photos: Vec<String> = serde_json::from_reader(std::io::stdin())
+            .context("standard input is not a JSON list of photos")?;
+        return Ok(json!(photos_left(&pool, &photos).await?));
     }
     if settings.shown_photos {
         let mut reads = pool.acquire().await?;
@@ -284,7 +289,7 @@ mod tests {
         assert_eq!(
             expiry_days(&keep(&[(EXPIRES, 183)]), EXPIRES).ok(),
             Some(183),
-            "the photos read needs only the listings' kind"
+            "each kind is asked for apart"
         );
         assert!(expiry_days(&[], EXPIRES).is_err(), "missing");
         assert!(

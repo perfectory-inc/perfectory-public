@@ -4,9 +4,10 @@
 //! `listing_photo_upload`), puts the file there, and confirms it; the confirm copies it to the key of its bytes
 //! (`listing_photo`), which a listing the member writes then names in `photos` ([`put_up`]). The PUT signs the file's
 //! SHA-256 (`x-amz-checksum-sha256`) and its size, so the store refuses any other bytes, and its type; a member asks for
-//! so many in a day. The confirm reads back the hash the PUT signed, the type and the size, copies, and writes down
-//! which photo the upload became. Nothing is deleted here: the bucket's lifecycle expires the upload key after a day, and only the
-//! erasure run deletes a photo. The service's keys are the R2 credential vendor's, on the photo prefixes alone
+//! so many in a day. The confirm reads back the hash the PUT signed, the type and the size, writes down which photo the
+//! upload became, and copies it there. Nothing is deleted here: the bucket's lifecycle expires the upload key after a
+//! day, and the erasure run a photo that no listing's version names nor an upload of the last `unnamed_days`
+//! (`crate::erase`). The service's keys are the R2 credential vendor's, on the photo prefixes alone
 //! (`listing_api.photos` of the AWS contract), minted for an hour and asked again before they expire.
 //!
 //! A photo is seen at the parcel edge's display sizes, never as the file it was put as: of a listing everyone sees while
@@ -18,6 +19,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroU16,
     sync::Arc,
     time::Duration,
 };
@@ -73,6 +75,23 @@ struct Rules {
     url_seconds: u32,
     /// How many uploads one member asks for in 24 hours.
     per_member_per_day: i64,
+    /// How long an upload no listing names is kept.
+    unnamed_days: NonZeroU16,
+}
+
+impl Rules {
+    fn load() -> anyhow::Result<Self> {
+        serde_json::from_value(schema()?["x-listing"]["photo_upload"].clone())
+            .context("config/listing.contract.json has no x-listing.photo_upload")
+    }
+}
+
+/// How many days an upload that no listing names is kept.
+///
+/// # Errors
+/// The contract lacks the rules.
+pub fn unnamed_days() -> anyhow::Result<u16> {
+    Ok(Rules::load()?.unnamed_days.get())
 }
 
 /// Where photos are put and what they may be.
@@ -125,8 +144,7 @@ impl Photos {
         endpoint: &str,
         credentials: impl ProvideCredentials + 'static,
     ) -> anyhow::Result<Self> {
-        let rules: Rules = serde_json::from_value(schema()?["x-listing"]["photo_upload"].clone())
-            .context("config/listing.contract.json has no x-listing.photo_upload")?;
+        let rules = Rules::load()?;
         let naming: Value =
             serde_json::from_str(NAMING).context("config/naming.contract.json is not JSON")?;
         let form = |name: &str| {
@@ -436,6 +454,8 @@ pub async fn counted(
 /// Refuses `fields` when they name a photo that neither `member` uploaded nor a version of `listing` (none for a new
 /// one) has.
 ///
+/// The uploads they name are held until `reads`' transaction ends, so the erasure run lets none go meanwhile.
+///
 /// # Errors
 /// They name one, or the store refuses the read.
 pub async fn put_up(
@@ -445,12 +465,15 @@ pub async fn put_up(
     fields: &Fields,
 ) -> Answer<()> {
     let unknown: Vec<i64> = sqlx::query_scalar(
-        "SELECT named.place \
-         FROM jsonb_array_elements_text(coalesce($3::jsonb, '[]')) WITH ORDINALITY AS named (photo, place) \
-         WHERE NOT EXISTS (SELECT FROM listing.photo_upload u WHERE u.member_id = $1 AND u.photo = named.photo) \
-           AND named.photo NOT IN (SELECT jsonb_array_elements_text(v.body->'photos') \
-                                   FROM listing.listing_version v WHERE v.listing_id = $2) \
-         ORDER BY named.place",
+        "WITH named AS (SELECT * FROM jsonb_array_elements_text(coalesce($3::jsonb, '[]')) \
+                        WITH ORDINALITY AS named (photo, place)), \
+              uploaded AS (SELECT photo FROM listing.photo_upload \
+                           WHERE member_id = $1 AND photo IN (SELECT photo FROM named) FOR KEY SHARE) \
+         SELECT place FROM named \
+         WHERE photo NOT IN (SELECT photo FROM uploaded) \
+           AND photo NOT IN (SELECT jsonb_array_elements_text(v.body->'photos') \
+                             FROM listing.listing_version v WHERE v.listing_id = $2) \
+         ORDER BY place",
     )
     .bind(member)
     .bind(listing)
@@ -836,6 +859,20 @@ pub(crate) async fn confirm(
         return Err(Reason::UploadUnlike.into());
     };
     let key = photos.photo_key(&hash, format);
+    // Not when it is asked for: anyone may name a hash, and its bytes in the store are what say they have the file. And
+    // before the copy: whatever fails here, a row tells the erasure run of the file. One that run is deleting is no one's
+    // until it is gone.
+    let named = sqlx::query(
+        "UPDATE listing.photo_upload SET photo = $2 \
+         WHERE upload_id = $1 AND NOT EXISTS (SELECT FROM listing.photo_to_delete WHERE photo = $2)",
+    )
+    .bind(upload_id)
+    .bind(&key)
+    .execute(&state.pool)
+    .await?;
+    if named.rows_affected() == 0 {
+        return Err(Reason::PhotoLeaving.into());
+    }
     // The key is its bytes': one already there is this file, and a copy racing this one writes the same bytes.
     match client.head_object().bucket(bucket).key(&key).send().await {
         Ok(_) => {}
@@ -855,12 +892,6 @@ pub(crate) async fn confirm(
         }
         Err(error) => return Err(failed("reading a photo's key", error)),
     }
-    // Not when it is asked for: anyone may name a hash, and its bytes in the store are what say they have the file.
-    sqlx::query("UPDATE listing.photo_upload SET photo = $2 WHERE upload_id = $1")
-        .bind(upload_id)
-        .bind(&key)
-        .execute(&state.pool)
-        .await?;
     Ok(Json(Photo { key }))
 }
 

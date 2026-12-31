@@ -118,13 +118,27 @@ class TheStores(unittest.TestCase):
             privacy.erase_owners(["m1", "m2"], "postgres://x", days,
                                  run=lambda *_, **__: type("Done", (), {"returncode": 1, "stdout": "", "stderr": "no"}))
 
-    def test_the_photos_are_named_first_and_the_store_is_not_changed(self):
-        def run(command, **_):
-            self.assertEqual(command[2:], ["--photos", "--keep", "listing_advertisement=183", "m1"])
-            return type("Done", (), {"returncode": 0, "stdout": '["media/listing-photo/sha256/a.jpg"]\n', "stderr": ""})
+    def test_the_photos_that_left_are_asked_for_and_told_once_deleted(self):
+        keys = ["media/listing-photo/sha256/a.jpg"]
 
-        self.assertEqual(privacy.listing_photos(["m1"], "postgres://x", {"listing_advertisement": 183}, run=run),
-                         ["media/listing-photo/sha256/a.jpg"])
+        def run(command, input, **_):
+            [asked] = command[2:]
+            answer = {"--photos": keys, "--photos-left": len(json.loads(input or "[]"))}[asked]
+            return type("Done", (), {"returncode": 0, "stdout": f"{json.dumps(answer)}\n", "stderr": ""})
+
+        self.assertEqual(privacy.listing_photos("postgres://x", run=run), keys)
+        self.assertEqual(privacy.photos_left(keys, "postgres://x", run=run), 1)
+
+    def test_a_store_that_does_not_answer_or_names_no_photo_loses_none(self):
+        def said(code, out):
+            return lambda *_, **__: type("Done", (), {"returncode": code, "stdout": out, "stderr": "no"})
+
+        for code, out in ((1, ""), (0, "")):
+            with self.assertRaises((RuntimeError, ValueError)):
+                privacy.listing_photos("postgres://x", run=said(code, out))
+        session, none = mock.Mock(), privacy.listing_photos("postgres://x", run=said(0, "[]\n"))
+        privacy.delete_photos(session, privacy.collect_lane.contract(), none, "run")
+        self.assertEqual(session.mock_calls, [])
 
     def test_photos_are_deleted_in_batches_and_a_refusal_fails_the_run(self):
         class Store:
@@ -341,8 +355,10 @@ class DefinedWithTheMemberService(unittest.TestCase):
                    "young": {"member_id": "young", "waiting": True, "restored": True, "papers": 1},
                    "back": {"member_id": "back", "returned": True, "restored": False}}
         order = {"erase_now": ["asked"], "ordered_by": "github:9", "reason": "they asked"}
+        [prefix] = privacy.photo_prefixes(platform)
+        photos = [f"{prefix}a.jpg", "media/images/an-old-sites.jpg"]
 
-        def run(answers, config, ledger=FakeS3):
+        def run(answers, config, ledger=FakeS3, refused=None, unread=None):
             s3, asked = ledger([f"{LEDGER['requests_prefix']}{member}/1.json" for member in answers]), {}
             session = mock.Mock()
             session.client.side_effect = lambda name: {"s3": s3}.get(name, mock.Mock(spec=[]))
@@ -351,21 +367,32 @@ class DefinedWithTheMemberService(unittest.TestCase):
                 asked["erase"] = (members, given)
                 return answers
 
-            def listing_photos(members, *_):
-                asked["photos"] = members
-                return []
-
             def erase_owners(members, *_):
                 asked["listings"] = members
                 return {"listings_closed": 2, "listings_expired": 0, "reports_expired": 0}
+
+            def listing_photos(_url):
+                self.assertIn("listings", asked, "the rows leave before the files they named")
+                if unread:
+                    raise RuntimeError(unread)
+                return photos
+
+            def delete_photos(_session, _platform, keys, _run):
+                if refused:
+                    raise RuntimeError(refused)
+                asked["photos"] = keys
+
+            def photos_left(keys, _url):
+                self.assertIn("photos", asked, "a photo is forgotten once its file is deleted")
+                asked["forgotten"] = keys
 
             def delete_users(_client, _platform, subjects):
                 asked["zitadel"] = subjects
 
             with fake_boto3(), mock.patch.object(privacy.collect_lane, "database_url", lambda *_: "postgres://x"), mock.patch.multiple(
-                    privacy, listing_photos=listing_photos,
+                    privacy, listing_photos=listing_photos, delete_photos=delete_photos, photos_left=photos_left,
                     erase_members=erase_members, erase_owners=erase_owners, delete_users=delete_users,
-                    delete_stale_markers=lambda *_: 0), mock.patch.object(dagster.DagsterLogManager, "info") as said:
+                    purge=lambda *_: None, delete_stale_markers=lambda *_: 0), mock.patch.object(dagster.DagsterLogManager, "info") as said:
                 sys.modules["boto3"].Session.return_value = session
                 try:
                     done = erasure(dagster.build_asset_context(asset_config=config)).metadata
@@ -379,9 +406,10 @@ class DefinedWithTheMemberService(unittest.TestCase):
         self.assertIn("never asked to leave", done)
         self.assertEqual(asked, {})
         done, asked, written = run(answers, order)
-        self.assertEqual(asked, {"erase": (["asked", "back", "old", "young"], order),
-                                 "photos": ["asked", "old"], "listings": ["asked", "old"], "zitadel": ["1", "2"]},
+        self.assertEqual(asked, {"erase": (["asked", "back", "old", "young"], order), "listings": ["asked", "old"],
+                                 "photos": photos[:1], "forgotten": photos, "zitadel": ["1", "2"]},
                          "one who may come back, and one who did, keep their photos, listings and sign-in")
+        self.assertEqual((done["photos_deleted"], done["photos_elsewhere"]), (1, 1))
         self.assertEqual(written, [f"{LEDGER['results_prefix']}{member}.json" for member in ("asked", "old")])
         self.assertEqual({key: done[key] for key in ("due", "erased", "results_written", "failed", "members_waiting",
                                                      "members_returned", "restored", "papers_at_once")},
@@ -390,6 +418,10 @@ class DefinedWithTheMemberService(unittest.TestCase):
         self.assertEqual(counts, [done], "one line of counts, and no id")
         done, _asked, _written = run({}, {**order, "erase_now": []})
         self.assertEqual(counts[0]["due"], 0, "a run with nobody to erase says so")
+        done, asked, _written = run({}, {**order, "erase_now": []}, refused="no photo was deleted")
+        self.assertEqual((done, "forgotten" in asked), ("no photo was deleted", False), "the next run deletes them")
+        done, asked, _written = run({}, {**order, "erase_now": []}, unread="the store did not answer")
+        self.assertEqual((done, "photos" in asked), ("the store did not answer", False), "no file goes on a guess")
 
         class Forgetful(FakeS3):
             def put_object(self, **_):
