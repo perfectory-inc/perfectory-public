@@ -744,6 +744,7 @@ async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> a
         contract("silver.court_auction_survey")?,
         contract("silver.court_auction_survey_property")?,
         contract("silver.court_auction_appraisal")?,
+        contract("silver.court_auction_appraisal_report")?,
         contract("silver.court_auction_case_filing")?,
         contract("silver.court_auction_case_delivery")?,
         contract("silver.court_auction_survey_tenant")?,

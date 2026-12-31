@@ -2809,6 +2809,7 @@
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": [
+          "bronze/source=courtauctiongokr__appraisal_report/",
           "bronze/source=courtauctiongokr__case_appraisal/",
           "bronze/source=courtauctiongokr__case_detail/",
           "bronze/source=courtauctiongokr__case_filing/",
