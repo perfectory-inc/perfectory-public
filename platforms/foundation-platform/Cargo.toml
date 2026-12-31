@@ -19,6 +19,7 @@ members = [
     "crates/catalog/catalog-infrastructure",
     "crates/technical/outbound-http-infrastructure",
     "crates/technical/foundation-provider-pace",
+    "crates/technical/foundation-serving-files",
     "crates/technical/foundation-shapefile",
     "crates/technical/foundation-media-originals",
     "crates/technical/foundation-disposable-database",
