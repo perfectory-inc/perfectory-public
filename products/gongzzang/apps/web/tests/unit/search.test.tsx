@@ -5,6 +5,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSearch } from "@/lib/search/use-search";
+import { said } from "../show";
 
 const answer = (q: string) => ({
   lots: [{ pnu: "9999900101100120003", place_id: "p1", label: `${q} 1`, matched: "exact" }],
@@ -42,7 +43,10 @@ async function type(states: string[], pause: number) {
     await wait(pause);
   }
 }
-const shown = () => search.current.found?.lots.map(({ label }) => label);
+const shown = () => {
+  const found = said(search.current.found);
+  return typeof found === "object" ? found.lots.map(({ label }) => label) : found;
+};
 
 it("글자를 조합하는 동안 덜 된 낱자로는 묻지 않고, 새로 물으면 앞 물음을 끊어요", async () => {
   await type(["ㄱ", "가", "갓", "가사", "가상", "가상ㄷ", "가상도", "가상동"], 350);

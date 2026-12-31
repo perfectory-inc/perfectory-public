@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { parcelBuildingsQuery } from "@/features/parcel";
+import { useAside } from "@/lib/aside";
 import type { Listing } from "@/lib/listings/platform";
 import { isPart, isUnit, type Space } from "@/lib/listings/schema";
 import { type UnitWords, useUnitWords } from "@/lib/listings/units";
@@ -20,10 +21,7 @@ export function useOfferedParts(
 ): (of: readonly Space[]) => readonly Offered[] {
   const words = useUnitWords();
   const named = spaces.find(isUnit);
-  const register = useQuery({
-    ...parcelBuildingsQuery(named?.pnu ?? ""),
-    enabled: named !== undefined,
-  }).data;
+  const register = useAside(useRead(named ? parcelBuildingsQuery(named.pnu) : null), "register");
   const lines = register ? linesOf(register, words.floorText) : [];
   return (of) => {
     const units = of.filter(isUnit);

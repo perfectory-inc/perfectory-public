@@ -17,9 +17,11 @@ import {
   TextField,
   toast,
 } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useAside } from "@/lib/aside";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { useMembership } from "../frame/member";
 
@@ -37,8 +39,8 @@ export function useAlias(
   const t = useTranslations("me.alias");
   const suspended = useMembership()?.state === "suspended";
   const [asking, setAsking] = useState(false);
-  const { data } = useQuery({ ...myAliasOptions(), enabled: shown });
-  if (!shown || !data || data.of_business !== (whose === "business")) {
+  const alias = useAside(useRead(shown ? myAliasOptions() : null), "alias");
+  if (!alias || alias.of_business !== (whose === "business")) {
     return { row: null, ask: undefined };
   }
   return {
@@ -46,7 +48,7 @@ export function useAlias(
       <ListRow
         icon="chat"
         title={t(`title.${whose}`)}
-        note={data.name ?? t("none")}
+        note={alias.name ?? t("none")}
         {...(!suspended && { onPress: () => setAsking(true) })}
       />
     ),
@@ -55,7 +57,7 @@ export function useAlias(
           title: t(`ask.${whose}`),
           description: t("ask.what"),
           onClose: () => setAsking(false),
-          children: <Change now={data} onDone={() => setAsking(false)} />,
+          children: <Change now={alias} onDone={() => setAsking(false)} />,
         }
       : undefined,
   };

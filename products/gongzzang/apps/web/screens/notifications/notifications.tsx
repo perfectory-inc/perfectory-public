@@ -14,15 +14,15 @@ import {
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useReadNotifications } from "@/lib/data/notifications";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
-import { Failed } from "../find/listing-list";
 import { MapBoard } from "../frame/map-board";
+import { lostCard } from "../frame/read-panel";
 import { useWayOut } from "../me/way-out";
 import { placeOf, useSaid } from "./said";
 import { groupOf, useWhen } from "./when";
@@ -45,34 +45,44 @@ export function NotificationsScreen(): React.ReactElement {
 function NotificationsPanel() {
   const t = useTranslations("notifications");
   const wayOut = useWayOut(undefined, ROUTES.listings.index);
-  const news = useQuery(notificationsOptions({ query: { limit: MOST } }));
+  const news = useRead(notificationsOptions({ query: { limit: MOST } }));
   const read = useReadNotifications();
   const readAll = () =>
     read.mutate(null, { onError: () => toast(t("readFailed"), { done: false }) });
-  const all = news.data ?? [];
   const now = Date.now();
-  const items: PanelCard[] = news.isLoadingError
-    ? [{ id: "failed", children: <Failed of={news.error} again={() => void news.refetch()} /> }]
-    : all.length === 0
-      ? [{ id: "none", children: <Result title={t("none")} description={t("noneWhat")} /> }]
-      : GROUPS.flatMap((group) => {
-          const of = all.filter(({ created_at }) => groupOf(created_at, now) === group);
-          return of.length === 0
-            ? []
-            : [{ id: group, children: <Group title={t(`group.${group}`)} of={of} now={now} /> }];
-        });
+  const { fresh, ...cards } = news.match<{
+    fresh: boolean;
+    loading?: boolean;
+    items: PanelCard[];
+  }>({
+    waiting: () => ({ fresh: false, loading: true, items: [] }),
+    lost: (lost) => ({ fresh: false, items: [lostCard(lost)] }),
+    read: (all) => ({
+      fresh: all.some(({ read_at }) => read_at === null),
+      items:
+        all.length === 0
+          ? [{ id: "none", children: <Result title={t("none")} description={t("noneWhat")} /> }]
+          : GROUPS.flatMap((group) => {
+              const of = all.filter(({ created_at }) => groupOf(created_at, now) === group);
+              const title = t(`group.${group}`);
+              return of.length === 0
+                ? []
+                : [{ id: group, children: <Group title={title} of={of} now={now} /> }];
+            }),
+    }),
+  });
   return (
     <Panel
       title={t("title")}
       {...wayOut}
       actions={
-        all.some(({ read_at }) => read_at === null) && (
+        fresh && (
           <TextButton size="body-small" color="neutral" onPress={readAll}>
             {t("readAll")}
           </TextButton>
         )
       }
-      cards={{ title: t("lastYear"), loading: news.isPending, items }}
+      cards={{ title: t("lastYear"), ...cards }}
     />
   );
 }

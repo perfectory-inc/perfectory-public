@@ -13,19 +13,22 @@ import {
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useKept } from "@/lib/data/interests";
+import { type Kept, useKept } from "@/lib/data/interests";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { useRecentListings } from "@/stores/recent";
-import { Failed } from "../find/listing-list";
 import { MapBoard } from "../frame/map-board";
+import { lostCard } from "../frame/read-panel";
 import { useOnMap } from "../frame/use-on-map";
 import { useKeptComplexes } from "./kept-complexes";
 import { useListingRows } from "./listing-rows";
 
 const SEES = ["listing", "complex", "recent"] as const;
 type See = (typeof SEES)[number];
-type Kept = ReturnType<typeof useKept>;
+const NOTHING: Kept = { now: [], ids: [] };
+/** 아는 만큼만. 못 읽은 것은 그 목록의 자리에서 말해요. */
+const known = (kept: ReturnType<typeof useKept>) =>
+  kept.match<Kept>({ waiting: () => NOTHING, lost: () => NOTHING, read: (all) => all });
 
 /** `/me/bookmarks`: 관심. 담은 매물과 담은 산업단지, 그리고 옆 메뉴가 없는 휴대폰에서는 최근 본 매물까지. */
 export function KeptScreen(): React.ReactElement {
@@ -54,17 +57,15 @@ function KeptPanel() {
   // 셋을 오가도 뺀 것이 제자리에 남게, 담은 것은 판이 들고 있어요.
   const kept = { listing: useKept("listing"), complex: useKept("industrial_complex") };
   const recent = useRecentListings((state) => state.listings);
+  const [ofListings, ofComplexes] = [known(kept.listing), known(kept.complex)];
   const listings = useListingRows(
-    see === "listing" ? kept.listing.ids : see === "recent" ? recent.map(({ id }) => id) : [],
-    see === "listing" ? kept.listing.now : [],
+    see === "listing" ? ofListings.ids : see === "recent" ? recent.map(({ id }) => id) : [],
+    see === "listing" ? ofListings.now : [],
   );
-  const complexes = useKeptComplexes(
-    see === "complex" ? kept.complex.ids : [],
-    see === "complex" ? kept.complex.now : [],
-  );
+  const complexes = useKeptComplexes(see === "complex" ? ofComplexes : NOTHING);
   useOnMap(
     see === "complex"
-      ? { listings: [], complexes: kept.complex.now, settled: true }
+      ? { listings: [], complexes: ofComplexes.now, settled: true }
       : { listings: listings.dots, complexes: [], settled: listings.settled },
   );
 
@@ -84,26 +85,24 @@ function KeptPanel() {
       <Result title={t(`none.${see}`)} description={t(`noneWhat.${see}`)} action={action} />
     ),
   });
-  const bodyOf = ({ read, ids, now }: Kept, rows: readonly PanelCard[]) => {
-    const items = read.isLoadingError
-      ? [{ id: "failed", children: <Failed of={read.error} again={() => void read.refetch()} /> }]
-      : ids.length === 0
-        ? [none(find(see === "complex" ? "complex" : undefined))]
-        : [...rows];
-    const count = now.length;
-    return {
-      title: count > 0 ? t(`count.${see}`, { count }) : t(`some.${see}`),
-      loading: read.isPending,
-      items,
-    };
-  };
-  const cards: NonNullable<PanelProps["cards"]> =
+  type Cards = NonNullable<PanelProps["cards"]>;
+  const title = t(`some.${see}`);
+  const cards: Cards =
     see === "recent"
-      ? {
-          title: t("some.recent"),
-          items: recent.length > 0 ? [...listings.rows] : [none(find())],
-        }
-      : bodyOf(kept[see], see === "listing" ? listings.rows : complexes);
+      ? { title, items: recent.length > 0 ? [...listings.rows] : [none(find())] }
+      : kept[see].match<Cards>({
+          waiting: () => ({ title, loading: true, items: [] }),
+          lost: (lost) => ({ title, items: [lostCard(lost)] }),
+          read: ({ ids, now: { length: count } }) => ({
+            title: count > 0 ? t(`count.${see}`, { count }) : title,
+            items:
+              ids.length === 0
+                ? [none(find(see === "complex" ? "complex" : undefined))]
+                : see === "listing"
+                  ? listings.rows
+                  : complexes,
+          }),
+        });
 
   return (
     <Panel

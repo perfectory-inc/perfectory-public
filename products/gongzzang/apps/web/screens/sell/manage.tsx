@@ -19,6 +19,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useAside, useAsides } from "@/lib/aside";
 import { firstLacking, type Step } from "@/lib/listings/answers";
 import type { MemberAction, MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
@@ -30,11 +31,11 @@ import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
 import { Inquiry } from "../inquiry";
-import { useBusiness } from "../me/use-business";
+import { useMemberships } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { Answered } from "./answered";
 import { CoBrokerage, Entrust, StillOffered, useDealOf } from "./brokered";
-import { usePeople } from "./in-charge";
+import { representedIn, usePeople } from "./in-charge";
 import { lacksAdvertised } from "./missing";
 import {
   mainOf,
@@ -273,9 +274,12 @@ function By({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell.manage");
   const router = useRouter();
   const { organization_id, owner_member_id } = held.state;
-  const { memberships } = useBusiness();
-  const mine = memberships.find(({ organization: of }) => of.organization_id === organization_id);
-  const person = usePeople(mine ? [mine.organization] : []).get(owner_member_id ?? "");
+  const mine = (useAside(useMemberships(), "memberships") ?? []).filter(
+    ({ organization }) => organization.organization_id === organization_id,
+  );
+  const person = useAsides(usePeople(mine), "people")
+    .flatMap((people = []) => people)
+    .find(({ member_id }) => member_id === owner_member_id);
   if (!person) return null;
   return (
     <PanelSection>
@@ -284,7 +288,7 @@ function By({ held }: { readonly held: MyListing }) {
           name={t("by")}
           title={person.called}
           note={person.does}
-          {...(mine?.role === "representative" && {
+          {...(representedIn(mine).length > 0 && {
             onPress: () => router.push(ROUTES.me.listingHandOver(held.listing.listing_id) as Route),
           })}
         />

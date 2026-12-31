@@ -18,13 +18,16 @@ import {
   Stepper,
   Text,
 } from "@perfectory/ui";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import * as z from "zod/mini";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
+import { dongQuery, parcelAddress } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { useAside } from "@/lib/aside";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
 import { leftIn } from "@/lib/kept";
 import { BLANK as NOTHING_SAID } from "@/lib/listings/answers";
@@ -34,7 +37,7 @@ import type { MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { lotOf } from "@/lib/listings/said";
-import { type Answers, CATEGORIES, ofCategory } from "@/lib/listings/schema";
+import { type Answers, CATEGORIES, ofCategory, type Place } from "@/lib/listings/schema";
 import { parcelPlaceQuery, placeOf } from "@/lib/parcels/place";
 import { ROUTES } from "@/lib/routes";
 import { useSellOut, useWayOut } from "../me/way-out";
@@ -117,6 +120,15 @@ async function groundOf(client: QueryClient, { places, category }: Answers) {
   };
 }
 
+/** 고른 땅의 지번 주소. 동네 이름을 못 읽으면 보내지 않아요: 지번만으로는 어느 땅인지 몰라요. */
+async function addressOf(client: QueryClient, { pnu, label }: Place, mountain: string) {
+  const dong = await client.fetchQuery(dongQuery(pnu)).catch((error: unknown) => {
+    if (label) return null;
+    throw error;
+  });
+  return (!dong && label) || parcelAddress(pnu, dong?.full_name, mountain);
+}
+
 /** 토지는 팔고 나서 빌려 쓰지 않아요. */
 const howOf = ({ answers, how }: Give): How | null => (answers.category === "land" ? "plain" : how);
 
@@ -124,16 +136,21 @@ const howOf = ({ answers, how }: Give): How | null => (answers.category === "lan
 async function siteOf(
   client: QueryClient,
   give: Give,
-  address: string,
+  mountain: string,
   before: DealConditions | undefined,
 ): Promise<DealConditions> {
   const { answers, leave, deposit, rent } = give;
-  const { category, sale_price_krw } = answers;
+  const {
+    category,
+    sale_price_krw,
+    places: [first],
+  } = answers;
   if (!category) return {};
   const inside = before?.complex?.inside ?? "unknown";
   const ground = before?.site
     ? { place_ids: before.site.place_ids, inside }
     : await groundOf(client, answers);
+  const address = before?.site?.address ?? (first ? await addressOf(client, first, mountain) : "");
   return {
     site: { address, category, place_ids: ground.place_ids, price_krw: sale_price_krw },
     complex: { ...before?.complex, inside: ground.inside },
@@ -255,6 +272,7 @@ function Questions({
 }) {
   const t = useTranslations("deals.agent");
   const deals = useTranslations("deals");
+  const mountain = useTranslations("panels.parcel.summary")("mountain");
   const router = useRouter();
   const client = useQueryClient();
   // 채워 둔 답이 있으면 확인부터 보여요.
@@ -288,7 +306,7 @@ function Questions({
       const how = held ? held.listing.leaseback && "leaseback" : howOf(give);
       const body = {
         purpose: how || "plain",
-        conditions: held ? {} : await siteOf(client, give, address, before?.conditions),
+        conditions: held ? {} : await siteOf(client, give, mountain, before?.conditions),
         note: give.note.trim() || null,
       };
       return editing && before
@@ -535,7 +553,7 @@ function Leaseback({ give, set, inComplex }: Asked & { readonly inComplex: boole
   const row = useTranslations("deals.row");
   const { leave, deposit, rent, answers } = give;
   const pnu = answers.places[0]?.pnu ?? "";
-  const place = useQuery({ ...parcelPlaceQuery(pnu), enabled: pnu !== "" }).data;
+  const place = useAside(useRead(pnu === "" ? null : parcelPlaceQuery(pnu)), "place");
   return (
     <>
       <Named name={t("until")}>

@@ -4,10 +4,11 @@
 import { descriptionText } from "@perfectory/korean";
 import { Badge, type PanelCard, Stack, Text } from "@perfectory/ui";
 import { storedPhoto } from "@perfectory/ui/photo-src";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { complexIndexQuery } from "@/lib/api/complexes";
+import { useAside } from "@/lib/aside";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import { kindOf, type Listing, type ListingView, violatesOn } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
@@ -141,7 +142,10 @@ function useWhere(
   inComplex: boolean,
 ) {
   const t = useTranslations("find.card");
-  const complexes = useQuery({ ...complexIndexQuery, enabled: !inComplex && id !== null }).data;
+  const complexes = useAside(
+    useRead(!inComplex && id !== null ? complexIndexQuery : null),
+    "complex",
+  );
   if (inComplex) return [building.name];
   return [
     address ? shortTownOf(address) : t("addressWait"),

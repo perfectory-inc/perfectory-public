@@ -1,7 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
+import { useAside } from "@/lib/aside";
 import { type Area, areaNamesQuery, shortArea } from "@/lib/data/regions";
 import { groupOf, useDay } from "../notifications/when";
 
@@ -27,15 +28,15 @@ export function useCame(): (told_at: string) => string {
   };
 }
 
-/** 활동지역 번호들과 그 이름. 아직 읽는 중이거나 없어진 번호는 번호 없이 빠져요. */
+/** 활동지역 번호들과 그 이름. 이름을 아직 모르거나 없어진 번호는 빠져요. */
 export function useAreaLabels(
   codes: readonly string[],
 ): (some: readonly string[]) => readonly { readonly code: string; readonly label: string }[] {
   const labelOf = useAreaLabel();
-  const { data } = useQuery(areaNamesQuery(codes));
+  const names = useAside(useRead(areaNamesQuery(codes)), "regions");
   return (some) =>
     some.flatMap((code) => {
-      const area = data?.get(code);
+      const area = names?.get(code);
       return area ? [{ code, label: labelOf({ ...area, code }) }] : [];
     });
 }

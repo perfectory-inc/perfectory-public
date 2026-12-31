@@ -1,8 +1,6 @@
 import { formatPriceShort } from "@perfectory/korean";
 import { Panel } from "@perfectory/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatAreaRound } from "@/lib/listings/format";
 import { fetchListingCount, fetchListingPage, type ListingView } from "@/lib/listings/platform";
@@ -11,7 +9,7 @@ import { dotsOf } from "@/lib/map/dots-of";
 import { Filters } from "@/screens/find/filters";
 import { useListingCards } from "@/screens/find/listing-list";
 import { useMapStore } from "@/stores/map";
-import { words } from "@/tests/show";
+import { show as stand } from "@/tests/show";
 
 const params = vi.hoisted(() => new URLSearchParams());
 vi.mock("next/navigation", () => ({
@@ -72,16 +70,7 @@ const page = (ids: string[], next_page_token: string | null) =>
 function List() {
   return <Panel title="목록" cards={useListingCards().cards} />;
 }
-const show = (children = <List />) =>
-  render(
-    <NextIntlClientProvider locale="ko" messages={words}>
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        {children}
-      </QueryClientProvider>
-    </NextIntlClientProvider>,
-  );
+const show = (children = <List />) => stand(children);
 
 beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", InView);

@@ -3,7 +3,7 @@
 
 import { formatArea, formatDay, formatPrice } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
-import { useQueries } from "@tanstack/react-query";
+import { useReads } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@/features/parcel";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { useAside, useAsides } from "@/lib/aside";
 import { wordOf } from "@/lib/i18n/word-of";
 import { facilitiesOf } from "@/lib/listings/facilities";
 import { type Lot, useListingLand } from "@/lib/listings/land";
@@ -39,11 +40,8 @@ function useRentWords() {
 const said = (words: readonly (string | false | null | undefined | 0)[]) =>
   [...new Set(words.filter(Boolean))].join(" · ");
 
-/** 거래 조건의 줄들. 적지 않은 것은 줄도 없어요. `reads` 는 땅의 면적을 읽는 것들이에요. */
-export function useDealRows(listing: Listing): {
-  readonly rows: readonly (Row | false)[];
-  readonly reads: ReturnType<typeof useListingLand>["reads"];
-} {
+/** 거래 조건의 줄들. 적지 않은 것은 줄도 없어요. */
+export function useDealRows(listing: Listing): readonly (Row | false)[] {
   const t = useTranslations("find.listing.deal");
   const words = useTranslations("listings.values");
   const rent = useRentWords();
@@ -68,51 +66,48 @@ export function useDealRows(listing: Listing): {
     said([...rent(rests), months && t("months", { count: months })]) || t("leasebackAsk");
   const won = (name: "sale" | "deposit" | "rent" | "fee", price: number | undefined) =>
     price !== undefined && ([t(name), formatPrice(price)] satisfies Row);
-  return {
-    reads: land.reads,
-    rows: [
-      won("sale", listing.sale_price_krw),
-      won("deposit", listing.deposit_krw),
-      // 전세예요.
-      won("rent", listing.monthly_rent_krw || undefined),
-      won("fee", listing.management_fee_krw),
-      leaseback !== undefined && [t("leaseback"), leased(leaseback)],
-      offered !== "" && [t("offered"), offered],
-      ...land.rows,
-      building !== null && [t("building"), building],
-      parking,
-      listing.equipment_included === true && [t("equipment"), t("equipmentIn")],
-      listing.whole_company === true && [t("company"), t("companyIn")],
-      uses !== undefined && [
-        t("user"),
-        said([
-          uses,
-          ...rent(occupancy ?? {}),
-          occupancy?.ends_on && t("until", { day: dayLabel(occupancy.ends_on) }),
-        ]),
-      ],
-      moves !== "" && [t("moveIn"), moves],
-      [t("edited"), formatDay(listing.updated_at)],
+  return [
+    won("sale", listing.sale_price_krw),
+    won("deposit", listing.deposit_krw),
+    // 전세예요.
+    won("rent", listing.monthly_rent_krw || undefined),
+    won("fee", listing.management_fee_krw),
+    leaseback !== undefined && [t("leaseback"), leased(leaseback)],
+    offered !== "" && [t("offered"), offered],
+    ...land,
+    building !== null && [t("building"), building],
+    parking,
+    listing.equipment_included === true && [t("equipment"), t("equipmentIn")],
+    listing.whole_company === true && [t("company"), t("companyIn")],
+    uses !== undefined && [
+      t("user"),
+      said([
+        uses,
+        ...rent(occupancy ?? {}),
+        occupancy?.ends_on && t("until", { day: dayLabel(occupancy.ends_on) }),
+      ]),
     ],
-  };
+    moves !== "" && [t("moveIn"), moves],
+    [t("edited"), formatDay(listing.updated_at)],
+  ];
 }
 
 /**
  * 매물의 땅: 적힌 필지와, 건물이 함께 서 있는 다른 필지. 땅을 내놓지 않거나 일부만 내놓으면 「건물이 선 땅」이에요:
  * 내놓는 면적으로 읽히면 안 돼요.
  */
-function useLandRows(listing: Listing) {
+function useLandRows(listing: Listing): Row[] {
   const t = useTranslations("find.listing.deal");
-  const { land, parcels, reads, unread } = useListingLand(listing);
-  if (land?.named_m2 == null) return { reads, rows: [] };
+  const land = useListingLand(listing);
+  if (land?.named_m2 == null) return [];
   const { scope, spaces } = listing;
   const offered =
     scope === "all" ||
     (!scope && (spaces.length === 0 || spaces.some((space) => !isUnit(space) && !isPart(space))));
   const others = land.others.length;
-  const count = parcels + others;
+  const count = listing.parcels.length + others;
   const area =
-    unread || land.total_m2 === null
+    land.total_m2 === null
       ? t("landAlone", { area: formatArea(land.named_m2) })
       : count > 1
         ? t("landOf", { area: formatArea(land.total_m2), count })
@@ -124,7 +119,7 @@ function useLandRows(listing: Listing) {
     ],
   ];
   if (land.kept.length > 0) rows.push([t("landKept"), <KeptLots key="kept" lots={land.kept} />]);
-  return { reads, rows };
+  return rows;
 }
 
 /** 매물의 필지들의 주소. 첫 필지의 것은 매물의 답이 말해요: 필지 문서가 아직 없는 곳도 알아요. */
@@ -151,7 +146,8 @@ function KeptLots({ lots }: { readonly lots: readonly Lot[] }) {
 /** 땅 전체의 주차 대수. 일부만 내놓은 매물에서도 그 매물의 것으로 읽히면 안 돼요. */
 function useParkingRow({ category, parcels }: Listing): Row | false {
   const t = useTranslations("find.listing.deal");
-  const count = useParking(category === "land" ? [] : parcels.map(({ pnu }) => pnu));
+  const pnus = category === "land" ? [] : parcels.map(({ pnu }) => pnu);
+  const count = useAside(useParking(pnus), "register");
   return !!count && [t("parking"), t("parkingOf", { count })];
 }
 
@@ -159,12 +155,11 @@ function useParkingRow({ category, parcels }: Listing): Row | false {
 function useUnsaidBuilding(listing: Listing): string | null {
   const t = useTranslations("find.listing.deal");
   const pnus = lacksBuilding(listing) ? listing.parcels.map(({ pnu }) => pnu) : [];
-  const read = useQueries({ queries: pnus.map(parcelBuildingsQuery) });
-  const area = useFloorArea(pnus);
+  const registers = useAsides(useReads(pnus.map(parcelBuildingsQuery)), "register");
+  const area = useAside(useFloorArea(pnus), "register");
   if (pnus.length === 0) return null;
-  const registered = read.map(({ data }) => data?.buildings);
-  if (registered.includes(undefined)) return t("buildingUnsaid");
-  const buildings = registered.flatMap((there) => there ?? []);
+  if (registers.includes(undefined)) return t("buildingUnsaid");
+  const buildings = registers.flatMap((there) => there?.buildings ?? []);
   if (buildings.length === 0) return t("buildingNone");
   return t("buildingThere", {
     found: said([t("buildings", { count: buildings.length }), area && formatArea(area)]),
@@ -187,14 +182,14 @@ export function useOfferedThings({ listing, industries }: ListingView): OfferedT
   const partsOf = useOfferedParts(spaces);
   const addresses = useAddresses(parcels.map(({ pnu }) => pnu));
   const built = [...new Set(spaces.map(({ pnu }) => pnu))];
-  const registers = useQueries({ queries: built.map(parcelBuildingsQuery) });
+  const registers = useAsides(useReads(built.map(parcelBuildingsQuery)), "register");
   const named = new Map(industries.map((one) => [`values.industry_codes.${one.code}`, one.name]));
   const rowsOf = (options: object) =>
     optionRows({ ...options }, (key) => named.get(key) ?? wordOf(t, key) ?? null, t("yes"));
 
   /** 대장에서 그 건물, 또는 그 호실이 든 건물. */
   const registerOf = ({ pnu, building_register_key, unit_id }: Listing["spaces"][number]) =>
-    registers[built.indexOf(pnu)]?.data?.buildings.find(
+    registers[built.indexOf(pnu)]?.buildings.find(
       ({ register_pk, units }) =>
         register_pk === building_register_key || units.some(({ id }) => id === unit_id),
     );

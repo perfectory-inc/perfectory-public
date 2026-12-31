@@ -1,5 +1,6 @@
 /** 새 화면을 세워 보는 시험의 바탕: 말, 질의, 문의 주소, 회원, 그리고 플랫폼을 대신 답하는 중계. */
 
+import { LostReads, type Read } from "@perfectory/ui/read";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -29,11 +30,21 @@ export const framed = (ui: React.ReactNode, { inquiry, member = null }: Around =
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <InquiryAddress value={inquiry}>
-        <MemberProvider membership={member as Membership | null}>{ui}</MemberProvider>
+        <MemberProvider membership={member as Membership | null} belongings={null}>
+          <LostReads>{ui}</LostReads>
+        </MemberProvider>
       </InquiryAddress>
     </QueryClientProvider>
   </NextIntlClientProvider>
 );
+
+/** 읽은 값, 또는 아직 읽는 중이거나 못 읽은 것. */
+export const said = <T,>(read: Read<T>) =>
+  read.match<T | "waiting" | "lost">({
+    waiting: () => "waiting",
+    lost: () => "lost",
+    read: (value) => value,
+  });
 
 /** `container` 를 주면 거기 서버가 그려 둔 것을 이어받아요. */
 export function show(

@@ -1,49 +1,27 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import {
-  Button,
-  Checkbox,
-  PanelSection,
-  Result,
-  Skeleton,
-  Stack,
-  Text,
-  TextButton,
-} from "@perfectory/ui";
+import { Checkbox, PanelSection, Stack, Text, TextButton } from "@perfectory/ui";
+import { type Read, useWhole } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
-import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
+import { type MyListing, myListingsQuery } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { lotOf } from "@/lib/listings/said";
 import type { InCharge } from "./in-charge";
-import { useMyListings } from "./use-my-listings";
 
 export const isOf = (member: string) => (each: MyListing) => each.state.owner_member_id === member;
 
-/** `of` 의 매물 가운데 `fits` 인 것 모두. 다 보고 고르게 끝까지 읽어요. */
-export function useEveryListing(
-  of: string,
-  scope: MyListingsScope,
+/** `of` 의 매물 가운데 `fits` 인 것 모두. 다 보고 고르게 끝까지 읽어요. 어디의 것인지 없으면 묻지 않아요. */
+export const useEveryListing = (
+  of: string | null,
   fits: (held: MyListing) => boolean,
-  enabled = true,
-) {
-  const read = useMyListings(scope, enabled);
-  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = read;
-  const more = enabled && hasNextPage && !isFetching && !isFetchNextPageError;
-  useEffect(() => {
-    if (more) void fetchNextPage();
-  }, [more, fetchNextPage]);
-  return {
-    listings: (read.data?.pages ?? [])
+): Read<readonly MyListing[]> =>
+  useWhole(of === null ? null : myListingsQuery("office")).map((pages = []) =>
+    pages
       .flatMap(({ items }) => items)
       .filter((held) => held.state.organization_id === of && fits(held)),
-    reading: read.isPending || hasNextPage,
-    failed: read.isLoadingError || isFetchNextPageError,
-    again: () => void (isFetchNextPageError ? fetchNextPage() : read.refetch()),
-  };
-}
+  );
 
 /** 매물 하나를 한 줄로: 무엇·어디와 값. */
 export function useLine() {
@@ -63,7 +41,7 @@ export function Pick({
   lack,
   none,
   people,
-  read: { listings, reading, failed, again },
+  listings,
   ids,
   onIds,
 }: {
@@ -73,11 +51,10 @@ export function Pick({
   /** 고를 매물이 없을 때의 말. */
   readonly none: string;
   readonly people: readonly InCharge[];
-  readonly read: ReturnType<typeof useEveryListing>;
+  readonly listings: readonly MyListing[];
   readonly ids: ReadonlySet<string>;
   readonly onIds: (ids: ReadonlySet<string>) => void;
 }): React.ReactElement {
-  const t = useTranslations("sell.pick");
   return (
     <PanelSection look="question" title={title}>
       {lack && (
@@ -94,20 +71,7 @@ export function Pick({
           onIds={onIds}
         />
       ))}
-      {failed ? (
-        <Result
-          failed
-          title={t("failed")}
-          action={
-            <Button color="neutral" variant="weak" onPress={again}>
-              {t("again")}
-            </Button>
-          }
-        />
-      ) : (
-        reading && <Skeleton size="block" />
-      )}
-      {!reading && listings.length === 0 && (
+      {listings.length === 0 && (
         <Text as="p" typography="body-small" color="tertiary">
           {none}
         </Text>

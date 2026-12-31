@@ -1,11 +1,11 @@
 "use client";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { Fault } from "@/lib/fault-line";
 import { reportFault } from "@/lib/faults";
 import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
-import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
+import { listingQuery, listingTilesUrl } from "@/lib/listings/platform";
 import { changeFind } from "@/lib/listings/use-find";
 import { bringToSight, fitToSight } from "@/lib/map/bring-to-sight";
 import { PARCEL_ZOOM } from "@/lib/map/deal-prices";
@@ -213,15 +213,14 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
     if (bringToSight(mapRef.current, container.current, at, zoom)) quiet.current = true;
   }, []);
 
-  // The marked listing's own read, its panel's.
-  const read = useQuery({
-    queryKey: listingPanelKey(marked ?? ""),
-    queryFn: ({ signal }) => fetchListing(marked ?? "", signal),
-    enabled: marked !== undefined,
-    staleTime: 60_000,
-  }).data;
-  const dot =
-    kept?.listings.find(({ id }) => id === kept.on) ?? (read ? dotsOf([read])[0] : undefined);
+  // The marked listing's own read, its panel's, which says when it could not be read.
+  const none = () => undefined;
+  const ofPanel = useRead(marked === undefined ? null : listingQuery(marked)).match({
+    waiting: none,
+    lost: none,
+    read: (view) => (view ? dotsOf([view])[0] : undefined),
+  });
+  const dot = kept?.listings.find(({ id }) => id === kept.on) ?? ofPanel;
   const pointed = useMapStore((state) => state.pointed);
   const strong = [dot, pointed?.id !== dot?.id && pointed].filter(Boolean);
   const said = JSON.stringify(strong);

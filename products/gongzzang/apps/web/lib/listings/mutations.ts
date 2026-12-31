@@ -18,7 +18,7 @@ import {
   submitListing,
   withdrawListing,
 } from "@perfectory/platform/listing";
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { Listing, ListingView } from "@/lib/listings/platform";
 import { createListingBody, editListingBody, type SaidAnswers } from "@/lib/listings/schema";
 
@@ -33,11 +33,18 @@ export interface MyListings {
   readonly next_page_token: string | null;
 }
 
-/** Until when reports keep the caller from listing for `organization_id`, and what they were for; null when nothing does. */
+/** Until when reports keep the caller from listing, and what they were for. */
+export interface Restriction {
+  readonly until: string;
+  readonly reasons: readonly string[];
+  readonly told: readonly string[];
+}
+
+/** What keeps the caller from listing for `organization_id`; null when nothing does. */
 export const restrictionQuery = (organization_id: string) =>
   queryOptions({
     queryKey: ["posting-restriction", organization_id],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal }): Promise<Restriction | null> => {
       const { data } = await postingRestriction({ path: { organization_id }, signal });
       const { restricted_until: until, reasons, told } = data;
       return until === null ? null : { until, reasons, told };
@@ -76,6 +83,15 @@ export async function fetchMyListings(
   // Its owner and office are always told where it stands.
   return data as MyListings;
 }
+
+/** A member's list, one page at a time. */
+export const myListingsQuery = (scope: MyListingsScope) =>
+  infiniteQueryOptions({
+    queryKey: myListingsKey(scope),
+    queryFn: ({ pageParam }) => fetchMyListings(scope, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_page_token,
+  });
 
 /**
  * What a member does with a listing besides writing it: an office's change goes out at once, a direct one's to review
@@ -137,6 +153,9 @@ export async function fetchNewestListing(id: string): Promise<MyListing | null> 
     throw error;
   }
 }
+
+export const newestListingQuery = (id: string) =>
+  queryOptions({ queryKey: newestListingKey(id), queryFn: () => fetchNewestListing(id) });
 
 /** An edit (`PUT /listings/{id}`) of the version `listing` is. */
 export async function editListing(listing: Listing, values: SaidAnswers): Promise<ListingView> {

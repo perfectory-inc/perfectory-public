@@ -13,11 +13,13 @@ import {
   PanelSection,
   Result,
 } from "@perfectory/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useAside } from "@/lib/aside";
 import { usePostPage } from "@/lib/http/post-page";
-import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
+import { listingQuery } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import {
   REPORT_MEMO_MAX,
@@ -55,11 +57,7 @@ function useLogin() {
 /** 무엇을 신고하는지 한 줄로. */
 function useWhich(id: string): string {
   const priceOf = useDealPrice();
-  const view = useQuery({
-    queryKey: listingPanelKey(id),
-    queryFn: ({ signal }) => fetchListing(id, signal),
-    staleTime: 60_000,
-  }).data;
+  const view = useAside(useRead(listingQuery(id)), "listing");
   if (!view) return "";
   const price = priceOf(view.listing);
   return [price, view.address].filter(Boolean).join(" · ");

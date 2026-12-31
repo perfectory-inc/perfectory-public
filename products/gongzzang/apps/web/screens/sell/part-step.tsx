@@ -11,9 +11,9 @@ import {
   Text,
   TextField,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { BuildingsResponse } from "@/lib/api/buildings";
@@ -39,7 +39,7 @@ import {
 import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
 import type { Asked } from "./steps";
-import { placeWith } from "./writing";
+import { NO_REGISTER, placeWith } from "./writing";
 
 /** 한 번에 그리는, 번호로 찾은 호의 수. 호가 이보다 많으면 찾는 칸이 있어요. */
 const SHOWN = 30;
@@ -73,17 +73,15 @@ export function PartStep({ answers, change }: Asked): React.ReactElement {
 type OnSpaces = (spaces: Space[]) => void;
 
 function Where({ place, onChange }: { readonly place: Place; readonly onChange: OnSpaces }) {
-  const register = useQuery(parcelBuildingsQuery(place.pnu));
-  if (register.isPending) return <Skeleton size="block" />;
-  // 못 읽은 대장은 판의 아래에서 말해요. 그래도 적겠다면 건물 이름 없이 적어요.
-  if (!register.data && place.spaces === null) return null;
-  return (
-    <Buildings
-      place={place}
-      register={register.data ?? { buildings: [], unlinked_units: [] }}
-      onChange={onChange}
-    />
+  const buildings = (register: BuildingsResponse) => (
+    <Buildings place={place} register={register} onChange={onChange} />
   );
+  return useRead(parcelBuildingsQuery(place.pnu)).match<ReactNode>({
+    waiting: () => <Skeleton size="block" />,
+    // 못 읽은 대장은 판의 아래에서 말해요. 그래도 적겠다면 건물 이름 없이 적어요.
+    lost: () => (place.spaces === null ? null : buildings(NO_REGISTER)),
+    read: buildings,
+  });
 }
 
 function Buildings({

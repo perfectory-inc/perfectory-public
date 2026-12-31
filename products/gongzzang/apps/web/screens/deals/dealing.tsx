@@ -1,15 +1,17 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { DealNotice } from "@perfectory/platform/member";
+import type { ConsentAction, DealNotice } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
 import type { PanelProps } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isWaiting, useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
 import { useMembership } from "../frame/member";
+import { Failed } from "../frame/read-panel";
 import { Agree } from "../gate/agree";
 import { useIdentityAgain } from "../me/identity-again";
 import { Refused } from "./refused";
@@ -17,7 +19,7 @@ import { Refused } from "./refused";
 const DEAL_TERMS = myActionConsentTermsOptions({ path: { action: "deal_request" } });
 
 type Dealing = {
-  /** 아직 묻지 않은 약관. 없으면 비어요. */
+  /** 아직 묻지 않은 약관. 없으면 비고, 못 읽었으면 그렇다는 말이에요. */
   readonly agree: ReactNode;
   /** 아직 본인인증하지 않았어요. 누르면 먼저 본인인증해요. */
   readonly unverified: boolean;
@@ -36,11 +38,11 @@ export function useDealing<Sent>(
 ): Dealing {
   const client = useQueryClient();
   const membership = useMembership();
-  const terms = useQuery(DEAL_TERMS);
+  const terms = useRead(DEAL_TERMS);
   const [on, onChange] = useState<ReadonlySet<string>>(new Set());
   const sending = useMutation({
-    mutationFn: async () => {
-      const agreed = terms.data ? chosenOf({ ...terms.data, offered: [] }, on) : [];
+    mutationFn: async (asked: ConsentAction) => {
+      const agreed = chosenOf({ ...asked, offered: [] }, on);
       if (agreed.length > 0) {
         await answerTerms(agreed.map((terms_id) => ({ terms_id, given: true })));
       }
@@ -63,16 +65,26 @@ export function useDealing<Sent>(
   const identity = useIdentityAgain(sending.reset);
   const unverified =
     membership?.identity_verified === false || refusalOf(sending.error).code === "not_verified";
-  const asked = terms.data?.required ?? [];
   const error = identity.error ?? (unverified ? null : sending.error);
   return {
-    agree: terms.data && asked.length > 0 && (
-      <Agree terms={{ ...terms.data, offered: [] }} on={on} onChange={onChange} />
-    ),
+    agree: terms.match<ReactNode>({
+      waiting: () => null,
+      lost: (lost) => <Failed lost={lost} />,
+      read: (asked) =>
+        asked.required.length > 0 && (
+          <Agree terms={{ ...asked, offered: [] }} on={on} onChange={onChange} />
+        ),
+    }),
     unverified,
-    submit: () => (unverified ? identity.verify() : sending.isPending || sending.mutate()),
     // 무엇에 동의하는지 아직 모르면 보내지 않아요.
-    busy: sending.isPending || sending.isSuccess || identity.busy || terms.isPending,
+    submit: unverified
+      ? identity.verify
+      : terms.match<() => void>({
+          waiting: () => () => {},
+          lost: ({ again }) => again,
+          read: (asked) => () => sending.isPending || sending.mutate(asked),
+        }),
+    busy: sending.isPending || sending.isSuccess || identity.busy || isWaiting(terms),
     refused: error ? <Refused of={error} /> : null,
     ask: identity.ask,
   };

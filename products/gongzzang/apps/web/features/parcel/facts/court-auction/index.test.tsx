@@ -51,8 +51,7 @@ describe("a parcel's court auctions", () => {
       { courtAuction: undefined },
       async (url) => new Response(null, { status: url.includes("/v1/deals") ? 404 : 503 }),
     );
-    expect(await screen.findByText("불러오지 못한 것이 있어요")).toBeVisible();
-    expect(screen.getByText("경매")).toBeVisible();
+    expect(await screen.findByText(/^불러오지 못한 것: 경매/)).toBeVisible();
     press("다시 불러오기");
   });
 

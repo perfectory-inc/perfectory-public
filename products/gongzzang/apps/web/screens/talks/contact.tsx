@@ -10,23 +10,23 @@ import {
   Result,
   SearchField,
   SegmentedControl,
-  Skeleton,
   Stack,
   Text,
   useNarrow,
 } from "@perfectory/ui";
+import { usePages } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useParams, useRouter, useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
-import { useDeals } from "@/lib/data/deals";
-import { TalksHeard, useTalkNews, useTalks } from "@/lib/data/talks";
+import { type ReactNode, useContext, useState } from "react";
+import { useAside } from "@/lib/aside";
+import { dealsQuery } from "@/lib/data/deals";
+import { TalksHeard, talksQuery, useTalkNews } from "@/lib/data/talks";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
-import { Seen } from "@/parts/card";
 import { useDealCard } from "../deals/deal-cards";
-import { Failed } from "../find/listing-list";
 import { MapBoard } from "../frame/map-board";
+import { cardsOf, itemsOf } from "../frame/read-panel";
 import { useOffice } from "../me/use-business";
 import { Photo } from "./about";
 import { useAhead, useLastWhen, useOther, useShortName, useVisitWhen } from "./who";
@@ -53,52 +53,26 @@ export function Contact({ children }: { readonly children: ReactNode }): React.R
   );
 }
 
-type Pages = {
-  readonly isPending: boolean;
-  readonly isLoadingError: boolean;
-  readonly isFetchNextPageError: boolean;
-  readonly hasNextPage: boolean;
-  readonly fetchNextPage: () => unknown;
-  readonly refetch: () => unknown;
-  readonly error: unknown;
-};
-
-/** 한 쪽씩 이어 읽는 목록의 카드들: 못 읽었으면 다시 읽기, 비었으면 `none`, 남았으면 끝에서 더 읽어요. */
-export function pagedCards(read: Pages, cards: readonly PanelCard[], none: ReactNode): PanelCard[] {
-  if (read.isLoadingError) {
-    return [
-      { id: "failed", children: <Failed of={read.error} again={() => void read.refetch()} /> },
-    ];
-  }
-  if (cards.length === 0) return [{ id: "none", children: none }];
-  if (!read.hasNextPage) return [...cards];
-  const next = () => void read.fetchNextPage();
-  const more = read.isFetchNextPageError ? (
-    <Failed again={next} />
-  ) : (
-    <Seen key={cards.length} onSeen={next}>
-      <Skeleton size="block" />
-    </Seen>
-  );
-  return [...cards, { id: "more", children: more }];
-}
+/** 누구의 목록인지. 아직 모르면 어느 쪽의 말도 하지 않아요. */
+type Whose = "office" | "guest" | undefined;
 
 function ContactPanel({ see, on }: { readonly see: See; readonly on: string | undefined }) {
   const t = useTranslations("talks");
   const router = useRouter();
   const narrow = useNarrow();
-  const office = useOffice();
+  const whose = useAside(
+    useOffice().map((office) => (office ? "office" : "guest")),
+    "memberships",
+  );
   const cards = {
-    talk: useTalkCards(on, Boolean(office), see === "talk"),
+    talk: useTalkCards(on, whose, see === "talk"),
     deal: useDealCards(on, see === "deal"),
   }[see];
   return (
     <Panel
       label={t("title")}
       title={
-        office ? (
-          t("title")
-        ) : (
+        whose === "guest" ? (
           <SegmentedControl
             label={t("see")}
             size="m"
@@ -108,6 +82,8 @@ function ContactPanel({ see, on }: { readonly see: See; readonly on: string | un
             }
             items={SEES.map((value) => ({ value, label: t(`tab.${value}`) }))}
           />
+        ) : (
+          t("title")
         )
       }
       // 휴대폰에서는 아래 메뉴의 첫 화면이라 나가는 단추가 없어요.
@@ -117,16 +93,16 @@ function ContactPanel({ see, on }: { readonly see: See; readonly on: string | un
   );
 }
 
-function useTalkCards(on: string | undefined, office: boolean, enabled: boolean) {
+/** 대화가 하나도 없을 때. */
+function NoTalks({ whose }: { readonly whose: Whose }) {
   const t = useTranslations("talks");
   const router = useRouter();
-  const [q, setQ] = useState("");
-  const read = useTalks(enabled, q);
-  const cardOf = useTalkCard(on, read.dataUpdatedAt);
-  const talks = read.data?.pages.flatMap(({ items }) => items) ?? [];
-  const none = office ? (
-    <Result title={t("none")} description={t("noneOffice")} />
-  ) : (
+  if (whose !== "guest") {
+    return (
+      <Result title={t("none")} {...(whose === "office" && { description: t("noneOffice") })} />
+    );
+  }
+  return (
     <Result
       title={t("none")}
       description={t("noneWhat")}
@@ -137,31 +113,44 @@ function useTalkCards(on: string | undefined, office: boolean, enabled: boolean)
       }
     />
   );
-  const items = pagedCards(
-    read,
-    talks.map(cardOf),
-    q ? <Result title={t("search.none")} description={t("search.noneWhat")} /> : none,
-  );
-  if (q || talks.length > 0) {
-    items.unshift({
-      id: "search",
-      children: <SearchField wide label={t("search.label")} value={q} onSearch={setQ} />,
-    });
-  }
-  if (office && talks.length > 0) {
-    items.push({
-      id: "together",
-      children: (
-        <Text typography="caption" color="tertiary">
-          {t(talks.some(({ read_only }) => read_only) ? "talk.shut.readOnly" : "together")}
-        </Text>
-      ),
-    });
-  }
+}
+
+function useTalkCards(on: string | undefined, whose: Whose, asked: boolean) {
+  const t = useTranslations("talks");
+  const [q, setQ] = useState("");
+  const { heard } = useContext(TalksHeard);
+  const read = usePages(asked ? talksQuery(heard, q) : null);
+  const talks = itemsOf(read);
+  const cardOf = useTalkCard(on, Date.now());
+  const { items, ...cards } = cardsOf(read, {
+    some: t("some"),
+    count: ({ length: count }) => t("count", { count }),
+    cards: (talks) => talks.map(cardOf),
+    none: q ? (
+      <Result title={t("search.none")} description={t("search.noneWhat")} />
+    ) : (
+      <NoTalks whose={whose} />
+    ),
+  });
+  const search = {
+    id: "search",
+    children: <SearchField wide label={t("search.label")} value={q} onSearch={setQ} />,
+  };
+  const together = {
+    id: "together",
+    children: (
+      <Text typography="caption" color="tertiary">
+        {t(talks.some(({ read_only }) => read_only) ? "talk.shut.readOnly" : "together")}
+      </Text>
+    ),
+  };
   return {
-    title: read.data && !read.hasNextPage ? t("count", { count: talks.length }) : t("some"),
-    loading: read.isPending,
-    items,
+    ...cards,
+    items: [
+      ...(q || talks.length > 0 ? [search] : []),
+      ...items,
+      ...(whose === "office" && talks.length > 0 ? [together] : []),
+    ],
   };
 }
 
@@ -235,25 +224,24 @@ function Visiting({ visit, now }: { readonly visit: Conversation["visit"]; reado
   );
 }
 
-function useDealCards(on: string | undefined, enabled: boolean) {
+function useDealCards(on: string | undefined, asked: boolean) {
   const t = useTranslations("deals");
   const router = useRouter();
-  const read = useDeals(enabled);
-  const deals = read.data?.pages.flatMap(({ items }) => items) ?? [];
-  const cardOf = useDealCard(deals, on);
-  const open = deals.filter(({ status }) => status !== "ended").length;
-  const none = (
-    <Result
-      title={t("none")}
-      description={t("noneWhat")}
-      action={
-        <Button onPress={() => router.push(ROUTES.me.help as Route)}>{t("help.title")}</Button>
-      }
-    />
-  );
-  return {
-    title: read.data && !read.hasNextPage ? t("count", { count: open }) : t("some"),
-    loading: read.isPending,
-    items: pagedCards(read, deals.map(cardOf), none),
-  };
+  const read = usePages(asked ? dealsQuery : null);
+  const cardOf = useDealCard(itemsOf(read), on);
+  return cardsOf(read, {
+    some: t("some"),
+    count: (deals) =>
+      t("count", { count: deals.filter(({ status }) => status !== "ended").length }),
+    cards: (deals) => deals.map(cardOf),
+    none: (
+      <Result
+        title={t("none")}
+        description={t("noneWhat")}
+        action={
+          <Button onPress={() => router.push(ROUTES.me.help as Route)}>{t("help.title")}</Button>
+        }
+      />
+    ),
+  });
 }

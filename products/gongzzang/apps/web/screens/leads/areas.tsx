@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { ActivityAreas } from "@perfectory/platform/member";
+import type { ActivityAreas, Membership } from "@perfectory/platform/member";
 import {
   IconButton,
   List,
@@ -13,51 +13,64 @@ import {
   TextField,
   toast,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useAside } from "@/lib/aside";
 import { activityAreasQuery, useSetAreas } from "@/lib/data/leads";
 import { areasQuery, isNamed } from "@/lib/data/regions";
 import { ROUTES } from "@/lib/routes";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ReadPanel } from "../frame/read-panel";
 import { useOffice } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { Named } from "../sell/named";
 import { useAreaLabel, useAreaLabels } from "./labels";
-import { useActs } from "./lead";
 
 /** 한 번에 보이는 지역의 수. */
 const FOUND = 8;
 
 /** `/me/leads/areas`: 의뢰를 받을 지역. 더하고 빼면 바로 저장돼요. */
 export function Areas(): React.ReactElement {
-  const t = useTranslations("leads");
+  const title = useTranslations("leads")("areas");
   const way = useWayOut(undefined, ROUTES.me.leads);
-  const office = useOffice()?.organization_id;
-  const read = useQuery(activityAreasQuery(office));
-  if (!read.data) return <WaitingPanel title={t("areas")} way={way} read={waitOn(read)} />;
-  return <Change now={read.data} office={office} way={way} />;
+  return (
+    <ReadPanel title={title} way={way} read={useOffice()}>
+      {(office) => <Saved office={office} title={title} way={way} />}
+    </ReadPanel>
+  );
+}
+
+interface Around {
+  readonly office: Membership;
+  readonly title: string;
+  readonly way: ReturnType<typeof useWayOut>;
+}
+
+function Saved(around: Around) {
+  const { office, title, way } = around;
+  const read = useRead(activityAreasQuery(office.organization.organization_id));
+  return (
+    <ReadPanel title={title} way={way} read={read}>
+      {(now) => <Change now={now} {...around} />}
+    </ReadPanel>
+  );
 }
 
 function Change({
   now: { areas: saved, version },
-  office,
+  office: { organization, can },
+  title,
   way,
-}: {
-  readonly now: ActivityAreas;
-  readonly office: string | undefined;
-  readonly way: ReturnType<typeof useWayOut>;
-}) {
+}: Around & { readonly now: ActivityAreas }) {
   const t = useTranslations("leads.area");
-  const title = useTranslations("leads")("areas");
-  const acts = useActs(office);
-  const set = useSetAreas(office);
+  const acts = can.includes("offer");
+  const set = useSetAreas(organization.organization_id);
   // 누른 대로 바로 보여요. 저장하지 못하면 저장된 것으로 돌아가요.
   const areas = set.isPending ? set.variables.areas : saved;
   const labelOf = useAreaLabel();
   const on = useAreaLabels(areas)(areas);
   const [text, setText] = useState("");
-  const all = useQuery(areasQuery).data;
+  const all = useAside(useRead(areasQuery), "areas");
   const asked = text.trim();
   const found =
     asked && all

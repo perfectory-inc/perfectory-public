@@ -1,6 +1,7 @@
 "use client";
 
 import { BottomSheet } from "@perfectory/ui";
+import { LostReads } from "@perfectory/ui/read";
 import { type ReactNode, useEffect, useState } from "react";
 
 /** 지도를 남기고 아래에서 올라온 휴대폰의 판. 수는 px, `%` 는 다 올린 높이의 몫이에요. */
@@ -51,7 +52,7 @@ export function Drawer({
           onTabBar={onTabBar}
           {...(onClose && { onClose })}
         >
-          {children}
+          <LostReads>{children}</LostReads>
         </BottomSheet>
       </div>
     </>

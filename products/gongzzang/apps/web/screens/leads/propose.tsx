@@ -2,32 +2,23 @@
 "use client";
 
 import type { DealLead } from "@perfectory/platform/member";
-import {
-  Alert,
-  Button,
-  Form,
-  Panel,
-  PanelSection,
-  RadioCards,
-  Skeleton,
-  Text,
-  toast,
-} from "@perfectory/ui";
+import { Alert, Button, Form, Panel, PanelSection, RadioCards, Text, toast } from "@perfectory/ui";
+import { useWhole } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { fits, usePropose } from "@/lib/data/leads";
-import type { MyListing } from "@/lib/listings/mutations";
+import { type MyListing, myListingsQuery } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { ROUTES } from "@/lib/routes";
 import { useSaidConditions } from "../deals/said";
 import { Points, useFirmName } from "../deals/terms";
+import { ReadPart } from "../frame/read-panel";
 import { useWayOut } from "../me/way-out";
 import { Named } from "../sell/named";
 import { standingOf } from "../sell/standing";
-import { useMyListings } from "../sell/use-my-listings";
 import { useShortName } from "../talks/who";
 
 const NEW = "new";
@@ -45,7 +36,7 @@ export function Propose({
   office,
 }: {
   readonly lead: DealLead;
-  readonly office: string | undefined;
+  readonly office: string;
 }): React.ReactElement {
   const t = useTranslations("leads.propose");
   const router = useRouter();
@@ -54,31 +45,24 @@ export function Propose({
   const priceOf = useDealPrice();
   const shortName = useShortName();
   const { name, said } = useSaidConditions(conditions.regions ?? []);
-  const [picked, setPicked] = useState<string>();
+  /** `shared` 는 공동중개를 이미 켠 매물이에요. */
+  const [picked, setPicked] = useState<{ readonly id: string; readonly shared: boolean }>();
   const propose = usePropose(office);
-  const read = useMyListings("office");
-  const { hasNextPage, isFetching, isError, fetchNextPage } = read;
-  // 맞는 매물이 뒤의 쪽에 있을 수 있어서 끝까지 읽어요.
-  useEffect(() => {
-    if (hasNextPage && !isFetching && !isError) void fetchNextPage();
-  }, [hasNextPage, isFetching, isError, fetchNextPage]);
-  const waiting = read.isPending || (hasNextPage && !isError);
   const had = new Set(proposals.map(({ listing_id }) => listing_id));
-  const listings = (read.data?.pages ?? [])
-    .flatMap(({ items }) => items)
-    .filter((held) => isOfferable(held) && !had.has(held.listing.listing_id))
-    .map((held) => ({ held, fit: fits(held, conditions) }))
-    .toSorted((a, b) => Number(b.fit) - Number(a.fit));
-
-  const shared = listings.some(
-    ({ held: { listing, state } }) => listing.listing_id === picked && state.co_brokerage,
+  // 맞는 매물이 뒤의 쪽에 있을 수 있어서 끝까지 읽어요.
+  const read = useWhole(myListingsQuery("office")).map((pages) =>
+    pages
+      .flatMap(({ items }) => items)
+      .filter((held) => isOfferable(held) && !had.has(held.listing.listing_id))
+      .map((held) => ({ held, fit: fits(held, conditions) }))
+      .toSorted((a, b) => Number(b.fit) - Number(a.fit)),
   );
 
   const submit = () => {
     if (!picked || propose.isPending) return;
-    if (picked === NEW) return router.push(ROUTES.listings.newForLead(lead_id) as Route);
+    if (picked.id === NEW) return router.push(ROUTES.listings.newForLead(lead_id) as Route);
     propose.mutate(
-      { lead_id, listing_id: picked },
+      { lead_id, listing_id: picked.id },
       {
         onSuccess: () => {
           toast(t("done"));
@@ -100,7 +84,7 @@ export function Propose({
               </Alert>
             </div>
           ) : (
-            !shared && (
+            !picked?.shared && (
               <Text typography="caption" color="tertiary">
                 {t("agree")}
               </Text>
@@ -109,7 +93,7 @@ export function Propose({
         }
         footer={
           <Button block size="l" type="submit" loading={propose.isPending}>
-            {t(picked === NEW ? "sendNew" : "send")}
+            {t(picked?.id === NEW ? "sendNew" : "send")}
           </Button>
         }
       >
@@ -118,30 +102,31 @@ export function Propose({
           title={t("ask")}
           description={[name(conditions), said(conditions).price].filter(Boolean).join(" · ")}
         >
-          {waiting ? (
-            <Skeleton size="block" />
-          ) : (
-            <RadioCards
-              label={t("label")}
-              value={picked}
-              onChange={(to) => {
-                setPicked(to);
-                propose.reset();
-              }}
-              items={[
-                ...listings.map(({ held: { listing, address }, fit }) => ({
-                  value: listing.listing_id,
-                  label: shortName({ address, category: listing.category }),
-                  note: t(fit ? "fits" : "differs", {
-                    price: priceOf(listing),
-                  }),
-                  icon: listing.category === "land" ? ("area" as const) : ("factory" as const),
-                })),
-                { value: NEW, label: t("new"), note: t("newWhat"), icon: "plus" as const },
-              ]}
-              {...(!picked && { check: t("lack") })}
-            />
-          )}
+          <ReadPart read={read}>
+            {(listings) => (
+              <RadioCards
+                label={t("label")}
+                value={picked?.id}
+                onChange={(to) => {
+                  const of = listings.find(({ held }) => held.listing.listing_id === to);
+                  setPicked({ id: to, shared: of?.held.state.co_brokerage ?? false });
+                  propose.reset();
+                }}
+                items={[
+                  ...listings.map(({ held: { listing, address }, fit }) => ({
+                    value: listing.listing_id,
+                    label: shortName({ address, category: listing.category }),
+                    note: t(fit ? "fits" : "differs", {
+                      price: priceOf(listing),
+                    }),
+                    icon: listing.category === "land" ? ("area" as const) : ("factory" as const),
+                  })),
+                  { value: NEW, label: t("new"), note: t("newWhat"), icon: "plus" as const },
+                ]}
+                {...(!picked && { check: t("lack") })}
+              />
+            )}
+          </ReadPart>
           <Named name={t("money")}>
             <Points
               items={[

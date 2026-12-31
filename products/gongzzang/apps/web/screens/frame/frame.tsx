@@ -1,5 +1,5 @@
 /** @jsxImportSource @perfectory/ui */
-import { me } from "@perfectory/platform/member";
+import { me, myMemberships } from "@perfectory/platform/member";
 import type { Route } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -33,21 +33,25 @@ export async function Frame({
   const here = asked.get(HERE_HEADER) ?? ROUTES.listings.index;
   const opened = firstRead(here);
   const client = session ? await memberClient() : null;
-  const [membership, name] = client
+  const [membership, name, belongings] = client
     ? await Promise.all([
         readMembership(client).catch(() => null),
         me({ client }).then(
           ({ data }) => data.contact?.name ?? null,
           () => null,
         ),
+        myMemberships({ client }).then(
+          ({ data }) => ({ data, updatedAt: Date.now() }),
+          () => null,
+        ),
       ])
-    : [null, null];
+    : [null, null, null];
   const first = membership && firstToAnswer(membership);
   if (first) redirect(toAnswer(first, here) as Route);
   const phone = /Mobi/.test(asked.get("user-agent") ?? "");
   return (
     <SignedInProvider signedIn={session !== null}>
-      <MemberProvider membership={membership}>
+      <MemberProvider membership={membership} belongings={belongings}>
         <MapKeyProvider value={env.NAVER_MAPS_CLIENT_ID}>
           <FirstReadProvider value={opened}>
             <JoinFirst>

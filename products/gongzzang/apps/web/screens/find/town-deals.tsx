@@ -5,15 +5,14 @@ import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import {
   Button,
   PanelSection,
-  Result,
   SegmentedControl,
   Select,
-  Skeleton,
   Stack,
   Text,
   TextButton,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { type Read, useRead } from "@perfectory/ui/read";
+import { queryOptions } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Dated, Quiet } from "@/features/parcel/fact";
@@ -38,6 +37,7 @@ import {
   type TownDeals,
   type ZoneGroup,
 } from "@/lib/search/data-api";
+import { ReadPart } from "../frame/read-panel";
 import { DealsByZone } from "./deals-by-zone";
 import { DealsChart, type OwnPrices } from "./deals-chart";
 
@@ -48,12 +48,11 @@ const STALE_YEARS = 2;
 const PLACES = ["inside", "town"] as const satisfies readonly Place[];
 
 /** 단지가 걸친 동이나 필지가 있는 동의 실거래 한 가지. 단지 머리의 값과 「실거래」가 같은 답을 봐요. */
-export const useTownDeals = (where: DealsWhere, asked: DealsAsked, enabled = true) =>
-  useQuery({
+export const townDealsQuery = (where: DealsWhere, asked: DealsAsked) =>
+  queryOptions({
     queryKey: ["panel", "deals", "pnu" in where ? where.pnu.slice(0, 10) : where, asked],
     queryFn: ({ signal }) => fetchTownDeals(where, asked, signal),
     staleTime: 5 * 60_000,
-    enabled,
   });
 
 /** 가운데 값이 있는 가장 새 해의 공장 실거래, 땅 기준: 단지 안의 것인지 어느 동의 것인지와 3.3㎡당 값. */
@@ -97,6 +96,12 @@ const ofWhere = (where: DealsWhere) => {
   return "dong" in where ? ("town" as const) : ("complex" as const);
 };
 
+/** 고를 것과 제목은 읽은 만큼만 말해요. 못 읽었다는 말은 거래가 놓일 자리에서 해요(`TownDealsOf`). */
+const soFar = (read: Read<TownDeals | undefined>) => {
+  const none = () => undefined;
+  return read.match<TownDeals | undefined>({ waiting: none, lost: none, read: (deals) => deals });
+};
+
 /** 고른 거래의 종류와 용도지역, 그 답. 그래프와 목록이 같은 것을 보게 한 곳에서 골라요. */
 export function useTown(
   where: DealsWhere,
@@ -104,26 +109,30 @@ export function useTown(
   {
     landUse,
     zone: pressed,
-    enabled = true,
+    asks = true,
   }: {
     /** 지도에 적힌 토지 값의 용도지역. */
     readonly zone?: ZoneGroup | null | undefined;
     /** 필지에 적힌 용도지역. */
     readonly landUse?: string | undefined;
-    readonly enabled?: boolean;
+    /** 견줄 것이 없으면 묻지 않아요. */
+    readonly asks?: boolean;
   } = {},
 ) {
   const [kind, setKind] = useState(first);
   const [chosen, setZone] = useState<ZoneGroup | "all">();
   const of = ofWhere(where);
   const near = of === "complex" ? { zone: "industrial" as const } : { land_use: landUse };
-  const start = useTownDeals(where, { kind, ...(kind === "land" && near) }, enabled);
+  const start = useRead(
+    asks ? townDealsQuery(where, { kind, ...(kind === "land" && near) }) : null,
+  );
+  const begun = soFar(start);
   const zone =
-    kind === "land" && start.data
-      ? (chosen ?? homeOf(start.data, pressed ?? undefined))
-      : undefined;
-  const same = zone === undefined || zone === (start.data?.zone ?? "all");
-  const other = useTownDeals(where, { kind, zone: zone === "all" ? undefined : zone }, !same);
+    kind === "land" && begun ? (chosen ?? homeOf(begun, pressed ?? undefined)) : undefined;
+  const same = zone === undefined || zone === (begun?.zone ?? "all");
+  const other = useRead(
+    same ? null : townDealsQuery(where, { kind, zone: zone === "all" ? undefined : zone }),
+  );
   const read = same ? start : other;
   return {
     of,
@@ -135,9 +144,9 @@ export function useTown(
     },
     zone,
     setZone,
-    zones: start.data?.zones,
+    zones: begun?.zones,
     read,
-    ...usePlace(read.data),
+    ...usePlace(soFar(read)),
   };
 }
 export type TownRead = ReturnType<typeof useTown>;
@@ -309,41 +318,31 @@ export function TownDealsOf({
     <PanelSection {...(id && { id })} title={titleOf(t, kind, data)}>
       <Stack gap="24">
         {!picked && <TownPicks town={town} />}
-        {read.isPending ? (
-          <Skeleton size="block" />
-        ) : read.isLoadingError ? (
-          <Result
-            failed
-            title={t("failed")}
-            action={
-              <Button size="s" color="neutral" variant="weak" onPress={() => void read.refetch()}>
-                {t("again")}
-              </Button>
-            }
-          />
-        ) : (
-          <>
-            <Where town={town} />
-            {data?.years.length ? (
-              <>
-                {!picked && <TownChart town={town} own={own} />}
-                <Recent key={`${kind} ${zone} ${placeOf(data)} list`} of={data} />
-              </>
-            ) : (
-              <Stack gap="4">
-                {/* 자리를 모르는 거래가 있으면 없다고 하지 않아요. 몇 건인지는 위에서 말했어요. */}
-                {!data?.inside?.unknown_place_count && (
-                  <Text as="p" typography="body-small" color="tertiary">
-                    {data?.inside || data?.regions.length
-                      ? t("none", { kind, place: placeOf(data) })
-                      : t("unknown", { of })}
-                  </Text>
-                )}
-                {data && <Through of={data} />}
-              </Stack>
-            )}
-          </>
-        )}
+        <ReadPart read={read}>
+          {() => (
+            <>
+              <Where town={town} />
+              {data?.years.length ? (
+                <>
+                  {!picked && <TownChart town={town} own={own} />}
+                  <Recent key={`${kind} ${zone} ${placeOf(data)} list`} of={data} />
+                </>
+              ) : (
+                <Stack gap="4">
+                  {/* 자리를 모르는 거래가 있으면 없다고 하지 않아요. 몇 건인지는 위에서 말했어요. */}
+                  {!data?.inside?.unknown_place_count && (
+                    <Text as="p" typography="body-small" color="tertiary">
+                      {data?.inside || data?.regions.length
+                        ? t("none", { kind, place: placeOf(data) })
+                        : t("unknown", { of })}
+                    </Text>
+                  )}
+                  {data && <Through of={data} />}
+                </Stack>
+              )}
+            </>
+          )}
+        </ReadPart>
       </Stack>
     </PanelSection>
   );

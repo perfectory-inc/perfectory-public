@@ -1,16 +1,18 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { Organization } from "@perfectory/platform/member";
+import type { Membership, Organization } from "@perfectory/platform/member";
 import { myActionConsentTermsOptions } from "@perfectory/platform/member/query";
 import { Alert, Button, Checkbox, Skeleton, toast } from "@perfectory/ui";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isWaiting, Read, useRead, useReads } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
+import { useAside } from "@/lib/aside";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
 import {
   BLANK,
@@ -26,6 +28,7 @@ import {
   actOnListing,
   agreeToShare,
   createListing,
+  type Restriction,
   rereadListings,
   restrictionQuery,
 } from "@/lib/listings/mutations";
@@ -34,11 +37,11 @@ import { type Answers, createListingBody } from "@/lib/listings/schema";
 import { withMoveIn } from "@/lib/listings/terms";
 import { ROUTES } from "@/lib/routes";
 import { useFirmName } from "../deals/terms";
-import { WaitingPanel } from "../frame/waiting-panel";
-import { useBusiness } from "../me/use-business";
+import { ComingPanel, ReadPanel } from "../frame/read-panel";
+import { useMemberships } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
 import { Asking, needsRegister } from "./asking";
-import { AskingBoard } from "./asking-board";
+import { AskingBoard, BeforeAsking } from "./asking-board";
 import type { Asks } from "./check-step";
 import { NotSaved } from "./not-saved";
 import { Resume } from "./resume";
@@ -53,10 +56,7 @@ const CheckStep = dynamic(() => import("./check-step").then((loaded) => loaded.C
   loading: () => <Skeleton size="block" />,
 });
 
-function Opening() {
-  const read = { loading: true, failed: false, again: () => {} };
-  return <WaitingPanel title={useTranslations("sell")("title")} way={useSellOut()} read={read} />;
-}
+const Opening = () => <ComingPanel title={useTranslations("sell")("title")} way={useSellOut()} />;
 
 // 올릴 수 있는 사람에게는 쓰이지 않아요.
 const CannotYet = dynamic(() => import("./cannot-yet").then((loaded) => loaded.CannotYet), {
@@ -72,47 +72,45 @@ const TELLING: ReadonlySet<Step> = new Set(["kind", "address", "price", "photo"]
 /** 매물 올리기(`/listings/new`). 소속이 곧 올릴 자격이라 먼저 소속을 읽어요. */
 export function NewListing(): React.ReactElement {
   const t = useTranslations("sell");
-  const { business, listers, held } = useListers();
-  const way = useSellOut();
-  const { memberships } = business;
-  const [first] = listers;
-  const [member] = memberships;
-  if (business.loading || business.failed) {
-    return (
-      <AskingBoard onMap={false}>
-        <WaitingPanel title={t("title")} way={way} read={business} />
-      </AskingBoard>
-    );
-  }
-  if (first && member) {
-    return <Begin name={newDraft(member.member_id)} listers={listers} first={first} />;
-  }
   return (
-    <AskingBoard onMap={false}>
-      <CannotYet memberships={memberships} held={held} />
-    </AskingBoard>
+    <ReadPanel title={t("title")} way={useSellOut()} read={useListers()} board={BeforeAsking}>
+      {({ memberships, listers, held }) => {
+        const [member] = memberships;
+        const [first] = listers;
+        return first && member ? (
+          <Begin name={newDraft(member.member_id)} listers={listers} first={first} />
+        ) : (
+          <BeforeAsking>
+            <CannotYet memberships={memberships} held={held} />
+          </BeforeAsking>
+        );
+      }}
+    </ReadPanel>
   );
 }
 
-/** 이 회원이 지금 매물을 올릴 수 있는 곳들. 신고로 모두 막혔으면 `held` 가 가장 먼저 풀리는 것이에요. */
+const none = () => null;
+
+/** 내 소속과, 지금 매물을 올릴 수 있는 곳들. 신고로 모두 막혔으면 `held` 가 가장 먼저 풀리는 것이에요. */
 function useListers() {
-  const business = useBusiness();
-  const open = business.memberships
+  const mine = useMemberships();
+  const open = mine
+    .match<readonly Membership[]>({ waiting: () => [], lost: () => [], read: (all) => all })
     .map(({ organization }) => organization)
     .filter(({ standing }) => standing === "open");
-  const reads = useQueries({
-    queries: open.map(({ organization_id }) => restrictionQuery(organization_id)),
+  const reads = useReads(open.map(({ organization_id }) => restrictionQuery(organization_id)));
+  return mine.flatMap((memberships) => {
+    if (reads.some(isWaiting)) return Read.waiting;
+    // 못 읽었으면 그대로 물어요: 막혀 있으면 올릴 때 서버가 거절해요.
+    const holds = reads.map((read) =>
+      read.match<Restriction | null>({ waiting: none, lost: none, read: (held) => held }),
+    );
+    const listers = open.filter((_, at) => !holds[at]);
+    const [held] = holds
+      .flatMap((one) => one ?? [])
+      .sort((one, other) => one.until.localeCompare(other.until));
+    return Read.of({ memberships, listers, held });
   });
-  // 못 읽었으면 그대로 물어요: 막혀 있으면 올릴 때 서버가 거절해요.
-  const listers = open.filter((_, at) => !reads[at]?.data);
-  const [held] =
-    listers.length > 0
-      ? []
-      : reads
-          .flatMap(({ data }) => data ?? [])
-          .sort((one, other) => one.until.localeCompare(other.until));
-  const loading = business.loading || reads.some(({ isPending }) => isPending);
-  return { business: { ...business, loading }, listers, held };
 }
 
 /**
@@ -171,10 +169,10 @@ function useSend(
 
 /** 직거래 매물을 올릴 때(`asked`) 묻는 선택 약관과, 회원이 고른 판의 번호. */
 function useAgreed(asked: boolean): { readonly asks: Asks; readonly agreed: readonly string[] } {
-  const { data: terms } = useQuery({
-    ...myActionConsentTermsOptions({ path: { action: "direct_listing" } }),
-    enabled: asked,
-  });
+  const terms = useAside(
+    useRead(asked ? myActionConsentTermsOptions({ path: { action: "direct_listing" } }) : null),
+    "terms",
+  );
   const [on, onChange] = useState<ReadonlySet<string>>(new Set());
   return {
     asks: { terms, on, onChange },

@@ -1,11 +1,13 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import type { Membership } from "@perfectory/platform/member";
 import { IconButton, List, ListRow, Panel, PanelSection, Stack, useNarrow } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useExtra, useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useAside } from "@/lib/aside";
 import { organizationName } from "@/lib/data/business";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { unreadOptions } from "@/lib/data/notifications";
@@ -14,7 +16,8 @@ import { Slot } from "@/parts/board";
 import { Way } from "../deals/how";
 import { Points } from "../deals/terms";
 import { MapBoard } from "../frame/map-board";
-import { useBusiness, useOffice } from "../me/use-business";
+import { ReadPart } from "../frame/read-panel";
+import { useMemberships } from "../me/use-business";
 import { Named } from "./named";
 
 /** 휴대폰의 「팔기」: 옆 메뉴의 팔기 묶음이 한 화면이에요. */
@@ -24,12 +27,7 @@ export function SellHome(): React.ReactElement {
   const router = useRouter();
   const go = (to: string) => () => router.push(to as Route);
   const narrow = useNarrow();
-  const office = useOffice();
-  const business = useBusiness();
-  const [mine] = business.memberships;
-  // 아직 모르는데 인증하지 않은 사람에게 하는 말을 하지 않아요.
-  const known = !business.loading && !business.failed;
-  const { deal_leads: leads = 0 } = useQuery(unreadOptions()).data ?? {};
+  const read = useMemberships();
   return (
     <MapBoard>
       <Slot>
@@ -48,39 +46,7 @@ export function SellHome(): React.ReactElement {
             : { onClose: go(ROUTES.listings.index) })}
         >
           <PanelSection look="question" title={t("ask")}>
-            <Stack gap="8">
-              <Way
-                icon="sell"
-                title={t("direct")}
-                what={t("directWhat")}
-                {...(!office && { fee: t("directFee") })}
-                onPress={go(ROUTES.listings.new)}
-              />
-              {office ? (
-                <Way
-                  icon="search"
-                  title={t("leads")}
-                  what={t("leadsWhat")}
-                  {...(leads > 0 && { fee: t("leadsNew", { count: leads }) })}
-                  onPress={go(ROUTES.me.leads)}
-                />
-              ) : (
-                <ToAgent />
-              )}
-            </Stack>
-            <List>
-              <ListRow icon="list" title={t("mine")} href={ROUTES.me.listings} />
-              <ListRow
-                icon="document"
-                title={t("business")}
-                {...(known && {
-                  note: mine
-                    ? t("verified", { name: organizationName(mine.organization) })
-                    : t("businessWhat"),
-                })}
-                href={ROUTES.me.business}
-              />
-            </List>
+            <ReadPart read={read}>{(memberships) => <Ways memberships={memberships} />}</ReadPart>
             <Ready />
           </PanelSection>
         </Panel>
@@ -89,11 +55,56 @@ export function SellHome(): React.ReactElement {
   );
 }
 
+/** 파는 길들. 사무소 사람에게는 맡기는 길 대신 받은 의뢰로 가는 길이 있어요. */
+function Ways({ memberships }: { readonly memberships: readonly Membership[] }) {
+  const t = useTranslations("sell.home");
+  const router = useRouter();
+  const go = (to: string) => () => router.push(to as Route);
+  const [mine] = memberships;
+  const office = memberships.some(({ organization }) => organization.kind === "brokerage");
+  const leads = useAside(useRead(office ? unreadOptions() : null), "unread")?.deal_leads ?? 0;
+  return (
+    <>
+      <Stack gap="8">
+        <Way
+          icon="sell"
+          title={t("direct")}
+          what={t("directWhat")}
+          {...(!office && { fee: t("directFee") })}
+          onPress={go(ROUTES.listings.new)}
+        />
+        {office ? (
+          <Way
+            icon="search"
+            title={t("leads")}
+            what={t("leadsWhat")}
+            {...(leads > 0 && { fee: t("leadsNew", { count: leads }) })}
+            onPress={go(ROUTES.me.leads)}
+          />
+        ) : (
+          <ToAgent />
+        )}
+      </Stack>
+      <List>
+        <ListRow icon="list" title={t("mine")} href={ROUTES.me.listings} />
+        <ListRow
+          icon="document"
+          title={t("business")}
+          note={
+            mine ? t("verified", { name: organizationName(mine.organization) }) : t("businessWhat")
+          }
+          href={ROUTES.me.business}
+        />
+      </List>
+    </>
+  );
+}
+
 /** 「중개 맡기기」로 가는 길. 요율은 누르기 전에 보이고, 의뢰를 받지 않으면 길도 없어요. */
 export function ToAgent(): React.ReactElement | null {
   const t = useTranslations("sell.home");
   const router = useRouter();
-  const notice = useQuery(dealNoticeQuery()).data;
+  const notice = useExtra(useRead(dealNoticeQuery()), t("agent"));
   if (!notice) return null;
   return (
     <Way

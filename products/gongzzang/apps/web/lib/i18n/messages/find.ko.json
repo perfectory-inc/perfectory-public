@@ -42,8 +42,6 @@
         "permits": "인허가 · 멸실",
         "nearby": "주변"
       },
-      "lost": "불러오지 못한 것이 있어요",
-      "again": "다시 불러오기",
       "number": "필지 고유번호 {number} 복사",
       "copied": "필지 고유번호를 복사했어요",
       "copyFailed": "복사하지 못했어요",
@@ -84,8 +82,6 @@
       "price": "공시 {price}",
       "prices": "공시가격",
       "priceOn": "공시가격 {day}",
-      "pricesFailed": "공시가격을 불러오지 못했어요",
-      "pricesFailedWhat": "호실은 그대로 볼 수 있어요. 잠시 뒤에 다시 열어 주세요.",
       "moreUnits": "{count}개 더 보기"
     },
     "sale": {
@@ -208,9 +204,7 @@
       "unit": "호실",
       "more": "최근 거래 {count, number}건 모두 보기",
       "unknown": "{of, select, parcel {이 땅이 있는 동을} town {이 동을} other {이 단지가 있는 동을}} 아직 확인하지 못했어요",
-      "none": "{place, select, inside {이 단지 안에서 신고된} other {신고된}} {kind, select, factory {공장이나 창고} land {토지} other {상가나 업무시설}} 거래가 없어요",
-      "failed": "실거래를 불러오지 못했어요",
-      "again": "다시 불러오기"
+      "none": "{place, select, inside {이 단지 안에서 신고된} other {신고된}} {kind, select, factory {공장이나 창고} land {토지} other {상가나 업무시설}} 거래가 없어요"
     },
     "against": {
       "price": "{basis, select, land {땅} other {건물}} 3.3㎡당 {price}{way, select, up { · {place, select, inside {단지} other {동}}보다 {percent}% 높아요} down { · {place, select, inside {단지} other {동}}보다 {percent}% 낮아요} near { · {place, select, inside {단지 안} other {동의}} 가운데 값과 비슷해요} other {}}",
@@ -234,7 +228,11 @@
       "officialMeans": "공시지가는 땅만의 값이에요.",
       "per": "{basis, select, land {땅} other {건물}} 3.3㎡당 · {title}",
       "period": "기간",
-      "periods": { "5": "5년", "10": "10년", "all": "전체" },
+      "periods": {
+        "5": "5년",
+        "10": "10년",
+        "all": "전체"
+      },
       "label": "{kind, select, factory {공장·창고} land {토지} other {상가·업무}}의 {basis, select, land {땅} other {건물}} 3.3㎡당 가운데 값, 해마다",
       "middle": "{place, select, inside {단지 안} other {동의}} 가운데 값",
       "own": "이 땅의 거래{inferred, select, none {} other { (위치 추정 포함)}}",
@@ -387,8 +385,6 @@
         "land": "땅과 건물"
       },
       "dealTitle": "거래 조건",
-      "landLost": "땅의 면적을 불러오지 못했어요",
-      "again": "다시 불러오기",
       "about": "설명",
       "address": "지번 주소",
       "complex": "산업단지",
@@ -451,9 +447,7 @@
         "number": "등록번호",
         "address": "주소",
         "phone": "전화",
-        "unsaid": "확인되지 않아요",
-        "failed": "중개사무소 정보를 불러오지 못했어요",
-        "failedWhat": "이 정보를 확인하기 전에는 계약하지 마세요."
+        "unsaid": "확인되지 않아요"
       },
       "near": "근처의 비슷한 매물",
       "notice": "올린 분이 적은 내용이에요. 계약하기 전에 등기부와 현장을 꼭 확인하세요."
@@ -513,9 +507,6 @@
       "clear": "조건 지우기",
       "noComplexes": "여기에는 산업단지가 없어요",
       "noComplexesWhat": "지도를 넓히거나 옮겨 보세요.",
-      "failed": "목록을 불러오지 못했어요",
-      "failedWhat": "잠시 뒤에 다시 해 주세요.",
-      "again": "다시 불러오기",
       "locked": "이 근처에 숨겨진 매물 {count}개",
       "lockedWhy": "중개사가 아닌 인증 사업자만 볼 수 있어요.",
       "verify": "사업자 인증하기",
@@ -606,10 +597,10 @@
       },
       "sinceOf": "거래한 때",
       "since": {
-        "all": "모두",
-        "10": "10년",
+        "1": "올해",
         "3": "3년",
-        "1": "올해"
+        "10": "10년",
+        "all": "모두"
       },
       "perWhat": "3.3㎡당 값은 통째로 판 거래는 땅, 호실은 건물 넓이로 나눠요.",
       "landWhat": "토지 값은 동마다만 있어요. 점선은 위치 추정 거래예요.",

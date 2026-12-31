@@ -2,14 +2,14 @@
 "use client";
 
 import { type PanelCard, Skeleton } from "@perfectory/ui";
-import { useQueries } from "@tanstack/react-query";
+import { isWaiting, useReads } from "@perfectory/ui/read";
 import { useState } from "react";
-import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
+import { type ListingView, listingQuery } from "@/lib/listings/platform";
 import { dotsOf } from "@/lib/map/dots-of";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Seen } from "@/parts/card";
 import { useListingCard } from "../find/listing-card";
-import { Failed } from "../find/listing-list";
+import { Failed } from "../frame/read-panel";
 import { Gone } from "./gone";
 
 /** 한 번에 읽는 매물의 수. 끝까지 굴리면 그만큼 더 읽어요. */
@@ -24,29 +24,25 @@ export function useListingRows(ids: readonly string[], kept: readonly string[]) 
   const cardOf = useListingCard();
   const [most, setMost] = useState(STEP);
   const shown = ids.slice(0, most);
-  const reads = useQueries({
-    queries: shown.map((id) => ({
-      queryKey: listingPanelKey(id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => fetchListing(id, signal),
-      staleTime: 60_000,
-    })),
-  });
+  const reads = useReads(shown.map(listingQuery));
   const opened = stack.entries.findLast(({ kind }) => kind === "listing")?.id;
-  const rows = shown.flatMap((id, at): PanelCard[] => {
-    const read = reads[at];
-    if (read?.isLoadingError) {
-      return [{ id, children: <Failed again={() => void read.refetch()} /> }];
-    }
-    if (read?.data === null) {
-      return kept.includes(id) ? [{ id, children: <Gone of="listing" id={id} /> }] : [];
-    }
-    if (!read?.data) return [{ id, children: <Skeleton size="block" /> }];
-    return [
-      cardOf(read.data, {
-        current: id === opened,
-        onPress: () => open({ kind: "listing", id, view: "summary" }),
-      }),
-    ];
+  const goneOf = (id: string): PanelCard[] =>
+    kept.includes(id) ? [{ id, children: <Gone of="listing" id={id} /> }] : [];
+  const rows = reads.flatMap((read, at) => {
+    const id = shown[at] ?? "";
+    return read.match<PanelCard[]>({
+      waiting: () => [{ id, children: <Skeleton size="block" /> }],
+      lost: (lost) => [{ id, children: <Failed lost={lost} /> }],
+      read: (view) =>
+        view
+          ? [
+              cardOf(view, {
+                current: id === opened,
+                onPress: () => open({ kind: "listing", id, view: "summary" }),
+              }),
+            ]
+          : goneOf(id),
+    });
   });
   if (ids.length > most) {
     const more = (
@@ -56,6 +52,9 @@ export function useListingRows(ids: readonly string[], kept: readonly string[]) 
     );
     rows.push({ id: "more", children: more });
   }
-  const dots = dotsOf(reads.flatMap(({ data }) => data ?? []));
-  return { rows, dots, settled: reads.every(({ isPending }) => !isPending) };
+  const none = () => [];
+  const views = reads.flatMap((read) =>
+    read.match<ListingView[]>({ waiting: none, lost: none, read: (view) => (view ? [view] : []) }),
+  );
+  return { rows, dots: dotsOf(views), settled: !reads.some(isWaiting) };
 }

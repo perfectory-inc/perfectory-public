@@ -20,7 +20,8 @@ import {
   Text,
   toast,
 } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -28,7 +29,7 @@ import { useState } from "react";
 import { peopleChanged } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
-import { WaitingPanel } from "./waiting-panel";
+import { ReadPanel } from "./read-panel";
 import { useWayOut } from "./way-out";
 
 /** 사무소의 한 사람: 직위를 바꾸거나 내보내요. */
@@ -38,23 +39,15 @@ export function PersonPanel({
 }: {
   readonly id: string;
   readonly member: string;
-}): React.ReactElement {
+}): React.ReactNode {
   const t = useTranslations("business.person");
-  const people = useQuery(organizationMembersOptions({ path: { organization_id: id } }));
-  const person = people.data?.find(
-    ({ member_id, may_be }) => member_id === member && may_be.length > 0,
+  const person = useRead(organizationMembersOptions({ path: { organization_id: id } })).map(
+    (people) => people.find(({ member_id, may_be }) => member_id === member && may_be.length > 0),
   );
-  if (person) return <One id={id} person={person} />;
   return (
-    <WaitingPanel
-      title={t("title")}
-      back={ROUTES.me.organization(id)}
-      read={{
-        loading: people.isPending,
-        failed: people.isLoadingError,
-        again: () => void people.refetch(),
-      }}
-    />
+    <ReadPanel title={t("title")} back={ROUTES.me.organization(id)} read={person}>
+      {(one) => <One id={id} person={one} />}
+    </ReadPanel>
   );
 }
 

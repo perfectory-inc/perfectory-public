@@ -19,30 +19,24 @@ import {
   Text,
   toast,
 } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { inviteLink } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
-import { WaitingPanel } from "./waiting-panel";
+import { ReadPanel } from "./read-panel";
 import { useWayOut } from "./way-out";
 
 /** 사무소로 부르는 링크. 복사해 건네고, 새었다 싶으면 새로 만들어요(앞의 링크는 바로 끝나요). */
-export function InvitePanel({ id }: { readonly id: string }): React.ReactElement {
+export function InvitePanel({ id }: { readonly id: string }): React.ReactNode {
   const t = useTranslations("business.invite");
-  const invite = useQuery(inviteOptions({ path: { organization_id: id } }));
-  if (invite.data) return <One id={id} invite={invite.data} />;
+  const invite = useRead(inviteOptions({ path: { organization_id: id } }));
   return (
-    <WaitingPanel
-      title={t("title")}
-      back={ROUTES.me.organization(id)}
-      read={{
-        loading: invite.isPending || invite.isFetching,
-        failed: invite.isError,
-        again: () => void invite.refetch(),
-      }}
-    />
+    <ReadPanel title={t("title")} back={ROUTES.me.organization(id)} read={invite}>
+      {(now) => <One id={id} invite={now} />}
+    </ReadPanel>
   );
 }
 

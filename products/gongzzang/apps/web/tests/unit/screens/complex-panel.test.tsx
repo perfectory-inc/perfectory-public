@@ -1,3 +1,4 @@
+import { LostReads } from "@perfectory/ui/read";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -44,7 +45,9 @@ function show(data: ComplexInfo): HTMLElement {
   render(
     <NextIntlClientProvider locale="ko" messages={words}>
       <QueryClientProvider client={client}>
-        <ComplexPanel id={COMPLEX_ID} />
+        <LostReads>
+          <ComplexPanel id={COMPLEX_ID} />
+        </LostReads>
       </QueryClientProvider>
     </NextIntlClientProvider>,
   );
@@ -369,9 +372,10 @@ describe("the listings in a complex", () => {
   it("says a failed read failed, and asks again when pressed", async () => {
     vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
     show(complexInfo());
-    expect(await screen.findByText("목록을 불러오지 못했어요")).toBeVisible();
+    const listed = within(part("단지 안 매물"));
+    expect(await listed.findByText("불러오지 못했어요")).toBeVisible();
     answer([], 0);
-    fireEvent.click(screen.getAllByRole("button", { name: "다시 불러오기" })[0] as HTMLElement);
+    fireEvent.click(listed.getByRole("button", { name: "다시 불러오기" }));
     expect(await screen.findByText("지금 나온 매물이 없어요")).toBeVisible();
   });
 });

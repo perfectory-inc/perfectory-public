@@ -1,17 +1,14 @@
 "use client";
 
-import type { Colleague, Organization } from "@perfectory/platform/member";
-import { useQueries } from "@tanstack/react-query";
+import type { Colleague, Membership } from "@perfectory/platform/member";
+import { type Read, useReads } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { colleaguesQuery } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
-import { useBusiness } from "../me/use-business";
 
-/** 내가 대표인 사무소와 사업자. 매물을 맡은 사람은 대표만 바꿔요. */
-export const useRepresented = (): readonly Organization[] =>
-  useBusiness()
-    .memberships.filter(({ role }) => role === "representative")
-    .map(({ organization }) => organization);
+/** 내가 대표인 소속들. 매물을 맡은 사람은 대표만 바꿔요. */
+export const representedIn = (memberships: readonly Membership[]): readonly Membership[] =>
+  memberships.filter(({ role }) => role === "representative");
 
 export type InCharge = Colleague & {
   /** 부르는 이름: 본인인증한 이름. */
@@ -22,27 +19,21 @@ export type InCharge = Colleague & {
   readonly me: boolean;
 };
 
-/** `of` 에서 함께하는 사람들, 회원 번호로. 아직 읽는 중이거나 못 읽었으면 비어 있어요. */
-export function usePeople(of: readonly Organization[]): ReadonlyMap<string, InCharge> {
+/** 소속마다, 거기서 함께하는 사람들. */
+export function usePeople(of: readonly Membership[]): readonly Read<readonly InCharge[]>[] {
   const roleOf = useTranslations("business.role");
-  const { memberships } = useBusiness();
   const unknown = useTranslations("business.people")("unknown");
-  const read = useQueries({
-    queries: of.map(({ organization_id }) => colleaguesQuery(organization_id)),
-  });
-  return new Map(
-    of.flatMap(({ kind }, at) =>
-      (read[at]?.data ?? []).map((person) => {
-        return [
-          person.member_id,
-          {
-            ...person,
-            called: person.name ?? unknown,
-            me: memberships.some(({ member_id }) => member_id === person.member_id),
-            does: wordOf(roleOf, `${kind}.${person.role}`) ?? "",
-          },
-        ] as const;
-      }),
+  const reads = useReads(
+    of.map(({ organization }) => colleaguesQuery(organization.organization_id)),
+  );
+  return reads.map((read, at) =>
+    read.map((people) =>
+      people.map((person) => ({
+        ...person,
+        called: person.name ?? unknown,
+        me: person.member_id === of[at]?.member_id,
+        does: wordOf(roleOf, `${of[at]?.organization.kind}.${person.role}`) ?? "",
+      })),
     ),
   );
 }

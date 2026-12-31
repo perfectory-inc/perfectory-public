@@ -1,3 +1,4 @@
+import { LostReads } from "@perfectory/ui/read";
 import type { ReactNode, Ref } from "react";
 
 /**
@@ -26,7 +27,7 @@ export function Board({
         <div
           className={`board__slot board__slot--opened${children ? " board__slot--at-second" : ""}`}
         >
-          {opened}
+          <LostReads>{opened}</LostReads>
         </div>
       )}
     </main>
@@ -45,6 +46,8 @@ export function Slot({
 }): React.ReactElement {
   const place = second ? " board__slot--at-second" : "";
   return (
-    <div className={`board__slot${place}${covered ? " board__slot--covered" : ""}`}>{children}</div>
+    <div className={`board__slot${place}${covered ? " board__slot--covered" : ""}`}>
+      <LostReads>{children}</LostReads>
+    </div>
   );
 }

@@ -17,34 +17,41 @@ import {
   ListRow,
   Panel,
   PanelSection,
-  Result,
-  Skeleton,
   Stack,
   Switch,
   Text,
   toast,
 } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useAside } from "@/lib/aside";
 import { businessChanged, formatBusinessNo, organizationName } from "@/lib/data/business";
 import { TALKS_KEY } from "@/lib/data/talks-key";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
+import { ReadPart } from "../frame/read-panel";
+import { ReadPanel } from "./read-panel";
 import { useAlias } from "./use-alias";
-import { useBusiness } from "./use-business";
-import { WaitingPanel } from "./waiting-panel";
+import { useMemberships } from "./use-business";
 import { useWayOut } from "./way-out";
 
 /** 내 소속 하나(`/me/business/<번호>`). */
-export function OrganizationPanel({ id }: { readonly id: string }): React.ReactElement {
+export function OrganizationPanel({ id }: { readonly id: string }): React.ReactNode {
   const t = useTranslations("business.organization");
-  const business = useBusiness();
-  const mine = business.memberships.find(({ organization }) => organization.organization_id === id);
-  return mine ? <One mine={mine} /> : <WaitingPanel title={t("title")} read={business} />;
+  const read = useMemberships().map((all) => {
+    const mine = all.find(({ organization }) => organization.organization_id === id);
+    return mine && { mine, named: namedOf(all) === id };
+  });
+  return (
+    <ReadPanel title={t("title")} read={read}>
+      {(one) => <One {...one} />}
+    </ReadPanel>
+  );
 }
 
 function Workplaces({
@@ -75,7 +82,14 @@ function Workplaces({
   );
 }
 
-function One({ mine }: { readonly mine: Membership }): React.ReactElement {
+function One({
+  mine,
+  named,
+}: {
+  readonly mine: Membership;
+  /** 대화에서 별명으로 보이는 사업자인가. */
+  readonly named: boolean;
+}): React.ReactElement {
   const t = useTranslations("business.organization");
   const roleOf = useTranslations("business.role");
   const router = useRouter();
@@ -88,7 +102,7 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
   const name = organizationName(organization);
   const only = workplaces.length === 1 ? workplaces[0] : undefined;
   const open = standing === "open";
-  const alias = useAlias("business", organization_id === useNamed());
+  const alias = useAlias("business", named);
   const leaving = useMutation({
     ...endMembershipMutation(),
     onSuccess: async () => {
@@ -183,9 +197,9 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
 }
 
 /** 대화에서 그 별명으로 보이는 사업자: 영업 중인 곳이 여럿이면 가장 먼저 들어간 곳이에요. */
-const useNamed = (): string | undefined =>
-  useBusiness()
-    .memberships.filter(
+const namedOf = (memberships: readonly Membership[]): string | undefined =>
+  memberships
+    .filter(
       ({ organization }) => organization.kind === "business" && organization.standing === "open",
     )
     .toSorted((a, b) => a.joined_at.localeCompare(b.joined_at))[0]?.organization.organization_id;
@@ -194,7 +208,7 @@ const useNamed = (): string | undefined =>
 function Brokerage(): React.ReactElement | null {
   const t = useTranslations("business.brokerage");
   const client = useQueryClient();
-  const { data } = useQuery(myBrokerageContactOptions());
+  const contact = useAside(useRead(myBrokerageContactOptions()), "brokerage");
   const change = useMutation({
     ...changeBrokerageContactMutation(),
     onSuccess: (now) => {
@@ -205,11 +219,11 @@ function Brokerage(): React.ReactElement | null {
     },
     onError: () => toast(t("failed"), { done: false }),
   });
-  if (!data?.refused) return null;
+  if (!contact?.refused) return null;
   return (
     <PanelSection>
       <Switch
-        label={t("label", { firm: data.brokerage ?? t("firm") })}
+        label={t("label", { firm: contact.brokerage ?? t("firm") })}
         help={t("help")}
         on={change.isPending}
         disabled={change.isPending}
@@ -224,11 +238,17 @@ function People({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("business.people");
   const role = useTranslations("business.role.brokerage");
   const router = useRouter();
-  const people = useQuery(organizationMembersOptions({ path: { organization_id: id } }));
-  const staff = people.data?.filter(({ may_be }) => may_be.length > 0) ?? [];
+  const read = useRead(organizationMembersOptions({ path: { organization_id: id } })).map(
+    (people) => people.filter(({ may_be }) => may_be.length > 0),
+  );
+  const title = () => t("title");
   return (
     <PanelSection
-      title={staff.length > 0 ? t("count", { count: staff.length }) : t("title")}
+      title={read.match({
+        waiting: title,
+        lost: title,
+        read: ({ length: count }) => (count > 0 ? t("count", { count }) : title()),
+      })}
       side={
         <Button
           size="s"
@@ -239,41 +259,27 @@ function People({ id }: { readonly id: string }): React.ReactElement {
         </Button>
       }
     >
-      {people.isPending ? (
-        <Skeleton size="block" />
-      ) : people.isLoadingError ? (
-        <Result
-          failed
-          title={t("loadFailed")}
-          action={
-            <Button
-              size="s"
-              color="neutral"
-              variant="weak"
-              loading={people.isFetching}
-              onPress={() => void people.refetch()}
-            >
-              {t("reload")}
-            </Button>
-          }
-        />
-      ) : staff.length > 0 ? (
-        <List>
-          {staff.map((person) => (
-            <ListRow
-              key={person.member_id}
-              icon="person"
-              title={person.name ?? person.contact_hint ?? t("unknown")}
-              note={t("since", { role: role(person.role), day: formatDay(person.joined_at) })}
-              href={ROUTES.me.organizationPerson(id, person.member_id)}
-            />
-          ))}
-        </List>
-      ) : (
-        <Text as="p" typography="body-small" color="tertiary">
-          {t("alone")}
-        </Text>
-      )}
+      <ReadPart read={read}>
+        {(staff) =>
+          staff.length > 0 ? (
+            <List>
+              {staff.map((person) => (
+                <ListRow
+                  key={person.member_id}
+                  icon="person"
+                  title={person.name ?? person.contact_hint ?? t("unknown")}
+                  note={t("since", { role: role(person.role), day: formatDay(person.joined_at) })}
+                  href={ROUTES.me.organizationPerson(id, person.member_id)}
+                />
+              ))}
+            </List>
+          ) : (
+            <Text as="p" typography="body-small" color="tertiary">
+              {t("alone")}
+            </Text>
+          )
+        }
+      </ReadPart>
     </PanelSection>
   );
 }

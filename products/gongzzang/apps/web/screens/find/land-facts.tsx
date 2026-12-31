@@ -1,8 +1,8 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Accordion, Alert, Button, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
-import { useQueries } from "@tanstack/react-query";
+import { Accordion, Button, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
+import { isWaiting, Read, useExtras, useReads } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { FOLDS, type Parcel, type ParcelFact } from "@/features/parcel/fact";
 import { FACTS } from "@/features/parcel/facts";
@@ -15,6 +15,7 @@ import {
 } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { useFloorArea } from "@/features/parcel/site";
 import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
+import { useAside } from "@/lib/aside";
 import { wordOf } from "@/lib/i18n/word-of";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import type { DealKind } from "@/lib/search/data-api";
@@ -24,46 +25,20 @@ import { TownChart, TownDealsOf, useTown } from "./town-deals";
 /** 공공 기록이 땅 하나를 두고 말하는 것. 필지 판과, 그 땅에 나온 매물의 판이 같이 보여요. */
 
 const FOLDED = FACTS.filter((fact) => fact.fold);
+const NAMES = FOLDED.map(({ text }) => text.name);
 /** 판에서 바로 보이는 실거래. */
 const DEALS = 3;
 
-type Read = ReturnType<typeof useQueries<ReturnType<ParcelFact["query"]>[]>>[number];
-type FactRead = { readonly fact: ParcelFact; readonly read: Read };
+type FactRead = { readonly fact: ParcelFact; readonly read: Read<unknown> };
 
-/** 접힌 줄들이 읽는 것 모두, 무엇을 읽은 것인지와 함께. */
+/** 접힌 줄들이 읽는 것 모두, 무엇을 읽은 것인지와 함께. 못 읽은 것은 판이 그 이름을 말해요. */
 export function useFolded(pnu: string): FactRead[] {
-  const reads = useQueries({ queries: FOLDED.map((fact) => fact.query(pnu)) });
-  return FOLDED.map((fact, at) => ({ fact, read: reads[at] as Read }));
+  const reads = useReads(FOLDED.map((fact) => fact.query(pnu)));
+  useExtras(reads, NAMES);
+  return FOLDED.map((fact, at) => ({ fact, read: reads[at] ?? Read.waiting }));
 }
 
-/** 읽지 못한 것들의 이름. 말없이 빠지면 이 땅에 없는 것으로 읽혀요. */
-export function Lost({
-  reads,
-}: {
-  readonly reads: readonly {
-    readonly fact: Pick<ParcelFact, "text">;
-    readonly read: Pick<Read, "isError" | "data" | "refetch">;
-  }[];
-}) {
-  const t = useTranslations("find.parcel");
-  const lost = reads.filter(({ read }) => read.isError && read.data === undefined);
-  if (lost.length === 0) return null;
-  const again = () => {
-    for (const { read } of lost) void read.refetch();
-  };
-  return (
-    <PanelSection>
-      <Stack gap="12">
-        <Alert color="red" icon="warning" title={t("lost")}>
-          {lost.map(({ fact }) => fact.text.name).join(" · ")}
-        </Alert>
-        <Button block size="s" color="neutral" variant="weak" onPress={again}>
-          {t("again")}
-        </Button>
-      </Stack>
-    </PanelSection>
-  );
-}
+const unread = () => undefined;
 
 /** 그래프에 놓을 이 땅의 것. 이 땅의 거래로 정해진 것만 점으로 찍어요. */
 export const ownPrices = (
@@ -132,8 +107,9 @@ function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTra
   const kind = soldAs(read);
   const town = useTown({ pnu }, kind ?? "land", {
     landUse: landUseOf(land),
-    enabled: kind !== undefined,
+    asks: kind !== undefined,
   });
+  const around = useAside(town.read, "townDeals");
   return (
     <PanelSection
       {...(id && { id })}
@@ -146,7 +122,7 @@ function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTra
     >
       <Stack gap="16">
         {town.zone !== "all" && <TownChart town={town} own={ownPrices(read, land)} />}
-        <OwnDeals pnu={pnu} data={read} only={DEALS} town={town.data} />
+        <OwnDeals pnu={pnu} data={read} only={DEALS} town={around} />
         <MaybeDeals data={read} />
         <Button
           block
@@ -174,16 +150,21 @@ export function Folds({
 }) {
   const t = useTranslations("find.parcel");
   const words = useTranslations("parcel");
-  const floorArea = useFloorArea([parcel.pnu]);
+  // 못 읽었으면 이것을 셈하는 건물의 두 기록이 그렇다고 말해요.
+  const floorArea = useFloorArea([parcel.pnu]).match({
+    waiting: unread,
+    lost: unread,
+    read: (area) => area,
+  });
   const items = FOLDS.flatMap((id) => {
     const here = reads.filter(({ fact }) => fact.fold?.under === id);
     const title = t(`fold.${id}`);
-    if (here.some(({ read }) => read.isPending)) {
+    if (here.some(({ read }) => isWaiting(read))) {
       return [{ id: `${id}-waiting`, title, summary: t("reading"), children: <Skeleton /> }];
     }
     const said = here.flatMap(({ fact, read }) => {
       const say = fact.fold?.say(
-        read.data,
+        read.match({ waiting: unread, lost: unread, read: (answer) => answer }),
         { ...parcel, floorArea },
         (key, values) => wordOf(words, `${fact.id}.${key}`, values) ?? "",
       );

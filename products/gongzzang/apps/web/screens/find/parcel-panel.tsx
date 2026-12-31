@@ -7,15 +7,13 @@ import {
   Panel,
   PanelName,
   PanelSection,
-  Skeleton,
   Stack,
   Text,
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { type Read, useExtra, useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import type { Parcel } from "@/features/parcel/fact";
 import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { listings } from "@/features/parcel/facts/listings";
 import { ListingRows } from "@/features/parcel/facts/listings/rows";
@@ -24,12 +22,14 @@ import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
 import { mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { useAside } from "@/lib/aside";
+import type { ListingPage } from "@/lib/listings/platform";
 import { lotOf } from "@/lib/listings/said";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
-import type { OfParcel } from "@/lib/parcels/place";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
-import { Deals, Folds, Lost, useFolded } from "./land-facts";
+import { foundAt, type OfParcel } from "@/lib/parcels/place";
+import { ReadPanel, ReadPart } from "../frame/read-panel";
+import { Deals, Folds, useFolded } from "./land-facts";
 import { Sales } from "./sale-rows";
 import { ShareButton } from "./share";
 
@@ -39,81 +39,77 @@ const won = new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractio
 export default function ParcelPanel({ id: pnu, place }: OfParcel): React.ReactElement {
   const t = useTranslations("find.parcel");
   const way = usePanelWay();
-  const read = useQuery(parcelQuery(pnu));
-  const [here, court, onbid, deals] = [
-    useQuery(listings.query(pnu)),
-    useQuery(courtAuction.query(pnu)),
-    useQuery(publicAuction.query(pnu)),
-    useQuery(realTransaction.query(pnu)),
-  ];
+  const read = useRead(parcelQuery(pnu));
+  const here = useRead(listings.query(pnu));
+  const court = useExtra(useRead(courtAuction.query(pnu)), courtAuction.text.name);
+  const onbid = useExtra(useRead(publicAuction.query(pnu)), publicAuction.text.name);
+  const deals = useExtra(useRead(realTransaction.query(pnu)), realTransaction.text.name);
   const folded = useFolded(pnu);
   const [address = ""] = useAddresses([place?.current_code ?? pnu]);
-  if (!read.data)
-    return (
-      <WaitingPanel
-        title={t("title")}
-        way={way}
-        read={waitOn(read, place === undefined)}
-        none={{ title: t("none"), what: t("noneWhat") }}
-      />
-    );
-  const parcel: Parcel = { pnu, data: read.data, place };
   return (
-    <Panel title={t("title")} actions={<ShareButton />} {...way}>
-      <PanelSection>
-        <Head address={address} data={read.data} complex={place?.enclosing_complex_id} />
-      </PanelSection>
-      <Lost
-        reads={[
-          { fact: listings, read: here },
-          { fact: courtAuction, read: court },
-          { fact: publicAuction, read: onbid },
-          { fact: realTransaction, read: deals },
-          ...folded,
-        ]}
-      />
-      {!here.isError && (
-        <PanelSection
-          title={
-            here.data?.items.length
-              ? t(here.data.next_page_token ? "listingsMore" : "listings", {
-                  count: here.data.items.length,
-                })
-              : t("listingsHere")
-          }
-        >
-          {here.isPending ? (
-            <Skeleton size="block" />
-          ) : here.data.items.length > 0 ? (
-            <ListingRows views={here.data.items} />
+    <ReadPanel
+      title={t("title")}
+      way={way}
+      read={foundAt(read, place)}
+      none={{ title: t("none"), what: t("noneWhat") }}
+    >
+      {(data) => (
+        <Panel title={t("title")} actions={<ShareButton />} {...way}>
+          <PanelSection>
+            <Head address={address} data={data} complex={place?.enclosing_complex_id} />
+          </PanelSection>
+          <Here read={here} />
+          <Sales pnu={pnu} court={court ?? null} onbid={onbid} />
+          <Deals pnu={pnu} read={deals} land={data} />
+          <PanelSection
+            title={t("record")}
+            side={
+              <Text typography="caption" color="tertiary">
+                {t("recordSide")}
+              </Text>
+            }
+          >
+            <Folds parcel={{ pnu, data, place }} reads={folded} />
+          </PanelSection>
+          <PanelSection>
+            <Stack gap="8" align="start">
+              <CopyNumber pnu={place?.current_code ?? pnu} />
+              <Text as="p" typography="caption" color="tertiary">
+                {t("notice")}
+              </Text>
+            </Stack>
+          </PanelSection>
+        </Panel>
+      )}
+    </ReadPanel>
+  );
+}
+
+/** 이 땅에 나온 매물. */
+function Here({ read }: { readonly read: Read<ListingPage> }) {
+  const t = useTranslations("find.parcel");
+  const unsaid = () => t("listingsHere");
+  return (
+    <PanelSection
+      title={read.match({
+        waiting: unsaid,
+        lost: unsaid,
+        read: ({ items: { length: count }, next_page_token: more }) =>
+          count > 0 ? t(more ? "listingsMore" : "listings", { count }) : unsaid(),
+      })}
+    >
+      <ReadPart read={read}>
+        {({ items }) =>
+          items.length > 0 ? (
+            <ListingRows views={items} />
           ) : (
             <Text as="p" typography="body-small" color="tertiary">
               {t("noListings")}
             </Text>
-          )}
-        </PanelSection>
-      )}
-      <Sales pnu={pnu} court={court.data ?? null} onbid={onbid.data} />
-      <Deals pnu={pnu} read={deals.data} land={read.data} />
-      <PanelSection
-        title={t("record")}
-        side={
-          <Text typography="caption" color="tertiary">
-            {t("recordSide")}
-          </Text>
+          )
         }
-      >
-        <Folds parcel={parcel} reads={folded} />
-      </PanelSection>
-      <PanelSection>
-        <Stack gap="8" align="start">
-          <CopyNumber pnu={place?.current_code ?? pnu} />
-          <Text as="p" typography="caption" color="tertiary">
-            {t("notice")}
-          </Text>
-        </Stack>
-      </PanelSection>
-    </Panel>
+      </ReadPart>
+    </PanelSection>
   );
 }
 
@@ -128,7 +124,7 @@ function Head({
 }) {
   const t = useTranslations("find.parcel");
   const { push } = usePanelStack();
-  const around = useQuery({ ...complexQuery(complex ?? ""), enabled: Boolean(complex) }).data;
+  const around = useAside(useRead(complex ? complexQuery(complex) : null), "complex");
   const lot = lotOf(address);
   const region = address.slice(0, -lot.length).trim();
   const area = data.characteristics?.area_m2;

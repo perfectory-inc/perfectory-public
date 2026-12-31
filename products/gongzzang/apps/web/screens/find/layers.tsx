@@ -174,10 +174,10 @@ function DealsOn() {
 /** 늦게 나타나므로 줄의 끝에 서요: 앞의 단추를 밀지 않아요. */
 function DealsFailed() {
   const t = useTranslations("find.layers");
-  const { failed, again } = useDealsOnMap();
-  if (!failed) return null;
+  const { lost } = useDealsOnMap();
+  if (!lost) return null;
   return (
-    <Button size="s" color="danger" variant="weak" onPress={again}>
+    <Button size="s" color="danger" variant="weak" onPress={lost.again}>
       {t("failed")}
     </Button>
   );

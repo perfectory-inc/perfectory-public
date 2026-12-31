@@ -2,8 +2,9 @@
 "use client";
 
 import { invitedToOptions, joinMutation } from "@perfectory/platform/member/query";
-import { Button, InfoList, Skeleton, Stack } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, InfoList, Stack } from "@perfectory/ui";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -11,6 +12,7 @@ import { refusalOf } from "@/lib/api/refusal";
 import { businessChanged } from "@/lib/data/business";
 import { usePostPage } from "@/lib/http/post-page";
 import { API, ROUTES } from "@/lib/routes";
+import { ReadPart } from "../frame/read-panel";
 import { Inquiry } from "../inquiry";
 import { withReturn } from "./login";
 import { Failure, Head, LookAround } from "./pieces";
@@ -64,7 +66,7 @@ export function Invited({
   const router = useRouter();
   const queryClient = useQueryClient();
   // 틀린 링크는 그 회원의 하루 실패로 세요: 한 번만 물어요.
-  const invited = useQuery({
+  const invited = useRead({
     ...invitedToOptions({ path: { code } }),
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
@@ -83,7 +85,9 @@ export function Invited({
     </Button>
   );
 
-  const stopped = STOPPED[String(refusalOf(join.error ?? invited.error).code)];
+  const fine = () => undefined;
+  const refused = invited.match({ waiting: fine, lost: ({ error }) => error, read: fine });
+  const stopped = STOPPED[String(refusalOf(join.error ?? refused).code)];
   if (stopped) {
     return (
       <>
@@ -98,63 +102,58 @@ export function Invited({
       </>
     );
   }
-  if (invited.isError) {
-    return (
-      <>
-        <Head
-          title={t("error.title")}
-          description={t("error.what")}
-          asset={{ icon: "warning", color: "grey" }}
-        />
-        <Button block size="l" loading={invited.isFetching} onPress={() => void invited.refetch()}>
-          {t("error.again")}
-        </Button>
-      </>
-    );
-  }
-  if (!invited.data) return <Skeleton size="block" />;
-  const office = invited.data.name ?? t("noName");
-  if (join.data) {
-    return (
-      <>
-        <Head
-          title={t("done.title", { office })}
-          description={t("done.what", { role: role(join.data.role) })}
-          asset={{ icon: "check" }}
-        />
-        {toMine(join.data.organization.organization_id)}
-      </>
-    );
-  }
   return (
-    <>
-      <Head title={t("title", { office })} description={t("what")} asset={{ icon: "person" }} />
-      <InfoList
-        rows={[
-          [t("name"), name],
-          [t("role"), t("byList")],
-        ]}
-      />
-      <Failure of={join.error} fallback={t("failed")} />
-      <Stack gap="8">
-        <Button
-          block
-          size="l"
-          loading={join.isPending}
-          onPress={() => join.mutate({ path: { code } })}
-        >
-          {t("submit")}
-        </Button>
-        <Button
-          block
-          size="l"
-          color="neutral"
-          variant="weak"
-          onPress={() => router.push(ROUTES.listings.index as Route)}
-        >
-          {t("no")}
-        </Button>
-      </Stack>
-    </>
+    <ReadPart read={invited}>
+      {({ name: known }) => {
+        const office = known ?? t("noName");
+        if (join.data) {
+          return (
+            <>
+              <Head
+                title={t("done.title", { office })}
+                description={t("done.what", { role: role(join.data.role) })}
+                asset={{ icon: "check" }}
+              />
+              {toMine(join.data.organization.organization_id)}
+            </>
+          );
+        }
+        return (
+          <>
+            <Head
+              title={t("title", { office })}
+              description={t("what")}
+              asset={{ icon: "person" }}
+            />
+            <InfoList
+              rows={[
+                [t("name"), name],
+                [t("role"), t("byList")],
+              ]}
+            />
+            <Failure of={join.error} fallback={t("failed")} />
+            <Stack gap="8">
+              <Button
+                block
+                size="l"
+                loading={join.isPending}
+                onPress={() => join.mutate({ path: { code } })}
+              >
+                {t("submit")}
+              </Button>
+              <Button
+                block
+                size="l"
+                color="neutral"
+                variant="weak"
+                onPress={() => router.push(ROUTES.listings.index as Route)}
+              >
+                {t("no")}
+              </Button>
+            </Stack>
+          </>
+        );
+      }}
+    </ReadPart>
   );
 }

@@ -4,12 +4,14 @@
 import { formatClock, koreaToday } from "@perfectory/korean";
 import type { Conversation } from "@perfectory/platform/member";
 import { Alert, Button, DatePicker, Form, Select, Stack, TextField } from "@perfectory/ui";
+import { useRead } from "@perfectory/ui/read";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
+import { useAside } from "@/lib/aside";
 import { useVisiting } from "@/lib/data/visits";
-import { isMine, listingQuery } from "./about";
+import { listingQuery } from "@/lib/listings/platform";
+import { isMine } from "./about";
 import { useVisitRefusal } from "./who";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -29,10 +31,10 @@ export type Draft = { readonly at?: string; readonly place?: string; readonly ke
 /** 만날 곳에 먼저 적어 두는 매물의 주소. 모두에게 보이는 주소만 적고, 숨긴 매물의 것은 적지 않아요. */
 function useOpenAddress(talk: Conversation): string {
   const { listing } = talk;
-  const { data: view } = useQuery({
-    ...listingQuery(listing?.listing_id ?? ""),
-    enabled: listing?.published === true,
-  });
+  const view = useAside(
+    useRead(listing?.published ? listingQuery(listing.listing_id) : null),
+    "listing",
+  );
   // 올린 쪽은 숨긴 매물도 읽을 수 있어서, 누구에게 보이는지도 봐요.
   if (!view || (isMine(talk) && view.listing.visibility !== "public")) return "";
   return view.address ?? "";

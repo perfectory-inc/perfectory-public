@@ -73,9 +73,16 @@ export function Search(): React.ReactElement {
   const onMap = isMap(usePathname());
   const { open } = usePanelStack();
   const client = useQueryClient();
-  const { text, setText, found, loading, failed } = useSearch();
+  const { text, setText, found, loading } = useSearch();
   const [unplaced, setUnplaced] = useState<Unplaced>();
-  const groups = found ? groupsOf(found, (kind) => wordOf(t, `group.${kind}`) ?? kind) : [];
+  const { groups, none } = found.match<{ groups: ReturnType<typeof groupsOf>; none: string }>({
+    waiting: () => ({ groups: [], none: t("empty") }),
+    lost: () => ({ groups: [], none: t("failed") }),
+    read: (all) => ({
+      groups: all ? groupsOf(all, (kind) => wordOf(t, `group.${kind}`) ?? kind) : [],
+      none: t("empty"),
+    }),
+  });
   const top = groups[0]?.items[0]?.target;
   const likely = top && "pnu" in top ? top.pnu : undefined;
   useEffect(() => {
@@ -107,7 +114,7 @@ export function Search(): React.ReactElement {
         onChange={setText}
         groups={groups}
         loading={loading}
-        none={t(failed ? "failed" : "empty")}
+        none={none}
         onPick={pick}
       />
       <Register of={unplaced} onClose={() => setUnplaced(undefined)} />

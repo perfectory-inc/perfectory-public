@@ -1,8 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { DealLead, Organization } from "@perfectory/platform/member";
-import { myMembershipsOptions } from "@perfectory/platform/member/query";
+import type { DealLead } from "@perfectory/platform/member";
 import {
   Badge,
   Button,
@@ -10,84 +9,68 @@ import {
   ListRow,
   Panel,
   type PanelCard,
-  PanelSection,
   Result,
   Stack,
   Text,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useExtra, usePages, useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useParams, useRouter, useSelectedLayoutSegments } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { activityAreasQuery, useLeads } from "@/lib/data/leads";
+import { activityAreasQuery, leadsQuery } from "@/lib/data/leads";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Split } from "@/parts/card";
 import { useSaidConditions } from "../deals/said";
 import { MapBoard } from "../frame/map-board";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { cardsOf, itemsOf, ReadPanel } from "../frame/read-panel";
 import { useOffice } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
-import { pagedCards } from "../talks/contact";
 import { useAreaLabels, useCame } from "./labels";
 
 /** `/me/leads`: 사무소가 받은 매수 의뢰의 목록과, 그 옆에 열리는 하나나 활동지역. */
 export function Leads({ children }: { readonly children: ReactNode }): React.ReactElement {
+  const t = useTranslations("leads");
   const { id } = useParams<{ id?: string }>();
   const [at] = useSelectedLayoutSegments();
-  const read = useQuery(myMembershipsOptions());
+  const router = useRouter();
   const office = useOffice();
-  const second = at !== undefined && office !== undefined;
+  const no = () => false;
+  const second = at !== undefined && office.match({ waiting: no, lost: no, read: Boolean });
   return (
     <MapBoard>
       <Slot covered={second}>
-        {office ? (
-          <ListPanel office={office} on={at === "areas" ? "areas" : id} />
-        ) : (
-          <NotOffice read={read} />
-        )}
+        <ReadPanel
+          title={t("title")}
+          way={useSellOut()}
+          read={office}
+          none={{
+            title: t("notOffice"),
+            what: t("notOfficeWhat"),
+            action: (
+              <Button onPress={() => router.push(ROUTES.me.business as Route)}>
+                {t("verify")}
+              </Button>
+            ),
+          }}
+        >
+          {({ organization }) => (
+            <ListPanel office={organization.organization_id} on={at === "areas" ? "areas" : id} />
+          )}
+        </ReadPanel>
       </Slot>
       {second && <Slot second>{children}</Slot>}
     </MapBoard>
   );
 }
 
-function NotOffice({ read }: { readonly read: Parameters<typeof waitOn>[0] }) {
+function ListPanel({ office, on }: { readonly office: string; readonly on: string | undefined }) {
   const t = useTranslations("leads");
   const router = useRouter();
   const way = useSellOut();
-  if (read.isPending || read.isError) {
-    return <WaitingPanel title={t("title")} way={way} read={waitOn(read)} />;
-  }
-  return (
-    <Panel title={t("title")} {...way}>
-      <PanelSection>
-        <Result
-          title={t("notOffice")}
-          description={t("notOfficeWhat")}
-          action={
-            <Button onPress={() => router.push(ROUTES.me.business as Route)}>{t("verify")}</Button>
-          }
-        />
-      </PanelSection>
-    </Panel>
-  );
-}
-
-function ListPanel({
-  office: { organization_id },
-  on,
-}: {
-  readonly office: Organization;
-  readonly on: string | undefined;
-}) {
-  const t = useTranslations("leads");
-  const router = useRouter();
-  const way = useSellOut();
-  const read = useLeads(organization_id);
-  const leads = read.data?.pages.flatMap(({ items }) => items) ?? [];
-  const cardOf = useLeadCard(leads, on);
+  const read = usePages(leadsQuery(office));
+  const cardOf = useLeadCard(itemsOf(read), on);
   const toAreas = () => router.push(ROUTES.me.leadAreas as Route);
   const none = (
     <Result
@@ -100,22 +83,24 @@ function ListPanel({
       }
     />
   );
-  const count = leads.filter(({ ended }) => !ended).length;
+  const { items, ...cards } = cardsOf(read, {
+    some: t("some"),
+    count: (all) => t("count", { count: all.filter(({ ended }) => !ended).length }),
+    cards: (all) => all.map(cardOf),
+    none,
+  });
   return (
     <Panel
       title={t("title")}
       {...way}
       cards={{
-        title: read.data && !read.hasNextPage ? t("count", { count }) : t("some"),
-        loading: read.isPending,
+        ...cards,
         items: [
           {
             id: "areas",
-            children: (
-              <AreasRow office={organization_id} current={on === "areas"} onPress={toAreas} />
-            ),
+            children: <AreasRow office={office} current={on === "areas"} onPress={toAreas} />,
           },
-          ...pagedCards(read, leads.map(cardOf), none),
+          ...items,
         ],
       }}
     />
@@ -135,7 +120,7 @@ function AreasRow({
   readonly onPress: () => void;
 }) {
   const t = useTranslations("leads");
-  const areas = useQuery(activityAreasQuery(office)).data?.areas ?? [];
+  const areas = useExtra(useRead(activityAreasQuery(office)), t("areas"))?.areas ?? [];
   const labels = useAreaLabels(areas)(areas).map(({ label }) => label);
   const named = labels.slice(0, NAMED).join(", ");
   return (

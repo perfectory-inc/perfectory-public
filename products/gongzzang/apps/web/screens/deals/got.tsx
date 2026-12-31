@@ -14,16 +14,18 @@ import {
   Text,
   TextButton,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useAside } from "@/lib/aside";
 import { wordOf } from "@/lib/i18n/word-of";
 import { formatAreaRound } from "@/lib/listings/format";
+import { listingQuery } from "@/lib/listings/platform";
 import { shortTownOf } from "@/lib/listings/said";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
-import { listingQuery, Photo } from "../talks/about";
+import { Photo } from "../talks/about";
 import { useShortName } from "../talks/who";
 
 /** 의뢰로 받은 매물 하나와 그 답. 답은 거래하기 전까지 바꿀 수 있어요. */
@@ -110,7 +112,7 @@ export function Got({
 
 /** 모두에게 보이지 않는 매물의 첫 사진: 이 매물을 받은 손님에게만 잠깐 열리는 표가 매물과 함께 와요. */
 function Shown({ id }: { readonly id: string }) {
-  const [first] = useQuery(listingQuery(id)).data?.photos?.items ?? [];
+  const [first] = useAside(useRead(listingQuery(id)), "photo")?.photos?.items ?? [];
   return first ? <Photo of={{ photo: first.key }} pass={first.pass} /> : null;
 }
 

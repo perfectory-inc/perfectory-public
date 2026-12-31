@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import type { Membership } from "@perfectory/platform/member";
 import {
   Alert,
   Button,
@@ -8,15 +9,16 @@ import {
   type PanelCard,
   Result,
   SegmentedControl,
-  Skeleton,
   Stack,
   Text,
 } from "@perfectory/ui";
+import { isWaiting, usePages } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useParams, useRouter, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useState } from "react";
-import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
+import { useAsides } from "@/lib/aside";
+import { type MyListing, type MyListingsScope, myListingsQuery } from "@/lib/listings/mutations";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
@@ -24,19 +26,18 @@ import { shortTownOf } from "@/lib/listings/said";
 import { dotsOf } from "@/lib/map/dots-of";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
-import { Seen, Split } from "@/parts/card";
+import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
-import { isNotMember, JoinInstead } from "../frame/join-first";
 import { MapBoard } from "../frame/map-board";
+import { cardsOf, itemsOf, ReadPanel } from "../frame/read-panel";
 import { useOnMap } from "../frame/use-on-map";
-import { useBusiness, useOffice } from "../me/use-business";
+import { useMemberships } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
 import { AskingBoard } from "./asking-board";
-import { usePeople, useRepresented } from "./in-charge";
+import { representedIn, usePeople } from "./in-charge";
 import { lacksAdvertised, useMissing } from "./missing";
 import { isAsked, nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
 import { photosOf } from "./use-act";
-import { useMyListings } from "./use-my-listings";
 
 /**
  * 내 매물과, 그 옆에 열리는 매물 하나(`/me/listings/<번호>`)나 여럿의 담당자 바꾸기. 서류를 내는 넓은 판은 혼자
@@ -69,29 +70,45 @@ export function MyListings({ children }: { readonly children: ReactNode }): Reac
 const ALL = "all";
 
 /** 내 것부터 보여요. 매물을 맡지 못하는 사람이 적은 매물은 사무소의 다른 분이 맡아서, 그 사람에게는 사무소의 것부터예요. */
-function useScope() {
-  const { memberships } = useBusiness();
-  const [picked, setScope] = useState<MyListingsScope>();
-  const helps =
-    memberships.length > 0 && memberships.every(({ can }) => !can.includes("take_charge"));
-  return [picked ?? (helps ? "office" : "own"), setScope] as const;
-}
+const firstScope = (memberships: readonly Membership[]): MyListingsScope =>
+  memberships.length > 0 && memberships.every(({ can }) => !can.includes("take_charge"))
+    ? "office"
+    : "own";
+
+const no = () => false;
 
 function ListPanel({ on }: { readonly on: string | undefined }) {
   const t = useTranslations("sell.mine");
+  return (
+    <ReadPanel title={t("title")} way={useSellOut()} read={useMemberships()}>
+      {(memberships) => <Mine memberships={memberships} on={on} />}
+    </ReadPanel>
+  );
+}
+
+function Mine({
+  memberships,
+  on,
+}: {
+  readonly memberships: readonly Membership[];
+  readonly on: string | undefined;
+}) {
+  const t = useTranslations("sell.mine");
   const router = useRouter();
   const wayOut = useSellOut();
-  const [scope, setScope] = useScope();
+  const [scope = firstScope(memberships), setScope] = useState<MyListingsScope>();
   const [standing, setStanding] = useState<Standing | typeof ALL>(ALL);
-  const mine = useMyListings(scope);
+  const read = usePages(myListingsQuery(scope));
+  const listings = itemsOf(read);
   // 소속의 매물은 누가 맡았는지도 말해요.
-  const represented = useRepresented();
-  const together = useBusiness().memberships.map(({ organization }) => organization);
-  const people = usePeople(scope === "office" ? together : []);
-  const cardOf = useMyCard(on, (held) => people.get(held.state.owner_member_id ?? "")?.called);
-  const rows = (mine.data?.pages ?? [])
-    .flatMap(({ items }) => items)
-    .map((held) => ({ held, at: standingOf(held.state) }));
+  const people = useAsides(usePeople(scope === "office" ? memberships : []), "people").flatMap(
+    (some = []) => some,
+  );
+  const cardOf = useMyCard(
+    on,
+    ({ state }) => people.find(({ member_id }) => member_id === state.owner_member_id)?.called,
+  );
+  const rows = listings.map((held) => ({ held, at: standingOf(held.state) }));
   const counted = STANDINGS.map((each) => ({
     each,
     count: rows.filter(({ at }) => at === each).length,
@@ -102,52 +119,46 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
     (id: string) => router.push(ROUTES.me.listing(id) as Route),
     [router],
   );
-  useOnMap(
-    { listings: dotsOf(rows.map(({ held }) => held)), complexes: [], settled: !mine.isPending, on },
-    onListing,
-  );
-  const paused = usePaused(rows.map(({ held }) => held));
-  const asked = useAsked(rows.map(({ held }) => held));
-  const add = <Button onPress={() => router.push(ROUTES.listings.new as Route)}>{t("new")}</Button>;
+  useOnMap({ listings: dotsOf(listings), complexes: [], settled: !isWaiting(read), on }, onListing);
+  const paused = usePaused(listings);
+  const asked = useAsked(listings, memberships);
   // 다음 쪽이 남아 있으면 모두 몇 개인지 아직 몰라요.
-  const num = (count: number) => (mine.hasNextPage ? "" : ` ${count}`);
-  const items: PanelCard[] = mine.isLoadingError
-    ? [
-        {
-          id: "failed",
-          children: isNotMember(mine.error) ? (
-            <JoinInstead />
-          ) : (
-            <Failed title={t("failed")} onAgain={() => void mine.refetch()} />
-          ),
-        },
-      ]
-    : rows.length === 0
-      ? [
-          {
-            id: "none",
-            children: (
-              <Result title={t(`none.${scope}`)} description={t("none.what")} action={add} />
-            ),
-          },
-        ]
-      : [
-          ...paused,
-          ...asked,
-          ...rows.filter(({ at }) => shown === ALL || at === shown).map(({ held }) => cardOf(held)),
-          ...(mine.hasNextPage ? [{ id: "more", children: <More read={mine} /> }] : []),
-        ];
+  const whole = read.match({
+    waiting: no,
+    lost: no,
+    read: (listed) => listed.match({ whole: () => true, more: no, lost: no }),
+  });
+  const num = (count: number) => (whole ? ` ${count}` : "");
+  const { title, ...cards } = cardsOf(read, {
+    some: t("title"),
+    count: ({ length: count }) => t("count", { count }),
+    cards: () => [
+      ...paused,
+      ...asked,
+      ...rows.filter(({ at }) => shown === ALL || at === shown).map(({ held }) => cardOf(held)),
+    ],
+    none: (
+      <Result
+        title={t(`none.${scope}`)}
+        description={t("none.what")}
+        action={
+          <Button onPress={() => router.push(ROUTES.listings.new as Route)}>{t("new")}</Button>
+        }
+      />
+    ),
+  });
   return (
     <Panel
       label={t("title")}
-      title={<Whose scope={scope} onScope={setScope} />}
+      title={<Whose of={memberships} scope={scope} onScope={setScope} />}
       {...wayOut}
       actions={
-        rows.length > 0 && <HeadAct handing={scope === "office" && represented.length > 0} />
+        rows.length > 0 && (
+          <HeadAct handing={scope === "office" && representedIn(memberships).length > 0} />
+        )
       }
       cards={{
-        loading: mine.isPending,
-        items,
+        ...cards,
         ...(rows.length > 0
           ? {
               tabs: {
@@ -163,7 +174,7 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
                 ],
               },
             }
-          : { title: mine.data ? t("count", { count: 0 }) : t("title") }),
+          : { title }),
       }}
     />
   );
@@ -204,11 +215,15 @@ function usePaused(held: readonly MyListing[]): readonly PanelCard[] {
 }
 
 /** 사무소의 매물 여럿이 답을 기다리면 한 번에 답하러 가는 한 장. 하나면 그 매물에서 답해요. */
-function useAsked(held: readonly MyListing[]): readonly PanelCard[] {
+function useAsked(
+  held: readonly MyListing[],
+  memberships: readonly Membership[],
+): readonly PanelCard[] {
   const t = useTranslations("sell.answerAll");
   const router = useRouter();
-  const office = useOffice()?.organization_id;
-  const waits = held.filter((each) => isAsked(each) && each.state.organization_id === office);
+  const office = memberships.find(({ organization }) => organization.kind === "brokerage");
+  const id = office?.organization.organization_id;
+  const waits = held.filter((each) => isAsked(each) && each.state.organization_id === id);
   if (!office || waits.length < 2) return [];
   return [
     {
@@ -229,15 +244,16 @@ function useAsked(held: readonly MyListing[]): readonly PanelCard[] {
 
 /** 소속이 있으면 내 것과 소속의 것을 갈라 봐요. */
 function Whose({
+  of: [first],
   scope,
   onScope,
 }: {
+  readonly of: readonly Membership[];
   readonly scope: MyListingsScope;
   readonly onScope: (scope: MyListingsScope) => void;
 }) {
   const t = useTranslations("sell.mine");
-  const [office] = useBusiness().memberships.map(({ organization }) => organization);
-  if (!office) return t("title");
+  if (!first) return t("title");
   return (
     <SegmentedControl
       label={t("whose")}
@@ -246,40 +262,9 @@ function Whose({
       onChange={onScope}
       items={[
         { value: "own", label: t("title") },
-        { value: "office", label: t(`office.${office.kind}`) },
+        { value: "office", label: t(`office.${first.organization.kind}`) },
       ]}
     />
-  );
-}
-
-function Failed({ title, onAgain }: { readonly title: string; readonly onAgain: () => void }) {
-  const t = useTranslations("sell.mine");
-  return (
-    <Result
-      failed
-      title={title}
-      action={
-        <Button color="neutral" variant="weak" onPress={onAgain}>
-          {t("again")}
-        </Button>
-      }
-    />
-  );
-}
-
-function More({
-  read,
-}: {
-  readonly read: { isFetchNextPageError: boolean; fetchNextPage: () => unknown };
-}) {
-  const t = useTranslations("sell.mine");
-  if (read.isFetchNextPageError) {
-    return <Failed title={t("moreFailed")} onAgain={() => void read.fetchNextPage()} />;
-  }
-  return (
-    <Seen onSeen={() => void read.fetchNextPage()}>
-      <Skeleton size="block" />
-    </Seen>
   );
 }
 

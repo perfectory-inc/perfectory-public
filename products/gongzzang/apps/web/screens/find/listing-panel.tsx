@@ -5,38 +5,35 @@ import { descriptionText, formatDay, formatPriceShort } from "@perfectory/korean
 import type { BrokerageNotice } from "@perfectory/platform/member";
 import { organizationNoticeOptions } from "@perfectory/platform/member/query";
 import {
-  Alert,
   Badge,
-  Button,
   IconButton,
   InfoList,
   Panel,
   PanelSection,
   PressCard,
-  Result,
   SectionTabs,
-  Skeleton,
   Stack,
   Text,
   TextButton,
 } from "@perfectory/ui";
 import { storedPhoto } from "@perfectory/ui/photo-src";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isWaiting, useExtra, useRead } from "@perfectory/ui/read";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { Group, Records, Rows } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
 import { parcelQuery } from "@/lib/api/parcels";
+import { useAside } from "@/lib/aside";
 import { formatAreaRound } from "@/lib/listings/format";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import {
-  fetchListing,
   fetchListingPage,
   kindOf,
   type Listing,
   type ListingView,
-  listingPanelKey,
+  listingQuery,
   violatesOn,
 } from "@/lib/listings/platform";
 import { useDealPrice, useDealWord } from "@/lib/listings/price";
@@ -52,9 +49,9 @@ import { Photos } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
 import { sawListing } from "@/stores/recent";
 import { useContacting } from "../deals/contacting";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ReadPanel, ReadPart } from "../frame/read-panel";
 import { Heart } from "./heart";
-import { Deals, Folds, Lost, useFolded } from "./land-facts";
+import { Deals, Folds, useFolded } from "./land-facts";
 import { useListingCard, usePer } from "./listing-card";
 import {
   useDealRows,
@@ -69,23 +66,20 @@ import { ShareButton } from "./share";
 export default function ListingPanel({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("find.listing");
   const way = usePanelWay();
-  const read = useQuery({
-    queryKey: listingPanelKey(id),
-    queryFn: ({ signal }) => fetchListing(id, signal),
-    staleTime: 60_000,
+  const read = useRead(listingQuery(id)).map((view) => {
+    const pnu = view?.listing.parcels[0]?.pnu;
+    return view && pnu ? { view, pnu } : null;
   });
-  const pnu = read.data?.listing.parcels[0]?.pnu;
-  if (!read.data || !pnu) {
-    return (
-      <WaitingPanel
-        title={t("title")}
-        way={way}
-        read={waitOn(read)}
-        none={{ title: t("none"), what: t("noneWhat") }}
-      />
-    );
-  }
-  return <Sheet view={read.data} pnu={pnu} way={way} />;
+  return (
+    <ReadPanel
+      title={t("title")}
+      way={way}
+      read={read}
+      none={{ title: t("none"), what: t("noneWhat") }}
+    >
+      {(of) => <Sheet {...of} way={way} />}
+    </ReadPanel>
+  );
 }
 
 /** 「최근 본 매물」에 이 매물을 적어요. */
@@ -133,19 +127,22 @@ function Sheet({
   const { listing } = view;
   const id = listing.listing_id;
   const { organization_id } = view;
-  const office = useQuery({
-    ...organizationNoticeOptions({ path: { organization_id: organization_id ?? "" } }),
-    enabled: Boolean(organization_id),
-  });
-  const parcel = useQuery(parcelQuery(pnu));
-  const place = useQuery(parcelPlaceQuery(listing.parcels[0]?.place_id ?? pnu)).data;
-  const trades = useQuery(realTransaction.query(pnu));
+  const office = useRead(
+    organization_id ? organizationNoticeOptions({ path: { organization_id } }) : null,
+  );
+  const unsaid = () => undefined;
+  // 못 읽었으면 아래의 「중개사무소」가 말해요.
+  const notice = office.match({ waiting: unsaid, lost: unsaid, read: (of) => of });
+  const parcel = useRead(parcelQuery(pnu));
+  const land = useAside(parcel, "land");
+  const place = useAside(useRead(parcelPlaceQuery(listing.parcels[0]?.place_id ?? pnu)), "complex");
+  const trades = useExtra(useRead(realTransaction.query(pnu)), realTransaction.text.name);
   const folded = useFolded(pnu);
   const deal = useDealRows(listing);
   const units = useOfferedUnits(listing);
   const things = useOfferedThings(view);
   const addresses = useListingAddresses(view);
-  const { button, note, ask } = useContacting(view, office.data);
+  const { button, note, ask } = useContacting(view, notice);
   useSeen(view);
   useTitled(view);
   const kind = words(kindOf(listing));
@@ -153,8 +150,8 @@ function Sheet({
     "deal" as const,
     things.length > 0 && ("facility" as const),
     "place" as const,
-    trades.data !== undefined && !parcel.isPending && ("trades" as const),
-    parcel.data && ("land" as const),
+    trades !== undefined && !isWaiting(parcel) && ("trades" as const),
+    land && ("land" as const),
   ].filter((tab) => typeof tab === "string");
   return (
     <Panel
@@ -177,7 +174,7 @@ function Sheet({
     >
       <Pictures view={view} name={kind} />
       <PanelSection>
-        <Head view={view} address={addresses[0]} office={office.data?.name} pnu={pnu} />
+        <Head view={view} address={addresses[0]} office={notice?.name} pnu={pnu} />
       </PanelSection>
       <SectionTabs
         label={t("tabs")}
@@ -185,9 +182,8 @@ function Sheet({
       />
       <PanelSection id="deal" title={t("dealTitle")}>
         <Stack gap="16">
-          <InfoList look="lines" rows={[...deal.rows]} />
+          <InfoList look="lines" rows={[...deal]} />
           {units.length > 0 && <Records of={units} />}
-          <LandLost reads={deal.reads} />
         </Stack>
       </PanelSection>
       {things.length > 0 && (
@@ -206,18 +202,17 @@ function Sheet({
       <Deals
         id="trades"
         pnu={pnu}
-        read={trades.data}
-        land={parcel.isPending ? undefined : (parcel.data ?? null)}
+        read={trades}
+        land={isWaiting(parcel) ? undefined : (land ?? null)}
       />
-      <Lost reads={[{ fact: realTransaction, read: trades }, ...folded]} />
-      {parcel.data && (
+      {land && (
         <PanelSection id="land" title={t("tab.land")} side={<RecordOf view={view} />}>
-          <Folds shut parcel={{ pnu, data: parcel.data, place }} reads={folded} />
+          <Folds shut parcel={{ pnu, data: land, place }} reads={folded} />
         </PanelSection>
       )}
       {organization_id && (
         <PanelSection title={t("office.title")}>
-          <Office of={office.data} waiting={office.isPending} again={() => void office.refetch()} />
+          <ReadPart read={office}>{(of) => of && <Office of={of} />}</ReadPart>
         </PanelSection>
       )}
       <Near view={view} />
@@ -277,7 +272,7 @@ function Head({
   const badges = useOfferedBadges(listing);
   const facilities = useTopFacilities(listing);
   const ofLand = listing.category === "land";
-  const land = useQuery({ ...parcelQuery(pnu), enabled: ofLand }).data;
+  const land = useAside(useRead(ofLand ? parcelQuery(pnu) : null), "land");
   const road = land?.characteristics?.road_contact;
   const direct = listing.transaction_method === "direct";
   const violates = violatesOn(listing);
@@ -338,31 +333,6 @@ function Head({
   );
 }
 
-/** 땅의 면적을 읽지 못한 것과, 적지 않은 것은 달라요. */
-function LandLost({ reads }: Pick<ReturnType<typeof useDealRows>, "reads">) {
-  const t = useTranslations("find.listing");
-  const lost = reads.filter(({ isError }) => isError);
-  if (lost.length === 0) return null;
-  return (
-    <Stack gap="12">
-      <Alert color="red" icon="warning">
-        {t("landLost")}
-      </Alert>
-      <Button
-        block
-        size="s"
-        color="neutral"
-        variant="weak"
-        onPress={() => {
-          for (const read of lost) void read.refetch();
-        }}
-      >
-        {t("again")}
-      </Button>
-    </Stack>
-  );
-}
-
 /** 올린 분이 적은 설명과 꼬리말. */
 function About({ of: { description, tags = [] } }: { readonly of: Listing }) {
   const t = useTranslations("find.listing");
@@ -393,7 +363,7 @@ function Where({
 }) {
   const t = useTranslations("find.listing");
   const { push } = usePanelStack();
-  const around = useQuery({ ...complexQuery(complex ?? ""), enabled: Boolean(complex) }).data;
+  const around = useAside(useRead(complex ? complexQuery(complex) : null), "complex");
   const client = useQueryClient();
   const open = (lot: Listing["parcels"][number]) => {
     const panel = parcelPanel(lot);
@@ -447,33 +417,9 @@ function Where({
   );
 }
 
-/** 중개 매물에 늘 적어야 하는 다섯 가지. 읽지 못하면 말없이 빠지지 않아요. */
-function Office({
-  of,
-  waiting,
-  again,
-}: {
-  readonly of: BrokerageNotice | undefined;
-  readonly waiting: boolean;
-  readonly again: () => void;
-}) {
+/** 중개 매물에 늘 적어야 하는 다섯 가지. */
+function Office({ of }: { readonly of: BrokerageNotice }) {
   const t = useTranslations("find.listing.office");
-  const tAgain = useTranslations("find.listing");
-  if (waiting) return <Skeleton size="block" />;
-  if (!of) {
-    return (
-      <Result
-        failed
-        title={t("failed")}
-        description={t("failedWhat")}
-        action={
-          <Button size="s" color="neutral" variant="weak" onPress={again}>
-            {tAgain("again")}
-          </Button>
-        }
-      />
-    );
-  }
   return (
     <InfoList
       look="lines"
@@ -492,37 +438,36 @@ function Office({
 const AROUND = 0.1;
 const NEAR = 3;
 
-/** 근처에 나온 같은 종류, 같은 거래의 매물. 곁다리라 읽지 못하면 말하지 않아요. */
+/** 근처에 나온 같은 종류, 같은 거래의 매물. */
 function Near({ view: { listing, point } }: { readonly view: ListingView }) {
   const t = useTranslations("find.listing");
   const { push } = usePanelStack();
   const cardOf = useListingCard();
   const { listing_id: id, category, deal_type } = listing;
   const [lon, lat] = point ?? [];
-  const read = useQuery({
-    queryKey: ["panel", "listing", "near", id],
-    enabled: category !== undefined && lon !== undefined && lat !== undefined,
-    staleTime: 60_000,
-    queryFn: ({ signal }) => {
-      const box = [
-        Number(lon) - AROUND,
-        Number(lat) - AROUND,
-        Number(lon) + AROUND,
-        Number(lat) + AROUND,
-      ];
-      return fetchListingPage(
-        {
-          filters: { category: [category ?? ""], deal_type: [deal_type] },
-          box: box.map((edge) => edge.toFixed(4)).join(","),
-        },
-        { page_size: NEAR + 1 },
-        signal,
-      );
-    },
-  });
-  const others = (read.data?.items ?? [])
-    .filter((one) => one.listing.listing_id !== id)
-    .slice(0, NEAR);
+  const near = useAside(
+    useRead(
+      category !== undefined && lon !== undefined && lat !== undefined
+        ? queryOptions({
+            queryKey: ["panel", "listing", "near", id],
+            queryFn: ({ signal }) => {
+              const box = [lon - AROUND, lat - AROUND, lon + AROUND, lat + AROUND];
+              return fetchListingPage(
+                {
+                  filters: { category: [category], deal_type: [deal_type] },
+                  box: box.map((edge) => edge.toFixed(4)).join(","),
+                },
+                { page_size: NEAR + 1 },
+                signal,
+              );
+            },
+            staleTime: 60_000,
+          })
+        : null,
+    ),
+    "near",
+  );
+  const others = (near?.items ?? []).filter((one) => one.listing.listing_id !== id).slice(0, NEAR);
   if (others.length === 0) return null;
   return (
     <PanelSection title={t("near")}>

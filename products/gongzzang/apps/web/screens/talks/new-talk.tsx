@@ -12,61 +12,57 @@ import {
   PressCard,
   Stack,
 } from "@perfectory/ui";
+import { Read, useRead } from "@perfectory/ui/read";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 import { refusalOf } from "@/lib/api/refusal";
+import { useAside } from "@/lib/aside";
 import { talkOfQuery } from "@/lib/data/talks";
 import { TALKS_KEY } from "@/lib/data/talks-key";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useKeptText } from "@/lib/kept-text";
-import { kindOf, type ListingView } from "@/lib/listings/platform";
+import { kindOf, type ListingView, listingQuery } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { lotOf } from "@/lib/listings/said";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ReadPanel } from "../frame/read-panel";
 import { Inquiry } from "../inquiry";
 import { useWayOut } from "../me/way-out";
-import { Lines, listingQuery, Photo } from "./about";
+import { Lines, Photo } from "./about";
 
 const nothing = () => {};
+const none = () => undefined;
 
 /** `/me/contact/new?listing=`: 매물을 올린 쪽에 처음 보내는 글. 나누던 대화가 있으면 그 대화가 열려요. */
 export function NewTalk(): React.ReactElement {
   const t = useTranslations("talks.new");
   const router = useRouter();
   const way = useWayOut(undefined, ROUTES.me.contact);
-  const id = useSearchParams().get("listing") ?? "";
-  const listing = useQuery({ ...listingQuery(id), enabled: id !== "" });
-  const had = useQuery({ ...talkOfQuery(id), enabled: id !== "" });
-  const there = had.data?.conversation_id;
+  const id = useSearchParams().get("listing");
+  const listing = useRead(id ? listingQuery(id) : null);
+  const had = useRead(id ? talkOfQuery(id) : null);
+  const there = had.match({ waiting: none, lost: none, read: (talk) => talk?.conversation_id });
   useEffect(() => {
     if (there) router.replace(ROUTES.me.talk(there) as Route);
   }, [there, router]);
-  if (listing.data && had.data === null) return <First key={id} view={listing.data} way={way} />;
-  const none = id === "" || listing.data === null;
+  // 나누던 대화가 있으면 그리로 가는 동안에도 기다려요.
+  const read = there ? Read.waiting : Read.all({ listing, had }).map(({ listing }) => listing);
   return (
-    <WaitingPanel
+    <ReadPanel
       title={t("title")}
       way={way}
-      read={none ? { loading: false, failed: false, again: nothing } : waitOn(both(listing, had))}
+      read={read}
       none={{ title: t("none"), what: t("noneWhat") }}
-    />
+    >
+      {(view) => <First key={id} view={view} way={way} />}
+    </ReadPanel>
   );
 }
-
-type Read = Parameters<typeof waitOn>[0];
-/** 둘 다 와야 해요. 대화가 있으면 그리로 가는 동안에도 기다려요. */
-const both = (a: Read, b: Read): Read => ({
-  isPending: !a.isError && !b.isError,
-  isError: a.isError || b.isError,
-  refetch: () => Promise.all([a.refetch(), b.refetch()]),
-  error: a.error ?? b.error,
-});
 
 function First({
   view,
@@ -88,10 +84,12 @@ function First({
   // 답을 못 받아 다시 보내도 대화와 글은 하나예요.
   const key = useRef({ text: "", key: "" });
   const brokered = listing.transaction_method === "brokerage";
-  const office = useQuery({
-    ...organizationNoticeOptions({ path: { organization_id: organization_id ?? "" } }),
-    enabled: brokered && Boolean(organization_id),
-  }).data?.name;
+  const office = useAside(
+    useRead(
+      brokered && organization_id ? organizationNoticeOptions({ path: { organization_id } }) : null,
+    ),
+    "office",
+  )?.name;
   const send = useMutation({
     mutationFn: async (said: string) => {
       if (key.current.text !== said) key.current = { text: said, key: crypto.randomUUID() };

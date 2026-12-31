@@ -4,12 +4,13 @@
 import type { Conversation } from "@perfectory/platform/member";
 import { PressCard, Stack, Text } from "@perfectory/ui";
 import { storedPhoto } from "@perfectory/ui/photo-src";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
+import { useAside } from "@/lib/aside";
+import { listingQuery } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
@@ -20,12 +21,6 @@ import { useOnMap } from "../frame/use-on-map";
 import { useOther, useShortName } from "./who";
 
 type Listing = NonNullable<Conversation["listing"]>;
-
-export const listingQuery = (id: string) => ({
-  queryKey: listingPanelKey(id),
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchListing(id, signal),
-  staleTime: 60_000,
-});
 
 /** 매물의 첫 사진. 모두가 보는 매물이 아니면 `pass` 로 열어요. */
 export function Photo({
@@ -70,7 +65,7 @@ function useOffer(listing: Listing) {
   const priceOf = useDealPrice();
   const what = useShortName()(listing);
   const { published } = listing;
-  const { data: view } = useQuery({ ...listingQuery(listing.listing_id), enabled: published });
+  const view = useAside(useRead(published ? listingQuery(listing.listing_id) : null), "listing");
   const price = view && priceOf(view.listing);
   return { view, what, big: published ? (price ?? what) : t("notShown") };
 }

@@ -11,10 +11,11 @@ import {
   Text,
   TextButton,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useMessages, useTranslations } from "next-intl";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { useAside } from "@/lib/aside";
 import { isAdvertised } from "@/lib/listings/answers";
 import {
   FIELDS,
@@ -165,10 +166,10 @@ export function useSpaceLines(
   const t = useTranslations("sell.facility");
   const buildingWords = useBuildingWords();
   const spaces = place.spaces ?? [];
-  const register = useQuery({
-    ...parcelBuildingsQuery(place.pnu),
-    enabled: spaces.length > 0,
-  }).data;
+  const register = useAside(
+    useRead(spaces.length > 0 ? parcelBuildingsQuery(place.pnu) : null),
+    "register",
+  );
   const units = spaces.filter(isUnit);
   const partsOf = useOfferedParts(units);
   const nameOf = (space: Space, at: number) => {

@@ -8,6 +8,7 @@ import {
   type Claim,
   type Membership,
   type MyDocument,
+  myDocument,
   type NewBusinessClaim,
   type NewClaim,
   type Organization,
@@ -17,12 +18,12 @@ import {
 import {
   colleaguesOptions,
   myClaimsQueryKey,
-  myDocumentOptions,
+  myDocumentQueryKey,
   myMembershipsQueryKey,
   organizationMembersQueryKey,
 } from "@perfectory/platform/member/query";
 import type { QueryClient } from "@tanstack/react-query";
-import { isTooLarge, PaperRefused, refusalOf } from "@/lib/api/refusal";
+import { isMissing, isTooLarge, PaperRefused, refusalOf } from "@/lib/api/refusal";
 import { ROUTES } from "@/lib/routes";
 
 /** 신청하거나 합류하거나 나간 뒤: 나의 소속과 신청을 다시 읽어요. */
@@ -56,10 +57,18 @@ export async function peopleChanged(
 /** 읽는 동안 다시 묻는 간격. 보통 몇 초면 끝나요. */
 const READING_REFETCH_MS = 1_500;
 
-/** 내가 올린 서류 하나: 다 읽힐 때까지 다시 물어요. */
+/** 내가 올린 서류 하나: 다 읽힐 때까지 다시 물어요. 지워졌거나 다른 회원의 것이면 `null`. */
 export const paperOptions = (document_id: string) => ({
-  ...myDocumentOptions({ path: { document_id } }),
-  refetchInterval: ({ state }: { state: { data: MyDocument | undefined } }) =>
+  queryKey: myDocumentQueryKey({ path: { document_id } }),
+  queryFn: async ({ signal }: { signal: AbortSignal }): Promise<MyDocument | null> => {
+    try {
+      return (await myDocument({ path: { document_id }, signal })).data;
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  },
+  refetchInterval: ({ state }: { state: { data: MyDocument | null | undefined } }) =>
     state.data && isBeingRead(state.data) ? READING_REFETCH_MS : (false as const),
 });
 

@@ -2,7 +2,7 @@
 "use client";
 
 import { Panel, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { isWaiting, Read, useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { Quiet } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
@@ -12,9 +12,10 @@ import {
   splitDeals,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
+import { useAside } from "@/lib/aside";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
-import type { OfParcel } from "@/lib/parcels/place";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { foundAt, type OfParcel } from "@/lib/parcels/place";
+import { ReadPanel } from "../frame/read-panel";
 import { firstKind, landUseOf, ownPrices } from "./land-facts";
 import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
 
@@ -22,22 +23,24 @@ import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
 export default function TradesPanel({ id: pnu, place }: OfParcel): React.ReactElement {
   const t = useTranslations("find.trades");
   const way = usePanelWay();
-  const read = useQuery(realTransaction.query(pnu));
-  const land = useQuery(parcelQuery(pnu));
-  if (!read.data || land.isPending) {
-    return (
-      <WaitingPanel
-        title={t("title")}
-        way={way}
-        read={waitOn(read.data ? land : read, place === undefined)}
-        none={{ title: t("none"), what: t("noneWhat") }}
-      />
-    );
-  }
+  const read = foundAt(useRead(realTransaction.query(pnu)), place);
+  const parcel = useRead(parcelQuery(pnu));
+  const land = useAside(parcel, "land");
+  // 먼저 보일 종류를 땅의 지목과 용도지역으로 골라요.
+  const known = read.flatMap((data) => (isWaiting(parcel) ? Read.waiting : Read.of(data)));
   return (
-    <Panel title={t("title")} {...way}>
-      <Trades pnu={pnu} data={read.data} land={land.data} />
-    </Panel>
+    <ReadPanel
+      title={t("title")}
+      way={way}
+      read={known}
+      none={{ title: t("none"), what: t("noneWhat") }}
+    >
+      {(data) => (
+        <Panel title={t("title")} {...way}>
+          <Trades pnu={pnu} data={data} land={land} />
+        </Panel>
+      )}
+    </ReadPanel>
   );
 }
 
@@ -60,7 +63,7 @@ function Trades({
       <PanelSection>
         <Stack gap="24">
           <TownPicks town={town} />
-          {town.read.isPending && <Skeleton size="block" />}
+          {isWaiting(town.read) && <Skeleton size="block" />}
           <TownChart town={town} own={ownPrices(data, land)} />
         </Stack>
       </PanelSection>

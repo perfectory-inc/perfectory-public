@@ -2,11 +2,13 @@
 "use client";
 
 import { Panel, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { isWaiting, useRead } from "@perfectory/ui/read";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet } from "@/features/parcel/fact";
 import { dayLabel } from "@/features/parcel/provider-values";
+import { useAside } from "@/lib/aside";
 import { priceOfRegion } from "@/lib/deals/on-map";
 import { townsOf } from "@/lib/deals/per-area";
 import { regionsQuery } from "@/lib/deals/use-deals-on-map";
@@ -22,10 +24,10 @@ export default function TownPanel({ id }: { readonly id: string }): React.ReactE
   // 지도에 켜 둔 종류부터 보여요.
   const [first] = useState(() => useMapStore.getState().layers.deals.kinds[0] ?? "factory");
   // 지도에 적힌 값과 같은 용도지역으로 열어요. 지도나 아래의 물음이 받아 둔 답을 볼 뿐, 따로 묻지 않아요.
-  const land = useQuery({ ...regionsQuery("land", "legal_dong"), enabled: false }).data;
+  const land = useQueryClient().getQueryData(regionsQuery("land", "legal_dong").queryKey);
   const zone = land?.regions.find(({ code }) => code === id)?.zone;
   const town = useTown({ dong: id }, first, { zone });
-  const lastYear = useQuery(regionsQuery(town.kind, "legal_dong")).data;
+  const lastYear = useAside(useRead(regionsQuery(town.kind, "legal_dong")), "lastYear");
   const here = lastYear?.regions.find(({ code }) => code === id);
   const middle = here && priceOfRegion(town.kind, here);
   // 다른 용도지역을 고르면 그 위에 이 값이 서 있을 수 없어요.
@@ -59,7 +61,7 @@ export default function TownPanel({ id }: { readonly id: string }): React.ReactE
             </Stack>
           )}
           {lastYear && here && <Counts of={lastYear} here={here} />}
-          {town.read.isPending ? (
+          {isWaiting(town.read) ? (
             <Skeleton size="block" />
           ) : (
             <TownChart town={town} own={undefined} small={price !== undefined} />

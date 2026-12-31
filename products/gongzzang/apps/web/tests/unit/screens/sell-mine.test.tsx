@@ -181,13 +181,14 @@ describe("목록", () => {
         : page([held({ listing_id: "older", category: "warehouse" })])();
     };
     list();
-    expect(await screen.findByText(T.mine.moreFailed)).toBeTruthy();
+    const { failed, reload } = words.frame.waiting;
+    expect(await screen.findByText(failed)).toBeTruthy();
     expect(screen.getByRole("button", { name: /^토지 매매/ })).toBeTruthy();
     // 모두 몇 개인지는 아직 몰라요.
     expect(screen.getByRole("radio", { name: T.mine.all })).toBeTruthy();
-    press(T.mine.again);
+    press(reload);
     expect(await screen.findByRole("button", { name: /^창고 매매/ })).toBeTruthy();
-    expect(screen.queryByText(T.mine.moreFailed)).toBeNull();
+    expect(screen.queryByText(failed)).toBeNull();
     expect(screen.getByRole("radio", { name: `${T.mine.all} 2` })).toBeTruthy();
   });
 

@@ -2,8 +2,9 @@
 "use client";
 
 import { Button, Panel, PanelSection, Result, Skeleton } from "@perfectory/ui";
+import { GivenReads, Read } from "@perfectory/ui/read";
 import { ErrorBoundary } from "@suspensive/react";
-import { HydrationBoundary, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import {
   type ComponentType,
@@ -18,6 +19,7 @@ import {
   useEffect,
   useMemo,
 } from "react";
+import { useAside } from "@/lib/aside";
 import { reportFault } from "@/lib/faults";
 import { OF_PARCEL_PATTERN } from "@/lib/identity/patterns";
 import { samePanel } from "@/lib/panel/codec";
@@ -25,7 +27,7 @@ import type { FirstRead } from "@/lib/panel/first-read";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { type OfParcel, useParcel } from "@/lib/parcels/place";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ReadPanel } from "../frame/read-panel";
 import { documentAhead } from "./parcel-ahead";
 
 type View = {
@@ -66,12 +68,14 @@ function ofParcel(
     const way = usePanelWay();
     const client = useQueryClient();
     const [, name = "", of] = OF_PARCEL_PATTERN.exec(id) ?? [];
-    const { pnu, place, read } = useParcel(name);
+    const { pnu, place } = useParcel(name);
+    // 번호를 알면 장소는 판의 곁에 있는 것이고, 모르면 장소를 읽어야 열려요.
+    const beside = useAside(pnu ? place : Read.waiting, "place");
     // 문서를 판의 코드와 나란히 물어요. 판이 물으면 코드가 다 와서 그려진 뒤예요.
     useEffect(() => {
       if (land && pnu) void documentAhead(client, pnu);
     }, [client, pnu]);
-    const later = useDeferredValue(place);
+    const later = useDeferredValue(beside);
     // 판의 코드는 문 안에서 기다려요. 밖에서 기다리면 코드가 다 온 뒤에야 땅을 물어요. 장소의 답이 코드보다 먼저 와도
     // 판을 다시 그리지 않아요(`Opened` 의 `memo` 와 같은 까닭이에요): 답은 코드와 함께 넣어요.
     const panel = useMemo(
@@ -85,12 +89,14 @@ function ofParcel(
     );
     return (
       panel || (
-        <WaitingPanel
+        <ReadPanel
           title={t("opened.title")}
           way={way}
-          read={waitOn(read, place === undefined)}
+          read={place.map(() => null)}
           none={{ title: t("parcel.none"), what: t("parcel.noneWhat") }}
-        />
+        >
+          {() => null}
+        </ReadPanel>
       )
     );
   };
@@ -117,9 +123,9 @@ export const FirstReadProvider = First.Provider;
 function Given({ to, children }: { readonly to: PanelStackEntry; readonly children: ReactNode }) {
   const first = useContext(First);
   return (
-    <HydrationBoundary state={first && samePanel(first.of, to) ? use(first.state) : null}>
+    <GivenReads state={first && samePanel(first.of, to) ? use(first.state) : null}>
       {children}
-    </HydrationBoundary>
+    </GivenReads>
   );
 }
 

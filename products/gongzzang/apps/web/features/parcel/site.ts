@@ -1,4 +1,4 @@
-import { useQueries } from "@tanstack/react-query";
+import { Read, useReads } from "@perfectory/ui/read";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import type { RegisterMasters } from "./facts/register-masters/register-masters";
 import { parcelBuildingsQuery, parcelRegisterMastersQuery } from "./queries";
@@ -34,18 +34,21 @@ const together = (counts: readonly (number | undefined)[]) =>
   );
 
 /** The same of several parcels together. */
-export function useFloorArea(pnus: readonly string[]): number | undefined {
-  const buildings = useQueries({ queries: pnus.map(parcelBuildingsQuery) });
-  const masters = useQueries({ queries: pnus.map(parcelRegisterMastersQuery) });
-  return together(pnus.map((_, at) => floorAreaOf(buildings[at]?.data, masters[at]?.data)));
+export function useFloorArea(pnus: readonly string[]): Read<number | undefined> {
+  const buildings = Read.all(useReads(pnus.map(parcelBuildingsQuery)));
+  const masters = Read.all(useReads(pnus.map(parcelRegisterMastersQuery)));
+  return Read.all({ buildings, masters }).map((read) =>
+    together(pnus.map((_, at) => floorAreaOf(read.buildings[at], read.masters[at]))),
+  );
 }
 
 /** The cars all of these parcels hold together, as the register counts them: undefined where it does not say. */
-export function useParking(pnus: readonly string[]): number | undefined {
-  const reads = useQueries({ queries: pnus.map(parcelBuildingsQuery) });
-  return together(
-    reads.map(({ data }) =>
-      data?.buildings.length === 0 ? 0 : (data?.site?.parking_count ?? undefined),
+export function useParking(pnus: readonly string[]): Read<number | undefined> {
+  return Read.all(useReads(pnus.map(parcelBuildingsQuery))).map((read) =>
+    together(
+      read.map((there) =>
+        there?.buildings.length === 0 ? 0 : (there?.site?.parking_count ?? undefined),
+      ),
     ),
   );
 }

@@ -60,10 +60,10 @@ describe("the parcel panel", () => {
         ? new Response(null, { status: 503 })
         : new Response(null, { status: 404 }),
     );
-    expect(await screen.findByText("경매 · 등록공장")).toBeVisible();
+    expect(await screen.findByText(/^불러오지 못한 것: 경매 · 등록공장/)).toBeVisible();
     broken = false;
     press("다시 불러오기");
-    await expect.poll(() => screen.queryByText("불러오지 못한 것이 있어요")).toBeNull();
+    await expect.poll(() => screen.queryByText(/불러오지 못한 것/)).toBeNull();
   });
 
   const TOWN = {

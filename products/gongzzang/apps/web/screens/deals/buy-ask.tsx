@@ -9,7 +9,6 @@ import type {
   DealRequestDetail,
 } from "@perfectory/platform/member";
 import {
-  Alert,
   ChipGroup,
   MultilineTextField,
   RadioCards,
@@ -19,12 +18,13 @@ import {
   Text,
   TextField,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import * as z from "zod/mini";
+import { useAside } from "@/lib/aside";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
 import { type Area, areasQuery, isNamed, shortArea } from "@/lib/data/regions";
 import { leftIn } from "@/lib/kept";
@@ -269,7 +269,7 @@ function useQuestions(
   const { purpose, regions, categories, price, land, building, note } = now;
   const said = (range: Range, say: (value: number) => string) =>
     between([range.min, range.max], say);
-  const areas = useQuery(areasQuery).data?.narrow;
+  const areas = useAside(useRead(areasQuery), "areas")?.narrow;
   const sizes = [
     [land, "land"],
     ...(noBuilding(categories) ? [] : [[building, "building"] as const]),
@@ -305,7 +305,9 @@ function useQuestions(
         .flatMap((code) => areas?.find((each) => each.code === code) ?? [])
         .map(shortArea)
         .join(", "),
-      body: <Regions value={regions} onChange={(to) => set(() => ({ regions: to }))} />,
+      body: (
+        <Regions areas={areas} value={regions} onChange={(to) => set(() => ({ regions: to }))} />
+      ),
     },
     {
       id: "what",
@@ -393,17 +395,19 @@ const FOUND = 30;
 
 /** 시·군·구를 이름으로 찾아 골라요. 고른 것은 늘 보여요. */
 function Regions({
+  areas: read,
   value,
   onChange,
 }: {
+  /** 고를 수 있는 지역. 아직 못 읽었으면 없어요. */
+  readonly areas: readonly Area[] | undefined;
   readonly value: readonly string[];
   readonly onChange: (codes: string[]) => void;
 }): React.ReactElement {
   const t = useTranslations("deals.help.where");
   const name = useTranslations("deals.row")("regions");
   const [text, setText] = useState("");
-  const read = useQuery(areasQuery);
-  const areas = read.data?.narrow ?? [];
+  const areas = read ?? [];
   const asked = text.trim().replace(/\s+/g, " ");
   const on = areas.filter(({ code }) => value.includes(code));
   const found = asked
@@ -414,7 +418,7 @@ function Regions({
     const short = shortArea(area);
     return areas.filter((each) => shortArea(each) === short).length > 1 ? area.full_name : short;
   };
-  const lack = asked && read.data ? t(found.length > 0 ? "pick" : "none") : t("type");
+  const lack = asked && read ? t(found.length > 0 ? "pick" : "none") : t("type");
   return (
     <Stack gap="16">
       <TextField
@@ -425,11 +429,6 @@ function Regions({
         onChange={setText}
         {...(value.length === 0 && { check: lack })}
       />
-      {read.isError && (
-        <Alert color="red" icon="warning">
-          {t("failed")}
-        </Alert>
-      )}
       {on.length + found.length > 0 && (
         <ChipGroup
           label={name}

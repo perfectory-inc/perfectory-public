@@ -1,29 +1,24 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import {
-  Button,
-  PanelSection,
-  PressCard,
-  SegmentedControl,
-  Skeleton,
-  Stack,
-  Text,
-} from "@perfectory/ui";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Button, PanelSection, PressCard, SegmentedControl, Stack, Text } from "@perfectory/ui";
+import { usePages, useRead } from "@perfectory/ui/read";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { useAside } from "@/lib/aside";
 import type { ListingFilters } from "@/lib/listings/filters";
 import { fetchListingCount, fetchListingPage } from "@/lib/listings/platform";
 import { countText } from "@/lib/listings/use-listings";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import { Failed, ReadPart } from "../frame/read-panel";
 import { useListingCard } from "./listing-card";
-import { Failed } from "./listing-list";
 
 /** 처음에 보이는 매물. */
 const FIRST = 4;
 const DEALS = ["all", "sale", "lease"] as const;
 type Deal = (typeof DEALS)[number];
+type Page = Awaited<ReturnType<typeof fetchListingPage>>;
 
 const inside = (ids: readonly string[], deal: Deal): ListingFilters => ({
   enclosing_complex_id: ids,
@@ -32,11 +27,16 @@ const inside = (ids: readonly string[], deal: Deal): ListingFilters => ({
 
 /** 단지 안에 나온 매물의 수. */
 export const useComplexListingCount = (ids: readonly string[], deal: Deal = "all") =>
-  useQuery({
-    queryKey: ["panel", "complex", "listing-count", ids.join(","), deal],
-    queryFn: ({ signal }) => fetchListingCount({ filters: inside(ids, deal) }, signal),
-    staleTime: 60_000,
-  }).data;
+  useAside(
+    useRead(
+      queryOptions({
+        queryKey: ["panel", "complex", "listing-count", ids.join(","), deal],
+        queryFn: ({ signal }) => fetchListingCount({ filters: inside(ids, deal) }, signal),
+        staleTime: 60_000,
+      }),
+    ),
+    "count",
+  );
 
 /** 단지 안 매물. */
 export function ComplexListings({ ids }: { readonly ids: readonly string[] }): React.ReactElement {
@@ -62,7 +62,7 @@ export function ComplexListings({ ids }: { readonly ids: readonly string[] }): R
   );
 }
 
-/** 처음 몇 개, 누르면 모두. 나온 것이 없으면 없다고 말하고, 읽지 못하면 다시 물을 수 있어요. */
+/** 처음 몇 개, 누르면 모두. 나온 것이 없으면 없다고 말해요. */
 function Listed({
   ids,
   deal,
@@ -76,52 +76,57 @@ function Listed({
   const { push } = usePanelStack();
   const cardOf = useListingCard({ inComplex: true });
   const [all, setAll] = useState(false);
-  const read = useInfiniteQuery({
-    queryKey: ["panel", "complex", "listings", ids.join(","), deal],
-    queryFn: ({ pageParam, signal }) =>
-      fetchListingPage(
-        { filters: inside(ids, deal) },
-        { ...(pageParam && { page_token: pageParam }) },
-        signal,
-      ),
-    initialPageParam: "",
-    getNextPageParam: (last) => last.next_page_token ?? undefined,
-    staleTime: 60_000,
-  });
-  if (read.isPending) return <Skeleton size="block" />;
-  if (read.isLoadingError) return <Failed again={() => void read.refetch()} />;
-  const views = read.data.pages.flatMap(({ items }) => items);
-  if (views.length === 0) {
-    return (
-      <Text as="p" typography="body-small" color="tertiary">
-        {t(`none.${deal}`)}
-      </Text>
-    );
-  }
-  const shown = all ? views : views.slice(0, FIRST);
-  const more = () => {
-    if (all) void read.fetchNextPage();
-    setAll(true);
-  };
-  return (
+  const read = usePages(
+    infiniteQueryOptions({
+      queryKey: ["panel", "complex", "listings", ids.join(","), deal],
+      queryFn: ({ pageParam, signal }) =>
+        fetchListingPage(
+          { filters: inside(ids, deal) },
+          { ...(pageParam && { page_token: pageParam }) },
+          signal,
+        ),
+      initialPageParam: "",
+      getNextPageParam: (last) => last.next_page_token ?? undefined,
+      staleTime: 60_000,
+    }),
+  );
+  const viewsOf = (pages: readonly Page[]) => pages.flatMap(({ items }) => items);
+  const list = (pages: readonly Page[], end: ReactNode) => (
     <Stack gap="24">
-      {shown.map((view) => {
-        const { id, ...card } = cardOf(view, {
-          onPress: () => push({ kind: "listing", id: view.listing.listing_id, view: "summary" }),
-        });
-        return <PressCard key={id} {...card} flat />;
-      })}
-      {(shown.length < views.length || read.hasNextPage) && (
-        <Button
-          block
-          color="neutral"
-          variant="weak"
-          loading={read.isFetchingNextPage}
-          onPress={more}
-        >
-          {all || !said ? t("more") : t("all", { count: said })}
-        </Button>
-      )}
+      {viewsOf(pages)
+        .slice(0, all ? undefined : FIRST)
+        .map((view) => {
+          const { id, ...card } = cardOf(view, {
+            onPress: () => push({ kind: "listing", id: view.listing.listing_id, view: "summary" }),
+          });
+          return <PressCard key={id} {...card} flat />;
+        })}
+      {end}
     </Stack>
+  );
+  const button = (onPress: () => void, busy = false) => (
+    <Button block color="neutral" variant="weak" loading={busy} onPress={onPress}>
+      {all || !said ? t("more") : t("all", { count: said })}
+    </Button>
+  );
+  const showAll = () => setAll(true);
+  return (
+    <ReadPart read={read}>
+      {(listed) =>
+        listed.match<ReactNode>({
+          whole: (pages) => {
+            const { length } = viewsOf(pages);
+            if (length > 0) return list(pages, !all && length > FIRST && button(showAll));
+            return (
+              <Text as="p" typography="body-small" color="tertiary">
+                {t(`none.${deal}`)}
+              </Text>
+            );
+          },
+          more: (pages, next, busy) => list(pages, button(all ? next : showAll, busy)),
+          lost: (pages, again) => list(pages, <Failed lost={{ error: null, again }} />),
+        })
+      }
+    </ReadPart>
   );
 }

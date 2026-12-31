@@ -16,14 +16,16 @@ import {
   myDealRequests,
   type NewDealRequest,
   newDealRequest,
+  type PageDealRequest,
   seeDealListings,
   stillLooking,
 } from "@perfectory/platform/member";
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
+import { type Read, useWhole } from "@perfectory/ui/read";
 import {
+  infiniteQueryOptions,
   type QueryClient,
   queryOptions,
-  useInfiniteQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -37,16 +39,24 @@ const refused = (error: unknown, status: number) =>
   error instanceof PlatformError && error.status === status;
 
 /** 내 의뢰들, 새것부터 한 쪽씩. */
-export const useDeals = (enabled = true) =>
-  useInfiniteQuery({
-    queryKey: DEALS_KEY,
-    queryFn: async ({ pageParam, signal }) =>
-      (await myDealRequests({ signal, query: pageParam ? { page_token: pageParam } : {} })).data,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_page_token,
-    refetchOnWindowFocus: true,
-    enabled,
-  });
+export const dealsQuery = infiniteQueryOptions({
+  queryKey: DEALS_KEY,
+  queryFn: async ({ pageParam, signal }) =>
+    (await myDealRequests({ signal, query: pageParam ? { page_token: pageParam } : {} })).data,
+  initialPageParam: null as string | null,
+  getNextPageParam: (page) => page.next_page_token,
+  refetchOnWindowFocus: true,
+});
+
+/** 내 의뢰 가운데 처음 맞는 하나. 앞의 쪽에 없으면 이어서 찾아요. `asked` 가 아니면 묻지 않아요. */
+export function useMyDeal(
+  is: (deal: DealRequest) => boolean,
+  asked: boolean,
+): Read<DealRequest | undefined> {
+  const found = (pages: readonly PageDealRequest[] = []) =>
+    pages.flatMap(({ items }) => items).find(is);
+  return useWhole(asked ? dealsQuery : null, (pages) => Boolean(found(pages))).map(found);
+}
 
 /** 의뢰 하나와 받은 매물들. 내 것이 아니거나 없으면 null. */
 export const dealQuery = (id: string) =>

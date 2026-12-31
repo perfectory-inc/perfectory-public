@@ -6,6 +6,7 @@ import type {
   Conversation,
   ConversationAuthor,
   ConversationMessage,
+  ConversationMessages,
 } from "@perfectory/platform/member";
 import {
   Alert,
@@ -21,7 +22,7 @@ import {
   Text,
   toast,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { Activity, type ReactNode, useRef, useState } from "react";
@@ -31,7 +32,7 @@ import { type Line, type Turn, talkQuery, useSaid, useTurn } from "@/lib/data/ta
 import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { useMembership } from "../frame/member";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ComingPanel, ReadPanel } from "../frame/read-panel";
 import { useWayOut } from "../me/way-out";
 import { dayOf, useDay } from "../notifications/when";
 import { About, Offered } from "./about";
@@ -48,53 +49,61 @@ const FindIn = dynamic(() => import("./find-in").then((loaded) => loaded.FindIn)
 });
 function Finding() {
   const t = useTranslations("talks.findIn");
-  return (
-    <WaitingPanel
-      title={t("title")}
-      way={useWayOut(undefined, ROUTES.me.contact)}
-      read={{ loading: true, failed: false, again: () => {} }}
-    />
-  );
+  return <ComingPanel title={t("title")} way={useWayOut(undefined, ROUTES.me.contact)} />;
 }
 
 /** `/me/contact/<번호>`: 대화 하나. 글을 읽고 쓰고, 닫거나 차단해요. */
 export function Talk({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("talks.talk");
   const way = useWayOut(undefined, ROUTES.me.contact);
-  const read = useQuery(talkQuery(id));
-  if (!read.data) {
-    return (
-      <WaitingPanel
-        title={t("title")}
-        way={way}
-        read={waitOn(read)}
-        none={{ title: t("gone"), what: t("goneWhat") }}
-      />
-    );
-  }
-  return <Open key={id} talk={read.data} way={way} />;
+  return (
+    <ReadPanel
+      title={t("title")}
+      way={way}
+      read={useRead(talkQuery(id))}
+      none={{ title: t("gone"), what: t("goneWhat") }}
+    >
+      {(talk) => <Open key={id} talk={talk} way={way} />}
+    </ReadPanel>
+  );
 }
 
-function Open({
-  talk,
-  way,
-}: {
+interface Opened {
   readonly talk: Conversation;
   readonly way: ReturnType<typeof useWayOut>;
+}
+
+function Open(opened: Opened) {
+  const { talk, way } = opened;
+  const { name } = useOther()(talk);
+  const said = useSaid(talk.conversation_id);
+  return (
+    <ReadPanel title={name} way={way} read={said.read}>
+      {(page) => <Talking {...opened} name={name} said={said} page={page} />}
+    </ReadPanel>
+  );
+}
+
+function Talking({
+  talk,
+  way,
+  name,
+  said: { lines, typing, onTyping, earlier, reach, say, again },
+  page,
+}: Opened & {
+  /** 상대. */
+  readonly name: string;
+  readonly said: ReturnType<typeof useSaid>;
+  readonly page: ConversationMessages;
 }) {
   const t = useTranslations("talks.talk");
-  const { name } = useOther()(talk);
-  const { read, lines, typing, onTyping, earlier, reach, say, again } = useSaid(
-    talk.conversation_id,
-  );
-  const now = read.data ?? talk;
-  const { state, mine_to_open: mine } = now;
+  const { state, mine_to_open: mine } = page;
   const suspended = useMembership()?.state === "suspended";
-  const { watching, why } = shutOf(now, suspended);
+  const { watching, why } = shutOf(page, suspended);
   const turning = useTurning(talk, state, mine);
   const acts = useActs(talk, watching ? undefined : turning.block);
   const open = !watching && state === "open";
-  const visits = useVisits(talk, lines, read.data?.visits, open);
+  const visits = useVisits(talk, lines, page.visits, open);
   const writing = useRef<Writing>(null);
   const more = useMore(talk, {
     onOffer: (listing) => say("", [], { listing }),
@@ -107,8 +116,7 @@ function Open({
     ...reply.actsOf(said),
     ...(suspended ? [] : acts.actsOf(said)),
   ];
-  const { bubbles, unsaid } = useBubbles(talk, lines, read.data, actsOf, visits);
-  if (!read.data) return <WaitingPanel title={name} way={way} read={waitOn(read)} />;
+  const { bubbles, unsaid } = useBubbles(talk, lines, page, actsOf, visits);
   const talking = (
     <Panel
       label={t("of", { who: name })}
@@ -144,7 +152,7 @@ function Open({
         typing={typing}
         about={<Top of={talk}>{visits.coming}</Top>}
         none={t(talk.listing ? "helloHint" : "ask")}
-        {...(read.data.more && {
+        {...(page.more && {
           earlier: { onLoad: earlier.load, failed: earlier.failed },
         })}
       />
@@ -369,7 +377,7 @@ function useChanged() {
 function useBubbles(
   talk: Conversation,
   lines: readonly Line[],
-  page: { readonly more: boolean; readonly other_read: number } | undefined,
+  page: ConversationMessages,
   actsOf: (said: ConversationMessage) => NonNullable<ChatBubble["acts"]>,
   { cardOf, textOf }: Pick<ReturnType<typeof useVisits>, "cardOf" | "textOf">,
 ): { readonly bubbles: ChatBubble[]; readonly unsaid: boolean } {
@@ -389,7 +397,7 @@ function useBubbles(
   const dayName = (at: number) =>
     dayOf(at) === dayOf(now) ? t("today") : dayText(new Date(at).toISOString(), now);
   // 앞의 글을 아직 안 읽었으면 첫 줄이 바뀐 자리인지 몰라요.
-  let before = page?.more ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+  let before = page.more ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
   let day: number | undefined;
   const saidOf = (
     said: ConversationMessage,
@@ -401,7 +409,7 @@ function useBubbles(
     when: formatClock(said.sent_at),
     by: byOf(said.author),
     mine: said.mine,
-    read: said.mine && said.number <= (page?.other_read ?? 0),
+    read: said.mine && said.number <= page.other_read,
     photos: [...photos],
     gone: said.unsent,
     acts: actsOf(said),
