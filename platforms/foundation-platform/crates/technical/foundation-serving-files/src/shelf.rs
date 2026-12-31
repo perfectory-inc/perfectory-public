@@ -76,14 +76,18 @@ impl write::Store for Arc<Shelf> {
         read::Store::read(self, key, None).await
     }
 
-    async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {
-        self.puts.lock().await.push(key.to_owned());
-        self.objects.lock().await.insert(key.to_owned(), bytes);
-        Ok(())
+    async fn range(&self, key: &str, range: Range<u64>) -> anyhow::Result<Bytes> {
+        read::Store::read(self, key, Some(range)).await
     }
 
     async fn put_file(&self, key: &str, path: &Path) -> anyhow::Result<()> {
         write::Store::put(self, key, std::fs::read(path)?.into()).await
+    }
+
+    async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {
+        self.puts.lock().await.push(key.to_owned());
+        self.objects.lock().await.insert(key.to_owned(), bytes);
+        Ok(())
     }
 
     async fn pointer(&self) -> anyhow::Result<Option<(Bytes, String)>> {

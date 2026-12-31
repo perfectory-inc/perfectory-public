@@ -21,6 +21,7 @@ csv = { workspace = true }
 flate2 = { workspace = true }
 foundation-outbox = { workspace = true }
 foundation-publisher-core = { workspace = true }
+foundation-serving-files = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 pmtiles = { workspace = true }
 prost = { workspace = true }
