@@ -559,7 +559,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "number_without_place", "parcel_boundaries_silver", "parcel_registry", "public_closing", "search_name_index_sync", "silver_unit_official_price_versions_build"],
+      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "number_without_place", "parcel_boundaries_silver", "parcel_places_sync", "parcel_registry", "public_closing", "search_name_index_sync", "silver_unit_official_price_versions_build"],
       "reason": "What every lane's run at once holds of the database: each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run holds maintenance_connections (its Spark task talks to the catalog, not to this database). max_concurrent_runs in orchestration/deploy/dagster.yaml stays where the worst case of that many runs (the costliest lanes' runs, the maintenance among them) fits within database.max_connections beside database.reserved_connections and every other client at its most (database.connection_budget; orchestration/tests/test_dagster_aws_connection_budget.py holds it). It is 8, below the 12 that fit: 8 lanes at the same moment is what the catalog's authorizer was measured to answer at its size (lakekeeper-prod contract authz.reason), and the most runs seen at once in production were 6 (2026-12-10, 12-16), when this database's CPU averaged 25-31 % of a 20 % baseline. A further run waits in the queue."
     },
     "reason": "Owner approval 2026-11-25: Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest, given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -1015,6 +1015,10 @@
         "serving/buildings/",
         "serving/unit-prices/",
         "serving/parcel-edition.json",
+        "serving/edition.json",
+        "serving/parcel/",
+        "serving/parcel-number/",
+        "serving/parcel-id/",
         "serving/closed.json",
         "control/by-pnu-gate-sample/"
       ],
@@ -1180,7 +1184,8 @@
       "sync-search-names": "FOUNDATION_PLATFORM_SEARCH_INDEX",
       "sync-deals": "FOUNDATION_PLATFORM_SEARCH_INDEX",
       "sync-nearby-facilities": "FOUNDATION_PLATFORM_SEARCH_INDEX",
-      "sync-factory-points": "FOUNDATION_PLATFORM_SEARCH_INDEX"
+      "sync-factory-points": "FOUNDATION_PLATFORM_SEARCH_INDEX",
+      "sync-parcel-places": "FOUNDATION_PLATFORM_PARCEL_PLACES"
     },
     "command_env_prefixes_reason": "SSOT item 35: the beginning of every environment name a publisher command reads (<prefix>_OUTPUT_DIR, _STATE_DIR, a lane's work_dirs and environment), once per command. It is the command's, not the lane's: every lane that runs one command reads the same names, so the 132 lanes no longer repeat it. collect_lane.contract fills each lane's env_prefix from here and refuses a lane whose command has none.",
     "lanes": {
@@ -1628,6 +1633,27 @@
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": []
+      },
+      "parcel_places_sync": {
+        "$comment": "where every land is, for the land documents of the data API: the publisher's sync-parcel-places writes the documents' section `place` and the two ways to a land, by every number it has had and by an id it goes by no more, under serving/ of the work store, of the release of the registry it read (serving/edition.json names the lists of the edition in service and of the one being built beside it; crates/technical/foundation-serving-files). It lists each part once its files are there, so a run that is cut leaves what it listed to the next. It may be narrowed to one 시도 (config `sido`, sido_partitions.RunScope), whose lands are then listed beside the others'. large: a 시도 of 6,260,000 synthetic lands took 2.6 GB at most and 167 s on two threads, and twice the cores of medium cost less than twice its price; the whole country is computed, not measured: change it from its first run.",
+        "role": "parcel-places-sync",
+        "command": "sync-parcel-places",
+        "size": "large",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/edition.json",
+          "serving/parcel/",
+          "serving/parcel-number/",
+          "serving/parcel-id/"
+        ],
+        "read_prefixes": [],
+        "summary_checks": {
+          "unnamed": {"field": "unnamed", "description": "Every standing land's 동 has a name: its number begins with a 법정동 code silver.legal_dong_code names, in force or abolished. A land without one would be shown without its address. The run's summary names the first 동 (unnamed_towns). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
+        }
       },
       "complex_boundary_release": {
         "$comment": "W135: the host's complex-boundary-release.sh up to its Spark load as one publisher command, run-complex-boundary-release: every boundary ZIP of the Bronze ledger silver.industrial_complex_boundary does not record, oldest first, joined to the complexes' current rows and appended as its own edition. Not paused: Bronze holds the one ZIP the table was loaded from, so its first run, at this release, builds the table again from Bronze (coordinator 2026-12-09).",
@@ -3739,6 +3765,7 @@
         "silver_refresh_building_permit_annex_parking": { "scope": "whole", "max_cost_usd": 0.08, "per_day": { "succeeded": 3 }, "approved": "coordinator 2026-12-31: the lane whose tables are at AWS Glue first (contract lakehouse.glue_lanes, thread 4), twice: the rows of its new code, then the same edition again, which must add none; about 0.04 USD the first" },
         "silver_refresh_building_energy_monthly_gas": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-29 (a small whole lane, coordinator 2026-12-18): the first build of its current table, which the energy documents of 세종 and 인천 read (thread 3)" },
         "silver_refresh_building_energy_monthly_electricity": { "scope": "whole", "max_cost_usd": 0.04, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16); the refresh now also reads the editions the catalog recorded" },
+        "parcel_places_sync": { "scope": "whole", "one_sido": true, "max_cost_usd": 0.15, "per_day": { "succeeded": 4, "failed": 3 }, "approved": "coordinator 2027-01-01: where every land is, for the first edition the data API reads from files (thread 1): one 시도, the same again, then the country, at most 0.60 USD together. Three quarters of it is the putting of about 80,000 files, which no time bounds, so a run's time is held to this" },
         "public_closing": { "scope": "whole", "max_cost_usd": 0.02, "per_day": { "succeeded": 40, "failed": 10 }, "approved": "coordinator 2026-12-29: one thing is closed or opened a run, minutes of one task, under 0.01 USD; its day has room for every closing a day may ask for" },
         "media_paper_check": { "scope": "whole", "max_cost_usd": 0.38, "per_day": { "succeeded": 6 }, "approved": "coordinator 2026-12-27: every paper of the open sales, in six runs of 450 (MAX_PAPERS) by the first 200's time; its own task (4 vCPU, 8 GiB) is in the price" },
         "complex_document_facts": { "scope": "whole", "max_cost_usd": 0.18, "per_day": { "succeeded": 4 }, "approved": "coordinator 2026-12-29: every complex read again in four runs of 360 (MAX_COMPLEXES), 0.72 USD for the four with what they send, each started once the one before it was checked and published; the longest of the last four took 31 minutes, about 46 with the excerpts read as they are drawn too, and 0.18 is 55; its own task (4 vCPU, 8 GiB) is in the price" },

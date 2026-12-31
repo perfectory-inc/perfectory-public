@@ -1282,4 +1282,4 @@ impl Drop for Spool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
