@@ -171,6 +171,8 @@ for path in root.rglob("*"):
 
     def fill(rows: dict) -> None:
         """The rows in their tables, and readers brought to them as the lane that writes them brings them."""
+        if not rows:
+            return
         client = {**catalog, "client_id": canary.client_id(operator), "client_secret": secrets["clients"][operator]}
         canary.docker(
             "run", "--rm", "--interactive", "--network", NETWORK, *trust, "--volume", f"{HERE / 'put.py'}:/put.py:ro",
