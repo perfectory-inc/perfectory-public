@@ -51,7 +51,7 @@ SELECT m.id, 1, CASE WHEN out THEN 'published' WHEN n % 2 = 0 THEN 'closed' ELSE
   jsonb_build_object('scope', CASE WHEN category = 'land' THEN 'land_only' ELSE 'land_and_building' END, 'category', category, 'deal_type', deal, 'title', '합성 매물 ' || n,
     'description', (SELECT string_agg(md5(n::text || k), ' ') FROM generate_series(1, 25) k),
     'parcels', jsonb_build_array(jsonb_build_object('pnu', '99999' || lpad((n % 400)::text, 5, '0') || '1' || lpad((n % 9000)::text, 4, '0') || '0000', 'place_id', '01S' || lpad(n::text, 23, '0'))),
-    'photos', (SELECT jsonb_agg(jsonb_build_object('photo_id', md5(n::text || 'p' || k), 'mark', md5(n::text || 'm' || k), 'width', 1600, 'height', 1200)) FROM generate_series(1, 8) k),
+    'photos', (SELECT jsonb_agg('media/listing-photo/sha256/' || md5(n::text || 'p' || k) || md5(n::text || 'm' || k) || '.jpg') FROM generate_series(1, 8) k),
     'spaces', jsonb_build_array(jsonb_build_object('area_m2', 330, 'facilities', jsonb_build_object('power_kw', 100, 'industry_codes', jsonb_build_array('25', '28'))))),
   now() - (r1 * 400 || ' days')::interval, now() - (r1 * 200 || ' days')::interval, CASE WHEN r5 < 0.4 THEN 'SYN-' || town.t END, '일반공업지역', 1990 + floor(r2 * 35)::int, current_date + 30, CASE WHEN r5 > 0.98 THEN current_date - 1 END
 FROM made m JOIN town USING (t);
@@ -64,4 +64,11 @@ WITH mine AS (UPDATE listing.listing SET organization_id = '00000000-0000-7000-8
               WHERE listing_id IN (SELECT listing_id FROM listing.listing WHERE listing_id::text LIKE '00000000-0000-7000-a000-%' ORDER BY listing_id LIMIT 40) RETURNING listing_id)
 UPDATE listing.listing_version v SET organization_id = '00000000-0000-7000-8000-000000000003', organization_kind = 'business', owner_member_id = '00000000-0000-7000-8000-000000000001'
 FROM mine WHERE v.listing_id = mine.listing_id;
-ANALYZE listing.listing;
+-- What the service has done for each by the time it rests: its land read, its photos marked for the version that is served.
+UPDATE listing.listing l SET place_reading = 5, photos_marked_version = CASE WHEN l.publication = 'published' AND l.visibility = 'public'
+  AND CASE WHEN l.organization_id IS NOT NULL THEN EXISTS (SELECT true FROM member.organization_open o WHERE o.organization_id = l.organization_id)
+           ELSE l.owner_member_id IS NULL OR EXISTS (SELECT true FROM member.acting_member a WHERE a.member_id = l.owner_member_id) END
+  AND (l.contract_ends_on IS NULL OR l.contract_ends_on >= listing.today()) AND (l.lapses_on IS NULL OR l.lapses_on >= listing.today()) THEN l.published_version END
+WHERE listing_id::text LIKE '00000000-0000-7000-a000-%';
+VACUUM (FULL, ANALYZE) listing.listing;
+SELECT count(*) AS listings, count(photos_marked_version) AS seen_by_everyone FROM listing.listing;

@@ -9,6 +9,7 @@ import random
 import re
 import statistics
 import subprocess
+import sys
 import time
 import urllib.parse
 
@@ -64,15 +65,18 @@ def ask(service, path, who=None, method="GET", body=None, more=None):
         headers["Cookie"] = cookies[who]
     if method != "GET":
         headers |= {"Origin": f"https://{os.environ['WEB_HOST']}", "Content-Type": "application/json", "Idempotency-Key": f"00000000-0000-4000-8000-{rng.randrange(16**12):012x}"}
-    began = time.perf_counter()
-    try:
-        at.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
-        answer = at.getresponse()
-        text = answer.read()
-    except (http.client.HTTPException, OSError):
-        at.close()
-        raise
-    return answer.status, text, (time.perf_counter() - began) * 1000, answer
+    for again in (True, False):
+        began = time.perf_counter()
+        try:
+            at.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers)
+            answer = at.getresponse()
+            text = answer.read()
+            return answer.status, text, (time.perf_counter() - began) * 1000, answer
+        except (http.client.HTTPException, OSError):
+            # The web closes a connection nobody asked on for five seconds; the next question opens it again.
+            at.close()
+            if not again:
+                raise
 
 
 def relay(path, who="seller", **more):
@@ -82,8 +86,12 @@ def relay(path, who="seller", **more):
     return json.loads(text) if text else None
 
 
-print("== nobody asks", flush=True)
-WATCHED = 180
+alone = sys.argv[1:] == ["idle"]
+print("== nobody asks, " + ("of an empty country" if alone else "with the ten thousand listings"), flush=True)
+WATCHED = 120
+# Every loop has gone round once since the seeds were laid: the first round after them is not what rest is.
+time.sleep(0 if alone else 90)
+sql("SELECT pg_stat_statements_reset()")
 before = {name: cpu(name) for name in ALL}
 at = time.monotonic()
 time.sleep(WATCHED)
@@ -91,6 +99,10 @@ watched = time.monotonic() - at
 idle = {name: (cpu(name) - before[name]) / watched for name in ALL}  # ms of CPU a second
 for name in ALL:
     print(f"{name}: {idle[name] * 60 / 1000:.3f} s of CPU a minute, {held(name):.0f} MB", flush=True)
+print(sql("""SELECT r.rolname, s.calls, round(s.total_exec_time::numeric, 1) AS ms, round((s.total_exec_time / s.calls)::numeric, 2) AS each, left(regexp_replace(s.query, '\\s+', ' ', 'g'), 160)
+             FROM pg_stat_statements s JOIN pg_roles r ON r.oid = s.userid ORDER BY s.total_exec_time DESC LIMIT 14"""), flush=True)
+if alone:
+    raise SystemExit
 # What each check of health costs, asked as Docker and ECS ask it.
 health = json.loads((pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/config/aws-platform.contract.json").read_text())["ecs"]["health_checks"]
 for name, command in health.items():

@@ -24,11 +24,12 @@ change("""jq '{services: (.ecs.health_checks | map_values({healthcheck: {test: .
 change('(cd "$here" && pnpm test)\n', """(cd "$here" && pnpm exec playwright test listing.spec.ts --project chrome)
 echo "== what each question costs"
 measure="$root/measure/stack"
-sql "$DB_ADMIN" foundation --set many=10000 <"$measure/listings.sql"
 sql "$DB_ADMIN" postgres <<<'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
 export COOKIES="$RUN/cookies.json" MEASURED="$RUN/measured"
 mkdir "$MEASURED"
 (cd "$here" && pnpm exec playwright test cookies.spec.ts --project chrome)
+python3 "$measure/ask.py" idle
+sql "$DB_ADMIN" foundation --set many=10000 <"$measure/listings.sql"
 python3 "$measure/ask.py"
 (cd "$here" && pnpm exec playwright test cost.spec.ts --project chrome)
 exit 0
