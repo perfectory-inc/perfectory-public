@@ -61,12 +61,13 @@ class TheTaskIsTheContracts(unittest.TestCase):
         self.assertTrue(role.endswith(PLATFORM_CONTRACT["matching"]["role"]))
         self.assertEqual(tags[collect_lane.KIND_TAG], matching.KIND)
 
-    def test_the_training_starts_after_the_export_succeeded_and_neither_holds_an_aws_role(self):
+    def test_the_training_starts_after_the_export_succeeded_and_the_task_s_role_only_enters_the_catalog(self):
         self.assertIn('dependsOn        = [{ containerName = local.matching.export_container, condition = "SUCCESS" }]',
                       TERRAFORM)
         self.assertIn("readOnly = true", TERRAFORM)
-        # No task role: the containers reach no AWS API, so no bucket; the catalog's own vended credentials read tables.
-        self.assertNotIn("task_role_arn", TERRAFORM)
+        # No bucket: the catalog's own vended credentials read tables.
+        self.assertEqual(re.findall(r"aws_iam_role\.matching_task\.id\n  policy = (\S+)", TERRAFORM),
+                         ["data.aws_iam_policy_document.catalog_entry.json"])
         self.assertNotRegex(TERRAFORM, re.compile(r"s3:|r2", re.I))
 
 

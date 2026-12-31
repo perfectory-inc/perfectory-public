@@ -156,7 +156,7 @@ class Sts:
 
     def get_web_identity_token(self, **asked):
         self.asked.append(asked)
-        return {"WebIdentityToken": "tok-123"}
+        return {"WebIdentityToken": "tok-123", "Expiration": None}
 
 
 CLIENT = {"catalog_uri": "http://catalog.example:8181/catalog", "warehouse": "wh"}

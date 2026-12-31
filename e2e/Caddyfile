@@ -116,6 +116,12 @@ https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.
 	reverse_proxy aws:5000
 }
 
+# STS, of which moto lacks a role's own token: lanes/sts.py beside it.
+https://sts.{$REGION}.amazonaws.com {
+	import tls
+	reverse_proxy aws:5001
+}
+
 # Textract, which finds no words on any page: an empty map in CBOR, the format its client speaks and moto does not.
 https://textract.{$REGION}.amazonaws.com {
 	import tls

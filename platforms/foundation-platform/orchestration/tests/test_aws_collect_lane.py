@@ -328,8 +328,7 @@ class Run(unittest.TestCase):
 TABLE_LANE = "media_reconcile"
 DECLARATION = {"tables": ["silver.t"], "lanes": {TABLE_LANE: {"select": ["silver.t"]}}}
 CATALOG = {"name": "perfectory-lakekeeper-prod"}
-CLIENT = {"client_id": "c", "client_secret": "s", "token_uri": "https://issuer/oauth2/token",
-          "scope": "lakekeeper-prod/catalog", "catalog_uri": "http://catalog.internal:8181/catalog",
+CLIENT = {"catalog_uri": "http://catalog.internal:8181/catalog",
           "warehouse": "foundation-platform-lakehouse-prod"}
 
 NOT_READY = """
@@ -368,34 +367,27 @@ class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
 class ATableStateLane(unittest.TestCase):
     """W109e (the first Lakekeeper switch): a collector whose state is its table in the catalog."""
 
-    def test_its_catalog_client_comes_from_its_own_parameters_with_the_catalog_s_address(self):
+    def test_it_enters_the_catalog_as_its_task_s_role(self):
         name = CATALOG["name"]
-        values = {**{f"/{name}/principal/{TABLE_LANE}/{field}": CLIENT[field] for field in ("client_id", "client_secret")},
-                  **{f"/{name}/catalog/{field}": CLIENT[field] for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
-        parameters = Parameters(values)
-        env = collect_lane.catalog_client(parameters, TABLE_LANE, DECLARATION, CATALOG)
-        self.assertEqual(parameters.decrypted, [True], "one GetParameters, the secret decrypted")
-        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER"], "iceberg_rest")
-        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI"], CLIENT["catalog_uri"])
-        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET"], CLIENT["client_secret"])
-        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SCOPE"], CLIENT["scope"])
-        # The checks' reader principal, which a contract check by hand reads as, is no lane: it reads the address alone
-        # and asks the process's own token endpoint.
-        reader = collect_lane.contract()["checks"]["catalog_principal"]
-        address = Parameters({f"/{name}/catalog/{field}": CLIENT[field] for field in ("catalog_uri", "warehouse")})
-        with mock.patch.object(collect_lane.catalog_tokens, "window", return_value="http://127.0.0.1:1/token") as window:
-            read = collect_lane.catalog_client(address, reader, DECLARATION, CATALOG)
-        window.assert_called_once_with(name)
-        self.assertEqual(address.decrypted, [False])
-        self.assertEqual(read["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI"], "http://127.0.0.1:1/token")
-        self.assertEqual(set(read), set(env))
-        # A lane the declaration grants nothing holds no client, so the publisher stays on its own catalog.
+        values = {f"/{name}/catalog/{field}": CLIENT[field] for field in ("catalog_uri", "warehouse")}
+        # The checks' reader principal, which a contract check by hand reads as, is no lane and enters too.
+        for principal in (TABLE_LANE, collect_lane.contract()["checks"]["catalog_principal"]):
+            with self.subTest(principal):
+                parameters = Parameters(values)
+                with mock.patch.object(collect_lane.catalog_tokens, "window", return_value="http://127.0.0.1:1/token") as window:
+                    env = collect_lane.catalog_client(parameters, principal, DECLARATION, CATALOG)
+                window.assert_called_once_with(name)
+                self.assertEqual(parameters.decrypted, [False], "the address alone, and no secret")
+                self.assertEqual({key.removeprefix("FOUNDATION_PLATFORM_LAKEHOUSE_"): value for key, value in env.items()}, {
+                    "CATALOG_PROVIDER": "iceberg_rest", "CATALOG_URI": CLIENT["catalog_uri"], "WAREHOUSE": CLIENT["warehouse"],
+                    "CATALOG_CLIENT_ID": principal, "CATALOG_CLIENT_SECRET": "role",
+                    "CATALOG_CLIENT_TOKEN_URI": "http://127.0.0.1:1/token", "CATALOG_CLIENT_SCOPE": name})
+        # A lane the declaration grants nothing has no way in, so the publisher stays on its own catalog.
         self.assertEqual(collect_lane.catalog_client(Parameters({}), "pension_workplace_collect", DECLARATION, CATALOG), {})
-        # A field not there yet (an apply that has not written it) asks nothing and names it, never its value.
-        del values[f"/{name}/principal/{TABLE_LANE}/client_secret"]
-        with self.assertRaises(collect_lane.NotReady) as raised:
+        # A field not there yet (an apply that has not written it) is named.
+        del values[f"/{name}/catalog/warehouse"]
+        with self.assertRaisesRegex(collect_lane.NotReady, "warehouse"):
             collect_lane.catalog_client(Parameters(values), TABLE_LANE, DECLARATION, CATALOG)
-        self.assertIn("client_secret", str(raised.exception))
 
     def test_the_generated_declaration_grants_the_switched_lanes_as_decided(self):
         # The load writes both tables (the sale notices, W109e; the ILIS notices, W109f); a collector that reads what

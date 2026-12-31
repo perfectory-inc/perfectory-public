@@ -81,6 +81,7 @@ services:
           - s3.${REGION}.amazonaws.com
           - secretsmanager.${REGION}.amazonaws.com
           - ssm.${REGION}.amazonaws.com
+          - sts.${REGION}.amazonaws.com
           - api.cloudflare.com
           - ${MEMBER_KEYS_BUCKET}.s3.${REGION}.amazonaws.com
           - ${LEDGER_BUCKET}.s3.${REGION}.amazonaws.com

@@ -438,10 +438,10 @@ def instance_loads(config: str) -> None:
 # Dagster Pipes' external half are there, and spark-submit answers.
 MAINTENANCE_CHECK = """
 import pathlib, subprocess
-import dagster_pipes
+import boto3, dagster_pipes
 jars = sorted(path.name for path in pathlib.Path("/opt/spark/jars").glob("iceberg-*.jar"))
 assert jars == ["iceberg-aws-bundle-1.12.0.jar", "iceberg-spark-runtime-4.1_2.13-1.12.0.jar"], jars
-assert pathlib.Path("/opt/maintenance/spark_maintenance.py").is_file(), "the program"
+assert all(pathlib.Path("/opt/maintenance", name).is_file() for name in ("spark_maintenance.py", "catalog_tokens.py")), "the program"
 subprocess.run(["/opt/spark/bin/spark-submit", "--version"], check=True)
 print("aws-images: the maintenance task holds Iceberg, Pipes", dagster_pipes.__version__ if hasattr(dagster_pipes, "__version__") else "", "and Spark")
 """

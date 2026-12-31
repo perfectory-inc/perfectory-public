@@ -56,13 +56,14 @@ def load(path: pathlib.Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def catalog_contract(lanes: list[str], bucket: str) -> dict:
+def catalog_contract(lanes: list[str], bucket: str, audience: str) -> dict:
     """The canary's catalog, holding what production's declares of these lanes and nothing else."""
     grants = load(PLATFORM / "config" / "lakekeeper-declaration.v1.json")["lanes"]
     c = copy.deepcopy(canary.contract())
     c["warehouse"]["bucket"] = bucket
-    # Beside the canary's own: a catalog that takes roles does not start without one to take.
-    c["identity"]["principals"] |= {lane: {"declared": True} for lane in lanes}
+    # A lane is its role, as on AWS, whose token ends while the lane runs: what takes it asks again.
+    c["identity"] |= {"audience": audience, "role_token_seconds": 150, "principals": {
+        c["identity"]["operator"]: {"declared": True}, **{lane: {"declared": True, "role": True} for lane in lanes}}}
     c["reconciler"] = {"drift": "fail", "lanes": {lane: grants[lane] for lane in lanes},
                        "tables": sorted({table for lane in lanes for held in grants[lane].values() for table in held})}
     return c
@@ -125,25 +126,25 @@ def main(argv: list[str]) -> int:
 
     # The one certificate authority, where every client of these images looks for theirs: nothing leaves the network.
     trust = ("--volume", f"{directory / 'ca.pem'}:/etc/ssl/certs/ca-certificates.crt:ro")
-    c = catalog_contract(every, bucket)
+    name, foundation = load(PLATFORM / "config" / "lakekeeper-prod.contract.json")["name"], platform["database"]["foundation"]
+    c = catalog_contract(every, bucket, name)
     names = {**canary.names("lanes"), "network": NETWORK}
     secrets = canary.run_secrets(c)
     canary.mask(list(canary.secret_values(secrets).values()))
     canary.stand(work, c, names, secrets, images["code-location"], canary.declaration(c, "lanes"),
                  f"{ACCOUNT}:{ACCOUNT}:{ACCOUNT}:{ACCOUNT}", trust)
+    canary.docker("cp", str(HERE / "sts.py"), f"{AWS}:/tmp/sts.py")
+    canary.docker("exec", "--detach", AWS, "python", "/tmp/sts.py", f"{canary.issuer_url(c, 'role_issuer_id')}/token")
 
-    # What a lane's run reads of AWS: its catalog client and its database's login.
+    # What a lane's run reads of AWS: the catalog's address and its database's login.
     catalog = {"token_uri": f"{canary.issuer_url(c)}/token", "scope": c["identity"]["scope"],
                "catalog_uri": f"{canary.catalog_url(c)}/catalog", "warehouse": bucket}
-    name, foundation = load(PLATFORM / "config" / "lakekeeper-prod.contract.json")["name"], platform["database"]["foundation"]
     roles = {platform["collect"]["lanes"][lane].get("database", "runtime") for lane in every}
     aws("""
 for name, value in given["parameters"].items(): client("ssm").put_parameter(Name=name, Value=value, Type="SecureString")
 for name, value in given["secrets"].items(): client("secretsmanager").create_secret(Name=name, SecretString=value)
 """, {"region": region, "parameters": {
-        **{f"/{name}/catalog/{field}": value for field, value in catalog.items()},
-        **{f"/{name}/principal/{lane}/{field}": value for lane in every for field, value in (
-            ("client_id", canary.client_id(lane)), ("client_secret", secrets["clients"][lane]))}},
+        f"/{name}/catalog/{field}": catalog[field] for field in ("catalog_uri", "warehouse")},
           "secrets": {foundation[f"{role}_secret"]: json.dumps({
               "username": foundation[f"{role}_username"], "password": secret, "host": "db", "port": 5432,
               "dbname": foundation["name"]}) for role in roles}})
@@ -187,8 +188,10 @@ for path in root.rglob("*"):
         platform["collect"]["lanes"][lane].pop("paused", None)
         platform["collect"]["lanes"][lane].pop("paused_reason", None)
     (work / "contract.json").write_text(json.dumps(platform), encoding="utf-8")
-    # A run refuses keys in its environment: on AWS it has its task's role.
-    (work / "credentials").write_text("[default]\naws_access_key_id = e2e\naws_secret_access_key = e2e\n", encoding="utf-8")
+    # A run refuses keys in its environment: on AWS it has its task's role, here a key of the role's name.
+    for lane in every:
+        (work / f"{lane}.credentials").write_text(
+            f"[default]\naws_access_key_id = {canary.client_id(lane)}\naws_secret_access_key = e2e\n", encoding="utf-8")
     environment = {"AWS_REGION": region, "AWS_DEFAULT_REGION": region, "AWS_SHARED_CREDENTIALS_FILE": "/credentials",
                    "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt",
                    "PGSSLROOTCERT": "/etc/ssl/certs/ca-certificates.crt"}
@@ -217,10 +220,11 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
     shared.chmod(0o777)
     (shared / "runs.json").write_text(json.dumps([{name: value for name, value in run.items() if name not in ("bronze", "arrived")}
                                                   for run in runs]), encoding="utf-8")
-    given = ("--network", NETWORK, *trust, "--volume", f"{shared}:/shared", "--volume", f"{work / 'credentials'}:/credentials:ro",
-             "--volume", f"{work / 'contract.json'}:{CURRENT}/{CONTRACT}:ro")
     for number, run in enumerate(runs, 1):
         named, host = run.get("lane", lane), f"e2e-lane-{lane}"
+        given = ("--network", NETWORK, *trust, "--volume", f"{shared}:/shared",
+                 "--volume", f"{work / f'{named}.credentials'}:/credentials:ro",
+                 "--volume", f"{work / 'contract.json'}:{CURRENT}/{CONTRACT}:ro")
         task = platform["collect"]["lanes"][named].get("task")
         if "bronze" in run:
             place(run["bronze"])

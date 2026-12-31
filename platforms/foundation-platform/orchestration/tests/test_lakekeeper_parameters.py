@@ -22,7 +22,6 @@ PLATFORM = aws_stack.PLATFORM
 LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
 STACK = PLATFORM / "infra" / "aws"
 
-from foundation_dagster import collect_lane  # noqa: E402
 
 
 def key_policy() -> dict:
@@ -102,10 +101,6 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
         "data.aws_iam_policy_document.lane": "${local.lakekeeper_parameters}/principal/${statement.value}/client_secret",
         # W135: a task lane's own task reads its lane's catalog client, as the lane's run role does.
         "data.aws_iam_policy_document.task_lane": "${local.lakekeeper_parameters}/principal/${statement.value}/client_secret",
-        "data.aws_iam_policy_document.maintenance_spark_execution": '${local.maintenance_client["client_secret"]}',
-        # The matching task injects its own principal's client, as the maintenance task does.
-        "data.aws_iam_policy_document.matching_execution":
-            '${local.matching_catalog["FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_CLIENT_SECRET"]}',
     }
 
     def test_a_lane_role_cannot_decrypt_another_lane_s_parameter(self) -> None:
@@ -144,6 +139,21 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
         [decrypt] = [each for each in task["dynamic"]["statement"] if each["content"][0]["sid"] == "DecryptItsClientSecret"]
         self.assertEqual(decrypt["for_each"], "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}")
 
+    def test_each_run_role_enters_the_catalog_as_itself(self) -> None:
+        entry = "${data.aws_iam_policy_document.catalog_entry.json}"
+        for document in ("lane", "task_lane"):
+            self.assertEqual(body(f"data.aws_iam_policy_document.{document}", STACK)["source_policy_documents"],
+                             "${contains(keys(local.lakekeeper_lanes), each.key) ? [data.aws_iam_policy_document.catalog_entry.json] : []}")
+        roles = body("local.roles", LAKEKEEPER)
+        for role, named, runs in (("maintenance_spark", "maintenance.spark_task_role", "maintenance"),
+                                  ("matching_task", "matching.task_role", "matching")):
+            made = aws_stack.stack(STACK)["resource"]["aws_iam_role"][role]
+            self.assertEqual((made["name"], made["path"]), (f"${{local.project}}-${{local.contract.{named}}}", "${local.contract.ecs.run_role_path}"))
+            self.assertIn(f"${{local.run_role}}${{local.platform.{named}}}", roles)
+            self.assertEqual(body(f"aws_iam_role_policy.{role}", STACK)["policy"], entry)
+            [passes] = [each for each in statements(f"data.aws_iam_policy_document.{runs}", STACK).values() if each["actions"] == ["iam:PassRole"]]
+            self.assertIn(f"${{aws_iam_role.{role}.arn}}", passes["resources"])
+
     def test_a_lane_reads_its_own_client_and_the_catalog_s_address(self) -> None:
         lane = body("data.aws_iam_policy_document.lane", STACK)
         [client] = [block for block in lane["dynamic"]["statement"] if block["content"][0]["sid"] == "ReadItsCatalogClient"]
@@ -159,19 +169,14 @@ class TheStacksAndTheCodeNameTheParametersAlike(unittest.TestCase):
         self.assertEqual(parameters["client_secret"]["name"], "${local.parameter_path}/principal/${each.key}/client_secret")
         self.assertEqual(parameters["catalog"]["name"], "${local.parameter_path}/catalog/${each.key}")
         self.assertEqual(body("local.parameter_path", LAKEKEEPER), "/${local.name}")
-        self.assertEqual(sorted(json.loads(json.dumps(body("local.catalog_parameters", LAKEKEEPER)))), sorted(collect_lane.CATALOG_FIELDS))
-        self.assertEqual(collect_lane.client_parameters("c", "p"), {
-            "client_id": "/c/principal/p/client_id", "client_secret": "/c/principal/p/client_secret",
-            "token_uri": "/c/catalog/token_uri", "scope": "/c/catalog/scope", "catalog_uri": "/c/catalog/catalog_uri",
-            "warehouse": "/c/catalog/warehouse"})
+        self.assertLessEqual({"catalog_uri", "warehouse"}, set(body("local.catalog_parameters", LAKEKEEPER)))
         # The platform stack: the catalog's name from the same contract, the same layout.
         self.assertEqual(body("local.lakekeeper_parameters", STACK),
                          "arn:aws:ssm:${local.contract.region}:${local.contract.account.id}:parameter/${local.lakekeeper_name}")
         self.assertEqual(body("local.lakekeeper_catalog", STACK),
                          '${[for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : "${local.lakekeeper_parameters}/catalog/${field}"]}')
-        maintenance = body("local.maintenance_client", STACK)
-        self.assertIn("${local.lakekeeper_parameters}/principal/${local.maintenance.principal}/${field}", maintenance)
-        self.assertIn("${local.lakekeeper_parameters}/catalog/${field}", maintenance)
+        for name in ("maintenance_catalog", "matching_catalog"):
+            self.assertIn("${local.lakekeeper_parameters}/catalog/${field}", body(f"local.{name}", STACK))
 
 
 if __name__ == "__main__":

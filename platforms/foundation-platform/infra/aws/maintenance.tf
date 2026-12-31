@@ -2,20 +2,15 @@
 # (orchestration/foundation_dagster/maintenance.py) run as small runs of that location, with the maintenance role; each run
 # starts one task of the Spark task definition below through Dagster Pipes (dagster_aws.pipes.PipesECSClient) and waits
 # for it. The task is Spark with Iceberg's runtime (the release's maintenance image, Dockerfile.maintenance);
-# its execution role injects the maintenance principal's catalog client from that principal's parameters, whose key lets
-# no other role decrypt its secret (infra/aws-lakekeeper parameters.tf); storage is reached with the credentials the catalog vends per table,
-# never a key of its own. No code server of its own (owner, 2026-12-02).
+# it enters the catalog as its own role, and storage is reached with the credentials the catalog vends per table, never a
+# key of its own. No code server of its own (owner, 2026-12-02).
 
 locals {
   maintenance       = local.contract.maintenance
   maintenance_aws   = jsondecode(file("${path.module}/../../contracts/lakehouse/lakehouse-maintenance.contract.json")).aws
   maintenance_spark = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.maintenance.spark_family}"
-  # The catalog client it injects: the maintenance principal's parameters and the catalog's address (by full ARN, as ECS
-  # takes a parameter of the same Region by name or ARN).
-  maintenance_client = merge(
-    { for field in ["client_id", "client_secret"] : field => "${local.lakekeeper_parameters}/principal/${local.maintenance.principal}/${field}" },
-    { for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : field => "${local.lakekeeper_parameters}/catalog/${field}" },
-  )
+  # The catalog's address it injects (by full ARN, as ECS takes a parameter of the same Region by name or ARN).
+  maintenance_catalog = { for field in ["catalog_uri", "warehouse"] : upper(field) => "${local.lakekeeper_parameters}/catalog/${field}" }
 }
 
 # The Spark task's execution role: write its logs, and read the parameters it injects.
@@ -33,25 +28,9 @@ data "aws_iam_policy_document" "maintenance_spark_execution" {
     resources = ["${aws_cloudwatch_log_group.dagster.arn}:log-stream:maintenance-spark/*"]
   }
   statement {
-    sid       = "InjectTheMaintenanceClient"
+    sid       = "InjectTheCatalogsAddress"
     actions   = ["ssm:GetParameters"]
-    resources = values(local.maintenance_client)
-  }
-  # Its client secret alone, through SSM (the parameters' key hands the run roles' decryption to their IAM).
-  statement {
-    sid       = "DecryptTheMaintenanceSecret"
-    actions   = ["kms:Decrypt"]
-    resources = ["arn:aws:kms:${local.contract.region}:${local.contract.account.id}:key/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["ssm.${local.contract.region}.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "kms:EncryptionContext:PARAMETER_ARN"
-      values   = [local.maintenance_client["client_secret"]]
-    }
+    resources = values(local.maintenance_catalog)
   }
 }
 
@@ -59,6 +38,20 @@ resource "aws_iam_role_policy" "maintenance_spark_execution" {
   name   = "maintenance-spark"
   role   = aws_iam_role.maintenance_spark_execution.id
   policy = data.aws_iam_policy_document.maintenance_spark_execution.json
+}
+
+# The Spark task's own role, by which it enters the catalog (infra/aws-lakekeeper identity.tf roles), and nothing more.
+resource "aws_iam_role" "maintenance_spark" {
+  name                 = "${local.project}-${local.contract.maintenance.spark_task_role}"
+  path                 = local.contract.ecs.run_role_path
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+resource "aws_iam_role_policy" "maintenance_spark" {
+  name   = "catalog"
+  role   = aws_iam_role.maintenance_spark.id
+  policy = data.aws_iam_policy_document.catalog_entry.json
 }
 
 # Only once the applied release's record names the maintenance image (a release before it gives null). The parameters
@@ -71,6 +64,7 @@ resource "aws_ecs_task_definition" "maintenance_spark" {
   cpu                      = local.maintenance_aws.run.cpu
   memory                   = local.maintenance_aws.run.memory
   execution_role_arn       = aws_iam_role.maintenance_spark_execution.arn
+  task_role_arn            = aws_iam_role.maintenance_spark.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -79,13 +73,14 @@ resource "aws_ecs_task_definition" "maintenance_spark" {
     name      = local.maintenance.spark_container
     image     = var.maintenance_image
     essential = true
-    secrets = [for field in ["client_id", "client_secret", "token_uri", "scope", "catalog_uri", "warehouse"] : {
-      name      = upper(field)
-      valueFrom = local.maintenance_client[field]
-    }]
+    secrets   = [for name, parameter in local.maintenance_catalog : { name = name, valueFrom = parameter }]
     # Spark in local mode names its driver by the host's name, which a task's container need not resolve (the release
     # build's network-less check failed on it, 2026-12-02): the driver is this container, so it is localhost.
-    environment            = [{ name = "SPARK_LOCAL_HOSTNAME", value = "localhost" }]
+    environment = [
+      { name = "SPARK_LOCAL_HOSTNAME", value = "localhost" },
+      { name = "CATALOG_NAME", value = local.lakekeeper_name },
+      { name = "AWS_DEFAULT_REGION", value = local.contract.region },
+    ]
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
     logConfiguration = {
@@ -100,7 +95,7 @@ resource "aws_ecs_task_definition" "maintenance_spark" {
 }
 
 # The maintenance runs' role, under the contract's run path, the only path Dagster may pass (dagster.tf): start the
-# Spark task in this cluster and watch it, pass it its execution role, read its log (Pipes' messages ride on it), and
+# Spark task in this cluster and watch it, pass it its roles, read its log (Pipes' messages ride on it), and
 # find its own task's network (dagster-aws's get_task_kwargs_from_current_task), as the run launcher does.
 resource "aws_iam_role" "maintenance" {
   name                 = "${local.project}-${local.contract.maintenance.role}"
@@ -143,9 +138,9 @@ data "aws_iam_policy_document" "maintenance" {
     }
   }
   statement {
-    sid       = "PassTheSparkTaskItsExecutionRole"
+    sid       = "PassTheSparkTaskItsRoles"
     actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.maintenance_spark_execution.arn]
+    resources = [aws_iam_role.maintenance_spark_execution.arn, aws_iam_role.maintenance_spark.arn]
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

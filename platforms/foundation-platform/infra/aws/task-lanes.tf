@@ -162,6 +162,8 @@ resource "aws_iam_role" "task_lane" {
 
 data "aws_iam_policy_document" "task_lane" {
   for_each = local.task_lanes
+  # Into the catalog as itself (check.tf catalog_entry), for a lane that holds a grant there.
+  source_policy_documents = contains(keys(local.lakekeeper_lanes), each.key) ? [data.aws_iam_policy_document.catalog_entry.json] : []
   statement {
     sid       = "AskTheVendorForThisLane"
     actions   = ["lambda:InvokeFunction"]
@@ -181,8 +183,7 @@ data "aws_iam_policy_document" "task_lane" {
       resources = [for name in statement.value : aws_secretsmanager_secret.source[name].arn]
     }
   }
-  # The lane's catalog client, as its run role reads it (collect.tf): the task's command reads the catalog (W135: the
-  # tile steps read the served table through it).
+  # The lane's catalog client, as its run role reads it (collect.tf).
   dynamic "statement" {
     for_each = contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []
     content {
