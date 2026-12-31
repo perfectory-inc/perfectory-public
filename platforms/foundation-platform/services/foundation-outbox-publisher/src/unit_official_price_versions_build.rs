@@ -26,7 +26,7 @@
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
 use anyhow::Context;
-use foundation_publisher_core::{code_change, pipes};
+use foundation_publisher_core::{code_change, lakehouse_data_commit::Said, pipes};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{sql_path, DuckDbParquetStage, LakehouseRead},
     remote_lakehouse_job::{append_release, CompareRelease, CompareTarget, ReleaseAppend},
@@ -312,7 +312,7 @@ async fn build(one: bool) -> anyhow::Result<()> {
                 handoffs: &parts,
                 expected_rows: None,
                 work_store: None,
-                unkept: &[],
+                said: &Said::default(),
                 rebuild: rebuild.as_deref(),
                 changes: false,
                 named_by: &[],

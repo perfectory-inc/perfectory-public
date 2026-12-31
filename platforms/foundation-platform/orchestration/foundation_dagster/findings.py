@@ -51,6 +51,12 @@ how many objects and since when the first was late. Lateness that began under th
 the console's data status has it (data_status.pause): the check passes and its metadata still says it. It is not one of
 CHECKS, whose failure is the lane's ("실패" in the console): the check alarm sends it (alerts.alarmed_checks).
 
+values_read: WARN when a load of a source (VALUE_COMMANDS) found no value in more of the cells the source wrote in than
+the loads before it did: a number or a day it could not read, whose cell the table leaves empty as if the source had
+said nothing. The commits count them (the `row_account`'s `unread_values`), and the check holds each column to its own
+past, kept in its metadata, by the share of the written cells: no number says how many are too many. The first load of
+a column passes and shows its counts. The contract step judges it, and the check alarm sends it, naming the columns.
+
 Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's and the profile
 export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
 base_pins_held (VERSIONS_COMMAND), so only their
@@ -65,10 +71,11 @@ did not materialize (every collector's freshness, definitions.freshness_policy),
 """
 
 import datetime
+import math
 
 from dagster import AssetCheckResult, AssetCheckSeverity, AssetCheckSpec, MetadataValue
 
-from foundation_dagster import collect_lane
+from foundation_dagster import acceptance_gates, collect_lane
 
 SERVED_CURRENT = "served_current"
 BASE_PINS_HELD = "base_pins_held"
@@ -78,6 +85,7 @@ SERVED_MATCHES_GOLD = "served_matches_gold"
 LOAD_CLEAN = "load_clean"
 KEPT = "what was left out keeps the rows its table held before, and the table's readers read those"
 LOAD_ON_TIME = "load_on_time"
+VALUES_READ = "values_read"
 CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_MATCHES_GOLD, LOAD_CLEAN)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
@@ -98,6 +106,11 @@ ROSTER_COMMAND = "load-real-estate-broker-lookup"
 FACTS_COMMAND = "run-complex-document-facts"
 # And the check of the sales' papers, whose names are the papers that did not come (media_paper_check_lane.rs).
 PAPERS_COMMAND = "check-media-papers"
+# The commands whose commits say what they read of a source's cells.
+VALUE_COMMANDS = ("run-court-auction-silver", "run-data-go-kr-file-data-silver", "run-onbid-public-auction-silver",
+                  "run-rt-molit-real-transaction-silver", "run-silver-refresh")
+# The metadata key of the cells every load so far counted, which the next load is held to.
+SO_FAR = "so far"
 # The metadata key of the things a failed check found bad, by name (alerts.py reads it).
 NAMES = "names"
 
@@ -155,6 +168,37 @@ def load_results(key, summary, pause=None):
             metadata={**({"late": MetadataValue.json(late)} if late else {}), **({NAMES: ", ".join(news)} if news else {}),
                       **({"the pause's": pause[1]} if late and pause is not None and not news else {})}))
     return results
+
+
+def value_specs(key, command):
+    """values_read of a lane whose `command` counts it, not blocking: the rows are the source's, one of their cells is
+    empty."""
+    return [AssetCheckSpec(VALUES_READ, asset=key, description=(
+        "Of the cells the source wrote in, no column left a larger share without a value than its loads before "
+        "(findings.py)."))] * (command in VALUE_COMMANDS)
+
+
+def values_read(table, accounts, latest):
+    """(table, check, passed, severity, metadata) of values_read, on `table`, a load's first: what the run's commits
+    counted of each column (`accounts`, lanes.row_accounts), [cells written, cells without a value], against every load
+    before (`latest`, lanes.latest_evaluations). One more cell of a kind already seen is chance, and so is the scatter
+    of the share before it; a column that reads better than that is held to the better reading from then on."""
+    now = {f"{each}.{column}": [cells["written"], cells["unread"]] for each, account in accounts.items()
+           for column, cells in account.get("unread_values", {}).items()}
+    before = latest([(table, VALUES_READ)]).get((table, VALUES_READ))
+    so_far = dict(before[1].get(SO_FAR, {})) if before else {}
+    sigmas, more = acceptance_gates.argument("parcel_source_resolution", "noise_sigmas"), []
+    for column, (written, unread) in sorted(now.items()):
+        had, lost = so_far.get(column, [0, 0])
+        share = lost / had if had else 0
+        chance = max(1, sigmas * math.sqrt(written * share * (1 - share))) if share else 0
+        beyond = unread - written * share
+        if had and beyond > chance:
+            more.append(column)
+        so_far[column] = [written, unread] if beyond < -chance else [had + written, lost + unread]
+    return (table, VALUES_READ, not more, "WARN", {
+        "cells written, without a value": MetadataValue.json(now), SO_FAR: MetadataValue.json(so_far),
+        **({NAMES: ", ".join(more)} if more else {})})
 
 
 def results(key, summary):

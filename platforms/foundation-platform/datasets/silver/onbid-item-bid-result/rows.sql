@@ -1,7 +1,7 @@
 -- 입찰이 끝난 회차마다 온비드가 답한 결과. 한 저장본이 같은 회차를 두 번 답하면 뒤에 온 답이 새 답이다.
 SELECT
   py_text(item['cltrMngNo']) AS cltr_mng_no,
-  onbid_whole(item['pbctCdtnNo']) AS pbct_cdtn_no,
+  onbid_whole(item['pbctCdtnNo']).value AS pbct_cdtn_no,
   onbid_whole(item['onbidCltrno']) AS onbid_cltr_no,
   onbid_whole(item['onbidPbancNo']) AS onbid_pbanc_no,
   py_text(item['pbancMngNo']) AS pbanc_mng_no,

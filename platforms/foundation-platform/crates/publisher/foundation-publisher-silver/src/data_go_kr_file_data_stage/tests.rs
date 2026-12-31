@@ -3,11 +3,11 @@
 //! The cases are the ones the Spark job's own tests held (`test_data_go_kr_file_data.py`, removed
 //! with the job), on local tables. Synthetic codes under 99999 only.
 
-use std::io::Write as _;
+use std::{collections::BTreeMap, io::Write as _};
 
 use anyhow::Context as _;
 use chrono::TimeZone as _;
-use foundation_publisher_core::acceptance_gates;
+use foundation_publisher_core::{acceptance_gates, lakehouse_data_commit::Cells};
 use serde_json::json;
 
 use super::read::decode;
@@ -544,7 +544,14 @@ fn a_typed_edition_is_its_data_member_its_columns_made_by_the_contract_s_sql() -
         ],
     )?;
     assert_eq!(read_file(&stage, &file, &path)?.rows, 3);
-    keyed(&stage, &file)?;
+    let serials = Cells {
+        written: 3,
+        unread: 1,
+    };
+    assert_eq!(
+        keyed(&stage, &file)?,
+        BTreeMap::from([("serial_no".to_owned(), serials)])
+    );
     let rows: Vec<Row> = stage
         .connection()
         .prepare(

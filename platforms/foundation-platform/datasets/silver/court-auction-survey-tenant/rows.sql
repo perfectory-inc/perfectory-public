@@ -4,7 +4,7 @@ WITH answers_read AS (
          py_text(json_extract(request, '$.*.csNo')[1]) AS case_no, court_data(read_outcome, body) AS data
   FROM answers
 ), latest AS (
-  SELECT *, court_whole(json_extract(data, '$.dma_curstExmnMngInf.ordTsCnt')) AS round_seq FROM answers_read
+  SELECT *, court_whole(json_extract(data, '$.dma_curstExmnMngInf.ordTsCnt')).value AS round_seq FROM answers_read
   WHERE round_seq IS NOT NULL
   QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, round_seq ORDER BY line_number DESC) = 1
 )

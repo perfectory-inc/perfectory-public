@@ -65,7 +65,7 @@ const SILVER_LAND_CHARACTERISTIC_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "area_m2",
         logical_type: "double",
-        required: true,
+        required: false,
     },
     LakehouseColumn {
         name: "zone_code_1",
@@ -176,7 +176,7 @@ pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = LakehouseTableCon
     partition_spec: &[],
     sort_order: &["pnu", "data_reference_date"],
     write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &["pnu_not_null", "area_m2_not_null"],
+    quality_gates: &["pnu_not_null"],
     load: LakehouseLoadUnit::Object {
         column: "source_record_id",
         object_prefix: None,

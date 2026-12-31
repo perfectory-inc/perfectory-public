@@ -21,7 +21,7 @@ WITH asked AS (
            coalesce(sum(items) FILTER (WHERE code = ok) OVER (PARTITION BY c.division, flag ORDER BY line_number), 0) AS so_far
     FROM counted c JOIN (SELECT DISTINCT ok, no_data FROM asked) a ON c.code IN (a.ok, a.no_data)
   )
-  WHERE CASE WHEN code = no_data THEN so_far = 0 ELSE so_far >= onbid_whole(total_count) END
+  WHERE CASE WHEN code = no_data THEN so_far = 0 ELSE so_far >= onbid_whole(total_count).value END
 )
 SELECT true AS whole
 FROM (SELECT division, unnest(flags) AS flag FROM asked WHERE NOT starts_with(division, '$'))

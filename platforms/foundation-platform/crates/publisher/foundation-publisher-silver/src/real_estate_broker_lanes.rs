@@ -49,7 +49,6 @@ pub(super) const REAL_ESTATE_BROKER_OFFICE_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D171_") && name.ends_with(".csv"),
     pnu_position: None,
-    positive_area: false,
     delimiter: None,
     changes: None,
 };
@@ -89,7 +88,6 @@ pub(super) const REAL_ESTATE_BROKER_MEMBER_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D172_") && name.ends_with(".csv"),
     pnu_position: None,
-    positive_area: false,
     delimiter: None,
     changes: None,
 };

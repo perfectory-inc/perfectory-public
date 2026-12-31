@@ -13,11 +13,11 @@
 //! failed; a failed read; a time to the nanosecond; a size with a comma; and the same notice read
 //! twice in one object with a hash both reads name.
 
-use std::io::Write as _;
+use std::{collections::BTreeMap, io::Write as _};
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableField, TableShape};
+use foundation_publisher_core::lakehouse_data_commit::{Cells, StagedFile, TableField, TableShape};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use serde_json::{json, Value};
 
@@ -164,6 +164,11 @@ fn rows(stage: &DuckDbParquetStage, query: &str) -> anyhow::Result<Vec<String>> 
         .collect::<Result<Vec<_>, _>>()?)
 }
 
+/// The cells of the one column of a relation read from a text.
+fn cells(column: &str, written: u64, unread: u64) -> BTreeMap<String, Cells> {
+    BTreeMap::from([(column.to_owned(), Cells { written, unread })])
+}
+
 /// The one file a pass wrote.
 fn only(files: Vec<StagedFile>) -> anyhow::Result<std::path::PathBuf> {
     let [file] = <[_; 1]>::try_from(files)
@@ -195,6 +200,7 @@ fn the_notice_entry_stages_the_rows_the_spark_job_built() -> anyhow::Result<()> 
         RelationRows {
             rows: u64::try_from(spark_reads.len())?,
             appended: u64::try_from(spark_reads.len())?,
+            cells: cells("notice_date", 6, 1),
         }
     );
     assert_eq!(
@@ -207,6 +213,7 @@ fn the_notice_entry_stages_the_rows_the_spark_job_built() -> anyhow::Result<()> 
         RelationRows {
             rows: u64::try_from(spark_attachments.len())?,
             appended: u64::try_from(spark_attachments.len())?,
+            cells: cells("provider_file_size", 4, 0),
         }
     );
     reads.add(&stage, &changed_relation("notice_reads"))?;
@@ -290,7 +297,8 @@ fn every_sale_source_s_line_stages_its_read_and_its_stored_files() -> anyhow::Re
         )?,
         RelationRows {
             rows: 3,
-            appended: 3
+            appended: 3,
+            cells: cells("provider_file_size", 2, 0),
         }
     );
     assert_eq!(

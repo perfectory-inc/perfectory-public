@@ -56,6 +56,7 @@ use foundation_publisher_silver::{
     place_follow,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
+    row_account_count::add_held,
     silver_load_plan::plan_dirs,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -169,7 +170,7 @@ impl Run {
             let rows = read.rows;
             of_the_file(file_values(stage, file, planned))?;
             let snapshot = of_the_file(snapshot_of(stage, file, table_contract, planned))?;
-            of_the_file(keyed(stage, file))?;
+            let cells = of_the_file(keyed(stage, file))?;
             let before = newest_period_rows(stage, file, table_contract, pass.current())?;
             let held = current(
                 stage,
@@ -185,6 +186,12 @@ impl Run {
             of_the_file(file.check_bounds(rows, previous))?;
             link(stage, file, "file_keyed", self.place()?)?;
             staged_edition(stage, table_contract, planned, &snapshot, self.ingested_at)?;
+            add_held(
+                stage.connection(),
+                table_contract,
+                "file_staged",
+                pass.said().cells(&cells),
+            )?;
             let found = changes(stage, file, table_contract, &snapshot, self.ingested_at)?;
             let mut line = json!({
                 "dataset": file.slug,
@@ -210,7 +217,7 @@ impl Run {
             (line, read.unkept())
         };
         // The records of blank cells the file holds: read, and no row (the table's row account).
-        pass.unkept().unkept(&unkept);
+        pass.said().unkept(&unkept);
         pass.add(
             stage,
             std::slice::from_ref(&planned.object_key),
@@ -246,6 +253,7 @@ impl Run {
                 .get_mut(table)
                 .with_context(|| format!("{table} has no pass"))?;
             let found = changed(&*locked(stage)?, relation, contract(table)?, pass.current())?;
+            pass.asked(&snapshot, &found.cells)?;
             pass.add(
                 stage,
                 std::slice::from_ref(&planned.object_key),

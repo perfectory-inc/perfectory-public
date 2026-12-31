@@ -149,7 +149,7 @@ struct Report {
     rows_emitted: u64,
     rejected_rows: u64,
     /// The rejected rows by reason, the key every export's summary gives them under (the release's
-    /// row account reads it, `row_account_count::unkept_of_summary`).
+    /// row account reads it, `row_account_count::said_of_summary`).
     rejected_row_reasons: BTreeMap<String, u64>,
     /// Lines joined to the row before them because a value's line break cut it
     /// (`Layout::joins_broken_lines`); `rows_read` counts the joined row once.

@@ -2,7 +2,7 @@ WITH notices AS (
   SELECT
     py_text(json_extract(item, '$.cortOfcCd')) AS court_office_code,
     py_text(json_extract(item, '$.jdbnCd')) AS department_code,
-    onbid_ymd(json_extract(item, '$.dspslDxdyYmd')) AS sale_date,
+    onbid_ymd(json_extract(item, '$.dspslDxdyYmd')).value AS sale_date,
     py_text(json_extract(item, '$.bidDvsCd')) AS bid_kind_code,
     item, line_number
   FROM (SELECT line_number, unnest(court_items(json_extract(court_data(read_outcome, body), '$.dlt_rletDspslPbancLst')), max_depth := 2) FROM answers)
@@ -11,7 +11,7 @@ WITH notices AS (
 ), details AS (
   SELECT line_number, py_text(json_extract(request, '$.*.cortOfcCd')[1]) AS court_office_code,
          py_text(json_extract(request, '$.*.jdbnCd')[1]) AS department_code,
-         onbid_ymd(json_extract(request, '$.*.dspslDxdyYmd')[1]) AS sale_date,
+         onbid_ymd(json_extract(request, '$.*.dspslDxdyYmd')[1]).value AS sale_date,
          py_text(json_extract(request, '$.*.bidDvsCd')[1]) AS bid_kind_code,
          court_whole(json_extract(data, '$.result.dspslPbanc.csCnt')) AS case_count
   FROM (SELECT *, court_data(read_outcome, body) AS data FROM answers, court

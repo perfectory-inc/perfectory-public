@@ -222,14 +222,16 @@ fn item_cells(
         values.insert(header.clone(), cell(item, field));
     }
     if map.rent_kinds.contains(kind) {
+        // A rent left blank, or no number, says neither 전세 nor 월세.
         let rent = cell(item, &map.rent_field).replace(',', "");
-        let zero = rent.trim().parse::<i64>().is_ok_and(|value| value == 0);
-        let word = if zero {
-            &map.rent_zero
-        } else {
-            &map.rent_otherwise
-        };
-        values.insert(map.rent_header.clone(), word.clone());
+        if let Ok(rent) = rent.trim().parse::<i64>() {
+            let word = if rent == 0 {
+                &map.rent_zero
+            } else {
+                &map.rent_otherwise
+            };
+            values.insert(map.rent_header.clone(), word.clone());
+        }
     }
     let year = cell(item, &map.year_field);
     let month = cell(item, &map.month_field);

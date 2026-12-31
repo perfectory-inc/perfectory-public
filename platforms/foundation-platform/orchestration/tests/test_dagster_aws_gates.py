@@ -266,6 +266,8 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
         passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
         roster = command_source(findings.ROSTER_COMMAND).read_text(encoding="utf-8")
+        accounts = (REPOSITORY / "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/"
+                    "lakehouse_data_commit/row_account.rs").read_text(encoding="utf-8")
         children = {command: command_source(command).read_text(encoding="utf-8")
                     for command in (findings.FACTS_COMMAND, findings.PAPERS_COMMAND)}
         declared, unreported = set(), set()
@@ -296,6 +298,9 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     continue
                 elif spec.name == findings.LOAD_ON_TIME and lane["command"] in findings.LOAD_COMMANDS \
                         and '"late": late' in passes:
+                    continue
+                elif spec.name == findings.VALUES_READ and lane["command"] in findings.VALUE_COMMANDS \
+                        and "UNREAD_VALUES: self.cells" in accounts:
                     continue
                 elif spec.name == findings.LOAD_CLEAN and lane["command"] == findings.ROSTER_COMMAND \
                         and '"to_see": missing_offices(' in roster:

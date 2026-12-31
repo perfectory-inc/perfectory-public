@@ -164,6 +164,26 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         self.assertTrue(stopped.passed, "what became late under the pause is the pause's")
         self.assertEqual((stopped.metadata["late"].value, stopped.metadata["the pause's"].value), (late, "paused"))
 
+    def test_a_column_left_without_more_values_than_before_is_named_and_chance_is_not(self):
+        findings, held = self.findings, {}
+
+        def load(**cells):
+            counted = {name: {"written": written, "unread": unread} for name, (written, unread) in cells.items()}
+            table, check, passed, severity, metadata = findings.values_read(
+                "silver.x", {"silver.x": {"unread_values": counted}, "silver.untouched": {}}, lambda _wanted: held)
+            self.assertEqual((check, severity), (findings.VALUES_READ, "WARN"))
+            held[(table, check)] = (passed, {name: getattr(value, "value", value) for name, value in metadata.items()})
+            return metadata.get(findings.NAMES)
+
+        self.assertIsNone(load(area=(1000, 10), day=(1000, 0)), "a first load is a person's to look at")
+        self.assertIsNone(load(area=(1000, 14)), "the scatter of the share before")
+        self.assertIsNone(load(area=(3, 1), day=(9000, 0)), "one more of a kind already seen")
+        self.assertEqual(load(area=(1000, 40), day=(1000, 1)), "silver.x.area, silver.x.day", "a first one is news")
+        self.assertEqual(held[("silver.x", findings.VALUES_READ)][1][findings.SO_FAR],
+                         {"silver.x.area": [3003, 65], "silver.x.day": [11000, 1]})
+        self.assertIsNone(load(area=(100_000, 0)), "read right again")
+        self.assertEqual(load(area=(100_000, 9)), "silver.x.area", "held to the better reading")
+
     def test_every_load_in_passes_reports_load_clean(self):
         # run_passes is what reports it, so the commands named are the modules that call it: the one that loads dataset
         # folders for each of its lanes, another for its one.

@@ -1,7 +1,7 @@
 WITH answers_read AS (
   SELECT line_number, py_text(json_extract(request, '$.*.cortOfcCd')[1]) AS court_office_code,
          py_text(json_extract(request, '$.*.csNo')[1]) AS case_no,
-         court_whole(json_extract(request, '$.*.dspslGdsSeq')[1]) AS property_seq,
+         court_whole(json_extract(request, '$.*.dspslGdsSeq')[1]).value AS property_seq,
          json_extract(court_data(read_outcome, body), '$.dma_result') AS data
   FROM answers
 ), latest AS (
@@ -10,7 +10,7 @@ WITH answers_read AS (
   QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, property_seq ORDER BY line_number DESC) = 1
 )
 SELECT court_office_code, case_no, property_seq,
-  court_whole(json_extract(item, '$.dspslObjctSeq')) AS object_seq,
+  court_whole(json_extract(item, '$.dspslObjctSeq')).value AS object_seq,
   py_text(json_extract(item, '$.auctnLstDvsCd')) AS list_kind_code,
   py_text(json_extract(item, '$.rletDvsDts')) AS realty_kind,
   py_text(json_extract(item, '$.pjbBuldList')) AS building_structure,
@@ -28,8 +28,8 @@ SELECT court_office_code, case_no, property_seq,
   py_text(json_extract(item, '$.userPrintSt')) AS print_address_raw,
   court_decimal(json_extract(item, '$.stXcrd')) AS x_raw,
   court_decimal(json_extract(item, '$.stYcrd')) AS y_raw,
-  nullif(court_decimal(json_extract(item, '$.dspslStkNmrtVal')), 0) AS share_numerator,
-  nullif(court_decimal(json_extract(item, '$.dspslStkDnmnVal')), 0) AS share_denominator,
+  court_blank_zero(court_decimal(json_extract(item, '$.dspslStkNmrtVal'))) AS share_numerator,
+  court_blank_zero(court_decimal(json_extract(item, '$.dspslStkDnmnVal'))) AS share_denominator,
   py_text(json_extract(item, '$.rgstRdngYn')) AS register_read_yn,
   line_number AS source_line_number
 FROM (SELECT court_office_code, case_no, property_seq, line_number, unnest(court_items(json_extract(data, '$.gdsDspslObjctLst')), max_depth := 2) FROM latest)

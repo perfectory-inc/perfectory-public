@@ -103,7 +103,7 @@ async fn land_characteristic_csv_refuses_header_drift_and_shapefile_siblings() {
 }
 
 #[tokio::test]
-async fn land_characteristic_csv_counts_invalid_pnu_and_area() -> anyhow::Result<()> {
+async fn an_area_that_is_no_number_leaves_the_parcel_s_row_without_it() -> anyhow::Result<()> {
     let rows = [
         ROW.to_owned(),
         ROW.replace("9999938029104450003", "invalid"),
@@ -114,16 +114,24 @@ async fn land_characteristic_csv_counts_invalid_pnu_and_area() -> anyhow::Result
         ROW.replace("123.45", ""),
     ]
     .join("\n");
-    let (report, _) = export_csv(HEADER, &rows, "AL_D195_99_20260519.csv").await?;
+    let (report, body) = export_csv(HEADER, &rows, "AL_D195_99_20260519.csv").await?;
     assert_eq!(
         (
             report.input_row_count,
             report.output_row_count,
             report.rejected_row_count
         ),
-        (7, 1, 6)
+        (7, 6, 1)
     );
-    assert_eq!(report.rejected_row_reasons.get("invalid_area_m2"), Some(&4));
-    assert_eq!(report.rejected_row_reasons.get("blank_area_m2"), Some(&1));
+    // A 0 is kept as the provider wrote it; a blank cell was not written.
+    let areas: Vec<serde_json::Value> = body
+        .lines()
+        .map(|line| Ok(serde_json::from_str::<serde_json::Value>(line)?["area_m2"].clone()))
+        .collect::<anyhow::Result<_>>()?;
+    assert_eq!(json!(areas), json!([123.45, null, null, 0.0, null, null]));
+    assert_eq!(
+        json!(report.unread_values),
+        json!({"area_m2": {"written": 5, "unread": 3}})
+    );
     Ok(())
 }

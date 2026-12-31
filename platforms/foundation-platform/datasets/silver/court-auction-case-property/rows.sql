@@ -8,7 +8,7 @@ WITH answers_read AS (
   QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no ORDER BY line_number DESC) = 1
 )
 SELECT court_office_code, case_no,
-  court_whole(json_extract(item, '$.dspslObjctSeq')) AS object_seq,
+  court_whole(json_extract(item, '$.dspslObjctSeq')).value AS object_seq,
   py_text(json_extract(item, '$.auctnLstDvsCd')) AS list_kind_code,
   py_text(json_extract(item, '$.auctnLstNm')) AS list_kind_name,
   py_text(json_extract(item, '$.ultmtDvsCd')) AS closure_kind_code,

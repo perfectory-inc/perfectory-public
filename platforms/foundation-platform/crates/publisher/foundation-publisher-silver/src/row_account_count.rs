@@ -7,9 +7,10 @@
 use std::collections::BTreeMap;
 
 use anyhow::Context;
-use duckdb::Connection;
+use chrono::{NaiveDate, TimeDelta, Utc};
+use duckdb::{Connection, Row};
 use foundation_publisher_core::lakehouse_data_commit::{
-    Reason, RowAccount, StagedFile, Unit, Unkept,
+    row_account::UNREAD_VALUES, Cells, Reason, RowAccount, Said, StagedFile, Unit, Unkept,
 };
 use lakehouse_domain::{
     LakehouseTableContract, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
@@ -165,15 +166,154 @@ pub fn staged_account(
     release_account(connection, contract, &rows, replaces)
 }
 
-/// The rows an export's `summary` says it read and did not write, each under its reason.
+/// The columns that say the day a row is as of, the first a table has: the month or day its value is of, the
+/// day the provider wrote on it, the release it came in, the day that release is named by.
+const AS_OF: [(&str, &str); 8] = [
+    ("base_year_month", "base_year_month"),
+    ("base_month", "base_year || lpad(base_month, 2, '0')"),
+    ("use_ym", "use_ym"),
+    ("base_date", "base_date"),
+    ("data_reference_date", "data_reference_date"),
+    ("vintage", "vintage"),
+    ("valid_from_utc", "left(CAST(valid_from_utc AS VARCHAR), 7)"),
+    ("source_snapshot_id", "source_snapshot_id"),
+];
+
+/// Adds to `account` what `rows` hold, a FROM item of `contract`'s columns with every row a load read.
+///
+/// That is the newest day of each group, and the cells of each number or day the table keeps beside its text
+/// (`area_m2`, `area_m2_raw`).
+///
+/// # Errors
+/// `DuckDB` fails.
+pub fn add_held(
+    connection: &Connection,
+    contract: &LakehouseTableContract,
+    rows: &str,
+    account: &mut RowAccount,
+) -> anyhow::Result<()> {
+    let has = |name: &str| contract.columns.iter().any(|column| column.name == name);
+    let day = AS_OF
+        .iter()
+        .find(|(column, _)| has(column))
+        .map_or("CAST(NULL AS VARCHAR)", |(_, day)| *day);
+    let beside_text: Vec<(&str, &str)> = contract
+        .columns
+        .iter()
+        .filter(|column| column.logical_type != "string" && has(&format!("{}_raw", column.name)))
+        .map(|column| (column.name, column.logical_type))
+        .collect();
+    let counts = beside_text
+        .iter()
+        .map(|(name, logical_type)| {
+            let text = format!("nullif(trim({name}_raw), '')");
+            // A number a rule places nowhere (층 0) was read; a day has no such rule.
+            let read = if *logical_type == "date" {
+                "false".to_owned()
+            } else {
+                format!("coalesce(TRY_CAST({text} AS DOUBLE) >= 0, false)")
+            };
+            format!(", count({text}), count({text}) FILTER (WHERE {name} IS NULL AND NOT {read})")
+        })
+        .collect::<Vec<_>>()
+        .concat();
+    let mut statement = connection
+        .prepare(&format!(
+            "SELECT {} AS g, {day} AS day{counts} FROM {rows} GROUP BY ALL",
+            account.group_sql()
+        ))
+        .context("DuckDB could not count what the rows of an account hold")?;
+    let today = (Utc::now() + TimeDelta::hours(9)).date_naive();
+    let mut found = statement.query([])?;
+    while let Some(row) = found.next()? {
+        let group: String = row.get(0)?;
+        if let Some(day) = row
+            .get::<_, Option<String>>(1)?
+            .and_then(|cell| day_of(&cell, today))
+        {
+            account.as_of(&group, &day);
+        }
+        let cells = beside_text
+            .iter()
+            .enumerate()
+            .map(|(at, (name, _))| Ok(((*name).to_owned(), cells_at(row, 2 + 2 * at)?)))
+            .collect::<anyhow::Result<_>>()?;
+        account.cells(&cells);
+    }
+    Ok(())
+}
+
+/// Of each column of `relation` that holds a `value` beside the `text` it was read from, the cells written and those
+/// that gave no value. The column keeps the value alone.
+///
+/// # Errors
+/// `DuckDB` fails.
+pub fn read_cells(
+    connection: &Connection,
+    relation: &str,
+) -> anyhow::Result<BTreeMap<String, Cells>> {
+    let names: Vec<String> = connection
+        .prepare(&format!(
+            "SELECT column_name FROM (DESCRIBE {relation}) \
+             WHERE regexp_full_match(column_type, 'STRUCT\\(\"?value\"? .+, \"?text\"? VARCHAR\\)')"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    if names.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let each = |of: fn(&String) -> String| names.iter().map(of).collect::<Vec<_>>().join(", ");
+    let counts = each(|name| {
+        format!("count({name}.text), count({name}.text) FILTER (WHERE {name}.value IS NULL)")
+    });
+    let mut statement = connection.prepare(&format!("SELECT {counts} FROM {relation}"))?;
+    let mut found = statement.query([])?;
+    let row = found.next()?.context("a count is one row")?;
+    let cells = names
+        .iter()
+        .enumerate()
+        .map(|(at, name)| Ok((name.clone(), cells_at(row, 2 * at)?)))
+        .collect::<anyhow::Result<_>>()?;
+    let values = each(|name| format!("{name}.value AS {name}"));
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE {relation} AS SELECT * REPLACE ({values}) FROM {relation}"
+        ))
+        .with_context(|| format!("DuckDB could not keep the values of {relation}"))?;
+    Ok(cells)
+}
+
+/// The cells written that column `at` counts, and those that gave no value, the column after it.
+fn cells_at(row: &Row<'_>, at: usize) -> anyhow::Result<Cells> {
+    Ok(Cells {
+        written: u64::try_from(row.get::<_, i64>(at)?)?,
+        unread: u64::try_from(row.get::<_, i64>(at + 1)?)?,
+    })
+}
+
+/// The month or day `cell` says, `YYYY-MM` or `YYYY-MM-DD`; none when it says none, or one after `today`: the
+/// table keeps its newest day, so a mistyped year would stay on it.
+fn day_of(cell: &str, today: NaiveDate) -> Option<String> {
+    let digits: String = cell.chars().filter(char::is_ascii_digit).collect();
+    let day = match digits.len() {
+        6 => format!("{}-{}", &digits[..4], &digits[4..]),
+        8 => format!("{}-{}-{}", &digits[..4], &digits[4..6], &digits[6..]),
+        _ => return None,
+    };
+    let first = NaiveDate::parse_from_str(&format!("{day}-01")[..10], "%Y-%m-%d").ok()?;
+    (first <= today).then_some(day)
+}
+
+/// What an export's `summary` says of the rows it read: the ones it did not write, each under its reason, and the
+/// cells no value was read from ([`UNREAD_VALUES`], of an export that reads any).
 ///
 /// Its `rejected_row_reasons` (a reason-to-rows object every export gives), with no code to read a
 /// 시도 from (a rejected row's code is what could not be read).
 ///
 /// # Errors
 /// The summary counts more rejected rows (`rejected_row_count` or `rejected_rows`) than its
-/// reasons explain, or a reason's rows are not a count.
-pub fn unkept_of_summary(summary: &serde_json::Value) -> anyhow::Result<Vec<Unkept>> {
+/// reasons explain, or a reason's rows or a column's cells are not a count.
+pub fn said_of_summary(summary: &serde_json::Value) -> anyhow::Result<Said> {
     let mut unkept = Vec::new();
     if let Some(reasons) = summary["rejected_row_reasons"].as_object() {
         for (reason, rows) in reasons {
@@ -198,7 +338,12 @@ pub fn unkept_of_summary(summary: &serde_json::Value) -> anyhow::Result<Vec<Unke
         rejected == explained,
         "the export rejected {rejected} rows and names reasons for {explained}"
     );
-    Ok(unkept)
+    let cells = match summary.get(UNREAD_VALUES) {
+        Some(cells) => serde_json::from_value(cells.clone())
+            .with_context(|| format!("the export's {UNREAD_VALUES} are not counts per column"))?,
+        None => BTreeMap::new(),
+    };
+    Ok(Said { unkept, cells })
 }
 
 fn grouped(connection: &Connection, sql: &str) -> anyhow::Result<BTreeMap<String, u64>> {

@@ -156,6 +156,51 @@ fn each_lot_names_its_source_pnu_or_why_it_has_none() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_deal_with_anything_written_in_its_cancel_day_is_cancelled_and_what_gave_no_value_is_counted(
+) -> anyhow::Result<()> {
+    let with = |cancel_day: &str, amount: &str, day: &str| {
+        let mut deal = item("12-3", "합성면 가상리");
+        deal["cdealDay"] = json!(cancel_day);
+        deal["dealAmount"] = json!(amount);
+        deal["dealDay"] = json!(day);
+        deal
+    };
+    let items = [
+        with("99.04.30", "50,000", "5"),
+        with("해제됨", "40,000", "6"),
+        with("", "비공개", "31"),
+        with("", "", "7"),
+    ];
+    let (_directory, stage, staged, _) = staged_items(&items, 1.0)?;
+    let found = texts(
+        &stage,
+        "SELECT CAST(cancelled AS VARCHAR), CAST(cancel_date AS VARCHAR), CAST(deal_date AS VARCHAR) \
+         FROM rt_deals_0 ORDER BY source_line_number",
+    )?;
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(
+        found,
+        vec![
+            vec![some("true"), some("1999-04-30"), some("2099-04-05")],
+            vec![some("true"), None, some("2099-04-06")],
+            // April has no 31st.
+            vec![some("false"), None, None],
+            vec![some("false"), None, some("2099-04-07")],
+        ]
+    );
+    assert_eq!(staged.cancelled, 2);
+    let cells = |written, unread| Cells { written, unread };
+    assert_eq!(staged.cells["cancel_date"], cells(2, 1));
+    assert_eq!(staged.cells["deal_amount_10k_krw"], cells(3, 1));
+    assert_eq!(staged.cells["deal_date"], cells(4, 1));
+    assert_eq!(staged.cells["land_area_m2"], cells(4, 0));
+    // A column this kind of deal has no cell for is counted as none written.
+    assert_eq!(staged.cells["monthly_rent_10k_krw"], cells(0, 0));
+    assert!(!staged.cells.contains_key("source_line_number"));
+    Ok(())
+}
+
+#[test]
 fn a_lot_is_placed_on_a_served_parcel_and_the_month_is_compared_with_itself() -> anyhow::Result<()>
 {
     let items: Vec<Value> = ["12-3", "산 7", "12-4", "3**", "99-1"]

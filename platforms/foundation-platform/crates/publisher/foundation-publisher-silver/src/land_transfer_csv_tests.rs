@@ -157,7 +157,8 @@ async fn land_transfer_csv_preserves_empty_and_zero_historic_area() -> anyhow::R
 }
 
 #[tokio::test]
-async fn land_transfer_csv_counts_invalid_keys_and_non_finite_area() -> anyhow::Result<()> {
+async fn land_transfer_csv_refuses_invalid_keys_and_counts_a_non_finite_area() -> anyhow::Result<()>
+{
     let rows = [
         ROW.to_owned(),
         ROW.replace("9999938029104450003", "invalid"),
@@ -177,7 +178,11 @@ async fn land_transfer_csv_counts_invalid_keys_and_non_finite_area() -> anyhow::
             report.output_row_count,
             report.rejected_row_count
         ),
-        (6, 1, 5)
+        (6, 2, 4)
+    );
+    assert_eq!(
+        json!(report.unread_values),
+        json!({"area_m2": {"written": 2, "unread": 1}})
     );
     assert_eq!(
         report

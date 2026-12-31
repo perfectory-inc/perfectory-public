@@ -105,7 +105,8 @@ async fn land_forest_csv_refuses_header_drift_and_change_feed() {
 }
 
 #[tokio::test]
-async fn land_forest_csv_counts_invalid_pnu_area_and_co_owner_count() -> anyhow::Result<()> {
+async fn an_area_or_a_count_that_is_no_number_leaves_the_parcel_s_row_without_it(
+) -> anyhow::Result<()> {
     let rows = [
         ROW.to_owned(),
         ROW.replace("9999938029204450003", "invalid"),
@@ -126,13 +127,11 @@ async fn land_forest_csv_counts_invalid_pnu_area_and_co_owner_count() -> anyhow:
             report.output_row_count,
             report.rejected_row_count
         ),
-        (10, 1, 9)
+        (10, 9, 1)
     );
-    assert_eq!(report.rejected_row_reasons.get("invalid_area_m2"), Some(&3));
-    assert_eq!(report.rejected_row_reasons.get("blank_area_m2"), Some(&1));
     assert_eq!(
-        report.rejected_row_reasons.get("invalid_co_owner_count"),
-        Some(&4)
+        json!(report.unread_values),
+        json!({"area_m2": {"written": 8, "unread": 2}, "co_owner_count": {"written": 9, "unread": 4}})
     );
     Ok(())
 }

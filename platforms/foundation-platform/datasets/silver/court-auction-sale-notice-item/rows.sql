@@ -1,7 +1,7 @@
 WITH details AS (
   SELECT line_number, py_text(json_extract(request, '$.*.cortOfcCd')[1]) AS court_office_code,
          py_text(json_extract(request, '$.*.jdbnCd')[1]) AS department_code,
-         onbid_ymd(json_extract(request, '$.*.dspslDxdyYmd')[1]) AS sale_date,
+         onbid_ymd(json_extract(request, '$.*.dspslDxdyYmd')[1]).value AS sale_date,
          py_text(json_extract(request, '$.*.bidDvsCd')[1]) AS bid_kind_code,
          json_extract(data, '$.result') AS result
   FROM (SELECT *, court_data(read_outcome, body) AS data FROM answers, court
