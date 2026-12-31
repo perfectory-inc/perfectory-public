@@ -58,7 +58,8 @@ def applied(
 
 def applied_on_main() -> Iterator[tuple[str, str, str]]:
     listed = ("gh", "run", "list", "--branch", "main", "--limit", "20", "--workflow")
-    applies = json.loads(run(*listed, APPLY, "--status", "completed", "--json", "databaseId"))
+    # One that has not ended counts too: the services may have moved while it still applies another stack.
+    applies = json.loads(run(*listed, APPLY, "--json", "databaseId"))
     releases = json.loads(run(*listed, RELEASE, "--status", "success", "--json", "headSha,updatedAt"))
 
     def jobs(apply: int) -> list[dict]:

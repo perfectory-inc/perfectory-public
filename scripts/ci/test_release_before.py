@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_before as before  # noqa: E402
@@ -43,6 +45,20 @@ class TheReleaseProductionRuns(unittest.TestCase):
         # A run whose release did not succeed runs no job, and one that put the services back skips this one.
         jobs |= {4: [], 5: apply("2026-12-31T12:02:00Z", "skipped")}
         self.assertEqual([commit for commit, _, _ in before.applied([5, 4, 1], jobs.__getitem__, RELEASES)], ["first"])
+
+    def test_an_apply_that_moved_the_services_counts_before_it_ends(self) -> None:
+        going = [*apply("2026-12-31T12:01:00Z", "success"), {"name": "The last stack", "conclusion": None}]
+        runs = {2: going, 1: apply("2026-12-31T11:01:00Z", "success")}
+
+        def answer(*command: str) -> str:
+            if "api" in command:
+                return json.dumps({"jobs": next(jobs for run, jobs in runs.items() if f"/runs/{run}/" in command[-1])})
+            if before.RELEASE in command:
+                return json.dumps(RELEASES)
+            return json.dumps([{"databaseId": run} for run in ([1] if "--status" in command else [2, 1])])
+
+        with mock.patch.object(before, "run", answer):
+            self.assertEqual(before.running(before.applied_on_main()), "third")
 
     def test_none_found_is_a_failure(self) -> None:
         with self.assertRaises(SystemExit):
