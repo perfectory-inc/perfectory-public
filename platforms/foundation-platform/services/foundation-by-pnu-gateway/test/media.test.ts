@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import connectionContract from "../../../config/r2-connections.contract.json";
@@ -188,8 +190,9 @@ it("the building lane does not serve media (only the parcel edge does)", async (
 });
 
 // A customer's listing photo is public only while a published listing names it (its marker, which the listing service puts
-// at a publish and deletes at a close), and only at the contract's display sizes. The file as it was put is never served:
-// its address answers 404 to everyone but the edge's own transformation, whose request names the marker's version.
+// at a publish and deletes at a close), and otherwise opens to a pass the listing service signs; both only at the
+// contract's display sizes. The file as it was put is never served: its address answers 404 to everyone but the edge's own
+// transformation, whose request names the file's version.
 describe("a listing photo", () => {
 	const PHOTO = `media/listing-photo/sha256/${HASH}.jpg`;
 	const MARKER = `${MEDIA.marked.marker_prefix}${HASH}.jpg`;
@@ -197,6 +200,10 @@ describe("a listing photo", () => {
 	const options = (width: number, format = "webp") => `width=${width},fit=${fit},format=${format},metadata=${metadata}`;
 	const sized = (named: string) => `${MEDIA.marked.sized_prefix}${named}/${PHOTO}`;
 	const SMALL = new Uint8Array([0x52, 0x49, 0x46, 0x46]);
+	const PASS_KEY = "a1".repeat(32);
+	const inSeconds = (seconds: number) => String(Math.floor(Date.now() / 1000) + seconds);
+	const passed = (ends: string, { named = options(400), key = PASS_KEY, photo = PHOTO } = {}) =>
+		`${MEDIA.marked.sized_prefix}${named}/${ends}.${createHmac("sha256", key).update(`${ends}/${photo}`).digest("hex")}/${PHOTO}`;
 
 	let runtime: Miniflare | undefined;
 	let asked: string[] = [];
@@ -259,7 +266,8 @@ describe("a listing photo", () => {
 
 	it("never serves its file, whatever the request says it is", async () => {
 		const bucket = await runtime?.getR2Bucket(BINDING);
-		await bucket?.put(MARKER, new Uint8Array());
+		const marker = await bucket?.put(MARKER, new Uint8Array());
+		await bucket?.put(MEDIA.marked.pass_key, PASS_KEY);
 		const etag = (await bucket?.head(PHOTO))?.httpEtag ?? "";
 		for (const [path, headers] of [
 			[PHOTO, {}],
@@ -268,7 +276,9 @@ describe("a listing photo", () => {
 			[`${PHOTO}?version=`, {}],
 			[`${PHOTO}?version=null`, {}],
 			[`${PHOTO}?version=undefined`, {}],
+			[`${PHOTO}?version=${marker?.version}`, {}],
 			[MARKER, {}],
+			[MEDIA.marked.pass_key, {}],
 			["media/listing-photo/pending/u_1", {}],
 		] as const) {
 			expect((await get(path, { headers })).status, path).toBe(404);
@@ -288,13 +298,72 @@ describe("a listing photo", () => {
 		expect(asked).toEqual([]);
 	});
 
+	it("opens to a pass at the contract's sizes with no marker there, and the edge keeps none of it", async () => {
+		const bucket = await runtime?.getR2Bucket(BINDING);
+		await bucket?.put(MEDIA.marked.pass_key, PASS_KEY);
+		for (const _ of ["first", "again"]) {
+			const shown = await get(passed(inSeconds(900)));
+			expect([shown.status, shown.headers.get("content-type"), shown.headers.get("x-source")]).toEqual([200, "image/webp", null]);
+			const left = Number(/^private, max-age=(\d+)$/.exec(shown.headers.get("cache-control") ?? "")?.[1]);
+			expect(left).toBeGreaterThan(840);
+			expect(left).toBeLessThanOrEqual(900);
+			expect(new Uint8Array(await shown.arrayBuffer())).toEqual(SMALL);
+		}
+		expect(asked).toHaveLength(2);
+		// A pass as the listing service writes it (its src/photo.rs tests hold the same one).
+		const written = "4102444800.6529e2b2f78e2254016c1f8f3de679d0b8ea85a0331cf7af183f72349eb8da8c";
+		expect((await get(`${MEDIA.marked.sized_prefix}${options(400)}/${written}/${PHOTO}`)).status).toBe(200);
+		// Published, the photo is the same transformation, not another of the month.
+		await bucket?.put(MARKER, new Uint8Array());
+		expect((await get(sized(options(400)))).status).toBe(200);
+		expect([asked.length, new Set(asked).size]).toEqual([4, 1]);
+	});
+
+	it("opens to no pass that ended, that is another photo's or that the listing service did not sign", async () => {
+		await (await runtime?.getR2Bucket(BINDING))?.put(MEDIA.marked.pass_key, PASS_KEY);
+		const ends = inSeconds(900);
+		for (const [name, path] of Object.entries({
+			ended: passed(inSeconds(-1)),
+			"its end moved": passed(ends).replace(ends, inSeconds(1800)),
+			"another photo's": passed(ends, { photo: PHOTO.replace(HASH, "b".repeat(64)) }),
+			"another key's": passed(ends, { key: "b2".repeat(32) }),
+			"no size of the contract": passed(ends, { named: options(401) }),
+			"with a query": `${passed(ends)}?x=1`,
+		})) {
+			expect([name, (await get(path)).status]).toEqual([name, 404]);
+		}
+		expect(asked).toEqual([]);
+	});
+
+	it("opens to no pass while there is no key, nor under one that is not a key", async () => {
+		const signed = ["", "null", PASS_KEY].map((key) => passed(inSeconds(900), { key }));
+		for (const path of signed) expect((await get(path)).status).toBe(404);
+		await runtime?.dispose();
+		runtime = await startGateway("parcel");
+		const bucket = await runtime.getR2Bucket(BINDING);
+		await bucket.put(PHOTO, BYTES);
+		await bucket.put(MEDIA.marked.pass_key, "");
+		for (const path of signed) expect((await get(path)).status).toBe(503);
+	});
+
+	it("is at no address once its file is gone, whoever asks", async () => {
+		const bucket = await runtime?.getR2Bucket(BINDING);
+		await bucket?.put(MEDIA.marked.pass_key, PASS_KEY);
+		await bucket?.put(MARKER, new Uint8Array());
+		await bucket?.delete(PHOTO);
+		for (const path of [sized(options(400)), passed(inSeconds(900))]) expect((await get(path)).status).toBe(404);
+		expect(asked).toEqual([]);
+	});
+
 	it("is at no address of it while the closed file names it, though its marker is there", async () => {
 		const bucket = await runtime?.getR2Bucket(BINDING);
-		const marker = await bucket?.put(MARKER, new Uint8Array());
+		await bucket?.put(MARKER, new Uint8Array());
+		await bucket?.put(MEDIA.marked.pass_key, PASS_KEY);
+		const version = (await bucket?.head(PHOTO))?.version;
 		const { object_key, schema_version } = connectionContract.public_closing;
 		const none = { lanes: [], documents: {}, case_documents: {} };
 		await bucket?.put(object_key, JSON.stringify({ schema_version, revision: 1, files: [HASH], ...none }));
-		for (const path of [sized(options(400)), `${PHOTO}?version=${marker?.version}`]) {
+		for (const path of [sized(options(400)), passed(inSeconds(900)), `${PHOTO}?version=${version}`]) {
 			const answer = await get(path);
 			expect([path, answer.status, answer.headers.get("cache-control")]).toEqual([path, 404, "no-store"]);
 		}

@@ -79,7 +79,7 @@ https://{$API_HOST} {
 	}
 	# shortcut: the parcel gateway's display size is the stored file as it is, until the Worker itself runs here.
 	handle /media/sized/* {
-		@photo path_regexp photo ^/media/sized/[^/]+/(.+)$
+		@photo path_regexp photo ^/media/sized/[^/]+/(?:[0-9]{10}\.[0-9a-f]{64}/)?(media/.+)$
 		rewrite @photo /{$R2_BUCKET}/{re.photo.1}
 		reverse_proxy aws:5000 {
 			header_up Host s3.amazonaws.com

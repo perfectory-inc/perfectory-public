@@ -81,10 +81,13 @@ class CustomerPhotos(unittest.TestCase):
         self.assertEqual({rule["prefix"]: rule.get("delete_after_seconds") for rule in RULES}.get(upload), 86400)
         self.assertIn(kept, kept_heads())
         self.assertFalse(kept.startswith(upload) or upload.startswith(kept))
-        # The parcel edge serves media publicly by one pattern; no key of the customers' photos is one of it.
-        served = re.compile(f"^(?:{R2['parcel_media']['path_pattern']})$")
-        for key in (f"{kept}{'0' * 64}.jpg", f"{upload}up_1"):
-            self.assertIsNone(served.match(key), key)
+        # The parcel edge serves media publicly by one pattern; no key of the customers' photos is one of it, nor is what
+        # their passes are signed with, which the edge reads where the listing service puts it.
+        media = R2["parcel_media"]
+        self.assertEqual(media["marked"]["pass_key"], forms["listing_photo_pass_key"])
+        for key in (f"{kept}{'0' * 64}.jpg", f"{upload}up_1", forms["listing_photo_pass_key"]):
+            self.assertIsNone(re.fullmatch(media["path_pattern"], key), key)
+        self.assertIsNone(re.fullmatch(media["marked"]["path_pattern"], forms["listing_photo_pass_key"]))
 
 
 class BucketLock(unittest.TestCase):

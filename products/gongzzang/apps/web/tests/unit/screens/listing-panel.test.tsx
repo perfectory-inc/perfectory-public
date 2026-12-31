@@ -302,6 +302,28 @@ it("says a rentless lease is one, no toilet is none, and a building in violation
   expect(beside("화장실")).toBe("없음");
 });
 
+it("shows its photos at a size made of them, by the passes its answer has when not everyone sees it", async () => {
+  const [first, second] = ["a", "b"].map(
+    (one) => `media/listing-photo/sha256/${one.repeat(64)}.jpg`,
+  );
+  const passed = (one: string) => ({ key: `${one}`, pass: `4102444800.${"c".repeat(64)}` });
+  const seen = async (visibility: string, view: object) => {
+    const { container, unmount } = open({ visibility, photos: [first, second] }, { view });
+    await screen.findByRole("heading", { name: /^매매 / });
+    const shown = [...container.querySelectorAll("img")].map(
+      (image) => new URL(image.src).pathname,
+    );
+    unmount();
+    return shown;
+  };
+  const sized = "/media/sized/width=400,fit=scale-down,format=webp,metadata=none/";
+  expect(await seen("public", {})).toEqual(expect.arrayContaining([`${sized}${first}`]));
+  const photos = { items: [passed(`${first}`)], expires_at: "2099-01-01T00:00:00Z" };
+  expect(await seen("private", { photos })).toEqual(
+    expect.arrayContaining([`${sized}${photos.items[0]?.pass}/${first}`]),
+  );
+});
+
 describe("a listing of an office", () => {
   const ORGANIZATION = "00000000-0000-7000-8000-0000000000aa";
   const brokered = { transaction_method: "brokerage" };

@@ -27,9 +27,15 @@ export const listingQuery = (id: string) => ({
   staleTime: 60_000,
 });
 
-/** 모두가 보는 매물의 첫 사진. */
-export function Photo({ of }: { readonly of: Pick<Listing, "photo"> }): React.ReactElement | null {
-  const photo = storedPhoto(of.photo ?? "");
+/** 매물의 첫 사진. 모두가 보는 매물이 아니면 `pass` 로 열어요. */
+export function Photo({
+  of,
+  pass,
+}: {
+  readonly of: Pick<Listing, "photo">;
+  readonly pass?: string;
+}): React.ReactElement | null {
+  const photo = storedPhoto(of.photo ?? "", pass);
   return photo && <Thumb store={parcelMediaStore()} photo={photo} />;
 }
 
