@@ -1,4 +1,4 @@
-use super::{industrial_complex_list_response, industrial_complex_response, ApiError};
+use super::{industrial_complex_list_response, industrial_complex_response};
 use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
 use chrono::Utc;
 use foundation_contracts::catalog::ManufacturerResponse;
@@ -223,72 +223,4 @@ fn manufacturer_response_omits_sensitive_business_number() {
     assert_eq!(response.updated_at, updated_at);
     assert!(payload.get("business_registration_number").is_none());
     assert!(payload.get("business_number").is_none());
-}
-
-// Codex finding NEW-1: an internal error must not leak server detail (DB DSNs, provider URLs,
-// table names) to API clients; the 500 body is opaque and carries a correlation id instead.
-#[tokio::test]
-async fn internal_error_response_is_opaque_with_correlation_id() {
-    use axum::response::IntoResponse;
-
-    let secret_dsn = "postgres://app:s3cr3t@db.internal:5432/foundation_platform";
-    let response = ApiError::Internal(format!("connection failed: {secret_dsn}")).into_response();
-
-    assert_eq!(
-        response.status(),
-        axum::http::StatusCode::INTERNAL_SERVER_ERROR
-    );
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .expect("collect response body");
-    let body = String::from_utf8(bytes.to_vec()).expect("utf8 body");
-
-    assert!(!body.contains("s3cr3t"), "internal detail leaked: {body}");
-    assert!(
-        !body.contains("postgres://"),
-        "internal detail leaked: {body}"
-    );
-    assert!(
-        body.contains("internal server error"),
-        "missing opaque message: {body}"
-    );
-    assert!(
-        body.contains("correlation_id"),
-        "missing correlation id: {body}"
-    );
-}
-
-#[tokio::test]
-async fn lakehouse_errors_preserve_http_status_and_opaque_internal_body() {
-    use axum::response::IntoResponse;
-    use lakehouse_domain::LakehouseError;
-
-    let invalid =
-        ApiError::from(LakehouseError::InvalidContract("bad input".to_owned())).into_response();
-    assert_eq!(invalid.status(), axum::http::StatusCode::BAD_REQUEST);
-
-    let conflict = ApiError::from(
-        LakehouseError::IndustrialComplexGoldPointerVersionConflict {
-            expected: Some("gold-v1".to_owned()),
-            current: Some("gold-v2".to_owned()),
-        },
-    )
-    .into_response();
-    assert_eq!(conflict.status(), axum::http::StatusCode::CONFLICT);
-
-    let internal = ApiError::from(LakehouseError::Persistence(
-        "postgres://app:secret@db.internal/foundation".to_owned(),
-    ))
-    .into_response();
-    assert_eq!(
-        internal.status(),
-        axum::http::StatusCode::INTERNAL_SERVER_ERROR
-    );
-    let body = axum::body::to_bytes(internal.into_body(), usize::MAX)
-        .await
-        .expect("collect Lakehouse error body");
-    let body = String::from_utf8(body.to_vec()).expect("utf8 Lakehouse error body");
-    assert!(!body.contains("secret"));
-    assert!(body.contains("internal server error"));
-    assert!(body.contains("correlation_id"));
 }

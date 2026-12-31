@@ -6,10 +6,9 @@
 //! mapping stays with the other Catalog DTO mappers in the parent module.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::Json;
+use anyhow::Error;
+use axum::extract::State;
 use catalog_application::complex_search::{
     parse_development_stage_filter, ComplexSearchPaging, ComplexSearchQuery,
     ComplexSearchQueryError, ComplexSearchSort, ComplexSearchText, SidoCodeFilter,
@@ -19,9 +18,12 @@ use foundation_contracts::catalog::{
     IndustrialComplexListResponse, IndustrialComplexSidoFacetEntry,
 };
 use serde::Deserialize;
+use service_shell::{Json, Problem, Query};
 
-use super::super::ApiError;
-use super::industrial_complex_list_response;
+use super::{
+    super::{bad_query, Answer},
+    industrial_complex_list_response,
+};
 use crate::state::AppState;
 
 /// Query parameters for `GET /catalog/v1/complexes`.
@@ -82,14 +84,24 @@ impl ListComplexesQuery {
     }
 }
 
+/// The parameter that does not read, never the value sent.
+fn refusal(error: &ComplexSearchQueryError) -> Problem {
+    let (field, says) = match error {
+        ComplexSearchQueryError::BlankText => ("q", "빈칸만으로는 찾지 못합니다."),
+        ComplexSearchQueryError::InvalidSidoCode(_) => ("sido_code", "숫자 두 자리입니다."),
+        ComplexSearchQueryError::PageSizeOutOfRange(_) => ("size", "1에서 100까지입니다."),
+        ComplexSearchQueryError::UnknownSort(_) => ("sort", "그런 차례가 없습니다."),
+        ComplexSearchQueryError::UnknownDevelopmentStage(_) => {
+            ("development_stage", "그런 단계가 없습니다.")
+        }
+    };
+    bad_query(field, says)
+}
+
 #[utoipa::path(
     get,
     path = "/catalog/v1/complexes",
     operation_id = "listComplexes",
-    // utoipa defaults an operation's tag to its module path, so moving this handler into a child
-    // module would have moved it into a tag of its own in the published document. The tag is stated
-    // instead: a file split is not a contract change, and every other Catalog operation is here.
-    tag = "super::catalog",
     params(
         ("q" = Option<String>, Query, description = "Substring of the complex name or official complex code"),
         ("sido_code" = Option<String>, Query, description = "Two-digit province code", min_length = 2, max_length = 2, pattern = "^[0-9]{2}$"),
@@ -99,18 +111,19 @@ impl ListComplexesQuery {
         ("sort" = Option<String>, Query, description = "name_asc (default) | area_desc | official_complex_code_asc")
     ),
     responses(
-        (status = 200, body = IndustrialComplexListResponse),
-        (status = 400, description = "A search parameter was outside the served bounds")
+        (status = 200, body = IndustrialComplexListResponse)
     )
 )]
 pub async fn list_complexes(
-    State(state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Query(query): Query<ListComplexesQuery>,
-) -> Result<Json<IndustrialComplexListResponse>, ApiError> {
-    let query = query
-        .into_search_query()
-        .map_err(|error| ApiError::BadRequest(error.to_string()))?;
-    let page = state.catalog_repo.search_complexes(&query).await?;
+) -> Answer<Json<IndustrialComplexListResponse>> {
+    let query = query.into_search_query().map_err(|error| refusal(&error))?;
+    let page = state
+        .catalog_repo
+        .search_complexes(&query)
+        .await
+        .map_err(Error::new)?;
     let complex_ids = page
         .rows
         .iter()
@@ -119,14 +132,16 @@ pub async fn list_complexes(
     let gold_pointers = state
         .industrial_complex_gold_pointer_reader
         .list_industrial_complex_gold_pointers(&complex_ids)
-        .await?
+        .await
+        .map_err(Error::new)?
         .into_iter()
         .map(|pointer| (pointer.complex_id, pointer))
         .collect::<HashMap<_, _>>();
     let sido_facet = state
         .catalog_repo
         .complex_sido_facet()
-        .await?
+        .await
+        .map_err(Error::new)?
         .into_iter()
         .map(|entry| IndustrialComplexSidoFacetEntry {
             sido_code: entry.sido_code,

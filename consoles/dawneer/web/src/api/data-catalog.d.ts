@@ -141,11 +141,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description Safe error body returned by Foundation API handlers. */
-        ApiErrorResponse: {
-            /** @description Safe client-facing diagnostic. */
-            error: string;
-        };
         /**
          * @description One digest of the record and its public witness: it covers the rows written
          *     by transactions its `to_snapshot` sees and its `from_snapshot` did not.
@@ -203,9 +198,9 @@ export interface components {
             actor_external?: string | null;
             /** @description One of config/audit-events.contract.json `actor_kinds`. */
             actor_kind: string;
-            /** @description The staff account that acted, for a staff actor. */
+            /** @description The staff account an event of before names; one of now names the person by `actor_subject`. */
             actor_staff_id?: string | null;
-            /** @description The staff account's Zitadel subject, when the source knew it. */
+            /** @description Who acted: the number a staff member signs in as, or `member:<id>`. */
             actor_subject?: string | null;
             /** @description Whether the source verified the actor. */
             actor_verified: boolean;
@@ -254,6 +249,8 @@ export interface components {
             source: string;
             /** @description The one action's id inside its source. */
             source_event_id: string;
+            /** @description The request it was done in (`x-request-id`), when one asked for it. */
+            request_id?: string | null;
             /** @description The transaction that wrote it (`xid8`): the digest whose snapshot first sees it covers it. */
             txid: string;
         };
@@ -414,19 +411,23 @@ export interface components {
             /** @description Why, in one sentence. */
             why: string;
         };
-        /** @description Opaque internal-error body returned by Foundation API handlers. */
-        InternalApiErrorResponse: {
+        /** @description An answer that is not the one asked for. */
+        Problem: {
+            /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
+            code: string;
+            /** @description What went wrong, for a person. */
+            detail: string;
             /**
-             * Format: uuid
-             * @description Opaque identifier operators can use to locate an internal failure.
+             * Format: int32
+             * @description The HTTP status.
              */
-            correlation_id: string;
-            /** @description Stable opaque diagnostic. */
-            error: string;
+            status: number;
+            /** @description The fields that are not right. */
+            violations?: components["schemas"]["Violation"][];
         };
         /** @description The ledger's record of a run-now request. */
         RunNowRecorded: {
-            /** @description The staff member who asked. */
+            /** @description Who asked, by the number they sign in as. */
             actor: string;
             /**
              * Format: date-time
@@ -453,6 +454,13 @@ export interface components {
             /** @description Why, in one line of 1 to 300 characters; kept in the append-only ledger. */
             reason: string;
         };
+        /** @description One field that is not right. */
+        Violation: {
+            /** @description What is wrong with it, for a person. Never the value sent. */
+            detail: string;
+            /** @description The field, `a.b[0]` for one inside another. */
+            field: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -465,7 +473,7 @@ export interface operations {
     listAuditEvents: {
         parameters: {
             query?: {
-                /** @description The staff account that acted: its id, or `me` for the signed-in account. */
+                /** @description Who acted: the number they sign in as, the account id an event of before names, or `me`. */
                 actor?: string;
                 /** @description The source's id of the actor, e.g. `github:123` or `unix:1000@ai-server`. */
                 actor_external?: string;
@@ -504,36 +512,13 @@ export interface operations {
                     "application/json": components["schemas"]["AuditEventPage"];
                 };
             };
-            /** @description A limit outside 1..=500, an actor or change id that is not a UUID (or `me`), a filter longer than one line of 300 bytes, or a `from` not before `to` */
-            400: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the audit chain */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The audit chain could not be read */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -543,7 +528,7 @@ export interface operations {
             query?: {
                 /** @description `jsonl` (JSON Lines, the default) or `csv`. */
                 format?: string;
-                /** @description The staff account that acted: its id, or `me` for the signed-in account. */
+                /** @description Who acted: the number they sign in as, the account id an event of before names, or `me`. */
                 actor?: string;
                 /** @description The source's id of the actor. */
                 actor_external?: string;
@@ -581,45 +566,13 @@ export interface operations {
                     "application/x-ndjson": string;
                 };
             };
-            /** @description An unknown format, an actor or change id that is not a UUID (or `me`), an `after` that is not an export's cursor, a filter longer than one line of 300 bytes, or a `from` not before `to` */
-            400: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the audit chain */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description More than 50,000 events; narrow the filters */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description The audit chain could not be read, or the export could not be recorded */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -641,27 +594,13 @@ export interface operations {
                     "application/json": components["schemas"]["AuditImportStatusPage"];
                 };
             };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the audit chain */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The audit chain could not be read */
-            503: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -684,36 +623,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataStatus"];
                 };
             };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read metadata */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The judged row is not one this release reads */
-            500: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-            /** @description The database could not be read */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -738,36 +654,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataCatalogNeighbourhood"];
                 };
             };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such entity */
-            404: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description The pipeline graph could not be read */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -790,27 +683,13 @@ export interface operations {
                     "application/json": components["schemas"]["AwsLanes"];
                 };
             };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read metadata */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The job list could not be read */
-            500: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -840,45 +719,13 @@ export interface operations {
                     "application/json": components["schemas"]["RunNowRecorded"];
                 };
             };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not operate lanes */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such lane in the job list */
-            404: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description A reason that is not one line of 1 to 300 characters */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description The ledger could not be written; nothing was recorded */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -907,36 +754,13 @@ export interface operations {
                     "application/json": components["schemas"]["DataCatalogSearchPage"];
                 };
             };
-            /** @description A page size outside 1..=50 */
-            400: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description No staff identity */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not read the data catalog */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The pipeline graph could not be read */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

@@ -33,7 +33,7 @@ impl OperatorActionLedger for PgOperatorActionLedger {
         .bind(record.id)
         .bind(&record.lane_id)
         .bind(RUN_NOW)
-        .bind(record.actor.to_string())
+        .bind(&record.actor)
         .bind(&record.reason)
         .bind(record.requested_at)
         .bind(record.expires_at)
