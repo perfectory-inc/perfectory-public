@@ -20,7 +20,8 @@
 // Each GET's body is kept in this data centre's cache (Cloudflare's Cache API) under the service URL and asked again
 // with its ETag every time: the service answers 304 with no body while it is unchanged
 // (crates/technical/foundation-http-validators), so AWS sends headers instead of the page, and a new publish is a new
-// tag at the next request. Nothing is purged and nothing stale is served.
+// tag at the next request. Nothing is purged and nothing stale is served. An answer that says `private` is its
+// reader's alone to keep (RFC 9111 §5.2.2.7): it passes as the service gave it.
 //
 // A member's own routes (the member API) carry their sign-in token: it and a write's body go to the service, and an
 // answer to a request that carries a token is never kept, so no one is served another person's page.
@@ -115,7 +116,8 @@ async function served(request, env, send, store, later) {
   const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
   const upstream = await send(new Request(target, { method: request.method, headers, body, redirect: "manual" }));
   if (upstream.status === 304 && kept) return conditional(request, kept);
-  if (upstream.status === 200 && shared && upstream.headers.get("etag")) {
+  const mayKeep = !/\bprivate\b/.test(upstream.headers.get("cache-control") ?? "");
+  if (upstream.status === 200 && shared && mayKeep && upstream.headers.get("etag")) {
     const response = new Response(upstream.body, upstream);
     response.headers.delete("set-cookie");
     // Kept a day; every use asks the service again first, so the day only bounds the cache's size.

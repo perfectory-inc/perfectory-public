@@ -60,10 +60,12 @@
       "origin_hostname": "catalog-origin.perfectory.io",
       "caching": "origin",
       "paths": [
-        "/v1/parcels/*",
+        "/v1/parcels/by-pnu/*",
+        "/v1/parcels/*/by-pnu/*",
+        "/v1/parcels/edition",
         "/media/*"
       ],
-      "paths_reason": "The parcel lane and its 17 kinds (/v1/parcels/<kind>/by-pnu/), and the media it serves unversioned (parcel_media). /cdn-cgi/image/* and the listing photos' paths go to this origin too, by infra/cdn photos.tf, ahead of these."
+      "paths_reason": "The parcel lane and its 17 kinds (/v1/parcels/<kind>/by-pnu/), the edition they are read from, and the media it serves unversioned (parcel_media). A parcel's one answer (/v1/parcels/{number or id}) is the data API's, so it is left to the default door. /cdn-cgi/image/* and the listing photos' paths go to this origin too, by infra/cdn photos.tf, ahead of these."
     },
     "buildings": {
       "front": "api",
