@@ -20,7 +20,8 @@ ahash = { version = "0.8", features = ["serde"] }
 arrow-array = { version = "60", default-features = false, features = ["ffi"] }
 arrow-data = { version = "60", default-features = false, features = ["ffi"] }
 arrow-schema = { version = "60", default-features = false, features = ["ffi"] }
-base64 = { version = "0.22" }
+base64-2b5c6dc72f624058 = { package = "base64", version = "0.23" }
+base64-3c51e837cfc5589a = { package = "base64", version = "0.22" }
 bigdecimal = { version = "0.4", features = ["serde"] }
 bitflags = { version = "2", default-features = false, features = ["std"] }
 brotli = { version = "8" }
@@ -96,7 +97,7 @@ zstd-safe = { version = "8", default-features = false, features = ["arrays", "le
 zstd-sys = { version = "2", default-features = false, features = ["legacy", "std", "zdict_builder"] }
 
 [build-dependencies]
-base64 = { version = "0.22" }
+base64-3c51e837cfc5589a = { package = "base64", version = "0.22" }
 bigdecimal = { version = "0.4", features = ["serde"] }
 bitflags = { version = "2", default-features = false, features = ["std"] }
 byteorder = { version = "1" }

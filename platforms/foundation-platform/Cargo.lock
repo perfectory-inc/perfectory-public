@@ -3319,6 +3319,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "foundation-serving-files"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arrow-array 60.2.0",
+ "arrow-schema 60.2.0",
+ "bytes",
+ "foundation-workspace-hack",
+ "futures-util",
+ "moka",
+ "parquet 60.2.0",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
 name = "foundation-shapefile"
 version = "0.1.0"
 dependencies = [
@@ -3358,6 +3376,7 @@ dependencies = [
  "arrow-data 60.2.0",
  "arrow-schema 60.2.0",
  "base64 0.22.1",
+ "base64 0.23.1",
  "bigdecimal",
  "bitflags",
  "brotli 8.0.4",
