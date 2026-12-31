@@ -247,7 +247,7 @@ impl Fixture {
         }
     }
 
-    async fn promote_first(&self, pool: &PgPool) -> Result<i64, CatalogError> {
+    async fn promote_first(&self, pool: &PgPool) -> Result<u64, CatalogError> {
         PgCatalogUnitOfWork::new(pool.clone())
             .promote_vector_tile_runtime_manifest(None, self.manifest_id)
             .await
