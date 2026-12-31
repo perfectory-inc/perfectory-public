@@ -309,6 +309,19 @@
         "refusal_consequence": { "description": "거부의 불이익.", "type": "string", "x-member": { "pii": "none" } }
       }
     },
+    "ConsentTermsRow": {
+      "description": "약관·동의서 판의 목록 한 줄. 글은 그 판 하나(ConsentTerms)에 있다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["terms_id", "kind", "title", "effective_from", "major"],
+      "properties": {
+        "terms_id": { "$ref": "#/$defs/ConsentTerms/properties/terms_id", "x-member": { "pii": "none" } },
+        "kind": { "$ref": "#/$defs/ConsentTerms/properties/kind", "x-member": { "pii": "none" } },
+        "title": { "$ref": "#/$defs/ConsentTerms/properties/title", "x-member": { "pii": "none" } },
+        "effective_from": { "$ref": "#/$defs/ConsentTerms/properties/effective_from", "x-member": { "pii": "none" } },
+        "major": { "$ref": "#/$defs/ConsentTerms/properties/major", "x-member": { "pii": "none" } }
+      }
+    },
     "Consent": {
       "description": "회원이 동의서 판 하나에 준 지금의 동의 또는 철회.",
       "type": "object",
@@ -334,9 +347,25 @@
         "written_at": { "description": "마지막 개정을 쓴 시각.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
         "decision": { "description": "결정: 열린 초안은 null.", "enum": ["approved", "withdrawn", null], "x-member": { "pii": "none" } },
         "decided_by": { "description": "결정한 직원(토큰의 sub).", "type": ["string", "null"], "x-member": { "pii": "none" } },
-        "decided_at": { "description": "결정한 시각.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } },
-        "members": { "description": "지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. 초안 목록에만 있다.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } },
-        "deal_requests": { "description": "이 초안을 승인하면 시행일부터 회원이 다시 동의할 때까지 멈추는 의뢰 수: 의뢰를 맡는 중개법인에 넘기는 것이 회원이 동의한 것과 다르다(이름만 고쳐도 센다). 결정된 초안과 제3자 제공이 아닌 초안은 0. 초안 목록에만 있다.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } }
+        "decided_at": { "description": "결정한 시각.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
+      }
+    },
+    "TermsDraftRow": {
+      "description": "약관 초안의 목록 한 줄. 글은 그 초안 하나(TermsDraft)에 있다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draft_id", "revision", "version", "written_by", "written_at", "decision", "decided_by", "decided_at", "members", "deal_requests"],
+      "properties": {
+        "draft_id": { "$ref": "#/$defs/TermsDraft/properties/draft_id", "x-member": { "pii": "none" } },
+        "revision": { "$ref": "#/$defs/TermsDraft/properties/revision", "x-member": { "pii": "none" } },
+        "version": { "description": "마지막 개정의 판.", "$ref": "#/$defs/ConsentTermsRow", "x-member": { "pii": "none" } },
+        "written_by": { "$ref": "#/$defs/TermsDraft/properties/written_by", "x-member": { "pii": "none" } },
+        "written_at": { "$ref": "#/$defs/TermsDraft/properties/written_at", "x-member": { "pii": "none" } },
+        "decision": { "$ref": "#/$defs/TermsDraft/properties/decision", "x-member": { "pii": "none" } },
+        "decided_by": { "$ref": "#/$defs/TermsDraft/properties/decided_by", "x-member": { "pii": "none" } },
+        "decided_at": { "$ref": "#/$defs/TermsDraft/properties/decided_at", "x-member": { "pii": "none" } },
+        "members": { "description": "지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } },
+        "deal_requests": { "description": "이 초안을 승인하면 시행일부터 회원이 다시 동의할 때까지 멈추는 의뢰 수: 의뢰를 맡는 중개법인에 넘기는 것이 회원이 동의한 것과 다르다(이름만 고쳐도 센다). 결정된 초안과 제3자 제공이 아닌 초안은 0.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } }
       }
     },
     "TermsDecision": {

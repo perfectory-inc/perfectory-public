@@ -121,8 +121,8 @@ describe("signing in", () => {
     );
     issuer.staffName = "한보기";
     const { me } = await signIn();
-    expect(me).toMatchObject({ sub: PERSON, name: "한보기", email: "steward@example.test", roles: ["Admin"], gongzzang: "https://site.example.test" });
-    expect(Object.keys(me).sort()).toEqual(["csrf", "email", "ends_in_seconds", "gongzzang", "name", "roles", "sub"]);
+    expect(me).toMatchObject({ sub: PERSON, name: "한보기", email: "steward@example.test", roles: ["Admin"], gongzzang: "https://site.example.test", photos: new URL(services.base).origin });
+    expect(Object.keys(me).sort()).toEqual(["csrf", "email", "ends_in_seconds", "gongzzang", "name", "photos", "roles", "sub"]);
     expect(me.ends_in_seconds).toBeGreaterThan(12 * 3600 - 10);
     expect(me.ends_in_seconds).toBeLessThanOrEqual(12 * 3600);
   });

@@ -215,6 +215,9 @@ impl Places {
 
     /// The place `id` as it is today; none when the registry has none.
     async fn today(&self, id: &str, edition: &Edition) -> anyhow::Result<Option<Place>> {
+        if !may_be_place(id) {
+            return Ok(None);
+        }
         self.read(&format!("{}/v1/places/{id}", self.data_api), edition)
             .await
     }
@@ -257,6 +260,15 @@ impl Places {
         }
         Ok(Some(answer.error_for_status()?.json().await?))
     }
+}
+
+/// Whether `id` can name a place. A listing names those it leaves out in its lister's own words, and the name becomes a
+/// part of the registry's address.
+fn may_be_place(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 /// Writes the place of each parcel of `fields`, the one `before` gave it kept: an edit that moves nothing changes none.
@@ -420,7 +432,26 @@ mod tests {
 
     use serde_json::{json, Value};
 
-    use super::{waits, Fields};
+    use super::{may_be_place, waits, Fields};
+
+    #[test]
+    fn only_a_name_that_stays_one_part_of_an_address_can_be_a_place() {
+        assert!(may_be_place("p2") && may_be_place("99999999-9999-7999-8999-999999999999"));
+        for other in [
+            "",
+            ".",
+            "..",
+            "a/b",
+            "../regions",
+            "p2?x=1",
+            "p2#x",
+            "%2e%2e",
+            "p 2",
+            "필지",
+        ] {
+            assert!(!may_be_place(other), "{other}");
+        }
+    }
 
     #[test]
     fn a_listing_waits_while_a_parcel_has_no_place_and_no_place_is_asked_daily() {

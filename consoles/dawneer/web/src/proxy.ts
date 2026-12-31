@@ -8,7 +8,7 @@ const LIBRARY_STYLES =
   "'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o=' 'sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg='";
 
 /** A page's content policy: this server alone, its scripts by this request's nonce, and the pictures of members'
- * documents from where they are kept or, not sent yet, from the page itself. A worker of its own reads an iPhone's. Next
+ * documents from where they are kept, of listings from the API's edge or, not sent yet, from the page itself. A worker of its own reads an iPhone's. Next
  * reads the nonce from the request's own policy. */
 export function proxy(request: NextRequest) {
   const nonce = randomBytes(16).toString("base64");
@@ -16,7 +16,7 @@ export function proxy(request: NextRequest) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'`,
     `style-src 'self' ${LIBRARY_STYLES}`,
-    `img-src 'self' blob: ${settings().documentOrigin}`,
+    `img-src 'self' blob: ${settings().documentOrigin} ${settings().photoOrigin}`,
     "worker-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'none'",

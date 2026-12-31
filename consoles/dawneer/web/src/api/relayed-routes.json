@@ -24,7 +24,6 @@
 		{ "method": "POST", "api": "identity", "path": "staff-accounts/{account}/password-link" },
 		{ "method": "PUT", "api": "identity", "path": "staff-accounts/{account}/roles" },
 		{ "method": "GET", "api": "identity", "path": "staff-names" },
-		{ "method": "GET", "api": "listing", "path": "places/{uuid}/building-sites" },
 		{ "method": "GET", "api": "listing", "path": "regions:lookup" },
 		{ "method": "GET", "api": "listing", "path": "staff/cases/listing/{uuid}" },
 		{ "method": "POST", "api": "listing", "path": "staff/cases/listing/{uuid}" },
@@ -84,8 +83,10 @@
 		{ "method": "PUT", "api": "member", "path": "staff/saved-replies" },
 		{ "method": "GET", "api": "member", "path": "staff/terms" },
 		{ "method": "POST", "api": "member", "path": "staff/terms" },
+		{ "method": "GET", "api": "member", "path": "staff/terms/{uuid}" },
 		{ "method": "POST", "api": "member", "path": "staff/terms/{uuid}/decision" },
 		{ "method": "POST", "api": "member", "path": "staff/terms/{uuid}/revisions" },
-		{ "method": "GET", "api": "member", "path": "terms/versions" }
+		{ "method": "GET", "api": "member", "path": "terms/versions" },
+		{ "method": "GET", "api": "member", "path": "terms/versions/{terms}" }
 	]
 }

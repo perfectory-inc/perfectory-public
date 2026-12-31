@@ -27,6 +27,15 @@ const sharing = (fields: FieldRead[], at: number) => {
   return fields.slice(0, at).filter((field) => JSON.stringify(field.region) === place).length;
 };
 
+/** 매물의 사진 한 장. 누르면 올린 파일 그대로가 새 창에서 열린다. */
+export function ListingPhoto({ src, file, name }: { src: string; file: string; name: string }) {
+  return (
+    <a href={file} target="_blank" rel="noreferrer" className="paper">
+      <img src={src} alt={name} className="paper__page" />
+    </a>
+  );
+}
+
 /** 서류 한 쪽. 누르면 새 창에서 크게 열린다. 읽은 칸마다 번호 붙은 상자가 있다. */
 export function Paper({ url, name, page, fields }: { url: string; name: string; page: number; fields: FieldRead[] }) {
   return (

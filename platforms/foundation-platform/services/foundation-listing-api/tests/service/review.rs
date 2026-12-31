@@ -4,8 +4,12 @@ use axum::http::StatusCode;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use serde_json::{json, Value};
 use uuid::Uuid;
+use wiremock::{
+    matchers::{method, path},
+    Mock, ResponseTemplate,
+};
 
-use crate::stage::{approve, land, land_but, As, Stage, ERASER, OTHER_PNU};
+use crate::stage::{approve, land, land_but, As, Stage, ERASER, OTHER_PNU, PNU};
 
 fn case_of(listing: Uuid) -> String {
     format!("/v1/staff/cases/listing/{listing}")
@@ -74,6 +78,87 @@ async fn a_direct_listing_goes_out_only_on_the_papers_staff_opened() -> TestResu
         let asked = asked.iter().rfind(|ask| ask.url.path().ends_with("/ownership/opened")).ok_or("not asked")?;
         let since = asked.url.query_pairs().find(|(name, _)| name == "since").ok_or("no since")?.1.into_owned();
         assert_eq!(since.parse::<chrono::DateTime<chrono::Utc>>()?, sent);
+        Ok(())
+    })
+    .await
+}
+
+/// The list names a listing by what its screen shows and no more, one its lister keeps to themselves too, and the case
+/// says the number and the area of each parcel left out: the screen asks no one else for them.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_waiting_listing_is_named_in_the_list_and_told_whole_in_its_case() -> TestResult {
+    run_in_production_database("listing_waiting", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        for (at, document) in [
+            (
+                "/v1/places/p2".to_owned(),
+                json!({ "status": "current", "current_code": OTHER_PNU }),
+            ),
+            (
+                format!("/v1/parcels/by-pnu/{OTHER_PNU}"),
+                json!({ "characteristics": { "area_m2": 330.5 } }),
+            ),
+            // Divided since: no parcel stands there under a number.
+            (
+                "/v1/places/p3".to_owned(),
+                json!({ "status": "historic", "now_at": "p2" }),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(at))
+                .respond_with(ResponseTemplate::new(200).set_body_json(document))
+                .mount(&stage.others)
+                .await;
+        }
+        let (owner, stranger) = (stage.member().await?, stage.member().await?);
+        let firm = stage.business(&[owner]).await?;
+        let fields = land_but(&json!({
+            "category": "factory",
+            "visibility": "private",
+            "description": "목록에는 없는 글",
+            "spaces": [{ "pnu": PNU, "building_register_key": "9" }],
+            "excluded_place_ids": ["p2", "p3"],
+        }));
+        let listing = stage.draft(owner, firm, &fields).await?;
+        stage.step(owner, listing, "submit", None).await?.ok()?;
+
+        let page = stage.get(As::Reviewer, "/v1/staff/listings").await?.ok()?;
+        let case = stage.get(As::Reviewer, &case_of(listing)).await?.ok()?;
+        let updated_at = &case["listing"]["listing"]["updated_at"];
+        assert_eq!(
+            page["items"],
+            json!([{
+                "listing": { "listing_id": listing, "updated_at": updated_at, "category": "factory",
+                             "deal_type": "sale", "scope": "all", "sale_price_krw": 1_000_000_000 },
+                "address": null,
+                "pnu": PNU,
+                "parcels": 1,
+            }])
+        );
+        assert_eq!(
+            case["left_out"],
+            json!([
+                { "place_id": "p2", "pnu": OTHER_PNU, "area_m2": 330.5 },
+                { "place_id": "p3", "pnu": null, "area_m2": null },
+            ])
+        );
+        // Its lister keeps it to themselves, and what staff read of it is no member's.
+        assert!(!stage.sees(As::Member(stranger), listing).await?);
+        for uri in ["/v1/staff/listings", &case_of(listing)] {
+            for who in [As::Guest, As::Member(owner), As::Member(stranger)] {
+                assert_eq!(
+                    stage.get(who, uri).await?.status,
+                    StatusCode::UNAUTHORIZED,
+                    "{who:?} {uri}"
+                );
+            }
+            assert_eq!(
+                stage.get(As::Agent, uri).await?.refused(),
+                (403, "role_missing"),
+                "{uri}"
+            );
+        }
         Ok(())
     })
     .await

@@ -1960,11 +1960,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원: 약관 초안마다 마지막 개정과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다. */
+        /** 직원: 약관 초안마다 마지막 개정의 제목과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다. 글은 `termsDraft` 가 답한다. */
         get: operations["termsDrafts"];
         put?: never;
         /** 직원: 새 약관 초안(개정 1). 판은 승인되기 전까지 회원에게 보이지 않는다. */
         post: operations["newTermsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/terms/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원: 약관 초안 하나의 마지막 개정, 글까지. */
+        get: operations["termsDraft"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2071,8 +2088,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 낸 판 전부, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판. */
+        /** 낸 판 전부의 제목, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판. 글은 `consentTermsVersion` 이 답한다. */
         get: operations["consentTermsVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/terms/versions/{terms_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 낸 판 하나의 전문. 한 번 낸 판은 바뀌지 않는다. */
+        get: operations["consentTermsVersion"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2394,6 +2428,14 @@ export interface components {
             terms_id: string;
             /** @description 판의 제목. */
             title: string;
+        };
+        /** @description 약관·동의서 판의 목록 한 줄. 글은 그 판 하나(ConsentTerms)에 있다. */
+        ConsentTermsRow: {
+            effective_from: components["schemas"]["ConsentTerms"]["effective_from"];
+            kind: components["schemas"]["ConsentTerms"]["kind"];
+            major: components["schemas"]["ConsentTerms"]["major"];
+            terms_id: components["schemas"]["ConsentTerms"]["terms_id"];
+            title: components["schemas"]["ConsentTerms"]["title"];
         };
         /** @description 연락할 수 있는 사람 하나. 회원이면 member_id 를 갖고, 회사 담당자처럼 회원이 아닌 사람은 갖지 않는다. */
         Contact: {
@@ -5110,8 +5152,6 @@ export interface components {
         };
         /** @description 약관 초안: 직원이 더니어에서 쓴 마지막 개정과 결정. 승인된 개정은 판으로 게시되고 시행일부터 지금의 판이다. 개정·결정·게시된 판은 고치지 않고 쌓기만 한다. */
         TermsDraft: {
-            /** @description 이 초안을 승인하면 시행일부터 회원이 다시 동의할 때까지 멈추는 의뢰 수: 의뢰를 맡는 중개법인에 넘기는 것이 회원이 동의한 것과 다르다(이름만 고쳐도 센다). 결정된 초안과 제3자 제공이 아닌 초안은 0. 초안 목록에만 있다. */
-            deal_requests?: number;
             /**
              * Format: date-time
              * @description 결정한 시각.
@@ -5129,8 +5169,6 @@ export interface components {
              * @description 초안 id.
              */
             draft_id: string;
-            /** @description 지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. 초안 목록에만 있다. */
-            members?: number;
             /** @description 마지막 개정 번호(1부터). */
             revision: number;
             /** @description 마지막 개정의 판. */
@@ -5142,6 +5180,22 @@ export interface components {
             written_at: string;
             /** @description 마지막 개정을 쓴 직원(토큰의 sub). 처음 가져온 초안은 import. */
             written_by: string;
+        };
+        /** @description 약관 초안의 목록 한 줄. 글은 그 초안 하나(TermsDraft)에 있다. */
+        TermsDraftRow: {
+            /** @description 이 초안을 승인하면 시행일부터 회원이 다시 동의할 때까지 멈추는 의뢰 수: 의뢰를 맡는 중개법인에 넘기는 것이 회원이 동의한 것과 다르다(이름만 고쳐도 센다). 결정된 초안과 제3자 제공이 아닌 초안은 0. */
+            deal_requests: number;
+            decided_at: components["schemas"]["TermsDraft"]["decided_at"];
+            decided_by: components["schemas"]["TermsDraft"]["decided_by"];
+            decision: components["schemas"]["TermsDraft"]["decision"];
+            draft_id: components["schemas"]["TermsDraft"]["draft_id"];
+            /** @description 지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. */
+            members: number;
+            revision: components["schemas"]["TermsDraft"]["revision"];
+            /** @description 마지막 개정의 판. */
+            version: components["schemas"]["ConsentTermsRow"];
+            written_at: components["schemas"]["TermsDraft"]["written_at"];
+            written_by: components["schemas"]["TermsDraft"]["written_by"];
         };
         /**
          * @description 견줄 수 없는 까닭.
@@ -11392,7 +11446,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TermsDraft"][];
+                    "application/json": components["schemas"]["TermsDraftRow"][];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
@@ -11430,6 +11484,44 @@ export interface operations {
             };
             /** @description 판의 모양이 아니다: 종류, id, 날짜, 제목·본문, 제3자 제공 판의 받는 자와 중대한 변경. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    termsDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 초안. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsDraft"];
+                };
+            };
+            /** @description 그런 초안이 없다. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11679,8 +11771,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConsentTerms"][];
+                    "application/json": components["schemas"]["ConsentTermsRow"][];
                 };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    consentTermsVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terms_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 판. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentTerms"];
+                };
+            };
+            /** @description 그런 판을 낸 적이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {

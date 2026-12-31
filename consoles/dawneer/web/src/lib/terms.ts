@@ -1,6 +1,6 @@
 // The terms versions screen: which version of each kind is in effect, which are announced, which are past.
 
-import type { ConsentTerms } from "../api/client";
+import type { ConsentTerms, ConsentTermsRow } from "../api/client";
 
 export const TERMS_KIND_LABEL: Record<ConsentTerms["kind"], string> = {
   terms_of_service: "이용약관",
@@ -21,8 +21,8 @@ export const TERMS_STATUS_LABEL: Record<TermsStatus, string> = {
  * Each version's status on `today` (`YYYY-MM-DD`, KST): of a kind, the latest version effective by today is current,
  * later ones are announced and earlier ones past — the member service's own rule (`consent_terms_current`).
  */
-export function termsStatuses(versions: readonly ConsentTerms[], today: string): Map<string, TermsStatus> {
-  const current = new Map<string, ConsentTerms>();
+export function termsStatuses(versions: readonly ConsentTermsRow[], today: string): Map<string, TermsStatus> {
+  const current = new Map<string, ConsentTermsRow>();
   for (const version of versions) {
     if (version.effective_from > today) continue;
     const held = current.get(version.kind);

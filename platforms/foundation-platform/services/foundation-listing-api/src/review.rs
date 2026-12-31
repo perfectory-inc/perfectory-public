@@ -15,23 +15,25 @@ use foundation_shared_kernel::Sha256Hex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use service_shell::{Caller, Json, Page, PageQuery, Path, Problem, Query, Refused as _, Staff};
-use sqlx::{PgConnection, QueryBuilder};
+use sqlx::{types::Json as Stored, PgConnection, QueryBuilder};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
     audit::{audit_object, looked, Actor},
-    fields::Contract,
+    fields::{Contract, Fields},
     listing::{
         rules::{self, By, Facts},
         state::{Ending, Publication, Revision, Step, Way},
         store::{self, commit_in, Listing, Write},
-        view::{self, ListingView, OwnRow, ToMend},
+        view::{self, ListingView, ToMend},
         write::OWNER_CHECKED,
     },
     members::{self, OwnershipPapers},
+    openapi,
     ownership::{self, Owner},
-    photo, place,
+    photo,
+    place::values::{self, LeftOut},
     refusal::Reason,
     report::rules::{Effect, OTHER},
     restore::{self, Before, RemovalRecord, Restored, TakenBack},
@@ -41,23 +43,57 @@ use crate::{
 /// The longest reason or note: what the review screens let one type.
 const MOST_CHARS: usize = 2000;
 
+/// 심사를 기다리는 매물 하나. 목록이 보이는 것만 있고, 나머지는 `staffListingCase` 가 답한다.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct WaitingListing {
+    /// 매물을 부르는 칸.
+    #[schema(value_type = openapi::ListingHead)]
+    pub listing: Value,
+    /// 맨 앞 필지의 주소, 법정동 이름과 지번. 아직 읽지 않았으면 null.
+    #[schema(required = true)]
+    pub address: Option<String>,
+    /// 맨 앞 필지의 번호.
+    pub pnu: String,
+    /// 필지의 수.
+    pub parcels: i32,
+}
+
+/// A row of the waiting list, its body cut to [`openapi::HEAD`].
+#[derive(sqlx::FromRow)]
+struct WaitingRow {
+    listing_id: Uuid,
+    updated_at: DateTime<Utc>,
+    head: Stored<Fields>,
+    address: Option<String>,
+    pnu: String,
+    parcels: i32,
+}
+
 /// 심사를 기다리는 매물. 오래 기다린 것부터.
 #[utoipa::path(
     get,
     path = "/v1/staff/listings",
     operation_id = "staffListings",
     params(PageQuery),
-    responses((status = 200, description = "한 쪽.", body = Page<ListingView>))
+    responses((status = 200, description = "한 쪽.", body = Page<WaitingListing>))
 )]
 pub async fn waiting_listings(
     Shared(state): Shared<AppState>,
     caller: Caller<Staff>,
     Query(page): Query<PageQuery>,
-) -> Answer<Json<Page<ListingView>>> {
-    let mut sql = QueryBuilder::new("");
-    view::select_own(None, &mut sql);
-    sql.push("WHERE l.revision = 'in_review' AND ")
-        .push(visible::LISTED_BY_SOMEONE);
+) -> Answer<Json<Page<WaitingListing>>> {
+    // An address is of the land the row was read for: a version that moves the listing has none yet.
+    let mut sql = QueryBuilder::new(
+        "SELECT l.listing_id, l.updated_at, \
+           (SELECT jsonb_object_agg(said.key, said.value) FROM jsonb_each(v.body) said WHERE said.key = ANY(",
+    );
+    sql.push_bind(openapi::HEAD).push(
+        ")) AS head, CASE WHEN v.body #>> '{parcels,0,place_id}' IS NOT DISTINCT FROM l.place_id THEN l.address END \
+           AS address, coalesce(v.body #>> '{parcels,0,pnu}', '') AS pnu, coalesce(jsonb_array_length(v.body->'parcels'), 0) AS parcels \
+         FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) \
+         WHERE l.revision = 'in_review' AND ",
+    );
+    sql.push(visible::LISTED_BY_SOMEONE);
     if let Some(after) = page.after()? {
         sql.push(" AND (l.updated_at, l.listing_id) > (SELECT a.updated_at, a.listing_id FROM listing.listing a WHERE a.listing_id = ")
             .push_bind(after)
@@ -65,19 +101,29 @@ pub async fn waiting_listings(
     }
     sql.push(" ORDER BY l.updated_at, l.listing_id LIMIT ")
         .push_bind(page.read());
-    let rows: Vec<OwnRow> = sql.build_query_as().fetch_all(&state.pool).await?;
+    let rows: Vec<WaitingRow> = sql.build_query_as().fetch_all(&state.pool).await?;
     let Page {
         items,
         next_page_token,
     } = page.page(rows, |row| row.listing_id);
     let ids: Vec<Uuid> = items.iter().map(|row| row.listing_id).collect();
-    let mut views = Vec::with_capacity(items.len());
-    for row in items {
-        views.push(row.view(&state, 1).await?);
-    }
     looked(&state.pool, &caller.staff_id, "listing.review_read", &ids).await?;
+    let items = items
+        .into_iter()
+        .map(|row| {
+            let mut head = row.head.0;
+            head.insert("listing_id".to_owned(), json!(row.listing_id));
+            head.insert("updated_at".to_owned(), json!(row.updated_at));
+            WaitingListing {
+                listing: Value::Object(head),
+                address: row.address,
+                pnu: row.pnu,
+                parcels: row.parcels,
+            }
+        })
+        .collect();
     Ok(Json(Page {
-        items: views,
+        items,
         next_page_token,
     }))
 }
@@ -262,6 +308,8 @@ pub struct ListingCase {
     /// 매물의 가장 새 판. 보관이 끝나 지워졌고 신고만 남았으면 null.
     #[schema(required = true)]
     pub listing: Option<ListingView>,
+    /// 건물이 함께 서 있는 필지 가운데 내놓지 않는 것(`listing.excluded_place_ids`). 없으면 비어 있다.
+    pub left_out: Vec<LeftOut>,
     /// 올린 쪽에 대해 아는 것.
     pub facts: CaseFacts,
     /// 이 매물의 신고. 오래된 것부터.
@@ -516,7 +564,14 @@ async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Respo
         .ok_or(Reason::NoSuchListing)?;
     let removals = restore::records(&mut reads, listing_id).await?;
     drop(reads);
-    let papers = papers(state, case.listing.as_ref()).await?;
+    let left_out = async {
+        match &case.listing {
+            Some(listing) => values::left_out(state.places.as_deref(), &listing.body).await,
+            None => Vec::new(),
+        }
+    };
+    let (papers, left_out) = tokio::join!(papers(state, case.listing.as_ref()), left_out);
+    let papers = papers?;
     let listing = match &case.listing {
         Some(_) => {
             let row = view::own(&state.pool, listing_id, None).await?;
@@ -527,6 +582,7 @@ async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Respo
     looked(&state.pool, staff, "listing.review_read", &[listing_id]).await?;
     let said = ListingCase {
         listing,
+        left_out,
         actions: case.actions(&state.contract, papers.as_ref()),
         fingerprint: case.fingerprint(),
         facts: CaseFacts {
@@ -737,7 +793,7 @@ pub async fn decide(
     }
     tx.commit().await?;
     photo::mark_one(&state, listing_id).await;
-    place::values::read_soon(&state, listing_id);
+    values::read_soon(&state, listing_id);
     answer(&state, &caller.staff_id, listing_id).await
 }
 

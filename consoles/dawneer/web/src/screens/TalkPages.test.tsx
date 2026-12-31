@@ -30,6 +30,7 @@ const ME: SessionInfo = {
   roles: ["DealAgent"],
   csrf: "x",
   gongzzang: "https://site.example.test",
+  photos: "https://api.example.test",
   ends_in_seconds: 1800,
 };
 const message = (number: number, text: string, mine = false): ConversationMessage => ({
