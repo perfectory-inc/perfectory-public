@@ -21,6 +21,7 @@
     "api:generate": "openapi-typescript ../../../../platforms/foundation-platform/generated/openapi/catalog.v1.json -o lib/api/foundation-catalog.generated.ts && openapi-typescript ../../../../platforms/foundation-platform/generated/openapi/data.v1.json -o lib/api/foundation-data.generated.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-sts": "^3.1190.0",
     "@perfectory/korean": "workspace:*",
     "@perfectory/platform": "workspace:*",
     "@perfectory/ui": "workspace:*",

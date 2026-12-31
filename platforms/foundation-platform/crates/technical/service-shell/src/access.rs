@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, future::Future, ops::Deref, sync::Arc};
 
-use anyhow::ensure;
+use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
 use axum::{
     extract::FromRequestParts,
@@ -89,8 +89,19 @@ pub struct Identities {
     pub members: Option<Arc<dyn Members>>,
     /// Knows who holds a pass.
     pub passes: Option<Arc<dyn Passes>>,
-    /// The secret each of our services sends, by the service's name.
-    pub services: BTreeMap<&'static str, String>,
+    /// Knows our own services.
+    pub services: Option<Arc<Services>>,
+}
+
+/// Our services that call this one, and how each shows it is the one it says.
+pub struct Services {
+    /// Verifies the tokens AWS signs for our roles, those made for this service alone.
+    pub tokens: Arc<dyn Tokens>,
+    /// The role each runs as, its ARN, by the service's name: who its token says it is.
+    pub roles: BTreeMap<String, String>,
+    /// The secret each still sends when it has no token, by the service's name.
+    // shortcut: two ways in, until every caller has come by its token for a day; then this field goes.
+    pub secrets: BTreeMap<String, String>,
 }
 
 mod sealed {
@@ -497,7 +508,7 @@ impl Door for Staff {
     }
 }
 
-/// One of our own services, by the secret only the two hold.
+/// One of our own services, by the role it runs as.
 #[derive(Clone, Copy, Debug)]
 pub struct Service(pub &'static str);
 
@@ -515,22 +526,42 @@ impl Door for Service {
         request: &Parts,
         identities: &Identities,
     ) -> Result<CallingService, Problem> {
+        let services = identities.services.as_deref().ok_or_else(unready)?;
+        let role = services.roles.get(self.0).ok_or_else(unready)?;
         let sent = bearer(&request.headers).ok_or_else(signed_out)?;
-        let secret = identities.services.get(self.0).ok_or_else(unready)?;
-        if bool::from(sent.as_bytes().ct_eq(secret.as_bytes())) {
+        if services
+            .secrets
+            .get(self.0)
+            .is_some_and(|secret| bool::from(sent.as_bytes().ct_eq(secret.as_bytes())))
+        {
+            tracing::info!(service = self.0, "a service came by its secret");
+            return Ok(CallingService(self.0));
+        }
+        let caller = verified(request, Some(&*services.tokens)).await?;
+        if caller.subject == *role {
             Ok(CallingService(self.0))
         } else {
+            tracing::warn!(wanted = self.0, "another role's token was refused");
             Err(signed_out())
         }
     }
 
     fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        let services = identities
+            .services
+            .as_deref()
+            .context("a service's door needs services")?;
         ensure!(
-            identities
-                .services
+            services.roles.contains_key(self.0),
+            "a route is for the service {}, which does not say it calls this one (its service.json)",
+            self.0
+        );
+        ensure!(
+            services
+                .secrets
                 .get(self.0)
-                .is_some_and(|secret| secret.len() >= 32),
-            "the door of the service {} needs its secret, 32 characters or more",
+                .is_none_or(|secret| secret.len() >= 32),
+            "the secret of the service {} is shorter than 32 characters",
             self.0
         );
         Ok(())

@@ -3828,7 +3828,7 @@
     "engine_key_source": "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY",
     "tunnel": "perfectory-data-api",
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
-    "internal": {"name": "data-api", "callers": ["listing_api", "member_api", "runs"]},
+    "internal": {"name": "data-api"},
     "internal_reason": "As listing_api.internal: the listing API asks which place each parcel of a listing is, and the run of collect.serving_edition_lane asks every task whether it has the next edition open (`runs`, the group a Dagster run carries).",
     "hostname": "data-api.perfectory.io",
     "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain, behind Cloudflare Access: staff (the console's policy) and the API edge Worker (api_edge, its Access service token) alone reach it. The public reaches the data API through the edge (api.perfectory.io) only, as the listing API, and partners' keys are checked there (config/api-keys.contract.json).",
@@ -3876,8 +3876,8 @@
     "photo_purge_reason": "A listing photo leaves the parcel edge at once (coordinator 2026-12-21): Cloudflare keeps a shown photo a year (r2-connections parcel_media.marked cache_control) and nothing else caches it (infra/cdn sends the marked paths past CloudFront's cache), so whatever deletes a marker or a photo (the listing API's mark and reconcile, the erasure run) sends the photo's key to queue, as the closing lane (public_closing_lane.rs) sends the keys of the public files it closed, and the listing API purges its URLs from perfectory.io's cache (the original and each display size the contract makes, on each photo host: infra/aws listing-api.tf) with the token ci.cloudflare.tokens.photo_purge_secret, deleting a message only after Cloudflare took it. delay_seconds: a view that read the marker just before its delete has put its copy by then, so the purge removes it. wait_seconds: long polling, about 130,000 receives a month, inside SQS's free million. A key sent twice is purged twice, which is harmless. After max_receives receives a message moves to dead_letter_queue, kept dead_letter_days, whose depth tells the alarm topic. Cost: 0 USD a month (SQS's free tier; purging is free on every plan).",
     "tunnel": "perfectory-listing-api",
     "edge_secret": "perfectory-platform/listing-api-edge", "edge_secret_reason": "The listing task's tunnel token (key tunnel_token): infra/identity-edge writes it, the listing task's execution role alone reads it (contract secrets.rule).",
-    "internal": {"name": "listing-api", "callers": ["gongzzang_app"]},
-    "internal_reason": "As member_api.internal (infra/aws internal-apis.tf makes every rule from callers): Gongzzang's server asks for its members by the private name, so they do not share the public edge's allowance of one address, and the call does not leave the VPC. The browser's reads stay on the edge.",
+    "internal": {"name": "listing-api"},
+    "internal_reason": "As member_api.internal (infra/aws internal-apis.tf makes every rule from the callers' own service.json): Gongzzang's server asks for its members by the private name, so they do not share the public edge's allowance of one address, and the call does not leave the VPC. The browser's reads stay on the edge.",
     "hostname": "listing-api.perfectory.io",
     "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (the service's own image, ci.images) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads and writes the listings in the store as database.foundation.listing_username, and learns of the places they stand on from the data API and the served documents. Nothing comes in to the task: the tunnel is its one way in."
   },
@@ -3956,8 +3956,8 @@
       "arriving_days": 1
     },
     "papers_reason": "The members' papers (사업자등록증, 위임장, 인감증명서, 등기부): pictures of their pages with the last six digits of every resident registration number painted over, the only copy we keep (owner 2026-12-23). In a bucket of their own because that of contact_keys keeps old versions for noncurrent_days: here nothing has a version, so a page painted over or deleted is nowhere, and no database backup holds one. prefix, then arriving/ (what a member uploaded, until its pages are painted a few seconds later; the lifecycle deletes what is left after arriving_days), waiting/ (the pages of a paper the reader did not take or is unsure of, until staff paint them; the erasure run deletes them once nobody needs them) and kept/, each by member id. Private, SSE-KMS with the contact key. The member task keeps, reads and signs links to them and deletes from arriving/ and waiting/ alone, the old members' import only adds, and the erasure run's role deletes any. A page is read by Textract DetectDocumentText at 0.0015 USD (Seoul), one with a number once more after the painting.",
-    "internal": {"name": "member-api", "callers": ["listing_api", "gongzzang_app"]},
-    "internal_reason": "The member API inside the VPC (coordinator 2026-12-23), as identity.internal: a private name in the platform's Cloud Map namespace, its port (service.api_port) open to the tasks of callers alone (infra/aws internal-apis.tf makes each caller's security group rules). Each route has its door (services/foundation-member-api src/routes.rs): the ones only the listing API asks take a secret the two tasks alone hold (infra/aws member-api.tf member_listing_caller) and are in no public document. The listing API asks who a caller is, which offices and businesses they hold, and a business's standing; Gongzzang's server asks for its members. No cost: DNS only.",
+    "internal": {"name": "member-api"},
+    "internal_reason": "The member API inside the VPC (coordinator 2026-12-23), as identity.internal: a private name in the platform's Cloud Map namespace, its port (service.api_port) open to the tasks of the services that say they call it alone (their service.json; infra/aws internal-apis.tf makes each one's security group rules). Each route has its door (services/foundation-member-api src/routes.rs): the ones only the listing API asks take a secret the two tasks alone hold (infra/aws member-api.tf member_listing_caller) and are in no public document. The listing API asks who a caller is, which offices and businesses they hold, and a business's standing; Gongzzang's server asks for its members. No cost: DNS only.",
     "tunnel": "perfectory-member-api",
     "tunnel_secret": "perfectory-platform/member-api-tunnel",
     "business_registry_key": "DATA_GO_KR_SERVICE_KEY",
@@ -3994,6 +3994,7 @@
     "task": {
       "family": "perfectory-platform-gongzzang",
       "migrate_family": "perfectory-platform-gongzzang-migrate",
+      "role": "perfectory-platform-gongzzang",
       "execution_role": "perfectory-platform-gongzzang-execution",
       "security_group": "perfectory-platform-gongzzang",
       "log_group": "/perfectory-platform/gongzzang"

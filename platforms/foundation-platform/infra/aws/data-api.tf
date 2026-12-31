@@ -7,7 +7,7 @@
 #   meilisearch  the engine (engine_image, mirrored by digest), started from that snapshot.
 #   api          foundation-data-api on api_port, once the init succeeded.
 #   cloudflared  the tunnel infra/identity-edge makes (data-api-edge.tf), healthy only while connected.
-# The tunnel is the public's one way in; the contract's internal callers reach the port (internal-apis.tf). The index
+# The tunnel is the public's one way in; the services that call it reach the port (internal-apis.tf). The index
 # lane fills an engine of its own.
 # It runs while its scaling's minimum is above 0 and Application Auto Scaling sets the count within the contract's bounds
 # (autoscaling.tf); each task holds its own engine, so the lane restarts them all after a run that changed names.
