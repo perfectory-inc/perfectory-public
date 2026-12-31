@@ -8,7 +8,8 @@ locals {
   api_edge = local.platform.api_edge
   # Every operation of every fronted document: its service's hostname, its path as an anchored pattern (a {parameter}
   # is one segment), its methods, and the scopes a method asks of a key (its security under the ledger's scheme; a
-  # method without one is as open as its document says). An operation without its own security takes its document's.
+  # method without one is as open as its document says). An operation without its own security takes its document's. A
+  # service without a hostname stands behind the load balancer (infra/doors) and is asked there.
   api_edge_routes = flatten([for service, document in local.api_edge.apis : [
     for route, operations in jsondecode(file("${path.module}/../../${document}")).paths : {
       origin  = local.platform[service].hostname
@@ -21,7 +22,7 @@ locals {
         ] if contains(["get", "put", "post", "delete", "patch"], method)
       } : upper(method) => distinct(flatten(scopes)) if length(scopes) > 0 }
     }
-  ]])
+  ] if contains(keys(local.platform[service]), "hostname")])
   # The key ledger's active keys by their SHA-256. infra/aws api-keys.tf puts one parameter a key, named by its ledger
   # id: the hash and the key's API Gateway id, never the value.
   api_ledger = jsondecode(file("${path.module}/../../config/api-keys.contract.json"))
@@ -97,8 +98,8 @@ resource "cloudflare_zero_trust_access_policy" "api_edge" {
 
 # The state keeps its secret_text bindings: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_workers_script" "api_edge" {
-  account_id         = var.account_id
-  script_name        = local.api_edge.worker
+  account_id  = var.account_id
+  script_name = local.api_edge.worker
   content = replace(replace(local.api_edge_source,
     local.api_edge_routes_tag, "const ROUTES = ${jsonencode(local.api_edge_routes)};"),
   local.api_edge_keys_tag, "const KEYS = ${jsonencode(local.api_edge_keys)};")
@@ -137,7 +138,6 @@ resource "cloudflare_workers_custom_domain" "api_edge" {
   service    = cloudflare_workers_script.api_edge.script_name
   # The services admit the Worker before its name serves anything.
   depends_on = [
-    cloudflare_zero_trust_access_application.listing_api,
     cloudflare_zero_trust_access_application.data_api,
     cloudflare_zero_trust_access_application.member_api,
   ]

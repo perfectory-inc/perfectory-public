@@ -94,7 +94,7 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
 class EveryApiPathPassesItsTunnel(unittest.TestCase):
     def test_each_openapi_path_is_admitted_by_the_route_its_edge_builds(self) -> None:
         # A first segment with a hyphen (sign-in) was once cut at the hyphen and answered 404.
-        for edge, document in (("member", "member"), ("listing", "listing"), ("data", "data")):
+        for edge, document in (("member", "member"), ("data", "data")):
             rendered = (EDGE / f"{edge}-api-edge.tf").read_text(encoding="utf-8")
             segment = re.search(r'regex\("(\^/v1/\([^"]+\))", path\)\[0\]', rendered)
             self.assertIsNotNone(segment, edge)
@@ -230,7 +230,7 @@ class TheLoadTestSkipsTheLoginLimitForItsRunAlone(unittest.TestCase):
 class ATunnelBehindAccessChecksItsToken(unittest.TestCase):
     def test_every_access_hostname_s_route_requires_that_application_s_token(self) -> None:
         guarded = [name for name in aws_stack.stack(EDGE)["resource"]["cloudflare_zero_trust_access_application"]]
-        self.assertGreaterEqual(len(guarded), 4)
+        self.assertGreaterEqual(len(guarded), 3)
         for name in guarded:
             with self.subTest(name):
                 ingress = body(f"cloudflare_zero_trust_tunnel_cloudflared_config.{name}", EDGE)["config"]["ingress"]

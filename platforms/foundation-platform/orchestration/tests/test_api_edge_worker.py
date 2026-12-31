@@ -20,6 +20,8 @@ from aws_stack import body
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 EDGE = PLATFORM / "infra" / "identity-edge"
 CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+# The rest stand behind the load balancer (test_aws_load_balancer.py).
+APIS = {service: document for service, document in CONTRACT["api_edge"]["apis"].items() if "hostname" in CONTRACT[service]}
 
 
 class TheApiEdge(unittest.TestCase):
@@ -39,7 +41,7 @@ class TheApiEdge(unittest.TestCase):
         tag = "const ROUTES = [];"
         self.assertEqual(source.count(tag), 1)
         routes = [{"origin": CONTRACT[service]["hostname"], "pattern": f"^{route}$", "methods": ["GET"]}
-                  for service, document in CONTRACT["api_edge"]["apis"].items()
+                  for service, document in APIS.items()
                   for route in json.loads((PLATFORM / document).read_text(encoding="utf-8"))["paths"]]
         self.assertGreater(len(json.dumps(routes)), 5 * 1024)
         with tempfile.TemporaryDirectory() as directory:
@@ -61,11 +63,8 @@ class TheApiEdge(unittest.TestCase):
         for path in ("/v1/parcels/by-pnu/one", "/v1/parcels/energy/by-pnu/_capabilities", edition):
             self.assertEqual({taken[pattern] for pattern in taken if fnmatch.fnmatchcase(path, pattern)}, {"catalog"}, path)
 
-    def test_every_fronted_service_has_a_hostname_a_document_and_admits_the_edge(self) -> None:
-        apis = CONTRACT["api_edge"]["apis"]
-        self.assertTrue(apis)
-        for service, document in apis.items():
-            self.assertTrue(CONTRACT[service]["hostname"], service)
+    def test_every_service_the_edge_asks_has_a_document_and_admits_it(self) -> None:
+        for service, document in APIS.items():
             paths = json.loads((PLATFORM / document).read_text(encoding="utf-8"))["paths"]
             self.assertTrue(paths, document)
             policies = body(f"cloudflare_zero_trust_access_application.{service}", EDGE)["policies"]
