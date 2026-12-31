@@ -1,0 +1,32 @@
+# The Gongzzang web names its own pages and API routes through lib/routes.ts, never by a path spelled in place.
+#
+# Prevents: a route that moves and leaves a link behind. The compiler finds every reader of a name in lib/routes.ts;
+# a path written in a string it does not see.
+rules:
+  - id: gongzzang-internal-routes-through-the-route-module
+    languages: [regex]
+    severity: ERROR
+    message: This spells one of our own routes. Name it with lib/routes.ts.
+    paths:
+      include:
+        - /products/gongzzang/apps/web/app/**/*.ts
+        - /products/gongzzang/apps/web/app/**/*.tsx
+        - /products/gongzzang/apps/web/features/**/*.ts
+        - /products/gongzzang/apps/web/features/**/*.tsx
+        - /products/gongzzang/apps/web/screens/**/*.ts
+        - /products/gongzzang/apps/web/screens/**/*.tsx
+        - /products/gongzzang/apps/web/parts/**/*.ts
+        - /products/gongzzang/apps/web/parts/**/*.tsx
+        - /products/gongzzang/apps/web/lib/**/*.ts
+        - /products/gongzzang/apps/web/lib/**/*.tsx
+        - /products/gongzzang/apps/web/proxy.ts
+        - /tools/semgrep/rules/gongzzang-internal-routes-through-the-route-module.ts
+      exclude:
+        - /products/gongzzang/apps/web/lib/routes.ts
+        - "*.test.ts"
+        - "*.test.tsx"
+    patterns:
+      # A string that starts with the route, or what follows a value in a template.
+      - pattern-regex: '["''`}]/(?:listings|login|me|forbidden|invite|api/auth|api/proxy|api/faults|foundation-platform/events)(?=[/?"''`$])'
+      - pattern-not-regex: //[^\n]*
+      - pattern-not-regex: (?s)/\*.*?\*/

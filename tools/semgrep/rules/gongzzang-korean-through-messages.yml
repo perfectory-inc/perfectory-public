@@ -1,0 +1,25 @@
+# The Korean a Gongzzang screen says lives in its message files (lib/i18n), typed by key; a component holds none.
+#
+# Prevents: a sentence only one component has. The words of a screen are read, corrected and searched in the message
+# files, and one written in the markup is missed there.
+rules:
+  - id: gongzzang-korean-through-messages
+    languages: [regex]
+    severity: ERROR
+    message: Korean written in a component. Put it in the message files and read it by its key.
+    paths:
+      include:
+        - /products/gongzzang/apps/web/app/**/*.tsx
+        - /products/gongzzang/apps/web/features/**/*.tsx
+        - /products/gongzzang/apps/web/screens/**/*.tsx
+        - /products/gongzzang/apps/web/parts/**/*.tsx
+        - /products/gongzzang/apps/web/lib/panel/**/*.tsx
+        - /tools/semgrep/rules/gongzzang-korean-through-messages.tsx
+      exclude:
+        - "*.test.tsx"
+    patterns:
+      - pattern-regex: '[가-힣]+'
+      - pattern-not-regex: //[^\n]*
+      - pattern-not-regex: (?s)/\*.*?\*/
+      # A pattern given to a call reads Korean, it says none.
+      - pattern-not-regex: \(/[^/\n]+/[a-z]*,
