@@ -11,8 +11,7 @@ RUNS = [FOUND, FOUND]
 
 def rows():
     register = {"mgm_bldrgst_pk": "e2e", "register_parcel_key": "e2e", "normalization_status": "ok", "normalization_reason": "",
-                "source_snapshot_id": "e2e", "bronze_object_key": "e2e", "valid_from_utc": AT, "ingested_at_utc": AT,
-                "row_checksum_sha256": "0" * 64}
+                "source_snapshot_id": "e2e", "bronze_object_key": "e2e", "valid_from_utc": AT, "ingested_at_utc": AT}
     return {
         "gold.place_id_bridge__current": [{
             "unit": "parcel", "scope": "99999", "place_id": "e2e", "code": PLACED, "valid_from": "2026-12-01", "release_id": "e2e",

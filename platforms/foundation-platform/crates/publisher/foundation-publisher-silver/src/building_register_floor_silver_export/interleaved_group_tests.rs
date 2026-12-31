@@ -203,7 +203,6 @@ async fn exact_zip_interleaved_building_matches_full_input_handoff() -> anyhow::
         assert_eq!(batch.num_rows(), 1);
         for (column, value) in [
             ("floor_row_id", expected.floor_row_id.as_str()),
-            ("row_checksum_sha256", expected.row_checksum_sha256.as_str()),
             (
                 "normalization_status",
                 expected.normalization_status.as_str(),
@@ -291,17 +290,14 @@ async fn contiguous_zip_keeps_full_input_jsonl_bytes_and_sha() -> anyhow::Result
         format!("{:x}", Sha256::digest(&actual)),
         format!("{:x}", Sha256::digest(expected_handoff.jsonl.as_bytes()))
     );
-    // Captured from the fixed three-row synthetic CLI fixture at frozen v4.
-    // Its canonical row serializer matches baseline46; no baseline
-    // binary was executed to obtain these literals.
     assert_eq!(std::str::from_utf8(&actual)?.lines().count(), 3);
     // One assertion for both literals, so a deliberate change (the natural floor id)
     // shows every new value in one run.
     assert_eq!(
         (actual.len(), format!("{:x}", Sha256::digest(&actual))),
         (
-            3296,
-            "d5a421c479ed0a4e49ea563589d3adabb66fce8b61330dd6cd38abead34c4466".to_owned(),
+            3029,
+            "096b40403ef35bd4af48a89dea00401f8c41888127bea78c00ad044ce8990627".to_owned(),
         )
     );
     Ok(())

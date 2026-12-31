@@ -4220,11 +4220,6 @@
           "name": "ingested_at_utc",
           "logical_type": "timestamp",
           "required": true
-        },
-        {
-          "name": "row_checksum_sha256",
-          "logical_type": "string",
-          "required": true
         }
       ],
       "partition_spec": [
@@ -5348,11 +5343,6 @@
           "required": true
         },
         {
-          "name": "row_checksum_sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "row_state",
           "logical_type": "string",
           "required": false
@@ -5370,8 +5360,7 @@
       "quality_gates": [
         "floor_row_id_not_null",
         "normalization_status_in_allowed_values",
-        "proposal_required_rows_preserved",
-        "row_checksum_sha256_valid"
+        "proposal_required_rows_preserved"
       ],
       "load": {
         "unit": "run",
@@ -5410,7 +5399,6 @@
         "register_parcel_key_not_null",
         "normalization_status_in_allowed_values",
         "main_or_annex_kind_in_allowed_values",
-        "row_checksum_sha256_valid",
         "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
       ],
       "load": {
@@ -5629,11 +5617,6 @@
           "required": true
         },
         {
-          "name": "row_checksum_sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "row_state",
           "logical_type": "string",
           "required": false
@@ -5813,11 +5796,6 @@
           "required": true
         },
         {
-          "name": "row_checksum_sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "row_state",
           "logical_type": "string",
           "required": false
@@ -5839,7 +5817,6 @@
         "normalization_status_in_allowed_values",
         "proposal_required_rows_preserved",
         "building_link_method_in_allowed_values",
-        "row_checksum_sha256_valid",
         "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
       ],
       "load": {
@@ -6025,11 +6002,6 @@
           "required": true
         },
         {
-          "name": "row_checksum_sha256",
-          "logical_type": "string",
-          "required": true
-        },
-        {
           "name": "row_state",
           "logical_type": "string",
           "required": false
@@ -6056,7 +6028,6 @@
         "area_kind_in_allowed_values",
         "normalization_status_in_allowed_values",
         "proposal_required_rows_preserved",
-        "row_checksum_sha256_valid",
         "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
       ],
       "load": {
@@ -22459,8 +22430,7 @@
       "target_derived_columns": [
         "complex_id",
         "complex_name_normalized",
-        "valid_to_utc",
-        "row_checksum_sha256"
+        "valid_to_utc"
       ],
       "columns": [
         "official_complex_code",

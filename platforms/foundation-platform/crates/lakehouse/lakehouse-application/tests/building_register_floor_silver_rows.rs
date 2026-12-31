@@ -73,7 +73,6 @@ fn normalizes_building_register_floor_rows_into_silver_shape() -> TestResult {
     assert_eq!(row.source_line_number, Some(42));
     assert_eq!(row.valid_from_utc, parse_utc(FIXTURE_VALID_FROM_UTC)?);
     assert_eq!(row.ingested_at_utc, parse_utc(FIXTURE_INGESTED_AT_UTC)?);
-    assert_eq!(row.row_checksum_sha256.len(), 64);
     Ok(())
 }
 

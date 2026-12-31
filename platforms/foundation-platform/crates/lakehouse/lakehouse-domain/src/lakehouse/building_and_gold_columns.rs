@@ -2,6 +2,7 @@
 //! out of `lakehouse.rs` unchanged.
 
 use super::LakehouseColumn;
+use crate::registered_factory::column;
 
 pub(super) const SILVER_BUILDING_REGISTER_FLOORS_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
@@ -104,62 +105,17 @@ pub(super) const SILVER_BUILDING_REGISTER_FLOORS_COLUMNS: &[LakehouseColumn] = &
         logical_type: "string",
         required: false,
     },
-    LakehouseColumn {
-        name: "normalization_status",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "normalization_reason",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_record_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_snapshot_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "bronze_object_key",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_line_number",
-        logical_type: "long",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "valid_from_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "valid_to_utc",
-        logical_type: "timestamp",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "ingested_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "row_checksum_sha256",
-        logical_type: "string",
-        required: true,
-    },
+    column("normalization_status", "string", true),
+    column("normalization_reason", "string", true),
+    column("source_record_id", "string", true),
+    column("source_snapshot_id", "string", true),
+    column("bronze_object_key", "string", true),
+    column("source_line_number", "long", false),
+    column("valid_from_utc", "timestamp", true),
+    column("valid_to_utc", "timestamp", false),
+    column("ingested_at_utc", "timestamp", true),
     // `removed` on a removal marker; null on every row the source holds.
-    LakehouseColumn {
-        name: "row_state",
-        logical_type: "string",
-        required: false,
-    },
+    column("row_state", "string", false),
 ];
 
 /// Columns of the 표제부 Silver table, measured off the July 2026 national snapshot
@@ -335,57 +291,16 @@ pub(super) const SILVER_BUILDING_REGISTER_TITLES_COLUMNS: &[LakehouseColumn] = &
         logical_type: "int",
         required: false,
     },
-    LakehouseColumn {
-        name: "normalization_status",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "normalization_reason",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_record_id",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "source_snapshot_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "bronze_object_key",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_line_number",
-        logical_type: "long",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "valid_from_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "ingested_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "row_checksum_sha256",
-        logical_type: "string",
-        required: true,
-    },
+    column("normalization_status", "string", true),
+    column("normalization_reason", "string", true),
+    column("source_record_id", "string", false),
+    column("source_snapshot_id", "string", true),
+    column("bronze_object_key", "string", true),
+    column("source_line_number", "long", false),
+    column("valid_from_utc", "timestamp", true),
+    column("ingested_at_utc", "timestamp", true),
     // `removed` on a removal marker; null on every row the source holds.
-    LakehouseColumn {
-        name: "row_state",
-        logical_type: "string",
-        required: false,
-    },
+    column("row_state", "string", false),
 ];
 
 pub(super) const SILVER_BUILDING_REGISTER_UNITS_COLUMNS: &[LakehouseColumn] = &[
@@ -494,62 +409,17 @@ pub(super) const SILVER_BUILDING_REGISTER_UNITS_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "int",
         required: false,
     },
-    LakehouseColumn {
-        name: "normalization_status",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "normalization_reason",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "normalization_application_id",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "source_record_id",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "source_snapshot_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "bronze_object_key",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_line_number",
-        logical_type: "long",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "valid_from_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "ingested_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "row_checksum_sha256",
-        logical_type: "string",
-        required: true,
-    },
+    column("normalization_status", "string", true),
+    column("normalization_reason", "string", true),
+    column("normalization_application_id", "string", false),
+    column("source_record_id", "string", false),
+    column("source_snapshot_id", "string", true),
+    column("bronze_object_key", "string", true),
+    column("source_line_number", "long", false),
+    column("valid_from_utc", "timestamp", true),
+    column("ingested_at_utc", "timestamp", true),
     // `removed` on a removal marker; null on every row the source holds.
-    LakehouseColumn {
-        name: "row_state",
-        logical_type: "string",
-        required: false,
-    },
+    column("row_state", "string", false),
 ];
 
 pub(super) const SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS: &[LakehouseColumn] = &[
@@ -668,65 +538,20 @@ pub(super) const SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS: &[LakehouseColumn]
         logical_type: "string",
         required: false,
     },
-    LakehouseColumn {
-        name: "normalization_status",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "normalization_reason",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_record_id",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "source_snapshot_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "bronze_object_key",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_line_number",
-        logical_type: "long",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "valid_from_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "ingested_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "row_checksum_sha256",
-        logical_type: "string",
-        required: true,
-    },
+    column("normalization_status", "string", true),
+    column("normalization_reason", "string", true),
+    column("source_record_id", "string", false),
+    column("source_snapshot_id", "string", true),
+    column("bronze_object_key", "string", true),
+    column("source_line_number", "long", false),
+    column("valid_from_utc", "timestamp", true),
+    column("ingested_at_utc", "timestamp", true),
     // `removed` on a removal marker; null on every row the source holds.
-    LakehouseColumn {
-        name: "row_state",
-        logical_type: "string",
-        required: false,
-    },
+    column("row_state", "string", false),
     // The handoff part the row was loaded from: the table's load identity (as in the part
     // lanes; required like every load column). A release loaded whole is one part named by
     // its run, which the migration backfills on older rows.
-    LakehouseColumn {
-        name: "source_part_id",
-        logical_type: "string",
-        required: true,
-    },
+    column("source_part_id", "string", true),
 ];
 
 pub(super) const GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS: &[LakehouseColumn] = &[

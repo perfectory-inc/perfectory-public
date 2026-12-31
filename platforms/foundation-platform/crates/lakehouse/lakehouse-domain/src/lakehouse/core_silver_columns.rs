@@ -219,11 +219,6 @@ pub(super) const SILVER_INDUSTRIAL_COMPLEXES_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "timestamp",
         required: true,
     },
-    LakehouseColumn {
-        name: "row_checksum_sha256",
-        logical_type: "string",
-        required: true,
-    },
 ];
 
 pub(super) const SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES_COLUMNS: &[LakehouseColumn] = &[

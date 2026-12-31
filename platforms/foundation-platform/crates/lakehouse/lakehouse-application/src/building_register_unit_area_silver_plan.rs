@@ -20,7 +20,7 @@ use crate::building_register_line::{RegisterLine, MGM_BLDRGST_PK_INDEX};
 use crate::building_register_unit_silver_plan::{
     validate_pnu_block_invariant, BuildingRegisterUnitSilverPlanError,
 };
-use crate::silver_row_json::{row_checksum, row_to_jsonl};
+use crate::silver_row_json::row_to_jsonl;
 
 /// Column layout of a hub.go.kr 전유공용면적 (`mart_djy_06`) TXT line (39 columns).
 const REGISTER_KIND_NAME_INDEX: usize = 2;
@@ -180,8 +180,6 @@ pub struct BuildingRegisterUnitAreaSilverRow {
     /// UTC timestamp when this row entered the lakehouse flow.
     #[serde(serialize_with = "crate::silver_row_json::utc_seconds")]
     pub ingested_at_utc: DateTime<Utc>,
-    /// Lowercase SHA-256 checksum of the row payload excluding this checksum field.
-    pub row_checksum_sha256: String,
 }
 
 /// Parses one hub.go.kr 전유공용면적 TXT line with 시군구 crosswalk normalization.
@@ -243,7 +241,7 @@ pub fn parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via(
 ///
 /// # Errors
 /// Returns `BuildingRegisterUnitSilverPlanError` when required lineage is empty
-/// or row JSON serialization fails while computing checksums.
+/// or a row breaks the pnu/block invariant.
 pub fn normalize_building_register_unit_area_silver_rows(
     input: &BuildingRegisterUnitAreaSilverRowsInput<'_>,
 ) -> Result<Vec<BuildingRegisterUnitAreaSilverRow>, BuildingRegisterUnitSilverPlanError> {
@@ -377,7 +375,7 @@ fn build_area_silver_row(
         ("accepted", "accepted_common_area")
     };
 
-    let mut row = BuildingRegisterUnitAreaSilverRow {
+    let row = BuildingRegisterUnitAreaSilverRow {
         area_row_id: natural_row_identity(
             "building-register-unit-area",
             &unit_area_identity(record),
@@ -413,15 +411,12 @@ fn build_area_silver_row(
         source_line_number: record.source_line_number,
         valid_from_utc: input.valid_from_utc,
         ingested_at_utc: input.ingested_at_utc,
-        row_checksum_sha256: String::new(),
     };
     validate_pnu_block_invariant(
         row.pnu.as_deref(),
         &row.register_parcel_key,
         record.sigungu_is_placeholder,
     )?;
-    row.row_checksum_sha256 =
-        row_checksum(&row).map_err(BuildingRegisterUnitSilverPlanError::InvalidInput)?;
     Ok(row)
 }
 
@@ -438,7 +433,7 @@ pub fn building_register_unit_area_silver_row_to_jsonl(
 /// Serializes a Silver unit-area row of one handoff part, naming the part.
 ///
 /// The part (`source_part_id`) is the table's load identity. It is
-/// where the row was loaded from, not what it says: the row checksum leaves it out, so a row moved
+/// where the row was loaded from, not what it says: the compare leaves it out, so a row moved
 /// to another part of an identical release is still the same row.
 ///
 /// # Errors
@@ -475,7 +470,6 @@ mod tests {
     };
     use serde_json::Map as JsonMap;
     use serde_json::Value as JsonValue;
-    use sha2::{Digest as _, Sha256};
 
     fn parse_building_register_unit_area_source_row_from_hub_bulk_text_line(
         line: &str,
@@ -622,7 +616,6 @@ mod tests {
         assert_eq!(row.floor_number, Some(4));
         assert_eq!(row.normalization_status, "accepted");
         assert_eq!(row.normalization_reason, "accepted_exclusive_area");
-        assert_eq!(row.row_checksum_sha256.len(), 64);
         Ok(())
     }
 
@@ -751,19 +744,6 @@ mod tests {
     }
 
     #[test]
-    fn checksum_is_deterministic_and_field_sensitive() -> TestResult {
-        let records = [parse(&area_line(&[]))?];
-        let first = normalize(&records)?;
-        let second = normalize(&records)?;
-        assert_eq!(first[0].row_checksum_sha256, second[0].row_checksum_sha256);
-
-        let changed = [parse(&area_line(&[(AREA_M2_INDEX, "70.698")]))?];
-        let third = normalize(&changed)?;
-        assert_ne!(first[0].row_checksum_sha256, third[0].row_checksum_sha256);
-        Ok(())
-    }
-
-    #[test]
     fn serializes_row_to_jsonl_with_all_contract_fields() -> TestResult {
         let records = [parse(&area_line(&[]))?];
         let rows = normalize(&records)?;
@@ -778,8 +758,7 @@ mod tests {
         assert_eq!(value["unit_designation"], "SYNTHETIC-UNIT-416");
         assert_eq!(value["normalization_status"], "accepted");
         assert_eq!(value["valid_from_utc"], "2099-12-31T00:00:00Z");
-        assert!(value["row_checksum_sha256"].is_string());
-        let mut record: JsonMap<String, JsonValue> = serde_json::from_str(&jsonl)?;
+        let record: JsonMap<String, JsonValue> = serde_json::from_str(&jsonl)?;
         let contract_columns = lakehouse_domain::SILVER_BUILDING_REGISTER_UNIT_AREAS
             .columns
             .iter()
@@ -796,14 +775,6 @@ mod tests {
             contract_columns
         );
         assert_eq!(record["source_record_id"], records[0].source_record_id);
-        let checksum = record
-            .remove("row_checksum_sha256")
-            .ok_or("row checksum must exist")?;
-        let payload = serde_json::to_string(&record)?;
-        assert_eq!(
-            checksum,
-            format!("{:x}", Sha256::digest(payload.as_bytes()))
-        );
         Ok(())
     }
 }

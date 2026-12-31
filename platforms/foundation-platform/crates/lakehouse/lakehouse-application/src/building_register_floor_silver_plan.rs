@@ -15,7 +15,6 @@ use foundation_normalization_domain::{
     normalize_building_register_floor, resolve_building_floors, BuildingFloorCounts,
     FloorRowEvidence, NormalizedBuildingRegisterFloor, RawBuildingRegisterFloor,
 };
-use foundation_shared_kernel::Sha256Hex;
 use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
@@ -26,7 +25,7 @@ use crate::silver_quality::{
     column_names, increment_metric, record_required_string_quality, required_quality_metrics,
     validate_lineage_part,
 };
-use crate::silver_row_json::{row_checksum, row_to_jsonl};
+use crate::silver_row_json::row_to_jsonl;
 use columns::building_register_floor_transport_columns;
 pub use hub_bulk::parse_building_register_floor_source_row_from_hub_bulk_text_line;
 pub use public_data::parse_building_register_floor_source_rows_from_public_data_json;
@@ -171,8 +170,6 @@ pub struct BuildingRegisterFloorSilverRow {
     /// UTC timestamp when this row entered the lakehouse flow.
     #[serde(serialize_with = "crate::silver_row_json::utc_seconds")]
     pub ingested_at_utc: DateTime<Utc>,
-    /// Lowercase SHA-256 checksum of the row payload excluding this checksum field.
-    pub row_checksum_sha256: String,
 }
 
 /// Writer-neutral JSONL handoff for `silver.building_register_floor`.
@@ -211,7 +208,7 @@ pub enum BuildingRegisterFloorSilverPlanError {
 ///
 /// # Errors
 /// Returns `BuildingRegisterFloorSilverPlanError` when required lineage or source identity is
-/// empty, or when row JSON serialization fails while computing checksums.
+/// empty.
 pub fn normalize_building_register_floor_silver_rows(
     input: &BuildingRegisterFloorSilverRowsInput<'_>,
 ) -> Result<Vec<BuildingRegisterFloorSilverRow>, BuildingRegisterFloorSilverPlanError> {
@@ -228,7 +225,7 @@ pub fn normalize_building_register_floor_silver_rows(
 ///
 /// # Errors
 /// Returns `BuildingRegisterFloorSilverPlanError` when required lineage or source identity is
-/// empty, or when row JSON serialization fails while computing checksums.
+/// empty.
 pub fn normalize_building_register_floor_silver_rows_with_title_counts<
     S: std::hash::BuildHasher,
 >(
@@ -283,13 +280,13 @@ pub fn normalize_building_register_floor_silver_rows_with_title_counts<
     // Pass 3: build Silver rows from the (possibly resolved) results, each named by its natural
     // key. The batch must hold every row of a building, as the hub export's groups do.
     let occurrences = floor_key_occurrences(input.records)?;
-    input
+    Ok(input
         .records
         .iter()
         .zip(normalized.iter())
         .zip(occurrences)
         .map(|((record, per_row), occurrence)| build_silver_row(record, per_row, occurrence, input))
-        .collect()
+        .collect())
 }
 
 /// The provider's 층별개요 rows have no row key: a floor (`mgm_bldrgst_pk`, 층구분, 층번호) holds
@@ -344,15 +341,14 @@ fn raw_floor(record: &BuildingRegisterFloorSourceRow) -> RawBuildingRegisterFloo
 /// Builds a writer-neutral JSONL handoff from Silver building-register floor rows.
 ///
 /// # Errors
-/// Returns `BuildingRegisterFloorSilverPlanError` when a row has invalid required fields,
-/// checksum shape, or JSON serialization fails.
+/// Returns `BuildingRegisterFloorSilverPlanError` when a row has invalid required fields or JSON
+/// serialization fails.
 pub fn build_building_register_floor_silver_handoff(
     rows: &[BuildingRegisterFloorSilverRow],
 ) -> Result<BuildingRegisterFloorSilverHandoff, BuildingRegisterFloorSilverPlanError> {
     let mut quality_metrics = required_quality_metrics(&SILVER_BUILDING_REGISTER_FLOORS);
     quality_metrics.insert("row_count".to_owned(), rows.len() as u64);
     quality_metrics.insert("proposal_required_count".to_owned(), 0);
-    quality_metrics.insert("invalid_checksum_count".to_owned(), 0);
 
     let mut jsonl = String::new();
     let mut source_snapshot_ids = Vec::<String>::new();
@@ -386,8 +382,8 @@ fn build_silver_row(
     normalized: &NormalizedBuildingRegisterFloor,
     occurrence: u32,
     input: &BuildingRegisterFloorSilverRowsInput<'_>,
-) -> Result<BuildingRegisterFloorSilverRow, BuildingRegisterFloorSilverPlanError> {
-    let mut row = BuildingRegisterFloorSilverRow {
+) -> BuildingRegisterFloorSilverRow {
+    BuildingRegisterFloorSilverRow {
         floor_row_id: natural_row_identity(
             "building-register-floor",
             &floor_identity(record),
@@ -413,11 +409,7 @@ fn build_silver_row(
         valid_from_utc: input.valid_from_utc,
         valid_to_utc: None,
         ingested_at_utc: input.ingested_at_utc,
-        row_checksum_sha256: String::new(),
-    };
-    row.row_checksum_sha256 =
-        row_checksum(&row).map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
-    Ok(row)
+    }
 }
 
 /// Normalizes one data.go.kr building-register floor Bronze JSON payload into Silver rows.
@@ -473,16 +465,8 @@ fn validate_handoff_row(
         quality_metrics,
     );
     record_required_string_quality("bronze_object_key", &row.bronze_object_key, quality_metrics);
-    record_required_string_quality(
-        "row_checksum_sha256",
-        &row.row_checksum_sha256,
-        quality_metrics,
-    );
 
     if row.normalization_status == "proposal_required" {
         increment_metric(quality_metrics, "proposal_required_count");
-    }
-    if Sha256Hex::parse(&row.row_checksum_sha256).is_err() {
-        increment_metric(quality_metrics, "invalid_checksum_count");
     }
 }
