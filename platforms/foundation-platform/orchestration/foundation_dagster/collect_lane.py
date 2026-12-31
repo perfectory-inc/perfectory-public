@@ -285,6 +285,13 @@ def started_by_inputs(lane):
     return lane.get("started_by") == INPUTS
 
 
+def builds(lane):
+    """Whether the lane builds data from what was collected: what the contract's pause (dagster.automation.paused) and the
+    owner's approved rebuilds hold. A lane that asks a provider goes on under both, since what a provider takes down
+    meanwhile is never had; so does a backup (`management`)."""
+    return started_by_inputs(lane) and not lane.get("management")
+
+
 def code_version(lane, rebuild=None):
     """The lane's Dagster code version: the version of the Rust its command runs (code_versions.of: its
     entry modules' code and the CODE_VERSION its shared modules declare, baked by the release image) with the digest of

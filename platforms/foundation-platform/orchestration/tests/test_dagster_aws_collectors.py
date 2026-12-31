@@ -51,10 +51,17 @@ def switched(collect_lane, lanes):
             or granted.get(job_id, {}).get("select")}
 
 
-# The sensors of what keeps the platform itself, which the lanes' pause does not stop (instigators.job_status).
-JOB_SENSORS = {"audit_import_automation", "audit_digest_automation", "customer_photo_copy_automation",
-               "event_log_cleanup_automation",
-               "member_standing_automation", "privacy_erasure_automation"}
+def unheld(collect_lane):
+    """The sensors neither the data's pause nor the approved rebuilds stop (instigators.job_status): what keeps the
+    platform itself, and what asks the providers and reads whether they deliver."""
+    asks = {job: lane for job, lane in collect_lane.contract()["collect"]["lanes"].items()
+            if "beat" in lane and not collect_lane.started_by_inputs(lane)}
+    return {"audit_import_automation", "audit_digest_automation", "customer_photo_copy_automation",
+            "event_log_cleanup_automation", "member_standing_automation", "privacy_erasure_automation",
+            "source_delivery_automation", *(f"{job}_automation" for job in asks),
+            *(f"{job}_files_automation" for job, lane in asks.items() if "files" in lane)}
+
+
 # A failing step here runs once: the lanes' retry waits minutes (collect.step_retry); a test of the retry asks for it.
 ONE_ATTEMPT = {"max_retries": 0, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}
 RETRY_AT_ONCE = {"max_retries": 1, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}

@@ -1447,7 +1447,7 @@ def files_definitions(job_id, lane, platform, job_list):
 
     tags = collect_lane.files_run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(
-        f"{job_id}_files_automation", target=[key], run_tags=tags, default_status=instigators.default_status(platform),
+        f"{job_id}_files_automation", target=[key], run_tags=tags, default_status=instigators.lane_status(platform, lane),
         emit_backfills=per_run is not None,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts the new files of {job_id} once its plan added them, with its run's tags.")
