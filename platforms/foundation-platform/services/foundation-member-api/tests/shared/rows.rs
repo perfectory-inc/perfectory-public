@@ -81,6 +81,17 @@ pub async fn told_in_other_words(pool: &PgPool) -> TestResult<Vec<(String, Strin
     .await?)
 }
 
+/// What `member_id` was told became of their places, oldest first: the role after what gave them one.
+pub async fn told_of_places(pool: &PgPool, member_id: Uuid) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT concat_ws(' ', target_kind, detail->>'place', detail->>'role') FROM member.notification \
+         WHERE member_id = $1 AND kind = 'membership_changed' ORDER BY notification_id",
+    )
+    .bind(member_id)
+    .fetch_all(pool)
+    .await?)
+}
+
 /// The office numbered `number`, or the business whose workplace `number` is, made when there is none.
 pub async fn organization(pool: &PgPool, kind: Kind, number: &str) -> TestResult<Uuid> {
     let mut tx = pool.begin().await?;

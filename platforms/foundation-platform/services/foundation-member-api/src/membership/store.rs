@@ -1,4 +1,5 @@
-//! The store of places: the one door into `member.membership_version`, whose newest version is `member.membership`.
+//! The store of places: the one door into `member.membership_version`, whose newest version is `member.membership`. It
+//! tells a member of each change of theirs that another made.
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -66,6 +67,49 @@ pub struct NewPlace<'a> {
     pub claim_id: Option<Uuid>,
     /// Who puts them there.
     pub by: By<'a>,
+}
+
+/// What became of a place, as its member is told (contract `Notification.detail.place`); none when they made the change
+/// themself, or are told of it as another thing: a claim's decision, or the representative who came for them.
+fn told(change: Change, by: By<'_>, member_id: Uuid) -> Option<&'static str> {
+    match (change, by) {
+        (_, By::Member(by)) if by == member_id => None,
+        (
+            Change::Listed(_)
+            | Change::End(EndedReason::Resigned | EndedReason::Replaced | EndedReason::MemberLeft),
+            _,
+        ) => None,
+        (Change::Role(_), _) => Some("role_set"),
+        (Change::End(EndedReason::OrganizationClosed), _) => Some("closed"),
+        (Change::End(EndedReason::Removed), By::Member(_)) => Some("removed_by_representative"),
+        (Change::End(EndedReason::Removed), By::Staff { .. }) => Some("removed_by_staff"),
+        // The day's check removes the one kind: a broker's office in as another business.
+        (Change::End(EndedReason::Removed), By::Service) => Some("broker_office"),
+    }
+}
+
+/// Tells `member_id` what became of their place in `organization_id`, with their role in it when that is the news.
+async fn tell(
+    tx: &mut PgConnection,
+    organization_id: Uuid,
+    member_id: Uuid,
+    became: &str,
+    role: Option<Role>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
+         SELECT $1, $2, 'membership_changed', kind, organization_id::text, \
+                jsonb_strip_nulls(jsonb_build_object('place', $4::text, 'role', $5::text)) \
+         FROM member.organization WHERE organization_id = $3",
+    )
+    .bind(Uuid::now_v7())
+    .bind(member_id)
+    .bind(organization_id)
+    .bind(became)
+    .bind(role)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ())
 }
 
 /// Holds `member_id`'s places and papers still until the transaction ends: one member's change one at a time.
@@ -223,6 +267,11 @@ pub async fn join(
         }),
     )
     .await?;
+    // A claim's own decision tells of the place it gives.
+    if place.claim_id.is_none() && matches!(place.by, By::Staff { .. }) {
+        let role = Some(place.role);
+        tell(tx, place.organization_id, place.member_id, "joined", role).await?;
+    }
     Ok(Ok(()))
 }
 
@@ -294,6 +343,9 @@ pub async fn change(
         ),
     };
     audit(tx, action, &by.actor(), &member_id.to_string(), &after).await?;
+    if let Some(became) = told(change, by, member_id) {
+        tell(tx, organization_id, member_id, became, role).await?;
+    }
     Ok(true)
 }
 

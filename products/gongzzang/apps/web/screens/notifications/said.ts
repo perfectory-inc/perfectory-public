@@ -21,6 +21,7 @@ const ICONS: Record<Kind, IconName> = {
   posting_restricted: "lock",
   business_taken_over: "factory",
   business_number_merged: "factory",
+  membership_changed: "person",
   business_claim_approved: "factory",
   business_claim_refused: "warning",
   deal_request_received: "search",
@@ -60,6 +61,7 @@ const CASES: Partial<Record<Kind, (detail: Detail) => string | false | undefined
   listing_removed: ({ told }) => told && "told",
   listing_given_back: returned,
   listing_restored: returned,
+  membership_changed: ({ place }) => place,
   listing_asked: ({ count }) => count !== undefined && "many",
   listing_lapsed: ({ count }) => count !== undefined && "many",
   // `reason` 만 있는 옛 알림은 신고한 사람이 고른 것이라 막은 이유로 말하지 않아요.
@@ -85,31 +87,38 @@ export function useSaid(): (one: Notification) => {
 } {
   const t = useTranslations("notifications.said");
   const words = useTranslations("listings.values.Category");
+  const roleOf = useTranslations("business.role");
   const inquiry = useInquiryAddress();
   /** 어느 매물인지: 「가상동 603 공장」. */
   const whichOf = ({ address, category = "" }: Detail) =>
     address && [address, wordOf(words, category)].filter(Boolean).join(" ");
-  const noteOf = (kind: Kind, detail: Detail) => {
+  const noteOf = (kind: Kind, detail: Detail, target: string) => {
     const said = `${kind}.${caseOf(kind, detail)}`;
     const values = {
       reason: reasonOf(detail),
       until: detail.until ? formatDay(detail.until) : "",
       told: detail.told ?? "",
       count: detail.count ?? 0,
+      role: wordOf(roleOf, `${target}.${detail.role}`) ?? "",
     };
     const note = wordOf(t, said, values) ?? t(`${kind}.plain`, values);
     // 문의를 받지 않을 때 문의하라고 하면 갈 곳이 없어요.
     const object = kind === "listing_taken_down" && inquiry && t(`${kind}.object`);
     return [whichOf(detail), [note, object].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
   };
-  return ({ kind, detail }) =>
+  return ({ kind, detail, target_kind }) =>
     kind in ICONS
-      ? { icon: ICONS[kind], title: t(`${kind}.title`), note: noteOf(kind, detail ?? {}) }
+      ? {
+          icon: ICONS[kind],
+          title: t(`${kind}.title`),
+          note: noteOf(kind, detail ?? {}, target_kind),
+        }
       : { icon: "bell", title: t("unknown"), note: undefined };
 }
 
 /** 누르면 갈 곳. 모두가 보는 매물만 손님의 화면으로, 나머지는 고칠 수 있는 자리로 가요. */
 export function placeOf({ kind, detail, target_kind, target_id }: Notification): string | null {
+  if (kind === "membership_changed") return ROUTES.me.business;
   switch (target_kind) {
     case "business_claim":
       return ROUTES.me.business;
