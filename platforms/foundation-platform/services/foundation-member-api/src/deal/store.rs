@@ -21,6 +21,7 @@ pub(crate) use crate::erasure::lock;
 use crate::{
     audit, conversation,
     organization::{self, notice::BrokerageNotice},
+    tell::News,
 };
 
 /// How many owners' numbers an agent may be given in a day: past what a person calls.
@@ -633,13 +634,12 @@ pub async fn tell_a_seller_withdraws(
     only: Option<Uuid>,
 ) -> sqlx::Result<()> {
     lock(tx, member_id).await?;
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), m.member_id, 'deal_seller_withdrew', 'deal_request', r.request_id::text \
+    sqlx::query(&News::DealSellerWithdrew.sql(
+        "SELECT NULL, m.member_id, r.request_id, NULL \
            FROM member.deal_request r JOIN listing.entrusted e USING (request_id) \
            JOIN member.membership_current m ON m.organization_id = e.organization_id \
           WHERE NOT e.ended AND r.member_id = $1 AND r.status <> 'ended' AND ($2::uuid IS NULL OR r.request_id = $2)",
-    )
+    ))
     .bind(member_id)
     .bind(only)
     .execute(tx)
@@ -913,7 +913,7 @@ pub async fn wrote_to_owner(
                 ..Step::of("answered", Actor::Member)
             };
             record(tx, request_id, &step).await?;
-            tell_brokerage(tx, "deal_answered", request_id).await?;
+            tell_brokerage(tx, News::DealAnswered, request_id).await?;
         }
     }
     Ok(())
@@ -944,8 +944,8 @@ pub async fn stopped(
             ..Step::of("seller_refused", Actor::System)
         };
         record(tx, request_id, &step).await?;
-        tell_member(tx, "deal_seller_refused", request_id).await?;
-        tell_brokerage(tx, "deal_seller_refused", request_id).await?;
+        tell_member(tx, News::DealSellerRefused, request_id).await?;
+        tell_brokerage(tx, News::DealSellerRefused, request_id).await?;
     }
     Ok(())
 }
@@ -994,34 +994,32 @@ pub async fn seen(tx: &mut PgConnection, member_id: Uuid, request_id: Uuid) -> s
 /// # Errors
 /// The store cannot be written.
 pub async fn tell_to_agree_again(pool: &PgPool) -> sqlx::Result<u64> {
-    let told = sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT md5(r.request_id || ':' || b.version || ':' || t.terms_id)::uuid, r.member_id, 'deal_must_agree_again', \
-                'deal_request', r.request_id::text \
+    let told = sqlx::query(&News::DealMustAgreeAgain.sql(
+        "SELECT md5(r.request_id || ':' || b.version || ':' || t.terms_id)::uuid, r.member_id, r.request_id, NULL \
          FROM member.deal_request r JOIN member.deal_again USING (request_id) CROSS JOIN member.deal_brokerage b \
          JOIN member.consent_terms_current t ON t.kind = 'third_party' \
-         WHERE r.status <> 'ended' ON CONFLICT DO NOTHING",
-    )
+         WHERE r.status <> 'ended'",
+    ))
     .execute(pool)
     .await?;
     Ok(told.rows_affected())
 }
 
-/// Tells `request_id`'s member `kind`, once while they have not read it: five listings sent in a row are one piece of news.
+/// Tells `request_id`'s member `news`.
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn tell_member(tx: &mut PgConnection, kind: &str, request_id: Uuid) -> sqlx::Result<()> {
+pub async fn tell_member(tx: &mut PgConnection, news: News, request_id: Uuid) -> sqlx::Result<()> {
     tell(
         tx,
-        kind,
+        news,
         request_id,
-        "SELECT member_id FROM member.deal_request WHERE request_id = $2",
+        "SELECT NULL, member_id, request_id, NULL FROM member.deal_request WHERE request_id = $1",
     )
     .await
 }
 
-/// Tells everyone in the brokerage that has `request_id` of `kind`, while it is the one that takes requests.
+/// Tells everyone in the brokerage that has `request_id` of `news`, while it is the one that takes requests.
 ///
 /// Staff accounts and members are not joined, so no one is picked out, and an agent who left takes no news with them.
 ///
@@ -1029,31 +1027,25 @@ pub async fn tell_member(tx: &mut PgConnection, kind: &str, request_id: Uuid) ->
 /// The store cannot be written.
 pub async fn tell_brokerage(
     tx: &mut PgConnection,
-    kind: &str,
+    news: News,
     request_id: Uuid,
 ) -> sqlx::Result<()> {
     tell(
         tx,
-        kind,
+        news,
         request_id,
-        "SELECT m.member_id FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
-         JOIN member.deal_brokerage USING (organization_id) JOIN member.membership_current m USING (organization_id) WHERE r.request_id = $2",
+        "SELECT NULL, m.member_id, r.request_id, NULL FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
+         JOIN member.deal_brokerage USING (organization_id) JOIN member.membership_current m USING (organization_id) WHERE r.request_id = $1",
     )
     .await
 }
 
 /// Tells the members `whom` selects.
-async fn tell(tx: &mut PgConnection, kind: &str, request_id: Uuid, whom: &str) -> sqlx::Result<()> {
-    sqlx::query(&format!(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), whom.member_id, $1, 'deal_request', $2::text FROM ({whom}) whom \
-         WHERE NOT EXISTS (SELECT FROM member.notification n WHERE n.member_id = whom.member_id AND n.kind = $1 \
-             AND n.target_id = $2::text AND n.read_at IS NULL)"
-    ))
-    .bind(kind)
-    .bind(request_id)
-    .execute(tx)
-    .await?;
+async fn tell(tx: &mut PgConnection, news: News, request_id: Uuid, whom: &str) -> sqlx::Result<()> {
+    sqlx::query(&news.sql(whom))
+        .bind(request_id)
+        .execute(tx)
+        .await?;
     Ok(())
 }
 

@@ -23,7 +23,7 @@ use super::{
     Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy, Purpose, Said, Side,
     Status, Words,
 };
-use crate::{refusal::Reason, staff::evidence, vault::Vault, Answer, AppState};
+use crate::{refusal::Reason, staff::evidence, tell::News, vault::Vault, Answer, AppState};
 
 /// The most steps shown of a request.
 const MOST_STEPS: i64 = 200;
@@ -626,7 +626,7 @@ pub(crate) async fn send(
             ..Step::of("sent", Actor::Staff(&caller.staff_id))
         };
         store::record(&mut tx, request_id, &step).await?;
-        store::tell_member(&mut tx, "deal_listing_sent", request_id).await?;
+        store::tell_member(&mut tx, News::DealListingSent, request_id).await?;
         office::tell_sent(&mut tx, request_id, listing_id).await?;
     }
     commit(tx).await?;

@@ -28,3 +28,18 @@ rules:
         - /platforms/foundation-platform/services/foundation-member-api/src/**/*.rs
         - /tools/semgrep/rules/services-ask-through-the-shell.rs
     pattern-regex: \.commit\(\)
+
+  # Whom a member's notifications go to, what they say and when they are told again are one table.
+  - id: members-are-told-in-one-place
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This tells a member beside the table of news. Give the news a line in foundation-member-api's src/tell.rs and tell
+      it with `News::sql` or `News::tell`.
+    paths:
+      include:
+        - /platforms/foundation-platform/services/**/src/**/*.rs
+        - /tools/semgrep/rules/services-ask-through-the-shell.rs
+      exclude:
+        - /platforms/foundation-platform/services/foundation-member-api/src/tell.rs
+    pattern-regex: INSERT INTO member\.notification\b

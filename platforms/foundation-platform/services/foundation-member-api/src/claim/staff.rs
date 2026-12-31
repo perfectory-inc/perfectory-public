@@ -25,6 +25,7 @@ use crate::{
     organization::{self, Kind, Organization},
     refusal::Reason,
     staff::evidence,
+    tell::News,
     Answer, AppState,
 };
 
@@ -382,7 +383,7 @@ pub(super) async fn decide(
                 places::change(&mut tx, organization_id, claim.member_id, end, by).await?;
             }
             let to = Move::Refuse(order.reason);
-            (to, seen.asked, "business_claim_refused")
+            (to, seen.asked, News::BusinessClaimRefused)
         }
         StaffDecision::Approve(approval) => {
             // Nothing stands for its values but the certificate staff look at.
@@ -418,7 +419,7 @@ pub(super) async fn decide(
             // Whom this approval does not end is looked at by their own claim.
             review(&mut tx, organization_id, &earlier, &kept).await?;
             let to = Move::Join(organization_id);
-            (to, kept, "business_claim_approved")
+            (to, kept, News::BusinessClaimApproved)
         }
     };
     let basis = Basis {
@@ -429,15 +430,9 @@ pub(super) async fn decide(
     if !store::decide(&mut tx, claim_id, to, &basis, by).await? {
         return Err(Reason::ClaimNotWaiting.into());
     }
-    store::tell(
-        &mut tx,
-        claim.member_id,
-        told,
-        ("business_claim", claim_id),
-        None,
-    )
-    .await
-    .context("the member could not be told")?;
+    told.tell(&mut tx, claim.member_id, claim_id, None)
+        .await
+        .context("the member could not be told")?;
     commit(tx).await?;
     Ok(())
 }

@@ -523,7 +523,9 @@ impl Places {
             return Ok(None);
         };
         let url = format!("{}{pnu}", self.parcels);
-        let document = self.read::<ParcelDocument>(&self.documents, &url, edition).await?;
+        let document = self
+            .read::<ParcelDocument>(&self.documents, &url, edition)
+            .await?;
         Ok(Some((
             pnu,
             document.and_then(|document| document.area_m2()),

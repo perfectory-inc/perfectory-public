@@ -38,7 +38,9 @@ use crate::{
     },
     nts::{BusinessStatus, NtsRegistry, Registered, NTS_STATUS_URL, STATUS_BATCH},
     organization::{Kind, Standing, Workplace, WorkplaceStanding},
-    place, AppState, Queries,
+    place,
+    tell::News,
+    AppState, Queries,
 };
 
 /// The settings of a standing run.
@@ -400,14 +402,11 @@ async fn ask_all(
 /// Tells everyone in the business that its number was closed into its head office's, by which to join again: once, on
 /// whichever day they are first in it.
 async fn tell_merged(tx: &mut PgConnection, organization_id: Uuid) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT md5($1::uuid || ':merged:' || m.member_id)::uuid, m.member_id, 'business_number_merged', 'business', $1::uuid::text \
+    sqlx::query(&News::BusinessNumberMerged.sql(
+        "SELECT md5(m.organization_id || ':merged:' || m.member_id)::uuid, m.member_id, m.organization_id, NULL \
          FROM member.membership_current m JOIN member.acting_member a USING (member_id) \
-         WHERE m.organization_id = $1::uuid \
-           AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-         ON CONFLICT DO NOTHING",
-    )
+         WHERE m.organization_id = $1",
+    ))
     .bind(organization_id)
     .execute(tx)
     .await

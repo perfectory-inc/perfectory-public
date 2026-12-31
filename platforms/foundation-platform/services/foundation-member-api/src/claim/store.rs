@@ -15,6 +15,7 @@ use crate::{
     membership::store::By,
     organization::{is_corporation, Kind},
     place,
+    tell::News,
 };
 
 /// The column a claim's 대표's name is sealed to.
@@ -1024,37 +1025,11 @@ pub async fn tell_decided(
     to: Move,
     verified_by: &str,
 ) -> sqlx::Result<()> {
-    let kind = match to {
-        Move::Join(_) => "business_claim_approved",
-        Move::Refuse(_) => "business_claim_refused",
+    let news = match to {
+        Move::Join(_) => News::BusinessClaimApproved,
+        Move::Refuse(_) => News::BusinessClaimRefused,
         Move::Wait(_) | Move::Review(_) => return Ok(()),
     };
     let detail = Some(json!({ "verified_by": verified_by }));
-    tell(tx, member_id, kind, ("business_claim", claim_id), detail).await
-}
-
-/// Tells `member_id` of a claim of theirs or of a business they were in.
-///
-/// # Errors
-/// The store cannot be written.
-pub async fn tell(
-    tx: &mut PgConnection,
-    member_id: Uuid,
-    kind: &str,
-    (target_kind, target_id): (&str, Uuid),
-    detail: Option<serde_json::Value>,
-) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(Uuid::now_v7())
-    .bind(member_id)
-    .bind(kind)
-    .bind(target_kind)
-    .bind(target_id.to_string())
-    .bind(detail)
-    .execute(&mut *tx)
-    .await
-    .map(|_| ())
+    news.tell(tx, member_id, claim_id, detail).await
 }
