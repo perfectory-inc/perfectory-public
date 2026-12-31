@@ -30,9 +30,9 @@ trap 'rm -rf "$work" 2>/dev/null || true' EXIT
 
 # The location image's own base, read from Dockerfile.aws so the two cannot drift.
 dagster_dir=platforms/foundation-platform/orchestration/deploy
-base="$(sed -n 's/^FROM \(python:[^ ]*\)$/\1/p' "$dagster_dir/Dockerfile.aws" | tail -1)"
+base="$(sed -n 's/^FROM \(python:[^ ]*\) AS packages$/\1/p' "$dagster_dir/Dockerfile.aws")"
 if [ -z "$base" ]; then
-  echo "foundation-dagster-aws: no final python base in $dagster_dir/Dockerfile.aws" >&2
+  echo "foundation-dagster-aws: no python base its packages stand on in $dagster_dir/Dockerfile.aws" >&2
   exit 1
 fi
 # The code server's health check, run by its test: the copy Dockerfile.aws makes.
