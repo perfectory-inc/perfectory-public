@@ -1226,7 +1226,7 @@ fn rows_stream_as_json_objects_and_a_refusal_stops_the_read() -> anyhow::Result<
     Ok(())
 }
 
-/// The industrial-complex Silver load (`load-industrial-complex-silver`): the stage's
+/// The industrial-complex Silver load (`run-industrial-complex-silver`): the stage's
 /// rows of a synthetic export are the first append into the empty table of the contract, its two
 /// decimal columns included, recorded under the export's input objects.
 #[tokio::test(flavor = "multi_thread")]

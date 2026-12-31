@@ -717,25 +717,6 @@ fn juso_silver_handoff_commands_are_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn industrial_complex_silver_commands_are_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "plan-industrial-complex-silver-inputs"
-        ])?,
-        Command::PlanIndustrialComplexSilverInputs
-    );
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-industrial-complex-silver"
-        ])?,
-        Command::LoadIndustrialComplexSilver
-    );
-    Ok(())
-}
-
-#[test]
 fn check_lakehouse_catalog_writes_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
