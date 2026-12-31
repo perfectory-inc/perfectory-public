@@ -2,9 +2,9 @@
 //! 부속지번 together. A building register names the parcels its building stands on; each parcel's own record keeps
 //! its own area.
 //!
-//! The rule is one SQL file (`datasets/by-pnu/sub-parcels/building_site.sql`). This route reads what it needs of the
-//! served documents and the registry copy, and runs it. A document that could not be read is a 503, never a lot
-//! nobody knows of: whoever keeps the answer would keep a passing failure.
+//! The rule is one function ([`sites_of`]) over what this route reads of the served documents and the registry copy. A
+//! document that could not be read is a 503, never a lot nobody knows of: whoever keeps the answer would keep a passing
+//! failure.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,7 +12,6 @@ use std::{
     time::Duration,
 };
 
-use anyhow::Context as _;
 use axum::{
     extract::{Path, State},
     http::StatusCode,
@@ -29,8 +28,6 @@ use crate::{
     AppState,
 };
 
-/// The one definition of a building's land.
-const BUILDING_SITE: &str = include_str!("../../../datasets/by-pnu/sub-parcels/building_site.sql");
 /// The register that tells the plot of a whole site.
 const RECAP: &str = "총괄표제부";
 /// The served documents read, by the lane's kind; the parcel's own has none.
@@ -143,15 +140,11 @@ pub async fn building_sites(
         .map_err(|error| unread(&error))?;
 
     let area_m2 = facts.lots.get(&pnu).and_then(ParcelDocument::area_m2);
-    let sites = with_copy(&state, move |_, connection| {
-        sites_of(connection, &facts, &places)
-    })
-    .await?;
     Ok(Json(BuildingSites {
         pnu,
         place_id,
         area_m2,
-        sites,
+        sites: sites_of(&facts, &places),
     }))
 }
 
@@ -298,7 +291,7 @@ struct Link {
     attached_pnu: Option<String>,
 }
 
-/// What `building_site.sql` reads.
+/// What the land of a building is worked out from, all by today's PNUs.
 #[derive(Debug, Default)]
 struct Facts {
     links: Vec<Link>,
@@ -525,93 +518,379 @@ fn held_today(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Runs the one definition over `facts`, on the request's own connection.
-fn sites_of(
-    connection: &duckdb::Connection,
-    facts: &Facts,
-    places: &BTreeMap<String, String>,
-) -> anyhow::Result<Vec<BuildingSite>> {
-    if facts.links.is_empty() {
-        return Ok(Vec::new());
-    }
-    connection.execute_batch(
-        "CREATE TEMP TABLE site_links (mgmt_key VARCHAR, register_kind_name VARCHAR, site_pnu VARCHAR, attached_pnu VARCHAR); \
-         CREATE TEMP TABLE site_cut (site_pnu VARCHAR); \
-         CREATE TEMP TABLE site_lots (pnu VARCHAR, live BOOLEAN, registry_gone BOOLEAN, area_m2 DECIMAL(18, 3)); \
-         CREATE TEMP TABLE site_merges (pnu VARCHAR, reason VARCHAR); \
-         CREATE TEMP TABLE site_recaps (site_pnu VARCHAR, plot_area_m2 DECIMAL(18, 3)); \
-         BEGIN;",
-    )?;
-    let mut links = connection.prepare("INSERT INTO site_links VALUES (?, ?, ?, ?)")?;
+/// The land of each register of `facts`: its 대지 and the 부속지번 it names, each parcel once, and their area. By the
+/// register and its 대지, those without one last; `places` are the parcels' places by PNU.
+///
+/// The one definition. A merged parcel is part of another one already, so it counts for nothing. That is all a sentence
+/// is read for: no history is linked by it. A parcel no record explains leaves the area empty, never short.
+fn sites_of(facts: &Facts, places: &BTreeMap<String, String>) -> Vec<BuildingSite> {
+    let mut registers: BTreeMap<_, Vec<&Link>> = BTreeMap::new();
     for link in &facts.links {
-        links.execute(duckdb::params![
-            link.mgmt_key,
-            link.register_kind_name,
-            link.site_pnu,
-            link.attached_pnu
-        ])?;
+        let (key, site) = (&link.mgmt_key, &link.site_pnu);
+        let register = (key.is_none(), key, site.is_none(), site);
+        registers.entry(register).or_default().push(link);
     }
-    let mut cut = connection.prepare("INSERT INTO site_cut VALUES (?)")?;
-    for pnu in &facts.cut {
-        cut.execute([pnu])?;
+    registers
+        .into_values()
+        .filter_map(|links| site_of(facts, &links, places))
+        .collect()
+}
+
+/// The land of the one register `links` are of, if they name a parcel.
+fn site_of(
+    facts: &Facts,
+    links: &[&Link],
+    places: &BTreeMap<String, String>,
+) -> Option<BuildingSite> {
+    let site = links.first()?.site_pnu.as_deref();
+    let attached: BTreeSet<&str> = links
+        .iter()
+        .filter_map(|link| link.attached_pnu.as_deref())
+        .filter(|pnu| Some(*pnu) != site)
+        .collect();
+    let named: Vec<(&str, &str)> = site
+        .map(|pnu| (pnu, "site"))
+        .into_iter()
+        .chain(attached.into_iter().map(|pnu| (pnu, "attached")))
+        .collect();
+    let merged: BTreeSet<String> = named
+        .iter()
+        .flat_map(|(pnu, _)| facts.merged_into(pnu))
+        .collect();
+    let lots: Vec<SiteLot> = named
+        .into_iter()
+        .map(|(pnu, role)| {
+            let (state, gone_by) = if facts.lots.contains_key(pnu) {
+                ("live", None)
+            } else if facts.gone.contains(pnu) {
+                ("gone", Some("registry"))
+            } else if merged.contains(pnu) {
+                ("gone", Some("merger"))
+            } else {
+                ("unknown", None)
+            };
+            SiteLot {
+                pnu: pnu.to_owned(),
+                place_id: places.get(pnu).cloned(),
+                role: role.to_owned(),
+                state: state.to_owned(),
+                gone_by: gone_by.map(str::to_owned),
+                area_m2: facts
+                    .lots
+                    .get(pnu)
+                    .and_then(ParcelDocument::area_m2)
+                    .and_then(told),
+            }
+        })
+        .collect();
+    if lots.is_empty() {
+        return None;
     }
-    let mut lots = connection.prepare("INSERT INTO site_lots VALUES (?, ?, ?, ?)")?;
-    let mut merges = connection.prepare("INSERT INTO site_merges VALUES (?, ?)")?;
-    for pnu in facts.pnus() {
-        let document = facts.lots.get(pnu);
-        lots.execute(duckdb::params![
-            pnu,
-            document.is_some(),
-            facts.gone.contains(pnu),
-            document.and_then(ParcelDocument::area_m2)
-        ])?;
-        for transfer in document
+    let unnamed = |link: &&Link| link.site_pnu.is_none() || link.attached_pnu.is_none();
+    let reason = if site.is_some_and(|pnu| facts.cut.contains(pnu)) {
+        Some("truncated")
+    } else if links.iter().any(unnamed) {
+        Some("lot_without_pnu")
+    } else if lots.iter().any(|lot| lot.state == "unknown") {
+        Some("lot_unknown")
+    } else if lots
+        .iter()
+        .any(|lot| lot.state == "live" && lot.area_m2.is_none())
+    {
+        Some("lot_without_area")
+    } else {
+        None
+    };
+    let whole = lots.iter().filter_map(|lot| lot.area_m2).map(thousandths);
+    let kind = links
+        .iter()
+        .filter_map(|link| link.register_kind_name.as_deref())
+        .min();
+    Some(BuildingSite {
+        mgmt_key: links.first()?.mgmt_key.clone(),
+        register_kind_name: kind.map(str::to_owned),
+        site_pnu: site.map(str::to_owned),
+        land_area_m2: whole
+            .reduce(|sum, area| sum + area)
+            .filter(|_| reason.is_none())
+            .map(|sum| sum / 1000.0),
+        land_area_unknown_reason: reason.map(str::to_owned),
+        register_plot_area_m2: site
+            .filter(|_| kind == Some(RECAP))
+            .and_then(|pnu| facts.plot_of(pnu)),
+        lots,
+    })
+}
+
+/// An area in whole thousandths of a square metre: what the ledgers write is told to those, and a sum of them is exact.
+fn thousandths(area_m2: f64) -> f64 {
+    (area_m2 * 1000.0).round()
+}
+
+/// An area as it is told, when it is one.
+fn told(area_m2: f64) -> Option<f64> {
+    let area = thousandths(area_m2);
+    (area > 0.0).then_some(area / 1000.0)
+}
+
+impl Facts {
+    /// The parcels the 합병 sentences of the standing parcel `pnu` name, in its own 법정동 ("12-3, 산 4번과 합병"); one
+    /// of another form names none.
+    fn merged_into<'a>(&'a self, pnu: &'a str) -> impl Iterator<Item = String> + 'a {
+        self.lots
+            .get(pnu)
             .and_then(|document| document.transfer_history.as_deref())
             .unwrap_or_default()
-        {
-            if transfer.reason_code.as_deref() == Some("30") {
-                merges.execute(duckdb::params![pnu, transfer.reason])?;
-            }
-        }
+            .iter()
+            .filter(|transfer| transfer.reason_code.as_deref() == Some("30"))
+            .filter_map(|transfer| transfer.reason.as_deref()?.trim().strip_suffix("번과 합병"))
+            .flat_map(|numbers| numbers.split(','))
+            .filter_map(|number| numbered(legal_dong_of(pnu), number.trim()))
     }
-    let mut recaps =
-        connection.prepare("INSERT INTO site_recaps VALUES (?, TRY_CAST(? AS DECIMAL(18, 3)))")?;
-    for (pnu, document) in &facts.recaps {
-        for record in &document.register_masters.records {
-            recaps.execute(duckdb::params![pnu, record.plot_area_m2])?;
-        }
-    }
-    connection.execute_batch("COMMIT;")?;
 
-    let mut statement = connection.prepare(BUILDING_SITE)?;
-    let mut rows = statement.query([])?;
-    let mut sites: Vec<BuildingSite> = Vec::new();
-    while let Some(row) = rows.next()? {
-        let site = BuildingSite {
-            mgmt_key: row.get(0)?,
-            register_kind_name: row.get(1)?,
-            site_pnu: row.get(2)?,
-            land_area_m2: row.get(3)?,
-            land_area_unknown_reason: row.get(4)?,
-            register_plot_area_m2: row.get(5)?,
-            lots: Vec::new(),
+    /// The plot area the 총괄표제부 on `site` writes. It is told by its parcel, so two on one parcel name neither.
+    fn plot_of(&self, site: &str) -> Option<f64> {
+        let [record] = self.recaps.get(site)?.register_masters.records.as_slice() else {
+            return None;
         };
-        // A register's rows come together.
-        if !sites
-            .last()
-            .is_some_and(|last| last.mgmt_key == site.mgmt_key && last.site_pnu == site.site_pnu)
-        {
-            sites.push(site);
-        }
-        let pnu: String = row.get(6)?;
-        sites.last_mut().context("no site")?.lots.push(SiteLot {
-            place_id: places.get(&pnu).cloned(),
-            pnu,
-            role: row.get(7)?,
-            state: row.get(8)?,
-            gone_by: row.get(9)?,
-            area_m2: row.get(10)?,
-        });
+        told(record.plot_area_m2.as_deref()?.trim().parse().ok()?)
     }
-    Ok(sites)
+}
+
+/// The PNU of the lot written `number` ("12-3", "산 4") in the 법정동 `dong`.
+fn numbered(dong: &str, number: &str) -> Option<String> {
+    let (ledger, number) = number
+        .strip_prefix('산')
+        .map_or(('1', number), |rest| ('2', rest));
+    let number = number.strip_prefix(' ').unwrap_or(number);
+    let (main, sub) = number.split_once('-').unwrap_or((number, "0"));
+    [main, sub]
+        .iter()
+        .all(|part| (1..=4).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("{dong}{ledger}{main:0>4}{sub:0>4}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DONG: &str = "9999910101";
+
+    /// The parcel of 본번 `main` in a synthetic 동.
+    fn lot(main: u32) -> String {
+        format!("{DONG}1{main:04}0000")
+    }
+
+    /// The register `key` under the 대지 `site` names `attached`.
+    fn link(key: &str, site: Option<u32>, attached: Option<u32>) -> Link {
+        Link {
+            mgmt_key: Some(key.to_owned()),
+            register_kind_name: Some(RECAP.to_owned()),
+            site_pnu: site.map(lot),
+            attached_pnu: attached.map(lot),
+        }
+    }
+
+    /// A parcel standing today, its area by the land ledger and the sentences of its 합병.
+    fn standing(main: u32, area_m2: f64, merged: &[&str]) -> (String, ParcelDocument) {
+        let merged = merged.iter().map(|reason| Transfer {
+            reason_code: Some("30".to_owned()),
+            reason: Some((*reason).to_owned()),
+        });
+        let document = ParcelDocument {
+            characteristics: Some(Ledger {
+                area_m2: Some(area_m2),
+            }),
+            forest_ledger: None,
+            transfer_history: Some(merged.collect()),
+        };
+        (lot(main), document)
+    }
+
+    /// Each register of `facts`: its lots' numbers and states, its area, and why there is none.
+    fn sites(facts: &Facts) -> Vec<(Vec<String>, Option<f64>, Option<String>)> {
+        sites_of(facts, &BTreeMap::new())
+            .into_iter()
+            .map(|site| {
+                let lots = site.lots.iter().map(|lot| {
+                    let by = lot.gone_by.as_deref().unwrap_or("-");
+                    format!("{} {} {} {by}", &lot.pnu[10..], lot.role, lot.state)
+                });
+                (
+                    lots.collect(),
+                    site.land_area_m2,
+                    site.land_area_unknown_reason,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_register_counts_each_of_its_parcels_once_and_exactly() {
+        let facts = Facts {
+            links: vec![
+                link("K1", Some(5), Some(2)),
+                link("K1", Some(5), Some(1)),
+                link("K1", Some(5), Some(2)),
+                link("K1", Some(5), Some(5)),
+            ],
+            lots: [
+                standing(5, 0.1, &[]),
+                standing(1, 0.2, &[]),
+                standing(2, 0.4, &[]),
+            ]
+            .into(),
+            ..Facts::default()
+        };
+        let lots = [
+            "100050000 site live -",
+            "100010000 attached live -",
+            "100020000 attached live -",
+        ];
+        assert_eq!(
+            sites(&facts),
+            [(lots.map(str::to_owned).to_vec(), Some(0.7), None)]
+        );
+    }
+
+    /// A sentence takes the lots it names out of its own register, where their number is of its own 동, and no other.
+    #[test]
+    fn a_merged_parcel_counts_for_nothing_in_the_register_it_was_merged_in() {
+        let said = |sentence: &str, named: &str| {
+            let facts = Facts {
+                links: vec![
+                    Link {
+                        attached_pnu: Some(format!("{DONG}{named}")),
+                        ..link("K1", Some(1), None)
+                    },
+                    Link {
+                        attached_pnu: Some(format!("{DONG}{named}")),
+                        ..link("K2", Some(2), None)
+                    },
+                ],
+                lots: [standing(1, 10.0, &[sentence]), standing(2, 5.0, &[])].into(),
+                ..Facts::default()
+            };
+            let [(first, area, _), (second, _, unknown)] = &sites(&facts)[..] else {
+                panic!("two registers");
+            };
+            assert_eq!(second[1], format!("{named} attached unknown -"));
+            assert_eq!(unknown.as_deref(), Some("lot_unknown"));
+            (first[1] == format!("{named} attached gone merger")).then_some(*area)
+        };
+        for (sentence, named) in [
+            ("4번과 합병", "100040000"),
+            (" 12-3, 산 4번과 합병 ", "100120003"),
+            ("12-3, 산 4번과 합병", "200040000"),
+            ("12-3 ,산4 번과 합병", "200040000"),
+        ] {
+            assert_eq!(said(sentence, named), Some(Some(10.0)), "{sentence}");
+        }
+        for (sentence, named) in [
+            ("4번에서 분할", "100040000"),
+            ("4번과 합병되어 말소", "100040000"),
+            ("산 4번과 합병", "100040000"),
+            ("4-1번과 합병", "100040000"),
+            ("12345번과 합병", "123450000"),
+            ("4-번과 합병", "100040000"),
+        ] {
+            assert_eq!(said(sentence, named), None, "{sentence}");
+        }
+    }
+
+    #[test]
+    fn an_area_that_is_not_whole_is_told_by_its_first_reason() {
+        let mut facts = Facts {
+            links: vec![
+                link("K1", Some(1), Some(2)),
+                link("K1", Some(1), Some(3)),
+                link("K1", Some(1), None),
+            ],
+            cut: [lot(1)].into(),
+            lots: [standing(1, 10.0, &[]), standing(2, 0.0, &[])].into(),
+            ..Facts::default()
+        };
+        let mut reason = |change: fn(&mut Facts)| {
+            change(&mut facts);
+            let (_, area, reason) = sites(&facts).remove(0);
+            (area, reason.unwrap_or_default())
+        };
+        assert_eq!(reason(|_| ()), (None, "truncated".to_owned()));
+        assert_eq!(
+            reason(|facts| facts.cut.clear()),
+            (None, "lot_without_pnu".to_owned())
+        );
+        assert_eq!(
+            reason(|facts| drop(facts.links.pop())),
+            (None, "lot_unknown".to_owned())
+        );
+        assert_eq!(
+            reason(|facts| drop(facts.gone.insert(lot(3)))),
+            (None, "lot_without_area".to_owned())
+        );
+        assert_eq!(
+            reason(|facts| facts.lots.extend([standing(2, 2.5, &[])])),
+            (Some(12.5), String::new())
+        );
+    }
+
+    #[test]
+    fn registers_stand_by_their_key_and_one_that_names_no_parcel_is_left_out() {
+        let nameless = Link {
+            mgmt_key: None,
+            ..link("", Some(9), Some(8))
+        };
+        let facts = Facts {
+            links: vec![
+                nameless,
+                link("K2", None, Some(7)),
+                link("K2", Some(1), Some(6)),
+                link("K1", None, None),
+                link("K1", Some(2), Some(5)),
+            ],
+            ..Facts::default()
+        };
+        let first: Vec<String> = sites(&facts)
+            .into_iter()
+            .map(|(mut lots, ..)| lots.remove(0))
+            .collect();
+        assert_eq!(
+            first,
+            [
+                "100020000 site unknown -",
+                "100010000 site unknown -",
+                "100070000 attached unknown -",
+                "100090000 site unknown -",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_plot_of_the_only_recap_on_a_parcel_is_told_beside() {
+        let plot = |written: &[Option<&str>], kind: &str| {
+            let records = written.iter().map(|area| RegisterMaster {
+                plot_area_m2: area.map(str::to_owned),
+            });
+            let recap = RegisterMastersDocument {
+                register_masters: RegisterMasters {
+                    records: records.collect(),
+                },
+            };
+            let facts = Facts {
+                links: vec![Link {
+                    register_kind_name: Some(kind.to_owned()),
+                    ..link("K1", Some(1), Some(2))
+                }],
+                recaps: [(lot(1), recap)].into(),
+                ..Facts::default()
+            };
+            sites_of(&facts, &BTreeMap::new())[0].register_plot_area_m2
+        };
+        assert_eq!(plot(&[Some("160.05")], RECAP), Some(160.05));
+        assert_eq!(plot(&[Some("160.05")], "일반건축물"), None);
+        assert_eq!(plot(&[Some("160.05"), None], RECAP), None);
+        for none in [None, Some("0.00"), Some(""), Some("미상")] {
+            assert_eq!(plot(&[none], RECAP), None, "{none:?}");
+        }
+    }
 }
