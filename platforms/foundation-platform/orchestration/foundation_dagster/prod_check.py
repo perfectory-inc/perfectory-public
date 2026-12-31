@@ -58,7 +58,9 @@ artifact, where a worker reads them with gh.
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
   bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again, and of the lane that
   switches the edition writes the first edition file or puts the edition before back in service (by_pnu_rollback.py:
-  `to`, and `dry_run`, true by default). `job` prefixes, of any tile
+  `to`, and `dry_run`, true by default). `job` release, of any lane that writes tables, takes their readers back to the
+  edition before the one they read and holds them there (`to` before), or lets them go on (`to` newest):
+  table_release.py. `job` prefixes, of any tile
   lane, bakes the one `prefix` it names (checks.launch.prefixes); `prefix` of a by-PNU bake, one 시도, bakes that 시도 of
   a new generation and publishes nothing (collect_lane.BAKE_PREFIXES_TAG). `job` files_job, of a collect lane by provider file,
   receives the one `release` it names (checks.launch.files), no plan before it, or with `last_release` the files its plan
@@ -164,7 +166,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, table_move, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, table_move, table_release, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -954,15 +956,22 @@ def launched(answer, job):
     return answer["run"]
 
 
+def reason_of(args):
+    """Why the run is launched, as `args` say it."""
+    reason = args.get("reason")
+    if not isinstance(reason, str) or not LITERAL.match(reason) or not reason.strip():
+        raise Refused("reason is why the run is launched, one line of 1-200 characters")
+    return reason.strip()
+
+
 def relaunch(args, context):
     """launch-run's `retry`: a run of the owner's approved plan that failed, once more, under the plan's own tag, so the plan
     goes on when it succeeds (approved_rebuilds.owed). It takes the size and the cost its job has now, which may be what
     was mended, and runs every step: a refused verdict threw away what the run before it built."""
-    again, reason = args["retry"], args.get("reason")
+    again = args["retry"]
     if set(args) != {"retry", "reason"} or not isinstance(again, str) or not RUN_ID.match(again):
         raise Refused("retry is the id of a run of the approved plan that failed, given with its reason alone")
-    if not isinstance(reason, str) or not LITERAL.match(reason) or not reason.strip():
-        raise Refused("reason is why the run is launched, one line of 1-200 characters")
+    reason = reason_of(args)
     url = webserver(context)
     failed = next(iter(runs_of(context, {"runIds": [again]}, 1, url)), {"status": "unknown to Dagster", "tags": []})
     planned = [tag for tag in failed["tags"] if tag["key"] in (collect_lane.PLAN_TAG, PARTITION_TAG)]
@@ -975,16 +984,59 @@ def relaunch(args, context):
             raise Refused(f"{job} {why} {found[0]['runId']} {found[0]['status']}")
     _, tags = job_now(context, job, url)
     # A step that failed for good keeps Dagster's own retries off its run (NO_RUN_RETRY); this one has them back.
-    tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]} | dict.fromkeys(collect_lane.NO_RUN_RETRY, "true")
+    tags |= {OPERATOR_REASON_TAG: reason, LAUNCHED_BY["key"]: LAUNCHED_BY["value"]} | dict.fromkeys(collect_lane.NO_RUN_RETRY, "true")
     params = {"parentRunId": again, "strategy": "ALL_STEPS",
               "extraTags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}
     run = launched(graphql(context, RELAUNCH_MUTATION, {"params": params}, url).get("launchRunReexecution") or {}, job)
     yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "retry_of": again, "tags": tags}
 
 
+def held_to_its_cost(lane, entry, platform):
+    """The run tags that hold a run of `lane` to the approved cost of its launch `entry` (every whole lane's, a partition
+    lane's when given): a ceiling on its time, and no retry, which would spend it again."""
+    return {"dagster/max_runtime": str(whole_run_seconds(lane, entry, platform)), "dagster/max_retries": "0",
+            # Nor may Spot take it back: what it wrote stands on its own candidate, so a run nothing retries loses it all.
+            # Its ceiling is priced on demand already (collect_lane.hourly_usd).
+            collect_lane.RUN_TASK_KWARGS_TAG: json.dumps(
+                {"capacityProviderStrategy": platform["ecs"]["long_run_capacity_provider_strategy"]})}
+
+
+def start(context, holder, job, config, tags, url, **selected):
+    """The run of `job`, which the repository `holder` holds (job_now), launched with `config` and `tags`."""
+    params = {"selector": {"repositoryLocationName": holder["location"]["name"], "repositoryName": holder["name"],
+                           "jobName": job, **selected},
+              "runConfigData": config,
+              "executionMetadata": {"tags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}}
+    return launched(graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}, job)
+
+
+def table_edition(args, context):
+    """launch-run's `job` release: which edition of a lane's tables readers read, by a person's word (table_release.py). Its
+    run has the tags the lane's own job has now, for that lane's role alone may change its tables; never beside a run of
+    the lane, whose end moves the same mark."""
+    try:
+        config = table_release.run_config(args)
+    except ValueError as error:
+        raise Refused(str(error)) from None
+    lane, reason, url = args["lane"], reason_of(args), webserver(context)
+    lanes_own = f"{lane}_job"
+    for job in (lanes_own, table_release.JOB):
+        going = runs_of(context, {"pipelineName": job, "statuses": GOING}, 1, url)
+        if going:
+            raise Refused(f"{job} already has run {going[0]['runId']} {going[0]['status']}")
+    holder, tags = job_now(context, lanes_own, url)
+    tags |= {OPERATOR_REASON_TAG: reason, LAUNCHED_BY["key"]: LAUNCHED_BY["value"]} \
+        | held_to_its_cost(lane, context.contract["checks"]["launch"][table_release.RELEASE], context.contract)
+    run = start(context, holder, table_release.JOB, config, tags, url)
+    yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags, "config": config}
+
+
 def launch_run(args, context):
     if "retry" in args:
         yield from relaunch(args, context)
+        return
+    if args.get("job") == table_release.RELEASE:
+        yield from table_edition(args, context)
         return
     launch = context.contract["checks"]["launch"]
     lanes = {**launch["lanes"], **launch["jobs"]}
@@ -1007,9 +1059,7 @@ def launch_run(args, context):
                 or last not in codes[codes.index(args["sido"]) + 1:]:
             raise Refused(f"last_sido is the last 시도 of one run that begins at sido, after it in {codes}, of a lane "
                           "partitioned by 시도 whose run has an approved cost")
-    reason = args.get("reason")
-    if not isinstance(reason, str) or not LITERAL.match(reason) or not reason.strip():
-        raise Refused("reason is why the run is launched, one line of 1-200 characters")
+    reason = reason_of(args)
     approved = args.get("approved", False)
     if not isinstance(approved, bool):
         raise Refused("approved is true or false")
@@ -1078,7 +1128,7 @@ def launch_run(args, context):
         if len(failed) >= limit["failed"]:
             raise Refused(f"{job} failed here {len(failed)} times in the last day ({', '.join(failed)}): at most "
                           f"{limit['failed']} failed runs a day; ask the coordinator")
-    tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
+    tags |= {OPERATOR_REASON_TAG: reason, LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
     if version:
         tags[CODE_VERSION_TAG] = version
     config = back_config
@@ -1091,7 +1141,7 @@ def launch_run(args, context):
     elif entry["scope"] == "prefix":
         tags[PARTITION_TAG] = args["prefix"]
     elif entry["scope"] == "bake_prefix":
-        tags |= {collect_lane.FULL_BAKE_REASON_TAG: reason.strip(), collect_lane.BAKE_PREFIXES_TAG: args["prefix"]}
+        tags |= {collect_lane.FULL_BAKE_REASON_TAG: reason, collect_lane.BAKE_PREFIXES_TAG: args["prefix"]}
     elif entry["scope"] == "file":
         tags[PARTITION_TAG] = args["release"]
     elif entry["scope"] == "files":
@@ -1099,18 +1149,11 @@ def launch_run(args, context):
     if edition:
         tags[PARTITION_TAG] = edition
     if whole_bake:  # a new generation, never a patch of the packs served now
-        tags[collect_lane.FULL_BAKE_REASON_TAG] = reason.strip()
+        tags[collect_lane.FULL_BAKE_REASON_TAG] = reason
     if "max_cost_usd" in entry:
-        # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
-        # retry would spend it again.
-        tags["dagster/max_runtime"] = str(whole_run_seconds(lane, entry, context.contract))
-        tags["dagster/max_retries"] = "0"
-        # Nor may Spot take it back: what it wrote stands on its own candidate, so a run nothing retries loses it all.
-        # Its ceiling is priced on demand already (collect_lane.hourly_usd).
-        tags[collect_lane.RUN_TASK_KWARGS_TAG] = json.dumps(
-            {"capacityProviderStrategy": context.contract["ecs"]["long_run_capacity_provider_strategy"]})
+        tags |= held_to_its_cost(lane, entry, context.contract)
     if approved or lane == public_closing.NAME:  # what must close waits for no code version's approval
-        tags[collect_lane.APPROVED_TAG] = reason.strip()
+        tags[collect_lane.APPROVED_TAG] = reason
     if verify is not None:
         tags[collect_lane.VERIFY_SIDO_TAG] = verify
     if again:
@@ -1121,19 +1164,15 @@ def launch_run(args, context):
         tags[collect_lane.PAST_EDITIONS_TAG] = ",".join(past)
     if rows:
         tags[collect_lane.ACCEPTED_ROWS_TAG] = json.dumps(rows, sort_keys=True)
-    repository = {"repositoryLocationName": holder["location"]["name"], "repositoryName": holder["name"]}
     if entry["scope"] == "file":
+        repository = {"repositoryLocationName": holder["location"]["name"], "repositoryName": holder["name"]}
         added = graphql(context, ADD_PARTITION_MUTATION, {"repository": repository, "set": f"{lane}_files",
                                                           "partition": args["release"]}, url).get("addDynamicPartition") or {}
         if added.get("__typename") not in ("AddDynamicPartitionSuccess", "DuplicateDynamicPartitionError"):
             raise Unfinished(f"Dagster did not add {args['release']}: {added.get('__typename')} {added.get('message')}")
-    selector = {**repository, "jobName": job}
-    if "tables" in entry:  # some of a family lane's tables, which its command runs alone (lanes.selected_tables_environment)
-        selector["assetSelection"] = [{"path": ["iceberg", *table.split(".", 1)]} for table in entry["tables"]]
-    params = {"selector": selector,
-              "runConfigData": config,
-              "executionMetadata": {"tags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}}
-    run = launched(graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}, job)
+    # Some of a family lane's tables, which its command runs alone (lanes.selected_tables_environment).
+    some = {"assetSelection": [{"path": ["iceberg", *table.split(".", 1)]} for table in entry["tables"]]} if "tables" in entry else {}
+    run = start(context, holder, job, config, tags, url, **some)
     # What was closed or opened stays in the run and the table, out of this check's output.
     yield {"run": run["runId"], "job": run["jobName"], "status": run["status"], "tags": tags,
            **({} if lane == public_closing.NAME else {"config": config})}
@@ -1478,13 +1517,16 @@ def lake_snapshot(args, context):
         raise Refused("table is one of the catalog's declared tables (config/lakekeeper-declaration.v1.json)")
     limit = bounded(args, "limit", 1, 100, 10)
     wanted = named(args, "property")
-    metadata = catalog_tables(context)(table)
+    load, first = catalog_tables(context), table_release.carriers([table])[table]
+    metadata = load(table)
+    marked = table_release.mark(metadata if first == table else load(first))
     current = metadata.get("current-snapshot-id")
     schema = next((schema for schema in metadata.get("schemas", []) if schema.get("schema-id") == metadata.get("current-schema-id")), {})
     snapshots = sorted(metadata.get("snapshots", []), key=lambda snapshot: snapshot["timestamp-ms"], reverse=True)
     yield {"table": table, "uuid": metadata.get("table-uuid"), "format_version": metadata.get("format-version"),
            "current_snapshot": current, "snapshots": len(snapshots), "schema_fields": len(schema.get("fields", [])),
-           "updated": moment(metadata["last-updated-ms"]) if "last-updated-ms" in metadata else None}
+           "updated": moment(metadata["last-updated-ms"]) if "last-updated-ms" in metadata else None,
+           "read": table_release.read_at(table, marked)}
     shown = [snapshot for snapshot in snapshots if wanted is None or wanted in (snapshot.get("summary") or {})][:limit]
     for snapshot in shown:
         yield {"snapshot": snapshot["snapshot-id"], "parent": snapshot.get("parent-snapshot-id"), "current": snapshot["snapshot-id"] == current,

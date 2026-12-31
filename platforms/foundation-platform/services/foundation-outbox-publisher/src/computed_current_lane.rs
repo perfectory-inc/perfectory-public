@@ -39,7 +39,10 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let word = match done {
         Computed::WaitingFor(input) => {
             println!("computed-current-lane {name} waiting for {input}");
-            pipes::not_ready(&format!("{input} holds no snapshot yet"));
+            pipes::not_ready(&format!(
+                "{input} {}",
+                crate::gold_versions_commit::NOT_LOADED
+            ));
             pipes::outcome("waiting", Some(&json!({ "waiting_for": input.as_str() })));
             return Ok(());
         }

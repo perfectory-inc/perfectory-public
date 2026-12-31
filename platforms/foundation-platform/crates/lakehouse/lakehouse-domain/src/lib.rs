@@ -65,7 +65,9 @@ pub mod lakehouse;
 mod media_paper_check;
 pub mod naming;
 mod table_name;
+mod table_release;
 pub use table_name::{TableName, CATALOG_WRITES_CHECK_SMOKE};
+pub use table_release::{history_of, released_with, RELEASE_PROPERTY};
 
 pub use building_energy_monthly::{
     SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY, SILVER_BUILDING_ENERGY_MONTHLY_GAS,

@@ -17,13 +17,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use foundation_shared_kernel::settings::{self, non_blank};
-use lakehouse_domain::{ChangedSource, LakehouseError};
+use lakehouse_domain::{ChangedSource, LakehouseError, TableName};
 use serde_json::{json, Map, Value};
 
 use super::{
-    branch_head, lineage, main_head, main_history, IcebergRefMetadata, IcebergRestCatalog,
-    IcebergSnapshotMetadata, IcebergSnapshotSummary, IcebergTableMetadata, COMPACTION_OPERATION,
-    EDITION_KEY, EDITION_PROPERTY_PREFIX, INGEST_OBJECTS_PROPERTY_PREFIX, NO_TABLES,
+    branch_head, lineage, main_head, release::stand_at, IcebergRestCatalog,
+    IcebergSnapshotMetadata, IcebergTableMetadata, COMPACTION_OPERATION, EDITION_KEY,
+    EDITION_PROPERTY_PREFIX, INGEST_OBJECTS_PROPERTY_PREFIX, NO_TABLES,
 };
 
 /// The variable a run's declared rebuilds arrive in: `<table>=<branch>` pairs, comma separated, or
@@ -102,13 +102,31 @@ impl RebuildBranches {
         self.0.is_empty()
     }
 
-    /// Each table with its branch.
-    #[must_use = "an iterator does nothing unless consumed"]
-    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.0
-            .iter()
-            .map(|(table, branch)| (table.as_str(), branch.as_str()))
+    /// Each table this run rebuilds, with its branch.
+    ///
+    /// # Errors
+    /// `LakehouseError::InvalidContract` when one is no contract's table.
+    pub fn tables(&self) -> Result<Vec<(TableName, &str)>, LakehouseError> {
+        tables_of(REBUILD_BRANCHES_ENV, &self.0)
     }
+}
+
+/// Each table `variable` named ([`branch_pairs`]), with its branch.
+pub(super) fn tables_of<'a>(
+    variable: &str,
+    branches: &'a BTreeMap<String, String>,
+) -> Result<Vec<(TableName, &'a str)>, LakehouseError> {
+    branches
+        .iter()
+        .map(|(table, branch)| {
+            let name = TableName::declared(table).ok_or_else(|| {
+                LakehouseError::InvalidContract(format!(
+                    "{variable}: {table} is no contract's table"
+                ))
+            })?;
+            Ok((name, branch.as_str()))
+        })
+        .collect()
 }
 
 /// The tables of `variable`'s value, each with its branch: `<table>=<prefix><id>` pairs, comma
@@ -148,14 +166,7 @@ pub(super) fn view_branch(metadata: &mut IcebergTableMetadata, branch: &str) {
     for key in stale_copies(metadata, head) {
         metadata.properties.remove(&key);
     }
-    metadata.refs.insert(
-        "main".to_owned(),
-        IcebergRefMetadata {
-            snapshot_id: head,
-            kind: "branch".to_owned(),
-        },
-    );
-    metadata.current_snapshot_id = Value::from(head);
+    stand_at(metadata, Some(head));
 }
 
 /// The durable copies in `metadata` that are not of `head`'s rebuilt lineage; none when that lineage
@@ -328,7 +339,7 @@ fn publication(
     branch: &str,
 ) -> Result<Option<Publication>, LakehouseError> {
     let refuse = |reason: String| {
-        LakehouseError::Upstream(format!(
+        LakehouseError::RebuildRefused(format!(
             "{table}: rebuild branch {branch} is not published, main is left as it is and the \
              branch stays for the lane's next run: {reason}"
         ))
@@ -526,24 +537,6 @@ impl IcebergRestCatalog {
         outcome
     }
 
-    /// The snapshots readers of `table_name` see, newest first: `main` as the catalog holds it, where
-    /// the lane that rebuilds the table is shown its branch (`view_branch`). What a rebuild is held to
-    /// before it takes `main`'s place. Empty when the table has none.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the catalog cannot be reached.
-    pub async fn load_served_snapshot_history(
-        &self,
-        table_name: lakehouse_domain::TableName,
-    ) -> Result<Vec<IcebergSnapshotSummary>, LakehouseError> {
-        Ok(self
-            .load_table_as_stored(table_name)
-            .await?
-            .map(|payload| main_history(&payload.metadata))
-            .unwrap_or_default())
-    }
-
     /// Publishes rebuild branch `branch` of `table_name` as its `main` after its audit
     /// (`publication`), in one commit that also removes the branch and the durable copies of the
     /// commits before the rebuild, and copies the editions the branch recorded. `Ok(None)` when the
@@ -551,8 +544,8 @@ impl IcebergRestCatalog {
     ///
     /// # Errors
     ///
-    /// Returns `LakehouseError` when the table is missing, the audit refuses (the branch stays), or
-    /// the catalog refuses the commit.
+    /// Returns `LakehouseError` when the table is missing, the audit refuses
+    /// ([`LakehouseError::RebuildRefused`]: the branch stays), or the catalog refuses the commit.
     pub async fn publish_rebuild(
         &self,
         table_name: lakehouse_domain::TableName,
