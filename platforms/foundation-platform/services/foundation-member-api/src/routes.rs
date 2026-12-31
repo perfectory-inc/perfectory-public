@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use axum::{extract::DefaultBodyLimit, extract::FromRef, Router};
 use serde_json::Value;
 use service_shell::{
-    routes, Api, Behind, Identities, Limits, Member, MemberEvenSuspended, Members, Public, Service,
-    SignedIn, Staff, Standing, UtoipaMethodRouterExt as _,
+    routes, Api, At, Behind, Identities, Limits, Member, MemberEvenSuspended, Members, Public,
+    Service, SignedIn, Staff, Standing, UtoipaMethodRouterExt as _,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -414,7 +414,7 @@ pub fn router(state: &AppState, identities: Identities) -> anyhow::Result<Router
 /// The contract is not JSON, or defines no resource a route names.
 pub fn openapi_document() -> anyhow::Result<Value> {
     let contract = schema()?;
-    let document = serde_json::to_value(api(&contract)?.openapi())
+    let document = serde_json::to_value(api(&contract)?.openapi(At::Edge))
         .context("the routes' document is not JSON")?;
     contract::document(document, &contract)
 }

@@ -71,6 +71,12 @@ class TheApiEdge(unittest.TestCase):
             policies = body(f"cloudflare_zero_trust_access_application.{service}", EDGE)["policies"]
             self.assertIn("${cloudflare_zero_trust_access_policy.api_edge.id}", [p["id"] for p in policies], service)
 
+    def test_each_published_document_says_where_its_routes_are_called(self) -> None:
+        public = {PLATFORM / document for document in CONTRACT["api_edge"]["apis"].values()}
+        for path in sorted((PLATFORM / "generated" / "openapi").glob("*.json")):
+            servers = [server["url"] for server in json.loads(path.read_text(encoding="utf-8"))["servers"]]
+            self.assertEqual(servers, [f"https://{CONTRACT['api_edge']['hostname']}" if path in public else "/"], path.name)
+
 
 if __name__ == "__main__":
     unittest.main()
