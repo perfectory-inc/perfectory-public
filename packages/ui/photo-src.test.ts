@@ -13,9 +13,10 @@ describe("a media store names a file and its display sizes one way", () => {
     );
   });
 
-  it("lists each format's widths, smallest first, AVIF only within its limit", () => {
+  it("lists each format's widths, smallest first, each within its own limit", () => {
     const store = { base: "https://media.example", prefix: "media" };
     expect(displayWidths("avif")).toEqual([400, 960]);
+    expect(displayWidths("jpeg")).toEqual([400, 960]);
     expect(displayWidths("webp")).toEqual([400, 960, 1920]);
     expect(photoSrcSet(store, jpg, "avif")).toBe(
       [400, 960]
