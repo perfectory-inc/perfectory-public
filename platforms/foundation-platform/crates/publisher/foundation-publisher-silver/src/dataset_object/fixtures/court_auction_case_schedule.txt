@@ -1,0 +1,5 @@
+B999999|20990130000001|1|coming|2099-03-15|01|1000|NULL|NULL|49000000|20|NULL|bronze/source=courtauctiongokr__synthetic/year=2099/month=01/day=02/ca-20990102t030405z.gz|1|20990102T030405Z
+B999999|20990130000001|1|held|2099-02-01|01|1000|제1호 법정|002|NULL|NULL|NULL|bronze/source=courtauctiongokr__synthetic/year=2099/month=01/day=02/ca-20990102t030405z.gz|1|20990102T030405Z
+B999999|20990130000001|2|held|2099-02-01|01|1000|제1호 법정|001|NULL|NULL|81000000|bronze/source=courtauctiongokr__synthetic/year=2099/month=01/day=02/ca-20990102t030405z.gz|1|20990102T030405Z
+B999999|20990130000001|2|held|2099-02-08|02|1400|제1호 법정|003|NULL|NULL|NULL|bronze/source=courtauctiongokr__synthetic/year=2099/month=01/day=02/ca-20990102t030405z.gz|1|20990102T030405Z
+B999999|20990130000001|3|held|2099-02-01|01|1000|제1호 법정|002|NULL|NULL|NULL|bronze/source=courtauctiongokr__synthetic/year=2099/month=01/day=02/ca-20990102t030405z.gz|1|20990102T030405Z
