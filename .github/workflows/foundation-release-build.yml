@@ -40,6 +40,8 @@ jobs:
       jobs: ${{ steps.select.outputs.jobs }}
       # The AWS images take what nothing touched since this release from its record (the aws-images job's --base).
       base: ${{ steps.released.outputs.base }}
+      # Whether this very commit's images already went through the flow on its branch (job release-flow).
+      passed: ${{ steps.flow.outputs.passed }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin)
         with:
@@ -66,6 +68,15 @@ jobs:
           CHANGE_SCOPE_BASE: ${{ steps.released.outputs.base }}
           CHANGE_SCOPE_HEAD: ${{ github.event.after || github.sha }}
         run: python3 scripts/ci/change_scope.py select --workflow foundation-release-build.yml
+      - name: Whether this commit's images already went through the flow on its branch
+        id: flow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_COMMIT: ${{ github.event.after || github.sha }}
+        # No answer is not a pass: the flow runs here.
+        run: |
+          passed="$(python3 scripts/ci/ci_wait.py --passed aws-images-check --sha "$HEAD_COMMIT")" || passed=false
+          echo "passed=$passed" >>"$GITHUB_OUTPUT"
 
   # The RAON archives' task image of the same commit: the one AWS image off
   # Graviton, because the vendor's RAON K agent ships for amd64 alone (config/aws-platform.contract.json
@@ -222,10 +233,11 @@ jobs:
           mode: save
 
   # The images as AWS will run them, by the digests just pushed: what a member cannot do on them is not recorded, so not
-  # deployed. A job of its own: the packages it installs never meet the token that writes the images.
+  # deployed. A job of its own: the packages it installs never meet the token that writes the images. A commit whose
+  # branch passed the same flow on the same images (ci.yml aws-images-check) is not walked twice.
   release-flow:
     needs: [plan, aws-images]
-    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'release-flow') }}
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'release-flow') && needs.plan.outputs.passed != 'true' }}
     name: One member's way through the AWS images
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -251,7 +263,11 @@ jobs:
   # still the last thing a release build publishes (job plan reads it as "this release is whole").
   aws-record:
     needs: [plan, aws-images, aws-raon, release-flow]
-    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'aws-record') }}
+    # A skipped flow would skip this job too, so it says what it needs: both builds, and the flow here or on the branch.
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && contains(fromJSON(needs.plan.outputs.jobs), 'aws-record')
+      && needs.aws-images.result == 'success' && needs.aws-raon.result == 'success'
+      && (needs.release-flow.result == 'success' || needs.plan.outputs.passed == 'true') }}
     name: Join, attest and publish the AWS image record
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15

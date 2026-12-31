@@ -307,6 +307,10 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         # stack drops the task definition (infra/aws/task-lanes.tf).
         self.assertIn('--raon-image "$RAON_IMAGE"', workflow)
         self.assertIn("RAON_IMAGE: ${{ needs.aws-raon.outputs.raon }}", workflow)
+        # A flow the branch already passed is skipped, and a skipped job skips those that need it: the record says itself
+        # what it waits for, and a flow that failed here still stops it.
+        self.assertIn("'release-flow') && needs.plan.outputs.passed != 'true' }}", workflow)
+        self.assertIn("&& (needs.release-flow.result == 'success' || needs.plan.outputs.passed == 'true') }}", workflow)
 
 
 class TheRecordJoinsWhatTheArm64BuildPushed(unittest.TestCase):
