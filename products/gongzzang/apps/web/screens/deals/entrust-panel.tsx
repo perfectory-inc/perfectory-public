@@ -22,7 +22,7 @@ import { Lines, listingQuery, Photo } from "../talks/about";
 import { isOpenBuy } from "./conditions";
 import { useDealing } from "./dealing";
 import { useDealNames } from "./said";
-import { Closed, Firm, Money, MoneyLine, Who } from "./terms";
+import { Closed, Firm, Money, MoneyLine, thenFree, Who } from "./terms";
 
 /** 지역 번호는 필지 번호의 앞 다섯 자리예요. */
 const REGION_LENGTH = 5;
@@ -36,14 +36,17 @@ export default function EntrustPanel({ id }: { readonly id: string }): React.Rea
   const listing = useQuery(listingQuery(id));
   const notice = useQuery(dealNoticeQuery(id));
   if (listing.data && notice.data && !signedIn) {
-    const { fee_percent: fee, brokerage } = notice.data;
+    const {
+      words: { one },
+      brokerage,
+    } = notice.data;
     const back = () =>
       post(API.auth.login, { returnTo: `${window.location.pathname}${window.location.search}` });
     return (
       <Panel
         title={t("title")}
         {...way}
-        note={<MoneyLine of="one" fee={fee} />}
+        note={<MoneyLine of={one} />}
         footer={
           <Button block size="l" onPress={back}>
             {t("login")}
@@ -52,7 +55,7 @@ export default function EntrustPanel({ id }: { readonly id: string }): React.Rea
       >
         <PanelSection look="question" title={t("ask")} description={t("what")}>
           <Which view={listing.data} />
-          <Money of="one" fee={fee} />
+          <Money of={one} />
           <Firm of={brokerage} />
         </PanelSection>
       </Panel>
@@ -131,11 +134,12 @@ function Ask({ view, notice }: { readonly view: ListingView; readonly notice: De
         }
       >
         <PanelSection>
-          <Alert title={t("directOnly")}>{t("directOnlyWhat")}</Alert>
+          <Alert title={t("directOnly")}>{thenFree(t("directOnlyWhat"), notice.words)}</Alert>
         </PanelSection>
       </Panel>
     );
   }
+  const terms = notice.words.one;
   const word = unverified ? "flow.verify" : there ? "entrust.send" : "flow.send";
   return (
     <Form onSubmit={submit}>
@@ -143,7 +147,7 @@ function Ask({ view, notice }: { readonly view: ListingView; readonly notice: De
         title={t("title")}
         {...way}
         ask={ask}
-        note={refused ?? <MoneyLine of="one" fee={notice.fee_percent} />}
+        note={refused ?? <MoneyLine of={terms} />}
         footer={
           // 어느 의뢰에 더해지는지 알기 전에는 보내지 않아요.
           <Button block size="l" type="submit" loading={busy || read.isPending}>
@@ -157,9 +161,9 @@ function Ask({ view, notice }: { readonly view: ListingView; readonly notice: De
           description={there ? t("add", { name: nameOf(there) }) : t("what")}
         >
           <Which view={view} />
-          <Money of="one" fee={notice.fee_percent} />
+          <Money of={terms} />
           <Named name={deals("who.title")}>
-            <Who />
+            <Who of={terms.seen_by} />
           </Named>
           <Firm of={notice.brokerage} />
           {agree}

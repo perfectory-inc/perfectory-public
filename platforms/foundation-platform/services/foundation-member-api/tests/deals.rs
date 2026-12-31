@@ -387,6 +387,11 @@ async fn a_request_is_taken_from_who_can_be_called_and_agreed_on_the_fee_they_re
             (200, &json!(1), &json!(0.5))
         );
         assert_eq!(notice["brokerage"]["registration_number"], OFFICE);
+        let words = &notice["words"];
+        assert_eq!(words["buy"]["fee"], "거래가 되면 매매가의 0.5%를 내요");
+        assert_eq!(words["entrust_fee"], "사는 분만 매매가의 0.5%");
+        assert!(!words.to_string().contains("{fee}"), "{words}");
+        assert!(words["offices_told"].is_null(), "said of a request alone");
 
         assert_eq!(
             code(&asks(rig, &early_token, Uuid::now_v7()).await?),
@@ -809,6 +814,30 @@ async fn an_open_request_goes_on_under_new_terms_and_a_new_one_asks_them_first()
     .await
 }
 
+/// What a member agreed to each time reads as it did then, whatever the words are now.
+fn agreed_as_read(mine: &Value) {
+    let read: Vec<_> = (0..3)
+        .map(|at| {
+            let agreed = &mine["agreements"][at];
+            let words = &agreed["terms"]["line"];
+            (&agreed["notice_version"], &agreed["terms_id"], words)
+        })
+        .collect();
+    let first = "의뢰는 무료예요. 거래가 되면 매매가의 0.5%를 내요.";
+    assert_eq!(
+        read,
+        [
+            (
+                &json!(2),
+                &json!("third-party-next"),
+                &json!("다른 글 0.5%")
+            ),
+            (&json!(1), &json!("third-party-now"), &json!(first)),
+            (&Value::Null, &Value::Null, &Value::Null),
+        ]
+    );
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> TestResult {
@@ -824,6 +853,9 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
         let hidden = out(store, (other, "brokerage"), "private", ("factory", 1)).await?;
         // While the terms in force do not list it, no one agrees to them for it.
         rows::fee(store, 2, (other, "recipient-b")).await?;
+        sqlx::query("UPDATE member.deal_notice SET words = jsonb_set(words, '{buy,line}', '\"다른 글 {fee}%\"') WHERE version = 2")
+            .execute(store)
+            .await?;
         assert_eq!(
             deals.rig.get("", "/v1/deal-notice").await?,
             (200, json!({ "notice": null }))
@@ -891,6 +923,7 @@ async fn another_brokerage_has_a_request_only_once_its_member_agrees_again() -> 
                 "once, however often"
             );
         }
+        agreed_as_read(&deals.mine(request_id).await?);
         assert_eq!(deals.told("sub-next-broker").await?, ["deal_request_new"]);
         assert_eq!(deals.contact(request_id).await?.0, 200);
         assert_eq!(deals.send(request_id, hidden).await?.0, 200);

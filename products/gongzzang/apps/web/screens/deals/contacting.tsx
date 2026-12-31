@@ -73,7 +73,7 @@ export function useContacting(
             onClose: () => setAsking(false),
             children: (
               <HowToContact
-                fee={notice.fee_percent}
+                fees={notice.words}
                 directOnly={notice.direct_only}
                 onTalk={go}
                 onEntrust={() => push({ kind: "entrust", id, view: "summary" })}
