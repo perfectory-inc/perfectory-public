@@ -75,7 +75,7 @@ export function PaperPages({
       {boxes ? (
         <>
           <Text as="p" typography="body-small" color="secondary">
-            {count > 1 && `${count}쪽을 모두 넘겨 보며 `}주민등록번호의 뒤 6자리마다 끌어서 상자를 그리세요.
+            {count > 1 && `${count}쪽을 모두 넘겨 보며 `}주민등록번호의 뒤 6자리마다 끌어서 상자를 그리세요. 자판으로는 그림에서 화살표로 상자를 옮기고, Shift와 화살표로 크기를 바꾸고, Enter로 놓습니다.
           </Text>
           <Stack row wrap gap="8">
             <Button size="s" disabled={boxes.length === 0 && !waiting} onPress={() => setAsking(true)}>
