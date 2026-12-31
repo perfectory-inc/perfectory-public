@@ -100,7 +100,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 47] = [
+static FOLDERS: [Folder; 49] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -410,6 +410,56 @@ static FOLDERS: [Folder; 47] = [
         ],
     ),
     Folder::new(
+        "parcel/court_auction",
+        include_str!("../../../../datasets/parcel/court_auction/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/court_auction/document.sql"),
+            ),
+            (
+                "rounds.sql",
+                include_str!("../../../../datasets/parcel/court_auction/rounds.sql"),
+            ),
+            (
+                "sale_results.sql",
+                include_str!("../../../../datasets/parcel/court_auction/sale_results.sql"),
+            ),
+            (
+                "datasets/functions/auction_lot.sql",
+                include_str!("../../../../datasets/functions/auction_lot.sql"),
+            ),
+            (
+                "datasets/functions/homes_hidden.sql",
+                include_str!("../../../../datasets/functions/homes_hidden.sql"),
+            ),
+            (
+                "datasets/functions/html_plain.sql",
+                include_str!("../../../../datasets/functions/html_plain.sql"),
+            ),
+            (
+                "datasets/functions/not_served.sql",
+                include_str!("../../../../datasets/functions/not_served.sql"),
+            ),
+            (
+                "datasets/functions/person_name.sql",
+                include_str!("../../../../datasets/functions/person_name.sql"),
+            ),
+            (
+                "datasets/functions/personal_numbers_hidden.sql",
+                include_str!("../../../../datasets/functions/personal_numbers_hidden.sql"),
+            ),
+            (
+                "datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json",
+                include_str!("../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"),
+            ),
+            (
+                "services/foundation-by-pnu-gateway/src/originals.json",
+                include_str!("../../../../services/foundation-by-pnu-gateway/src/originals.json"),
+            ),
+        ],
+    ),
+    Folder::new(
         "parcel/ownership",
         include_str!("../../../../datasets/parcel/ownership/dataset.yaml"),
         &[
@@ -420,6 +470,60 @@ static FOLDERS: [Folder; 47] = [
             (
                 "datasets/functions/ownership_kind_name.sql",
                 include_str!("../../../../datasets/functions/ownership_kind_name.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/public_auction",
+        include_str!("../../../../datasets/parcel/public_auction/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/public_auction/document.sql"),
+            ),
+            (
+                "rounds.sql",
+                include_str!("../../../../datasets/parcel/public_auction/rounds.sql"),
+            ),
+            (
+                "datasets/functions/auction_lot.sql",
+                include_str!("../../../../datasets/functions/auction_lot.sql"),
+            ),
+            (
+                "datasets/functions/homes_hidden.sql",
+                include_str!("../../../../datasets/functions/homes_hidden.sql"),
+            ),
+            (
+                "datasets/functions/html_plain.sql",
+                include_str!("../../../../datasets/functions/html_plain.sql"),
+            ),
+            (
+                "datasets/functions/not_served.sql",
+                include_str!("../../../../datasets/functions/not_served.sql"),
+            ),
+            (
+                "datasets/functions/onbid_list.sql",
+                include_str!("../../../../datasets/functions/onbid_list.sql"),
+            ),
+            (
+                "datasets/functions/onbid_paper_kind.sql",
+                include_str!("../../../../datasets/functions/onbid_paper_kind.sql"),
+            ),
+            (
+                "datasets/functions/person_name.sql",
+                include_str!("../../../../datasets/functions/person_name.sql"),
+            ),
+            (
+                "datasets/functions/personal_numbers_hidden.sql",
+                include_str!("../../../../datasets/functions/personal_numbers_hidden.sql"),
+            ),
+            (
+                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+            (
+                "services/foundation-by-pnu-gateway/src/originals.json",
+                include_str!("../../../../services/foundation-by-pnu-gateway/src/originals.json"),
             ),
         ],
     ),

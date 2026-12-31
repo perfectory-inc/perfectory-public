@@ -1,0 +1,2 @@
+court_office_code,case_no,round_seq,surveyed_raw,possession_summary,lease_text
+B000002,20990130000001,1,surveys.surveyed_raw,surveys.possession_summary,surveys.lease_text
