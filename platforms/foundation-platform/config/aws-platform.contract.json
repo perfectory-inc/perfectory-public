@@ -10,7 +10,7 @@
   },
   "region": "ap-northeast-2",
   "images": {
-    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.23.2", "ghcr.io/zitadel/zitadel-login:v4.23.2", "cloudflare/cloudflared:2026.12.2", "public.ecr.aws/aws-cli/aws-cli:2.44.8", "getmeili/meilisearch:v1.60.1"],
+    "mirrors": ["postgres:17-alpine", "ghcr.io/zitadel/zitadel:v4.23.2", "ghcr.io/zitadel/zitadel-login:v4.23.2", "cloudflare/cloudflared:2026.12.2", "public.ecr.aws/aws-cli/aws-cli:2.44.8", "getmeili/meilisearch:v1.60.2"],
     "reason": "Images of the version contract (tools/technology-versions.contract.json container_images) that AWS runs although we do not build them. Main's release copies each by its pinned digest into the account's own registry (ci.images.mirrors_repository, scripts/deploy/images.py mirrors), so a task pulls the same digest from there and never from Docker Hub. The images we build are ci.images."
   },
   "tags": {
@@ -3821,7 +3821,7 @@
       "security_group": "perfectory-platform-data-api",
       "log_group": "/perfectory-platform/data-api"
     },
-    "engine_image": "getmeili/meilisearch:v1.60.1",
+    "engine_image": "getmeili/meilisearch:v1.60.2",
     "index_lane": "search_name_index_sync",
     "file_lanes": { "deals-by-year": "deals_sync", "nearby": "nearby_facilities_sync", "factory-points": "factory_points_sync" },
     "copy_prefix": "serving/data-api/",
