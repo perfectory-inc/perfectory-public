@@ -1,0 +1,3 @@
+court_office_code,case_no,property_seq,item_usage_code,bid_kind_code,sale_decision_date,deposit_rate_percent,spec_written_date,assumed_rights,superficies,spec_remarks,first_rank_setting,item_remarks
+B000001,20990130000001,1,specs.item_usage_code,specs.bid_kind_code,2099-06-10,161,2099-06-12,specs.assumed_rights,specs.superficies,specs.spec_remarks,specs.first_rank_setting,specs.item_remarks
+B000001,20990130000001,2,no such code,,2099-06-18,0,2099-06-19,specs.assumed_rights,specs.superficies,specs.spec_remarks,specs.first_rank_setting,specs.item_remarks

@@ -1,0 +1,5 @@
+cltr_mng_no,pbct_cdtn_no,pbct_nsq,pbct_stat_nm,opened_at,lowest_bid_price_krw,winning_bid_amount_krw,valid_bidder_count,invalid_bidder_count,apsl_prc_ctrs_scfb_prc_rto,lowst_bid_ctrs_scfb_prc_rto,rtrcn_rsn_cont,afsb_rtrcn_rsn_cont
+item-1,2,2,results.pbct_stat_nm,2099-01-02 00:00:00+00,524,525,526,527,528.5,529.5,results.rtrcn_rsn_cont,results.afsb_rtrcn_rsn_cont
+item-1,11,1,results.pbct_stat_nm,2099-01-10 01:00:00+00,0,0,0,0,0,0,results.rtrcn_rsn_cont,results.afsb_rtrcn_rsn_cont
+item-1,1,3,results.pbct_stat_nm,,536,537,538,539,540.5,541.5,results.rtrcn_rsn_cont,results.afsb_rtrcn_rsn_cont
+item-0,1,another round,results.pbct_stat_nm,2099-03-01 00:00:00+00,545,546,547,548,549.5,550.5,results.rtrcn_rsn_cont,results.afsb_rtrcn_rsn_cont

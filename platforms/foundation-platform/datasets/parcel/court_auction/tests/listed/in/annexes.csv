@@ -1,0 +1,3 @@
+court_office_code,case_no,property_seq,object_seq,annex_seq,usage_raw,structure_raw,area_raw
+B000001,20990130000001,1,1,2,second,annexes.structure_raw,annexes.area_raw
+B000001,20990130000001,1,1,1,annexes.usage_raw,annexes.structure_raw,annexes.area_raw
