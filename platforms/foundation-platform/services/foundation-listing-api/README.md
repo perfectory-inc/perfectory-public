@@ -19,6 +19,7 @@ last_reviewed: 2026-12-28
 | 누가 할 수 있나, 다시 심사가 필요한가 | `src/listing/rules.rs` |
 | 저장: 판을 하나 더하고 지금 한 줄을 바꿈 | `src/listing/store.rs` |
 | 지금 누구에게 보이나 | `src/visible.rs` (SQL 조각 하나, 읽는 곳이 모두 이것을 씀) |
+| 직원을 기다리는 것 | DB 의 뷰 `listing.staff_waiting` (심사와 신고의 목록, 직원 콘솔 메뉴의 수, 평일 아침 글이 모두 이것을 읽음) |
 
 ## 매물은 두 마디로 서 있다
 

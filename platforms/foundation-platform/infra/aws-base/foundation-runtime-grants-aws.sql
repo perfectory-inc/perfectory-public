@@ -36,9 +36,9 @@ GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
 -- And writes the one row it judges once a minute, the console's data status (alerts.py, data_status.py).
 GRANT SELECT, INSERT, UPDATE ON TABLE catalog.data_status TO foundation_operator_requests;
 -- The same role is the code server's observer of the listing store (contract collect.observed_sources listing_store): it
--- executes the function that gives the store's head, and reads no listing.
+-- executes the function that gives the store's head and the one that counts what waits for staff, and reads no listing.
 GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;
-GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_requests;
+GRANT EXECUTE ON FUNCTION listing.listing_version_head(), listing.staff_waiting_counts() TO foundation_operator_requests;
 -- And of the addresses members gave (collect.observed_sources business_claims): their head, no address.
 GRANT USAGE ON SCHEMA member TO foundation_operator_requests;
 GRANT EXECUTE ON FUNCTION member.address_head(), member.staff_waiting_counts(jsonb) TO foundation_operator_requests;
@@ -62,6 +62,9 @@ GRANT SELECT ON TABLE listing.removal_record TO foundation_listing;
 -- One staff took back is one more row.
 GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision, listing.listing_report_undone TO foundation_listing;
 GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
+-- What waits for staff, and since when.
+GRANT SELECT ON TABLE listing.staff_waiting, listing.sent_to_review TO foundation_listing;
+GRANT EXECUTE ON FUNCTION listing.staff_waiting_counts() TO foundation_listing;
 -- The contract under which the platform's brokerage sells an owner's listing, only added to, and what is read of it.
 GRANT SELECT, INSERT ON TABLE listing.entrustment TO foundation_listing;
 GRANT SELECT ON TABLE listing.entrusted, listing.entrusted_by TO foundation_listing;
