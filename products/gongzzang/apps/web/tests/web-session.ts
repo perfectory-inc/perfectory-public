@@ -14,6 +14,8 @@ export const web = {
   isOwnWrite: vi.fn<WebSession["isOwnWrite"]>(),
   end: vi.fn<WebSession["end"]>(),
   endAll: vi.fn<WebSession["endAll"]>(),
+  endOne: vi.fn<WebSession["endOne"]>(),
+  browsers: vi.fn<WebSession["browsers"]>(),
   sweep: vi.fn<WebSession["sweep"]>(),
 } satisfies WebSession;
 

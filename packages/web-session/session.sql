@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS open_session (
     renewing_until timestamptz NOT NULL DEFAULT '-infinity',
     held jsonb NOT NULL
 );
+-- The browser as it named itself at the sign-in, and when it last asked for something: told to the person, who may end it.
+ALTER TABLE open_session ADD COLUMN IF NOT EXISTS browser text;
+ALTER TABLE open_session ADD COLUMN IF NOT EXISTS used_at timestamptz NOT NULL DEFAULT now();
 CREATE INDEX IF NOT EXISTS open_session_person ON open_session (person);
 CREATE INDEX IF NOT EXISTS open_session_expires_at ON open_session (expires_at);
 
