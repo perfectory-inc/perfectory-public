@@ -56,8 +56,6 @@ pub struct MyStanding {
     /// 먼저 물을 것 하나. 물을 것이 없거나 정지되었으면 null.
     #[schema(required = true)]
     pub ask_first: Option<AskFirst>,
-    /// 본인인증을 가졌다. 옛 공짱에서 본인인증 없이 가져온 회원은 다음 로그인 때 한 번 받는다. 회원이 아니면 false.
-    pub identity_verified: bool,
     /// 정지. 정지되지 않았으면 null.
     #[schema(required = true)]
     pub suspension: Option<Suspension>,
@@ -89,8 +87,6 @@ pub struct Known {
     pub standing: Standing,
     /// When they left.
     pub left_at: Option<DateTime<Utc>>,
-    /// They hold an identity verification, or a synthetic member's mark that stands in for it.
-    pub verified: bool,
 }
 
 /// The member who signs in as `subject`.
@@ -99,7 +95,7 @@ pub struct Known {
 /// The store cannot be read.
 pub async fn known(pool: &PgPool, subject: &str) -> sqlx::Result<Option<Known>> {
     sqlx::query_as(
-        "SELECT member_id, standing, left_at, verified FROM member.signed_in WHERE zitadel_sub = $1",
+        "SELECT member_id, standing, left_at FROM member.signed_in WHERE zitadel_sub = $1",
     )
     .bind(subject)
     .fetch_optional(pool)
@@ -152,7 +148,6 @@ pub(crate) async fn standing(
             Some(Standing::Left) => SignInState::Left,
         },
         ask_first: ask_first(&state, known).await?,
-        identity_verified: known.is_some_and(|known| known.verified),
         suspension,
         may_return_until: known
             .and_then(|known| known.left_at)
