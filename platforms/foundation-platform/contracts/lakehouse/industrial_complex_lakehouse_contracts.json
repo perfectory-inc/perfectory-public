@@ -78,11 +78,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -130,7 +125,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -259,11 +253,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -309,7 +298,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -438,11 +426,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -488,7 +471,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -622,11 +604,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -672,7 +649,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -751,11 +727,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -801,7 +772,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -910,11 +880,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -960,7 +925,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -1039,11 +1003,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -1089,7 +1048,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -1213,11 +1171,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -1263,7 +1216,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -2708,11 +2660,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -2758,7 +2705,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -2847,11 +2793,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -2897,7 +2838,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -3051,11 +2991,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -3101,7 +3036,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -3195,11 +3129,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -3245,7 +3174,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -3399,11 +3327,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -3449,7 +3372,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -3578,11 +3500,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -3628,7 +3545,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -3757,11 +3673,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -3807,7 +3718,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -3916,11 +3826,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -3966,7 +3871,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -4055,11 +3959,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -4105,7 +4004,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -7796,11 +7694,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -7847,7 +7740,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -8104,11 +7996,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -8154,7 +8041,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -8273,11 +8159,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -8323,7 +8204,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -18775,11 +18655,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -18825,7 +18700,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -18969,11 +18843,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -19019,7 +18888,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -19113,11 +18981,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -19163,7 +19026,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -19302,11 +19164,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -19352,7 +19209,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -19461,11 +19317,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -19511,7 +19362,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -19655,11 +19505,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -19705,7 +19550,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -19824,11 +19668,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -19874,7 +19713,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -20103,11 +19941,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -20153,7 +19986,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -20297,11 +20129,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -20347,7 +20174,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -20481,11 +20307,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -20531,7 +20352,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -20625,11 +20445,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -20675,7 +20490,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -20919,11 +20733,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -20969,7 +20778,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -21083,11 +20891,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -21133,7 +20936,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -21207,11 +21009,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -21257,7 +21054,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -21366,11 +21162,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -21416,7 +21207,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -21585,11 +21375,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -21635,7 +21420,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -21734,11 +21518,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -21784,7 +21563,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -21923,11 +21701,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -21973,7 +21746,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -22092,11 +21864,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -22142,7 +21909,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -22266,11 +22032,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -22316,7 +22077,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -22435,11 +22195,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -22485,7 +22240,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],
@@ -22644,11 +22398,6 @@
           "required": false
         },
         {
-          "name": "raw_columns",
-          "logical_type": "array<string>",
-          "required": true
-        },
-        {
           "name": "vintage",
           "logical_type": "string",
           "required": true
@@ -22694,7 +22443,6 @@
       "write_distribution": "hash",
       "quality_gates": [
         "append_only",
-        "raw_columns_not_null",
         "vintage_not_null",
         "source_part_id_not_null"
       ],

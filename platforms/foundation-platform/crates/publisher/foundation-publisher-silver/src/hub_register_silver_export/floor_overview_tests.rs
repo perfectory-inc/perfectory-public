@@ -57,7 +57,5 @@ fn a_floor_keeps_its_own_key_its_building_and_its_permit() -> anyhow::Result<()>
     assert_eq!(rows[1]["floor_kind_name"], "지상");
     assert_eq!(rows[0]["floor_area_m2"], "250.5");
     assert_eq!(rows[0]["main_purpose_name"], "공장");
-    assert_eq!(rows[0]["raw_columns"][3], "가상 대지위치");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 24);
     Ok(())
 }

@@ -30,7 +30,6 @@ fn a_parcels_rows_of_a_month_share_one_key_whatever_their_sequence() -> anyhow::
     assert_eq!(rows[0]["pnu"], "9999900101100120003");
     assert_eq!(rows[1]["usage_amount"], "250");
     assert_eq!(rows[0]["use_ym"], "209908");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 17);
     Ok(())
 }
 

@@ -45,7 +45,7 @@ macro_rules! lanes {
             };
         )*
         #[cfg(test)]
-        const ALL: &[HubRegisterLane] = &[$($name),*];
+        pub(crate) const ALL: &[HubRegisterLane] = &[$($name),*];
     };
 }
 

@@ -44,7 +44,6 @@ fn each_row_carries_its_register_parcel_and_the_other_parcel() -> anyhow::Result
     for emitted in rows {
         assert_eq!(emitted["pnu"], "9999900101100120003");
         assert_eq!(emitted["register_kind_name"], "일반건축물");
-        assert_eq!(emitted["raw_columns"].as_array().context("raw")?.len(), 33);
         assert!(emitted.get("building_name").is_none());
     }
     assert_eq!(rows[0]["sub_pnu"], "9999900101100130000");

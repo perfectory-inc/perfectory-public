@@ -44,8 +44,6 @@ fn an_inspection_row_keeps_its_register_key_and_composes_no_pnu() -> anyhow::Res
     assert_eq!(rows[0]["building_register_key"], "99999-1");
     assert_eq!(rows[0]["inspection_key"], "123");
     assert!(rows[0].get("pnu").is_none());
-    assert_eq!(rows[0]["raw_columns"][4], "가상 건물");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 11);
     Ok(())
 }
 

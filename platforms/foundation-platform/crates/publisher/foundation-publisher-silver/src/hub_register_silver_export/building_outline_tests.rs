@@ -49,7 +49,5 @@ fn a_building_keeps_its_own_key_its_permit_and_a_pnu_only_on_a_land_lot() -> any
     assert_eq!(rows[0]["main_annex_name"], "주건축물");
     assert_eq!(rows[0]["main_purpose_name"], "공장");
     assert_eq!(rows[0]["total_floor_area_m2"], "200");
-    assert_eq!(rows[0]["raw_columns"][2], "가상 대지위치");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 29);
     Ok(())
 }

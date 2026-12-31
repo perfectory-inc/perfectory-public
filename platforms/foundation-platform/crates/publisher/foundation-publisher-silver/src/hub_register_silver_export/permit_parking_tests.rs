@@ -41,6 +41,5 @@ fn a_permit_parking_row_keeps_its_key_and_spaces_by_kind() -> anyhow::Result<()>
     assert_eq!(rows[0]["indoor_self_parking_area_m2"], "25");
     assert_eq!(rows[0]["outdoor_self_parking_count"], "2");
     assert_eq!(rows[1]["outdoor_self_parking_count"], "0");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 24);
     Ok(())
 }
