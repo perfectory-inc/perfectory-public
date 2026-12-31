@@ -56,7 +56,7 @@ function show(page: (client: DawneerClient) => React.ReactNode, answers: (path: 
     return Response.json(body, { status });
   });
   const client = new DawneerClient(
-    { sub: "1", name: "한보기", email: "s@example.test", roles: ["Operator"], csrf: "x", gongzzang: "https://site.example.test", ends_in_seconds: 1800 },
+    { sub: "1", name: "한보기", email: "s@example.test", roles: ["Operator"], csrf: "x", gongzzang: "https://site.example.test", photos: "https://api.example.test", ends_in_seconds: 1800 },
     asked as typeof fetch,
   );
   render(

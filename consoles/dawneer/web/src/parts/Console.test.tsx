@@ -21,6 +21,7 @@ const ME: SessionInfo = {
   roles: ["DealAgent"],
   csrf: "c",
   gongzzang: "https://site.example.test",
+  photos: "https://api.example.test",
   ends_in_seconds: 600,
 };
 const Home = () => <p>첫 메뉴 {useConsole().home}</p>;

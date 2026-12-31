@@ -45,6 +45,8 @@ export const settings = once(() => {
     foundation: given.DAWNEER_FOUNDATION_API_BASE_URL,
     identity: given.DAWNEER_IDENTITY_API_BASE_URL,
     edge: given.DAWNEER_LISTING_API_BASE_URL,
+    // The browser asks the edge itself for a listing's photo.
+    photoOrigin: new URL(given.DAWNEER_LISTING_API_BASE_URL).origin,
     documentOrigin: given.DAWNEER_DOCUMENT_PHOTO_ORIGIN,
     gongzzang: given.DAWNEER_GONGZZANG_BASE_URL,
     database: given.DAWNEER_DATABASE_URL,

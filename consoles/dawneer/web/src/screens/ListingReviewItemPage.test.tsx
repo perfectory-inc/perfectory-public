@@ -32,6 +32,7 @@ it("publishes a direct listing with how each owner of its deed agreed, and why w
   };
   const waiting = {
     listing: { listing, address: null, state: { publication: "unpublished", revision: "in_review" } },
+    left_out: [],
     fingerprint: "seen",
     reports: [],
     removals: [],
@@ -53,7 +54,7 @@ it("publishes a direct listing with how each owner of its deed agreed, and why w
   render(
     <I18nProvider locale="ko-KR">
       <QueryClientProvider client={new QueryClient()}>
-        <ListingReviewItemPage client={client as unknown as DawneerClient} listingId="l1" />
+        <ListingReviewItemPage client={client as unknown as DawneerClient} listingId="l1" photos="https://api.example.test" />
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -101,6 +102,7 @@ it("sending one back says what to mend", async () => {
   };
   const waiting = {
     listing: { listing, address: null },
+    left_out: [],
     fingerprint: "seen",
     reports: [],
     removals: [],
@@ -114,7 +116,7 @@ it("sending one back says what to mend", async () => {
   render(
     <I18nProvider locale="ko-KR">
       <QueryClientProvider client={new QueryClient()}>
-        <ListingReviewItemPage client={client as unknown as DawneerClient} listingId="l1" />
+        <ListingReviewItemPage client={client as unknown as DawneerClient} listingId="l1" photos="https://api.example.test" />
       </QueryClientProvider>
     </I18nProvider>,
   );
@@ -129,4 +131,51 @@ it("sending one back says what to mend", async () => {
     decision: { action: "reject", reason: "다른 땅의 사진입니다", to_mend: ["photos"] },
     note: "지도와 견줌",
   });
+});
+
+it("shows a listing's photos one at a time at their display size, and the parcels it leaves out", async () => {
+  const photo = (n: number) => ({
+    key: `gongzzang/listing-photo/sha256/${String(n).repeat(64)}.jpg`,
+    pass: `pass-${n}`,
+    url: `https://photos.example.test/${n}`,
+  });
+  const listing = {
+    listing_id: "l1",
+    visibility: "private",
+    transaction_method: "brokerage",
+    category: "land",
+    parcels: [],
+    spaces: [],
+    deal_type: "sale",
+    updated_at: "2099-07-02T00:00:00Z",
+    photos: { items: [photo(1), photo(2)] },
+  };
+  const client = {
+    staffListingCase: async () => ({
+      listing: { listing, address: null, photos: listing.photos },
+      left_out: [
+        { place_id: "p2", pnu: "9999930100100120003", area_m2: 1000.5 },
+        { place_id: "p3", pnu: null, area_m2: null },
+      ],
+      fingerprint: "seen",
+      reports: [],
+      removals: [],
+      actions: [],
+    }),
+  };
+  render(
+    <I18nProvider locale="ko-KR">
+      <QueryClientProvider client={new QueryClient()}>
+        <ListingReviewItemPage client={client as unknown as DawneerClient} listingId="l1" photos="https://api.example.test" />
+      </QueryClientProvider>
+    </I18nProvider>,
+  );
+  const first = await screen.findByRole("img", { name: "사진 1" });
+  expect(first.getAttribute("src")).toMatch(/^https:\/\/api\.example\.test\/media\/.*pass-1/);
+  expect(first.closest("a")?.href).toBe("https://photos.example.test/1");
+  await userEvent.click(screen.getByRole("button", { name: "다음 사진" }));
+  expect(screen.getAllByRole("img")).toHaveLength(1);
+  expect(screen.getByRole("img", { name: "사진 2" }).getAttribute("src")).toContain("pass-2");
+  expect(screen.getByText("9999930100 12-3 · 1,000.5㎡")).toBeTruthy();
+  expect(screen.getByText(/지번을 불러오지 못했습니다/)).toBeTruthy();
 });

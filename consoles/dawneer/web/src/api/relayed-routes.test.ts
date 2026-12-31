@@ -10,12 +10,14 @@ const SESSION: SessionInfo = {
 	roles: [],
 	csrf: "csrf-value",
 	gongzzang: "https://site.example.test",
+	photos: "https://api.example.test",
 	ends_in_seconds: 1800,
 };
 const ID = "00000000-0000-5000-8000-000000000001";
 const ACCOUNT = "123456789012345678";
 const LANE = "admin_boundary_release";
 const MAIL = "abc123";
+const TERMS = "terms-2999-01";
 
 type Route = { method: string; api: string; path: string };
 const key = (r: Route) => `${r.method} ${r.api} ${r.path}`;
@@ -44,7 +46,9 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	staffListingCase: (c) => c.staffListingCase(ID),
 	decideListingCase: (c) => c.decideListingCase(ID, {} as never),
 	termsVersions: (c) => c.termsVersions(),
+	termsVersion: (c) => c.termsVersion(TERMS),
 	termsDrafts: (c) => c.termsDrafts(),
+	termsDraft: (c) => c.termsDraft(ID),
 	newTermsDraft: (c) => c.newTermsDraft({} as never),
 	reviseTermsDraft: (c) => c.reviseTermsDraft(ID, {} as never),
 	decideTermsDraft: (c) => c.decideTermsDraft(ID, {} as never),
@@ -66,7 +70,6 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	staffAskRepresentatives: (c) => c.staffAskRepresentatives(ID),
 	staffDecideClaim: (c) => c.staffDecideClaim(ID, {} as never),
 	staffInquiries: (c) => c.staffInquiries(),
-	parcelOfPlace: (c) => c.parcelOfPlace(ID),
 	staffInquiry: (c) => c.staffInquiry(MAIL),
 	deals: (c) => c.deals({}),
 	dealAssignees: (c) => c.dealAssignees(),
@@ -128,6 +131,7 @@ describe("relayed routes", () => {
 					.replace(ACCOUNT, "{account}")
 					.replace(LANE, "{lane}")
 					.replace(MAIL, "{mail}")
+					.replace(TERMS, "{terms}")
 					.replace(/\/1(?=\/|$)/, "/{number}"),
 			});
 			return new Response("{}", {

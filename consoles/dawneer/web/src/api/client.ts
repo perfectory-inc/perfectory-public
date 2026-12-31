@@ -54,20 +54,25 @@ export type ListingDecision = ListingSchemas["NewDecision"];
 export type OwnerAgreed = ListingSchemas["Owner"];
 /** A member's report of a listing. */
 export type ListingReport = ListingSchemas["Report"];
-/** What the review reads of a place's public `building-sites` record. */
-export interface PlaceParcel {
-	pnu: string;
-	area_m2?: number | null;
-}
+/** What a list names a listing by. */
+export type ListingHead = ListingSchemas["ListingHead"];
+/** A parcel under the listing's buildings that it leaves out. */
+export type LeftOut = ListingSchemas["LeftOut"];
+/** Where a listing's photo opens for the one who asked. */
+export type SignedPhoto = ListingSchemas["SignedPhoto"];
 /** Listings waiting for review, the longest waiting first. */
-export type ListingPage = ListingSchemas["Page_ListingView"];
+export type ListingPage = ListingSchemas["Page_WaitingListing"];
 /** Reports waiting for a decision, oldest first. */
 export type ReportPage = ListingSchemas["Page_Report"];
 
 /** A terms version the member service published (its contract): its wording never changes once published. */
 export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
+/** A terms version as a list says it: without its wording. */
+export type ConsentTermsRow = MemberComponents["schemas"]["ConsentTermsRow"];
 /** A terms draft's latest revision and whether staff approved (published) or withdrew it. */
 export type TermsDraft = MemberComponents["schemas"]["TermsDraft"];
+/** A terms draft as the list says it: without its wording, with whom an approval would ask again. */
+export type TermsDraftRow = MemberComponents["schemas"]["TermsDraftRow"];
 /** Approving publishes the revision on its effective date; withdrawing ends the draft. */
 export type TermsDecision = MemberComponents["schemas"]["TermsDecision"];
 /** A claim to an office or a business, as the list shows it: no name of a person and no address. */
@@ -187,6 +192,8 @@ export interface SessionInfo {
 	csrf: string;
 	/** The member site's origin, where a listing's own page is. */
 	gongzzang: string;
+	/** The public API's origin, where a listing's photos are shown from. */
+	photos: string;
 	/** How long the session still lives. */
 	ends_in_seconds: number;
 }
@@ -459,23 +466,32 @@ export class DawneerClient {
 		);
 	}
 
-	/** The parcel of a place by today's number, with its area (m²). */
-	parcelOfPlace(placeId: string): Promise<PlaceParcel> {
-		return this.call(
-			`places/${encodeURIComponent(placeId)}/building-sites`,
-			{},
-			"listing",
-		);
-	}
-
 	/** Every terms version the member service published, the latest effective date first (announced ones too). */
-	termsVersions(): Promise<ConsentTerms[]> {
+	termsVersions(): Promise<ConsentTermsRow[]> {
 		return this.call("terms/versions", {}, "member");
 	}
 
+	/** One published version with its wording. */
+	termsVersion(termsId: string): Promise<ConsentTerms> {
+		return this.call(
+			`terms/versions/${encodeURIComponent(termsId)}`,
+			{},
+			"member",
+		);
+	}
+
 	/** Every terms draft, newest first, with its latest revision and decision. */
-	termsDrafts(): Promise<TermsDraft[]> {
+	termsDrafts(): Promise<TermsDraftRow[]> {
 		return this.call("staff/terms", {}, "member");
+	}
+
+	/** One draft's latest revision with its wording. */
+	termsDraft(draftId: string): Promise<TermsDraft> {
+		return this.call(
+			`staff/terms/${encodeURIComponent(draftId)}`,
+			{},
+			"member",
+		);
 	}
 
 	/** Starts a draft with its first revision. */

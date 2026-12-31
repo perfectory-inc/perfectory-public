@@ -37,8 +37,9 @@ describe("listing review labels", () => {
     expect(text({ scope: "all", deal_type: "lease" })).toBe("건물 전부");
     expect(text({ scope: null })).toBe("답 없음");
     expect(text({ scope: null, category: "land" })).toBe("토지");
-    expect(leftOutText({ pnu: "9999930100100120003", area_m2: 1000.5 })).toBe("9999930100 12-3 · 1,000.5㎡");
-    expect(leftOutText({ pnu: "9999930100100120003", area_m2: null })).toBe("9999930100 12-3 · 면적 모름");
+    expect(leftOutText({ place_id: "p", pnu: "9999930100100120003", area_m2: 1000.5 })).toBe("9999930100 12-3 · 1,000.5㎡");
+    expect(leftOutText({ place_id: "p", pnu: "9999930100100120003", area_m2: null })).toBe("9999930100 12-3 · 면적 모름");
+    expect(leftOutText({ place_id: "p", pnu: null, area_m2: null })).toContain("불러오지 못했습니다");
   });
 
   it("states the price the deal asks", () => {

@@ -46,6 +46,7 @@ describe("what a signed-in browser may ask for", () => {
     "POST data-catalog audit/events",
     "DELETE data-catalog audit/events",
     "POST member terms/versions",
+    "GET member terms/versions/../../staff/terms",
     `GET member staff/members/${ID}/suspension`,
     // A contact is opened, never fetched ahead.
     `GET member staff/deal-requests/${ID}/contact`,

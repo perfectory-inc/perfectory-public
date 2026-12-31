@@ -40,6 +40,7 @@ const down = {
   listing: { listing, address: null, state: { publication: "closed", revision: "none", closed_reason: "reported", hidden: null, removed } },
   // Another listing's report restricts them for longer.
   facts: { restricted_until: "2099-09-09T00:00:00Z", restrictions: [] },
+  left_out: [],
   fingerprint: "seen",
   reports: [
     report("r1", "take_down", null),
@@ -84,7 +85,7 @@ async function press(open: string, confirm: string) {
 }
 
 it("brings back what staff took down, with why, from the listing's own page", async () => {
-  const decide = show((client) => <ListingReviewItemPage client={client} listingId="l1" />);
+  const decide = show((client) => <ListingReviewItemPage client={client} listingId="l1" photos="https://api.example.test" />);
   await userEvent.click(await screen.findByRole("button", { name: "내린 매물 되돌리기" }));
   const dialog = within(screen.getByRole("alertdialog"));
   // Of its three reports one restricts still: one took it down, one was taken back.
@@ -104,14 +105,14 @@ it("brings back what staff took down, with why, from the listing's own page", as
 
 it("takes a listing that is out down with why, which its lister reads, and offers that on no other", async () => {
   const out = { ...down, listing: { ...down.listing, state: { ...down.listing?.state, publication: "published", closed_reason: null, removed: null } }, actions: [{ action: "close", refused: null }] };
-  const decide = show((client) => <ListingReviewItemPage client={client} listingId="l1" />, out as ListingCase);
+  const decide = show((client) => <ListingReviewItemPage client={client} listingId="l1" photos="https://api.example.test" />, out as ListingCase);
   await userEvent.click(await screen.findByRole("button", { name: "매물 내리기" }));
   const dialog = within(screen.getByRole("alertdialog"));
   await userEvent.type(dialog.getByRole("textbox", { name: "내리는 이유 (매도자에게 그대로 보여요)" }), "같은 매물이 둘입니다");
   await userEvent.click(dialog.getByRole("button", { name: "매물 내리기" }));
   expect(decide).toHaveBeenCalledExactlyOnceWith("l1", { fingerprint: "seen", decision: { action: "close", reason: "같은 매물이 둘입니다" } });
   cleanup();
-  show((client) => <ListingReviewItemPage client={client} listingId="l1" />);
+  show((client) => <ListingReviewItemPage client={client} listingId="l1" photos="https://api.example.test" />);
   await screen.findByRole("button", { name: "내린 매물 되돌리기" });
   expect(screen.queryByRole("button", { name: "매물 내리기" })).toBeNull();
 });
