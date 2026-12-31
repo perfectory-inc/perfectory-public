@@ -2,8 +2,8 @@
 import { chromium, devices } from "@playwright/test";
 
 const site = `https://${process.env.WEB_HOST}`;
-const browser = await chromium.launch({ channel: "chrome" });
-for (const [name, path] of [["first", "/"], ["map", "/listings"], ["complexes", "/complexes"], ["member", "/me"], ["login", "/login"]]) {
+const browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+for (const [name, path] of [["map", "/listings"], ["near", "/listings?map=36.5,127.26,15"]]) {
   const page = await (await browser.newContext({ ...devices["Desktop Chrome"], locale: "ko-KR" })).newPage();
   const seen = {};
   const failed = {};
@@ -15,6 +15,9 @@ for (const [name, path] of [["first", "/"], ["map", "/listings"], ["complexes", 
     if (url.protocol.startsWith("http")) count(seen, `${url.hostname}${url.pathname.split("/").slice(0, 3).join("/").slice(0, 24)} ${answer.status()}`);
   });
   page.on("requestfailed", (asked) => count(failed, `${new URL(asked.url()).hostname} ${asked.failure()?.errorText}`));
+  page.on("request", (asked) => {
+    if (asked.url().endsWith("/api/faults")) console.log("   told", asked.postData()?.slice(0, 400));
+  });
   const from = Date.now();
   try {
     const answer = await page.goto(site + path, { waitUntil: "load", timeout: 60_000 });
