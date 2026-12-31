@@ -43,6 +43,8 @@ fn loaded() -> anyhow::Result<Connection> {
                ('가나공업(주)', NULL, '가상도 하나시 둘동 1', '9999910100100010000'), \
                ('다라산업', NULL, '가상도 하나시 가상로 12번길 3', NULL), \
                ('마바정밀', NULL, '가상도 하나시 둘동 2', '9999910100100020000'), \
+               ('머처정공', NULL, '가상도 하나시 하늘로 5', '9999910100100010000'), \
+               ('머처정공', NULL, '가상도 하나시 둘동 1', '9999910100100010000'), \
                ('사아테크', NULL, '가상도 하나시 산단로 5 (둘동)', '9999910100100020000'), \
                ('아자공업', NULL, '가상도 하나시 둘동 3', '9999910100100030000'), \
                ('아자공업', NULL, '가상도 하나시 옛동 3', '9999910200100030000'), \
@@ -65,6 +67,8 @@ fn loaded() -> anyhow::Result<Connection> {
                ('가나공업', '가상도 두리시 먼길 1', '46109', 900, 900, 1, NULL), \
                ('다라산업', '가상도 하나시 가상로 12번길 3', '22299', 4, NULL, 2, NULL), \
                ('마바정밀', '가상도 하나시 딴길 1', '29294', 7, 7, 3, NULL), \
+               ('머처정공', '가상도 하나시 하늘로 5', '25111', 2, 2, 15, NULL), \
+               ('머처정공', '가상도 하나시 먼길 7', '46109', 1, 1, 16, NULL), \
                ('사아테크', '가상도 하나시 산단로 50', '26221', 1, 1, 4, NULL), \
                ('사아테크', '가상도 두리시 먼길 2', '46109', 1, 1, 5, NULL), \
                ('아자공업', '가상도 하나시 옛길 3', '28111', 2, 2, 10, '9999910200100030000'), \
@@ -112,6 +116,8 @@ fn a_factory_takes_its_own_companys_industry_and_no_namesakes() -> anyhow::Resul
             "다라산업 | - | 9999900000 | false | 1 | [\"22299\"] | same_place | 4",
             "더러목재 | - | - | false | 1 | [] | - | -",
             "마바정밀 | P-2 | 9999910100 | false | 1 | [\"29294\"] | one_business_in_country | 7",
+            // The register wrote it twice, by its road and by its lot: the road is what the insurance has too.
+            "머처정공 | P-1 | 9999910100 | false | 2 | [\"25111\"] | same_place | 2",
             "사아테크 | P-2 | 9999910100 | false | 1 | [\"26221\"] | same_dong_or_road | 1",
             // One factory of one place: both registers wrote it under the number the place had before.
             "아자공업 | P-3 | 9999910100 | false | 2 | [\"28111\"] | same_place | 2",
