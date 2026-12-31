@@ -128,7 +128,7 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         let late = member(&admin, "synthetic-late", false).await?;
         assert_eq!(record(late, "synthetic-late", &[3_u8; 32]).await?, Recorded::Leaving);
         let events: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM member.audit_event WHERE source = 'member' AND action IN ('member.verify', 'member.link', 'member.withdraw') ORDER BY event_id",
+            "SELECT action FROM audit.event WHERE source = 'member' AND action IN ('member.verify', 'member.link', 'member.withdraw') ORDER BY event_id",
         )
         .fetch_all(&admin)
         .await?;

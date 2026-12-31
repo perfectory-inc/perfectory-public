@@ -200,12 +200,12 @@ impl Direct {
 
     /// What was put on record as `action`, a row as text.
     async fn recorded(&self, action: &str) -> TestResult<Vec<String>> {
-        Ok(sqlx::query_scalar(
-            "SELECT row_to_json(e)::text FROM member.audit_event e WHERE action = $1",
+        Ok(
+            sqlx::query_scalar("SELECT row_to_json(e)::text FROM audit.event e WHERE action = $1")
+                .bind(action)
+                .fetch_all(&self.rig.admin)
+                .await?,
         )
-        .bind(action)
-        .fetch_all(&self.rig.admin)
-        .await?)
     }
 }
 
