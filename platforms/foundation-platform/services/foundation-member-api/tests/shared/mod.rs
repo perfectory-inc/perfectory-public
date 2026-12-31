@@ -42,6 +42,44 @@ pub fn photo(width: u32, height: u32) -> anyhow::Result<Vec<u8>> {
     open::jpeg(&image::RgbImage::new(width, height))
 }
 
+/// The camera a synthetic photo names, and the latitude it was taken at: 11, 22 and 33 over 1.
+const CAMERA: &[u8] = b"SYNTHCAM\0\0";
+const TAKEN_AT: &[u8] = b"\0\0\0\x0b\0\0\0\x01\0\0\0\x16\0\0\0\x01\0\0\0\x21\0\0\0\x01";
+
+/// A synthetic photo as a phone held upright writes it: 600 by 300 pixels lying down, light where its top is, with the
+/// EXIF orientation that says to turn it (6), the camera and where it was taken.
+pub fn photo_held_upright() -> anyhow::Result<Vec<u8>> {
+    let lying = RgbImage::from_fn(600, 300, |x, _| Rgb([if x < 300 { 250 } else { 5 }; 3]));
+    let lying = open::jpeg(&lying)?;
+    Ok([
+        &lying[..2],
+        b"\xff\xe1\0\x7aExif\0\0MM\0\x2a\0\0\0\x08\0\x03",
+        b"\x01\x0f\0\x02\0\0\0\x0a\0\0\0\x32",
+        b"\x01\x12\0\x03\0\0\0\x01\0\x06\0\0",
+        b"\x88\x25\0\x04\0\0\0\x01\0\0\0\x3c\0\0\0\0",
+        CAMERA,
+        b"\0\x02\0\x01\0\x02\0\0\0\x02N\0\0\0",
+        b"\0\x02\0\x05\0\0\0\x03\0\0\0\x5a\0\0\0\0",
+        TAKEN_AT,
+        &lying[2..],
+    ]
+    .concat())
+}
+
+/// Whether `file` says with what or where it was taken.
+pub fn says_where(file: &[u8]) -> bool {
+    [b"Exif".as_slice(), CAMERA, TAKEN_AT]
+        .iter()
+        .any(|told| file.windows(told.len()).any(|at| at == *told))
+}
+
+/// Whether `file`, a picture drawn of [`photo_held_upright`], has its light half on top.
+pub fn stands_upright(file: &[u8]) -> anyhow::Result<bool> {
+    let drawn = open::pixels(file)?;
+    let (middle, last) = (drawn.width() / 2, drawn.height() - 1);
+    Ok(drawn.get_pixel(middle, 0)[0] > 200 && drawn.get_pixel(middle, last)[0] < 50)
+}
+
 /// A reader nothing is read with.
 pub struct NoReader;
 
