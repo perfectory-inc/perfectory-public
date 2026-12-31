@@ -8,11 +8,13 @@ import {
   hashOf,
   type Pending,
   type Row,
+  type SignedInBrowser,
   Store,
   type Tokens,
 } from "./store";
 
 export { rolesOf } from "./issuer";
+export type { SignedInBrowser } from "./store";
 
 export interface Settings {
   /** This web's own origin: its callback, its cookies' names and which writes are its own follow from it. */
@@ -174,11 +176,14 @@ export function webSession(settings: Settings) {
     }
   }
 
-  async function open(person: SignedIn): Promise<{ row: Row; cookie: string }> {
+  async function open(
+    person: SignedIn,
+    browser: string | null,
+  ): Promise<{ row: Row; cookie: string }> {
     const cookie = secret();
     const { person: who, ...tokens } = person;
     const held: Held = { ...tokens, csrf: secret() };
-    return { row: await store.insert(cookie, who, held, lifetimeSeconds), cookie };
+    return { row: await store.insert(cookie, who, held, lifetimeSeconds, browser), cookie };
   }
 
   async function finishSignIn(request: Request): Promise<SignIn> {
@@ -194,7 +199,7 @@ export function webSession(settings: Settings) {
     const { returnTo } = pending.held;
     const signedIn = await exchange(url, state, pending.held);
     if (typeof signedIn === "string") return { outcome: signedIn, returnTo, cookies: [spent] };
-    const { row, cookie } = await open(signedIn);
+    const { row, cookie } = await open(signedIn, request.headers.get("user-agent"));
     return {
       outcome: "signed-in",
       session: sessionOf(row),
@@ -352,6 +357,22 @@ export function webSession(settings: Settings) {
     return rows.length;
   }
 
+  /** The browsers the person of `cookie` is signed in with, the last used first; `here` is the one that asks. */
+  async function browsers(
+    cookie: string,
+    person: string,
+  ): Promise<(SignedInBrowser & { readonly here: boolean })[]> {
+    const here = hashOf(cookie);
+    return (await store.of(person)).map((each) => ({ ...each, here: each.id === here }));
+  }
+
+  /** Signs `person` out of the browser `id` names: its next request is refused. False when they have no such one. */
+  async function endOne(person: string, id: string): Promise<boolean> {
+    const row = await store.take(id, person);
+    await revoke(row?.held.refreshToken ?? null);
+    return row !== null;
+  }
+
   return {
     cookieName,
     signInCookieName,
@@ -364,6 +385,8 @@ export function webSession(settings: Settings) {
     isOwnWrite,
     end,
     endAll,
+    endOne,
+    browsers,
     /** Deletes what has ended; every reader already takes it as absent. */
     sweep: () => store.sweep(),
   };
