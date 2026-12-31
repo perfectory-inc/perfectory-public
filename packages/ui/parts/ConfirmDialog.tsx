@@ -47,7 +47,8 @@ export function ConfirmDialog({
   return (
     <Overlay open={open} onClose={onClose} locked={loading} look={children ? "wide" : undefined}>
       <Dialog role="alertdialog" className="dialog__in">
-        <Form onSubmit={onConfirm}>
+        {/* 닫히며 사라지는 동안에도 단추는 눌린다. */}
+        <Form onSubmit={() => open && onConfirm()}>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: 안의 칸에서 올라온 Enter 를 막기만 한다. */}
           <div className="dialog__body" onKeyDown={noEnter}>
             <Heading slot="title" className="dialog__title">
