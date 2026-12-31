@@ -1,0 +1,34 @@
+# Dates and numbers on a screen are written by packages/korean.
+#
+# Prevents: one day written three ways. A screen that makes its own format writes "2026. 12. 01. 14:00" next to another
+# one's "2026. 12. 1. 오후 2:00", and one that leaves the time zone out says another day on a computer abroad.
+rules:
+  - id: dates-and-numbers-through-korean
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Write this with @perfectory/korean (formatNumber, formatDay, formatTime, ...). A shape it does not have is added there.
+    paths:
+      include:
+        - /products/gongzzang/apps/web/**/*.ts
+        - /products/gongzzang/apps/web/**/*.tsx
+        - /consoles/dawneer/web/src/**/*.ts
+        - /consoles/dawneer/web/src/**/*.tsx
+        - /tools/semgrep/rules/dates-and-numbers-through-korean.ts
+      exclude:
+        - /products/gongzzang/apps/web/tests/**
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - patterns:
+          - pattern: $VALUE.$WRITE(...)
+          - metavariable-regex:
+              metavariable: $WRITE
+              regex: ^toLocale(|Date|Time)String$
+      - patterns:
+          - pattern-either:
+              - pattern: new Intl.$FORMAT(...)
+              - pattern: Intl.$FORMAT(...)
+          - metavariable-regex:
+              metavariable: $FORMAT
+              regex: ^(NumberFormat|DateTimeFormat|RelativeTimeFormat)$

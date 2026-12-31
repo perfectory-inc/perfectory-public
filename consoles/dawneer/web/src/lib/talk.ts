@@ -1,5 +1,5 @@
 // What the 대화 screens say about a conversation with a member.
-import { formatClock, formatDay, formatTime, koreaToday } from "@perfectory/korean";
+import { formatClock, formatDay, formatNumber, formatTime, koreaToday } from "@perfectory/korean";
 import type { ChatBubble, ChatPhoto } from "@perfectory/ui";
 import { type Line, TALK_LIMITS } from "@perfectory/ui/talk";
 
@@ -160,7 +160,7 @@ const REASON: Record<string, string> = {
   visit_invalid: `지난 때이거나 ${TALK_LIMITS.visitYears}년보다 먼 날입니다. 다시 골라 주세요.`,
   no_such_message: "이미 없는 글입니다.",
   not_a_photo: "사진으로 열리지 않는 파일입니다. 다른 사진을 골라 주세요.",
-  message_invalid: `글이 너무 깁니다. ${TALK_LIMITS.text.toLocaleString("ko-KR")}자까지 보낼 수 있습니다.`,
+  message_invalid: `글이 너무 깁니다. ${formatNumber(TALK_LIMITS.text)}자까지 보낼 수 있습니다.`,
 };
 
 /** Why trying the same again would be refused the same; nothing when it may go through. `answers`: it was sent as an answer to another. */

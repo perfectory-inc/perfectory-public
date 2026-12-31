@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatClock, koreaToday } from "@perfectory/korean";
+import { formatClock, koreaClock, koreaToday } from "@perfectory/korean";
 import type { Conversation } from "@perfectory/platform/member";
 import { Alert, Button, DatePicker, Form, Select, Stack, TextField } from "@perfectory/ui";
 import { useRead } from "@perfectory/ui/read";
@@ -64,7 +64,9 @@ export function Meet({
   const [day, setDay] = useState<string | undefined>(() =>
     koreaToday(from.at ? new Date(from.at) : new Date(Date.now() + DAY_MS)),
   );
-  const [picked, setPicked] = useState<string | undefined>(from.at ? clockOf(from.at) : FIRST_TIME);
+  const [picked, setPicked] = useState<string | undefined>(
+    from.at ? koreaClock(from.at) : FIRST_TIME,
+  );
   const [written, setWritten] = useState(from.place);
   // 답을 못 받아 다시 보내도 약속은 하나예요.
   const key = useRef({ of: "", key: "" });
@@ -128,11 +130,3 @@ export function Meet({
     </Form>
   );
 }
-
-const CLOCK = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Seoul",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-/** 「10:00」 */
-const clockOf = (at: string) => CLOCK.format(new Date(at));

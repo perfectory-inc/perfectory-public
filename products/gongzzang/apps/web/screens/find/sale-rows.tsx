@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatPrice } from "@perfectory/korean";
+import { formatPrice, formatSourceDay } from "@perfectory/korean";
 import { Accordion, PanelSection, PressCard, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { Dated, UNSAID } from "@/features/parcel/fact";
@@ -10,7 +10,6 @@ import type {
   CourtAuctionSaleResult,
 } from "@/features/parcel/facts/court-auction/court-auction";
 import type { PublicAuctions } from "@/features/parcel/facts/public-auction/public-auction";
-import { dayLabel } from "@/features/parcel/provider-values";
 import { useReceivedWords, useWaitWords } from "@/features/parcel/sale-words";
 import { courtSales, ofAppraisal, onbidSales, type Sale } from "@/features/parcel/sales";
 import { useSome } from "@/features/parcel/use-some";
@@ -90,7 +89,9 @@ function SaleRow({ sale, onOpen }: { readonly sale: Sale; readonly onOpen: () =>
           {[
             share !== null && t("ofAppraisal", { percent: share }),
             failed !== null && t("failed", { count: failed }),
-            t(`day.${wait?.until ?? (way === "court" ? "sale" : "ends")}`, { day: dayLabel(day) }),
+            t(`day.${wait?.until ?? (way === "court" ? "sale" : "ends")}`, {
+              day: formatSourceDay(day),
+            }),
           ]
             .filter(Boolean)
             .join(" · ")}

@@ -1,10 +1,9 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatArea, formatPriceKrw } from "@perfectory/korean";
+import { formatArea, formatPriceKrw, formatSourceDay } from "@perfectory/korean";
 import { List, ListRow, type ListRowProps } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
-import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { wordOf } from "@/lib/i18n/word-of";
 import {
@@ -95,7 +94,7 @@ function useTerms(answers: Answers): Readonly<Record<"moves" | "deal", readonly 
       from &&
         (from === "now"
           ? words("MoveInType.immediate")
-          : t("answers.from", { day: dayLabel(from) })),
+          : t("answers.from", { day: formatSourceDay(from) })),
       terms.move_in_negotiable && t("terms.moveInAsk"),
     ]),
     deal: said([leaseback && t("terms.leaseback"), equipment && t("terms.equipment")]),

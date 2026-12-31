@@ -1,13 +1,13 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatSourceDay } from "@perfectory/korean";
 import { Panel, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
 import { isWaiting, useRead } from "@perfectory/ui/read";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet } from "@/features/parcel/fact";
-import { dayLabel } from "@/features/parcel/provider-values";
 import { useAside } from "@/lib/aside";
 import { priceOfRegion } from "@/lib/deals/on-map";
 import { townsOf } from "@/lib/deals/per-area";
@@ -88,7 +88,9 @@ function Counts({
       <Text as="p" typography="body" strong>
         {t("lastYear", { count: here.deal_count })}
       </Text>
-      {from && to && <Quiet>{t("days", { from: dayLabel(from), to: dayLabel(to) })}</Quiet>}
+      {from && to && (
+        <Quiet>{t("days", { from: formatSourceDay(from), to: formatSourceDay(to) })}</Quiet>
+      )}
       {here.placed_deal_count > 0 && (
         <Quiet>{t("placed", { count: here.placed_deal_count })}</Quiet>
       )}

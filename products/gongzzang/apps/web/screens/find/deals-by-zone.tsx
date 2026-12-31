@@ -1,11 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatSourceDay } from "@perfectory/korean";
 import { type ChartPick, LineChart, List, ListRow, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet } from "@/features/parcel/fact";
-import { dayLabel } from "@/features/parcel/provider-values";
 import { OPENED, placeOf } from "@/lib/deals/per-area";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import type { TownDeals, ZoneGroup } from "@/lib/search/data-api";
@@ -54,7 +54,9 @@ export function DealsByZone({
             {t("byZone")}
           </Text>
           <Quiet>{t("differ")}</Quiet>
-          <Quiet>{t("zoneFrom", { from: dayLabel(zones.from), to: dayLabel(zones.to) })}</Quiet>
+          <Quiet>
+            {t("zoneFrom", { from: formatSourceDay(zones.from), to: formatSourceDay(zones.to) })}
+          </Quiet>
           <List>
             {zones.groups.map(({ zone, deal_count, whole_price: price }) => (
               <ListRow

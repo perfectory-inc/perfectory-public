@@ -1,4 +1,5 @@
 /** @jsxImportSource @perfectory/ui */
+import { formatSourceDay } from "@perfectory/korean";
 import { Badge, InfoList, List, ListRow, Stack, Text } from "@perfectory/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -7,7 +8,6 @@ import type { DataThrough } from "@/lib/api/edge-document";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import type { Place } from "@/lib/search/data-api";
 import type { ParcelWords } from "./facts/words";
-import { dayLabel } from "./provider-values";
 
 /** The folded rows of 「땅과 건물」, in their order. */
 export const FOLDS = [
@@ -69,7 +69,7 @@ export function useSource(through: DataThrough): (dataset: string, source?: stri
   const t = useTranslations("panels.parcel");
   return (dataset, source) => {
     const day = through[dataset];
-    return [source, day && t("through", { day: dayLabel(day) })].filter(Boolean).join(" · ");
+    return [source, day && t("through", { day: formatSourceDay(day) })].filter(Boolean).join(" · ");
   };
 }
 
@@ -163,7 +163,7 @@ export function Dated({
           <Rows
             rows={[
               [
-                dayLabel(day),
+                formatSourceDay(day),
                 <Stack key="what" gap="4" align="end">
                   <Text typography="body-small" strong>
                     {value}

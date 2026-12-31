@@ -1,4 +1,5 @@
 "use client";
+import { formatNumber } from "@perfectory/korean";
 import { type Pages, Read, usePages, useRead } from "@perfectory/ui/read";
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { toCql2 } from "@/lib/listings/filters";
@@ -44,4 +45,4 @@ export function useListings(): { readonly list: Read<Pages<Page>>; readonly coun
 
 /** 「매물 {개수}」에 들어갈 글. 서비스는 1,000에서 세기를 멈춰요. */
 export const countText = ({ count, more }: { count: number; more: boolean }): string =>
-  more ? "999+" : count.toLocaleString("ko-KR");
+  more ? "999+" : formatNumber(count);

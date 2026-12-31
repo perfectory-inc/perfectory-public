@@ -1,4 +1,4 @@
-import { m2ToPyeong, UNITS } from "@perfectory/korean";
+import { formatNumber, m2ToPyeong, UNITS } from "@perfectory/korean";
 import {
   LISTING_POINT_COLOR,
   LISTING_TAG_LINE_COLOR,
@@ -200,7 +200,7 @@ function count(many: number) {
     context.font = `700 ${font}px ${LETTER_FONT}`;
     context.fillStyle = "#ffffff";
     context.textAlign = "center";
-    const label = new Intl.NumberFormat("ko", { notation: "compact" }).format(many);
+    const label = formatNumber(many, { notation: "compact" });
     context.fillText(label, size / 2, size / 2 + 1);
   });
 }

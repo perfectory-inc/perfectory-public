@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dayLabel } from "../../provider-values";
 import { fetchDemolitions, reportDates } from "./demolitions";
 
 vi.mock("@/lib/public-env", () => ({
@@ -61,6 +60,5 @@ describe("report dates", () => {
     expect(
       reportDates(record({ demolition_start_date: null, demolition_end_date: null })),
     ).toBeNull();
-    expect(dayLabel("2099")).toBe("2099");
   });
 });

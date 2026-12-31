@@ -1,11 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatAreaM2, formatPrice } from "@perfectory/korean";
+import { formatAreaM2, formatPrice, formatSourceDay, formatTime } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { wordOf } from "@/lib/i18n/word-of";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import { Group, Quiet, UNSAID } from "../../fact";
-import { dayLabel } from "../../provider-values";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
 import { useWaitWords } from "../../sale-words";
 import { type OnbidSale, waitOf } from "../../sales";
@@ -33,10 +32,7 @@ function shown(key: string, value: unknown): string | null {
   if (value == null || value === "") return null;
   const text = String(value).trim();
   if (text === "") return null;
-  if (DATE_KEY.test(key) && /^\d{8}(\d{4}(\d{2})?)?$/.test(text)) {
-    const day = dayLabel(text.slice(0, 8));
-    return text.length >= 12 ? `${day} ${text.slice(8, 10)}:${text.slice(10, 12)}` : day;
-  }
+  if (DATE_KEY.test(key)) return formatSourceDay(text);
   if (MONEY_KEY.test(key) && /^-?\d+(\.\d+)?$/.test(text)) return formatPrice(Number(text));
   if (PERCENT_KEY.test(key) && /^-?\d+(\.\d+)?$/.test(text)) return `${text}%`;
   return text;
@@ -346,7 +342,7 @@ export function useOnbidDetails(sale: OnbidSale): SaleDetails {
       ...FLAGS.map((flag) => round[flag] === "Y" && t(`fields.round.${flag}`)),
     ].filter((mark) => typeof mark === "string"),
     glance: [
-      [t(wait?.until === "begins" ? "begins" : "ends"), dayLabel(day)],
+      [t(wait?.until === "begins" ? "begins" : "ends"), formatSourceDay(day)],
       [t("land"), area(round.land_area_m2)],
       [t("building"), area(round.building_area_m2)],
     ],
@@ -404,7 +400,7 @@ function Days({ t, sale: { rounds, at: round } }: { t: Translate; sale: OnbidSal
             one.pbct_nsq == null ? UNSAID : t("round", { sequence: Number(one.pbct_nsq) }),
             one.lowest_bid_price_krw != null && formatPrice(one.lowest_bid_price_krw),
             [one.bid_begins_at, one.bid_ends_at]
-              .flatMap((day) => (day ? [kst(day)] : []))
+              .flatMap((day) => (day ? [formatTime(day)] : []))
               .join(" ~ "),
             waits(waitOf(one).wait),
           ])}
@@ -547,18 +543,4 @@ function record(
     });
   }
   return folded;
-}
-
-// 입찰 일시는 UTC(Z)로 발행되므로 한국 시간으로 보여준다.
-const kstFormat = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
-function kst(iso: string): string {
-  return kstFormat.format(new Date(iso));
 }

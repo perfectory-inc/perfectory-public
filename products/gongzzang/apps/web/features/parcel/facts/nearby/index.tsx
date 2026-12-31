@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDistance } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -16,10 +17,6 @@ const KINDS = ["airport", "railway_station", "subway_station", "school", "univer
 const STATIONS = ["railway_station", "subway_station"];
 
 const nearestOf = ({ nearest }: Nearby, kind: string) => nearest.find((one) => one.kind === kind);
-
-/** A distance in the panel's words: metres below 1 km, else km to one decimal. */
-const distanceLabel = (metres: number): string =>
-  metres < 1000 ? `${metres}m` : `${(metres / 1000).toFixed(1)}km`;
 
 /** The access points a highway at a time, since a name alone can be on two of them. */
 function byRoute(records: Nearby["highway_access_points"]["records"], unnamed: string) {
@@ -53,7 +50,7 @@ export const nearby: ParcelFact<Nearby | null, "nearby"> = {
       return {
         summary: [
           near &&
-            `${station?.name || t(near.kind as (typeof KINDS)[number])} ${distanceLabel(near.distance_m)}`,
+            `${station?.name || t(near.kind as (typeof KINDS)[number])} ${formatDistance(near.distance_m)}`,
           gates > 0 && t("highwayShort", { count: gates }),
         ]
           .filter(Boolean)
@@ -75,7 +72,7 @@ function NearbySection({ pnu, nearby }: { pnu: string; nearby: Nearby }) {
     const point = nearestOf(nearby, kind);
     if (!point) return [];
     const name = [point.name, point.detail].filter(Boolean).join(" · ") || t("unnamed");
-    return [[t(kind), t("point", { name, distance: distanceLabel(point.distance_m) })]];
+    return [[t(kind), t("point", { name, distance: formatDistance(point.distance_m) })]];
   });
   const { total, records } = nearby.highway_access_points;
   return (

@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatArea, formatDay, formatPrice } from "@perfectory/korean";
+import { formatArea, formatDay, formatPrice, formatSourceDay } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useReads } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
@@ -12,7 +12,6 @@ import {
   useFloorArea,
   useParking,
 } from "@/features/parcel";
-import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { useAside, useAsides } from "@/lib/aside";
 import { wordOf } from "@/lib/i18n/word-of";
@@ -59,7 +58,8 @@ export function useDealRows(listing: Listing): readonly (Row | false)[] {
   const uses = occupancy && words(`OccupancyKind.${occupancy.kind}`);
   const from = movesOn(listing);
   const moves = said([
-    from && (from === "now" ? words("MoveInType.immediate") : t("from", { day: dayLabel(from) })),
+    from &&
+      (from === "now" ? words("MoveInType.immediate") : t("from", { day: formatSourceDay(from) })),
     listing.move_in_negotiable && t("moveInAsk"),
   ]);
   const leased = ({ months, ...rests }: NonNullable<Listing["leaseback"]>) =>
@@ -84,7 +84,7 @@ export function useDealRows(listing: Listing): readonly (Row | false)[] {
       said([
         uses,
         ...rent(occupancy ?? {}),
-        occupancy?.ends_on && t("until", { day: dayLabel(occupancy.ends_on) }),
+        occupancy?.ends_on && t("until", { day: formatSourceDay(occupancy.ends_on) }),
       ]),
     ],
     moves !== "" && [t("moveIn"), moves],

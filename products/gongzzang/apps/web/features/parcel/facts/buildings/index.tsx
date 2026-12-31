@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatArea, formatAreaM2 } from "@perfectory/korean";
+import { formatArea, formatAreaM2, formatNumber } from "@perfectory/korean";
 import { List, ListRow, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { BuildingsResponse } from "@/lib/api/buildings";
@@ -65,8 +65,7 @@ export const buildings: ParcelFact<BuildingsResponse, "buildings"> = {
   },
 };
 
-const percent = (ratio: number) =>
-  `${ratio.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}%`;
+const percent = (ratio: number) => `${formatNumber(ratio, { maximumFractionDigits: 2 })}%`;
 
 /** What the register says of all that stands on the parcel together: only what it says. */
 function Site({ of }: { of: NonNullable<BuildingsResponse["site"]> }) {

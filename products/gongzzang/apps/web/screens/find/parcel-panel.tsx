@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatAreaM2 } from "@perfectory/korean";
+import { formatAreaM2, formatNumber } from "@perfectory/korean";
 import {
   InfoList,
   Panel,
@@ -33,7 +33,9 @@ import { Deals, Folds, useFolded } from "./land-facts";
 import { Sales } from "./sale-rows";
 import { ShareButton } from "./share";
 
-const won = new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 });
+/** 「12.3만」 */
+const won = (price: number) =>
+  formatNumber(price, { notation: "compact", maximumFractionDigits: 1 });
 
 /** 땅 하나: 여기 나온 매물, 경매와 공매, 실거래, 그리고 공공 기록에 적힌 땅과 건물. */
 export default function ParcelPanel({ id: pnu, place }: OfParcel): React.ReactElement {
@@ -152,7 +154,7 @@ function Head({
         rows={[
           [t("area"), area == null ? t("unsaid") : formatAreaM2(area)],
           [t("zone"), mainZoning(data)?.zone_name ?? t("unsaid")],
-          [t("price"), price == null ? t("unsaid") : t("pricePerM2", { price: won.format(price) })],
+          [t("price"), price == null ? t("unsaid") : t("pricePerM2", { price: won(price) })],
         ]}
       />
     </Stack>

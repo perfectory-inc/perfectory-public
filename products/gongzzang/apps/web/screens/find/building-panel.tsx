@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatArea, formatAreaM2, formatPrice } from "@perfectory/korean";
+import { formatArea, formatAreaM2, formatPrice, formatSourceDay } from "@perfectory/korean";
 import {
   Accordion,
   Button,
@@ -18,7 +18,6 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { parcelBuildingsQuery } from "@/features/parcel";
 import { NO_BUILDING, unitPricesQuery } from "@/features/parcel/facts/buildings/price-query";
-import { dayLabel } from "@/features/parcel/provider-values";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building } from "@/lib/api/buildings";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
@@ -104,7 +103,7 @@ function About({ of, address }: { readonly of: Building; readonly address: strin
   const unsaid = t("unsaid");
   const area = of.total_area_m2;
   const year = of.built_year == null ? unsaid : t("year", { year: of.built_year });
-  const approved = of.approved_at ? dayLabel(of.approved_at) : year;
+  const approved = of.approved_at ? formatSourceDay(of.approved_at) : year;
   const above = of.stories != null && t("above", { count: of.stories });
   const below = !!of.below_ground_floors && t("below", { count: of.below_ground_floors });
   const rooftop = of.floors.some(({ floor_kind }) => floor_kind === "rooftop") && t("rooftop");
@@ -210,7 +209,7 @@ function Units({
             [t("ownArea"), area == null ? t("unsaid") : formatArea(area)],
             prices && !latest && [t("prices"), t("unsaid")],
             ...history.map((row): [string, string] => [
-              t("priceOn", { day: dayLabel(row.base_date) }),
+              t("priceOn", { day: formatSourceDay(row.base_date) }),
               formatPrice(row.price_won),
             ]),
           ]}

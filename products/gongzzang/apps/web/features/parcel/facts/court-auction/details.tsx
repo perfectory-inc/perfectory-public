@@ -1,9 +1,9 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatPrice } from "@perfectory/korean";
+import { formatPrice, formatSourceDay } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { Dated, Group, Quiet, Records, UNSAID } from "../../fact";
-import { dayLabel, day as dayOf } from "../../provider-values";
+import { day as dayOf } from "../../provider-values";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
 import type { CourtSale } from "../../sales";
 import type { CourtAuctionRound } from "./court-auction";
@@ -34,7 +34,7 @@ export function useCourtDetails({ rounds, day, failed }: CourtSale): SaleDetails
     photos: detail.photos ?? [],
     marks: [spec?.item_usage_name, spec?.bid_kind_name].filter((mark) => mark != null),
     glance: [
-      [t("saleDate"), dayLabel(day)],
+      [t("saleDate"), formatSourceDay(day)],
       [t("failedBids"), failed == null ? UNSAID : t("failedBidsCount", { count: failed })],
       [t("detail.depositRate"), kept ? t("detail.depositRateValue", { rate: kept }) : UNSAID],
     ],
