@@ -19,7 +19,7 @@ CONTRACT = json.loads((inputs.ROOT / "platforms/foundation-platform/config/aws-p
 OFFLINE = ("docker", "run", "--rm", "--network", "none", "--hostname", "localhost")
 # A service that starts instead of refusing must not hold the job until its timeout.
 START_TIMEOUT_SECONDS = 120
-# How long the agent's container may take to say it listens; the batch waits as long (raon-batch-entrypoint.sh).
+# How long the agent's container may take to say it listens; raon_batch.py waits as long.
 AGENT_BOOT_SECONDS = 60
 
 
@@ -127,31 +127,21 @@ subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, c
 print("images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)
 """
 
-# A lane whose whole run is a task runs in the image it names (TILES_CHECK, DOCUMENTS_CHECK); this one's files are a task.
 RAON_CHECK = """
-import os, subprocess, sys
-sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
-import boto3, dagster_pipes
-from foundation_dagster import collect_lane, task_lane
-
-for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
-    if "task" not in lane.get("files", {}):
-        continue
-    assert lane["files"]["task"]["python"] == sys.executable, (job_id, sys.executable)
-    entry = lane["files"]["task"]["environment"]["BATCH_ENTRYPOINT"]
-    assert os.access(entry, os.X_OK), entry
+import os
+from scrapling.fetchers import DynamicSession
+import foundation_provider_acquisition.raon_batch
 assert os.access("/opt/raonk-2018/raonk-2018", os.X_OK), "the agent"
-assert os.access("/usr/local/bin/foundation-outbox-publisher", os.X_OK), "the publisher"
-subprocess.run(["/usr/local/bin/python", "-c", "import foundation_provider_acquisition.raon_batch"], check=True)
-print("images: the RAON task holds the agent, the worker, the publisher and the lane runner", boto3.__version__)
+with DynamicSession(headless=True):
+    print("images: the RAON task holds the agent, the program that brings the files and a browser that opens")
 """
 
 
 def raon(image: str) -> None:
-    """The batch's half, then the agent's container as the task definition starts it (the contract's files.task.agent):
+    """The task's container, then the agent's as the task definition starts it (the contract's files.task.agent):
     as its own user with an empty environment it says that it listens, and a stop ends it with status 0, for Dagster
     Pipes fails a run whose task has any container ending otherwise."""
-    runs(image, "/opt/lane/bin/python", "-c", RAON_CHECK)
+    runs(image, "python", "-c", RAON_CHECK)
     agent = CONTRACT["collect"]["lanes"]["vworld_dataset_sweep"]["files"]["task"]["agent"]
     name = f"images-raon-agent-{os.getpid()}"
     subprocess.run(["docker", "run", "--detach", "--name", name, *OFFLINE[3:], "--user", agent["user"],

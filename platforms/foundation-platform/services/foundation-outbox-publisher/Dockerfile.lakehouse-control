@@ -25,7 +25,7 @@ RUN apt-get update \
 # reuses the bundled DuckDB C++ build instead of spending ~40 minutes on it again; a release whose lockfile
 # changed takes each unchanged crate from CI's compiler cache (the sccache stage above).
 # BuildKit checks each archive against its pinned digest before the layer exists. One archive per
-# platform the image is built for: linux/amd64 for the RAON task's image, linux/arm64 for every other;
+# platform the image is built for: linux/arm64 for AWS, linux/amd64 on an x86 machine of our own;
 # the build unpacks the one TARGETARCH names and refuses any other.
 ARG TARGETARCH
 ADD --checksum=sha256:aca691abfbfbbe00d482e0ed2249eec3091b65e96a0ce92947fb5b254d48b16d \

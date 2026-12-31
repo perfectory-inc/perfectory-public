@@ -31,7 +31,9 @@ pub use r2::{
     R2ReadRequestMetrics, R2SeekableObjectReader, RUNTIME_ENVIRONMENT_ENV, STAGING_KEY_PREFIX,
     STAGING_MULTIPART_THRESHOLD_ENV,
 };
-pub use r2::{task_role_credentials, WorkStoreSettings, WORK_BUCKET_ENV, WORK_REGION_ENV};
+pub use r2::{
+    task_role_credentials, OpenObject, WorkStoreSettings, WORK_BUCKET_ENV, WORK_REGION_ENV,
+};
 pub use requests::{
     ByteStream, CreateOnlyCopyObjectRequest, ObjectWriteMode, PutObjectRequest,
     StreamingObjectRehash, StreamingPutObjectRequest, SINGLE_COPY_MAX_BYTES,

@@ -1715,10 +1715,54 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
             def cut(*args, **kwargs):
                 raise collect_lane.RunFailed("the task was cut")
 
-            with mock.patch.object(module.task_lane, "collect", cut),                     fake_boto3():
+            with mock.patch.object(collect_lane, "collect", cut), fake_boto3():
                 ran = dagster.materialize([files], instance=instance, partition_key="raon-R1", raise_on_error=False)
             self.assertFalse(ran.success)
             self.assertNotIn(pool, explicit())
+
+    def test_a_files_run_lands_what_its_task_brought(self):
+        """The files command lands what it can fetch itself and names the files only the provider's agent gives; the task
+        brings those alone, and the same command lands them. One that did not come fails with the reason the task gave."""
+        module, collect_lane = load()
+        instance = dagster.DagsterInstance.ephemeral()
+        instance.add_dynamic_partitions(f"{self.JOB}_files", ["D1", "raon-R1", "raon-R2"])
+        asked, brought = [], []
+
+        def collect(*args, files=None, **kwargs):
+            asked.append(files)
+            here = {"D1", "R1"} if brought else {"D1"}
+            reported = {release: {"status": "succeeded", "object_key": f"bronze/source=vworldkr__x/{release}.zip",
+                                  "checksum_sha256": "sha-" + release} if release in here else {"status": "for_the_agent"}
+                        for release in files}
+            return {"outcome": "changed", "state_read": None, "state_written": None, "seconds": 1.0,
+                    "report": collect_lane.Report(outcome="changed", summary={"files": reported})}
+
+        def bring(_context, lane, _platform, releases):
+            self.assertIn("task", lane["files"])
+            brought.append(releases)
+            return {"R2": "the page has no such file"}
+
+        files = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
+                     and definition.node_def.name == f"{self.JOB}_files")
+
+        def run():
+            with mock.patch.object(collect_lane, "collect", collect), mock.patch.object(module.task_lane, "bring", bring), \
+                    fake_boto3():
+                return dagster.materialize([files], instance=instance, raise_on_error=False,
+                                           tags={"dagster/asset_partition_range_start": "D1",
+                                                 "dagster/asset_partition_range_end": "raon-R2"})
+
+        result = run()
+        self.assertEqual((asked, brought), ([["D1", "R1", "R2"], ["R1", "R2"]], [["R1", "R2"]]))
+        self.assertFalse(result.success)
+        [failure] = [event.step_failure_data.user_failure_data for event in result.all_events if event.is_step_failure]
+        self.assertEqual(failure.metadata["failed"].value, {"raon-R2": "the page has no such file"})
+        status = instance.get_status_by_partition(module.files_key(self.JOB), ["D1", "raon-R1", "raon-R2"], files.partitions_def)
+        self.assertEqual({file: value.value for file, value in status.items()},
+                         {"D1": "MATERIALIZED", "raon-R1": "MATERIALIZED", "raon-R2": "FAILED"})
+        # A retry asks the provider for nothing that came before.
+        run()
+        self.assertEqual((asked[2:], brought[1:]), ([["D1", "R1", "R2"], ["R2"]], [["R2"]]))
 
     def test_the_plan_records_each_new_file_s_endpoint_and_its_files_run_lists_only_those(self):
         """W123n (coordinator 2026-12-04): every RAON file's run listed every V-World endpoint (108 s of its 270 s). The

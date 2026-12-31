@@ -1,3 +1,8 @@
-# The test runner of tests/, for CI (ci.yml foundation-suites). Never in an image.
+# What tests/ run with, for CI (ci.yml foundation-suites): the test runner, and what raon_batch.py asks the network with, at the
+# image's versions. Never in an image.
 #   uv pip compile requirements-test.in --universal --generate-hashes --python-version=3.12 --exclude-newer=P3D --output-file=requirements-test.txt
+-c requirements.txt
 pytest==9.2.0
+boto3
+dagster-pipes
+requests
