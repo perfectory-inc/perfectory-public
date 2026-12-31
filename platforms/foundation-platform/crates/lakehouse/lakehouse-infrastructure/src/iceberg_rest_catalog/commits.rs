@@ -291,7 +291,7 @@ impl IcebergRestCatalog {
         body: serde_json::Value,
     ) -> Result<reqwest::Response, LakehouseError> {
         let catalog_prefix = self.catalog_prefix().await?;
-        let url = self.load_table_url(&catalog_prefix, table_name)?;
+        let url = self.load_table_url(&catalog_prefix, table_name.as_str())?;
         self.post_commit(url, table_name.as_str(), body).await
     }
 
