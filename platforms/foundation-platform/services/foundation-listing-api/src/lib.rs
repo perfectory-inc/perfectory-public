@@ -215,12 +215,9 @@ const STATEMENTS: usize = 40;
 /// # Errors
 /// The store does not connect, a setting is no address the service may call, or the server fails.
 pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
-    // The views of who is open cost so much on paper that PostgreSQL would compile each query, a second for a tile that
-    // takes a fifth of one.
     let store = PgConnectOptions::from_str(&settings.database_url)
         .context("the listing store's address does not read")?
-        .statement_cache_capacity(STATEMENTS)
-        .options([("jit", "off")]);
+        .statement_cache_capacity(STATEMENTS);
     let pool = PgPoolOptions::new()
         .max_connections(settings.db_max_connections)
         .connect_with(store)
