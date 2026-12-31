@@ -1,6 +1,6 @@
 //! What a listing's lister does to it, from its first draft to its end.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use axum::http::{header, Method, StatusCode};
 use foundation_disposable_database::{run_in_production_database, TestResult};
@@ -165,6 +165,53 @@ async fn a_direct_listing_is_out_once_reviewed_and_stays_out_while_a_move_is_rev
             versions, 11,
             "each write is one version and one audit event"
         );
+        Ok(())
+    })
+    .await
+}
+
+/// An edit that names new land holds neither its listing nor a connection while it asks where that is: another edit of
+/// the same version gets in meanwhile, and it is told so.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_edit_gets_in_while_another_asks_where_its_new_land_is() -> TestResult {
+    run_in_production_database("listing_edits", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        stage.placed(PNU, "p1").await;
+        Mock::given(method("GET"))
+            .and(path("/v1/places:lookup"))
+            .and(query_param("pnu", OTHER_PNU))
+            .respond_with(ResponseTemplate::new(503).set_delay(Duration::from_secs(5)))
+            .mount(&stage.others)
+            .await;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let listing = stage.draft(broker, office, &land()).await?;
+        // One connection is left for both.
+        let _others = stage.all_but_one().await?;
+        let asked = || async {
+            let asked = stage.others.received_requests().await.unwrap_or_default();
+            asked.iter().any(|one| {
+                one.url
+                    .query()
+                    .is_some_and(|query| query.contains(OTHER_PNU))
+            })
+        };
+        let moved = land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }));
+        let cheaper = land_but(&json!({ "sale_price_krw": 900 }));
+        let (first, second) = tokio::join!(stage.edit(broker, listing, &moved), async {
+            while !asked().await {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            stage.edit(broker, listing, &cheaper).await
+        });
+        assert_eq!(second?.ok()?["listing"]["sale_price_krw"], 900);
+        assert_eq!(first?.refused(), (412, "version_changed"));
+
+        // Alone, it is taken, and its new land waits for its place.
+        let moved = stage.edit(broker, listing, &moved).await?.ok()?;
+        assert_eq!(moved["listing"]["parcels"][0]["pnu"], OTHER_PNU);
+        assert_eq!(stage.version(listing).await?, 3);
         Ok(())
     })
     .await

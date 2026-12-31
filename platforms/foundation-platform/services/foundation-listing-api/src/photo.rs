@@ -37,6 +37,7 @@ use foundation_outbox::{
     ObjectStorageService as _, PublishError, R2ObjectStorage,
 };
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
+use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use hmac::{Hmac, Mac as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -56,6 +57,13 @@ use crate::{
 const NAMING: &str = include_str!("../../../config/naming.contract.json");
 /// The user metadata the PUT signs the hash in, which the confirm reads back.
 const SHA256_METADATA: &str = "sha256";
+/// The markers put or deleted at once.
+const AT_ONCE: usize = 8;
+/// How often [`mark`] looks at a listing that keeps changing while it is marked.
+const LOOKS: usize = 5;
+/// How long who marks a listing does it alone after each look, and the most of it they ask the photo store.
+const TURN: Duration = Duration::from_secs(60);
+const ASKING: Duration = Duration::from_secs(30);
 
 /// What an upload may be (`x-listing.photo_upload` of the contract).
 #[derive(Debug, Deserialize)]
@@ -200,6 +208,27 @@ impl Photos {
             Some(purge) if !photos.is_empty() => purge.send(photos).await,
             _ => Ok(()),
         }
+    }
+
+    /// Puts the markers of `show` and deletes those of `hide`.
+    async fn set_markers(&self, show: &[String], hide: &[String]) -> anyhow::Result<()> {
+        self.purge(hide).await?;
+        let (bucket, client) = (self.storage.bucket_name(), self.storage.client());
+        let shown = show.iter().map(|key| (key, true));
+        stream::iter(shown.chain(hide.iter().map(|key| (key, false))))
+            .map(Ok)
+            .try_for_each_concurrent(AT_ONCE, |(key, shown)| async move {
+                let marker = self.marker_key(key);
+                if shown {
+                    let put = client.put_object().bucket(bucket).set_key(marker);
+                    put.send().await?;
+                } else {
+                    let delete = client.delete_object().bucket(bucket).set_key(marker);
+                    delete.send().await?;
+                }
+                Ok(())
+            })
+            .await
     }
 
     fn upload_key(&self, upload_id: Uuid) -> String {
@@ -464,15 +493,23 @@ pub async fn shown_photos(
     reads: &mut PgConnection,
     keys: Option<&[String]>,
 ) -> sqlx::Result<BTreeSet<String>> {
-    let shown: Vec<String> = sqlx::query_scalar(&format!(
+    let every = format!(
         "SELECT DISTINCT photo FROM listing.listing l, \
-         jsonb_array_elements_text(coalesce(l.body->'photos', '[]')) AS photo \
-         WHERE {} AND ($1::text[] IS NULL OR photo = ANY($1))",
+         jsonb_array_elements_text(coalesce(l.body->'photos', '[]')) AS photo WHERE {}",
         visible::PUBLIC
-    ))
-    .bind(keys)
-    .fetch_all(reads)
-    .await?;
+    );
+    let shown: Vec<String> = match keys {
+        None => sqlx::query_scalar(&every).fetch_all(reads).await?,
+        // The listings that name one are found by the index `listing_photo`.
+        Some(keys) => {
+            sqlx::query_scalar(&format!(
+                "{every} AND l.body->'photos' ?| $1 AND photo = ANY($1)"
+            ))
+            .bind(keys)
+            .fetch_all(reads)
+            .await?
+        }
+    };
     Ok(shown.into_iter().collect())
 }
 
@@ -499,93 +536,102 @@ async fn named(
     Ok(named.into_iter().collect())
 }
 
-/// Makes the markers of `listing_id`'s photos what the edge should serve, when they are not.
+/// Makes the markers of `listing_id`'s photos what the edge should serve, when they are not, and writes down for which
+/// version they are.
 ///
-/// It writes down for which version they are. The listing is kept while it does, so of two that mark it the later one marks the later state.
+/// The listing is not held while the photo store is asked: it is looked at again after, until what was done is what
+/// should be. What its markers are is not known meanwhile (0), and nobody else sets them for a [`TURN`]: what one who
+/// stopped halfway asked may land late, over what another set since. [`keep`] marks it anew after that.
 ///
 /// # Errors
-/// The store refuses a read or the write, the purge queue a send, or the photo store a put or a delete.
+/// The store refuses a read or a write, the purge queue a send, or the photo store a put or a delete, or it takes too
+/// long; or the listing changed each time it was looked at.
 pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
-    let mut tx = pool.begin().await?;
-    let versions: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(&format!(
-        "SELECT {}, l.photos_marked_version FROM listing.listing l WHERE l.listing_id = $1 \
-         FOR UPDATE OF l SKIP LOCKED",
-        served_version()
-    ))
-    .bind(listing_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((served, marked)) = versions.filter(|(served, marked)| served != marked) else {
-        return Ok(());
-    };
-    let every = named(&mut tx, listing_id, None).await?;
-    // Those there are markers of already; 0 is a listing moved here, whose markers are not known.
-    let had = match marked {
-        None => BTreeSet::new(),
-        Some(0) => every.clone(),
-        Some(version) => named(&mut tx, listing_id, Some(version)).await?,
-    };
-    let keys: Vec<String> = every.iter().cloned().collect();
-    let shown = shown_photos(&mut tx, Some(&keys)).await?;
-    let hidden: Vec<String> = had
-        .difference(&shown)
-        .filter(|key| photos.marker_key(key).is_some())
-        .cloned()
-        .collect();
-    photos.purge(&hidden).await?;
-    let bucket = photos.storage.bucket_name();
-    let client = photos.storage.client();
-    for key in &shown {
-        if marked != Some(0) && had.contains(key) {
-            continue;
-        }
-        if let Some(marker) = photos.marker_key(key) {
-            client
-                .put_object()
-                .bucket(bucket)
-                .key(marker)
-                .send()
-                .await?;
-        }
-    }
-    for key in &hidden {
-        if let Some(marker) = photos.marker_key(key) {
-            client
-                .delete_object()
-                .bucket(bucket)
-                .key(marker)
-                .send()
-                .await?;
-        }
-    }
-    sqlx::query("UPDATE listing.listing SET photos_marked_version = $2 WHERE listing_id = $1")
+    // The photos that have a marker since what was done here last.
+    let mut done: Option<BTreeSet<String>> = None;
+    for _ in 0..LOOKS {
+        let mut tx = pool.begin().await?;
+        let look: Option<(Option<i32>, Option<i32>, bool)> = sqlx::query_as(&format!(
+            "SELECT {}, l.photos_marked_version, coalesce(l.photos_marking_until > now(), false) \
+             FROM listing.listing l WHERE l.listing_id = $1 FOR UPDATE OF l",
+            served_version()
+        ))
         .bind(listing_id)
-        .bind(served)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((served, marked, taken)) = look else {
+            return Ok(());
+        };
+        // Whose turn it is looks again after this change.
+        if done.is_none() && (taken || served == marked) {
+            return Ok(());
+        }
+        let there = match marked {
+            Some(0) => done,
+            // Another marked it meanwhile: which of the two did a photo last is not known.
+            _ if done.is_some() => None,
+            None => Some(BTreeSet::new()),
+            Some(version) => Some(named(&mut tx, listing_id, Some(version)).await?),
+        };
+        let mut every: Vec<String> = named(&mut tx, listing_id, None)
+            .await?
+            .into_iter()
+            .collect();
+        every.retain(|key| photos.marker_key(key).is_some());
+        let shown = shown_photos(&mut tx, Some(&every)).await?;
+        let (show, hide): (Vec<String>, Vec<String>) = every
+            .into_iter()
+            .filter(|key| {
+                let has = there.as_ref().map(|there| there.contains(key));
+                has != Some(shown.contains(key))
+            })
+            .partition(|key| shown.contains(key));
+        let settled = show.is_empty() && hide.is_empty();
+        sqlx::query(
+            "UPDATE listing.listing SET photos_marked_version = $2, \
+             photos_marking_until = now() + make_interval(secs => $3) WHERE listing_id = $1",
+        )
+        .bind(listing_id)
+        .bind(if settled { served } else { Some(0) })
+        .bind((!settled).then_some(TURN.as_secs_f64()))
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
-    Ok(())
+        tx.commit().await?;
+        if settled {
+            return Ok(());
+        }
+        tokio::time::timeout(ASKING, photos.set_markers(&show, &hide))
+            .await
+            .context("the photo store took too long")??;
+        done = Some(shown);
+    }
+    bail!("the listing changed each time its photos were marked")
 }
 
 /// [`mark`] right after a write of `listing_id`. A failure is logged, not answered: the write stands, and [`keep`]
-/// marks it again within a minute.
+/// marks it again.
 pub async fn mark_one(state: &AppState, listing_id: Uuid) {
-    let Some(photos) = state.photos.as_deref() else {
+    let (Some(photos), pool) = (state.photos.clone(), state.pool.clone()) else {
         return;
     };
-    if let Err(error) = mark(photos, &state.pool, listing_id).await {
+    // Apart from the request: it ends what it began though who asked goes away.
+    let marks = tokio::spawn(async move { mark(&photos, &pool, listing_id).await });
+    if let Err(error) = marks.await.unwrap_or_else(|gone| Err(gone.into())) {
         tracing::error!(%listing_id, error = format!("{error:#}"), "the photos were not marked");
     }
 }
 
-/// Every minute, [`mark`]s the listings whose photos are not marked as they are seen now: what a write failed to mark,
-/// and those of an office that stopped or opened again, which no write tells.
+/// Every minute, [`mark`]s the listings whose photos are not marked as they are seen now.
+///
+/// They are what a write failed to mark, and those of an office that stopped or opened again, which no write tells. In no
+/// order, so each task of the service takes others.
 pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
     let mut every = tokio::time::interval(Duration::from_secs(60));
     loop {
         every.tick().await;
         let waiting: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
-            "SELECT l.listing_id FROM listing.listing l WHERE l.photos_marked_version IS DISTINCT FROM ({}) LIMIT 500",
+            "SELECT l.listing_id FROM listing.listing l WHERE l.photos_marked_version IS DISTINCT FROM ({}) \
+             ORDER BY random() LIMIT 500",
             served_version()
         ))
         .fetch_all(&pool)
