@@ -113,7 +113,10 @@ def is_a_place(name: str, text: str) -> bool:
     """Whether a name is one of a place: no one's ends as a town's does, and a village's has a lot after it wherever it stands,
     one of them such as no other number is. A city's stands before the word for one."""
     said = r"\s*".join(map(re.escape, name))
-    return name[-1] in "읍면" or re.search(rf"{said}\s*[시군]\s*(?:고\s*시|공\s*고|공\s*보)", text) is not None or (
+    is_a_citys = re.search(rf"(?<![가-힣]){said}[ \t]*[시군][ \t]*(?:고\s?시|공\s?고|공\s?보)", text) is not None and re.search(
+        rf"(?:성\s*명|이\s*름|{_PARTY.pattern})[\s:]*{said}", text
+    ) is None
+    return name[-1] in "읍면" or is_a_citys or (
         name[-1] in "동리로길" and re.search(rf"{said}\s*(?:산\s*\d|\d+\s?-\s?\d)", text) is not None and re.search(rf"{said}(?!{_LOT})", text) is None
     )
 

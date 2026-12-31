@@ -34,7 +34,8 @@ class SecondLookTest(unittest.TestCase):
         self.assertFalse(told("소유자 홍길동\n대지 45.20 12,000,000 500,000", "홍길동"))
         # A bid's deposit is no rent, and a lease's in a notice is.
         self.assertFalse(told("입찰보증금은 입찰금액의 10% 이상. 담당자 홍길동, 문의 임꺽정", "홍길동", "임꺽정", of_a_notice=True))
-        self.assertTrue(told("임차인 홍길동 임대차보증금 12,000,000원", "홍길동", of_a_notice=True))
+        for text in ("임차인 홍길동 임대차보증금 12,000,000원", "임차자 홍길동 9,000,000", "홍길동 전세권 9,000,000"):
+            self.assertTrue(told(text, "홍길동", of_a_notice=True), text)
 
     def test_a_home_is_theirs_and_land_is_not(self):
         for text in (
@@ -96,6 +97,7 @@ class SecondLookTest(unittest.TestCase):
             ("전정시 고시 제2099-1호\n전정 일반산업단지 합성시 합성로 12", "전정"),
         ):
             self.assertFalse(told(text, taken, of_a_notice=True), text)
+        self.assertTrue(told("전정시 고시 제2099-1호\n소유자 전정 합성시 합성로 12", "전정", of_a_notice=True))
         # A name that ends as a village does stands without a lot somewhere, and a foreigner's starts with no surname.
         self.assertTrue(told("월세 500,000\n101호 홍길동\n홍길동 999-1", "홍길동"))
         self.assertTrue(told("월세 500,000\n홍길동 101호", "홍길동"))
