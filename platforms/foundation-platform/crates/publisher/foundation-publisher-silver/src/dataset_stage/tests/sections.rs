@@ -12,13 +12,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{ensure, Context};
+use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
 use serde_json::{json, Value};
 
 use super::{contract, json_paths, schema_paths, DatasetStage};
 use crate::{
-    dataset_folders::sections,
+    dataset_folders::{dataset, Dataset},
     dataset_stage::{section::wholly_ordered, Definition},
     duckdb_parquet_stage::{duckdb_type, each_json_row, open_engine},
     input_source::Source,
@@ -57,7 +57,7 @@ struct Case {
 impl Folder {
     fn of(section: &str) -> anyhow::Result<Self> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../datasets/parcel")
+            .join("../../../datasets")
             .join(section);
         let definition = Definition::read(&fs::read_to_string(path.join("dataset.yaml"))?)?;
         let of_steps = definition.steps.values().flat_map(|step| &step.reads);
@@ -150,11 +150,8 @@ impl Case {
                 .columns
                 .iter()
                 .map(|column| {
-                    let kind = match column.logical_type {
-                        "array<string>" => Some("VARCHAR[]"),
-                        scalar => duckdb_type(scalar),
-                    };
-                    kind.map(|kind| format!("{} {kind}", column.name))
+                    duckdb_type(column.logical_type)
+                        .map(|kind| format!("{} {kind}", column.name))
                         .with_context(|| format!("{} is {}", column.name, column.logical_type))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?
@@ -257,82 +254,102 @@ fn without_nulls(value: &Value) -> Value {
     }
 }
 
+// A test for each folder that is a section, written by `build.rs`: `holds` of its path under `datasets/`.
+include!(concat!(env!("OUT_DIR"), "/section_tests.rs"));
+
+/// What every section keeps, by the cases of its folder:
+/// it gives what they say and the fields its folder declares, a change makes of it what a build from nothing would, and
+/// the engine, which meets rows in no order of its own, gives the same text whichever way they lie.
+fn holds(path: &str) -> anyhow::Result<()> {
+    let Dataset::Section(stage) = dataset(path)? else {
+        bail!("{path} is not a section");
+    };
+    let mut folder = Folder::of(path)?;
+    let built = folder
+        .cases
+        .iter()
+        .map(|case| at_once(stage, &folder, case))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    gives_what_its_cases_say(&folder, &built)?;
+    changes_from_case_to_case(stage, &folder, &built)?;
+    for (case, straight) in std::mem::take(&mut folder.cases).into_iter().zip(built) {
+        let turned = Case {
+            turned: true,
+            ..case
+        };
+        let given = at_once(stage, &folder, &turned)?;
+        assert_eq!(straight, given, "{}", turned.path.display());
+    }
+    Ok(())
+}
+
 /// A field no case gives is declared for nothing, and one the folder does not declare would come out unnamed.
-#[test]
-fn a_section_gives_what_its_cases_say_and_the_fields_its_folder_declares() -> anyhow::Result<()> {
-    for (name, stage) in sections("parcel")? {
-        let folder = Folder::of(name)?;
-        let (mut given, mut filled, mut declared) =
-            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-        for case in &folder.cases {
-            let (mut rows, empty) = at_once(stage, &folder, case)?;
-            assert_eq!(empty, case.empty()?, "{}", case.path.display());
-            for row in rows.values_mut() {
-                let value = row["value"].as_str().context("a value is text")?;
-                row["value"] = serde_json::from_str(value)?;
-                json_paths(&row["value"], "value", &mut given);
-                json_paths(&without_nulls(&row["value"]), "value", &mut filled);
-            }
-            assert_eq!(rows, case.expected()?, "{}", case.path.display());
+fn gives_what_its_cases_say(folder: &Folder, built: &[(Rows, Value)]) -> anyhow::Result<()> {
+    let (mut given, mut filled, mut declared) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    for (case, (rows, empty)) in folder.cases.iter().zip(built) {
+        assert_eq!(*empty, case.empty()?, "{}", case.path.display());
+        let mut rows = rows.clone();
+        for row in rows.values_mut() {
+            let value = row["value"].as_str().context("a value is text")?;
+            row["value"] = serde_json::from_str(value)?;
+            json_paths(&row["value"], "value", &mut given);
+            json_paths(&without_nulls(&row["value"]), "value", &mut filled);
         }
-        schema_paths(&folder.value, "value", &mut declared);
-        assert_eq!(given, declared, "{name}");
-        assert_eq!(
-            filled, declared,
-            "{name}: a field empty in every case is read from nowhere"
-        );
+        assert_eq!(rows, case.expected()?, "{}", case.path.display());
+    }
+    schema_paths(&folder.value, "value", &mut declared);
+    assert_eq!(given, declared);
+    assert_eq!(
+        filled, declared,
+        "a field empty in every case is read from nowhere"
+    );
+    Ok(())
+}
+
+/// What a change leaves wrong stays wrong in every edition after it: from no row of any source, through the cases, to
+/// none again.
+fn changes_from_case_to_case(
+    stage: &DatasetStage,
+    folder: &Folder,
+    built: &[(Rows, Value)],
+) -> anyhow::Result<()> {
+    let (first, last) = (&folder.cases[0], &folder.cases[folder.cases.len() - 1]);
+    let (nothing, gone, emptied) = (first.bare(), last.bare(), Rows::new());
+    let mut held = Rows::new();
+    let mut before = &nothing;
+    let built = built.iter().map(|(rows, _)| rows).chain([&emptied]);
+    for (now, built) in folder.cases.iter().chain([&gone]).zip(built) {
+        let connection = open_engine(None, None)?;
+        let mut moved = [before, now]
+            .into_iter()
+            .flat_map(|case| case.rows.iter().map(|(table, _)| table.as_str()))
+            .collect::<Vec<_>>();
+        if before.places != now.places {
+            moved.extend([PLACES_SOURCE.as_str(), NUMBERS_SOURCE.as_str()]);
+        }
+        partial_for_test(
+            stage,
+            &connection,
+            EDITION,
+            &moved,
+            &|| before.put(&connection, &folder.inputs),
+            &|| now.put(&connection, &folder.inputs),
+        )?;
+        // As the files' writer does: a row takes away all the key had, its members' too.
+        for (key, row) in rows(stage, &connection, false)?.0 {
+            held.retain(|other, _| !other.starts_with(&key));
+            if !row["value"].is_null() {
+                held.insert(key, row);
+            }
+        }
+        assert_eq!(held, *built, "{}", now.path.display());
+        before = now;
     }
     Ok(())
 }
 
-/// What a change leaves wrong stays wrong in every edition after it: a section built once and changed from case to case
-/// is, to the letter, the one built at once.
 #[test]
-fn a_section_changed_from_case_to_case_is_the_one_built_at_once() -> anyhow::Result<()> {
-    for (name, stage) in sections("parcel")? {
-        let folder = Folder::of(name)?;
-        let (first, last) = (&folder.cases[0], &folder.cases[folder.cases.len() - 1]);
-        let (nothing, gone) = (first.bare(), last.bare());
-        let mut states = vec![&nothing];
-        states.extend(&folder.cases);
-        states.push(&gone);
-        let (mut held, _) = at_once(stage, &folder, &nothing)?;
-        for change in states.windows(2) {
-            let (before, now) = (change[0], change[1]);
-            let connection = open_engine(None, None)?;
-            let mut moved = [before, now]
-                .into_iter()
-                .flat_map(|case| case.rows.iter().map(|(table, _)| table.as_str()))
-                .collect::<Vec<_>>();
-            if before.places != now.places {
-                moved.extend([PLACES_SOURCE.as_str(), NUMBERS_SOURCE.as_str()]);
-            }
-            partial_for_test(
-                stage,
-                &connection,
-                EDITION,
-                &moved,
-                &|| before.put(&connection, &folder.inputs),
-                &|| now.put(&connection, &folder.inputs),
-            )?;
-            // As the files' writer does: a row takes away all the key had, its members' too.
-            for (key, row) in rows(stage, &connection, false)?.0 {
-                held.retain(|other, _| !other.starts_with(&key));
-                if !row["value"].is_null() {
-                    held.insert(key, row);
-                }
-            }
-            let (built, _) = at_once(stage, &folder, now)?;
-            assert_eq!(held, built, "{name}: {}", now.path.display());
-        }
-        assert!(held.is_empty(), "{name}: {held:?}");
-    }
-    Ok(())
-}
-
-/// The engine meets rows in no order of its own: a value says the same whichever way its rows lie.
-#[test]
-fn a_section_is_the_same_text_whichever_way_its_rows_lie() -> anyhow::Result<()> {
+fn an_order_that_ties_is_ended_by_the_rows_themselves() -> anyhow::Result<()> {
     assert_eq!(
         wholly_ordered(
             "WITH kept AS (SELECT a, list(b ORDER BY c DESC) AS b FROM t GROUP BY a) \
@@ -341,18 +358,6 @@ fn a_section_is_the_same_text_whichever_way_its_rows_lie() -> anyhow::Result<()>
         "WITH kept AS (SELECT a, list(b ORDER BY c DESC, b) AS b FROM t GROUP BY a) \
          SELECT any_value(b ORDER BY b), max(b), row_number() OVER (ORDER BY a) FROM kept"
     );
-    for (name, stage) in sections("parcel")? {
-        let mut folder = Folder::of(name)?;
-        for case in std::mem::take(&mut folder.cases) {
-            let straight = at_once(stage, &folder, &case)?;
-            let turned = Case {
-                turned: true,
-                ..case
-            };
-            let given = at_once(stage, &folder, &turned)?;
-            assert_eq!(straight, given, "{}", turned.path.display());
-        }
-    }
     Ok(())
 }
 
@@ -360,11 +365,10 @@ fn a_section_is_the_same_text_whichever_way_its_rows_lie() -> anyhow::Result<()>
 /// that the registry does not know.
 #[test]
 fn the_places_of_one_sido_have_the_rows_a_read_of_the_nation_gives_them() -> anyhow::Result<()> {
-    let folder = Folder::of("ownership")?;
-    let (_, stage) = sections("parcel")?
-        .into_iter()
-        .find(|(name, _)| *name == "ownership")
-        .context("the ownership section")?;
+    let folder = Folder::of("parcel/ownership")?;
+    let Dataset::Section(stage) = dataset("parcel/ownership")? else {
+        bail!("ownership is a section");
+    };
     let lot = |dong: &str| format!("{dong}100010000");
     let places = [
         ("shown_elsewhere", vec!["9999910100", "9899910100"]),
