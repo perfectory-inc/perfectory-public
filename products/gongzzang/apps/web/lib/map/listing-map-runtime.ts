@@ -80,6 +80,8 @@ export async function setupMapboxRuntime(
   onComplexClick: OnPress,
 ): Promise<void> {
   cleanups.push(dropDrags(map.getElement()));
+  // Read while the map gets ready, not after it: on a slow line that is a second more without our layers.
+  const manifestRead = loadFoundationPlatformVectorTileRuntimeManifest();
   const mb = await waitForMapbox(map, isCancelled);
   if (isCancelled()) return;
   if (process.env.NODE_ENV !== "production") {
@@ -91,7 +93,7 @@ export async function setupMapboxRuntime(
   cleanups.push(letMapRest(mb));
 
   // The runtime manifest (v2) is the one answer to what the map draws.
-  const runtimeManifest = await loadFoundationPlatformVectorTileRuntimeManifest();
+  const runtimeManifest = await manifestRead;
   setupPolygonLayers(mb, onParcelClick, runtimeManifest, onComplexClick);
   // The listing map draws the dots themselves (lib/map/use-listing-map.ts).
   registerListingClick(mb, onListingClick);
@@ -207,9 +209,14 @@ export function letMapRest(mb: MapboxGLLike): () => void {
   return () => lookOver.cancel();
 }
 
+/**
+ * Layers can be put on a map from the moment its style is read. `isStyleLoaded` comes much later: it waits for Naver's
+ * own pictures and every tile in sight, seconds on a phone's line.
+ */
 async function waitForMapboxStyle(mb: MapboxGLLike, isCancelled: () => boolean): Promise<void> {
-  if (await comes(() => mb.isStyleLoaded?.() ?? false, isCancelled)) return;
-  // Tiles still on their way do not matter. Without its style a map throws at whatever is put on it.
+  const read = () => mb.style?._loaded ?? mb.isStyleLoaded?.() ?? false;
+  if (await comes(read, isCancelled)) return;
+  // Without its style a map throws at whatever is put on it.
   if (mb.style?._loaded === false) throw new LayersMissing("the map's style did not load");
 }
 
