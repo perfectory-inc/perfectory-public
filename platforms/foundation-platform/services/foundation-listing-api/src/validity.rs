@@ -9,7 +9,7 @@ use axum::extract::State as Shared;
 use chrono::{Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Json, Member, Path, Violation};
+use service_shell::{Caller, Duty, Json, Member, Path, Violation};
 use sqlx::{types::Json as Stored, Acquire, PgConnection, Postgres};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -221,7 +221,7 @@ pub(crate) async fn still(
     if ask_next_on <= today || ask_next_on > in_days(validity.ask_again_at_most_days) {
         return Err(Reason::BadAskDay(validity.ask_again_at_most_days).into());
     }
-    let (listing, _) = theirs(&mut tx, listing_id, caller.member_id).await?;
+    let (listing, _) = theirs(&mut tx, listing_id, caller.member_id, Duty::WriteListings).await?;
     if listing.state.publication != Publication::Published {
         return Err(Reason::NotShown.into());
     }
@@ -269,7 +269,13 @@ pub(crate) async fn all_still(
     Json(AllStillOffered { listing_ids }): Json<AllStillOffered>,
 ) -> Answer<Json<AllAnswered>> {
     let mut tx = state.pool.begin().await?;
-    let seat = Seat::of(&mut tx, caller.member_id, organization_id).await?;
+    let seat = Seat::of(
+        &mut tx,
+        caller.member_id,
+        organization_id,
+        Duty::WriteListings,
+    )
+    .await?;
     if !seat.is_some_and(|seat| seat.kind == OrganizationKind::Brokerage) {
         return Err(Reason::NotTheirOrganization.into());
     }
