@@ -125,7 +125,8 @@ fn owed_sql(
            ) JOIN hearings USING (court_office_code, case_no)
          )
          SELECT sha256, min(media_format) AS media_format FROM named
-         WHERE sha256 IS NOT NULL
+         -- The kinds the reader knows; an attachment of any other is never shown.
+         WHERE sha256 IS NOT NULL AND media_format IN ('pdf', 'jpg', 'png', 'gif')
            AND sha256 NOT IN (SELECT sha256 FROM ({checks}) WHERE checker_version = '{CODE_VERSION}')
          GROUP BY sha256 ORDER BY min(ends_at), sha256",
         now_ms = now.timestamp_millis(),
@@ -420,7 +421,7 @@ mod tests {
         hold(
             &mut at,
             &SILVER_ONBID_ANNOUNCEMENT_DETAIL,
-            &["1 AS onbid_pbanc_no, '[{\"atchFileNm\": \"n\", \"sha256\": \"n\", \"media_format\": \"hwp\", \"size_bytes\": 3}]' AS atch_file_list_json"],
+            &["1 AS onbid_pbanc_no, '[{\"atchFileNm\": \"n\", \"sha256\": \"n\", \"media_format\": \"pdf\", \"size_bytes\": 3}, {\"atchFileNm\": \"w\", \"sha256\": \"w\", \"media_format\": \"hwp\", \"size_bytes\": 3}]' AS atch_file_list_json"],
         );
         hold(
             &mut at,

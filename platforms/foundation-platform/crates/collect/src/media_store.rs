@@ -206,8 +206,6 @@ pub struct Spooled {
     /// Whether [`MediaFormat::sniff`] names the format: a photo source stores only such a file.
     pub shown: bool,
     /// The file's first bytes (at most [`SPOOL_START_BYTES`]).
-    // Read by the court auction collector, which is built on unix only.
-    #[cfg_attr(not(any(unix, test)), allow(dead_code))]
     pub start: Vec<u8>,
     pub oversize: bool,
     longest_px: Option<u32>,
