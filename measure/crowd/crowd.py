@@ -41,8 +41,16 @@ def named(name):
     return f"e2e-{name}"
 
 
-GROUPS = {name: pathlib.Path(f"/sys/fs/cgroup/system.slice/docker-{run('docker', 'inspect', '--format', '{{.Id}}', named(name))}.scope") for name in ALL}
-ADDRESS = {copy: run("docker", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", named(copy)).split()[0] for copy in COPIES}
+def group_of(name):
+    return pathlib.Path(f"/sys/fs/cgroup/system.slice/docker-{run('docker', 'inspect', '--format', '{{.Id}}', named(name))}.scope")
+
+
+def address_of(name):
+    return run("docker", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", named(name)).split()[0]
+
+
+GROUPS = {name: group_of(name) for name in ALL}
+ADDRESS = {copy: address_of(copy) for copy in COPIES}
 
 
 def cpu(name):
@@ -670,6 +678,97 @@ def overlaps():
     print(f"deadlocks: {deadlocks() - before}")
 
 
+
+
+# ---- how many statements a connection keeps.
+def varied(among):
+    """One to five things a finder narrows by: every set of them is a statement of its own."""
+    of = lambda name, *values: {"op": "in", "args": [{"property": name}, list(values)]}
+    to = lambda name, by, most: {"op": by, "args": [{"property": name}, among.randrange(1, most)]}
+    ways = [of("category", among.choice(["factory", "warehouse", "land"])), of("deal_type", among.choice(["sale", "lease"])), to("sale_price_krw", "<=", 9_000_000_000),
+            to("sale_price_krw", ">=", 1_000_000_000), to("deposit_krw", "<=", 300_000_000), to("monthly_rent_krw", "<=", 30_000_000), to("area_m2", ">=", 5_000), to("area_m2", "<=", 20_000),
+            to("floor_area_m2", ">=", 3_000), to("floor_area_m2", "<=", 12_000), of("zone_code", "UQ111", "UQ121"), of("jimok", "08"), of("form", "whole"),
+            {"op": "=", "args": [{"property": "has_building"}, True]}]
+    asked = among.sample(ways, among.randint(1, 5))
+    return urllib.parse.quote(json.dumps(asked[0] if len(asked) == 1 else {"op": "and", "args": asked}))
+
+
+def again(copy, statements):
+    """`copy` anew, each of its connections keeping at most this many statements."""
+    was = json.loads(run("docker", "inspect", named(copy)))[0]
+    assert not any("\n" in each for each in was["Config"]["Env"])
+    env = pathlib.Path(os.environ["RUNNER_TEMP"], f"{copy}.env")
+    env.write_text("".join((re.sub(r"(&statement-cache-capacity=\d+)?$", f"&statement-cache-capacity={statements}", each)
+                            if each.startswith("FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL=") else each) + "\n" for each in was["Config"]["Env"]))
+    mounts = [part for one in was["Mounts"] for part in ("--volume", f"{one.get('Name') or one['Source']}:{one['Destination']}" + ("" if one["RW"] else ":ro"))]
+    run("docker", "rm", "--force", named(copy))
+    run("docker", "run", "--detach", "--name", named(copy), "--network", next(iter(was["NetworkSettings"]["Networks"])), "--env-file", str(env), *mounts, was["Config"]["Image"], *was["Config"]["Cmd"])
+    GROUPS[copy], ADDRESS[copy] = group_of(copy), address_of(copy)
+    kept.__dict__.pop("lines", None)
+    for _ in range(300):
+        if ask(copy, "/healthz").status == 200:
+            return
+        time.sleep(0.2)
+    raise RuntimeError(f"{copy} does not answer: " + run("docker", "logs", "--tail", "5", named(copy)))
+
+
+def asked_by_many(among, listing, count):
+    """What people of every filter ask, one after another."""
+    answers = collections.Counter()
+    for n in range(count):
+        turn = among.random()
+        if n % 12 == 11:
+            answer = edit(COPIES[0], BROKER, listing, among=among)
+        elif turn < 0.6:
+            wanted = f"filter={varied(among)}"
+            at = f"&bbox={box(among.choice([0.05, 0.15, 0.5]), among)}" if among.random() < 0.7 else ""
+            answer = ask(COPIES[0], among.choice([f"/v1/listings?{wanted}{at}", f"/v1/listings/count?{wanted}{at}",
+                                                  "/v1/listings/tiles/{}/{}/{}?".format(*tile(among.choice([9, 11, 12, 13]), among)) + wanted]))
+        else:
+            _, who, make = pick(READS, among)
+            answer = ask(COPIES[0], make(), who)
+        answers[answer.status] += 1
+    return answers
+
+
+def caches():
+    run("docker", "pause", named(COPIES[1]))
+    listing = None
+    print("\n| 문장 기억 | 답 | 연결이 쥐는 MB | 매물 ms (물음마다) | DB ms (물음마다) | 준비한 문장의 종류 |\n|---|---|---|---|---|---|", flush=True)
+    for label, statements, plans in (("100 (지금)", 100, "auto"), ("100, 늘 새 계획", 100, "force_custom_plan"), ("40", 40, "auto"), ("20", 20, "auto"), ("10", 10, "auto"), ("5", 5, "auto"), ("100 (다시)", 100, "auto")):
+        sql(f"ALTER ROLE {LOGIN} SET plan_cache_mode = {plans}")
+        again(COPIES[0], statements)
+        listing = listing or published(1)[0]
+        newest(COPIES[0], BROKER, listing)
+        fresh()
+        among = random.Random(77)
+        asked_by_many(among, listing, 900)
+        fresh()
+        counts("SELECT pg_stat_statements_reset()")
+        before, at = {name: cpu(name) for name in ALL}, time.monotonic()
+        answers = asked_by_many(among, listing, 700)
+        took = time.monotonic() - at
+        used = {name: (cpu(name) - before[name] - idle[name] * took) / 700 for name in ALL}
+        kinds = counts(f"SELECT count(*) FROM pg_stat_statements s JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = '{LOGIN}'")
+        sizes = sorted(map(holds, connections()), reverse=True)
+        print(f"| {label} | {' '.join(f'{status}×{n}' for status, n in sorted(answers.items()))} | {', '.join(f'{size:.1f}' for size in sizes)} | {used[COPIES[0]]:.2f} | {used[DB]:.2f} | {kinds} |", flush=True)
+        if statements in (100, 20):
+            contexts(max(connections(), key=holds))
+    sql(f"ALTER ROLE {LOGIN} RESET plan_cache_mode")
+    run("docker", "unpause", named(COPIES[1]))
+    # The same crowd with each: what it does to the database and to the waits.
+    global filtered
+    filtered = varied
+    theirs = published(20)
+    for statements in (100, 20, 10):
+        for copy in COPIES:
+            again(copy, statements)
+        at_production_size()
+        print(f"\n#### each connection keeps at most {statements} statements", flush=True)
+        crowd(COPIES, 100, 10, theirs, 5, 25)
+        at_production_size(False)
+
+
 def said():
     for copy in COPIES:
         lines = subprocess.run(["docker", "logs", named(copy)], capture_output=True, text=True)
@@ -688,7 +787,7 @@ print(", ".join(f"{name} {used * 60:.0f} ms of CPU a minute" for name, used in i
 print(counts(f"""SELECT s.calls, round((s.total_exec_time / s.calls)::numeric, 1), left(regexp_replace(s.query, '\\s+', ' ', 'g'), 150) FROM pg_stat_statements s
               JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = '{LOGIN}' ORDER BY s.total_exec_time DESC LIMIT 5"""), flush=True)
 failed = 0
-for part in (writes, memory, crowds, overlaps, said):
+for part in [globals()[name] for name in sys.argv[1:]] or [writes, memory, crowds, overlaps, said]:
     print(f"\n######## {part.__name__}", flush=True)
     began = time.monotonic()
     try:
