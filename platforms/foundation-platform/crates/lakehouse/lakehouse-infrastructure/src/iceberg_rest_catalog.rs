@@ -400,9 +400,9 @@ impl IcebergRestCatalog {
     fn load_table_url(
         &self,
         catalog_prefix: &str,
-        table_name: lakehouse_domain::TableName,
+        table_name: &str,
     ) -> Result<reqwest::Url, LakehouseError> {
-        let (namespace, table) = parse_table_name(table_name.as_str())?;
+        let (namespace, table) = parse_table_name(table_name)?;
         let namespace_segment = namespace.join("\u{001f}");
         let mut url = self.base_v1_url()?;
 
@@ -1034,21 +1034,22 @@ impl IcebergRestCatalog {
         if let Some(source) = &self.source {
             return table_source::load_from(source.as_ref(), table_name).await;
         }
-        self.ask_for_table(table_name).await
+        self.ask_for_table(table_name.as_str()).await
     }
 
     /// Where the catalog says `table_name`'s metadata file is; `None` when it holds no such table.
     ///
-    /// For a catalog whose answer holds other metadata than that file does (AWS Glue's): its reader opens the file.
+    /// For a catalog whose answer holds other metadata than that file does (AWS Glue's): its reader opens the file, of
+    /// any table its listing names, declared or not.
     ///
     /// # Errors
     ///
     /// Returns `LakehouseError` when the run may not read the table or the catalog cannot be reached.
     pub async fn load_metadata_location(
         &self,
-        table_name: lakehouse_domain::TableName,
+        table_name: &str,
     ) -> Result<Option<String>, LakehouseError> {
-        self.allowed.check(table_name.as_str())?;
+        self.allowed.check(table_name)?;
         let answer = self.ask_for_table::<TableAt>(table_name).await?;
         Ok(answer.map(|table| table.metadata_location))
     }
@@ -1056,7 +1057,7 @@ impl IcebergRestCatalog {
     /// The catalog's own answer to a load of `table_name`, as much of it as `T` reads.
     async fn ask_for_table<T: serde::de::DeserializeOwned>(
         &self,
-        table_name: lakehouse_domain::TableName,
+        table_name: &str,
     ) -> Result<Option<T>, LakehouseError> {
         let catalog_prefix = self.catalog_prefix().await?;
         let url = self.load_table_url(&catalog_prefix, table_name)?;
