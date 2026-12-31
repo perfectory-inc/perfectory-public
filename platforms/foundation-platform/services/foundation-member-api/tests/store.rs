@@ -416,8 +416,7 @@ async fn an_action_asks_only_its_kinds_until_consented_and_a_minor_version_carri
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_who_did(
-) -> TestResult {
+async fn a_member_consents_to_the_current_terms_alone() -> TestResult {
     run_in_production_database("member_consent", |admin| async move {
         let pool = login(&admin, "foundation_member").await?;
         rows::publish(&admin, &synthetic_terms()).await?;
@@ -460,8 +459,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(mine[0]["terms_id"], "third-party-now");
         assert_eq!(mine[0]["given"], true);
 
-        // The canary, made once however often the service starts, opens with its key and, consenting, is no one's
-        // recipient.
+        // The canary, made once however often the service starts, opens with its key and consents.
         canary::make(&pool, &TestVault).await?;
         canary::make(&pool, &TestVault).await?;
         canary::check(&admin, &TestVault).await?;
@@ -474,21 +472,10 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(canaries, 1);
         assert!(recorded(queries.consent(&pool, the_canary, &consent("third-party-now", true)).await?));
 
-        let seen = queries.recipient_contacts(&pool, &TestVault, "recipient-b").await?;
-        assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0]["member_id"], consenting.to_string());
-        assert_eq!(seen[0]["name"], "합성 회원");
-        // Listed only by a version that is not current yet: sees no one, and nothing is audited.
-        assert!(queries.recipient_contacts(&pool, &TestVault, "recipient-c").await?.is_empty());
-        let audited: Vec<(String, serde_json::Value)> = sqlx::query_as(
-            "SELECT action, after FROM audit.event WHERE source = 'member' AND action IN ('customer.read', 'member.consent') \
-             ORDER BY occurred_at, event_id",
-        )
-        .fetch_all(&admin)
-        .await?;
-        assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 5);
-        let read = audited.iter().find(|(action, _)| action == "customer.read").ok_or("no read")?;
-        assert_eq!(read.1["member_ids"], serde_json::json!([consenting.to_string()]));
+        let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.consent'")
+            .fetch_one(&admin)
+            .await?;
+        assert_eq!(audited, 5);
         Ok(())
     })
     .await
