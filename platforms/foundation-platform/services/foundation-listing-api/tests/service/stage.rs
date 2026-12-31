@@ -187,6 +187,25 @@ impl Stage {
 
     /// A member who signed up and may act.
     pub async fn member(&self) -> TestResult<Uuid> {
+        let member = self.unverified().await?;
+        self.verifies(member).await?;
+        Ok(member)
+    }
+
+    /// `member` verified who they are.
+    pub async fn verifies(&self, member: Uuid) -> TestResult {
+        sqlx::query(
+            "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) \
+             VALUES ($1, sha256(uuid_send($1)), now())",
+        )
+        .bind(member)
+        .execute(&self.admin)
+        .await?;
+        Ok(())
+    }
+
+    /// A member brought from the old service, who has yet to verify who they are.
+    pub async fn unverified(&self) -> TestResult<Uuid> {
         let member = Uuid::now_v7();
         for sql in [
             "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $1::text)",

@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use axum::{extract::DefaultBodyLimit, extract::FromRef, Router};
 use serde_json::Value;
 use service_shell::{
-    routes, Api, At, Behind, Identities, Limits, Member, MemberEvenSuspended, Members, Public,
-    Service, SignedIn, Staff, Standing, UtoipaMethodRouterExt as _, WithPass,
+    routes, Api, At, Behind, Identities, Joined, Limits, Member, MemberEvenSuspended, Members,
+    Public, Service, SignedIn, Staff, Standing, UtoipaMethodRouterExt as _, WithPass,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -239,6 +239,9 @@ fn with_suspensions(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
 fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
     let staff_doors = StaffDoors::from_contract(contract)?;
     let public = |because| Public { because };
+    let anyone_of_them = Joined {
+        even_suspended: true,
+    };
     let at_most =
         |upload| Takes::of(contract, upload).map(|takes| DefaultBodyLimit::max(takes.max_bytes));
     let (paper, photo) = (at_most("paper_upload")?, at_most("photo_upload")?);
@@ -253,18 +256,20 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(SignedIn, routes!(me::standing))
         .route_within(ASKS_OTHERS, SignedIn, routes!(me::come_back))
         .route_within(ASKS_OTHERS, SignedIn, routes!(crate::sign_up))
-        .route(SignedIn, routes!(crate::me_id))
         .route_within(ASKS_OTHERS, SignedIn, routes!(identity::start))
-        // A member, suspended or not: what is theirs to see and to end.
-        .route(MemberEvenSuspended, routes!(crate::me))
-        .route(MemberEvenSuspended, routes!(erasure::leave))
-        .route(MemberEvenSuspended, routes!(consent::my_action_terms))
-        .route(
-            MemberEvenSuspended,
-            routes!(consent::consents, consent::consent),
+        // A member, verified or not and suspended or not: who they are, what they agree to, and leaving.
+        .route(anyone_of_them, routes!(crate::me))
+        .route(anyone_of_them, routes!(erasure::leave))
+        .route(anyone_of_them, routes!(consent::my_action_terms))
+        .route(anyone_of_them, routes!(consent::consents, consent::consent))
+        .route_within(
+            ASKS_OTHERS,
+            Joined {
+                even_suspended: false,
+            },
+            routes!(identity::record_verification),
         )
         // A member who may act.
-        .route_within(ASKS_OTHERS, Member, routes!(identity::record_verification))
         .route_within(
             ASKS_OTHERS,
             Member,

@@ -17,9 +17,7 @@ use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::audit::{record, By, Event};
-use service_shell::{
-    Caller, Identities, Json, MemberEvenSuspended, Problem, Services, SignedIn, Standing,
-};
+use service_shell::{Caller, Identities, Joined, Json, Problem, Services, SignedIn};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -517,7 +515,7 @@ impl Queries {
 pub enum Proof<'a> {
     /// The HMAC of the person's CI, and what their identity verification gave of them.
     Verified(&'a [u8], &'a VerifiedPerson),
-    /// A synthetic member's kind (`load` or `temporary`, contract `identity.synthetic_members`).
+    /// A synthetic member's kind (`load`, `temporary` or `check`, contract `identity.synthetic_members`).
     Synthetic(&'a str),
 }
 
@@ -734,33 +732,13 @@ impl AppState {
         (status = 200, description = "로그인 토큰이 가리키는 회원.", body = contract::Member),
     )
 )]
-async fn me(State(state): State<AppState>, caller: Caller<MemberEvenSuspended>) -> Answer {
+async fn me(State(state): State<AppState>, caller: Caller<Joined>) -> Answer {
     let vault = state.vault.as_ref();
     let member = state
         .queries
         .member(&state.pool, vault, &caller.subject)
         .await?;
     Ok(Json(member.ok_or(Reason::NotAMember)?))
-}
-
-/// 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 정지된 회원과 탈퇴한 회원은 403 이다(code suspended, left). 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다.
-#[utoipa::path(
-    get,
-    path = "/v1/me/id",
-    operation_id = "myMemberId",
-    responses(
-        (status = 200, description = "회원 id.", body = contract::MemberRef),
-    )
-)]
-async fn me_id(State(state): State<AppState>, caller: Caller<SignedIn>) -> Answer {
-    let known = synthetic::known(&state, &caller.subject)
-        .await?
-        .ok_or(Reason::NotAMember)?;
-    if known.standing != Standing::Acting {
-        return Err(known.standing.refusal());
-    }
-    let answer = json!({ "member_id": known.member_id, "identity_verified": known.verified });
-    Ok(Json(answer))
 }
 
 /// 가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원.

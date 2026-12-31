@@ -102,6 +102,10 @@ run "the_owner_is_found_at_the_org_domain" {
     error_message = "the load members are the contract's number, in the members' organization"
   }
   assert {
+    condition     = zitadel_human_user.check_member.org_id == zitadel_org.members.id && zitadel_human_user.check_member.user_name == jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members.check
+    error_message = "the member a deploy signs in as is the contract's, in the members' organization"
+  }
+  assert {
     condition     = length(zitadel_human_user.owner_trial) == 0
     error_message = "with the address slot empty there is no temporary member for the owner"
   }

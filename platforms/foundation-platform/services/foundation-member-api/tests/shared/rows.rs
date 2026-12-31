@@ -16,11 +16,11 @@ use uuid::Uuid;
 /// The district of every synthetic office.
 pub const SIGUNGU: &str = "99999";
 
-/// The member who may act and signs in as `subject`, and whether they are verified.
+/// The member who signs in as `subject`, is not suspended and has not left, and whether they are verified.
 pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, bool)>> {
     let known = me::known(pool, subject).await?;
     Ok(known
-        .filter(|known| known.standing == Standing::Acting)
+        .filter(|known| matches!(known.standing, Standing::Acting | Standing::Unverified))
         .map(|known| (known.member_id, known.verified)))
 }
 

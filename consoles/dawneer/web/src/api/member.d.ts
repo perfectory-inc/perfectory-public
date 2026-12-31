@@ -626,23 +626,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/id": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 정지된 회원과 탈퇴한 회원은 403 이다(code suspended, left). 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다. */
-        get: operations["myMemberId"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/me/identity": {
         parameters: {
             query?: never;
@@ -2151,6 +2134,11 @@ export interface components {
             /** @description 확인한 서류와 방법. 개인정보는 적지 않는다. */
             note: string;
         };
+        /**
+         * @description 이 로그인의 사람이 다른 일보다 먼저 답할 것.
+         * @enum {string}
+         */
+        AskFirst: "sign_up" | "come_back" | "identity" | "consents";
         /** @description 나의 사업자가 매수자를 대신한 중개법인의 연락을 받는가. */
         BrokerageContact: {
             /** @description 중개법인의 이름. 아직 정해지지 않았으면 null. */
@@ -3591,16 +3579,6 @@ export interface components {
              */
             member_id: string;
         };
-        /** @description 회원 id 하나. 개인 값이 없다. */
-        MemberRef: {
-            /** @description 본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/me/identity)을 한 번 받는다. */
-            identity_verified: boolean;
-            /**
-             * Format: uuid
-             * @description 회원 id (UUID v7).
-             */
-            member_id: string;
-        };
         /** @description 나의 소속 하나. */
         Membership: {
             /** @description 거기서 내가 할 수 있는 일. */
@@ -3666,6 +3644,7 @@ export interface components {
         };
         /** @description 이 로그인의 지금. */
         MyStanding: {
+            ask_first: null | components["schemas"]["AskFirst"];
             /** @description 사업자나 중개사무소를 인증할 때 내는 서류. 누구에게나 같다. */
             claim_papers: components["schemas"]["ClaimPapers"];
             /** @description 본인인증을 가졌다. 옛 공짱에서 본인인증 없이 가져온 회원은 다음 로그인 때 한 번 받는다. 회원이 아니면 false. */
@@ -7579,35 +7558,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    myMemberId: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 회원 id. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberRef"];
-                };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
