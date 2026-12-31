@@ -21,11 +21,13 @@ import aws_stack
 from aws_stack import body, references
 
 CONTRACT = aws_stack.contract()
-LISTING = json.loads((aws_stack.PLATFORM / "services" / "foundation-listing-api" / "service.json").read_text(encoding="utf-8"))
+# What a service says of itself in its own folder.
+FOLDERS = {"listing-api": aws_stack.PLATFORM / "services" / "foundation-listing-api", "gongzzang": aws_stack.ROOT / "products/gongzzang/apps/web"}
 SCALED = {process["name"]: process["scaling"] for process in CONTRACT["dagster"]["services"].values() if "scaling" in process}
-for block in ("identity", "gongzzang_app", "data_api"):
+for block in ("identity", "data_api"):
     SCALED[CONTRACT[block]["service"]["name"]] = CONTRACT[block]["service"]["scaling"]
-SCALED[f"{CONTRACT['tags']['project']}-listing-api"] = LISTING["scaling"]
+SCALED |= {f"{CONTRACT['tags']['project']}-{name}": json.loads((folder / "service.json").read_text(encoding="utf-8"))["scaling"]
+           for name, folder in FOLDERS.items()}
 
 
 class CountFollowsTheLoad(unittest.TestCase):
@@ -46,12 +48,10 @@ class CountFollowsTheLoad(unittest.TestCase):
         scaled = body("local.scaled_services")
         self.assertIn("local.dagster.services", references(scaled))
         self.assertIn("local.identity_service.scaling", references(scaled))
-        # Gongzzang and the data API (coordinator 2026-12-22) only while they run: no service, no target.
-        for service, running in (("gongzzang", "aws_ecs_service.gongzzang"), ("data_api", "local.data_api_running")):
+        # The data API (coordinator 2026-12-22) only while it runs: no service, no target.
+        self.assertIn("local.data_api_running", references(scaled))
+        for service in ("data_api", "gongzzang", "listing_api"):
             self.assertIn(f"local.{service}_service.scaling", references(scaled), service)
-            self.assertIn(running, references(scaled), service)
-        # The listing API always runs (coordinator 2026-12-22).
-        self.assertIn("local.listing_api_service.scaling", references(scaled))
         target = body("aws_appautoscaling_target.service")
         self.assertEqual(target["for_each"], "${local.scaled_services}")
         self.assertEqual((target["service_namespace"], target["scalable_dimension"]), ("ecs", "ecs:service:DesiredCount"))
@@ -94,7 +94,6 @@ class CountFollowsTheLoad(unittest.TestCase):
             self.assertEqual(body(address)["desired_count"], start, address)
         self.assertEqual(body("aws_ecs_service.data_api")["lifecycle"][0]["enabled"], "${local.data_api_running}")
         self.assertEqual(body("local.data_api_running"), "${local.data_api_service.scaling.min_tasks > 0}")
-        self.assertEqual(body("local.gongzzang_running"), "${local.gongzzang_service.scaling.min_tasks > 0}")
         for address in ("aws_ecs_service.identity", "aws_ecs_service.dagster", "aws_ecs_service.gongzzang", "aws_ecs_service.data_api",
                         "aws_ecs_service.listing_api"):
             [lifecycle] = body(address)["lifecycle"]

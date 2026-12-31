@@ -188,7 +188,7 @@ moved {
 
 moved {
   from = aws_iam_role_policy.listing_api
-  to   = module.listing_api.aws_iam_role_policy.task
+  to   = module.listing_api.aws_iam_role_policy.task[0]
 }
 
 moved {

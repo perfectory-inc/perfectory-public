@@ -8,7 +8,7 @@ locals {
   # Each task by its own group; a caller without one here fails the plan, so no group is opened by hand.
   internal_groups = {
     data_api      = aws_security_group.data_api.id
-    gongzzang_app = aws_security_group.gongzzang.id
+    gongzzang_app = module.gongzzang.security_group
     listing_api   = module.listing_api.security_group
     member_api    = aws_security_group.member_api.id
     # A Dagster run's, which is no service: collect.serving_edition_lane asks every data API task for its next edition.

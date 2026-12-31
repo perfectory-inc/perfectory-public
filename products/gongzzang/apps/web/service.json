@@ -1,1 +1,9 @@
-{ "calls": ["member-api", "listing-api", "accounts.perfectory.io", "api.perfectory.io"] }
+{
+  "port": 3000,
+  "size": { "cpu": 256, "memory": 512 },
+  "size_reason": "The smallest Fargate pairing holds it with room: its containers' peak over the 7 days to 2026-12-21 was 0.13 vCPU and 195 MB.",
+  "scaling": { "min_tasks": 1, "max_tasks": 3, "cpu_target_percent": 60, "memory_target_percent": 70 },
+  "scaling_reason": "Several tasks are safe: its database is its only state. Open listening screens fill its memory before its CPU, so it grows on both.",
+  "calls": ["member-api", "listing-api", "accounts.perfectory.io", "api.perfectory.io"],
+  "database": { "connections": 2 }
+}

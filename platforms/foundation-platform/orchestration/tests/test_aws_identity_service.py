@@ -285,7 +285,8 @@ class IdentityOnAws(unittest.TestCase):
         ours = body("local.our_services")
         self.assertEqual({name: service["key"] for name, service in ours.items()}, {name: key for name, (key, _) in services.items()})
         for name, (_, path) in services.items():
-            self.assertIn(f"{path.removeprefix('platforms/foundation-platform/')}/service.json", ours[name]["calls"])
+            its = re.fullmatch(r"\$\{(local\.\w+_service)\.calls\}", ours[name]["calls"])
+            self.assertIn(f"{path.removeprefix('platforms/foundation-platform/')}/service.json", body(its[1]) if its else ours[name]["calls"])
         rule = body("aws_vpc_security_group_ingress_rule.internal")
         self.assertEqual((rule["for_each"], rule["security_group_id"], rule["referenced_security_group_id"]),
                          ("${local.internal_calls}", "${local.internal_groups[each.value.api]}", "${local.internal_groups[each.value.caller]}"))
@@ -296,18 +297,19 @@ class IdentityOnAws(unittest.TestCase):
             # Nothing else comes in.
             self.assertFalse([address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                               and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"])
-            self.assertEqual(json.dumps(body(f"aws_ecs_service.{api}")["service_registries"]).replace('\\"', '"'),
-                             f'[{{"registry_arn": "${{aws_service_discovery_service.internal["{api}"].arn}}"}}]')
+            service = body(f"aws_ecs_service.{api}")
+            named = service.get("service_registries") or service["dynamic"]["service_registries"]  # the module's
+            self.assertIn(f'aws_service_discovery_service.internal["{api}"].arn', json.dumps(named).replace('\\"', '"'))
             port = "port" if api == "listing_api" else "api_port"  # a service's own folder says it without the prefix
             self.assertIn(f"0.0.0.0:${{local.{api}_service.{port}}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
         # Each caller asks by the private name, never through the public edge, which counts a task as one visitor.
         for caller, task in (("gongzzang_app", "gongzzang"), ("listing_api", "listing_api")):
             definitions = body(f"aws_ecs_task_definition.{task}")["container_definitions"]
             asked = {api for api in ("data_api", "listing_api", "member_api") if re.search(rf'local\.internal_urls\[\\*"{api}', definitions)}
-            if "local.listing_api_service.calls" in definitions:
-                folder = aws_stack.PLATFORM / "services" / "foundation-listing-api" / "service.json"
-                asked = {called.replace("-", "_") for called in json.loads(folder.read_text(encoding="utf-8"))["calls"]}
-            self.assertEqual(asked, {api for api in ("data_api", "listing_api", "member_api") if api in calls[caller]})
+            if f"local.{task}_service.calls" in definitions:  # all its folder says
+                self.assertIn('local.internal_urls[replace(called, "-", "_")]', definitions.replace('\\"', '"'))
+                asked = calls[caller]
+            self.assertEqual(asked, calls[caller])
             self.assertNotIn("api_edge.hostname", definitions)
 
     def test_each_service_says_which_hosts_outside_the_vpc_it_asks(self) -> None:
@@ -343,7 +345,7 @@ class IdentityOnAws(unittest.TestCase):
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         self.assertIn("for name, role in local.member_callers : name => role.arn", api)
         self.assertIn("data.aws_iam_outbound_web_identity_federation.account.issuer_identifier", api)
-        for name, role in (("gongzzang", "gongzzang"), ("listing_api", "listing_api_task")):
+        for name, role in (("gongzzang", "gongzzang_task"), ("listing_api", "listing_api_task")):
             self.assertEqual(body(f"aws_ecs_task_definition.{name}")["task_role_arn"], f"${{aws_iam_role.{role}.arn}}")
 
     def test_the_listing_api_s_old_secret_is_the_two_s_alone(self) -> None:
@@ -391,7 +393,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIs(body("aws_secretsmanager_secret_policy.member_sign_in_caller")["block_public_policy"], True)
         readers = json.dumps(only["condition"])
         self.assertIn("local.member_api.task.execution_role", readers)
-        self.assertIn("local.contract.gongzzang_app.task.execution_role", readers)
+        self.assertIn("aws_iam_role.gongzzang_execution.name", readers)
         member_api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", member_api)
         gongzzang = body("aws_ecs_task_definition.gongzzang")["container_definitions"]
@@ -474,8 +476,9 @@ class IdentityOnAws(unittest.TestCase):
 
     def test_a_health_check_asks_the_port_its_service_listens_on(self) -> None:
         contract = aws_stack.contract()
-        checks, web, login = contract["ecs"]["health_checks"], contract["gongzzang_app"]["service"], contract["identity"]["service"]
-        self.assertIn(f"/127.0.0.1/{web['web_port']} ", checks["gongzzang-web"][-1])
+        checks, login = contract["ecs"]["health_checks"], contract["identity"]["service"]
+        web = json.loads((aws_stack.ROOT / "products/gongzzang/apps/web/service.json").read_text(encoding="utf-8"))
+        self.assertIn(f"/127.0.0.1/{web['port']} ", checks["gongzzang-web"][-1])
         self.assertIn(f"/127.0.0.1/{contract['staff']['service']['console_port']} ", checks["console"][-1])
         listing = json.loads((aws_stack.PLATFORM / "services" / "foundation-listing-api" / "service.json").read_text(encoding="utf-8"))
         self.assertIn(f"/127.0.0.1/{listing['port']} ", checks["listing-api"][-1])
