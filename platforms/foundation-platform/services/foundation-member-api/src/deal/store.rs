@@ -88,16 +88,15 @@ pub async fn direct_only(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Re
         .await
 }
 
-/// Whether an agent could call `member_id`: verified with a phone, or a synthetic member, whom no one calls.
+/// Whether an agent could call `member_id`: they left a phone, or are a synthetic member, whom no one calls.
 ///
 /// # Errors
 /// The store cannot be read.
 pub async fn callable(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = $1) OR ( \
-             EXISTS (SELECT FROM member.identity_verification v WHERE v.member_id = $1) \
-             AND EXISTS (SELECT FROM member.member m JOIN member.contact c USING (contact_id) \
-                 WHERE m.member_id = $1 AND c.phone IS NOT NULL))",
+        "SELECT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = $1) OR \
+             EXISTS (SELECT FROM member.member m JOIN member.contact c USING (contact_id) \
+                 WHERE m.member_id = $1 AND c.phone IS NOT NULL)",
     )
     .bind(member_id)
     .fetch_one(reads)

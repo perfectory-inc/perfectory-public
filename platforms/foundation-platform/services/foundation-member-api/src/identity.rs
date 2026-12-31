@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Member, Problem, SignedIn};
+use service_shell::{Caller, Joined, Json, Problem, SignedIn};
 
 use crate::{
     contact::SealedContact, contract, refusal::Reason, vault::Vault, Answer, AppState, NewContact,
@@ -270,12 +270,9 @@ pub(crate) enum NameIs {
     Another,
     /// No verification of theirs gave a name.
     Unknown,
-    /// They have no verification.
-    Unverified,
 }
 
-/// The name `member_id`'s verification gave, their contact's: none in it when none gave one, and none at all when they
-/// have no verification.
+/// The name `member_id`'s verification gave, their contact's; none when none gave one.
 ///
 /// # Errors
 /// The store cannot be read, or the name does not open.
@@ -283,22 +280,21 @@ pub(crate) async fn verified_name(
     pool: &sqlx::PgPool,
     vault: &dyn Vault,
     member_id: uuid::Uuid,
-) -> anyhow::Result<Option<Option<String>>> {
-    let held: Option<(uuid::Uuid, Option<Vec<u8>>)> = sqlx::query_as(
-        "SELECT c.contact_id, CASE WHEN EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = v.member_id) \
-                THEN c.name END \
-         FROM member.identity_verification v JOIN member.member m ON m.member_id = v.member_id \
-         JOIN member.contact c ON c.contact_id = m.contact_id WHERE v.member_id = $1",
+) -> anyhow::Result<Option<String>> {
+    let held: Option<(uuid::Uuid, Vec<u8>)> = sqlx::query_as(
+        "SELECT c.contact_id, c.name FROM member.member m JOIN member.contact c ON c.contact_id = m.contact_id \
+         WHERE m.member_id = $1 AND c.name IS NOT NULL \
+           AND EXISTS (SELECT FROM member.identity_verification v WHERE v.member_id = m.member_id) \
+           AND EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = m.member_id)",
     )
     .bind(member_id)
     .fetch_optional(pool)
     .await?;
     Ok(match held {
         None => None,
-        Some((_, None)) => Some(None),
-        Some((contact_id, Some(sealed))) => Some(Some(
-            vault.open(member_id, "name", contact_id, &sealed).await?,
-        )),
+        Some((contact_id, sealed)) => {
+            Some(vault.open(member_id, "name", contact_id, &sealed).await?)
+        }
     })
 }
 
@@ -330,10 +326,9 @@ pub(crate) async fn name_is(
         return Ok(NameIs::Theirs);
     }
     Ok(match verified_name(pool, vault, member_id).await? {
-        None => NameIs::Unverified,
-        Some(None) => NameIs::Unknown,
-        Some(Some(name)) if compact(&name) == compact(written) => NameIs::Theirs,
-        Some(Some(_)) => NameIs::Another,
+        None => NameIs::Unknown,
+        Some(name) if compact(&name) == compact(written) => NameIs::Theirs,
+        Some(_) => NameIs::Another,
     })
 }
 
@@ -482,7 +477,7 @@ pub(crate) async fn keep(
 )]
 pub(crate) async fn record_verification(
     State(state): State<AppState>,
-    caller: Caller<Member>,
+    caller: Caller<Joined>,
     Json(body): Json<IdentityRecord>,
 ) -> Answer<StatusCode> {
     let logins = state.directory()?;

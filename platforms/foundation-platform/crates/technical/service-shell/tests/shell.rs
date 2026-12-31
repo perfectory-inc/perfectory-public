@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use service_shell::{
     audit::{Look, Looks},
     request::met,
-    routes, Api, At, Behind, Caller, GuestOrMember, Identities, Json, Limits, Member,
+    routes, Api, At, Behind, Caller, GuestOrMember, Identities, Joined, Json, Limits, Member,
     MemberEvenSuspended, Members, Path, Problem, Public, Query, RequestId, Service, Services,
     SignedIn, Staff, Standing, Tokens,
 };
@@ -41,7 +41,7 @@ struct TestTokens;
 impl Tokens for TestTokens {
     async fn verify(&self, token: &str) -> Result<VerifiedMember, IdentityTokenVerificationError> {
         let roles = match token {
-            "member" | "suspended" | "left" | "stranger" | ROLE => BTreeSet::new(),
+            "member" | "unverified" | "suspended" | "left" | "stranger" | ROLE => BTreeSet::new(),
             "reviewer" => BTreeSet::from(["reviewer".to_owned()]),
             "keys-gone" => return Err(IdentityTokenVerificationError::Infrastructure),
             _ => return Err(IdentityTokenVerificationError::Unauthorized),
@@ -61,6 +61,7 @@ impl Members for TestMembers {
     async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
         let standing = match subject {
             "member" => Standing::Acting,
+            "unverified" => Standing::Unverified,
             "suspended" => Standing::Suspended,
             "left" => Standing::Left,
             _ => return Ok(None),
@@ -138,6 +139,16 @@ async fn own(caller: Caller<MemberEvenSuspended>) -> String {
     caller.member_id.to_string()
 }
 
+#[utoipa::path(get, path = "/v1/me/proof", responses((status = 200)))]
+async fn proof(caller: Caller<Joined>) -> String {
+    caller.member_id.to_string()
+}
+
+#[utoipa::path(get, path = "/v1/me/leaving", responses((status = 200)))]
+async fn leaving(caller: Caller<Joined>) -> String {
+    caller.member_id.to_string()
+}
+
 #[utoipa::path(get, path = "/v1/goods", responses((status = 200)))]
 async fn goods(caller: Caller<GuestOrMember>) -> String {
     caller
@@ -188,6 +199,18 @@ fn api() -> Api<App> {
         .route(SignedIn, routes!(login))
         .route(Member, routes!(me))
         .route(MemberEvenSuspended, routes!(own))
+        .route(
+            Joined {
+                even_suspended: false,
+            },
+            routes!(proof),
+        )
+        .route(
+            Joined {
+                even_suspended: true,
+            },
+            routes!(leaving),
+        )
         .route(GuestOrMember, routes!(goods))
         .route(Staff::any_of(["reviewer"]), routes!(reviews))
         .route(Service("web"), routes!(inside))
@@ -263,7 +286,13 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/me/own", "member", member.as_str()),
         ("/v1/me", "member", member.as_str()),
         ("/v1/goods", "member", member.as_str()),
+        // One who is not verified yet comes to what verifies them, and may leave.
+        ("/v1/me/proof", "unverified", member.as_str()),
+        ("/v1/me/proof", "member", member.as_str()),
+        ("/v1/me/leaving", "unverified", member.as_str()),
+        ("/v1/me/leaving", "suspended", member.as_str()),
         // Whoever signed in and may not act as a member sees what anyone does.
+        ("/v1/goods", "unverified", "guest"),
         ("/v1/goods", "suspended", "guest"),
         ("/v1/goods", "left", "guest"),
         ("/v1/goods", "stranger", "guest"),
@@ -285,6 +314,11 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/login", Some("forged"), 401, "signed_out"),
         ("/v1/login", Some("keys-gone"), 503, "sign_in_unavailable"),
         ("/v1/me", None, 401, "signed_out"),
+        ("/v1/me", Some("unverified"), 403, "not_verified"),
+        ("/v1/me/own", Some("unverified"), 403, "not_verified"),
+        ("/v1/me/proof", Some("suspended"), 403, "suspended"),
+        ("/v1/me/proof", Some("left"), 403, "left"),
+        ("/v1/me/leaving", Some("left"), 403, "left"),
         ("/v1/me", Some("suspended"), 403, "suspended"),
         ("/v1/me", Some("left"), 403, "left"),
         ("/v1/me", Some("stranger"), 404, "not_a_member"),

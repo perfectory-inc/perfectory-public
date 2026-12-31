@@ -47,6 +47,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_listing organization_open(organization_id)",
                 "foundation_listing organization_standing(organization_id standing)",
                 "foundation_listing shown_listing(listing_id member_id)",
+                "foundation_listing signed_in(member_id standing zitadel_sub)",
                 "foundation_listing_eraser acting_member(member_id)",
                 "foundation_listing_eraser organization_open(organization_id)",
                 "foundation_listing_holder membership_current(joined_at member_id organization_id role)",

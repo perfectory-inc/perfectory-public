@@ -289,7 +289,7 @@ async fn lister(
     let found = match name_is(pool, vault, member_id, name).await? {
         NameIs::Theirs => is(true),
         NameIs::Another => is(false),
-        NameIs::Unknown | NameIs::Unverified => unknown(UnknownWhy::NotVerified),
+        NameIs::Unknown => unknown(UnknownWhy::NotVerified),
     };
     Ok(compared(ComparedWith::Lister, None, found))
 }
