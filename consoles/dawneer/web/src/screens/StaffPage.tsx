@@ -416,7 +416,7 @@ function Invite({
       confirm={left ? "안 된 것만 다시 하기" : again ? "다시 초대하기" : "초대하기"}
       {...REASON}
       onConfirm={invite}
-      refusal={(error) => (error instanceof PartlyDone ? undefined : accountRefusal(error))}
+      refusal={(error) => (error instanceof PartlyDone ? undefined : accountRefusal(error, again ? { forbidden: LINK_FORBIDDEN } : {}))}
     >
       {again || left ? (
         <InfoList rows={[!writesName && ["이름", name], ["이메일", email]]} />

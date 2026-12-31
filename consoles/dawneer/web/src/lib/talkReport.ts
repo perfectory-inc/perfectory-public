@@ -55,6 +55,7 @@ export function reportedText({ report, messages }: ConversationReportCase): stri
 
 const REFUSED: Record<string, string> = {
   report_decided: "다른 직원이 이미 결정한 신고입니다.",
+  report_of_own_message: "내가 쓴 글이라 다른 직원이 결정해야 합니다.",
   no_such_report: "없는 신고입니다.",
 };
 
