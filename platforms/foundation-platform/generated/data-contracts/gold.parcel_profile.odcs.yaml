@@ -69,10 +69,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "attached_via_json"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
       - name: "legal_dong_json"
         physicalType: "string"
         logicalType: "string"
@@ -126,8 +122,6 @@ schema:
         description: "of the current rows: published_at_utc is present"
       - type: "text"
         description: "of the current rows: row_digest is the sha256 of the content columns only"
-      - type: "text"
-        description: "of the current rows: a section attached through the lineage names its path in attached_via_json"
       - type: "library"
         metric: "duplicateValues"
         arguments:

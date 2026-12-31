@@ -220,7 +220,6 @@ SELECT
   coalesce(land_rights_json, '[]') AS land_rights_json,
   coalesce(land_right_total, 0) AS land_right_total,
   NULL AS lineage_json,
-  NULL AS attached_via_json,
   legal_dong_json,
   coalesce(road_addresses_json, '[]') AS road_addresses_json
 FROM parcels

@@ -79,14 +79,6 @@ const GOLD_PARCEL_PROFILE_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
-    // Sections that came from an older PNU through the parcel lineage, as a JSON object
-    // {section: "lineage:<grade>"} (official 1:1 links only); null when every
-    // section is the map PNU's own.
-    LakehouseColumn {
-        name: "attached_via_json",
-        logical_type: "string",
-        required: false,
-    },
     // The 법정동 the PNU's first ten digits are, as the newest snapshot of
     // `silver.legal_dong_code` names it: {name, lowest_name}; null when that snapshot
     // does not hold the code as existing. Nullable so the column reaches the production table
@@ -156,7 +148,6 @@ pub const GOLD_PARCEL_PROFILE: LakehouseTableContract = LakehouseTableContract {
         "land_right_total is non-negative",
         "published_at_utc is present",
         "row_digest is the sha256 of the content columns only",
-        "a section attached through the lineage names its path in attached_via_json",
     ],
     // 여러 silver 표를 조인해 파생.
     load: LakehouseLoadUnit::Derived,
