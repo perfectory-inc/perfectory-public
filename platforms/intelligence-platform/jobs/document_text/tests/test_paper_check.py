@@ -17,7 +17,7 @@ def checked(texts, pages, part="part"):
         tempfile.TemporaryDirectory() as folder,
         mock.patch.object(paper_check, "pdf_page_words", return_value=list(texts)),
         mock.patch.object(paper_check, "shown_pages", return_value=pages) as shown,
-        mock.patch.object(paper_check, "names_someone", side_effect=lambda text: "홍길동" in text),
+        mock.patch.object(paper_check, "tells_of_a_life", side_effect=lambda text, _is_told_everyone: "홍길동" in text),
         mock.patch.object(paper_check, "cut_out", return_value=part) as cut_out,
     ):
         (Path(folder) / "part.pdf").write_bytes(b"cut")
@@ -39,7 +39,7 @@ class PaperCheckTest(unittest.TestCase):
         # None of them comes out as it was.
         self.assertEqual(checked([page], [1], None)["outcome"], "withheld")
 
-    def test_a_page_the_second_reader_finds_a_name_on_is_closed(self):
+    def test_a_page_the_second_reader_finds_a_life_on_is_closed(self):
         page, named = "본건은 북측으로 도로에 접함.", "101호 홍길동 45.20 12,000,000"
         self.assertEqual(checked([page, named], [1, 2])["outcome"], "shown")
         self.assertEqual(checked([named], [1])["outcome"], "withheld")

@@ -8,6 +8,7 @@ from document_text.appraisal import (
     pages_to_show,
     says_more,
     tells_of_a_lease,
+    may_tell_of_a_person,
     tells_of_a_person,
 )
 
@@ -35,7 +36,7 @@ class PagesTest(unittest.TestCase):
         for said in ("소유자 홍길동", "제시목록상 소유자가 임꺽*으로 등재되어 있음"):
             self.assertEqual(self.shown(OPINION + "\n" + said), [1], said)
 
-    def test_a_page_that_speaks_of_who_lives_there_is_left_out_named_or_not(self):
+    def test_what_is_drawn_of_who_lives_there_is_not_known_named_or_not(self):
         for said in (
             "세대주 임꺽정 전입일 2099. 1. 2",
             "전 입 세 대 : 없음",
@@ -46,8 +47,9 @@ class PagesTest(unittest.TestCase):
             "공유자(임꺽정)측이 토지 전체를 점유·사용하여 온 것으로 탐문 조사됨",
             "임차권자 임꺽정",
             "홍** 2099-01-02 동거인",
+            "권리자 및 기타사항\n채무자 김합성\n 경기도 합성시 합성동 99, 999동 999호",
         ):
-            self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)
+            self.assertTrue(may_tell_of_a_person(said), said)
 
     def test_a_neighbourhood_and_a_thing_are_not_who_lives_there(self):
         for said in (
@@ -65,11 +67,6 @@ class PagesTest(unittest.TestCase):
         self.assertEqual(self.shown("공매공고\n" + terms), [1])
         self.assertEqual(self.shown(OPINION + "\n" + terms), [])
 
-    def test_what_a_place_is_let_for_holds_its_page_back_whatever_the_table_calls_who_rents_it(self):
-        for said in ("호수 성명 면적(㎡) 보 증 금 비고\n101호 홍길동 45.20 12,000,000 -", "2층 홍길동 월세 500,000원", "이용자 차임\n홍길동 500,000"):
-            self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)
-        self.assertEqual(self.shown("공매공고\n입찰보증금은 입찰금액의 10% 이상으로 합니다."), [1])
-
     def test_a_number_that_is_a_persons_holds_its_page_back(self):
         for said in (
             "임꺽정 990101-*******",
@@ -83,7 +80,6 @@ class PagesTest(unittest.TestCase):
             "예금주 홍길동",
             "국민은행 : 000-000-000000",
             "송 금 처 가상은행(합성인) 000-0000-0000-00",
-            "권리자 및 기타사항\n채무자 김합성\n 경기도 합성시 합성동 99, 999동 999호",
         ):
             self.assertTrue(tells_of_a_person(said), said)
             self.assertEqual(self.shown(OPINION + "\n" + said, OPINION), [2], said)

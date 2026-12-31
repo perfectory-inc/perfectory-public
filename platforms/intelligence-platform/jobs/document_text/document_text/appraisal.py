@@ -1,6 +1,6 @@
 """The pages of a sale's paper that a screen may open: those known to be an appraiser's own, whose every letter is known, that
-speak of no one living there and tell none of four things of a person: a resident number, a birth date, a telephone of
-their own and an account.
+tell none of four things of a person: a resident number, a birth date, a telephone of their own and an account. What a page
+tells of a person by name is asked after this (`second_look.py`).
 
 A page is shown for what it is known to be, never for want of a reason not to. The debtor's papers are bound in with an
 appraisal, and the appraiser copies what they say into a page of their own, so both are asked of every page. What is known
@@ -22,7 +22,7 @@ from .extract import draw_page, read_image
 from .page_kind import NOTICE, TITLES, is_a_drawing, is_photographs, kinds, solid
 from .person import at_home, beside_a_name, named
 
-# Who lives or holds a place is told in too many ways to tell a page that names them from one that does not. What a
+# Who lives or holds a place, in letters read off a picture: whether they are named there is not known. What a
 # neighbourhood is like to live in, and what is taken by a thing, is said in the same words.
 RESIDENTS = re.compile(
     r"전입(?!니|시)|(?<!다)세대주(?!택)|동거인|주민등록|임차인|임차자|임차권"
@@ -38,8 +38,6 @@ MOST_OF_A_PICTURE = 0.85
 # The words the numbers stand beside, where the number itself may be drawn.
 SPOKEN_OF = re.compile(r"생년월일|주민(?:등록)?번호|주민법인등록번호")
 MONEY = re.compile(r"계좌|예금주|통장|입금|송금처")
-# What a home or a shop is let for stands beside who rents it, whatever the table calls them.
-RENTS = re.compile(r"보증금|월세|차임")
 # An account with its bank before it and nothing that calls it one.
 ACCOUNT = re.compile(
     r"(?:은행|농협|신협|수협|금고|새마을|우체국|국민|우리|신한|하나|기업)[^\d가-힣]{0,6}\d{2,6}-\d{2,6}-\d{2,8}"
@@ -82,13 +80,10 @@ def tells_of_a_person(text: str, is_told_everyone: bool = False) -> bool:
     return (
         named(text)
         or beside_a_name(text)
-        or at_home(text)
-        or RESIDENTS.search(re.sub(r"[^가-힣]", "", text)) is not None
         or has_an_own_telephone(text)
-        or ACCOUNT.search(text) is not None
         or SPOKEN_OF.search(solid(text)) is not None
         or not is_told_everyone
-        and (MONEY.search(solid(text)) is not None or RENTS.search(solid(text)) is not None)
+        and (ACCOUNT.search(text) is not None or MONEY.search(solid(text)) is not None)
     )
 
 
@@ -218,8 +213,17 @@ def pages_of_doors(texts: list[str]) -> set[int]:
     return {number for number, text in enumerate(texts, 1) if is_captioned(text, DOORS)}
 
 
+def may_tell_of_a_person(drawn: str, is_told_everyone: bool = False) -> bool:
+    """What is read off a picture is not read surely enough to find a name in: the words that stand beside one are enough."""
+    return (
+        tells_of_a_person(drawn, is_told_everyone)
+        or at_home(drawn)
+        or RESIDENTS.search(re.sub(r"[^가-힣]", "", drawn)) is not None
+    )
+
+
 def tells_of_a_lease(drawn: str) -> bool:
-    return LEASES.search(solid(drawn)) is not None or tells_of_a_person(drawn)
+    return LEASES.search(solid(drawn)) is not None or may_tell_of_a_person(drawn)
 
 
 def pages_to_show(texts: list[str], pictures: list[float]) -> list[int]:
@@ -266,7 +270,7 @@ def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
             def may_be_shown(number: int) -> bool:
                 text = texts[number - 1]
                 drawn, is_hiding = unsaid(document[number - 1], is_a_drawing(text), image)
-                if is_hiding or tells_of_a_person(drawn, of[number - 1] == NOTICE):
+                if is_hiding or may_tell_of_a_person(drawn, of[number - 1] == NOTICE):
                     return False
                 if is_a_drawing(text):
                     return not says_more(drawn) and not tells_of_a_lease(
@@ -276,7 +280,7 @@ def shown_pages(pdf: Path, texts: list[str]) -> list[int]:
                     return not says_more(drawn)
                 # The words in a photograph of a place are those on signs.
                 return not any(
-                    len(words) >= WORDS_OF_A_PAPER or tells_of_a_person(" ".join(words))
+                    len(words) >= WORDS_OF_A_PAPER or may_tell_of_a_person(" ".join(words))
                     for words in turned(image)
                 )
 
