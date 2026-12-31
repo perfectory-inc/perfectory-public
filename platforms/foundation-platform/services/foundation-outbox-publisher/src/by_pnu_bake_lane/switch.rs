@@ -53,7 +53,7 @@ use lakehouse_infrastructure::{
 };
 use serde_json::{json, Value};
 
-use super::{follow, history, lane_env, PREFIX};
+use super::{follow, history, lane_env, served_copy, PREFIX};
 use crate::{
     edge_copy,
     gold_versions_support::served_edition,
@@ -803,13 +803,17 @@ async fn unopened(
 
 /// `switch-parcel-edition`: what a person asks of the edition file (`EDITION_TO`: [`FIRST`], the name of the edition
 /// before the one in service, which a dry run to [`PREVIOUS`] says, or [`RELEASE`]). Without `EDITION_DRY_RUN` false it
-/// only says what it would write, and of the first file, written or not, what a switch would find ([`rehearse`]).
+/// only says what it would write, and of the first file, written or not, what a switch would find ([`rehearse`]). Until
+/// the documents have moved, also their one copy ([`served_copy`]).
 ///
 /// # Errors
 /// There is no such edition, or a door is not ready for it.
 pub(super) async fn by_hand() -> anyhow::Result<()> {
     let to = lane_env("EDITION_TO")?;
     let dry_run = settings::one_switch(&format!("{PREFIX}_EDITION_DRY_RUN"))?.unwrap_or(true);
+    if to == served_copy::COPY {
+        return Box::pin(served_copy::run(dry_run)).await;
+    }
     let stores = Stores::open().await?;
     let catalog = catalog_from_env().await?;
     let written = match (to.as_str(), stores.edition().await?) {
