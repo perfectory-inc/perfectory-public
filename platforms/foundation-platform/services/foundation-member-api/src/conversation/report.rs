@@ -374,7 +374,7 @@ pub(crate) async fn picture(
     Ok(picture)
 }
 
-/// 대화 신고에 결정을 적는다. 한 번만 되고, 신고한 사람에게도 상대에게도 알리지 않는다.
+/// 대화 신고에 결정을 적는다. 신고된 글을 쓴 직원은 결정하지 못한다. 한 번만 되고, 신고한 사람에게도 상대에게도 알리지 않는다.
 #[utoipa::path(
     post,
     path = "/v1/staff/conversation-reports/{report_id}/decision",
@@ -384,7 +384,7 @@ pub(crate) async fn picture(
     responses(
         (status = 200, description = "결정된 신고.", body = ConversationReport),
         (status = 404, description = "그런 신고가 없다(`no_such_report`)."),
-        (status = 409, description = "이미 결정했다(`report_decided`)."),
+        (status = 409, description = "이미 결정했거나(`report_decided`), 신고된 글을 자기가 썼다(`report_of_own_message`). 자기 글의 신고는 열린 채로 남고 다른 직원이 결정한다."),
     )
 )]
 pub(crate) async fn decide(
@@ -394,7 +394,10 @@ pub(crate) async fn decide(
     Json(NewConversationReportDecision { decision }): Json<NewConversationReportDecision>,
 ) -> Answer<Json<ConversationReport>> {
     let mut tx = state.pool.begin().await?;
-    one(&mut tx, report_id).await?;
+    let report = one(&mut tx, report_id).await?;
+    if report.writer_staff_id.as_ref() == Some(&caller.staff_id) {
+        return Err(Reason::ReportOfOwnMessage.into());
+    }
     let decided = sqlx::query(
         "INSERT INTO member.conversation_report_decision (report_id, decision, decided_by) VALUES ($1, $2, $3) \
          ON CONFLICT DO NOTHING",

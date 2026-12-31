@@ -155,6 +155,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "document.upload": "서류 올림",
   "staff.deal_request_read": "의뢰 열어 봄",
   "staff.deal_contact": "의뢰한 회원의 연락처 봄",
+  "staff.deal_requests_release": "맡은 의뢰 돌려놓음",
   "staff.seller_contact": "매도자의 연락처 봄",
   "staff.seller_contact_refused": "하루 한도를 넘어 매도자의 연락처를 못 봄",
   "staff.conversation_list": "대화 목록 봄",

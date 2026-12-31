@@ -16,7 +16,7 @@ use super::{
 };
 pub(crate) use crate::erasure::lock;
 use crate::{
-    conversation,
+    audit, conversation,
     organization::{self, notice::BrokerageNotice},
 };
 
@@ -587,34 +587,43 @@ pub async fn assignees(pool: &PgPool) -> sqlx::Result<Vec<DealAssignee>> {
     .await
 }
 
-/// Leaves every open request of the staff member `agent` to no one, each as far as it had come: how many.
+/// Leaves every open request of the staff member `agent` to no one, each as far as it had come, as the staff member `by`
+/// asks: how many.
 ///
 /// # Errors
 /// The store cannot be written; the members done before it stay done, and asked again it goes on.
-pub async fn release(pool: &PgPool, agent: &str) -> sqlx::Result<u64> {
+pub async fn release(pool: &PgPool, agent: &str, by: &str) -> sqlx::Result<u64> {
     let members: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT member_id FROM member.deal_request WHERE assigned_to = $1 AND status <> 'ended'",
     )
     .bind(agent)
     .fetch_all(pool)
     .await?;
+    let by = Actor::Staff(by).to_string();
     let mut released = 0;
     for member_id in members {
         let mut tx = pool.begin().await?;
         lock(&mut tx, member_id).await?;
-        released += sqlx::query(
+        let moved: Vec<Uuid> = sqlx::query_scalar(
             "WITH moved AS (UPDATE member.deal_request SET version = version + 1, assigned_to = NULL \
                  WHERE member_id = $1 AND assigned_to = $2 AND status <> 'ended' RETURNING request_id, version) \
              INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail) \
-             SELECT request_id, version, gen_random_uuid(), 'unassigned', $3, jsonb_build_object('from', $2::text) FROM moved",
+             SELECT request_id, version, gen_random_uuid(), 'unassigned', $3, jsonb_build_object('from', $2::text) FROM moved \
+             RETURNING request_id",
         )
         .bind(member_id)
         .bind(agent)
-        .bind(Actor::System.to_string())
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        .bind(&by)
+        .fetch_all(&mut *tx)
+        .await?;
+        // Another press may have moved them since they were read.
+        if moved.is_empty() {
+            continue;
+        }
+        let what = json!({ "member_id": member_id, "request_ids": moved });
+        audit(&mut tx, "staff.deal_requests_release", &by, agent, &what).await?;
         tx.commit().await?;
+        released += moved.len() as u64;
     }
     Ok(released)
 }

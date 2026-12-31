@@ -689,7 +689,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Not a working administrator */
+            /** @description Not a working administrator, or one who may not give the data roles they hold */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -914,7 +914,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Not a working administrator */
+            /** @description Not a working administrator, or one who may not give the data roles they hold */
             403: {
                 headers: {
                     [name: string]: unknown;

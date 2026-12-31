@@ -1266,7 +1266,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 대화 신고에 결정을 적는다. 한 번만 되고, 신고한 사람에게도 상대에게도 알리지 않는다. */
+        /** 대화 신고에 결정을 적는다. 신고된 글을 쓴 직원은 결정하지 못한다. 한 번만 되고, 신고한 사람에게도 상대에게도 알리지 않는다. */
         post: operations["staffDecideConversationReport"];
         delete?: never;
         options?: never;
@@ -1488,7 +1488,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 맡은 끝나지 않은 의뢰를 모두 맡은 사람 없음으로 돌려놓는다. 의뢰의 상태는 그대로고, 다른 담당자가 이어서 맡는다. 담당 권한을 빼거나 직원을 내보낸 뒤에 부르고, 다시 불러도 된다. */
+        /** 직원이 맡은 끝나지 않은 의뢰를 모두 맡은 사람 없음으로 돌려놓는다. 의뢰의 상태는 그대로고, 다른 담당자가 이어서 맡는다. 돌려놓은 관리자가 의뢰의 단계와 감사 기록에 남는다. 담당 권한을 빼거나 직원을 내보낸 뒤에 부르고, 다시 불러도 된다. */
         post: operations["releaseDealAssignee"];
         delete?: never;
         options?: never;
@@ -9241,7 +9241,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이미 결정했다(`report_decided`). */
+            /** @description 이미 결정했거나(`report_decided`), 신고된 글을 자기가 썼다(`report_of_own_message`). 자기 글의 신고는 열린 채로 남고 다른 직원이 결정한다. */
             409: {
                 headers: {
                     [name: string]: unknown;

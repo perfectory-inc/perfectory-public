@@ -50,12 +50,15 @@ pub const EXPIRES_AT: i64 = 4_102_444_800;
 pub const COLLISION_SUBJECT: &str = "shared-zitadel-subject";
 const TEST_KID: &str = "rsa-test-key";
 
-/// A login server with a working operator and two working administrators, none of whom `ListUsers` leaves out.
+/// A login server with a working operator, two working administrators and one who has set no password yet, none of whom
+/// `ListUsers` leaves out.
 pub async fn login_server() -> MockServer {
     let person = |id: &str, name: &str| {
         json!({"userId": id, "state": "USER_STATE_ACTIVE", "human": {"profile": {"displayName": name},
             "email": {"email": format!("{id}@example.invalid")}, "passwordChanged": "2026-12-01T00:00:00Z"}})
     };
+    let mut invited = person("staff-invited", "합성 새 직원");
+    invited["human"]["passwordChanged"] = Value::Null;
     let grant = |user: &str, project: &str, role: &str| {
         json!({"id": format!("{user}-{project}"), "user": {"id": user}, "project": {"id": project},
             "state": "STATE_ACTIVE", "roles": [{"key": role}]})
@@ -64,16 +67,21 @@ pub async fn login_server() -> MockServer {
     for (called, answer) in [
         (
             "/zitadel.user.v2.UserService/ListUsers",
-            json!({"details": {"totalResult": "3"},
+            json!({"details": {"totalResult": "4"},
                 "result": [person("staff-user", "합성 직원"), person("staff-admin", "합성 관리자"),
-                    person("staff-manager", "합성 다른 관리자")]}),
+                    person("staff-manager", "합성 다른 관리자"), invited]}),
         ),
         (
             "/zitadel.authorization.v2.AuthorizationService/ListAuthorizations",
-            json!({"pagination": {"totalResult": "6"}, "authorizations": [
+            json!({"pagination": {"totalResult": "8"}, "authorizations": [
                 grant("staff-user", "3", "staff"), grant("staff-user", "5", "Operator"),
                 grant("staff-admin", "3", "staff"), grant("staff-admin", "5", "Admin"),
-                grant("staff-manager", "3", "staff"), grant("staff-manager", "5", "Admin")]}),
+                grant("staff-manager", "3", "staff"), grant("staff-manager", "5", "Admin"),
+                grant("staff-invited", "3", "staff"), grant("staff-invited", "5", "Operator")]}),
+        ),
+        (
+            "/zitadel.user.v2.UserService/ListAuthenticationMethodTypes",
+            json!({}),
         ),
         (
             "/zitadel.user.v2.UserService/ListUserMetadata",
@@ -117,14 +125,22 @@ fn audit_reader() -> AuditReader {
 
 /// Staff accounts over the Zitadel at `url`, and a record nobody answers for.
 pub fn staff_accounts(url: &str) -> Arc<StaffAccounts> {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_millis(200))
+        .connect_lazy("postgres://nobody@127.0.0.1:1/identity");
+    match pool {
+        Ok(pool) => staff_accounts_in(url, pool),
+        Err(error) => unreachable!("a synthetic address: {error}"),
+    }
+}
+
+/// Staff accounts over the Zitadel at `url`, with their record in `pool`.
+pub fn staff_accounts_in(url: &str, pool: sqlx::PgPool) -> Arc<StaffAccounts> {
     let settings = json!({"token": "synthetic", "user": "1", "organization": "2", "access_project": "3",
         "access_role": "staff", "login_pages": "4"});
     let made = serde_json::from_value(settings)
         .map_err(Into::into)
         .and_then(|settings| {
-            let pool = sqlx::postgres::PgPoolOptions::new()
-                .acquire_timeout(std::time::Duration::from_millis(200))
-                .connect_lazy("postgres://nobody@127.0.0.1:1/identity")?;
             StaffAccounts::new(url, "https://identity.example.test", "5", settings, pool)
         });
     match made {
