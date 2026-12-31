@@ -1,4 +1,4 @@
-//! A listing photo's upload, one presigned PUT and its confirm.
+//! A listing photo's upload, one presigned PUT and its confirm, and how who sees the listing sees it.
 //!
 //! A member asks for a presigned PUT at an upload key (the naming contract's
 //! `listing_photo_upload`), puts the file there, and confirms it; the confirm copies it to the key of its bytes
@@ -8,6 +8,10 @@
 //! which photo the upload became. Nothing is deleted here: the bucket's lifecycle expires the upload key after a day, and only the
 //! erasure run deletes a photo. The service's keys are the R2 credential vendor's, on the photo prefixes alone
 //! (`listing_api.photos` of the AWS contract), minted for an hour and asked again before they expire.
+//!
+//! A photo is seen at the parcel edge's display sizes, never as the file it was put as: of a listing everyone sees while
+//! its marker is there ([`mark`]), of another with a short pass its answer carries ([`signed`]). Staff who check a listing
+//! have the file too ([`with_files`]).
 
 // The key forms are the naming contract's words, not formatting arguments.
 #![allow(clippy::literal_string_with_formatting_args)]
@@ -27,13 +31,19 @@ use aws_sdk_s3::{
     presigning::{PresignedRequest, PresigningConfig},
 };
 use axum::{extract::State as Shared, http::StatusCode};
-use chrono::{DateTime, Utc};
-use foundation_outbox::R2ObjectStorage;
+use chrono::{DateTime, TimeDelta, Utc};
+use foundation_outbox::{
+    object_storage::{ObjectWriteMode, PutObjectRequest},
+    ObjectStorageService as _, PublishError, R2ObjectStorage,
+};
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
+use hmac::{Hmac, Mac as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, Member, Path, Problem};
+use sha2::Sha256;
 use sqlx::{PgConnection, PgPool};
+use tokio::sync::OnceCell;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -52,7 +62,7 @@ const SHA256_METADATA: &str = "sha256";
 struct Rules {
     media_types: Vec<String>,
     max_bytes: i64,
-    url_seconds: u64,
+    url_seconds: u32,
     /// How many uploads one member asks for in 24 hours.
     per_member_per_day: i64,
 }
@@ -64,6 +74,8 @@ pub struct Photos {
     upload_form: String,
     photo_form: String,
     marker_form: String,
+    pass_key_at: String,
+    pass_key: OnceCell<String>,
     /// Where a photo whose marker is deleted is sent to be purged from the edge cache; `None` sends nowhere.
     pub(crate) purge: Option<Arc<crate::purge::Purge>>,
 }
@@ -96,7 +108,11 @@ impl Photos {
         )
     }
 
-    fn new(
+    /// The photo store `bucket` at `endpoint`, its keys `credentials`'s.
+    ///
+    /// # Errors
+    /// The contract or the naming contract lacks the rules or a key form.
+    pub fn new(
         bucket: &str,
         endpoint: &str,
         credentials: impl ProvideCredentials + 'static,
@@ -112,7 +128,7 @@ impl Photos {
                 .ok_or_else(|| anyhow!("config/naming.contract.json names no media form {name}"))
         };
         // Keys are renewed a URL's life before they expire, so no URL is signed with keys that end before it does.
-        let renew = Duration::from_secs(rules.url_seconds + 60);
+        let renew = Duration::from_secs(u64::from(rules.url_seconds) + 60);
         Ok(Self {
             storage: R2ObjectStorage::from_provider(
                 bucket.to_owned(),
@@ -124,6 +140,8 @@ impl Photos {
             upload_form: form("listing_photo_upload")?,
             photo_form: form("listing_photo")?,
             marker_form: form("listing_photo_public")?,
+            pass_key_at: form("listing_photo_pass_key")?,
+            pass_key: OnceCell::new(),
             purge: None,
         })
     }
@@ -149,6 +167,30 @@ impl Photos {
             .presigned(PresigningConfig::expires_in(expires)?)
             .await
             .map_err(|error| anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error)))
+    }
+
+    /// What passes are signed with: one private object, which the parcel edge reads too. Every task that signs asks the store
+    /// to make it, and the store keeps the first alone.
+    async fn pass_key(&self) -> anyhow::Result<&String> {
+        self.pass_key
+            .get_or_try_init(|| async {
+                let made = PutObjectRequest {
+                    key: self.pass_key_at.clone(),
+                    body: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+                        .into_bytes(),
+                    content_type: "text/plain".to_owned(),
+                    cache_control: "no-store".to_owned(),
+                    write_mode: ObjectWriteMode::CreateOnly,
+                    sha256: None,
+                };
+                match self.storage.put_object(made).await {
+                    Ok(()) | Err(PublishError::ObjectAlreadyExists { .. }) => {}
+                    Err(error) => return Err(error.into()),
+                }
+                let kept = self.storage.get_object_bytes(&self.pass_key_at).await?;
+                Ok(String::from_utf8(kept)?)
+            })
+            .await
     }
 
     /// Sends `photos` to be purged before their markers are deleted: a send that fails leaves the markers, which the
@@ -304,22 +346,27 @@ pub struct Photo {
     key: String,
 }
 
-/// 부른 사람만 쓰는 사진 주소.
+/// 부른 사람이 사진을 보는 표.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct SignedPhotos {
     /// 매물의 `photos` 차례대로.
     pub items: Vec<SignedPhoto>,
-    /// 주소가 끝나는 때.
+    /// 이때까지는 쓸 수 있다.
     pub expires_at: DateTime<Utc>,
 }
 
-/// 사진 하나의 주소.
+/// 사진 하나를 보는 표.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct SignedPhoto {
     /// 사진의 키.
     pub key: String,
-    /// 받을 주소.
-    pub url: String,
+    /// 줄인 사진을 여는 표. 누구나 보는 사진의 주소에서 크기와 키 사이에 끼운다:
+    /// `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{pass}/{key}`.
+    pub pass: String,
+    /// 올린 파일 그대로의 주소. 직원이 매물을 확인할 때만 있다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub url: Option<String>,
 }
 
 /// Counts `upload_id` as one of `member`'s uploads of the day; `false`, counting nothing, once they asked for `most`.
@@ -406,8 +453,10 @@ fn failed(what: &str, error: impl std::error::Error) -> Problem {
     Problem::unavailable(anyhow!("{what}: {}", DisplayErrorContext(error)))
 }
 
-/// The photos among `keys` (all when `None`) that the parcel edge may serve: those a listing anyone sees names
-/// ([`visible::PUBLIC`]). A listing seen by fewer has its photos signed for each who sees it ([`signed`]).
+/// The photos among `keys` (all when `None`) that the parcel edge serves to anyone: those a listing anyone sees names
+/// ([`visible::PUBLIC`]).
+///
+/// A listing seen by fewer has passes to its photos signed for each who sees it ([`signed`]).
 ///
 /// # Errors
 /// The store refuses the read.
@@ -554,11 +603,19 @@ pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
     }
 }
 
-/// Presigned GETs of the first `most` photos of `fields`, none when it has none: how one who sees a listing the edge
-/// serves to no one sees its photos.
+/// What opens the display sizes of `photo` at the parcel edge until `ends`, in Unix seconds, signed with `key` (the R2
+/// connections contract's `parcel_media.marked`).
+fn pass(key: &str, ends: i64, photo: &str) -> anyhow::Result<String> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes())?;
+    mac.update(format!("{ends}/{photo}").as_bytes());
+    Ok(format!("{ends}.{:x}", mac.finalize().into_bytes()))
+}
+
+/// Passes to the first `most` photos of `fields`, none when it has none: how one who sees a listing the edge serves to
+/// no one sees its photos.
 ///
 /// # Errors
-/// The photo store's keys cannot be had.
+/// What they are signed with cannot be had.
 pub async fn signed(
     state: &AppState,
     fields: &Fields,
@@ -575,27 +632,40 @@ pub async fn signed(
     let (false, Some(photos)) = (keys.is_empty(), state.photos.as_deref()) else {
         return Ok(None);
     };
-    let expires = Duration::from_secs(photos.rules.url_seconds);
-    let mut items = Vec::with_capacity(keys.len());
-    for key in keys {
-        let presigned = photos
-            .storage
-            .client()
-            .get_object()
-            .bucket(photos.storage.bucket_name())
-            .key(key)
-            .presigned(PresigningConfig::expires_in(expires).map_err(anyhow::Error::from)?)
-            .await
-            .map_err(|error| failed("signing a photo", error))?;
-        items.push(SignedPhoto {
-            key: key.to_owned(),
-            url: presigned.uri().to_owned(),
-        });
-    }
+    let signed_with = photos.pass_key().await.map_err(Problem::unavailable)?;
+    let (now, life) = (Utc::now(), i64::from(photos.rules.url_seconds));
+    // One end for a whole `life`, so a screen opened again asks for the address its browser still holds.
+    let ends = (now.timestamp() / life + 2) * life;
+    let items = keys
+        .into_iter()
+        .map(|key| {
+            Ok(SignedPhoto {
+                key: key.to_owned(),
+                pass: pass(signed_with, ends, key)?,
+                url: None,
+            })
+        })
+        .collect::<anyhow::Result<_>>()?;
     Ok(Some(SignedPhotos {
         items,
-        expires_at: Utc::now() + expires,
+        expires_at: now + TimeDelta::seconds(life),
     }))
+}
+
+/// Says too where each of `photos` opens as it was put, for staff who check the listing.
+///
+/// # Errors
+/// The photo store's keys cannot be had.
+pub async fn with_files(state: &AppState, photos: &mut SignedPhotos) -> Answer<()> {
+    let store = store(state)?;
+    for photo in &mut photos.items {
+        let url = store
+            .storage
+            .signed_get_address(&photo.key, store.rules.url_seconds.into())
+            .await;
+        photo.url = Some(url.map_err(|error| failed("signing a photo", error))?);
+    }
+    Ok(())
 }
 
 /// 사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 크기, 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다.
@@ -638,7 +708,7 @@ pub(crate) async fn upload(
     if !counted(&state.pool, caller.member_id, upload_id, most).await? {
         return Err(Reason::TooManyPhotos(most).into());
     }
-    let expires = Duration::from_secs(photos.rules.url_seconds);
+    let expires = Duration::from_secs(photos.rules.url_seconds.into());
     let put = photos
         .put_url(upload_id, &new, &hash, expires)
         .await
@@ -773,6 +843,17 @@ mod tests {
         assert_eq!(
             checksum(&hash),
             "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_pass_is_the_one_the_parcel_edge_opens() -> anyhow::Result<()> {
+        // The gateway's tests open the photo with this one (services/foundation-by-pnu-gateway/test/media.test.ts).
+        let photo = format!("media/listing-photo/sha256/{}.jpg", "a".repeat(64));
+        assert_eq!(
+            pass(&"a1".repeat(32), 4_102_444_800, &photo)?,
+            "4102444800.6529e2b2f78e2254016c1f8f3de679d0b8ea85a0331cf7af183f72349eb8da8c"
         );
         Ok(())
     }

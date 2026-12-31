@@ -20,6 +20,7 @@ use foundation_listing_api::{
     fields::{schema, Contract},
     list::filter::Properties,
     members::{MemberService, StoredMembers},
+    photo::Photos,
     place::Places,
     router, AppState,
 };
@@ -119,6 +120,11 @@ pub struct Stage {
 
 impl Stage {
     pub async fn new(admin: PgPool) -> TestResult<Self> {
+        Self::storing(admin, None).await
+    }
+
+    /// With `photos` for its photo store.
+    pub async fn storing(admin: PgPool, photos: Option<Photos>) -> TestResult<Self> {
         let pool = login(&admin, LISTING).await?;
         let (issuer, others) = (issuer().await, MockServer::start().await);
         let roster = roster_load(&admin).await?;
@@ -130,7 +136,7 @@ impl Stage {
                 properties: Arc::new(Properties::declared(&schema()?)?),
                 members: Arc::new(MemberService::new(&others.uri(), SECRET.to_owned())?),
                 places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),
-                photos: None,
+                photos: photos.map(Arc::new),
             },
             identities(&issuer.uri(), &pool)?,
         )?;

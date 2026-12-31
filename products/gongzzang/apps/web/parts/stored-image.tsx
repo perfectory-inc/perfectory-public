@@ -11,7 +11,7 @@ import {
 /**
  * One stored photo at a display size the edge makes from it: AVIF, else WebP, the browser taking the smallest width
  * that fills its slot at its pixel density, loaded lazily. The stored file itself is shown when the edge makes no size
- * of it (a private store, a format it does not read) or a size fails.
+ * of it (a format it does not read) or a size fails.
  */
 export function StoredImage({
   store,

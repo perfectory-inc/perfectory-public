@@ -71,6 +71,9 @@ describe("storedPhoto", () => {
       sha256: sha,
       media_format: "jpg",
     });
+    // A pass opens a listing photo alone: the shared folder is open to everyone.
+    expect(storedPhoto(`media/listing-photo/sha256/${sha}.webp`, "1.p")?.pass).toBe("1.p");
+    expect(storedPhoto(`media/display/sha256/${sha}.jpg`, "1.p")).not.toHaveProperty("pass");
     expect(storedPhoto(`media/listing-photo/pending/${sha}`)).toBeNull();
     expect(storedPhoto("sale-properties/photos/x.jpg")).toBeNull();
     expect(storedPhoto("")).toBeNull();
