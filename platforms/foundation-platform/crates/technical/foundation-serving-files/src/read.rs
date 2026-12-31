@@ -117,6 +117,17 @@ impl Served {
             .get(dataset)
             .with_context(|| format!("this reader was not made for {dataset}"))?)
     }
+
+    /// The whole file that lies under `key` in a dataset of such files; none when there is none.
+    ///
+    /// # Errors
+    ///
+    /// The dataset is not one its reader was made for.
+    pub fn file(&self, dataset: &str, key: &str) -> anyhow::Result<Option<&FileLine>> {
+        let files = self.list(dataset)?.files();
+        let at = files.binary_search_by(|line| line.first_key.as_str().cmp(key));
+        Ok(at.ok().map(|at| &files[at]))
+    }
 }
 
 /// The reader of the serving files. It keeps the first read of the files asked for last, and nothing else.

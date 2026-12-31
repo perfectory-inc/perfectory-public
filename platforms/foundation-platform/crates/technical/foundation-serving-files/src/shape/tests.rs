@@ -472,3 +472,25 @@ fn everything_lies_under_one_prefix_and_no_two_runs_write_one_name() {
     assert_eq!(one.sha256, other.sha256);
     assert_ne!(file_key("land", &one), file_key("land", &other));
 }
+
+#[test]
+fn a_name_is_read_as_it_is_written_and_nothing_else_is_one() -> anyhow::Result<()> {
+    let name = Name::of(b"rows", "0a1b2c3d");
+    assert_eq!(name.to_string().parse::<Name>()?, name);
+
+    let sha256 = &name.sha256;
+    for other in [
+        String::new(),
+        sha256.clone(),
+        format!("{sha256}-"),
+        format!("{}-0a", &sha256[1..]),
+        format!("0{sha256}-0a"),
+        format!("{}-0a", sha256.to_uppercase()),
+        format!("{sha256}-0a/../lists"),
+        format!("{sha256}-.."),
+        format!("{sha256}/0a"),
+    ] {
+        assert!(other.parse::<Name>().is_err(), "{other}");
+    }
+    Ok(())
+}
