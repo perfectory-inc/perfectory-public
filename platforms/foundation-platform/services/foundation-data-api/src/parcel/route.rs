@@ -1,62 +1,36 @@
-//! `GET /v1/parcels/{asked}` and `/v1/parcels/{asked}/units`: a parcel, read from the serving files.
+//! `GET /v1/parcels/{asked}`, and under it `/units` and `/unit-prices`: a parcel, read from the serving files.
 //!
 //! The number or the id asked for says which row is the parcel's, and that row and the day's are read side by side. One
 //! request reads one edition from its start to its end.
 
 use std::collections::BTreeSet;
+use std::future::Future;
 
 use anyhow::Context as _;
 use axum::{
-    extract::{Path, State},
-    http::{header, HeaderName, HeaderValue, StatusCode},
-    middleware::from_fn,
-    response::{IntoResponse, Response},
-    routing::get,
-    Extension, Json, Router,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    response::Response,
+    Extension,
 };
 use foundation_serving_files::{read::Keys, shape::KEY};
 use foundation_shared_kernel::{pnu::is_pnu, PlaceId};
-use serde::Serialize;
+use serde::Deserialize;
 use serde_json::value::RawValue;
+use utoipa::IntoParams;
 
 use super::{Around, Daily, Document, Parcel, Section, Standing};
 use crate::{
-    edition,
-    limits::within_limits,
     refusal::Refusal,
-    serving::{texts, Reading, Serving, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, UNIT},
+    routes::{told, Named},
+    serving::{
+        listed, texts, Reading, Serving, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, UNIT,
+        UNIT_PRICE,
+    },
 };
-
-#[cfg(test)]
-mod tests;
 
 /// The digits of a number (PNU) that name its 동.
 const DONG_DIGITS: usize = 10;
-
-/// Where the sources of an answer and their dates are told.
-const DESCRIBED_BY: HeaderValue = HeaderValue::from_static(r#"</v1/edition>; rel="describedby""#);
-
-/// Its reader may keep an answer and asks with its tag before each use. A cache on the way keeps none: told that the
-/// body is the same, it would give the headers it has, another edition's name among them.
-const KEPT: HeaderValue = HeaderValue::from_static("private, no-cache");
-
-/// The header an answer names its edition in.
-#[derive(Clone, Debug)]
-pub struct Named(HeaderName);
-
-/// The routes, read from `serving`. Each answer says in the header `named` which edition it was read from: whoever keeps
-/// what it read must know when to read again.
-pub fn router(serving: Serving, named: HeaderName) -> Router {
-    let routes = Router::new()
-        .route("/v1/parcels/{asked}", get(parcel))
-        .route("/v1/parcels/{asked}/units", get(units))
-        .route("/v1/edition", get(edition::edition))
-        .with_state(serving);
-    within_limits(routes)
-        .layer(Extension(Named(named)))
-        // The tag is the body's own: a parcel nothing changed for keeps it in the next edition.
-        .layer(from_fn(foundation_http_validators::validate))
-}
 
 /// One parcel: where it is, and what every official source says of it.
 ///
@@ -114,6 +88,48 @@ pub async fn units(
     let asked = Asked::read(&asked)?;
     let reading = serving.reading().ok_or_else(Refusal::opening)?;
     let answer = units_of(&reading, &asked, named).await;
+    answer
+        .map_err(|error| Refusal::unread(&error))?
+        .ok_or_else(no_such_parcel)
+}
+
+/// Which of the unit prices on a parcel are asked for.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PricedBuilding {
+    /// One building's alone, by its number in the building register; empty, those of the units no building is known for.
+    /// Without it, all.
+    register_pk: Option<String>,
+}
+
+/// The official prices of the units on a parcel, building by building.
+///
+/// # Errors
+/// Neither a number nor an id (400), no standing parcel has it (404), or the files cannot be read now (503).
+#[utoipa::path(
+    get,
+    path = "/v1/parcels/{asked}/unit-prices",
+    security(()),
+    params(
+        ("asked" = String, Path, description = "The parcel's number (PNU, 19 digits), today's or an earlier one, or its id"),
+        PricedBuilding
+    ),
+    responses(
+        (status = 200, description = "The section `unit_prices` of the parcel: a list of buildings", body = Section<'static>),
+        (status = 400, description = "Neither a number nor an id"),
+        (status = 404, description = "No standing parcel has it"),
+        (status = 503, description = "The files cannot be read now")
+    )
+)]
+pub async fn unit_prices(
+    State(serving): State<Serving>,
+    Extension(named): Extension<Named>,
+    Path(asked): Path<String>,
+    Query(building): Query<PricedBuilding>,
+) -> Result<Response, Refusal> {
+    let asked = Asked::read(&asked)?;
+    let reading = serving.reading().ok_or_else(Refusal::opening)?;
+    let answer = prices_of(&reading, &asked, building.register_pk.as_deref(), named).await;
     answer
         .map_err(|error| Refusal::unread(&error))?
         .ok_or_else(no_such_parcel)
@@ -210,32 +226,53 @@ async fn units_of(
     let Some(key) = key_of(reading, asked).await? else {
         return Ok(None);
     };
-    let (document, units) = tokio::try_join!(
-        reading.text(PARCEL, &key, "document"),
-        reading.text(UNIT, &key, "document"),
-    )?;
+    let units = reading.json(UNIT, &key, "document");
+    section_apart(reading, &key, UNIT, units, named).await
+}
+
+async fn prices_of(
+    reading: &Reading,
+    asked: &Asked,
+    building: Option<&str>,
+    named: Named,
+) -> anyhow::Result<Option<Response>> {
+    let Some(key) = key_of(reading, asked).await? else {
+        return Ok(None);
+    };
+    let wanted = building.map_or_else(
+        || Keys::Under(key.clone()),
+        |register_pk| Keys::One(format!("{key}{register_pk}")),
+    );
+    let prices = async {
+        let rows = reading
+            .rows(UNIT_PRICE, vec![wanted], &["document"])
+            .await?;
+        listed(&rows, "document")
+    };
+    section_apart(reading, &key, UNIT_PRICE, prices, named).await
+}
+
+/// The one section that the files of `dataset` hold, of the parcel at `key`: its `value` is read beside the parcel's
+/// document. None for a parcel that ended.
+async fn section_apart(
+    reading: &Reading,
+    key: &str,
+    dataset: &str,
+    value: impl Future<Output = anyhow::Result<Option<Box<RawValue>>>>,
+    named: Named,
+) -> anyhow::Result<Option<Response>> {
+    let (document, value) = tokio::try_join!(reading.text(PARCEL, key, "document"), value)?;
     let document = document.context("no row for a parcel that has a name")?;
     let document: Document<'_> = serde_json::from_str(&document)?;
     if matches!(document.status, Standing::Ended) {
         return Ok(None);
     }
-    let units: Option<&RawValue> = units.as_deref().map(serde_json::from_str).transpose()?;
-    let facts = reading.facts(&[UNIT])?;
+    let facts = reading.facts(&[dataset])?;
     let (name, fact) = facts
         .first_key_value()
-        .context("the units have no source")?;
-    let section = document.section(name, fact, born_in(&key), units, reading.closed());
+        .with_context(|| format!("the files of {dataset} name no section"))?;
+    let section = document.section(name, fact, born_in(key), value.as_deref(), reading.closed());
     Ok(Some(told(reading, named, section)))
-}
-
-/// `answer`, with the edition it was read from and where its sources are told.
-fn told(reading: &Reading, Named(name): Named, answer: impl Serialize) -> Response {
-    let headers = [
-        (name, reading.open().named.clone()),
-        (header::LINK, DESCRIBED_BY),
-        (header::CACHE_CONTROL, KEPT),
-    ];
-    (headers, Json(answer)).into_response()
 }
 
 /// The key of the parcel asked for; none when nothing has that name.
