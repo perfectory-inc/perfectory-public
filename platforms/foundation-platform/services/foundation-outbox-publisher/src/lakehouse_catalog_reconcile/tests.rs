@@ -10,6 +10,8 @@ use wiremock::{
 
 use super::*;
 
+mod cut_short;
+
 /// A real contracted table, so the declaration's table names resolve against the one registry.
 const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_BUILDING_PROFILE.table_name;
 const LANE: &str = "oidc~lane";

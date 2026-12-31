@@ -1,0 +1,166 @@
+//! A change of a table's columns is up to three commits, and a deploy may stop between any two. The next run then ends
+//! in the table an unstopped one makes. The commits are applied here by iceberg-rust's own metadata builder, as the
+//! catalog applies them.
+
+use iceberg::{
+    memory::{MemoryCatalogBuilder, MEMORY_CATALOG_WAREHOUSE},
+    spec::{DataContentType, DataFileBuilder, DataFileFormat, Struct},
+    CatalogBuilder, TableUpdate,
+};
+use lakehouse_domain::LakehouseColumn;
+
+use super::*;
+
+const BRANCH: &str = "rebuild-synthetic";
+const ROWS: u64 = 5;
+
+/// `contract` as it was with two more optional columns, one between the others and one after them.
+fn with_two_more(contract: &LakehouseTableContract) -> LakehouseTableContract {
+    let more = |name| LakehouseColumn {
+        name,
+        logical_type: "string",
+        required: false,
+    };
+    let mut columns = contract.columns.to_vec();
+    columns.insert(columns.len() / 2, more("w_dropped_between"));
+    columns.push(more("w_dropped_last"));
+    LakehouseTableContract {
+        columns: columns.leak(),
+        ..*contract
+    }
+}
+
+/// `table` after a commit of `updates`.
+fn after(table: &Table, updates: Value) -> anyhow::Result<Table> {
+    let mut metadata = table.metadata().clone().into_builder(None);
+    for update in serde_json::from_value::<Vec<TableUpdate>>(updates)? {
+        metadata = update.apply(metadata)?;
+    }
+    Ok(Table::builder()
+        .metadata(metadata.build()?.metadata)
+        .identifier(table.identifier().clone())
+        .file_io(table.file_io().clone())
+        .runtime(iceberg::Runtime::current())
+        .build()?)
+}
+
+/// `contract`'s table with rows on `main` and on a rebuild's branch, both written before the contract dropped the two.
+async fn written_before(
+    committer: &LakehouseDataCommitter,
+    catalog: &dyn Catalog,
+    contract: &LakehouseTableContract,
+) -> anyhow::Result<Table> {
+    committer
+        .create_table_if_absent(&with_two_more(contract))
+        .await?;
+    let made = catalog
+        .load_table(&TableIdent::from_strs(contract.table_name.split('.'))?)
+        .await?;
+    let spec = made.metadata().default_partition_spec();
+    let file = DataFileBuilder::default()
+        .content(DataContentType::Data)
+        .file_path(format!("{}/data/rows.parquet", made.metadata().location()))
+        .file_format(DataFileFormat::Parquet)
+        .file_size_in_bytes(1)
+        .record_count(ROWS)
+        .partition_spec_id(spec.spec_id())
+        .partition(spec.fields().iter().map(|_| None).collect::<Struct>())
+        .build()?;
+    let transaction = Transaction::new(&made);
+    let filled = transaction
+        .fast_append()
+        .add_data_files([file])
+        .apply(transaction)?
+        .commit(catalog)
+        .await?;
+    let head = filled.metadata().current_snapshot_id();
+    after(
+        &filled,
+        json!([{"action": "set-snapshot-ref", "ref-name": BRANCH, "type": "branch", "snapshot-id": head}]),
+    )
+}
+
+/// `table` after each commit a run makes on it, the last one with nothing left to do.
+async fn run_on(table: &Table, declared: &Schema) -> anyhow::Result<Vec<Table>> {
+    let mut states = vec![table.clone()];
+    while let Some(step) =
+        next_step(&states[states.len() - 1], declared, None, Some(BRANCH)).await?
+    {
+        ensure!(states.len() <= MOST_STEPS, "more steps than a run takes");
+        let updates = match step {
+            // `IcebergRestCatalog::set_current_schema`'s.
+            Step::Columns(schema, ..) => json!([
+                {"action": "add-schema", "schema": schema},
+                {"action": "set-current-schema", "schema-id": -1}
+            ]),
+            Step::Rows(reshape) => reshape.body()["updates"].take(),
+        };
+        states.push(after(&states[states.len() - 1], updates)?);
+    }
+    Ok(states)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_columns_stopped_after_any_commit_is_ended_by_the_next_run() -> anyhow::Result<()>
+{
+    let catalog: Arc<dyn Catalog> = Arc::new(
+        MemoryCatalogBuilder::default()
+            .load(
+                "synthetic",
+                [(MEMORY_CATALOG_WAREHOUSE, "memory:///synthetic")]
+                    .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                    .into(),
+            )
+            .await?,
+    );
+    for namespace in ["silver", "gold"] {
+        catalog
+            .create_namespace(&NamespaceIdent::new(namespace.to_owned()), HashMap::new())
+            .await?;
+    }
+    let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
+    // Every table of row versions, with its current table: those a rebuild may be in progress on.
+    for contract in industrial_complex_lakehouse_contracts()
+        .iter()
+        .filter_map(|contract| Some([contract, contract.current_table()?]))
+        .flatten()
+    {
+        let name = contract.table_name;
+        let (declared, _, _) = contract_layout(contract)?;
+        let before = written_before(&committer, catalog.as_ref(), contract).await?;
+        let states = run_on(&before, &declared).await?;
+        assert_eq!(states.len(), 1 + MOST_STEPS, "{name}");
+        for (made, stopped) in states.iter().enumerate() {
+            // The run that stopped may have written the next snapshot's list and not committed it.
+            next_step(stopped, &declared, None, Some(BRANCH)).await?;
+            let rest = run_on(stopped, &declared).await?;
+            assert_eq!(made + rest.len(), states.len(), "{name} after {made}");
+            let ended = rest[rest.len() - 1].metadata();
+            let schema = ended.current_schema();
+            assert_eq!(schema_drift(schema, &declared), None, "{name}");
+            let held = before.metadata().current_schema().as_struct().fields();
+            assert!(
+                schema
+                    .as_struct()
+                    .fields()
+                    .iter()
+                    .all(|field| held.contains(field)),
+                "{name}: a column that stays is the one it was"
+            );
+            for branch in [MAIN_BRANCH, BRANCH] {
+                let head = ended.snapshot_for_ref(branch).context("a head")?;
+                assert_eq!(
+                    head.schema_id(),
+                    Some(schema.schema_id()),
+                    "{name} {branch}"
+                );
+                assert_eq!(
+                    head.summary().additional_properties["total-records"],
+                    ROWS.to_string(),
+                    "{name} {branch}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
