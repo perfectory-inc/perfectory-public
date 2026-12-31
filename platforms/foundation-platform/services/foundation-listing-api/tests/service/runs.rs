@@ -98,7 +98,7 @@ async fn the_listings_of_a_closed_organization_end_with_it() -> TestResult {
         // The member service's preview would close the firm and stop the other: its listings end and are seen no more, and
         // nothing of it is kept.
         let kept = "SELECT string_agg(l::text, ',' ORDER BY listing_id) || (SELECT count(*) FROM listing.listing_version) \
-                        || '/' || (SELECT count(*) FROM listing.audit_event) || '/' || (SELECT count(*) FROM listing.validity_notice) \
+                        || '/' || (SELECT count(*) FROM audit.event) || '/' || (SELECT count(*) FROM listing.validity_notice) \
                     FROM listing.listing l";
         let before: String = sqlx::query_scalar(kept).fetch_one(&stage.admin).await?;
         let would = preview(&pool, &contract, DAYS, (&[firm], &[resting])).await?;
@@ -249,7 +249,7 @@ async fn erasure_lets_an_organization_have_a_members_listings_and_ends_those_of_
 
         // On record by ids and words of ours alone, and by no member.
         let events: Vec<(String, String, Value)> = sqlx::query_as(
-            "SELECT action, actor_kind, after FROM listing.audit_event WHERE source = 'erasure' ORDER BY event_id",
+            "SELECT action, actor_kind, after FROM audit.event WHERE source = 'erasure' ORDER BY event_id",
         )
         .fetch_all(&stage.admin)
         .await?;
@@ -325,7 +325,7 @@ async fn no_listing_role_rewrites_or_deletes_a_version_or_reads_a_person() -> Te
                 "UPDATE listing.listing_version SET revision = 'draft'",
                 "DELETE FROM listing.listing_version",
                 "DELETE FROM listing.listing",
-                "DELETE FROM listing.audit_event",
+                "DELETE FROM audit.event",
                 "UPDATE listing.staff_act SET reason = NULL",
                 "DELETE FROM listing.staff_act",
                 "DELETE FROM listing.listing_report",

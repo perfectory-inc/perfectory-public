@@ -23,7 +23,7 @@ serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
 sqlx = { workspace = true }
 subtle = { workspace = true }
-tokio = { workspace = true, features = ["net", "sync", "time"] }
+tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
 tower-http = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

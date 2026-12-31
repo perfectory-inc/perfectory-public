@@ -393,7 +393,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
             .await?;
         assert_eq!(ledger.steps(member_id), [Step::Left], "the ledger first, once");
         let events: Vec<String> = sqlx::query_scalar(
-            "SELECT operation FROM member.audit_event WHERE source = 'member_import' AND object_id = $1 ORDER BY event_id",
+            "SELECT operation FROM audit.event WHERE source = 'member_import' AND object_id = $1 ORDER BY event_id",
         )
         .bind(member_id.to_string())
         .fetch_all(&admin)
@@ -504,7 +504,7 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
         let as_representative = |kind: &str, person| (kind.to_owned(), "representative".to_owned(), "import".to_owned(), person);
         assert_eq!(joined, [as_representative("brokerage", Some(1)), as_representative("business", None)]);
         assert_eq!(
-            count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND after ? 'organization_id'").await?,
+            count(&admin, "SELECT count(*) FROM audit.event WHERE source = 'member_import' AND after ? 'organization_id'").await?,
             2
         );
 
@@ -588,7 +588,7 @@ async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
         assert_eq!(store.names(Area::Kept), pages);
         assert!(store.names(Area::Arriving).is_empty() && store.names(Area::Waiting).is_empty());
         assert_eq!(
-            count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND after ? 'document_id'").await?,
+            count(&admin, "SELECT count(*) FROM audit.event WHERE source = 'member_import' AND after ? 'document_id'").await?,
             2
         );
 

@@ -258,7 +258,7 @@ async fn staff_find_every_paper_one_no_claim_uses_and_one_that_was_never_read() 
         assert_eq!(refused(&rig.get(&mine, &format!("{DOCUMENTS}/{seal}")).await?), (404, "no_such_document"));
 
         let looks: Vec<(String, String)> = sqlx::query_as(
-            "SELECT action, object_id FROM member.audit_event WHERE action LIKE 'staff.document%' ORDER BY event_id",
+            "SELECT action, object_id FROM audit.event WHERE action LIKE 'staff.document%' ORDER BY event_id",
         )
         .fetch_all(&rig.admin)
         .await?;
@@ -1037,7 +1037,7 @@ async fn a_token_from_before_opens_no_paper_of_one_suspended_or_gone() -> TestRe
 async fn saw(pool: &PgPool, action: &str, ago: &str, members: usize) -> TestResult {
     let whose: Vec<Uuid> = std::iter::repeat_with(Uuid::now_v7).take(members).collect();
     sqlx::query(
-        "SELECT member.audit($1, now() - $2::interval, 'member', $1::text, $3, 'access', 'unlinked', NULL, 'staff:staff-1', \
+        "SELECT audit.append($1, now() - $2::interval, 'member', $1::text, $3, 'access', 'unlinked', NULL, 'staff:staff-1', \
          NULL, true, NULL, 'member', 'synthetic', NULL, $4, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
     )
     .bind(Uuid::now_v7())
@@ -1082,7 +1082,7 @@ async fn a_staff_member_who_sees_more_members_than_work_shows_is_told_of_once_an
             assert_eq!(status, 200, "{seen}");
             let said: Vec<Value> = sqlx::query_scalar(
                 "SELECT jsonb_build_object('within', after->'within', 'members', after->'members') \
-                 FROM member.audit_event WHERE action = 'staff.saw_many' AND object_id = 'staff-1' ORDER BY event_id",
+                 FROM audit.event WHERE action = 'staff.saw_many' AND object_id = 'staff-1' ORDER BY event_id",
             )
             .fetch_all(&rig.admin)
             .await?;

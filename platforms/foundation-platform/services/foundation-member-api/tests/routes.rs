@@ -323,7 +323,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
                 .await?;
         assert_eq!(kept, [(1, true), (2, true), (3, true), (4, false)]);
         let audited: Vec<(String, String)> = sqlx::query_as(
-            "SELECT actor_subject, after::text FROM member.audit_event WHERE action LIKE 'member.staff_%' ORDER BY event_id",
+            "SELECT actor_subject, after::text FROM audit.event WHERE action LIKE 'member.staff_%' ORDER BY event_id",
         )
         .fetch_all(&admin)
         .await?;

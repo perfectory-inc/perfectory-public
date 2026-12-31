@@ -17,6 +17,12 @@ GRANT_FILES = [PLATFORM / "infra" / "compose" / "grant-foundation-runtime.sql",
                *sorted((PLATFORM / "migrations").glob("*.sql"))]
 MEMBER_ROLE = "foundation_member"
 ERASE_ROLE = "foundation_member_erase"
+# The platform's one audit log: each service adds a row through the door, and reads, changes and removes none.
+AUDIT_DOOR = ("FUNCTION audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
+              "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid, text)")
+AUDITED_ROLES = ("foundation_listing, foundation_listing_eraser, foundation_listing_holder, foundation_member, "
+                 "foundation_member_erase, foundation_member_import")
+AUDIT_GRANTS = {f"GRANT USAGE ON SCHEMA audit TO {AUDITED_ROLES}", f"GRANT EXECUTE ON {AUDIT_DOOR} TO {AUDITED_ROLES}"}
 # The erasure run reads who left, appends a leaving a restore took back (and its audit event), and deletes the rows of
 # the kinds erased on leaving and the kept kinds past their period (rejoin checks, consents). It rewrites nothing but that
 # a leaving ends the member's requests for help buying.
@@ -27,6 +33,7 @@ ERASE_GRANTS = {
     "GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.consent TO foundation_member_erase",
     "GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundation_member_erase",
+    *AUDIT_GRANTS,
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
@@ -91,6 +98,7 @@ IMPORT_GRANTS = {
     "GRANT SELECT ON TABLE member.organization_standing, member.organization_open TO foundation_member_import",
     "GRANT USAGE ON SCHEMA listing TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION listing.old_listing_gets_its_owner(uuid, uuid, uuid, uuid) TO foundation_member_import",
+    *AUDIT_GRANTS,
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_import",
 }
@@ -105,7 +113,7 @@ RESTORE_CHECK_GRANTS = {
 # what a review said of it, what a report's decision did, what may be sent to a member, whom one may write to about it,
 # what a conversation says of it, whose number an agent may be given for it and whether its owner takes no brokerage for
 # it, and no listing itself.
-OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
+OUTSIDE = {"SCHEMA audit", AUDIT_DOOR, "SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
            "listing.contactable, listing.spoken_of, listing.seller_to_call, "
            "listing.direct_only, listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news, "
            "listing.proposed, listing.validity_news, listing.removal_news, listing.lifted_news",
@@ -190,8 +198,9 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         self.assertEqual(rewrites, MEMBER_REWRITES)
         for name, statement in statements():
             if on_member(statement) and grantees(statement) == {MEMBER_ROLE} and statement.rstrip(";") not in rewrites:
-                # Its audit door appends an audit event, as INSERT does.
-                self.assertRegex(statement, r"^GRANT ((USAGE|SELECT|INSERT) ON |EXECUTE ON FUNCTION member\.audit\()",
+                # Its audit door appends an audit event, as INSERT does; the other two answer from its events, as SELECT does.
+                self.assertRegex(statement, r"^GRANT ((USAGE|SELECT|INSERT) ON |"
+                                            r"EXECUTE ON FUNCTION member\.(audit|seen_by_staff)\()",
                                  f"{name}: {statement}")
 
     def test_the_erasure_role_deletes_erasable_rows_and_holds_nothing_else(self):

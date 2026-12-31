@@ -16,6 +16,7 @@ use foundation_shared_kernel::{panics::in_background, settings::non_blank};
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use service_shell::audit::{record, By, Event};
 use service_shell::{Caller, Identities, Json, MemberEvenSuspended, Problem, SignedIn, Standing};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
@@ -595,23 +596,21 @@ async fn audit(
     object_id: &str,
     after: &Value,
 ) -> Result<(), sqlx::Error> {
-    let event_id = Uuid::now_v7();
-    let staff = actor.starts_with("staff:");
-    let noted = staff.then(|| foundation_shared_kernel::staff_address::noted(after));
-    let after = noted.as_ref().unwrap_or(after);
-    sqlx::query(
-        "SELECT member.audit($1, now(), 'member', $2, $3, 'access', 'unlinked', NULL, $4, NULL, \
-         true, NULL, 'member', $5, NULL, $6, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
-    )
-    .bind(event_id)
-    .bind(event_id.to_string())
-    .bind(action)
-    .bind(actor)
-    .bind(object_id)
-    .bind(after)
-    .execute(&mut *tx)
-    .await
-    .map(|_| ())
+    let by = if actor.starts_with("staff:") {
+        By::Staff(actor)
+    } else {
+        By::Caller(actor)
+    };
+    let event = Event {
+        source: "member",
+        action,
+        operation: "access",
+        by,
+        to: ("member", object_id),
+        before: None,
+        after: Some(after),
+    };
+    record(tx, &event).await
 }
 
 /// Audits as `action`, in `tx`, that `member`'s contact is given to them.

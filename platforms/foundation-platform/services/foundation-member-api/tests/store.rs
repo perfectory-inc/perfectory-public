@@ -130,7 +130,7 @@ async fn a_member_reads_their_own_card_and_each_read_is_audited() -> TestResult 
         assert!(queries.member(&pool, &TestVault, "no-such-sub").await?.is_none());
         // One audit event for the one answer that held a person's values, naming the member, never a value.
         let audited: Vec<(String, String, String, serde_json::Value)> = sqlx::query_as(
-            "SELECT action, actor_subject, object_id, after FROM member.audit_event WHERE source = 'member'",
+            "SELECT action, actor_subject, object_id, after FROM audit.event WHERE source = 'member'",
         )
         .fetch_all(&admin)
         .await?;
@@ -170,19 +170,21 @@ async fn a_member_signs_up_once() -> TestResult {
             .await?
             .is_none());
         // Stored sealed to its contact, never as written; the phone beside the value it is found by.
-        let (member_id, contact_id, phone, lookup): (Uuid, Uuid, Vec<u8>, Vec<u8>) = sqlx::query_as(
-            "SELECT member_id, contact_id, phone, phone_lookup FROM member.contact_version",
-        )
-        .fetch_one(&admin)
-        .await?;
+        let (member_id, contact_id, phone, lookup): (Uuid, Uuid, Vec<u8>, Vec<u8>) =
+            sqlx::query_as(
+                "SELECT member_id, contact_id, phone, phone_lookup FROM member.contact_version",
+            )
+            .fetch_one(&admin)
+            .await?;
         assert_eq!(phone, sealed(member_id, "phone", contact_id, "01000000000"));
         assert_eq!(lookup, b"lookup:01000000000");
         // And everything the verification gave, sealed too.
-        let (record_id, given): (Uuid, Vec<u8>) =
-            sqlx::query_as("SELECT record_id, given FROM member.identity_record WHERE member_id = $1")
-                .bind(member_id)
-                .fetch_one(&admin)
-                .await?;
+        let (record_id, given): (Uuid, Vec<u8>) = sqlx::query_as(
+            "SELECT record_id, given FROM member.identity_record WHERE member_id = $1",
+        )
+        .bind(member_id)
+        .fetch_one(&admin)
+        .await?;
         assert_eq!(given, sealed(member_id, "given", record_id, &person.given));
         assert_eq!(
             acting(&pool, "synthetic-sub-1")
@@ -192,17 +194,26 @@ async fn a_member_signs_up_once() -> TestResult {
         );
         assert!(acting(&pool, "no-such-sub").await?.is_none());
         let created: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'member.create'",
+            "SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.create'",
         )
         .fetch_one(&admin)
         .await?;
         assert_eq!(created, 1);
         // A synthetic member (identity.synthetic_members): no contact, and its mark alone stands in for a verification.
         let load = Proof::Synthetic("load");
-        let load = queries.sign_up(&pool, &TestVault, "synthetic-load-1", &new, load).await?;
-        assert!(load.as_ref().is_some_and(|member| member["contact"]["name"].is_null()));
-        let marked = acting(&pool, "synthetic-load-1").await?.ok_or("no member")?;
-        assert_eq!(Some(marked.0.to_string()), load.and_then(|m| m["member_id"].as_str().map(str::to_owned)));
+        let load = queries
+            .sign_up(&pool, &TestVault, "synthetic-load-1", &new, load)
+            .await?;
+        assert!(load
+            .as_ref()
+            .is_some_and(|member| member["contact"]["name"].is_null()));
+        let marked = acting(&pool, "synthetic-load-1")
+            .await?
+            .ok_or("no member")?;
+        assert_eq!(
+            Some(marked.0.to_string()),
+            load.and_then(|m| m["member_id"].as_str().map(str::to_owned))
+        );
         assert!(marked.1);
 
         Ok(())
@@ -456,7 +467,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         // Listed only by a version that is not current yet: sees no one, and nothing is audited.
         assert!(queries.recipient_contacts(&pool, &TestVault, "recipient-c").await?.is_empty());
         let audited: Vec<(String, serde_json::Value)> = sqlx::query_as(
-            "SELECT action, after FROM member.audit_event WHERE source = 'member' AND action IN ('customer.read', 'member.consent') \
+            "SELECT action, after FROM audit.event WHERE source = 'member' AND action IN ('customer.read', 'member.consent') \
              ORDER BY occurred_at, event_id",
         )
         .fetch_all(&admin)
@@ -788,7 +799,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .as_object()
             .is_some_and(|deleted| deleted.values().all(|rows| rows == 0)));
         let events: Vec<String> = sqlx::query_scalar(
-            "SELECT source || ' ' || action FROM member.audit_event WHERE object_id = $1 ORDER BY event_id",
+            "SELECT source || ' ' || action FROM audit.event WHERE object_id = $1 ORDER BY event_id",
         )
         .bind(leaving.to_string())
         .fetch_all(&admin)
@@ -821,35 +832,71 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
 async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> TestResult {
     run_in_production_database("member_link", |admin| async move {
         let pool = login(&admin, "foundation_member").await?;
-        let (queries, logins, new) = (Queries::from_contract(&schema()?)?, Moved::default(), new_person());
+        let (queries, logins, new) = (
+            Queries::from_contract(&schema()?)?,
+            Moved::default(),
+            new_person(),
+        );
         let ledger = MemoryLedger::default();
-        let (one, other) = (TestVault.identity("ci-one").await?, TestVault.identity("ci-other").await?);
+        let (one, other) = (
+            TestVault.identity("ci-one").await?,
+            TestVault.identity("ci-other").await?,
+        );
         let up = |sub: &'static str, ci: Vec<u8>| {
-            let (queries, logins, new, pool) = (&queries, (&logins as _, &ledger as _), &new, &pool);
-            async move { queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, &person("", "합성 회원"))).await }
+            let (queries, logins, new, pool) =
+                (&queries, (&logins as _, &ledger as _), &new, &pool);
+            async move {
+                queries
+                    .sign_up_verified(
+                        pool,
+                        &TestVault,
+                        logins,
+                        sub,
+                        new,
+                        (&ci, &person("", "합성 회원")),
+                    )
+                    .await
+            }
         };
 
         let SignUp::Joined(member) = up("synthetic-kakao", one.clone()).await? else {
             return Err("the first sign-in of a person is a new member".into());
         };
-        let held: Vec<u8> =
-            sqlx::query_scalar("SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1::uuid")
-                .bind(member["member_id"].as_str())
-                .fetch_one(&admin)
-                .await?;
-        assert_eq!(held, one, "the verification is kept with the member, as its HMAC");
+        let held: Vec<u8> = sqlx::query_scalar(
+            "SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1::uuid",
+        )
+        .bind(member["member_id"].as_str())
+        .fetch_one(&admin)
+        .await?;
+        assert_eq!(
+            held, one,
+            "the verification is kept with the member, as its HMAC"
+        );
         // The same person with another provider: its logins join the member, and no second member is made.
-        assert!(matches!(up("synthetic-naver", one.clone()).await?, SignUp::Linked));
-        assert_eq!(logins.taken(), [("synthetic-naver".to_owned(), "synthetic-kakao".to_owned())]);
+        assert!(matches!(
+            up("synthetic-naver", one.clone()).await?,
+            SignUp::Linked
+        ));
+        assert_eq!(
+            logins.taken(),
+            [("synthetic-naver".to_owned(), "synthetic-kakao".to_owned())]
+        );
         assert!(acting(&pool, "synthetic-naver").await?.is_none());
-        let linked: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'member.link'")
-                .fetch_one(&admin)
-                .await?;
+        let linked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.link'",
+        )
+        .fetch_one(&admin)
+        .await?;
         assert_eq!(linked, 1);
         // A sign-in that is a member stays as it is; another person is another member.
-        assert!(matches!(up("synthetic-kakao", other.clone()).await?, SignUp::AlreadyMember));
-        assert!(matches!(up("synthetic-google", other).await?, SignUp::Joined(_)));
+        assert!(matches!(
+            up("synthetic-kakao", other.clone()).await?,
+            SignUp::AlreadyMember
+        ));
+        assert!(matches!(
+            up("synthetic-google", other).await?,
+            SignUp::Joined(_)
+        ));
         assert!(logins.taken().is_empty());
         Ok(())
     })
@@ -996,7 +1043,7 @@ async fn staff_find_a_member_by_their_phone_or_email_and_the_lookup_is_audited()
             assert_eq!(found, [here], "a member who left is not found");
         }
         let audited: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT action, actor_subject, object_id || after::text FROM member.audit_event WHERE source = 'member'",
+            "SELECT action, actor_subject, object_id || after::text FROM audit.event WHERE source = 'member'",
         )
         .fetch_all(&admin)
         .await?;

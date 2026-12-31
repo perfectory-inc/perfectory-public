@@ -57,7 +57,7 @@ async fn a_password_with_no_audit_row_beside_it_was_set_elsewhere() -> TestResul
                 .execute(&admin)
                 .await?;
             sqlx::query(
-                "SELECT member.audit($1, $2, 'member', $3, 'member.sign_in_set', 'access', 'unlinked', NULL, $4, NULL, \
+                "SELECT audit.append($1, $2, 'member', $3, 'member.sign_in_set', 'access', 'unlinked', NULL, $4, NULL, \
                  true, NULL, 'member', $5, NULL, $6, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
             )
             .bind(event)
