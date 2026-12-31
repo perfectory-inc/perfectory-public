@@ -1,6 +1,6 @@
 //! The shape of a source's `source.yaml`: where it is asked, and what each of its datasets is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -292,7 +292,7 @@ pub struct Table {
 pub struct Windows {
     /// What the ledger calls the asking of a file.
     pub operation: String,
-    /// The provider's own code of what is asked. Datasets of one code are in the same files, and are asked once.
+    /// The provider's own code of what is asked. One code is one file, and one file is one dataset ([`Spec::of`]).
     pub code: String,
     /// Which changes are asked: the provider's own word for each day's or each month's.
     pub change: String,
@@ -330,11 +330,16 @@ impl Spec {
     /// The source `text` describes.
     ///
     /// # Errors
-    /// Refuses an unknown or missing field.
+    /// Refuses an unknown or missing field, and a file two datasets would keep.
     pub fn of(text: &str) -> anyhow::Result<Self> {
         let mut spec: Self = serde_saphyr::from_str(text).context("source.yaml")?;
+        let mut files = BTreeSet::new();
         for (slug, dataset) in &mut spec.datasets {
             dataset.slug.clone_from(slug);
+            if let Mode::Windows(asked) = &dataset.mode {
+                let file = (asked.code.clone(), asked.change.clone());
+                ensure!(files.insert(file), "{slug} is the file of another dataset");
+            }
         }
         Ok(spec)
     }
