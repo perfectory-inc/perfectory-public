@@ -237,6 +237,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 business_ended: 2,
                 business_ended_broker_office: 1,
                 deal_requests_asked: 0,
+                ..StandingReport::default()
             }
         );
         let held: Vec<Uuid> = sqlx::query_scalar(

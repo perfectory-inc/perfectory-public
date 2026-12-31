@@ -10,6 +10,7 @@ use foundation_disposable_database::{run_in_production_database, TestResult};
 use foundation_member_api::{
     deal::{
         store::tell_to_agree_again,
+        tally::{tally, Tally},
         validity::{self, Validity},
     },
     live::follow_the_store,
@@ -20,7 +21,7 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     rows::{self, out},
-    service::{ask, code, member, send, verified, written, Rig, Screen},
+    service::{ask, code, marked, member, send, verified, written, Rig, Screen},
     MemoryLedger,
 };
 use sqlx::PgPool;
@@ -660,6 +661,71 @@ async fn the_contract_names_every_step_a_request_may_have() -> TestResult {
         kept.sort();
         told.sort();
         assert_eq!(told, kept);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_daily_run_counts_how_far_the_requests_have_come_and_no_synthetic_members() -> TestResult
+{
+    run_in_production_database("deal_tally", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let counted =
+            || async { TestResult::Ok(tally(&mut *deals.rig.state.pool.acquire().await?).await?) };
+        assert_eq!(counted().await?, Tally::default());
+
+        let given_up = deals.ask().await?;
+        let end = format!("{MINE}/{given_up}/end");
+        assert_eq!(deals.rig.post(&deals.theirs, &end, json!({})).await?.0, 200);
+        let request_id = deals.ask().await?;
+        let waits = Tally {
+            deals_received: 1,
+            deals_withdrawn: 1,
+            ..Tally::default()
+        };
+        assert_eq!(counted().await?, waits);
+
+        // Taken an hour and a half after it was asked, one listing sent and to be seen, and no other office to tell.
+        sqlx::query("UPDATE member.deal_request SET created_at = created_at - interval '90 minutes' WHERE request_id = $1")
+            .bind(request_id)
+            .execute(&deals.rig.admin)
+            .await?;
+        let theirs = (deals.brokerage, "brokerage");
+        let listing = out(&deals.rig.admin, theirs, "public", ("factory", 1)).await?;
+        for what in ["assigned", "offices_told"] {
+            let (status, body) = deals
+                .step(&deals.agent, request_id, json!({ "kind": what }))
+                .await?;
+            assert_eq!(status, 200, "{body}");
+        }
+        assert_eq!(deals.send(request_id, listing).await?.0, 200);
+        assert_eq!(deals.answer(request_id, listing, "visit").await?.0, 200);
+        let worked_on = Tally {
+            deals_working: 1,
+            deals_withdrawn: 1,
+            deals_minutes_to_an_agent: Some(90),
+            deal_listings_sent: 1,
+            deal_answers_visit: 1,
+            deals_with_no_office: 1,
+            ..Tally::default()
+        };
+        assert_eq!(counted().await?, worked_on);
+
+        deals
+            .asked_after_a_month(request_id, &Validity::from_contract()?)
+            .await?;
+        deals.unanswered(request_id).await?;
+        let rests = Tally {
+            deals_working: 0,
+            deals_resting: 1,
+            ..worked_on
+        };
+        assert_eq!(counted().await?, rests);
+
+        marked(&deals.rig.admin, deals.member_id, "load").await?;
+        assert_eq!(counted().await?, Tally::default());
         Ok(())
     })
     .await
