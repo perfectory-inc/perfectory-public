@@ -7,7 +7,7 @@
 //! `tests/<case>/empty.json`, how many places leave each field empty and why, when any does.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     path::{Path, PathBuf},
 };
@@ -18,9 +18,11 @@ use serde_json::{json, Value};
 
 use super::{contract, json_paths, schema_paths, DatasetStage};
 use crate::{
+    closed_sales::{closes_sql, Closes, Sale, LOT_RULE, READS},
     dataset_folders::{dataset, Dataset},
     dataset_stage::{section::wholly_ordered, Definition},
     duckdb_parquet_stage::{duckdb_type, each_json_row, open_engine},
+    held_sales::{held_sql, COURT, ONBID},
     input_source::Source,
     kind_versions_stage::{load_region, partial_for_test, read_for_test, spool, sql_dir},
     place_door::{test_codes, test_places, NUMBERS_SOURCE},
@@ -196,6 +198,13 @@ impl Case {
     }
 }
 
+fn section(path: &str) -> anyhow::Result<&'static DatasetStage> {
+    match dataset(path)? {
+        Dataset::Section(stage) => Ok(stage),
+        _ => bail!("{path} is not a section"),
+    }
+}
+
 fn by_key(mut row: Value) -> anyhow::Result<(String, Value)> {
     let fields = row.as_object_mut().context("a row has fields")?;
     let place = fields.remove("place_id").context("a row is a place's")?;
@@ -261,9 +270,7 @@ include!(concat!(env!("OUT_DIR"), "/section_tests.rs"));
 /// it gives what they say and the fields its folder declares, a change makes of it what a build from nothing would, and
 /// the engine, which meets rows in no order of its own, gives the same text whichever way they lie.
 fn holds(path: &str) -> anyhow::Result<()> {
-    let Dataset::Section(stage) = dataset(path)? else {
-        bail!("{path} is not a section");
-    };
+    let stage = section(path)?;
     let mut folder = Folder::of(path)?;
     let built = folder
         .cases
@@ -361,14 +368,91 @@ fn an_order_that_ties_is_ended_by_the_rows_themselves() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A sale is closed by its rows and the numbers of its lots, without a document read. So whatever sale a document holds
+/// must be one that is found at that place, however the folder places it. A number only another item's list names is of
+/// no sale the tables have, and none can close it.
+#[test]
+fn a_sale_closes_at_every_place_whose_document_holds_it() -> anyhow::Result<()> {
+    let sold = [
+        ("parcel/court_auction", COURT, "court_auction_json"),
+        ("parcel/public_auction", ONBID, "public_auction_json"),
+    ];
+    let mut tables = BTreeMap::new();
+    for (path, ..) in sold {
+        let inputs = Folder::of(path)?.inputs.into_values();
+        tables.extend(inputs.map(|table| (table.clone(), table)));
+    }
+    let at = READS
+        .iter()
+        .map(|table| table.table_name.as_str())
+        .map(|name| (name, name.replace('.', "_")))
+        .collect::<HashMap<_, _>>();
+    for (path, lane, column) in sold {
+        let stage = section(path)?;
+        for case in Folder::of(path)?.cases {
+            let connection = open_engine(None, None)?;
+            case.put(&connection, &tables)?;
+            read_for_test(stage, &connection, EDITION, "")?;
+            connection.execute_batch(&format!(
+                "{LOT_RULE} CREATE TABLE documents (place_id VARCHAR, {column} VARCHAR);"
+            ))?;
+            for (place, row) in rows(stage, &connection, true)?.0 {
+                let value = row["value"].as_str().context("a value is text")?;
+                connection.execute("INSERT INTO documents VALUES (?, ?)", [&*place, value])?;
+            }
+            let (mut held, mut found, mut closed) =
+                (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+            let said = held_sql(lane, "documents").context("a lane of sales")?;
+            each_json_row(
+                &connection,
+                &format!("SELECT * FROM ({said}) WHERE sale IS NOT NULL"),
+                |row| {
+                    let row: Value = serde_json::from_str(&row)?;
+                    let one = |name: &str| row[name].as_str().map(ToOwned::to_owned);
+                    held.extend(one("place_id").zip(one("sale")));
+                    Ok(())
+                },
+            )?;
+            let sales = held
+                .iter()
+                .map(|(_, sale)| match sale.split_once('/') {
+                    Some((court, case)) => Sale::Court {
+                        court: court.to_owned(),
+                        case: case.to_owned(),
+                    },
+                    None => Sale::Onbid {
+                        number: sale.clone(),
+                    },
+                })
+                .collect::<Vec<_>>();
+            each_json_row(&connection, &closes_sql(&sales, &at)?, |row| {
+                let row: Closes = serde_json::from_str(&row)?;
+                let sale = row.court_office_code.zip(row.case_no);
+                let sale = sale
+                    .map(|(court, case)| format!("{court}/{case}"))
+                    .or(row.cltr_mng_no);
+                if row.shared_files.is_some() {
+                    found.extend(sale);
+                } else if row.lane.as_deref() == Some(lane) {
+                    closed.extend(row.place_id.zip(sale));
+                }
+                Ok(())
+            })?;
+            held.retain(|(_, sale)| found.contains(sale));
+            assert!(!held.is_empty(), "{}", case.path.display());
+            let missed = held.difference(&closed).collect::<Vec<_>>();
+            assert!(missed.is_empty(), "{}: {missed:?}", case.path.display());
+        }
+    }
+    Ok(())
+}
+
 /// A source writes a place's row under any number the place has had: one of another 시도, and one under a code its 동 had
 /// that the registry does not know.
 #[test]
 fn the_places_of_one_sido_have_the_rows_a_read_of_the_nation_gives_them() -> anyhow::Result<()> {
     let folder = Folder::of("parcel/ownership")?;
-    let Dataset::Section(stage) = dataset("parcel/ownership")? else {
-        bail!("ownership is a section");
-    };
+    let stage = section("parcel/ownership")?;
     let lot = |dong: &str| format!("{dong}100010000");
     let places = [
         ("shown_elsewhere", vec!["9999910100", "9899910100"]),

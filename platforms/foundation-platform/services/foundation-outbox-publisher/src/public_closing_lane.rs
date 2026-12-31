@@ -479,7 +479,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
     let mut at = HashMap::new();
     if !sales.is_empty() {
-        for contract in closed_sales::reads()? {
+        lakehouse.make(closed_sales::LOT_RULE)?;
+        for contract in closed_sales::READS {
             let name = contract.table_name;
             at.insert(name.as_str(), lakehouse.at_head(name).await?);
         }
