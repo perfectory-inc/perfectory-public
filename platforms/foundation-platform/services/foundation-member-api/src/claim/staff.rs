@@ -41,7 +41,7 @@ fn row() -> String {
                 CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
                 EXISTS (SELECT FROM {PAPERS} AND {}) AS masking_waits, c.recorded_at AS claimed_at \
          FROM member.claim c LEFT JOIN member.organization_standing s USING (organization_id) \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL",
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL",
         unpainted("p.document_id")
     )
 }
