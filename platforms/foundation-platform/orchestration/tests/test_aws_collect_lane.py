@@ -365,9 +365,16 @@ class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
         self.assertIn(f"pub const REFUSED_EXIT_CODE: i32 = {collect_lane.REFUSED_EXIT};", refusal)
 
 
+def with_the_tables_at(catalog):
+    """The contract with its tables at `catalog`, whichever it names today."""
+    held = collect_lane.contract()
+    return mock.patch.object(collect_lane, "contract", lambda: {**held, "lakehouse": {**held["lakehouse"], "catalog": catalog}})
+
+
 class ATableStateLane(unittest.TestCase):
     """W109e (the first Lakekeeper switch): a collector whose state is its table in the catalog."""
 
+    @with_the_tables_at("lakekeeper")
     def test_its_catalog_client_comes_from_its_own_parameters_with_the_catalog_s_address(self):
         name = CATALOG["name"]
         values = {**{f"/{name}/principal/{TABLE_LANE}/{field}": CLIENT[field] for field in ("client_id", "client_secret")},
@@ -393,8 +400,7 @@ class ATableStateLane(unittest.TestCase):
 
     def test_with_the_tables_at_glue_a_lane_asks_for_no_client_and_is_told_where_they_are(self):
         contract, parameters = collect_lane.contract(), Parameters({})
-        at_glue = {**contract, "lakehouse": {**contract["lakehouse"], "catalog": "glue"}}
-        with mock.patch.object(collect_lane, "contract", lambda: at_glue):
+        with with_the_tables_at("glue"):
             told = {who: collect_lane.run_catalog_client(parameters, who)
                     for who in (TABLE_LANE, contract["checks"]["catalog_principal"], "pension_workplace_collect")}
         self.assertEqual(parameters.decrypted, [], "its task's role is all it is known by")
