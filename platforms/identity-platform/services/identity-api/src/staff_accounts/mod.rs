@@ -317,14 +317,20 @@ impl StaffAccounts {
                 if account.state() != StaffState::Active {
                     return Err(Refusal::NotActive);
                 }
-                // The link opens the account: whoever may not give the data roles does not reach them by it either.
-                let holds_data = !self.ledger.data_roles(&user_id).await?.is_empty();
-                if holds_data && !self.ledger.masters().await?.contains(&actor.subject) {
-                    return Err(Refusal::Forbidden);
-                }
+                self.may_open(&actor, &user_id).await?;
                 self.link_to_a_new_password(account, actor, reason).await
             }
         }
+    }
+
+    /// Whether `actor` may let in who holds `user_id`. Whoever may not give the data roles does not reach them by another's
+    /// account either: every change that opens one asks here.
+    async fn may_open(&self, actor: &Actor, user_id: &str) -> Result<(), Refusal> {
+        let holds_data = !self.ledger.data_roles(user_id).await?.is_empty();
+        if holds_data && !self.ledger.masters().await?.contains(&actor.subject) {
+            return Err(Refusal::Forbidden);
+        }
+        Ok(())
     }
 
     /// `roles` in one order and once each, when every one is a role there is.
@@ -354,6 +360,9 @@ impl StaffAccounts {
             .find(|account| account.email.to_lowercase() == email);
         if there.is_some_and(|account| account.state() == StaffState::Active) {
             return Err(Refusal::AlreadyActive);
+        }
+        if let Some(there) = there {
+            self.may_open(&actor, &there.user_id).await?;
         }
         let account = there.cloned().unwrap_or_else(|| Account {
             user_id: new_number(),

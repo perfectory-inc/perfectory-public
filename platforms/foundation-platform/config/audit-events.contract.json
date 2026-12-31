@@ -105,6 +105,7 @@
     { "action": "staff.document_mask", "source": "member" },
     { "action": "staff.deal_request_read", "source": "member" },
     { "action": "staff.deal_contact", "source": "member" },
+    { "action": "staff.deal_requests_release", "source": "member" },
     { "action": "staff.seller_contact", "source": "member" },
     { "action": "staff.seller_contact_refused", "source": "member" },
     { "action": "staff.conversation_list", "source": "member" },

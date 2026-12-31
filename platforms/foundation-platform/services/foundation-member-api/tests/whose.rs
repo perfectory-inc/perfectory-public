@@ -352,7 +352,7 @@ async fn staff_reach_the_brokerages_conversations_alone_and_take_back_their_own_
         let messages = format!("{list}/{}/messages", held.numbers["conversation_id"]);
         let answer = json!({ "text": "합성 안내" });
         let said = held.done(&agent, &messages, &answer).await?;
-        held.done(&colleague, &messages, &answer).await?;
+        let theirs = held.done(&colleague, &messages, &answer).await?;
         let one = format!("{messages}/{}", said["number"]);
         let take_back = || (Method::DELETE, one.as_str(), None, None);
         let refused = written(&held.rig, &colleague, take_back(), &json!({})).await?;
@@ -368,6 +368,25 @@ async fn staff_reach_the_brokerages_conversations_alone_and_take_back_their_own_
         held.done(&agent, &messages, &picture).await?;
         let taken = written(&held.rig, &agent, take_back(), &json!({})).await?;
         assert_eq!(taken.0, 204, "{taken:?}");
+
+        // Whoever wrote what the buyer reports leaves the decision to another, and the report waits for them.
+        let report = format!(
+            "{TALKS}/{}/messages/{}/report",
+            held.numbers["conversation_id"], theirs["number"]
+        );
+        let filed = held
+            .done(&held.buyer, &report, &json!({ "reason": "other" }))
+            .await?;
+        let decide = format!(
+            "/v1/staff/conversation-reports/{}/decision",
+            text(&filed["report_id"])?
+        );
+        let verdict = json!({ "decision": "no_problem" });
+        let writer = held.rig.staff_as("agent-2", "Operator")?;
+        let refused = held.rig.post(&writer, &decide, verdict.clone()).await?;
+        assert_eq!(code(&refused), (409, "report_of_own_message"));
+        let decided = held.done(&administrator, &decide, &verdict).await?;
+        assert_eq!(decided["decision"]["decided_by"], "admin-1");
 
         // The buyer writes to another office: no staff member reads or answers there.
         held.office = open(&held.rig, "99999-2099-00002", "sub-rival").await?;

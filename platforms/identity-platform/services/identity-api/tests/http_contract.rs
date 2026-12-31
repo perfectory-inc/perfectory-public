@@ -14,10 +14,15 @@ use serde_json::{json, Value};
 use shared::{
     assert_opaque_internal_error, bearer, count_event, event_snapshot, harness, login_server,
     policy_body, publish_keys, real_verifier_harness, replace_principal_kind_without_resigning,
-    send, send_raw, signed_token, staff_accounts, test_harness, test_harness_with_readiness,
-    ACTOR_ID, AUDIT_READER, COLLISION_SUBJECT, EXPIRES_AT, SERVICE_ID, TARGET_ID,
+    send, send_raw, signed_token, staff_accounts, staff_accounts_in, test_harness,
+    test_harness_with_readiness, ACTOR_ID, AUDIT_READER, COLLISION_SUBJECT, EXPIRES_AT, SERVICE_ID,
+    TARGET_ID,
 };
-use wiremock::MockServer;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{Executor, PgPool};
+use uuid::Uuid;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// Whom an address lets in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,6 +214,126 @@ async fn every_route_refuses_whoever_it_is_not_for() -> Result<(), Box<dyn Error
     let calls = zitadel.received_requests().await.unwrap_or_default();
     let changed = |path: &str| path.contains("/zitadel.") && !path.contains("/List");
     assert!(calls.iter().all(|call| !changed(call.url.path())));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with database creation privileges"]
+async fn an_account_with_data_roles_is_opened_by_who_gives_them_and_one_at_a_time_across_copies(
+) -> Result<(), Box<dyn Error>> {
+    let server: PgConnectOptions =
+        std::env::var("IDENTITY_ROLE_GRANT_TEST_DATABASE_URL")?.parse()?;
+    let name = format!("identity_api_{}", Uuid::new_v4().simple());
+    let admin = PgPool::connect_with(server.clone()).await?;
+    admin
+        .execute(format!("CREATE DATABASE {name}").as_str())
+        .await?;
+    let checked = data_roles_and_copies(server.database(&name)).await;
+    admin
+        .execute(format!("DROP DATABASE {name} WITH (FORCE)").as_str())
+        .await?;
+    checked
+}
+
+async fn data_roles_and_copies(record: PgConnectOptions) -> Result<(), Box<dyn Error>> {
+    let zitadel = login_server().await;
+    publish_keys(&zitadel).await;
+    for (called, answer) in [
+        ("SetUserMetadata", json!({})),
+        ("CreateInviteCode", json!({"inviteCode": "synthetic"})),
+        ("PasswordReset", json!({"verificationCode": "synthetic"})),
+    ] {
+        let slow = ResponseTemplate::new(200)
+            .set_body_json(answer)
+            .set_delay(std::time::Duration::from_millis(300));
+        Mock::given(method("POST"))
+            .and(path(format!("/zitadel.user.v2.UserService/{called}")))
+            .respond_with(slow)
+            .mount(&zitadel)
+            .await;
+    }
+    let issuer = zitadel.uri();
+    // Two copies of the service, each with its own connections, as many as the platform gives one.
+    let mut copies = Vec::new();
+    for _ in 0..2 {
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect_with(record.clone())
+            .await?;
+        copies.push((
+            real_verifier_harness(&issuer, staff_accounts_in(&issuer, pool.clone())).app,
+            pool,
+        ));
+    }
+    let [(app, pool), (other, _)] = copies.as_slice() else {
+        return Err("two copies".into());
+    };
+    sqlx::migrate!("../../migrations").run(pool).await?;
+    for (subject, role) in [
+        ("staff-admin", "MASTER_ADMIN"),
+        ("staff-user", "CATALOG_ADMIN"),
+        ("staff-invited", "CATALOG_ADMIN"),
+    ] {
+        sqlx::query(
+            "WITH made AS (INSERT INTO identity.staff (id, zitadel_subject, email, display_name)
+                           VALUES ($1, $2, $2 || '@example.invalid', $2) RETURNING id)
+             INSERT INTO identity.staff_role (staff_id, role_code, granted_by) SELECT id, $3, id FROM made",
+        )
+        .bind(Uuid::now_v7())
+        .bind(subject)
+        .bind(role)
+        .execute(pool)
+        .await?;
+    }
+
+    let bearer = |subject| {
+        signed_token(&issuer, "identity-api", "staff", subject)
+            .map(|token| Some(format!("Bearer {token}")))
+    };
+    let link = "/identity/v1/staff-accounts/staff-user/password-link";
+    let again = json!({"email": "staff-invited@example.invalid", "name": "지은 이름", "roles": ["Operator"],
+        "reason": "시험"});
+    let asks = [
+        (link, json!({"reason": "시험"}), "link"),
+        ("/identity/v1/staff-accounts", again, "invite_link"),
+    ];
+    for (uri, body, _) in &asks {
+        let who = bearer("staff-manager")?;
+        let refused = send(app, Method::POST, uri, who, Some(body.clone()), &[]).await?;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    for (uri, body, named) in &asks {
+        let who = bearer("staff-admin")?;
+        let done = send(app, Method::POST, uri, who, Some(body.clone()), &[]).await?;
+        let answer: Value = serde_json::from_slice(&done.body)?;
+        assert_eq!(done.status, StatusCode::OK, "{uri}: {answer}");
+        assert!(answer[*named].is_string(), "{uri}: {answer}");
+    }
+
+    // Asked of both copies at once, one change ends before the other begins.
+    let who = bearer("staff-admin")?;
+    let ask = |app| {
+        let (who, body) = (who.clone(), Some(json!({"reason": "두 대"})));
+        async move {
+            let answer = send(app, Method::POST, link, who, body, &[]).await;
+            answer
+                .map(|answer| answer.status)
+                .map_err(|error| error.to_string())
+        }
+    };
+    let (one, two) = tokio::try_join!(ask(app), ask(other))?;
+    assert_eq!((one, two), (StatusCode::OK, StatusCode::OK));
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT change_id, result FROM identity.audit_event WHERE reason = '두 대' ORDER BY occurred_at",
+    )
+    .fetch_all(pool)
+    .await?;
+    let results: Vec<&str> = rows.iter().map(|(_, result)| result.as_str()).collect();
+    assert_eq!(
+        results,
+        ["requested", "succeeded", "requested", "succeeded"]
+    );
+    assert!(rows[0].0 == rows[1].0 && rows[2].0 == rows[3].0, "{rows:?}");
     Ok(())
 }
 

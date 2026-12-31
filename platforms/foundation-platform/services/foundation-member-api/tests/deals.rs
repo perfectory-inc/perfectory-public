@@ -572,9 +572,20 @@ async fn a_leavers_open_requests_go_back_to_no_one_as_far_as_they_had_come() -> 
             let left = deals.staff(request_id).await?;
             assert_eq!((&left["assigned_to"], &left["status"]), (&Value::Null, &json!(status)));
             let step = &left["steps"][0];
-            assert_eq!((&step["kind"], &step["actor"]), (&json!("unassigned"), &json!("system")));
+            assert_eq!((&step["kind"], &step["actor"]), (&json!("unassigned"), &json!("admin-1")));
             assert_eq!(step["detail"], json!({ "from": "agent-1" }));
         }
+        // Who gave them back is on the audit record once, for the press that found any.
+        let records: Vec<(String, String, Value)> = sqlx::query_as(
+            "SELECT actor_subject, object_id, after FROM member.audit_event WHERE action = 'staff.deal_requests_release'",
+        )
+        .fetch_all(&deals.rig.admin)
+        .await?;
+        let [(by, whose, what)] = records.as_slice() else {
+            return Err(format!("not one record: {records:?}").into());
+        };
+        assert_eq!((by.as_str(), whose.as_str()), ("staff:admin-1", "agent-1"));
+        assert_eq!(what["request_ids"].as_array().map(Vec::len), Some(2), "{what}");
         assert_eq!(deals.staff(ended).await?["assigned_to"], "agent-1", "what is over stays as it was");
         let (_, nobodys) = deals.rig.get(&deals.colleague, &format!("{STAFF}?assigned=nobody")).await?;
         assert_eq!(nobodys["items"].as_array().map(Vec::len), Some(2));

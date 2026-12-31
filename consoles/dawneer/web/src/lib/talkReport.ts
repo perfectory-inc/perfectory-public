@@ -53,6 +53,10 @@ export function reportedText({ report, messages }: ConversationReportCase): stri
   return [saidText(found), found.photos.length > 0 && `사진 ${found.photos.length}장`].filter(Boolean).join(" · ");
 }
 
-
 export const talkReportRefusal = (error: Error): string =>
-  refusal(error, { report_decided: "다른 직원이 이미 결정한 신고입니다.", 403: noRight("대화 신고를 볼"), 404: "없는 신고입니다." });
+  refusal(error, {
+    report_decided: "다른 직원이 이미 결정한 신고입니다.",
+    report_of_own_message: "내가 쓴 글이라 다른 직원이 결정해야 합니다.",
+    403: noRight("대화 신고를 볼"),
+    404: "없는 신고입니다.",
+  });
