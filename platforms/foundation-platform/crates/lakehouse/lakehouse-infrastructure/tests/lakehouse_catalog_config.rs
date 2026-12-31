@@ -219,3 +219,37 @@ fn the_declared_requirements_are_what_each_loader_needs() {
         );
     }
 }
+
+/// A request to Glue is signed for the Region its address names: another host has none to sign for.
+#[test]
+fn an_aws_glue_catalog_names_its_region_in_its_address() -> Result<(), LakehouseCatalogConfigError>
+{
+    let at = |provider: &str, uri: &str| {
+        LakehouseCatalogConfig::from_vars(&vars(&[
+            (
+                foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_PROVIDER,
+                provider,
+            ),
+            (
+                foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_URI,
+                uri,
+            ),
+            (
+                foundation_shared_kernel::settings::names::LAKEHOUSE_WAREHOUSE,
+                "000000000000",
+            ),
+        ]))
+    };
+    let glue = "https://glue.ap-northeast-2.amazonaws.com/iceberg";
+    assert_eq!(at("aws_glue", glue)?.aws_region(), Some("ap-northeast-2"));
+    assert_eq!(at("iceberg_rest", glue)?.aws_region(), None);
+    for elsewhere in [
+        "http://glue.ap-northeast-2.amazonaws.com/iceberg",
+        "https://glue.amazonaws.com/iceberg",
+        "https://glue.x.invalid.amazonaws.com/iceberg",
+        "https://glue.invalid/ap-northeast-2.amazonaws.com/",
+    ] {
+        assert_eq!(at("aws_glue", elsewhere)?.aws_region(), None, "{elsewhere}");
+    }
+    Ok(())
+}
