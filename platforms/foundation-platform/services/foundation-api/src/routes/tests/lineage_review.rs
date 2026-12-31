@@ -429,15 +429,13 @@ async fn a_list_with_a_malformed_filter_is_refused() -> Result<(), Box<dyn Error
         body["next_after"], PNU,
         "a full page names where the next one starts"
     );
-    assert_eq!(
-        body["items"][0]["evidence_etag"],
-        stewardship_domain::evidence_etag(ReviewStatus::Pending, "[]")
-    );
+    assert_eq!(body["items"][0]["candidates"], 0);
+    assert_eq!(body["items"][0]["claimed"], false);
     Ok(())
 }
 
 #[tokio::test]
-async fn legal_dong_items_list_on_the_same_route_with_their_recorded_evidence(
+async fn legal_dong_items_list_on_the_same_route_with_their_name_and_how_many_codes_they_offer(
 ) -> Result<(), Box<dyn Error>> {
     let store = Arc::new(RecordingStewardStore::default());
     let response = app(store.clone())?
@@ -466,10 +464,9 @@ async fn legal_dong_items_list_on_the_same_route_with_their_recorded_evidence(
             &serde_json::json!("steward")
         )
     );
-    assert_eq!(item["legal_dong"]["name"], "합성시 옛동");
-    assert_eq!(item["legal_dong"]["official_history"], "read");
-    assert_eq!(item["legal_dong"]["candidates"][0]["code"], NEW_DONG);
-    assert_eq!(item["candidates"], serde_json::json!([]));
+    assert_eq!(item["name"], "합성시 옛동");
+    assert_eq!(item["candidates"], 1);
+    assert!(item.get("legal_dong").is_none());
     Ok(())
 }
 

@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, type DawneerClient, type ReviewItem } from "../api/client";
+import { ApiError, type DawneerClient, type ReviewItem, type ReviewRow } from "../api/client";
 import { lotsSeen, PLACE_SOURCE_LABEL, waitsFor } from "../lib/labels";
 import { decisionRequest, LegalDongPanel, PlaceReferencePanel, ReviewItemPage } from "./ReviewItemPage";
 import { ReviewTable } from "./ReviewListPage";
@@ -73,9 +73,21 @@ const dong: ReviewItem = {
   ],
 };
 
+const rowOf = ({ item_id, kind, subject_code, status, candidates, legal_dong, place_reference, decisions }: ReviewItem): ReviewRow => ({
+  item_id,
+  kind,
+  subject_code,
+  status,
+  name: legal_dong?.name ?? null,
+  candidates: (legal_dong?.candidates ?? candidates).length,
+  rows: place_reference?.rows ?? null,
+  claimed: false,
+  decisions: decisions.length,
+});
+
 describe("the review list", () => {
   it("shows a parcel and a 법정동 pair in one table, each read its own way", () => {
-    const text = show(<ReviewTable items={[dong, parcel]} nameOf={() => "합성시 지금동"} />);
+    const text = show(<ReviewTable items={[rowOf(dong), rowOf(parcel)]} nameOf={() => "합성시 지금동"} />);
     for (const shown of ["필지 계보", "법정동 짝", "9999930100 산 12-3", "9999910100", "합성시 옛동", "합성시 지금동", "사람 확인", "후보 2개"])
       expect(text).toContain(shown);
     expect(screen.getByRole("link", { name: "9999910100" }).getAttribute("href")).toBe(`/lineage/${dong.item_id}`);
@@ -218,7 +230,7 @@ const reference: ReviewItem = {
 
 describe("a place-reference item", () => {
   it("reads as its source, reason and 법정동, with its row count", () => {
-    const text = show(<ReviewTable items={[reference]} nameOf={() => undefined} />);
+    const text = show(<ReviewTable items={[rowOf(reference)]} nameOf={() => undefined} />);
     for (const shown of ["자리를 못 찾은 자료", "실거래가 · 지번이 가려져서 옴 · 9999910100", "12,345건", "자료를 기다림"])
       expect(text).toContain(shown);
     const panel = show(<PlaceReferencePanel item={reference} />);

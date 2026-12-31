@@ -3,6 +3,8 @@
 //! No fact lives in a catalog store of its own: a dataset is a node of the pipeline graph, its columns are its Iceberg
 //! table's contract, and a lane's runs and their checks are Dagster's own screen.
 
+use axum::middleware::from_fn;
+use foundation_http_validators::validate;
 use service_shell::{routes, Api, At};
 use utoipa::OpenApi;
 
@@ -15,7 +17,13 @@ mod entities;
 mod lanes;
 
 pub(super) fn api() -> Api<AppState> {
+    // It changes with a release alone: a browser keeps it and asks only whether it is still the one.
+    let (schemas, paths, graph) = routes!(entities::pipeline_graph);
     Api::new()
+        .route(
+            door::any_staff(),
+            (schemas, paths, graph.layer(from_fn(validate))),
+        )
         .route(door::data(), routes!(entities::search))
         .route(door::data(), routes!(entities::entity))
         .route(door::data(), routes!(data_status::data_status))

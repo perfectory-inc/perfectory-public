@@ -41,7 +41,6 @@ R2 = "platforms/foundation-platform/config/r2-connections.contract.json"
 REGISTRY = "platforms/foundation-platform/contracts/schema-registry/registry.json"
 MAP = "docs/data-pipeline-map.md"
 ENDPOINTS = "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
-EXAMPLE = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json"
 # The definitions that are not a dataset (repo overhaul v3): the platform file and every job group, in one flat folder.
 JOB_DEFINITIONS = "platforms/foundation-platform/jobs"
 # Where those were at older commits (`show` reads them): one flat folder, then the platform's own folder beside it.
@@ -123,7 +122,7 @@ SECTIONS = {slot[4]: name for name, slot in SLOTS.items()}
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
-DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, PUBLIC_SERVICES, LISTING_FILTERS,
+DERIVED_ARTIFACTS = (MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, PUBLIC_SERVICES, LISTING_FILTERS,
                      DEAL_FILTERS, DEAL_PRICE_CASES, LISTING_REPORT_WEB, LISTING_REPORT_CONSOLE, SIDO_LANES_CONSOLE, COLLECT_PREFIXES, READER_LOG_GROUPS)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name.
@@ -680,8 +679,6 @@ def derived(root, documents, renderers_root=None):
     front_door = read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}}
     hosts = platform_hosts(documents, front_door, aws)
     return {
-        # The API example is the graph itself (render-pipeline-map.py `EXAMPLE`).
-        EXAMPLE: dump(documents[GRAPH]),
         MAP: pipeline_map.render(documents[GRAPH], read_json(root / ENDPOINTS)),
         LANE_INDEX: dump(lane_index(documents)),
         LAKEKEEPER: dump(lakekeeper_declaration(documents, aws)),

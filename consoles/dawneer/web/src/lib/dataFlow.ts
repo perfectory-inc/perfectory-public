@@ -15,7 +15,7 @@ export interface Dataset {
   title: string;
   /** The table's own name in the lakehouse. */
   table: string | null;
-  about: string | null;
+  about: string;
   stage: Stage;
   /** What it is, in a plain word. */
   kind: string;
@@ -45,7 +45,7 @@ const SURFACES: Record<string, { stage: Stage; kind: string }> = {
 export function placeOf(node: Pick<RegistryNode, "type" | "surface_kind">): { stage: Stage; kind: string } {
   if (node.type === "source_group") return { stage: "자료 받기", kind: "원천 자료" };
   if (node.type === "serving_group") return { stage: "서비스", kind: "서비스 저장소" };
-  return TABLES[node.type ?? ""] ?? SURFACES[node.surface_kind ?? ""] ?? { stage: "서비스", kind: "서비스" };
+  return TABLES[node.type] ?? SURFACES[node.surface_kind ?? ""] ?? { stage: "서비스", kind: "서비스" };
 }
 
 /** The pipeline graph's own status words that say something is not simply there. */
@@ -61,25 +61,25 @@ const STATUS: Record<string, string> = {
 };
 
 /** What makes a dataset. "자동 작업 없음" only for one that should have a lane; a store or an entrance is not a lane's to make. */
-export function madeBy(node: RegistryNode, lanes: readonly string[]): string {
+export function madeBy(node: Pick<RegistryNode, "type" | "status" | "surface_kind">, lanes: readonly string[]): string {
   if (lanes.length > 0) return "자동 작업";
-  const said = STATUS[node.status ?? ""];
+  const said = STATUS[node.status];
   if (said) return said;
-  return node.type !== undefined && (node.type in TABLES || placeOf(node).stage === "굽기") ? "자동 작업 없음" : "해당 없음";
+  return node.type in TABLES || placeOf(node).stage === "굽기" ? "자동 작업 없음" : "해당 없음";
 }
 
 /** Every dataset of the pipeline graph, in the order data goes through the steps and then by name. */
 export function datasetsOf(graph: PipelineGraph, lanes: AwsLane[]): Dataset[] {
   const known = new Set(graph.nodes.map((node) => node.id));
-  const edges = (graph.edges ?? []).filter((edge) => known.has(edge.from) && known.has(edge.to) && edge.from !== edge.to);
+  const edges = graph.edges.filter((edge) => known.has(edge.from) && known.has(edge.to) && edge.from !== edge.to);
   const all = graph.nodes.map((node): Dataset => {
     const into = edges.filter((edge) => edge.to === node.id);
     const makers = lanes.filter((lane) => into.some((edge) => lane.pipeline_graph_edges.includes(edge.id))).map((lane) => lane.lane_id);
     return {
       id: node.id,
-      title: node.title ?? node.table_name ?? node.id,
+      title: node.title,
       table: node.table_name ?? null,
-      about: node.description ?? null,
+      about: node.description,
       ...placeOf(node),
       made: madeBy(node, makers),
       from: uniq(into.map((edge) => edge.from)),
@@ -101,7 +101,7 @@ export function findDatasets(all: Dataset[], words: string): Dataset[] {
 
 /** What a lane reads and what it makes. */
 export function laneWork(graph: PipelineGraph, all: Dataset[], lane: AwsLane): { reads: Dataset[]; makes: Dataset[] } {
-  const carried = (graph.edges ?? []).filter((edge) => lane.pipeline_graph_edges.includes(edge.id));
+  const carried = graph.edges.filter((edge) => lane.pipeline_graph_edges.includes(edge.id));
   const makes = new Set(carried.map((edge) => edge.to));
   const reads = new Set(carried.map((edge) => edge.from));
   return { reads: all.filter((one) => reads.has(one.id) && !makes.has(one.id)), makes: all.filter((one) => makes.has(one.id)) };

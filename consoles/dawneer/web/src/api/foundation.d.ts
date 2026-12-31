@@ -260,7 +260,7 @@ export interface components {
         /** @description A page of review items. */
         LineageReviewItemPage: {
             /** @description Items in subject-code order. */
-            items: components["schemas"]["LineageReviewItem"][];
+            items: components["schemas"]["LineageReviewRow"][];
             /** @description Pass as `after` for the next page; absent on the last page. */
             next_after?: string | null;
         };
@@ -269,6 +269,30 @@ export interface components {
          * @enum {string}
          */
         LineageReviewKind: "parcel" | "legal_dong" | "place_reference";
+        /** @description A review item as the list shows it: how much there is to look at. The item itself is read one at a time. */
+        LineageReviewRow: {
+            /** @description How many candidates it offers. */
+            candidates: number;
+            /** @description Whether a steward holds it now. */
+            claimed: boolean;
+            /** @description How many decisions were made on it. */
+            decisions: number;
+            /** @description Stable item id. */
+            item_id: string;
+            /** @description What the item decides. */
+            kind: components["schemas"]["LineageReviewKind"];
+            /** @description 법정동 items: the old code's full name. */
+            name?: string | null;
+            /**
+             * Format: int64
+             * @description Place-reference items: how many current rows stand behind it.
+             */
+            rows?: number | null;
+            /** @description Why it is on the queue. */
+            status: components["schemas"]["LineageReviewStatus"];
+            /** @description As in [`LineageReviewItem::subject_code`]. */
+            subject_code: string;
+        };
         /**
          * @description Why an item is on the review queue.
          * @enum {string}

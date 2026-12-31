@@ -205,11 +205,34 @@ pub struct LineageReviewItem {
     pub decisions: Vec<LineageStewardDecision>,
 }
 
+/// A review item as the list shows it: how much there is to look at. The item itself is read one at a time.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct LineageReviewRow {
+    /// Stable item id.
+    pub item_id: String,
+    /// What the item decides.
+    pub kind: LineageReviewKind,
+    /// As in [`LineageReviewItem::subject_code`].
+    pub subject_code: String,
+    /// Why it is on the queue.
+    pub status: LineageReviewStatus,
+    /// 법정동 items: the old code's full name.
+    pub name: Option<String>,
+    /// How many candidates it offers.
+    pub candidates: usize,
+    /// Place-reference items: how many current rows stand behind it.
+    pub rows: Option<u64>,
+    /// Whether a steward holds it now.
+    pub claimed: bool,
+    /// How many decisions were made on it.
+    pub decisions: usize,
+}
+
 /// A page of review items.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 pub struct LineageReviewItemPage {
     /// Items in subject-code order.
-    pub items: Vec<LineageReviewItem>,
+    pub items: Vec<LineageReviewRow>,
     /// Pass as `after` for the next page; absent on the last page.
     pub next_after: Option<String>,
 }
