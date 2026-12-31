@@ -1053,11 +1053,11 @@ known AS (
   WHERE s.source_pnu IS NOT NULL
 ),
 own AS (
-  SELECT * EXCLUDE (_current), source_pnu AS pnu, NULL::VARCHAR AS attached_via FROM known WHERE _current
+  SELECT * EXCLUDE (_current), source_pnu AS pnu, NULL::VARCHAR AS carried_by FROM known WHERE _current
 ),
 retired AS (SELECT * EXCLUDE (_current) FROM known WHERE NOT _current),
 followed AS (
-  SELECT r.*, c.successor_pnu AS pnu, c.path AS attached_via
+  SELECT r.*, c.successor_pnu AS pnu, c.path AS carried_by
   FROM retired r
   JOIN carry c ON c.source_pnu = r.source_pnu
   SEMI JOIN current p ON p.pnu = c.successor_pnu
@@ -1068,7 +1068,7 @@ servable AS (
 )
 SELECT * EXCLUDE (source_pnu) FROM servable
 UNION ALL BY NAME
-SELECT * EXCLUDE (source_pnu), NULL::VARCHAR AS pnu, NULL::VARCHAR AS attached_via
+SELECT * EXCLUDE (source_pnu), NULL::VARCHAR AS pnu, NULL::VARCHAR AS carried_by
 FROM sales ANTI JOIN (SELECT DISTINCT row_id FROM servable) p USING (row_id);
 CREATE OR REPLACE TABLE kept.main.a_@side@ AS SELECT p.row_id, any_value(p.dataset_slug) AS dataset_slug, any_value(p.jibun_raw) AS jibun_raw,
           CASE WHEN count(p.pnu) = 0 THEN ['none'] ELSE list(CASE WHEN p.pnu IS NULL THEN 'none' WHEN p.place_tier IS NULL THEN p.pnu || ' named'
@@ -1078,7 +1078,7 @@ CREATE OR REPLACE TABLE kept.main.a_@side@ AS SELECT p.row_id, any_value(p.datas
           list(coalesce(p.pnu, 'none') || ' ' || coalesce(p.place_tier, 'named') ORDER BY p.pnu NULLS LAST) AS placed_on,
           list(p.place_lots ORDER BY p.pnu) FILTER (WHERE p.place_lots IS NOT NULL) AS lots,
           list(p.pnu ORDER BY p.pnu) FILTER (WHERE p.pnu IS NOT NULL) AS pnus,
-          any_value(p.attached_via) AS attached_via, any_value(p.place_identity_grade) AS grade,
+          any_value(p.carried_by) AS carried_by, any_value(p.place_identity_grade) AS grade,
           any_value(p.place_complex_key) AS complex
         FROM placed p  GROUP BY p.row_id;
 
@@ -1218,7 +1218,7 @@ CREATE OR REPLACE TABLE kept.main.a_@side@ AS SELECT p.row_id, any_value(p.datas
           list(coalesce(s.pnu, 'none') || ' ' || coalesce(p.place_tier, 'named') ORDER BY s.pnu NULLS LAST) AS placed_on,
           list(p.place_lots ORDER BY s.pnu) FILTER (WHERE p.place_lots IS NOT NULL) AS lots,
           list(s.pnu ORDER BY s.pnu) FILTER (WHERE s.pnu IS NOT NULL) AS pnus,
-          NULL::VARCHAR AS attached_via, any_value(p.place_identity_grade) AS grade,
+          NULL::VARCHAR AS carried_by, any_value(p.place_identity_grade) AS grade,
           any_value(p.place_complex_key) AS complex
         FROM placed p LEFT JOIN served s USING (place_id) GROUP BY p.row_id;
 
@@ -1392,7 +1392,7 @@ CREATE OR REPLACE TABLE told AS
 WITH steps AS (
   SELECT m.row_id, m.dataset_slug, m.masked, o.answer IS DISTINCT FROM d.answer AS s0, u.row_id IS NOT NULL AND d.answer IS DISTINCT FROM c.answer AS s1,
          u.row_id IS NOT NULL AND c.answer IS DISTINCT FROM f.answer AS s2, u.row_id IS NOT NULL AND f.answer IS DISTINCT FROM n.answer AS s3,
-         o.attached_via AS via, a.source_legal_dong, coalesce(td.twice, false) OR coalesce(tc.twice, false) AS twice, coalesce(td.again, false) AS again, coalesce(td.gone, false) AS gone,
+         o.carried_by AS via, a.source_legal_dong, coalesce(td.twice, false) OR coalesce(tc.twice, false) AS twice, coalesce(td.again, false) AS again, coalesce(td.gone, false) AS gone,
          coalesce(td.recounted, false) OR coalesce(tc.recounted, false) AS recounted,
          o.pnus AS was, n.pnus AS now, d.answer = ['none'] AS day_none, o.grade AS old_grade, n.grade AS new_grade
   FROM met m JOIN a_old o USING (row_id) JOIN a_new n USING (row_id) JOIN a_day d USING (row_id) JOIN kept.old.deals a USING (row_id)
