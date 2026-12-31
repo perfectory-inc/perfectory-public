@@ -262,6 +262,15 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             4
         );
 
+        let told: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT target_kind || ' ' || (detail->>'place'), count(*) FROM member.notification \
+             WHERE kind = 'membership_changed' GROUP BY 1 ORDER BY 1",
+        )
+        .fetch_all(&admin)
+        .await?;
+        let told: Vec<(&str, i64)> = told.iter().map(|(what, count)| (what.as_str(), *count)).collect();
+        assert_eq!(told, [("brokerage closed", 1), ("business broker_office", 1), ("business closed", 2)]);
+
         // An office the roster holds paused keeps its members, and lists nothing.
         let halted = [resting_office, stopped_office, left_out, never_held, suspended];
         let asked = [&halted[..], &[open_office, open][..]].concat();
