@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use chrono::{NaiveDate, Utc};
+use service_shell::commit;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -182,7 +183,7 @@ impl Decider {
             let to = Move::Wait(WaitReason::TaxOfficeSilent);
             let moved =
                 store::decide(&mut tx, claim_id, to, &Basis::default(), By::Service).await?;
-            tx.commit().await?;
+            commit(tx).await?;
             left += usize::from(moved);
         }
         Ok(left)
@@ -306,7 +307,7 @@ impl Decider {
             review(&mut tx, organization_id, &earlier, &asked).await?;
         }
         store::tell_decided(&mut tx, (claim.claim_id, claim.member_id), to, "nts").await?;
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(true)
     }
 
@@ -323,7 +324,7 @@ impl Decider {
         if refused {
             store::tell_decided(&mut tx, (claim.claim_id, claim.member_id), to, "nts").await?;
         }
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(refused)
     }
 

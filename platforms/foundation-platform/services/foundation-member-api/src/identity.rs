@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Joined, Json, Problem, SignedIn};
+use service_shell::{commit, Caller, Joined, Json, Problem, SignedIn};
 
 use crate::{
     contact::SealedContact, contract, refusal::Reason, vault::Vault, Answer, AppState, NewContact,
@@ -400,7 +400,7 @@ pub async fn record(
                 &json!({ "logins": "moved", "duplicate": member_id }),
             )
             .await?;
-            tx.commit().await?;
+            commit(tx).await?;
             Ok(Recorded::Linked)
         }
         None => keep(pool, vault, member_id, (ci_hmac, person)).await,
@@ -464,7 +464,7 @@ pub(crate) async fn keep(
         &json!({ "identity": if first { "recorded" } else { "recorded_again" } }),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Recorded::Verified)
 }
 

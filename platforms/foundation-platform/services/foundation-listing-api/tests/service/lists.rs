@@ -1175,8 +1175,8 @@ async fn a_hidden_listing_sent_to_a_member_opens_to_them_while_it_is_sent_and_ou
              VALUES ('{0}'::jsonb->>'terms_id', 'third_party', '2001-01-01', '{0}');
              INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent)
              VALUES (1, '{brokerage}', 'recipient-a', 0.5);
-             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key)
-             VALUES ('{request}', '{buyer}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1', '{request}');",
+             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id)
+             VALUES ('{request}', '{buyer}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1');",
             json!({ "terms_id": "third-party-1", "kind": "third_party", "title": "합성 제3자 제공", "effective_from": "2001-01-01",
                 "major": true, "body": "합성 전문", "refusal_right": "", "refusal_consequence": "", "recipients": [
                     { "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["연락처"], "retention": "" }] }),

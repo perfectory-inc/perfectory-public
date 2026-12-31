@@ -11,7 +11,7 @@ use axum::extract::State;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Json, Path, Staff};
+use service_shell::{commit, Caller, Json, Path, Staff};
 use sqlx::{PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -149,7 +149,7 @@ pub async fn decide(
         &json!({ "version": version, "reason": true }),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(true)
 }
 

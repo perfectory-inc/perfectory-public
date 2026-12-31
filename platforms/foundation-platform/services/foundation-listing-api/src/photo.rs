@@ -43,7 +43,7 @@ use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use hmac::{Hmac, Mac as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Member, Path, Problem};
+use service_shell::{commit_so_far, Caller, Json, Member, Path, Problem};
 use sha2::Sha256;
 use sqlx::{PgConnection, PgPool};
 use tokio::sync::OnceCell;
@@ -447,7 +447,7 @@ pub async fn counted(
         .bind(member)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
+    commit_so_far(tx).await?;
     Ok(true)
 }
 
@@ -619,7 +619,7 @@ pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::R
         .bind((!settled).then_some(TURN.as_secs_f64()))
         .execute(&mut *tx)
         .await?;
-        tx.commit().await?;
+        commit_so_far(tx).await?;
         if settled {
             return Ok(());
         }

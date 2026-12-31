@@ -5,7 +5,7 @@
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Member, Path, Query};
+use service_shell::{commit, Caller, Json, Member, Path, Query};
 use sqlx::{PgConnection, PgPool};
 use std::time::Duration;
 use utoipa::IntoParams;
@@ -293,7 +293,7 @@ impl Queries {
         .bind(&target_id)
         .fetch_one(&mut *tx)
         .await?;
-        tx.commit().await?;
+        commit(tx).await?;
         Ok((new, interest))
     }
 
@@ -459,7 +459,7 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
     .bind(&ended)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(told)
 }
 

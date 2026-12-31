@@ -16,8 +16,11 @@ use foundation_shared_kernel::{panics::in_background, settings::non_blank};
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::audit::{record, By, Event};
-use service_shell::{Caller, Identities, Joined, Json, Problem, Services, SignedIn};
+use service_shell::{
+    audit::{record, By, Event},
+    commit, commit_so_far,
+};
+use service_shell::{Answers, Caller, Identities, Joined, Json, Problem, Services, SignedIn};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -260,7 +263,7 @@ impl Queries {
             .map_err(PersonalReadError::Vault)?;
         let mut tx = pool.begin().await.map_err(PersonalReadError::Audit)?;
         audit_contact(&mut tx, &member, "member.read").await?;
-        tx.commit().await.map_err(PersonalReadError::Audit)?;
+        commit_so_far(tx).await.map_err(PersonalReadError::Audit)?;
         Ok(Some(member))
     }
 
@@ -377,7 +380,7 @@ impl Queries {
             return Ok(None);
         };
         audit_contact(&mut tx, &member, "member.create").await?;
-        tx.commit().await.map_err(PersonalReadError::Audit)?;
+        commit(tx).await.map_err(PersonalReadError::Audit)?;
         open_contact(vault, &mut member["contact"])
             .await
             .map_err(PersonalReadError::Vault)?;
@@ -438,7 +441,7 @@ impl Queries {
                 )
                 .await
                 .map_err(PersonalReadError::Audit)?;
-                tx.commit().await.map_err(PersonalReadError::Audit)?;
+                commit(tx).await.map_err(PersonalReadError::Audit)?;
                 Ok(SignUp::Linked)
             }
             None => Ok(self
@@ -973,7 +976,11 @@ const AUDIENCE: &str = "member-api";
 ///
 /// # Errors
 /// A verifier cannot be built, or the callers' roles do not read.
-fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Identities> {
+fn identities(
+    settings: &MemberApiSettings,
+    pool: &PgPool,
+    vault: Arc<dyn Vault>,
+) -> anyhow::Result<Identities> {
     let verifier = |issuer: &str, audience: &str| {
         IdentityTokenVerifier::new(
             issuer,
@@ -1000,6 +1007,10 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
             .into(),
         })),
         looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
+        answers: Some(Answers {
+            store: pool.clone(),
+            seal: Some(Arc::new(vault::SealedAnswers(vault))),
+        }),
     })
 }
 
@@ -1013,7 +1024,6 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let pool = service_shell::store(&settings.database_url, 4).await?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
     let confidence_floor = queries.certificate_confidence_floor;
-    let identities = identities(settings, &pool)?;
     let vault: Arc<dyn Vault> = Arc::new(
         vault::KmsVault::new(
             settings.contact_key.clone(),
@@ -1022,6 +1032,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         )
         .await?,
     );
+    let identities = identities(settings, &pool, vault.clone())?;
     canary::make(&pool, &*vault).await?;
     let logins = user_manager(settings)?.map(|(api, organization)| -> Arc<dyn link::Logins> {
         Arc::new(link::ZitadelLogins::new(api, organization))

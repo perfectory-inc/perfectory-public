@@ -15,3 +15,14 @@ fn through_the_shell() -> anyhow::Result<reqwest::Client> {
     // ok: services-ask-through-the-shell
     Ok(service_shell::outward(crate::SERVICE)?.timeout(WITHIN).build()?)
 }
+
+async fn beside_the_row(tx: Transaction<'_, Postgres>) -> sqlx::Result<()> {
+    // ruleid: services-commit-through-the-shell
+    tx.commit().await
+}
+
+// The accepted form.
+async fn with_the_row(tx: Transaction<'_, Postgres>) -> sqlx::Result<()> {
+    // ok: services-commit-through-the-shell
+    service_shell::commit(tx).await
+}

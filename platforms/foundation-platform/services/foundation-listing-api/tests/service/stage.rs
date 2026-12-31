@@ -607,8 +607,8 @@ impl Stage {
         let request = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, \
-                 terms_id, idempotency_key, listing_id) \
-             VALUES ($1, $2, 1, $5, '{}', 'received', 1, $3, $1, $4)",
+                 terms_id, listing_id) \
+             VALUES ($1, $2, 1, $5, '{}', 'received', 1, $3, $4)",
         )
         .bind(request)
         .bind(member)
@@ -749,6 +749,10 @@ fn identities(issuer: &str, pool: &PgPool) -> TestResult<Identities> {
         staff_tokens: Some(Arc::new(verifier(STAFF)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
         looks: Some(Arc::new(foundation_listing_api::audit::looks(pool.clone()))),
+        answers: Some(service_shell::Answers {
+            store: pool.clone(),
+            seal: None,
+        }),
         ..Identities::default()
     })
 }

@@ -211,7 +211,6 @@ async fn release_item(
     request_body = LineageDecisionRequest,
     params(
         ("id" = Uuid, Path, description = "Review item id"),
-        ("Idempotency-Key" = Option<String>, Header, description = "Required unless dry_run: 8-200 printable ASCII characters"),
         DecideQuery
     ),
     responses(
@@ -226,14 +225,11 @@ async fn decide_item(
     caller: Caller<Staff>,
     Json(body): Json<LineageDecisionRequest>,
 ) -> Answer<Json<LineageDecisionResponse>> {
+    // The door tells a decision sent again; the ledger names each by its key.
     let idempotency_key = headers
         .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
-    if idempotency_key.is_empty() && !query.dry_run {
-        return Err(bad_decision("Idempotency-Key 머리말이 있어야 합니다."));
-    }
+        .map_or_else(|| Uuid::now_v7().to_string(), str::to_owned);
     if body
         .candidate_code
         .as_deref()

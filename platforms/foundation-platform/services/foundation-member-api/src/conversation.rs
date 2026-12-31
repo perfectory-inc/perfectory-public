@@ -18,11 +18,11 @@ pub mod visit;
 use std::collections::BTreeMap;
 
 use anyhow::Context as _;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use chrono::{DateTime, TimeDelta, Utc};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
-use service_shell::access::StaffMember;
+use service_shell::{access::StaffMember, commit};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -748,8 +748,15 @@ async fn sealed(
     })
 }
 
-/// Adds the message to `conversation_id` in `tx` with what is `attached` and tells the other side, or finds the one
-/// `writer` wrote with `idempotency_key` before: its number.
+/// The id a screen gives a message (`Idempotency-Key`), which it knows it by when it reads it back.
+fn key(headers: &HeaderMap) -> Result<Uuid, Reason> {
+    headers
+        .get("idempotency-key")
+        .and_then(|key| Uuid::try_parse(key.to_str().ok()?).ok())
+        .ok_or(Reason::BadIdempotencyKey)
+}
+
+/// Adds the message to `conversation_id` in `tx` with what is `attached` and tells the other side: its number.
 async fn write(
     tx: &mut sqlx::PgConnection,
     writer: Reader<'_>,
@@ -765,9 +772,6 @@ async fn write(
     // Whoever closes, blocks or writes holds the row, so one comes after another.
     store::hold(tx, conversation_id).await?;
     let row = theirs_to_answer(tx, writer, conversation_id).await?;
-    if let Some(number) = store::written(tx, conversation_id, writer, idempotency_key).await? {
-        return Ok(number);
-    }
     if let Some(shut) = shut(row.state) {
         return Err(shut.into());
     }
@@ -799,37 +803,20 @@ async fn write(
     Ok(number)
 }
 
-/// The message `number` of `conversation_id`, which `side` wrote as `text` with what is `attached`: another under the same key is
-/// refused.
+/// The message `number` of `conversation_id`, as the one who wrote it reads it.
 async fn as_written(
     state: &AppState,
     conversation_id: Uuid,
     seen: (Side, Reader<'_>),
     number: i32,
-    text: &str,
-    attached: Attached<'_>,
 ) -> Answer<ConversationMessage> {
     let mut reads = state.pool.acquire().await?;
     let row = store::message(&mut reads, conversation_id, number)
         .await?
         .context("a message just written is gone")?;
     drop(reads);
-    let message = all_told(state.vault.as_ref(), seen, vec![row])
-        .await?
-        .pop()
-        .context("a message was not told")?;
-    let photos = message.photos.iter().map(|photo| &photo.photo_id);
-    let visit_at = message.visit.map(|visit| visit.starts_at);
-    let listing_id = message.listing.as_ref().map(|listing| listing.listing_id);
-    let reply_to = message.reply_to.as_ref().map(|replied| replied.number);
-    if message.text != text
-        || !photos.eq(attached.photo_ids)
-        || (visit_at, listing_id, reply_to)
-            != (attached.visit_at, attached.listing_id, attached.reply_to)
-    {
-        return Err(Reason::MessageDiffers.into());
-    }
-    Ok(message)
+    let told = all_told(state.vault.as_ref(), seen, vec![row]).await?.pop();
+    Ok(told.context("a message was not told")?)
 }
 
 /// Writes `new` in `conversation_id`.
@@ -889,16 +876,8 @@ async fn sent(
         idempotency_key,
     )
     .await?;
-    tx.commit().await?;
-    as_written(
-        state,
-        conversation_id,
-        (row.side, writer),
-        number,
-        text,
-        attached,
-    )
-    .await
+    commit(tx).await?;
+    as_written(state, conversation_id, (row.side, writer), number).await
 }
 
 /// Takes back the message `number` of `conversation_id`, which `writer` wrote within a day: neither side reads it again,
@@ -916,7 +895,7 @@ async fn unsend(
         Some(false) => return Err(Reason::UnsendTooLate.into()),
         Some(true) => visit::call_off(&mut tx, writer, &row, Some(number)).await?,
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

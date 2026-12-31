@@ -660,8 +660,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .await?;
         sqlx::raw_sql(&format!(
             "INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent) VALUES (1, '{business}', 'recipient-a', 0.5);
-             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key)
-             VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1', '{0}');
+             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id)
+             VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1');
              INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor) VALUES ('{0}', 1, '{0}', 'asked', 'member');
              INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ('{0}', '{0}', true, now());
              INSERT INTO member.alias (member_id, name) VALUES ('{leaving}', '합성 별명'), ('{staying}', '합성 별명');

@@ -7,20 +7,16 @@
 use axum::{extract::State, http::HeaderMap};
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, Path, Staff};
+use service_shell::{commit, Caller, Json, Member, Path, Staff};
 use sqlx::{FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::{
-    http::one, sent, shut, store, theirs_to_answer, words, Attached, Conversation,
+    http::one, key, sent, shut, store, theirs_to_answer, words, Attached, Conversation,
     ConversationMessage, Reader, Side,
 };
-use crate::{
-    deal::{self, http::key},
-    refusal::Reason,
-    Answer, AppState,
-};
+use crate::{deal, refusal::Reason, Answer, AppState};
 
 /// The most characters of where to meet.
 pub(super) const MOST_PLACE: usize = 200;
@@ -301,7 +297,7 @@ async fn answer(
         }
         take(&mut tx, &row, writer, visit_id, step).await?;
     }
-    tx.commit().await?;
+    commit(tx).await?;
     one(state, writer, conversation_id).await
 }
 
@@ -321,7 +317,7 @@ async fn answer(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "사무소의 중개보조원은 읽기만 한다(`brokers_only`)."),
         (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
-        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`)."),
         (status = 422, description = "지난 때거나 1년보다 뒤거나, 만날 곳이 비었거나 200자가 넘는다(`visit_invalid`)."),
     )
 )]
@@ -402,7 +398,7 @@ pub(crate) async fn cancel(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`)."),
         (status = 404, description = "중개법인의 대화가 아니다(`no_such_conversation`)."),
-        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`)."),
         (status = 422, description = "지난 때거나 1년보다 뒤거나, 만날 곳이 비었거나 200자가 넘는다(`visit_invalid`)."),
     )
 )]

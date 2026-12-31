@@ -1,7 +1,7 @@
 //! The store of papers and of what was read of them.
 
 use chrono::{DateTime, Utc};
-use service_shell::PageQuery;
+use service_shell::{commit, PageQuery};
 use sqlx::{types::Json, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -29,7 +29,7 @@ pub async fn hold(tx: &mut PgConnection, document_id: Uuid) -> sqlx::Result<bool
 /// is undone later, and until then who corrects a refusal and asks again is told that another has the paper.
 pub(super) async fn let_go<T>(tx: Transaction<'_, Postgres>, answer: Answer<T>) -> Answer<T> {
     if answer.is_ok() {
-        tx.commit().await?;
+        commit(tx).await?;
     } else {
         tx.rollback().await?;
     }

@@ -454,11 +454,8 @@ async fn a_listing_left_to_the_brokerage_goes_to_the_one_open_request() -> TestR
             agreed[0]["terms"]["what"],
             "사는 분만 내요. 파는 분은 내지 않아요."
         );
-        assert_eq!(
-            direct.leave(direct.listing_id, key).await?.0,
-            200,
-            "pressed twice it is one"
-        );
+        let again = direct.leave(direct.listing_id, key).await?;
+        assert_eq!(again, (201, made), "pressed twice it is one");
 
         // Another goes to the same request, two pressed at once too.
         let more = [

@@ -56,9 +56,9 @@ async fn fill(admin: &PgPool) -> TestResult {
         "UPDATE member.claim SET power_of_attorney_id = '{sent}', seal_certificate_id = '{sent}'
              WHERE member_id = '{one}' AND state = 'waiting';
          INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, end_reason, ended_at,
-                 assigned_to, notice_version, terms_id, idempotency_key)
+                 assigned_to, notice_version, terms_id)
          SELECT gen_random_uuid(), who, 1, 'own_use', '{{}}', status, reason, CASE WHEN reason IS NOT NULL THEN now() END,
-                agent, 1, 'third-party-now', gen_random_uuid()
+                agent, 1, 'third-party-now'
            FROM (VALUES ('{one}'::uuid, 'received', NULL, NULL), ('{other}', 'received', NULL, NULL),
                         ('{one}', 'working', NULL, 'agent-1'), ('{one}', 'ended', 'withdrawn', NULL),
                         ('{gone}', 'received', NULL, NULL)) AS r (who, status, reason, agent);

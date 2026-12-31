@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use serde_json::json;
-use service_shell::Problem;
+use service_shell::{commit, commit_so_far, Problem};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -181,7 +181,7 @@ pub(crate) async fn upload(
     if let Some(before) = kept_before(&mut tx, member_id, kind, &sha256).await? {
         attach(&mut tx, before, listing_id).await?;
         stated(&mut tx, member_id, before, statement).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         return Ok(before);
     }
     if !has_room(&mut tx, member_id, kind, per_day).await? {
@@ -200,7 +200,7 @@ pub(crate) async fn upload(
     .bind(i32::try_from(file.len()).context("a file past i32")?)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit_so_far(tx).await?;
 
     let sent = async {
         // Only looked at: its pages are drawn when it is read.
@@ -237,6 +237,6 @@ pub(crate) async fn upload(
         &json!({ "document_id": document_id, "kind": kind }),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(document_id)
 }

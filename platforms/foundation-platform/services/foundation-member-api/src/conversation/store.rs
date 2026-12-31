@@ -605,29 +605,6 @@ pub struct Said<'a> {
     pub idempotency_key: Uuid,
 }
 
-/// The number of the message `writer` wrote with `idempotency_key`, if they did.
-///
-/// # Errors
-/// The store cannot be read.
-pub async fn written(
-    reads: &mut PgConnection,
-    conversation_id: Uuid,
-    writer: Reader<'_>,
-    idempotency_key: Uuid,
-) -> sqlx::Result<Option<i32>> {
-    let (member_id, staff_id) = apart(writer);
-    sqlx::query_scalar(
-        "SELECT number FROM member.conversation_message WHERE conversation_id = $1 AND idempotency_key = $2 \
-         AND member_id IS NOT DISTINCT FROM $3 AND staff_id IS NOT DISTINCT FROM $4",
-    )
-    .bind(conversation_id)
-    .bind(idempotency_key)
-    .bind(member_id)
-    .bind(staff_id)
-    .fetch_optional(reads)
-    .await
-}
-
 /// Who wrote, as the two columns that say it.
 pub(super) const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
     match writer {

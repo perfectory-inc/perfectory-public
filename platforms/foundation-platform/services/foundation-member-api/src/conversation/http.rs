@@ -6,23 +6,20 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query};
+use service_shell::{
+    commit, Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query,
+};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    all_shown, as_written, brokerage, found, read, sealed, send, shut,
+    all_shown, as_written, brokerage, found, key, read, sealed, send, shut,
     store::{self, Move},
     theirs, theirs_to_answer, unsend, visit, words, write, Attached, Conversation,
     ConversationMessage, ConversationMessages, FoundMessages, MessageSearchQuery, MessagesQuery,
     NewMessage, ReadUpTo, Reader, Side, State as Standing, BEGUN_A_DAY,
 };
-use crate::{
-    deal::{self, http::key},
-    refusal::Reason,
-    staff::is_member,
-    Answer, AppState,
-};
+use crate::{deal, refusal::Reason, staff::is_member, Answer, AppState};
 
 /// 새 대화.
 // No `Debug`: a person's words.
@@ -68,7 +65,7 @@ pub struct StartedConversation {
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "중개사무소에 소속된 회원은 대화를 시작하지 않는다(`broker_begins_none`)."),
         (status = 404, description = "지금 볼 수 있는 매물이 아니다(`no_such_listing`)."),
-        (status = 409, description = "나의 매물이거나(`own_listing`), 나누던 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 409, description = "나의 매물이거나(`own_listing`), 나누던 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`)."),
         (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
         (status = 429, description = "오늘 새로 시작할 수 있는 대화 200건을 다 썼다(`too_many_conversations`). 화면은 문의하기로 가는 길을 함께 보인다."),
     )
@@ -111,13 +108,7 @@ pub(crate) async fn start(
             .context("a conversation just begun is gone")?
     };
     let writer = Reader::Member(member_id);
-    // Sent again it says nothing new of what they chose, which may be another by now.
-    if store::written(&mut tx, conversation_id, writer, idempotency_key)
-        .await?
-        .is_none()
-    {
-        deal::store::wrote_to_owner(&mut tx, member_id, listing_id).await?;
-    }
+    deal::store::wrote_to_owner(&mut tx, member_id, listing_id).await?;
     let number = write(
         &mut tx,
         writer,
@@ -127,18 +118,10 @@ pub(crate) async fn start(
         idempotency_key,
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(StartedConversation {
         conversation_id,
-        message: as_written(
-            &state,
-            conversation_id,
-            (Side::Seeker, writer),
-            number,
-            text,
-            Attached::default(),
-        )
-        .await?,
+        message: as_written(&state, conversation_id, (Side::Seeker, writer), number).await?,
     }))
 }
 
@@ -282,7 +265,7 @@ pub(crate) async fn search(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "사무소의 중개보조원은 읽기만 한다(`brokers_only`)."),
         (status = 404, description = "나의 대화가 아니거나(`no_such_conversation`), 답하려는 글이 없거나 지워졌다(`no_such_message`)."),
-        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`)."),
         (status = 422, description = "사진이나 매물 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). 함께 보낼 매물이 우리 매물이 아니거나 상대가 지금 볼 수 없다(`listing_not_shown`)."),
     )
 )]
@@ -360,7 +343,7 @@ pub(super) async fn mark(
     let mut tx = state.pool.begin().await?;
     let row = theirs(&mut tx, reader, conversation_id).await?;
     store::read_up_to(&mut tx, &row, reader, number).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -381,7 +364,7 @@ async fn alter(
     {
         let refused = matches!(what, Move::Block);
         brokerage::refuse_of(&mut tx, reader, conversation_id, refused).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         return one(state, Reader::Member(member_id), conversation_id).await;
     }
     store::hold(&mut tx, conversation_id).await?;
@@ -396,7 +379,7 @@ async fn alter(
         visit::call_off(&mut tx, reader, &row, None).await?;
     }
     store::alter(&mut tx, &row, what).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     one(state, Reader::Member(member_id), conversation_id).await
 }
 
