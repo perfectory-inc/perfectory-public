@@ -1,3 +1,5 @@
+import { finished } from "node:stream";
+import type { ReadableStream as NodeStream } from "node:stream/web";
 import { clientFor } from "@perfectory/platform";
 import type { Service } from "@perfectory/platform/relay";
 import { asked } from "@perfectory/web-session/again";
@@ -43,18 +45,26 @@ async function send(address: string, { body, ...init }: Call, token?: string): P
     () => cut.abort(new DOMException("the service took too long", "TimeoutError")),
     TIMEOUT_MS,
   );
-  const answer = await asked(headers, () =>
-    fetch(address, {
-      ...init,
-      headers,
-      cache: "no-store",
-      redirect: "manual",
-      signal: cut.signal,
-      ...(body instanceof Uint8Array ? { body: streamOf(body), duplex: "half" } : { body }),
-    } as RequestInit),
-  );
-  if (isNews(answer)) clearTimeout(late);
-  return answer;
+  // Left to run out, the timer would hold the page that asked and the body it sent for all that while.
+  const inTime = () => clearTimeout(late);
+  try {
+    const answer = await asked(headers, () =>
+      fetch(address, {
+        ...init,
+        headers,
+        cache: "no-store",
+        redirect: "manual",
+        signal: cut.signal,
+        ...(body instanceof Uint8Array ? { body: streamOf(body), duplex: "half" } : { body }),
+      } as RequestInit),
+    );
+    if (answer.body && !isNews(answer)) finished(answer.body as NodeStream, inTime);
+    else inTime();
+    return answer;
+  } catch (error) {
+    inTime();
+    throw error;
+  }
 }
 
 /**
