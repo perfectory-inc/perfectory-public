@@ -3,7 +3,10 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use service_shell::{Caller, Json, Member, MemberEvenSuspended, Staff};
-use utoipa::ToSchema;
+use utoipa::{
+    openapi::schema::{Array, ArrayBuilder, ObjectBuilder, Type},
+    ToSchema,
+};
 
 use crate::{refusal::Reason, Answer, AppState};
 
@@ -19,9 +22,22 @@ const LONGEST: usize = 1000;
 #[derive(Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SavedReplies {
-    /// 말들. 하나가 1자에서 1000자다.
-    #[schema(max_items = 20)]
+    /// 말들.
+    #[schema(schema_with = told)]
     pub texts: Vec<String>,
+}
+
+/// How the document tells [`SavedReplies`]: the macro has no words for the length of each.
+fn told() -> Array {
+    let each = ObjectBuilder::new()
+        .schema_type(Type::String)
+        .min_length(Some(1))
+        .max_length(Some(LONGEST));
+    ArrayBuilder::new()
+        .items(each)
+        .max_items(Some(MOST))
+        .description(Some("말들."))
+        .build()
 }
 
 /// `new` as it is kept: each trimmed, something and not too much.
