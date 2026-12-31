@@ -654,6 +654,17 @@ async fn rows_that_cannot_be_right_change_nothing() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_run_is_called_by_letters_and_digits_alone() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    for name in ["", "0a-1", "0a/0b", "하나"] {
+        let held = lane.writer(name).held(EDITION, LAND).await;
+        assert!(held.is_err(), "{name}");
+    }
+    assert!(lane.writer("0a1B").held(EDITION, LAND).await.is_ok());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_pointer_of_another_shape_is_left_alone() -> anyhow::Result<()> {
     let lane = Lane::new()?;
     lane.first(&lands(1, 5)).await?;
@@ -891,5 +902,157 @@ async fn rows_that_are_no_places_are_the_whole_nations() -> anyhow::Result<()> {
         .collect();
     assert_eq!((held.list.files().len(), starts.len()), (16, 16));
     assert!(held.built("numbers", "00").is_some());
+    Ok(())
+}
+
+const MAP: &str = "map";
+
+/// Whole files of the map: a folder of a run's with a file of each key.
+fn cells(lane: &Lane, whole: bool, files: &[(&str, &str)], snapshot: i64) -> anyhow::Result<Part> {
+    let folder = TempDir::new_in(lane.files.path())?.keep();
+    for (key, text) in files {
+        std::fs::write(folder.join(key), text)?;
+    }
+    Ok(Part {
+        section: MAP.to_owned(),
+        whole,
+        rows: folder,
+        built: built(snapshot),
+    })
+}
+
+/// One run that gives whole files of the map under the keys that begin with `under`.
+async fn give(lane: &Lane, run: &str, under: &str, part: Part) -> anyhow::Result<Written> {
+    let writer = lane.writer(run);
+    let held = writer.held(EDITION, MAP).await?;
+    let source = Section::default();
+    writer.files(&held, under, &source, part).await
+}
+
+/// What the map holds now.
+async fn map(lane: &Lane) -> anyhow::Result<Held> {
+    lane.writer("look").held(EDITION, MAP).await
+}
+
+#[tokio::test]
+async fn whole_files_lie_under_their_keys_as_they_were_given() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let given = [("870-396", "one"), ("870-397", "another one")];
+    let part = cells(&lane, true, &given, 1)?;
+    let written = give(&lane, "first", "", part).await?;
+
+    assert_eq!((written.files, written.bytes), (2, 14));
+    let held = map(&lane).await?;
+    let lines = held.list.files();
+    assert_eq!(lines.len(), 2);
+    for ((key, text), line) in given.iter().zip(lines) {
+        assert_eq!([&line.first_key, &line.last_key], [key, key]);
+        assert_eq!(line.bytes, u64::try_from(text.len())?);
+        let objects = lane.shelf.objects.lock().await;
+        let object = objects.get(&file_key(MAP, &line.name)).cloned();
+        drop(objects);
+        assert_eq!(object.context("no such file")?, *text);
+    }
+    let built = held.built(MAP, "00").context("nothing was built")?;
+    assert_eq!((built.places, built.tables["silver.rows"]), (2, 1));
+
+    lane.shelf.put_since().await;
+    let part = cells(&lane, true, &given, 1)?;
+    let written = give(&lane, "second", "", part).await?;
+    assert_eq!((written.files, written.bytes), (0, 0));
+    assert!(
+        lane.shelf.put_since().await.is_empty(),
+        "the same files again change nothing"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn whole_files_changed_many_times_are_those_given_at_once() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let first = [("a", "1"), ("b", "1"), ("c", "1")];
+    give(&lane, "r", "", cells(&lane, true, &first, 1)?).await?;
+    let rounds: [(&[(&str, &str)], usize); 3] = [
+        (&[("b", "2"), ("d", "2")], 2),
+        (&[("a", ""), ("d", "3"), ("never there", "")], 1),
+        (&[("a", "1"), ("b", "2"), ("c", "")], 1),
+    ];
+    for (round, (changed, files)) in (2..).zip(rounds) {
+        let part = cells(&lane, false, changed, round)?;
+        let written = give(&lane, "r", "", part).await?;
+        assert_eq!(written.files, files, "round {round}");
+        lane.shelf.clear().await?;
+    }
+
+    let at_once = Lane::new()?;
+    let last = [("a", "1"), ("b", "2"), ("d", "3")];
+    let written = give(&at_once, "r", "", cells(&at_once, true, &last, 4)?).await?;
+    assert_eq!(written.places, [(MAP.to_owned(), 3)].into());
+    assert_eq!(
+        map(&lane).await?.name,
+        map(&at_once).await?.name,
+        "the lists' texts are the same"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn whole_files_under_another_start_stay() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let here = give(&lane, "one", HERE, cells(&lane, true, &[("99", "1")], 1)?);
+    let there = give(
+        &lane,
+        "other",
+        THERE,
+        cells(&lane, true, &[("98", "1")], 1)?,
+    );
+    let (here, there) = tokio::join!(here, there);
+    assert_eq!((here?.files, there?.files), (1, 1));
+
+    let part = cells(&lane, true, &[("99-2", "2")], 2)?;
+    give(&lane, "later", HERE, part).await?;
+
+    let held = map(&lane).await?;
+    let keys: Vec<&str> = held
+        .list
+        .files()
+        .iter()
+        .map(|line| line.first_key.as_str())
+        .collect();
+    assert_eq!(keys, ["98", "99-2"]);
+    let read_at = |sido| Some(held.built(MAP, sido)?.tables["silver.rows"]);
+    assert_eq!((read_at(THERE), read_at(HERE)), (Some(1), Some(2)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn whole_files_that_cannot_be_right_change_nothing() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    give(&lane, "first", HERE, cells(&lane, true, &[("99", "1")], 1)?).await?;
+    let pointer = lane.shelf.pointer().await?;
+
+    let nowhere = Part {
+        rows: lane.files.path().join("nowhere"),
+        ..cells(&lane, true, &[], 2)?
+    };
+    let nested = cells(&lane, true, &[("99", "2")], 2)?;
+    std::fs::create_dir(nested.rows.join("99-2"))?;
+    for (why, under, part) in [
+        (
+            "a key of another start",
+            HERE,
+            cells(&lane, true, &[("98", "2")], 2)?,
+        ),
+        (
+            "changes of what was never given whole",
+            THERE,
+            cells(&lane, false, &[("98", "2")], 2)?,
+        ),
+        ("no folder", HERE, nowhere),
+        ("a folder in the folder", HERE, nested),
+    ] {
+        assert!(give(&lane, "second", under, part).await.is_err(), "{why}");
+        assert_eq!(lane.shelf.pointer().await?, pointer, "{why}");
+    }
     Ok(())
 }

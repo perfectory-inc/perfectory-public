@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::ops::Range;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -79,6 +80,10 @@ impl write::Store for Arc<Shelf> {
         self.puts.lock().await.push(key.to_owned());
         self.objects.lock().await.insert(key.to_owned(), bytes);
         Ok(())
+    }
+
+    async fn put_file(&self, key: &str, path: &Path) -> anyhow::Result<()> {
+        write::Store::put(self, key, std::fs::read(path)?.into()).await
     }
 
     async fn pointer(&self) -> anyhow::Result<Option<(Bytes, String)>> {
