@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 의뢰하기 전에 보이는 것: 요율과 의뢰를 받는 중개법인의 법정 표시. 화면은 신청 칸보다 먼저 이것을 읽는다. */
+        /** 의뢰하기 전에 보이는 것: 요율과 그 조건, 누가 연락처를 보는지, 의뢰를 받는 중개법인의 법정 표시. 화면은 신청 칸보다 먼저 이것을 읽는다. */
         get: operations["dealNotice"];
         put?: never;
         post?: never;
@@ -2631,6 +2631,33 @@ export interface components {
          * @enum {string}
          */
         DealAgain: "brokerage_changed" | "terms_changed";
+        /** @description 회원이 동의한 한 번: 그때 읽은 판과 그 글 그대로. */
+        DealAgreed: {
+            /**
+             * Format: date-time
+             * @description 동의한 때.
+             */
+            at: string;
+            /**
+             * Format: double
+             * @description 그 판의 요율: 거래금액의 몇 퍼센트인가.
+             */
+            fee_percent: number;
+            /**
+             * Format: uuid
+             * @description 중개를 맡긴 직거래 매물. 의뢰 전체에 한 동의면 null.
+             */
+            listing_id: string | null;
+            /**
+             * Format: int32
+             * @description 읽은 판(`GET /v1/deal-notice` 의 `version`).
+             */
+            notice_version: number;
+            /** @description 그 판의 글. */
+            terms: components["schemas"]["DealTerms"];
+            /** @description 정보를 넘기는 데 동의한 약관의 판. 전문은 `GET /v1/terms/versions` 의 같은 `terms_id`. */
+            terms_id: string;
+        };
         /** @description 다시 동의하기. */
         DealAgreement: {
             /**
@@ -2913,11 +2940,40 @@ export interface components {
              * @description 판. 의뢰할 때 `notice_version` 으로 그대로 보낸다. 요율, 중개법인, 화면의 문구 가운데 하나라도 바뀌면 새 판이다.
              */
             version: number;
+            /** @description 화면에 보일 글: 중개보수의 조건과 누가 이름과 연락처를 보는지. 화면은 옮기기만 한다. */
+            words: components["schemas"]["DealNoticeWords"];
         };
         /** @description 의뢰를 지금 받는가. */
         DealNoticeNow: {
             notice: null | components["schemas"]["DealNotice"];
         };
+        /** @description 한 판의 글 전부. 요율이 이미 들어 있어 그대로 보이면 된다. */
+        DealNoticeWords: {
+            /** @description 공장 찾기 도움받기(사는 의뢰). */
+            buy: components["schemas"]["DealTerms"];
+            /** @description 직거래 매물에 직접 연락할 때 내는 것. */
+            direct_fee: string;
+            /** @description 직거래 매물의 중개를 맡길 때 내는 것. */
+            entrust_fee: string;
+            /** @description 직거래 매물 하나의 중개 맡기기(사는 의뢰). */
+            one: components["schemas"]["DealTerms"];
+            /** @description 중개 맡기기(파는 의뢰). */
+            sell: components["schemas"]["DealTerms"];
+            /** @description 팔 곳을 맡길 때 내는 것. */
+            sell_fee: string;
+        };
+        /** @description 중개보수의 조건 하나. */
+        DealPoint: {
+            /** @description 무엇에 관한 것인가. */
+            code: components["schemas"]["DealPointCode"];
+            /** @description 글. */
+            text: string;
+        };
+        /**
+         * @description 중개보수의 조건.
+         * @enum {string}
+         */
+        DealPointCode: "only_introduced" | "known_before" | "direct_is_free" | "others_too" | "no_deal_no_fee";
         /**
          * @description 무엇을 하려고 하는 의뢰인가. 앞의 넷은 사는 의뢰, 뒤의 둘은 파는 의뢰다.
          * @enum {string}
@@ -3000,12 +3056,16 @@ export interface components {
         };
         /** @description 나의 의뢰 하나와 받은 매물들. */
         DealRequestDetail: {
+            /** @description 언제 어느 판에 동의했고 그때 읽은 글이 무엇이었나, 새것부터. */
+            agreements: components["schemas"]["DealAgreed"][];
             /** @description 받은 매물과 중개를 맡긴 매물들, 새것부터. */
             listings: components["schemas"]["DealListing"][];
             /** @description 담당자에게 한 말. */
             note: string | null;
             /** @description 의뢰. */
             request: components["schemas"]["DealRequest"];
+            /** @description 지금 누가 이름과 연락처나 조건을 보나. 끝난 의뢰면 비어 있다. */
+            seen_by: components["schemas"]["SeenBy"][];
         };
         /** @description 매물 보내기. */
         DealSend: {
@@ -3059,6 +3119,19 @@ export interface components {
             recorded_at: string;
             /** @description 메모, 또는 그때 회원이 담당자에게 한 말. `note` 와 같은 때 null. */
             words: string | null;
+        };
+        /** @description 의뢰하기 전에 읽는 것: 중개보수를 언제 누가 내는지와 누가 이름과 연락처를 보는지. */
+        DealTerms: {
+            /** @description 얼마를 언제 내나. */
+            fee: string;
+            /** @description 의뢰하는 단추 위에 적는 한 줄. */
+            line: string;
+            /** @description 조건들. */
+            points: components["schemas"]["DealPoint"][];
+            /** @description 누가 회원의 이름과 연락처를 보나. */
+            seen_by: components["schemas"]["SeenBy"][];
+            /** @description 그 아래에 푸는 말. */
+            what: string;
         };
         /** @description 담당자가 하는 일. */
         DealWork: {
@@ -4475,6 +4548,20 @@ export interface components {
             /** @description 말들. 하나가 1자에서 1000자다. */
             texts: string[];
         };
+        /** @description 회원의 이름과 연락처, 또는 조건을 보는 사람들. */
+        SeenBy: {
+            /** @description 누구인가. */
+            code: components["schemas"]["SeenByCode"];
+            /** @description 그 아래에 푸는 말. */
+            note: string | null;
+            /** @description 글. */
+            text: string;
+        };
+        /**
+         * @description 누가 보나.
+         * @enum {string}
+         */
+        SeenByCode: "staff" | "offices_may_be_asked" | "offices_told";
         /** @description 외부 로그인 끝. */
         SignInFinish: {
             /** @description Zitadel 의 로그인 요청(auth request) id. */
@@ -5159,7 +5246,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 지금 요율과 중개법인. 아직 의뢰를 받지 않으면 null. */
+            /** @description 지금 요율과 중개법인과 글. 아직 의뢰를 받지 않으면 null. */
             200: {
                 headers: {
                     [name: string]: unknown;

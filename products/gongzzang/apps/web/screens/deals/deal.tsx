@@ -312,7 +312,8 @@ function Waits({
   readonly onStop: () => void;
 }) {
   const t = useTranslations("deals.deal");
-  if (again) return notice ? <Again id={request_id} side={side} why={again} notice={notice} /> : null;
+  if (again)
+    return notice ? <Again id={request_id} side={side} why={again} notice={notice} /> : null;
   if (!resting && !asked_at) return null;
   return (
     <Stack gap="8">
