@@ -34,11 +34,6 @@ export const env = {
     process.env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL,
     "by_pnu_lanes.unit-price",
   ),
-  // The edit store's public overlay of admin polygon edits not yet baked into the tiles.
-  NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: servedAt(
-    process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
-    "map_edit_gateway",
-  ),
   // The API platform's edge Worker: the listings.
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: servedAt(
     process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,

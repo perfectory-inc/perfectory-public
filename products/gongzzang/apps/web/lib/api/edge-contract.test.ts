@@ -7,7 +7,6 @@ import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/fac
 import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
 import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
-import { MAP_EDIT_OVERLAY_UNITS, mapEditOverlayUrl } from "@/lib/map/map-edit-overlay";
 import {
   displayWidths,
   mediaFileSrc,
@@ -127,17 +126,6 @@ describe("the web reads what the foundation publishes", () => {
     expect(PNU_PATTERN.source).toBe(`^${contract.pattern}$`);
   });
 
-  // The map polls the edit overlay of every unit staff can edit, and only those
-  // (parcel geometry takes none).
-  it("polls the edit overlay of exactly the units the edit store takes edits for", () => {
-    expect([...MAP_EDIT_OVERLAY_UNITS].sort()).toEqual(
-      Object.entries(connections.map_edit_gateway.units)
-        .filter(([, unit]) => (unit as { editable?: boolean }).editable === true)
-        .map(([name]) => name)
-        .sort(),
-    );
-  });
-
   it("reads the industrial-complex documents where the contract puts them, on the profile edge", () => {
     const documents = connections.industrial_complex_documents;
     expect(COMPLEX_INDEX_PATH).toBe(documents.index_object);
@@ -149,22 +137,16 @@ describe("the web reads what the foundation publishes", () => {
     );
   });
 
-  it("reads each by-PNU edge, the edit overlay and the media on its gateway's host", () => {
+  it("reads each by-PNU edge on its gateway's host", () => {
     expect(new URL(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).host).toBe(
       connections.parcel_by_pnu_gateway.public_hostname,
     );
     expect(new URL(env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL).host).toBe(
       connections.building_by_pnu_gateway.public_hostname,
     );
-    expect(new URL(env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL).host).toBe(
-      connections.map_edit_gateway.public_hostname,
-    );
     // The by-PNU readers write these prefixes, a kind inserted before by-pnu (by_pnu_lane_rule).
     expect(connections.parcel_by_pnu_gateway.request_path.prefix).toBe("/v1/parcels/by-pnu/");
     expect(connections.building_by_pnu_gateway.request_path.prefix).toBe("/v1/buildings/by-pnu/");
-    expect(mapEditOverlayUrl("https://edge.example", "complex")).toBe(
-      `https://edge.example${connections.map_edit_gateway.request_path.prefix}/overlay/complex`,
-    );
   });
 
   it("accepts the building document version the publisher writes", () => {

@@ -18,18 +18,9 @@ import {
   nearestListing,
 } from "@/lib/map/listing-points";
 import {
-  applyMapEditOverlay,
-  fetchMapEditOverlay,
-  MAP_EDIT_OVERLAY_UNITS,
-  type MapEditOverlay,
-  mapEditOverlayFillLayerId,
-  registerMapEditOverlayLayers,
-} from "@/lib/map/map-edit-overlay";
-import {
   fetchVectorTileRuntimeManifest,
   type VectorTileRuntimeManifest,
 } from "@/lib/map/vector-tile-manifest";
-import { env } from "@/lib/public-env";
 
 export type MapboxGLLike = {
   addSource?: (id: string, src: Record<string, unknown>) => void;
@@ -99,10 +90,6 @@ export async function setupMapboxRuntime(
   registerListingClick(mb, onListingClick);
   pointAtListings(map, mb);
   if (isCancelled()) return;
-  for (const unit of MAP_EDIT_OVERLAY_UNITS) {
-    const stopMapEditOverlay = startMapEditOverlay(mb, unit);
-    if (stopMapEditOverlay) cleanups.push(stopMapEditOverlay);
-  }
   if (runtimeManifest) {
     let activeRuntimeManifest = runtimeManifest;
     const stopRuntimeManifestPolling = startFoundationVectorManifestPolling({
@@ -317,8 +304,7 @@ function setupAdminLayers(mb: MapboxLayerApi, runtimeManifest: VectorTileRuntime
       logMapLayerUnavailable("admin");
       return;
     }
-    const registered = registerFoundationVectorRuntimeUnit(mb, runtimeManifest, "admin");
-    if (registered.length > 0) registerMapEditOverlayLayers(mb, "admin");
+    registerFoundationVectorRuntimeUnit(mb, runtimeManifest, "admin");
   } catch (err) {
     logMapLayerFailure("admin-fill", err, { kind: "optional", source: "admin" });
   }
@@ -359,10 +345,7 @@ function setupComplexLayers(
       return;
     }
     const registered = registerFoundationVectorRuntimeUnit(mb, runtimeManifest, "complex");
-    if (registered.length > 0) {
-      registerMapEditOverlayLayers(mb, "complex");
-      registerComplexClick(mb, onComplexClick);
-    }
+    if (registered.length > 0) registerComplexClick(mb, onComplexClick);
   } catch (err) {
     logMapLayerFailure("complex-fill", err, { kind: "optional", source: "complex" });
   }
@@ -392,52 +375,10 @@ export function registerComplexClick(mb: MapboxGLLike, onComplexClick: OnPress):
     if (typeof id === "string" && id.length > 0) onComplexClick(id, evt.lngLat);
   };
   for (const layerId of fillsOf(mb, "complex")) mb.on("click", layerId, handler);
-  // An edited complex is drawn from the edit overlay while its base polygon is hidden, so the same
-  // click must work there too.
-  if (mb.getLayer?.(mapEditOverlayFillLayerId("complex"))) {
-    mb.on("click", mapEditOverlayFillLayerId("complex"), handler);
-  }
 }
 
 /** How often an open map looks for new tiles, which are published a few times a day. */
 const TILE_MANIFEST_POLL_INTERVAL_MS = 60_000;
-
-/** How often customers' maps look for new admin edits (initial value). */
-export const MAP_EDIT_OVERLAY_POLL_INTERVAL_MS = 30_000;
-
-/**
- * Keeps the unit's edit overlay current. Returns the stop function, or nothing when the unit's
- * edit layers were never added (the base unit is not on the map).
- *
- * A failed read keeps the overlay last drawn: those edits are still pending and still true. Before
- * the first successful read the map shows the base tiles alone.
- */
-export function startMapEditOverlay(
-  mb: MapboxGLLike,
-  unit: string,
-  baseUrl: string = env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
-  fetcher: typeof fetch = fetch,
-): (() => void) | undefined {
-  if (!mb.getLayer?.(mapEditOverlayFillLayerId(unit))) return undefined;
-  return startFoundationVectorManifestPolling<MapEditOverlay>({
-    intervalMs: MAP_EDIT_OVERLAY_POLL_INTERVAL_MS,
-    fetchManifest: (signal, previous, etag) =>
-      fetchMapEditOverlay(fetcher, baseUrl, unit, {
-        signal,
-        ...(previous ? { previous } : {}),
-        ...(etag ? { etag } : {}),
-      }),
-    onManifest: (overlay) => {
-      try {
-        applyMapEditOverlay(mb, overlay);
-      } catch (error) {
-        logMapLayerFailure("map-edit-overlay-apply", error, { kind: "optional", source: unit });
-      }
-    },
-    onError: (error) =>
-      logMapLayerFailure("map-edit-overlay-poll", error, { kind: "optional", source: unit }),
-  });
-}
 
 function aMoreSpecificLayerOwnsTheClick(mb: MapboxGLLike, point: unknown): boolean {
   const layers = COMPLEX_CLICK_YIELDS_TO_UNITS.flatMap((unit) =>

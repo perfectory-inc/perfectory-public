@@ -15,8 +15,7 @@ type RefreshMapboxBridge = {
 /**
  * Retargets only units whose serving generation or tile URL changed. The source id remains stable for
  * dynamic PostGIS; static sources are immutable URLs, and a new patch over the same static release
- * keeps its serving generation and moves its URL to the patch (`/p<N>/`). Unfolded admin edits are not a tile source: they
- * arrive through the separate map edit overlay (`map-edit-overlay.ts`).
+ * keeps its serving generation and moves its URL to the patch (`/p<N>/`).
  */
 export function refreshFoundationVectorSources(
   mapbox: RefreshMapboxBridge,
@@ -56,8 +55,6 @@ export function refreshFoundationVectorSources(
 /**
  * Creates an abortable poll loop with one in-flight request and bounded backoff. A hidden tab asks
  * nothing, and asks at once when it is shown again.
- *
- * Generic over what is polled so the map edit overlay reuses the same loop instead of a second copy.
  */
 export function startFoundationVectorManifestPolling<T = VectorTileRuntimeManifest>(options: {
   fetchManifest: (
