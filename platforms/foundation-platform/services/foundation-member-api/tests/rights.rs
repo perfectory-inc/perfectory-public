@@ -41,7 +41,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_listing buyer_wants(conditions)",
                 "foundation_listing deal_brokerage(organization_id)",
                 "foundation_listing may_entrust(listing_id member_id organization_id request_id)",
-                "foundation_listing member(left_at member_id suspended_until version zitadel_sub)",
+                "foundation_listing member(member_id suspended_until)",
                 "foundation_listing membership_current(joined_at kind member_id organization_id role)",
                 "foundation_listing office_lead(lead_id open organization_id)",
                 "foundation_listing organization_open(organization_id)",

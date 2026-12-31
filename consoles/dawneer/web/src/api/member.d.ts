@@ -3787,8 +3787,6 @@ export interface components {
             ask_first: null | components["schemas"]["AskFirst"];
             /** @description 사업자나 중개사무소를 인증할 때 내는 서류. 누구에게나 같다. */
             claim_papers: components["schemas"]["ClaimPapers"];
-            /** @description 본인인증을 가졌다. 옛 공짱에서 본인인증 없이 가져온 회원은 다음 로그인 때 한 번 받는다. 회원이 아니면 false. */
-            identity_verified: boolean;
             /**
              * Format: date-time
              * @description 탈퇴한 회원이 이 때까지 본인확인을 하고 돌아올 수 있다. 탈퇴하지 않았으면 null.

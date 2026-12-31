@@ -64,9 +64,8 @@ class StaffPlaneOnAws(unittest.TestCase):
         key = '{ name = "FOUNDATION_PLATFORM_STAFF_DIRECTORY", valueFrom = aws_ssm_parameter.identity_staff_rights.arn }'
         self.assertEqual([key in container(name) for name in ("api", "console")], [True, False])
         self.assertIn('{ name = "FOUNDATION_PLATFORM_ZITADEL_INTERNAL_URL", value = local.identity_internal_url }', container("api"))
-        # The former identity service's database and secret are nobody's here; the release before still reads them.
-        for name in ("api", "console"):
-            self.assertNotRegex(container(name), "identity_(database|audit_reader)")
+        # The former identity service's database is nobody's here.
+        self.assertNotIn("identity_database", json.dumps(body("data.aws_iam_policy_document.staff_execution")))
 
     def test_the_console_s_client_is_a_top_level_key_of_the_identity_results(self) -> None:
         # ECS takes a secret's JSON key by its top-level name only.

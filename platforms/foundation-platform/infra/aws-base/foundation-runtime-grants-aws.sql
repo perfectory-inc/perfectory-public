@@ -67,8 +67,8 @@ GRANT SELECT ON TABLE listing.entrusted, listing.entrusted_by TO foundation_list
 -- at each request, by id. No name, contact or registration number.
 GRANT USAGE ON SCHEMA member TO foundation_listing;
 GRANT SELECT (zitadel_sub, member_id, standing) ON TABLE member.signed_in TO foundation_listing;
--- Of the row itself, how one member stands for a reviewer; and what the release before this one asks a sign-in by.
-GRANT SELECT (member_id, zitadel_sub, version, left_at, suspended_until) ON TABLE member.member TO foundation_listing;
+-- Of the row itself, how one member stands for a reviewer.
+GRANT SELECT (member_id, suspended_until) ON TABLE member.member TO foundation_listing;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing;
 GRANT SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current TO foundation_listing;
 GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_listing;
