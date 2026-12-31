@@ -1,8 +1,9 @@
-"""The pause is one contract flag (dagster.automation.paused, instigators.py) of what collects or builds data: each
-schedule and each sensor with a target starts STOPPED while it holds and RUNNING once it is lowered. A job that keeps the
-platform itself (JOB_SENSORS) starts either way unless its own `paused` holds it; an alarm, an observer or a sweep starts
-no run and runs either way. What failing this prevents: the audit chain and the members' erasure stopped with the lanes
-for as long as the national run has no date (2026-12-23). foundation_dagster/lanes.py loaded as test_dagster_aws_collectors loads it; skips without Dagster."""
+"""The pause is one contract flag (dagster.automation.paused, instigators.py) of what builds data: each schedule and each
+sensor with a target starts STOPPED while it holds and RUNNING once it is lowered. What asks a provider and what keeps the
+platform itself (collectors.unheld) start either way unless their own `paused` holds them; an alarm, an observer or a
+sweep starts no run and runs either way. What failing this prevents: with the lanes stopped, the audit chain and the
+members' erasure stood still (2026-12-23), and a week of sale results a court shows for seven days was never read
+(2026-12-19..31). foundation_dagster/lanes.py loaded as test_dagster_aws_collectors loads it; skips without Dagster."""
 
 import unittest
 
@@ -31,9 +32,9 @@ class ThePauseIsOneFlag(unittest.TestCase):
             starts = [*repository.schedule_defs,
                       *(each for each in repository.sensor_defs if each.targets or each.asset_selection is not None)]
             others = [each for each in repository.sensor_defs if each not in starts]
-            jobs = {each.name: each.default_status.value for each in starts if each.name in collectors.JOB_SENSORS}
-            self.assertEqual(jobs, {name: status if name == "member_standing_automation" else "RUNNING"
-                                    for name in collectors.JOB_SENSORS})
+            unheld = collectors.unheld(collect_lane)
+            jobs = {each.name: each.default_status.value for each in starts if each.name in unheld}
+            self.assertEqual(jobs, {name: status if name == "member_standing_automation" else "RUNNING" for name in unheld})
             starts = [each for each in starts if each.name not in jobs]
             self.assertTrue(starts and others)
             self.assertEqual({each.default_status.value for each in starts}, {status}, paused)
