@@ -771,8 +771,10 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertNotRegex(prod_check.lanes_unproven.QUERY.lower(), r"mutation|subscription")
 
     def launch(self, args, going=(), holders=1, answer=None, today=(), tagged=True, platform=None, version="v2", jobs=(), held=(), waited=(),
-               added="AddDynamicPartitionSuccess", failed=()):
-        sent = []
+               added="AddDynamicPartitionSuccess", failed=(), unlisted=0, refused=(), after=None, slept=None):
+        """The first `unlisted` listings come back empty and `refused` answers come before `answer`; `after` is what goes
+        once a launch was sent."""
+        sent, refused = [], list(refused)
 
         def urlopen(request, timeout):
             payload = json.loads(request.data)
@@ -780,6 +782,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             if payload["query"] == prod_check.RUNS_QUERY:
                 asked = payload["variables"]["filter"]
                 found = failed if "runIds" in asked else today if "tags" in asked else going
+                if after is not None and any("params" in each["variables"] for each in sent):
+                    found = after
                 return Answer(json.dumps({"data": {"runsOrError": {"__typename": "Runs", "results": list(found)}}}).encode())
             if payload["query"] == prod_check.RECORDED_QUERY:
                 asked = payload["variables"]["run"]
@@ -796,14 +800,16 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
+                if sum(each["query"] == prod_check.JOBS_QUERY for each in sent) <= unlisted:
+                    nodes = []
                 return Answer(json.dumps({"data": {"repositoriesOrError": {"__typename": "RepositoryConnection", "nodes": nodes}}}).encode())
             if payload["query"] == prod_check.ADD_PARTITION_MUTATION:
                 return Answer(json.dumps({"data": {"addDynamicPartition": {"__typename": added}}}).encode())
             field = "launchRunReexecution" if payload["query"] == prod_check.RELAUNCH_MUTATION else "launchRun"
-            return Answer(json.dumps({"data": {field: answer or {"__typename": "LaunchRunSuccess", "run": {
+            return Answer(json.dumps({"data": {field: refused.pop(0) if refused else answer or {"__typename": "LaunchRunSuccess", "run": {
                 "runId": "r9", "jobName": "lineage_stewardship_job", "status": "QUEUED"}}}}).encode())
 
-        code, lines = run(["launch-run", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, platform=platform)
+        code, lines = run(["launch-run", json.dumps(args)], clients={"ecs": Ecs()}, urlopen=urlopen, platform=platform, slept=slept)
         return code, lines, sent
 
     def test_launch_run_launches_a_listed_lane_for_one_sido_with_its_reason(self):
@@ -832,6 +838,34 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for text in (prod_check.RUNS_QUERY, prod_check.JOBS_QUERY, prod_check.STALE_QUERY):
             self.assertNotRegex(text.lower(), r"mutation|subscription")
         self.assertEqual(prod_check.LAUNCH_MUTATION.lower().count("mutation"), 1)
+
+    def test_a_launch_waits_for_a_code_server_that_is_away_and_never_launches_twice(self):
+        args = {"lane": "lineage_stewardship", "sido": "36", "reason": "pairing shadow"}
+        gone = {"__typename": "PythonError", "message": "dagster._core.errors.DagsterUserCodeUnreachableError: Could not reach "
+                                                        "user code server. gRPC Error code: UNAVAILABLE"}
+        standing = [{"runId": "r8", "jobName": "lineage_stewardship_job", "status": "QUEUED"}]
+
+        def launches(**case):
+            naps = []
+            code, lines, sent = self.launch(args, slept=naps, **case)
+            return code, lines, sum(each["query"] == prod_check.LAUNCH_MUTATION for each in sent), sum(naps)
+
+        code, lines, asked, waited = launches(unlisted=2, refused=[gone])
+        self.assertEqual((code, lines[0]["run"], len(lines), asked, waited), (0, "r9", 2, 2, 45))
+        # The run stands in spite of the answer: it is not launched again.
+        code, lines, asked, _ = launches(refused=[gone], after=standing)
+        self.assertEqual((code, asked), (prod_check.REFUSED, 1))
+        self.assertIn("already has run r8", lines[-1]["refused"])
+        # Three minutes and no more.
+        code, _, asked, waited = launches(unlisted=99)
+        self.assertEqual((code, asked, waited), (prod_check.FAILED, 0, 180))
+        # An answer with a reason ends it at once.
+        for case, end in (({"going": standing}, prod_check.REFUSED), ({"holders": 2}, prod_check.FAILED),
+                          ({"answer": {"__typename": "RunConfigValidationInvalid", "errors": []}}, prod_check.FAILED),
+                          ({"answer": {"__typename": "PythonError", "message": "boom"}}, prod_check.FAILED)):
+            code, _, asked, waited = launches(**case)
+            self.assertEqual((code, waited), (end, 0), case)
+            self.assertLessEqual(asked, 1, case)
 
     def test_a_failed_run_of_the_approved_plan_runs_once_more_with_what_its_job_has_now(self):
         # 2026-12-29: the plan asks for a lane once and nobody reaches Dagster's own screen, so a failed run ended the plan.
