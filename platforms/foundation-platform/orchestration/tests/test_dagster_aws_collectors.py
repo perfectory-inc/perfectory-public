@@ -1454,9 +1454,9 @@ print("foundation-job-outcome changed")
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class FilesAreTheLanesPartitions(unittest.TestCase):
     """Replacing the JobBus's lease and attempts: a lane with `files` adds its
-    plan's provider files as dynamic partitions at its beat, on_missing() starts one run of the new ones, the run
+    plan's provider files as dynamic partitions at its beat, LACKING starts one run of the new ones, the run
     records each file as its partition with its Bronze object and fails for a failed file after it recorded the
-    others, and Dagster's run retries run it again."""
+    others, and every later plan asks for what is lacking still."""
 
     JOB = "building_register_titles_collect"
 
@@ -1472,7 +1472,7 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         key = dagster.AssetKey(["collect", self.JOB, "files"])
         self.assertEqual(files.partitions_def, dagster.DynamicPartitionsDefinition(name=f"{self.JOB}_files"))
         self.assertEqual(files.backfill_policy, dagster.BackfillPolicy.single_run())
-        self.assertEqual(files.specs_by_key[key].automation_condition.get_label(), "on_missing")
+        self.assertEqual(files.specs_by_key[key].automation_condition, module.LACKING)
         self.assertEqual({dep.asset_key for dep in files.specs_by_key[key].deps}, {dagster.AssetKey(["collect", self.JOB])})
         # The lane's pool: the plan run and a files run of the lane never run at once.
         self.assertEqual(files.node_def.pool, collect_lane.pool(self.JOB, lane))
@@ -1527,37 +1527,49 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         self.assertEqual(third_version, second.run_id, "no new file: the version stays")
         self.assertNotEqual(first_version, second_version)
 
-    def test_a_run_records_each_file_and_fails_for_a_failed_one_after_the_others(self):
+    LANDED = {"F1": {"status": "succeeded", "object_key": "bronze/x/F1.zip", "size_bytes": 9, "checksum_sha256": "c1"},
+              "F2": {"status": "skipped_existing", "object_key": "bronze/x/F2.zip", "size_bytes": 8, "checksum_sha256": "c2"}}
+
+    def receive(self, others):
+        """A run of F1, F2 and `others` ({file: what its command reports}): (its result, the module, the instance, the
+        state of each file that is a partition after it)."""
         module, collect_lane = load()
         instance = dagster.DagsterInstance.ephemeral()
-        instance.add_dynamic_partitions(f"{self.JOB}_files", ["F1", "F2", "F3"])
-        asked = {}
-        summary = {"files": {
-            "F1": {"status": "succeeded", "object_key": "bronze/x/F1.zip", "size_bytes": 9, "checksum_sha256": "c1"},
-            "F2": {"status": "skipped_existing", "object_key": "bronze/x/F2.zip", "size_bytes": 8,
-                   "checksum_sha256": "c2"},
-            "F3": {"status": "failed", "error": "provider 500"}}, "measured": {"failed": 0}}
+        reported = {**self.LANDED, **others}
+        instance.add_dynamic_partitions(f"{self.JOB}_files", list(reported))
 
         def collect(*args, files=None, **kwargs):
-            asked["files"] = files
+            self.assertEqual(files, list(reported))
             return {"outcome": "changed", "state_read": None, "state_written": None, "seconds": 1.0,
-                    "report": collect_lane.Report(outcome="changed", summary=summary)}
+                    "report": collect_lane.Report(outcome="changed", summary={"files": reported, "measured": {"failed": 0}})}
 
         files = self.definition(module, f"{self.JOB}_files")
         with mock.patch.object(collect_lane, "collect", collect), fake_boto3():
             result = dagster.materialize([files], instance=instance, raise_on_error=False,
                                          tags={"dagster/asset_partition_range_start": "F1",
-                                               "dagster/asset_partition_range_end": "F3"})
+                                               "dagster/asset_partition_range_end": list(reported)[-1]})
+        status = instance.get_status_by_partition(module.files_key(self.JOB), instance.get_dynamic_partitions(
+            f"{self.JOB}_files"), files.partitions_def)
+        return result, module, instance, {file: value and value.value for file, value in status.items()}
+
+    def test_a_run_records_each_file_and_fails_for_a_failed_one_after_the_others(self):
+        result, module, instance, status = self.receive({"F3": {"status": "failed", "error": "provider 500"}})
         self.assertFalse(result.success)
-        self.assertEqual(asked["files"], ["F1", "F2", "F3"])
-        key = dagster.AssetKey(["collect", self.JOB, "files"])
-        status = instance.get_status_by_partition(key, ["F1", "F2", "F3"], files.partitions_def)
-        self.assertEqual({file: value.value for file, value in status.items()},
-                         {"F1": "MATERIALIZED", "F2": "MATERIALIZED", "F3": "FAILED"})
+        self.assertEqual(status, {"F1": "MATERIALIZED", "F2": "MATERIALIZED", "F3": "FAILED"})
         versions = {record.partition_key: record.asset_materialization.tags["dagster/data_version"]
-                    for record in instance.fetch_materializations(dagster.AssetRecordsFilter(asset_key=key), limit=5).records}
-        expected = module.files_version({"F1": summary["files"]["F1"], "F2": summary["files"]["F2"]}).value
+                    for record in instance.fetch_materializations(
+                        dagster.AssetRecordsFilter(asset_key=module.files_key(self.JOB)), limit=5).records}
+        expected = module.files_version(self.LANDED).value
         self.assertEqual(versions, {"F1": expected, "F2": expected}, "the files that landed, at their checksums' digest")
+
+    def test_a_file_its_provider_took_down_is_no_partition_once_nothing_is_left_to_retry(self):
+        gone = {"F3": {"status": "unlisted"}}
+        result, _, _, status = self.receive(gone)
+        self.assertTrue(result.success)
+        self.assertEqual(status, {"F1": "MATERIALIZED", "F2": "MATERIALIZED"})
+        result, _, _, status = self.receive({**gone, "F4": {"status": "failed", "error": "provider 500"}})
+        self.assertFalse(result.success)
+        self.assertEqual(set(status), {"F1", "F2", "F3", "F4"}, "a retry reads the range by its two ends")
 
     def test_a_load_reads_the_sources_it_is_granted_of_a_files_lane_and_not_all_its_files(self):
         module, collect_lane = load()
@@ -1621,19 +1633,39 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
         # New loads start; the files' run in progress holds; its end starts the load of its source alone, once.
         self.assertEqual(asked, [["of_one", "of_other"], [], [], ["of_one"], [], [], [], []])
 
-    def test_new_files_start_once_and_a_failed_one_is_not_started_again(self):
+    def test_each_plan_asks_for_what_is_lacking_and_no_run_is_fetching(self):
+        from dagster._core.events import AssetMaterializationPlannedData, DagsterEvent
+
         module, _ = load()
-        key = dagster.AssetKey(["collect", self.JOB, "files"])
-        instance, cursor, asked = dagster.DagsterInstance.ephemeral(), None, []
-        instance.report_runless_asset_event(dagster.AssetMaterialization(dagster.AssetKey(["collect", self.JOB])))
-        for added in (["F1", "F2"], [], ["F3"], []):
-            if added:
-                instance.add_dynamic_partitions(f"{self.JOB}_files", added)
-            result = dagster.evaluate_automation_conditions(defs=module.defs, instance=instance, cursor=cursor,
+        key = module.files_key(self.JOB)
+        instance, state = dagster.DagsterInstance.ephemeral(), {}
+
+        def planned(*added):
+            instance.add_dynamic_partitions(f"{self.JOB}_files", list(added))
+            instance.report_runless_asset_event(dagster.AssetMaterialization(dagster.AssetKey(["collect", self.JOB])))
+
+        def asked():
+            result = dagster.evaluate_automation_conditions(defs=module.defs, instance=instance, cursor=state.get("cursor"),
                                                             asset_selection=dagster.AssetSelection.assets(key))
-            cursor = result.cursor
-            asked.append(sorted(result.get_requested_partitions(key)))
-        self.assertEqual(asked, [["F1", "F2"], [], ["F3"], []])
+            state["cursor"] = result.cursor
+            return sorted(result.get_requested_partitions(key))
+
+        planned("F1", "F2")
+        self.assertEqual([asked(), asked()], [["F1", "F2"], []], "a new file starts once")
+        instance.report_runless_asset_event(dagster.AssetMaterialization(key, partition="F1"))
+        self.assertEqual(asked(), [], "nothing between two plans")
+        planned("F3")
+        self.assertEqual([asked(), asked()], [["F2", "F3"], []], "the new one, and the one whose run left nothing")
+        run = dagster.DagsterRun(job_name="files", status=dagster.DagsterRunStatus.STARTED)
+        instance.add_run(run)
+        instance.report_dagster_event(DagsterEvent.build_asset_materialization_planned_event(
+            "files", "files", AssetMaterializationPlannedData(key, partition="F2")), run.run_id)
+        planned()
+        self.assertEqual(asked(), ["F3"], "a run is fetching F2")
+        instance.report_run_failed(run)
+        self.assertEqual(asked(), [], "its run failed: not at once")
+        planned()
+        self.assertEqual(asked(), ["F2", "F3"], "at the next plan")
 
     def test_under_pipes_the_files_command_s_summary_records_each_file(self):
         import test_aws_collect_lane as plain
@@ -1675,7 +1707,7 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
     """On AWS (the host's "listed but not in Bronze" page left with its sweep, #1949): the V-World
     sweep's plan has the blocking check `unfetched`, which fails when a source lacks in Bronze a listed file older than
     the contract's bound, so the plan's run fails and the run failure alarm reports it; the plan's files are added
-    first, and the check does not hold back the files' start (on_missing() waits for no check). Incident it prevents:
+    first, and the check does not hold back the files' start (LACKING waits for no check). Incident it prevents:
     2026-10-09..11-11 49 listed archives never reached Bronze and nothing rang."""
 
     JOB = "vworld_dataset_sweep"
@@ -1845,8 +1877,8 @@ class TheSweepIsHeldToWhatBronzeLacks(unittest.TestCase):
         self.assertEqual(checks["unfetched"].metadata["files lacking"].value, 2)
 
     def test_a_file_planned_before_that_no_run_is_fetching_counts(self):
-        """A partition a run failed twice is started again only by hand (the files job): the plan takes it again but
-        adds no partition, so nothing fetches it and the check counts it (the 2026-10 incident's class)."""
+        """The plan names it again but adds no partition: were the files' sensor stopped, nothing would fetch it, so the
+        check counts it until a run lands it (the 2026-10 incident's class)."""
         result, _, checks, _ = self.plan({"files": ["R1"], "task_files": [], "unfetched": {
             "vworldkr__x": self.source(("R1", self.days_ago(30), 10, False))}}, known=["R1"])
         self.assertFalse(result.success)

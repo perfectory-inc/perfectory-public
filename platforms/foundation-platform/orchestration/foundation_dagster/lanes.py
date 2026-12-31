@@ -45,9 +45,9 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
 - each table of the Lakekeeper catalog is maintained by Iceberg's own procedures the day it changed (maintenance.py);
 - the masked-lot models are trained only when prod-check launch-training backfills them, a 시도 at a time (matching.py);
 - a lane whose contract has `files` (the HUB titles collector) runs its plan at its beat and adds the plan's provider
-  files as the dynamic partitions of `collect/<job>/files`; on_missing() starts a run of each new one, which records
-  each file as its partition with its Bronze object, and Dagster's run retries run a failed one again
-  (2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
+  files as the dynamic partitions of `collect/<job>/files`; LACKING starts a run of each new one, which records each
+  file as its partition with its Bronze object, and at each later plan of each one still lacking, whatever ended its
+  run (2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
 - a lane whose files have a `task` (the V-World sweep's RAON archives) has its
   plan add those files (`task_files`) as partitions with the task's key prefix, and its files step runs them in that
   ECS task, started through Pipes (task_lane.py): the one step off Graviton the contract names. An attended plan run's
@@ -146,6 +146,11 @@ CURRENT_IMAGE_ENV = "DAGSTER_CURRENT_IMAGE"
 # first evaluation, so eager() never starts a new asset (W109e: the first load and collectors waited for a hand start);
 # Dagster's documented way to start what was missing before the condition saw it (docs: customizing on_missing).
 HANDLED = (AutomationCondition.newly_requested() | AutomationCondition.newly_updated()).with_label("handled")
+
+# A provider's file: asked for when its plan adds it and again at every later plan while Bronze lacks it, unless a run of
+# it is in progress, so what a failed or cancelled run left comes at the lane's next beat, not by hand.
+LACKING = (AutomationCondition.missing() & ~AutomationCondition.in_progress()
+           & (AutomationCondition.newly_missing() | AutomationCondition.any_deps_updated())).with_label("lacking")
 
 # A load's table that a run did not reach before its time limit (coordinator 2026-12-08, W121g). Each table is its own
 # asset; a run that stops at its time limit (the HUB family: "the next run starts there") names the tables it finished,
@@ -787,10 +792,10 @@ def unfetched_result(key, summary, hours, fetching=frozenset(), task_prefix="", 
 
 def fetching_files(instance, job_id, added):
     """The partitions of lane `job_id`'s files a run is fetching: the ones its plan `added` (the files' automation
-    starts them, AutomationCondition.on_missing) and those a run not yet finished is materializing, queued ones too
+    starts them, LACKING) and those a run not yet finished is materializing, queued ones too
     (Dagster's IN_PROGRESS: a planned materialization of an unfinished run; dagster 1.13.27
     DagsterInstance.get_status_by_partition, _core/storage/partition_status_cache.py). A failed partition is neither:
-    no condition starts it again, so the check counts it (W123m)."""
+    this plan asks for it again, and the check counts it until a run lands it (W123m)."""
     partitions = files_partitions(job_id)
     keys = instance.get_dynamic_partitions(partitions.name)
     status = instance.get_status_by_partition(files_key(job_id), keys, partitions) or {}
@@ -1386,7 +1391,7 @@ def files_definitions(job_id, lane, platform, job_list):
                  specs=[AssetSpec(key, group_name=collect_lane.kind(job_id, lane, job_list), skippable=True,
                                   deps=[asset_key(job_id)], kinds={"bronze"},
                                   description=f"The provider files of {job_id}, one partition per file.",
-                                  automation_condition=AutomationCondition.on_missing().replace("handled", HANDLED),
+                                  automation_condition=LACKING,
                                   metadata={"command": lane["files"]["command"]})])
     def files(context):
         try:
@@ -1420,10 +1425,12 @@ def files_definitions(job_id, lane, platform, job_list):
         result = answers[0] if len(answers) == 1 else task_lane.merged(answers, "")
         summary = result["report"].summary or {}
         reported = summary.get("files", {})
-        landed, failed = {}, {}
+        landed, failed, gone = {}, {}, []
         for file in wanted:
             entry = reported.get(file) or {"status": "failed", "error": "the command reported nothing of the file"}
-            if entry.get("status") == "failed" or not entry.get("checksum_sha256"):
+            if entry.get("status") == "unlisted":
+                gone.append(file)
+            elif entry.get("status") == "failed" or not entry.get("checksum_sha256"):
                 failed[file] = entry.get("error") or "no checksum"
             else:
                 landed[file] = entry
@@ -1431,14 +1438,22 @@ def files_definitions(job_id, lane, platform, job_list):
         for each in bronze_landed(landed):
             context.log_event(each)
         unmeasured = (summary.get("measured") or {}).get("failed", 0)
-        if failed or unmeasured:
+        if failed or unmeasured or gone:
             # The files that landed are recorded before the run fails, so only a failed file shows failed (its
             # partition was planned and not materialized) and Dagster's retry runs the range again.
             for file, entry in landed.items():
                 context.log_event(AssetMaterialization(asset_key=key, partition=file, metadata=file_metadata(entry),
                                                        tags={DATA_VERSION_TAG: version.value}))
+        if failed or unmeasured:
             raise Failure(f"{job_id}: {len(failed)} of {len(wanted)} files failed, {unmeasured} objects unmeasured",
                           metadata={"failed": failed, "unmeasured": unmeasured}, allow_retries=True)
+        if gone:
+            # What the provider took down before a run came for it is no partition any more, or every plan would ask for
+            # it again. Not before the last attempt: a retry finds its partitions by the two ends of their range.
+            for file in gone:
+                context.instance.delete_dynamic_partition(files_partitions(job_id).name, file)
+            context.log.warning(f"{job_id}: dropped, the provider lists them no more: {gone}")
+            return
         for file, entry in landed.items():
             context.add_asset_metadata(file_metadata(entry), asset_key=key, partition_key=file)
         # A step that ran a Pipes session yields its output (dagster 1.13.27 requires_typed_event_stream).
@@ -1450,11 +1465,11 @@ def files_definitions(job_id, lane, platform, job_list):
         f"{job_id}_files_automation", target=[key], run_tags=tags, default_status=instigators.lane_status(platform, lane),
         emit_backfills=per_run is not None,
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
-        description=f"Starts the new files of {job_id} once its plan added them, with its run's tags.")
+        description=f"Starts the files of {job_id} its plan finds lacking, with its run's tags.")
     job = define_asset_job(f"{job_id}_files_job", selection=[key], partitions_def=files_partitions(job_id),
                            run_tags=tags, description=(
-                               f"Materializes a file partition of {job_id} by hand with its run's tags: the one way "
-                               "to start a file that failed twice again."))
+                               f"Materializes a file partition of {job_id} by hand with its run's tags, "
+                               "without waiting for the plan that asks for it again."))
     sources = [AssetSpec(bronze_key(source), deps=[key], group_name=collect_lane.kind(job_id, lane, job_list), kinds={"bronze"},
                          description=f"The files of {source} that {job_id} landed.")
                for source in collect_lane.bronze_written(lane)]
