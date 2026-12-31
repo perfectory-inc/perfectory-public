@@ -97,7 +97,7 @@ class ThePreview(unittest.TestCase):
               mock.patch.object(member_standing, "service_key", return_value="key"),
               mock.patch.object(member_standing, "check_standing", return_value={**COUNTS, "organizations": changed}) as check,
               mock.patch.object(member_standing, "wind_up", return_value=ended) as wind_up):
-            member_standing.stand(aws_stack.contract(), lines.append, preview=True)
+            member_standing.rehearse(aws_stack.contract(), lines.append)
         self.assertEqual((check.call_args.args[-1], wind_up.call_args.args[-1]), (True, changed))
         counts, *named = lines
         self.assertTrue(counts.startswith("member standing preview: "))
@@ -138,17 +138,18 @@ class DefinedWithTheMemberService(unittest.TestCase):
         platform = member_standing.collect_lane.contract()  # its schedules placed, as the location reads it
         platform["member_api"]["service"]["scaling"]["min_tasks"] = 1
         defs = member_standing.definitions(platform)
-        self.assertEqual([asset.key.path for asset in defs.assets], [["members", "standing"]])
-        [sensor] = defs.sensors
+        self.assertEqual([asset.key.path for asset in defs.assets], [["members", "standing"], ["listings", "wind_up"]])
+        sensor, winding = defs.sensors
         self.assertIn("member-standing", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
+        self.assertEqual((winding.name, winding.run_tags), ("listing_wind_up_automation", sensor.run_tags))
         by_hand, rehearsal = defs.jobs
         self.assertEqual((by_hand.name, by_hand.run_tags), ("member_standing_job", sensor.run_tags))
         self.assertEqual((rehearsal.name, rehearsal.run_tags), ("member_standing_rehearsal", sensor.run_tags))
         # It materializes nothing, or the sensor would take the roster's change as handled.
-        with mock.patch.object(member_standing, "stand") as stand:
+        with mock.patch.object(member_standing, "rehearse") as rehearse:
             ran = rehearsal.execute_in_process()
         self.assertTrue(ran.success)
-        self.assertIs(stand.call_args.kwargs["preview"], True)
+        rehearse.assert_called_once()
         self.assertEqual([event for event in ran.all_events if event.is_step_materialization], [])
         self.assertEqual(platform["checks"]["launch"]["jobs"]["member_standing"]["jobs"], ["job", "rehearsal"])
         self.assertIn(platform["member_api"]["standing"]["after"], member_standing.collect_lane.lanes_here(platform))
@@ -161,22 +162,32 @@ class DefinedWithTheMemberService(unittest.TestCase):
                                                           "port": 5432, "dbname": "foundation"})
                 for role in ("member", "listing_holder")}
         client = mock.Mock(**{"get_secret_value.side_effect": lambda SecretId: {"SecretString": kept[SecretId]}})
-        [standing] = member_standing.definitions(platform).assets
+        assets = member_standing.definitions(platform).assets
         with (mock.patch("boto3.Session", return_value=mock.Mock(**{"client.return_value": client})),
               mock.patch.object(member_standing, "service_key", return_value="key"),
               mock.patch.object(member_standing, "check_standing", return_value=json.loads(json.dumps(COUNTS))) as check,
               mock.patch.object(member_standing, "wind_up",
                                 return_value={"released": 0, "closed": 0, "asked": 0, "lapsed": 0}) as wind_up):
-            self.assertTrue(dagster.materialize([standing]).success)
+            self.assertTrue(dagster.materialize(assets).success)
         self.assertTrue(check.call_args.args[0].startswith("postgres://member:p@db.example.invalid:5432/foundation?"))
         self.assertTrue(wind_up.call_args.args[0].startswith("postgres://listing_holder:p@"))
+
+    def test_a_tax_office_that_does_not_answer_holds_back_no_listing_and_is_asked_again(self):
+        platform = member_standing.collect_lane.contract()
+        platform["collect"]["step_retry"].update(max_retries=1, delay_seconds=0)
+        with (mock.patch.object(member_standing, "stand", side_effect=RuntimeError("the tax office asked to slow down")) as stand,
+              mock.patch.object(member_standing, "end_listings", return_value={"closed": 1}) as end_listings):
+            ran = dagster.materialize(member_standing.definitions(platform).assets, raise_on_error=False)
+        self.assertFalse(ran.success)
+        self.assertEqual((stand.call_count, end_listings.call_count), (2, 1))
+        self.assertEqual([event.asset_key.path for event in ran.get_asset_materialization_events()], [["listings", "wind_up"]])
 
     def test_it_starts_when_the_roster_s_load_changed_it_and_at_its_beat_not_on_a_same_version_load(self):
         import datetime
 
         platform = member_standing.collect_lane.contract()
         platform["member_api"]["service"]["scaling"]["min_tasks"] = 1
-        [standing] = member_standing.definitions(platform).assets
+        standing, _listings = member_standing.definitions(platform).assets
         roster = dagster.AssetKey(["collect", platform["member_api"]["standing"]["after"]])
         # The roster's load is an asset of the same location (an external spec's data version is not read the same).
         defs = dagster.Definitions(assets=[dagster.asset(key=roster)(lambda: None), standing])
