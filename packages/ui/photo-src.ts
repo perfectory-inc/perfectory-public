@@ -33,7 +33,11 @@ export const PHOTO_DISPLAY = {
   widths: [400, 960, 1920],
   fit: "scale-down",
   metadata: "none",
-  formats: [{ format: "avif", max_width: 1200 }, { format: "webp" }],
+  formats: [
+    { format: "avif", max_width: 1200 },
+    { format: "webp" },
+    { format: "jpeg", max_width: 960 },
+  ],
   source_formats: ["jpg", "png", "gif", "webp"],
 } as const;
 
