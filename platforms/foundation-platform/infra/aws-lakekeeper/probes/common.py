@@ -9,7 +9,7 @@ a secret or a response body that could hold one: only status codes, error types 
 The exit code is 0 when every check agreed, 1 when one did not, 2 on a usage error.
 
 Environment (the task definition's): CATALOG_URL, TOKEN_URL, SCOPE, OTHER_SCOPE, PRINCIPAL, PRINCIPALS (a JSON
-map of principal name to client id; ids are identifiers, not secrets), WAREHOUSE (the contract's warehouse block),
+map of principal name to its Lakekeeper user id; ids are identifiers, not secrets), WAREHOUSE (the contract's warehouse block),
 and CLIENT_ID / CLIENT_SECRET for a principal that has a client (the anonymous probe has none).
 """
 
@@ -116,7 +116,7 @@ def my_token():
 
 
 def user_id(name):
-    return f"oidc~{PRINCIPALS[name]}"
+    return PRINCIPALS[name]
 
 
 VENDED = {"X-Iceberg-Access-Delegation": "vended-credentials"}

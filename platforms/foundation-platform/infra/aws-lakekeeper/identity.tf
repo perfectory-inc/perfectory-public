@@ -47,6 +47,23 @@ locals {
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
   principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals, local.matching_principals, local.reader_principals)
+  # Each principal's roles, by ARN: the subject of the token AWS gives a role, and its name in the catalog
+  # (reconciler.tf). A lane with a task of its own has two; the platform stack makes them (infra/aws).
+  run_role = "arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}${local.project}-"
+  roles = merge(
+    { for lane in keys(local.lane_principals) : lane => concat(
+      ["${local.run_role}${local.lane_role_suffix[lane]}"],
+      try(local.collect.lanes[lane].task, local.collect.lanes[lane].files.task, null) == null ? [] : ["${local.run_role}${local.collect.lanes[lane].role}-task"],
+    ) },
+    { for name in keys(local.maintenance_principals) : name => ["${local.run_role}${local.platform.maintenance.spark_task_role}"] },
+    { for name in keys(local.matching_principals) : name => ["${local.run_role}${local.platform.matching.task_role}"] },
+    { for name, role in local.readers : name => [
+      "arn:aws:iam::${local.account}:role/${role}",
+      "arn:aws:iam::${local.account}:role/${local.platform.checks.load.task_role}",
+      "${local.run_role}${local.platform.contract_check.role}",
+    ] },
+    { (local.operator) = ["arn:aws:iam::${local.account}:role/${local.name}-reconciler"] },
+  )
   # A lane's run role name, the same text as infra/aws collect.tf's (IAM's 64 cap, incident: B2 plan).
   project          = local.platform.tags.project
   collect          = local.platform.collect

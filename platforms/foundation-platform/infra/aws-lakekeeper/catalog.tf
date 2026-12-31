@@ -42,9 +42,17 @@ locals {
     LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__CLAIM    = "client_id"
     LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__ANY_OF   = "[${join(", ", local.declared_client)}]"
     LAKEKEEPER__OPENID_DISPLAY_NAME_TEMPLATE             = "machine {client_id}"
-    LAKEKEEPER__SERVE_SWAGGER_UI                         = "false"
-    LAKEKEEPER__UI__ENABLE_SURVEYS                       = "false"
-    RUST_LOG                                             = coalesce(var.catalog_rust_log, local.platform.logs.level)
+    # The account's own issuer (STS GetWebIdentityToken): a role's token names the role in sub, and is admitted only
+    # when it was asked for this catalog by a declared principal's role.
+    LAKEKEEPER__OPENID_PROVIDERS__AWS__URI                           = data.aws_iam_outbound_web_identity_federation.account.issuer_identifier
+    LAKEKEEPER__OPENID_PROVIDERS__AWS__AUDIENCE                      = local.name
+    LAKEKEEPER__OPENID_PROVIDERS__AWS__SUBJECT_CLAIMS                = "sub"
+    LAKEKEEPER__OPENID_PROVIDERS__AWS__REQUIRED_CLAIMS__ROLE__CLAIM  = "sub"
+    LAKEKEEPER__OPENID_PROVIDERS__AWS__REQUIRED_CLAIMS__ROLE__ANY_OF = "[${join(", ", sort(flatten(values(local.roles))))}]"
+    LAKEKEEPER__OPENID_PROVIDERS__AWS__DISPLAY_NAME_TEMPLATE         = "role {sub}"
+    LAKEKEEPER__SERVE_SWAGGER_UI                                     = "false"
+    LAKEKEEPER__UI__ENABLE_SURVEYS                                   = "false"
+    RUST_LOG                                                         = coalesce(var.catalog_rust_log, local.platform.logs.level)
   }
   catalog_secrets = [
     { name = "LAKEKEEPER__PG_PASSWORD", valueFrom = "${aws_secretsmanager_secret.database["catalog"].arn}:password::" },
@@ -60,6 +68,9 @@ locals {
     && !contains(keys(local.catalog_settings), "LAKEKEEPER__INSECURE_ALLOW_UNAUTHENTICATED")
   )
 }
+
+# On since the fixed layer turned it on (infra/aws-ci-root role-tokens.tf).
+data "aws_iam_outbound_web_identity_federation" "account" {}
 
 variable "catalog_rust_log" {
   description = "Lakekeeper's RUST_LOG for one look: unset, the contract's logs.level; T22 applies it once at debug to look for credential values in the log, then back."

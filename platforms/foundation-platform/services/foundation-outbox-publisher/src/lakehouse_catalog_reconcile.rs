@@ -97,13 +97,16 @@ const MAINTENANCE_CONTRACT: &str =
 const REBUILD_PROPERTY: &str = REBUILD_MARK;
 
 /// What the catalog holds: the environment contract's warehouse and reconciler blocks, with the
-/// lanes named by their Lakekeeper user ids (`oidc~<client id>`).
+/// lanes named by their Lakekeeper user ids (`oidc~<client id>`, `aws~<role ARN>`).
 #[derive(Debug, Deserialize)]
 struct Declaration {
     warehouse: Warehouse,
     tables: Vec<String>,
     lanes: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     operator: String,
+    /// The user that takes the operator's place, made an operator of the server beside it.
+    #[serde(default)]
+    next_operator: Option<String>,
     drift: DriftMode,
     /// {table: id} of the declared rebuilds: a table not made under its id is made again.
     #[serde(default)]
@@ -514,10 +517,10 @@ struct Undeclared {
 /// What the log says of each grant taken back; `infra/aws-lakekeeper/alarms.tf` alarms on it.
 const TAKEN_BACK: &str = "undeclared grants taken back";
 
-/// The undeclared grants to take back and those left as drift: a role's (only a client's are ours to
-/// take), and every one when `mode` only reports.
+/// The undeclared grants to take back and those left as drift: a catalog role's (only a user's are ours
+/// to take), and every one when `mode` only reports.
 fn taken_back(mode: DriftMode, undeclared: Vec<Undeclared>) -> (Vec<Undeclared>, Vec<Undeclared>) {
-    let ours = |(_, user): &Grant| user.starts_with("oidc~");
+    let ours = |(_, user): &Grant| !user.starts_with("role:");
     if mode != DriftMode::Fail {
         return (Vec::new(), undeclared);
     }
@@ -1032,6 +1035,20 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         )
         .await?;
         println!("{}", json!({"made": "bootstrap"}));
+    }
+    if let Some(next) = &declaration.next_operator {
+        let user =
+            json!({"id": next, "name": next, "user-type": "application", "update-if-exists": true});
+        api.call(Method::POST, "/management/v1/user", Some(&user), DONE)
+            .await?;
+        // Refused as a conflict when it is one already.
+        api.call(
+            Method::POST,
+            "/management/v1/permissions/server/assignments",
+            Some(&json!({"writes": [{"type": "operator", "user": next}]})),
+            &[StatusCode::NO_CONTENT, StatusCode::CONFLICT],
+        )
+        .await?;
     }
 
     let warehouse = &declaration.warehouse;

@@ -138,7 +138,6 @@ artifact, where a worker reads them with gh.
   CloudWatch's metrics), so it reaches nothing else of the platform's.
 """
 
-import base64
 import datetime
 import json
 import os
@@ -158,6 +157,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "redaction"
 from redact import redact  # noqa: E402
 
 # The lanes' Lakekeeper client names (parameters, the declaration), the same text the catalog's stack writes.
+from foundation_dagster import catalog_tokens  # noqa: E402
 from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
@@ -1383,22 +1383,15 @@ def fetch(context, request, what):
         raise Unfinished(f"{what} did not answer: {type(error).__name__}") from None
 
 
-def catalog_token(context):
-    """(catalog URI, warehouse, an access token) of the check task's reader principal (contract checks.catalog_principal),
-    whose client the task role reads (infra/aws check.tf check_catalog)."""
-    catalog = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
-    names = collect_lane.client_parameters(catalog["name"], context.contract["checks"]["catalog_principal"])
-    answer = context.client("ssm").get_parameters(Names=list(names.values()), WithDecryption=True)
-    found = {parameter["Name"]: parameter["Value"] for parameter in answer["Parameters"]}
-    held = {field: found.get(name, "").strip() for field, name in names.items()}
-    missing = sorted(field for field, value in held.items() if not value)
-    if missing:
-        raise Unfinished(f"the reader's catalog client lacks {missing} (applied by infra/aws-lakekeeper)")
-    basic = base64.b64encode(f"{held['client_id']}:{held['client_secret']}".encode()).decode()
-    request = urllib.request.Request(held["token_uri"], method="POST", data=urllib.parse.urlencode(
-        {"grant_type": "client_credentials", "scope": held["scope"]}).encode(), headers={
-        "Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded"})
-    return held["catalog_uri"], held["warehouse"], fetch(context, request, "the token endpoint")["access_token"]
+def catalog_token(context, seconds=catalog_tokens.ROLE_TOKEN_SECONDS):
+    """(catalog URI, warehouse, an access token) of the task's own role, which the catalog holds as a reader
+    (infra/aws-lakekeeper identity.tf roles)."""
+    name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
+    try:
+        address = collect_lane.catalog_address(context.client("ssm"), name)
+    except collect_lane.NotReady as error:
+        raise Unfinished(str(error)) from None
+    return address["catalog_uri"], address["warehouse"], catalog_tokens.role_token(context.client("sts"), name, seconds)
 
 
 def catalog_get(context, token, url, what):
@@ -1724,8 +1717,9 @@ def load_test(args, context):
     tokens = load_tokens(platform, context)
     environment = {"LOAD_TOKENS": json.dumps(tokens)}
     if load["scenarios"][name]["flow"] == "catalog_read":
-        # The catalog flow reads as the check task's reader principal (catalog_token); the token goes to k6 alone.
-        uri, warehouse, token = catalog_token(context)
+        # The catalog flow reads as the load task's own role (catalog_token), with a token for the whole run; it goes to
+        # k6 alone.
+        uri, warehouse, token = catalog_token(context, 3600)
         environment |= {"CATALOG_URI": uri, "CATALOG_WAREHOUSE": warehouse, "CATALOG_TOKEN": token}
     if load["scenarios"][name]["flow"] == "identity_login":
         environment["IDENTITY_LOAD"] = identity_clients(platform, context)

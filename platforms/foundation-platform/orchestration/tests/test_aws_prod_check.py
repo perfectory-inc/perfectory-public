@@ -143,13 +143,23 @@ class Ssm:
     def __init__(self, values):
         self.values, self.asked = values, None
 
-    def get_parameters(self, Names, WithDecryption):
+    def get_parameters(self, Names, WithDecryption=False):
         self.asked = (Names, WithDecryption)
         return {"Parameters": [{"Name": name, "Value": self.values[name.rsplit("/", 1)[1]]} for name in Names if name.rsplit("/", 1)[1] in self.values]}
 
 
-CLIENT = {"client_id": "id-1", "client_secret": "s3cr3t-value", "token_uri": "https://auth.example/oauth2/token", "scope": "catalog/use",
-          "catalog_uri": "http://catalog.example:8181/catalog", "warehouse": "wh"}
+class Sts:
+    """The task's role, which AWS gives a token of its own."""
+
+    def __init__(self):
+        self.asked = []
+
+    def get_web_identity_token(self, **asked):
+        self.asked.append(asked)
+        return {"WebIdentityToken": "tok-123"}
+
+
+CLIENT = {"catalog_uri": "http://catalog.example:8181/catalog", "warehouse": "wh"}
 
 
 class Answer(io.BytesIO):
@@ -1795,8 +1805,6 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
 
         def urlopen(request, timeout):
             seen.append(request)
-            if request.full_url == CLIENT["token_uri"]:
-                return Answer(json.dumps({"access_token": "tok-123"}).encode())
             if request.full_url == f"{CLIENT['catalog_uri']}/v1/config?warehouse=wh":
                 return Answer(json.dumps({"overrides": {"prefix": "wh-id"}}).encode())
             if request.full_url == f"{CLIENT['catalog_uri']}/v1/wh-id/namespaces/{namespace}/tables/{name}":
@@ -1806,37 +1814,33 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
         return urlopen
 
     def test_it_prints_the_table_and_its_snapshots_newest_first_and_never_its_client(self):
-        seen, ssm = [], Ssm(CLIENT)
-        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm}, urlopen=self.catalog(seen))
+        seen, ssm, sts = [], Ssm(CLIENT), Sts()
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm, "sts": sts}, urlopen=self.catalog(seen))
         self.assertEqual(code, 0, lines)
         self.assertEqual(lines[0], {"table": self.TABLE, "uuid": "u", "format_version": 2, "current_snapshot": 2, "snapshots": 2,
                                     "schema_fields": 2, "updated": "1970-01-01T00:00:02+00:00"})
         self.assertEqual([(line["snapshot"], line["current"]) for line in lines[1:3]], [(2, True), (1, False)])
         self.assertEqual(lines[-1], {"check": "lake-snapshot", "ok": True, "rows": 3})
-        # As the contract's reader principal, by the names the catalog's stack writes.
-        names, decrypted = ssm.asked
-        self.assertTrue(decrypted)
-        self.assertIn(f"/perfectory-lakekeeper-prod/principal/{CHECKS['catalog_principal']}/client_secret", names)
-        token, config, table = seen
-        self.assertEqual(token.get_method(), "POST")
+        # As the task's own role, with a token for this catalog alone and no secret read.
+        self.assertEqual(ssm.asked, ([f"/perfectory-lakekeeper-prod/catalog/{field}" for field in ("catalog_uri", "warehouse")], False))
+        self.assertEqual(sts.asked, [{"Audience": ["perfectory-lakekeeper-prod"], "DurationSeconds": 540, "SigningAlgorithm": "RS256"}])
+        config, table = seen
         self.assertEqual((config.get_method(), table.get_method()), ("GET", "GET"))
         self.assertEqual(table.get_header("Authorization"), "Bearer tok-123")
-        printed = json.dumps(lines)
-        for secret in ("s3cr3t-value", "tok-123"):
-            self.assertNotIn(secret, printed)
+        self.assertNotIn("tok-123", json.dumps(lines))
 
     def test_property_keeps_the_snapshots_that_carry_it(self):
         code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "property": "foundation.build-source-sha256", "limit": 5})],
-                          clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
+                          clients={"ssm": Ssm(CLIENT), "sts": Sts()}, urlopen=self.catalog([]))
         self.assertEqual(code, 0)
         self.assertEqual([line["snapshot"] for line in lines[1:-1]], [1])
 
-    def test_a_table_it_does_not_declare_or_a_client_not_yet_there(self):
+    def test_a_table_it_does_not_declare_or_an_address_not_yet_there(self):
         code, lines = run(["lake-snapshot", '{"table": "gold.not_declared_here"}'], clients={"ssm": Ssm(CLIENT)})
         self.assertEqual((code, "refused" in lines[-1]), (prod_check.REFUSED, True))
         code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": Ssm({})})
         self.assertEqual(code, prod_check.FAILED)
-        self.assertIn("client_secret", lines[-1]["unfinished"])
+        self.assertIn("warehouse", lines[-1]["unfinished"])
 
 
 @unittest.skipUnless(os.name == "posix", "a POSIX signal")

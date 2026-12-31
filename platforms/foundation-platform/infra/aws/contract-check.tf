@@ -1,6 +1,6 @@
 # The role of the run that judges named tables by their data contracts as they stand (orchestration contract_check.py),
-# under the run path Dagster may pass (dagster.tf). It reads the checks' reader principal's client (check.tf
-# check_catalog_client), which selects every declared table and writes none, and nothing else.
+# under the run path Dagster may pass (dagster.tf). It enters the catalog as itself (check.tf
+# catalog_entry), where it selects every declared table and writes none, and nothing else.
 
 resource "aws_iam_role" "contract_check" {
   name                 = "${local.project}-${local.contract.contract_check.role}"
@@ -9,33 +9,8 @@ resource "aws_iam_role" "contract_check" {
   permissions_boundary = local.workload_boundary
 }
 
-data "aws_iam_policy_document" "contract_check" {
-  statement {
-    sid       = "ReadTheReadersCatalogClient"
-    actions   = ["ssm:GetParameters"]
-    resources = local.check_catalog_client
-  }
-  # The parameters' key hands the run roles' decryption to their IAM (infra/aws-lakekeeper parameters.tf
-  # DelegateTheRunRoles).
-  statement {
-    sid       = "DecryptItsClientSecret"
-    actions   = ["kms:Decrypt"]
-    resources = ["arn:aws:kms:${local.contract.region}:${local.contract.account.id}:key/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["ssm.${local.contract.region}.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "kms:EncryptionContext:PARAMETER_ARN"
-      values   = ["${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/client_secret"]
-    }
-  }
-}
-
 resource "aws_iam_role_policy" "contract_check" {
   name   = "contract-check"
   role   = aws_iam_role.contract_check.id
-  policy = data.aws_iam_policy_document.contract_check.json
+  policy = data.aws_iam_policy_document.catalog_entry.json
 }

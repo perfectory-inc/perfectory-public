@@ -91,7 +91,7 @@ class TheIssuerAndTheSteps(unittest.TestCase):
 
     def test_the_mock_mints_the_claims_the_catalog_admits(self) -> None:
         settings = self.module.catalog_settings(self.contract, self.module.run_secrets(self.contract))
-        [callback] = self.module.issuer_config(self.contract)["tokenCallbacks"]
+        callback, by_role = self.module.issuer_config(self.contract)["tokenCallbacks"]
         claims = callback["requestMappings"][0]["claims"]
         self.assertEqual(claims["token_use"], "access")
         self.assertEqual(settings["LAKEKEEPER__OPENID_REQUIRED_CLAIMS__TOKENUSE__ANY_OF"], f"[{claims['token_use']}]")
@@ -99,10 +99,16 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         self.assertEqual(settings["LAKEKEEPER__OPENID_SUBJECT_CLAIM"], "sub")
         self.assertEqual(callback["issuerId"], self.contract["identity"]["issuer_id"])
         self.assertTrue(settings["LAKEKEEPER__OPENID_PROVIDER_URI"].endswith(f"/{callback['issuerId']}"))
-        declared = [name for name, principal in self.contract["identity"]["principals"].items() if principal["declared"]]
-        ids = sorted(self.module.client_id(name) for name in declared)
-        self.assertEqual(settings["LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__ANY_OF"], f"[{', '.join(ids)}]")
-        self.assertNotIn("outsider", settings["LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__ANY_OF"])
+        self.assertEqual(settings["LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__ANY_OF"], "[bootstrap]")
+        # The shape AWS gives a role's token: its ARN is the subject, and the audience is the one asked for.
+        claims = by_role["requestMappings"][0]["claims"]
+        self.assertEqual(claims, {"sub": f"{self.module.ROLE}${{clientId}}", "aud": ["${scope}"]})
+        self.assertTrue(settings["LAKEKEEPER__OPENID_PROVIDERS__AWS__URI"].endswith(f"/{by_role['issuerId']}"))
+        lane = self.module.identity_environment(self.contract, "lane-a")
+        self.assertEqual(settings["LAKEKEEPER__OPENID_PROVIDERS__AWS__AUDIENCE"], lane["SCOPE"])
+        self.assertNotEqual(lane["SCOPE"], lane["OTHER_SCOPE"])
+        self.assertEqual(settings["LAKEKEEPER__OPENID_PROVIDERS__AWS__REQUIRED_CLAIMS__ROLE__ANY_OF"],
+                         f"[{self.module.ROLE}lanea, {self.module.ROLE}laneb]")
 
     def test_a_client_id_and_secret_are_letters_and_digits_like_cognito_s(self) -> None:
         # T9 puts both into DuckDB's CREATE SECRET text and refuses anything else (2026-12-02 run 46815912407: lane-a).
@@ -113,9 +119,9 @@ class TheIssuerAndTheSteps(unittest.TestCase):
         for name in names:
             values = self.module.probe_environment(self.contract, secrets, "123-1", name)
             self.assertTrue(values["CLIENT_ID"].isalnum() and values["CLIENT_SECRET"].isalnum(), name)
-            self.assertEqual(json.loads(values["PRINCIPALS"])[name], values["CLIENT_ID"])
+            self.assertEqual(json.loads(values["PRINCIPALS"])[name], self.module.user_id(self.contract, name))
         lanes = self.module.declaration(self.contract, "123-1")["lanes"]
-        self.assertEqual(set(lanes), {f"oidc~{self.module.client_id(lane)}" for lane in self.contract["reconciler"]["lanes"]})
+        self.assertEqual(set(lanes), {f"aws~{self.module.ROLE}{self.module.client_id(lane)}" for lane in self.contract["reconciler"]["lanes"]})
 
     def test_down_removes_the_canary_prefix_with_a_short_key_to_that_prefix_alone(self) -> None:
         import base64

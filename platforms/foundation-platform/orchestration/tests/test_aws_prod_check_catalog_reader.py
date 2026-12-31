@@ -3,6 +3,7 @@ client, and which security group the catalog admits. Split from test_aws_prod_ch
 
 import unittest
 
+import aws_stack
 from aws_stack import body, statements
 from test_aws_prod_check_stack import LAKEKEEPER, STACK
 
@@ -12,23 +13,32 @@ class TheCatalogKnowsTheReader(unittest.TestCase):
         readers = body("local.readers", LAKEKEEPER)
         self.assertEqual(readers, "${length(local.declared.tables) == 0 ? {} : {\n    (local.platform.checks.catalog_principal) = local.platform.ci.check.task.role\n  }}")
         self.assertIn("local.reader_principals", body("local.principals", LAKEKEEPER))
-        lanes = body("local.reconciler_declaration", LAKEKEEPER)["lanes"]
-        self.assertIn("{ for name in keys(local.readers) : local.user_id[name] => { select = local.declared.tables } }", lanes)
+        self.assertIn("{ for name in keys(local.readers) : name => { select = local.declared.tables } }", body("local.grants", LAKEKEEPER))
 
-    def test_only_the_reader_s_own_role_decrypts_its_client(self):
-        self.assertIn('{ for name, role in local.readers : "reader-${name}" => { role = "/${role}", principals = [name] } }',
-                      body("local.secret_readers", LAKEKEEPER))
-        role = statements("data.aws_iam_policy_document.check_catalog", STACK)
-        self.assertEqual(list(role), ["ReadItsCatalogClient"])
-        self.assertEqual(role["ReadItsCatalogClient"]["actions"], ["ssm:GetParameters"])
-        self.assertEqual(role["ReadItsCatalogClient"]["resources"], "${local.check_catalog_client}")
-        self.assertIn('concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)',
-                      (STACK / "check.tf").read_text(encoding="utf-8"))
-        # Round 2's catalog flow: the load task reads the same client, and the key lets its role decrypt that one.
-        client = statements("data.aws_iam_policy_document.load", STACK)["ReadTheChecksCatalogClient"]
-        self.assertEqual((client["actions"], client["resources"]), (["ssm:GetParameters"], "${local.check_catalog_client}"))
-        self.assertIn('{ for name in keys(local.readers) : "load-${name}" => { role = "/${local.platform.checks.load.task_role}", principals = [name] } }',
-                      body("local.secret_readers", LAKEKEEPER))
+    def test_a_reader_enters_as_its_own_role_and_only_this_catalog(self):
+        entry = statements("data.aws_iam_policy_document.catalog_entry", STACK)
+        self.assertEqual({sid: each["actions"] for sid, each in entry.items()},
+                         {"AskForItsOwnTokenForTheCatalog": ["sts:GetWebIdentityToken"], "ReadTheCatalogsAddress": ["ssm:GetParameters"]})
+        self.assertEqual([(each["test"], each["variable"], each["values"]) for each in entry["AskForItsOwnTokenForTheCatalog"]["condition"]],
+                         [("ForAllValues:StringEquals", "sts:IdentityTokenAudience", ["${local.lakekeeper_name}"]),
+                          ("Null", "sts:IdentityTokenAudience", ["false"])])
+        self.assertEqual(body("local.catalog_settings", LAKEKEEPER)["LAKEKEEPER__OPENID_PROVIDERS__AWS__AUDIENCE"], "${local.name}")
+        policy = "${data.aws_iam_policy_document.catalog_entry.json}"
+        for role in ("check_catalog", "contract_check"):
+            self.assertEqual(body(f"aws_iam_role_policy.{role}", STACK)["policy"], policy)
+        self.assertEqual(body("data.aws_iam_policy_document.load", STACK)["source_policy_documents"], [policy])
+
+    def test_the_catalog_names_each_reader_s_role_as_the_platform_makes_it(self):
+        roles = body("local.roles", LAKEKEEPER)
+        for role in ("${role}", "${local.platform.checks.load.task_role}"):
+            self.assertIn(f'"arn:aws:iam::${{local.account}}:role/{role}"', roles)
+        self.assertIn('"${local.run_role}${local.platform.contract_check.role}"', roles)
+        self.assertEqual(body("local.run_role", LAKEKEEPER), "arn:aws:iam::${local.account}:role${local.platform.ecs.run_role_path}${local.project}-")
+        made = aws_stack.stack(STACK)["resource"]["aws_iam_role"]
+        self.assertEqual((made["contract_check"]["name"], made["contract_check"]["path"]),
+                         ("${local.project}-${local.contract.contract_check.role}", "${local.contract.ecs.run_role_path}"))
+        self.assertEqual(made["task_lane"]["name"], "${local.project}-${each.value.role}-task")
+        self.assertIn('"${local.run_role}${local.collect.lanes[lane].role}-task"', roles)
 
     def test_the_catalog_admits_the_checks_group(self):
         group = body("data.aws_security_group.platform_checks", LAKEKEEPER)
