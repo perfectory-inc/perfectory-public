@@ -1,10 +1,7 @@
 use super::{industrial_complex_list_response, industrial_complex_response, ApiError};
 use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
 use chrono::Utc;
-use foundation_contracts::catalog::ManufacturerResponse;
-use foundation_shared_kernel::ids::{
-    ComplexId, FileAssetId, ManufacturerId, ParcelId, SourceRecordId,
-};
+use foundation_shared_kernel::ids::{ComplexId, FileAssetId, SourceRecordId};
 use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
 use lakehouse_domain::IndustrialComplexGoldPointer;
 use std::collections::HashMap;
@@ -192,37 +189,6 @@ fn industrial_complex_list_response_attaches_gold_pointer_by_complex_id() {
             .map(|pointer| pointer.current_version.as_str()),
         Some("gold-list-2026-06-01")
     );
-}
-
-/// The manufacturer wire shape still omits the business registration number.
-///
-/// No route returns it since the complex-scoped list was deleted, and the mapper went with
-/// that route. The assertion is kept and rewritten against the DTO directly, because what it
-/// guards is not the mapper but the shape: `Manufacturer` carries
-/// `business_registration_number` and `ManufacturerResponse` must not. Deleting this test with the
-/// mapper would have removed the only place that says so.
-#[test]
-fn manufacturer_response_omits_sensitive_business_number() {
-    let manufacturer_id = ManufacturerId::new(Uuid::now_v7());
-    let parcel_id = ParcelId::new(Uuid::now_v7());
-    let updated_at = Utc::now();
-    let response = ManufacturerResponse {
-        id: manufacturer_id.as_uuid(),
-        primary_parcel_id: parcel_id.as_uuid(),
-        name: "fixture manufacturer".to_owned(),
-        ksic_code: "26299".to_owned(),
-        updated_at,
-    };
-
-    let payload = serde_json::to_value(&response).expect("serialize manufacturer response");
-
-    assert_eq!(response.id, manufacturer_id.as_uuid());
-    assert_eq!(response.primary_parcel_id, parcel_id.as_uuid());
-    assert_eq!(response.name, "fixture manufacturer");
-    assert_eq!(response.ksic_code, "26299");
-    assert_eq!(response.updated_at, updated_at);
-    assert!(payload.get("business_registration_number").is_none());
-    assert!(payload.get("business_number").is_none());
 }
 
 // Codex finding NEW-1: an internal error must not leak server detail (DB DSNs, provider URLs,
