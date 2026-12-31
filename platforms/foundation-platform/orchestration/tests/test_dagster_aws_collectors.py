@@ -317,13 +317,13 @@ def released(commits):
 
 
 def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, settled=None, step_retry=ONE_ATTEMPT, tags=None,
-                             partition=None):
+                             partition=None, beside=()):
     """A run of load `job_id` as its job runs it, the load step and then the contract step. `verdict(table)`: (passed,
     severity, findings) of each rule of a table, as contract_checks reports every rule of each table it judges.
     `settled(passed)`: what the publisher answers when the contract step settles the run's candidates
-    (collect_lane.settle_candidates; by default it does as asked, and readers read every commit it published). The result,
-    every verdict reported, and the calls in their order, the approval of a first build before the judging and the publish
-    it goes with."""
+    (collect_lane.settle_candidates; by default it does as asked, and readers read every commit it published). `beside`:
+    the verdicts contract_checks gives that are no rule's. The result, every verdict reported, and the calls in their order,
+    the approval of a first build before the judging and the publish it goes with."""
     module, collect_lane = load(step_retry=step_retry)
     instance = instance or dagster.DagsterInstance.ephemeral()
     from foundation_dagster import contract_rules
@@ -336,8 +336,8 @@ def ran_through_its_contract(job_id, collect, verdict=passes, instance=None, set
         if module.FIRST_BUILD_ENV in settings:
             calls.append(("first build", settings[module.FIRST_BUILD_ENV]))
         calls.append(("judged", candidates))
-        reported[:] = [(table, check, *verdict(table)) for table in tables for check in rules[table]
-                       if region or check != contract_rules.REGION_CODES_PAIRED]
+        reported[:] = [*((table, check, *verdict(table)) for table in tables for check in rules[table]
+                         if region or check != contract_rules.REGION_CODES_PAIRED), *beside]
         return list(reported)
 
     def settles(_job_id, candidates, passed, _parameters, settings):
@@ -1390,6 +1390,17 @@ class TheContractHoldsTheLoad(unittest.TestCase):
             return not read.passed
 
         self.assertEqual([warned(2), warned(3), warned(40)], [False, False, True])
+
+    def test_a_sale_day_the_court_load_missed_is_told_and_its_tables_are_published(self):
+        module, collect_lane = load()
+        job, days, names = "court_auction_silver", module.court_sale_days, module.findings.NAMES
+        tables = collect_lane.judged_tables(job, collect_lane.contract()["collect"]["lanes"][job])
+        run, _, calls = ran_through_its_contract(job, lambda *a, **k: ran("changed", committed=tables), beside=[
+            (days.SCHEDULE, days.CHECK, False, "WARN", {names: "2099-01-06"})])
+        self.assertEqual((run.success, [step for step, _ in calls]), (True, ["judged", "published"]))
+        [told] = [each for each in run.get_asset_check_evaluations() if each.check_name == days.CHECK]
+        self.assertEqual((told.passed, told.severity.value, told.metadata[names].value), (False, "WARN", "2099-01-06"))
+        self.assertIn(told.asset_check_key, module.alerts.alarmed_checks(module.defs.get_repository_def().asset_graph))
 
     def test_a_table_s_row_account_is_this_run_s_commits_of_it(self):
         # W121g, coordinator 2026-12-16: the rows check holds a table to what this run's commits said became of the
