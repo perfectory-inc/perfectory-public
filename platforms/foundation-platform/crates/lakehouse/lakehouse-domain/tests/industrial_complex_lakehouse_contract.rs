@@ -7,9 +7,9 @@ use lakehouse_domain::{
     LakehouseLayer, LakehousePhysicalFormat, LakehouseServingRole, LakehouseTableContract,
     LakehouseWriteDistribution, TableName, GOLD_COMPLEX_DOCUMENT_FACTS,
     GOLD_INDUSTRIAL_COMPLEX_PROFILE, SILVER_BUILDING_PERMIT_BASIS_OUTLINE,
-    SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT, SILVER_BUILDING_REGISTER_FLOORS,
-    SILVER_BUILDING_REGISTER_MASTER, SILVER_BUILDING_REGISTER_TITLES,
-    SILVER_BUILDING_REGISTER_UNITS, SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
+    SILVER_BUILDING_REGISTER_FLOORS, SILVER_BUILDING_REGISTER_MASTER,
+    SILVER_BUILDING_REGISTER_TITLES, SILVER_BUILDING_REGISTER_UNITS,
+    SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
     SILVER_COURT_AUCTION_ITEM_DETAIL, SILVER_COURT_AUCTION_ITEM_PHOTO,
     SILVER_COURT_AUCTION_SALE_RESULT, SILVER_INDUSTRIAL_COMPLEXES,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES, SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT,
@@ -66,7 +66,6 @@ fn contract_registry_has_unique_names_and_required_families() {
     assert!(contracts.contains(&SILVER_BUILDING_REGISTER_UNITS));
     assert!(contracts.contains(&SILVER_BUILDING_REGISTER_UNIT_AREAS));
     assert!(contracts.contains(&lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE));
-    assert!(contracts.contains(&lakehouse_domain::SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_USE_PLAN));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_USE_ZONE_CODES));
     assert!(contracts.contains(&lakehouse_domain::SILVER_LAND_INDIVIDUAL_PRICE));
@@ -380,7 +379,6 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == SILVER_BUILDING_REGISTER_TITLES.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_UNITS.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_UNIT_AREAS.table_name
-            || contract.table_name == SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT.table_name
             || contract.table_name == SILVER_BUILDING_REGISTER_FLOORS.table_name
             || HUB_APPENDING_LANES
                 .iter()
@@ -388,7 +386,6 @@ fn only_versioned_tables_define_a_current_row_rule() {
             || contract.table_name == SILVER_LAND_USE_ZONE_CODES.table_name
             || contract.table_name
                 == lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE.table_name
-            || contract.table_name == lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE.table_name
             || contract.table_name == SILVER_ONBID_REAL_ESTATE_ITEM.table_name
             || contract.table_name == SILVER_COURT_AUCTION_ITEM.table_name
             || contract.table_name == lakehouse_domain::SILVER_REAL_TRANSACTION.table_name
