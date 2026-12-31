@@ -9,10 +9,12 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::Context;
+use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
+use lakehouse_application::ports::LakehouseCatalog as _;
 use lakehouse_infrastructure::{iceberg_rest_catalog::CurrentRowsAt, IcebergRestCatalog};
 
 /// The catalog and the `DuckDB` a command reads with. The connection is not shared between threads,
@@ -20,6 +22,9 @@ use lakehouse_infrastructure::{iceberg_rest_catalog::CurrentRowsAt, IcebergRestC
 pub(crate) struct LakehouseReader {
     catalog: IcebergRestCatalog,
     stage: Mutex<DuckDbParquetStage>,
+    /// What the stage calls of the catalog: its address, and where its client asks for a token.
+    catalog_uri: String,
+    token_uri: Option<String>,
 }
 
 impl LakehouseReader {
@@ -34,12 +39,18 @@ impl LakehouseReader {
             LakehouseRead::with_catalog(&settings.config)?
         };
         let stage = DuckDbParquetStage::open_reading_lakehouse(work, &read)?;
+        let token_uri = settings
+            .client
+            .as_ref()
+            .map(|client| client.token_uri.clone());
         Ok(Self {
             catalog: settings
                 .rest_catalog()
                 .await
                 .context("failed to build the Iceberg catalog client")?,
             stage: Mutex::new(stage),
+            catalog_uri: read.catalog_uri,
+            token_uri,
         })
     }
 
@@ -60,6 +71,35 @@ impl LakehouseReader {
                 .map(|snapshot| snapshot.snapshot_id)
                 .filter(|snapshot| *snapshot > 0)
         }))
+    }
+
+    /// Gives up everything but `tables` for as long as the reader is open (`DuckDbParquetStage::lock_to`):
+    /// each table's own folder in the lakehouse, the catalog, and the folder `kept` of the work store.
+    ///
+    /// # Errors
+    /// The catalog has no such table or cannot be read, or `DuckDB` refuses the lock.
+    pub(crate) async fn lock_to(
+        &self,
+        tables: &[lakehouse_domain::TableName],
+        kept: (&WorkStoreSettings, &str),
+    ) -> anyhow::Result<()> {
+        let mut folders = Vec::with_capacity(tables.len());
+        for table in tables {
+            let held = self
+                .catalog
+                .get_table_metadata(*table)
+                .await
+                .with_context(|| format!("failed to read where {table} stands"))?
+                .with_context(|| format!("the catalog has no table {table}"))?;
+            let (folder, _) = held
+                .metadata_location
+                .rsplit_once("/metadata/")
+                .with_context(|| format!("{table} keeps its metadata in no folder of its own"))?;
+            folders.push((table.as_str(), folder.to_owned()));
+        }
+        self.with_stage(|stage| {
+            stage.lock_to(&folders, kept, &self.catalog_uri, self.token_uri.as_deref())
+        })
     }
 
     /// Where `table`'s current rows at `snapshot` stand (`IcebergRestCatalog::load_current_rows`):

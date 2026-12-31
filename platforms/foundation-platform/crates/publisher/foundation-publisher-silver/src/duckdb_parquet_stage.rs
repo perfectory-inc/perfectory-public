@@ -289,6 +289,79 @@ fn directory_bytes(directory: &Path) -> std::io::Result<u64> {
     Ok(bytes)
 }
 
+/// Leaves every statement after it the `folders` and the `files` alone, and no setting
+/// ([`DuckDbParquetStage::lock_to`]).
+fn lock_connection(
+    connection: &Connection,
+    folders: &[&str],
+    files: &[&str],
+) -> anyhow::Result<()> {
+    ensure!(
+        folders
+            .iter()
+            .chain(files)
+            .all(|address| !address.is_empty() && !address.contains(QUOTE)),
+        "an address to read is empty or holds a quote"
+    );
+    let list = |addresses: &[&str]| -> String {
+        addresses
+            .iter()
+            .map(|address| format!("'{address}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    connection
+        .execute_batch(&format!(
+            "SET allowed_directories = [{}]; SET allowed_paths = [{}]; \
+             SET enable_external_access = false; SET lock_configuration = true",
+            list(folders),
+            list(files)
+        ))
+        .context("DuckDB refused the lock")
+}
+
+/// Names the Parquet files of `folder` for the statements after it: `kept('<name>')` is the rows of `<name>.parquet`.
+fn name_kept(connection: &Connection, folder: &str) -> anyhow::Result<()> {
+    ensure!(
+        folder.ends_with('/') && !folder.contains(QUOTE),
+        "a folder of kept answers ends in no slash or holds a quote"
+    );
+    connection
+        .execute_batch(&format!(
+            "CREATE MACRO kept(name) AS TABLE \
+             SELECT * FROM read_parquet('{folder}' || name || '.parquet')"
+        ))
+        .context("DuckDB refused the name of the kept answers")
+}
+
+/// Writes the answer to `relation` as the Parquet file `target` and says how many rows it has.
+fn keep(connection: &Connection, relation: &str, target: &str) -> anyhow::Result<i64> {
+    ensure!(
+        !target.contains(QUOTE),
+        "the name of a kept answer holds a quote"
+    );
+    connection
+        .query_row(
+            &format!("COPY ({relation}) TO '{target}' (FORMAT parquet, COMPRESSION zstd)"),
+            [],
+            |row| row.get(0),
+        )
+        .context("the answer could not be kept")
+}
+
+/// [`DuckDbParquetStage::only_selects`] on `connection`.
+fn only_selects(connection: &Connection, relation: &str) -> anyhow::Result<()> {
+    let refused: Option<String> = connection.query_row(
+        "SELECT json_extract_string(json_serialize_sql(?::VARCHAR), '$.error_message')",
+        [format!("SELECT 1 FROM ({relation}) AS q")],
+        |row| row.get(0),
+    )?;
+    match refused {
+        None => Ok(()),
+        Some(why) => bail!("{why}"),
+    }
+}
+
 /// The configuration [`open_engine`] opens with.
 fn engine_config(spill: Option<&Path>) -> anyhow::Result<Config> {
     let mut config = Config::default()
@@ -1070,6 +1143,64 @@ impl DuckDbParquetStage {
             connection,
             directory,
         })
+    }
+
+    /// Holds a lakehouse stage to `tables` (each its name and its folder in the lakehouse), to the folder
+    /// `kept` of the work store ([`Self::keep`]) and to the catalog at `catalog_uri` for as long as it is
+    /// open: no other address and no other file is read or written, no extension loaded and no setting
+    /// changed, by any statement after it.
+    ///
+    /// `DuckDB`'s own order of the statements (v2.0 "Securing `DuckDB`",
+    /// <https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview>), but for
+    /// `disabled_filesystems = 'LocalFileSystem'`, which would take the spill with it: `DuckDB` allows its
+    /// own database file and its spill by itself, and refuses the rest of the disk. A row of each table is
+    /// read first: the certificates an HTTPS request is checked by are a file, read at the first one.
+    ///
+    /// # Errors
+    /// A table cannot be read, an address holds a quote, or `DuckDB` refuses a setting.
+    pub fn lock_to(
+        &self,
+        tables: &[(&str, String)],
+        (store, kept): (&foundation_outbox::object_storage::WorkStoreSettings, &str),
+        catalog_uri: &str,
+        token_uri: Option<&str>,
+    ) -> anyhow::Result<()> {
+        for (table, _) in tables {
+            self.json_rows(&format!("FROM {LAKEHOUSE_CATALOG}.{table} LIMIT 1"))
+                .with_context(|| format!("DuckDB could not read {table}"))?;
+        }
+        self.connection
+            .execute_batch(&work_store_secret(store)?)
+            .map_err(|_| anyhow::anyhow!("DuckDB refused the work store's credentials"))?;
+        let kept = store.url(kept);
+        name_kept(&self.connection, &kept)?;
+        let folders: Vec<&str> = tables
+            .iter()
+            .map(|(_, folder)| folder.as_str())
+            .chain([catalog_uri, &kept])
+            .collect();
+        lock_connection(&self.connection, &folders, token_uri.as_slice())
+    }
+
+    /// Refuses a text that, read as one relation, is anything but `SELECT`s.
+    ///
+    /// A statement slipped in after a closing bracket would run too, and a `CREATE SECRET` can send an
+    /// allowed folder's name to another address. `DuckDB`'s own parser says what the text is
+    /// (`json_serialize_sql`, which takes `SELECT` alone).
+    ///
+    /// # Errors
+    /// The parser's word for it.
+    pub fn only_selects(&self, relation: &str) -> anyhow::Result<()> {
+        only_selects(&self.connection, relation)
+    }
+
+    /// Writes the answer to `relation` as the Parquet file `target` and says how many rows it has. A later
+    /// question reads it by name (`kept`, [`Self::lock_to`]).
+    ///
+    /// # Errors
+    /// The question fails, or the stage may not write there.
+    pub fn keep(&self, relation: &str, target: &str) -> anyhow::Result<i64> {
+        keep(&self.connection, relation, target)
     }
 
     /// The connection a transform loads its inputs into and computes on.

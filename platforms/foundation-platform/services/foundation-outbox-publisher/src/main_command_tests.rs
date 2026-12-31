@@ -405,6 +405,23 @@ fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
 }
 
 #[test]
+fn lakehouse_ask_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command([
+            "foundation-outbox-publisher",
+            "lakehouse-ask",
+            "--answers",
+            "answers.jsonl"
+        ])?,
+        Command::LakehouseAsk(crate::answers_file::AnswersFile {
+            path: "answers.jsonl".into()
+        })
+    );
+    assert!(parse_command(["foundation-outbox-publisher", "lakehouse-ask"]).is_err());
+    Ok(())
+}
+
+#[test]
 fn import_provider_acquisition_landing_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
