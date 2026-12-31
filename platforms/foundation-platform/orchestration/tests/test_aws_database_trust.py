@@ -73,7 +73,7 @@ class TheDatabaseProvesItself(unittest.TestCase):
         self.assertGreaterEqual(len({name for name, _ in found}), 15, found)
 
     def test_every_task_that_connects_is_given_the_roots(self) -> None:
-        # A container of our own Dagster image has the file in it; every other mounts what the first one wrote.
+        # A container of the lanes' image or of a service's own has the file in it; every other mounts what the first one wrote.
         for directory, count in ((None, 14), (INFRA / "aws-lakekeeper", 5)):
             connecting = 0
             for name, block in aws_stack.blocks(directory):
@@ -90,13 +90,13 @@ class TheDatabaseProvesItself(unittest.TestCase):
                     self.assertEqual(text.count(TRUST + "mount"), readers)
                     for part in ("volume", "container", "after"):
                         self.assertEqual(TRUST + part in text, readers > 0, part)
-                    self.assertGreaterEqual(text.count("var.dagster_image"), held)
+                    self.assertGreaterEqual(text.count("var.dagster_image") + text.count("var.service_images["), held)
             self.assertEqual(connecting, count)
 
     def test_every_image_that_asks_a_database_names_the_file_it_holds(self) -> None:
         roots = "/opt/foundation-platform/current/config/rds-ca.crt"
         asking = [image for image in DEPLOY.glob("Dockerfile.*")
-                  if re.search(r"^COPY .*(?:foundation-outbox-publisher |dagster\.yaml )", image.read_text(encoding="utf-8"), re.M)]
+                  if re.search(r"^COPY .*(?:foundation-(?:outbox-publisher|listing-api|member-api) |dagster\.yaml )", image.read_text(encoding="utf-8"), re.M)]
         self.assertGreaterEqual(len(asking), 5, asking)
         for image in asking:
             with self.subTest(image=image.name):

@@ -56,7 +56,6 @@ mod industrial_complex_gold_profile_export;
 mod search_engine;
 mod search_name_index_sync;
 mod search_said_names;
-mod search_serving_init;
 mod silver_load_lane;
 mod silver_load_objects;
 #[cfg(test)]
@@ -305,8 +304,6 @@ enum Command {
     SyncNearbyFacilities,
     #[command(name = "sync-factory-points")]
     SyncFactoryPoints,
-    #[command(name = "init-search-serving")]
-    InitSearchServing,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-gold-versions-change-set")]
@@ -695,7 +692,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncDeals => Box::pin(deals_sync::run()),
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
-        Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }

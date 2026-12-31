@@ -1,6 +1,6 @@
 # The domain-1 data API (contract data_api): one always-on task of four
 # containers, after the identity service's shape (identity.tf):
-#   init         the release's code-location image, `foundation-outbox-publisher init-search-serving` once: takes the
+#   init         `foundation-data-api init` once, from the service's own image (service-images.tf): takes the
 #                DuckDB copy (registry, places, regions, roads) and the engine's snapshot of the names the index lane
 #                left in the work store (contract data_api.copy_prefix) and leaves them and the search-only key on the
 #                shared volume (config/search-index.contract.json serving_files). It writes no index and reads no catalog.
@@ -17,12 +17,24 @@ locals {
   data_api_service      = local.data_api.service
   data_api_running      = local.data_api_service.scaling.min_tasks > 0
   data_api_engine_image = "${local.image_mirrors}@${local.versions.container_images[local.data_api.engine_image]}"
-  # The shared volume: the code-location image makes the directory its user owns and declares it a VOLUME
-  # (orchestration/deploy/Dockerfile.aws), so ECS copies that owner into the task's volume.
+  # The shared volume: the service's image makes the directory its user owns and declares it a VOLUME
+  # (orchestration/deploy/Dockerfile.aws-services), so ECS copies that owner into the task's volume.
   data_api_serving = "/srv/data-api"
   # The snapshot the init leaves and the engine starts from.
   data_api_snapshot   = "${local.data_api_serving}/names.snapshot"
   data_api_engine_url = "http://127.0.0.1:${local.data_api_service.engine_port}"
+  # The service's settings, which its init reads too. A blank one is refused (settings::non_blank): index_sido empty,
+  # every 시도, leaves the name unset.
+  data_api_settings = [for variable in [
+    { name = "FOUNDATION_PLATFORM_DATA_API_LISTEN", value = "0.0.0.0:${local.data_api_service.api_port}" },
+    { name = "FOUNDATION_PLATFORM_DATA_API_SEARCH_URL", value = local.data_api_engine_url },
+    { name = "FOUNDATION_PLATFORM_DATA_API_SERVING_DIR", value = local.data_api_serving },
+    { name = "FOUNDATION_PLATFORM_DATA_API_SIDO", value = local.data_api_service.index_sido },
+    { name = "FOUNDATION_PLATFORM_DATA_API_COPY_STORE", value = local.contract.collect.work_store.bucket },
+    { name = "FOUNDATION_PLATFORM_DATA_API_COPY_REGION", value = local.contract.region },
+    { name = "FOUNDATION_PLATFORM_DATA_API_COPY_PREFIX", value = local.data_api.copy_prefix },
+    { name = "FOUNDATION_PLATFORM_DATA_API_RELEASE", value = var.service_images["data-api"] },
+  ] : variable if trimspace(variable.value) != ""]
   data_api_logs = {
     logDriver = "awslogs"
     options = {
@@ -138,39 +150,23 @@ resource "aws_ecs_task_definition" "data_api" {
     },
     {
       name      = "init"
-      image     = var.dagster_image
+      image     = var.service_images["data-api"]
       essential = false
-      command   = ["foundation-outbox-publisher", "init-search-serving"]
-      # A blank setting is refused (settings::non_blank): index_sido empty, every 시도, leaves the name unset.
-      environment = [for variable in [
+      command   = ["foundation-data-api", "init"]
+      environment = concat(local.data_api_settings, [
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE", value = local.data_api.engine_image },
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_IMPORT_SNAPSHOT", value = local.data_api_snapshot },
-        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_SERVING_DIR", value = local.data_api_serving },
-        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO", value = local.data_api_service.index_sido },
-        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_STORE", value = local.contract.collect.work_store.bucket },
-        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_REGION", value = local.contract.region },
-        { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_COPY_PREFIX", value = local.data_api.copy_prefix },
-      ] : variable if trimspace(variable.value) != ""]
+      ])
       secrets          = [{ name = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY", valueFrom = aws_secretsmanager_secret.source[local.data_api.engine_key_source].arn }]
       mountPoints      = [{ sourceVolume = "serving", containerPath = local.data_api_serving }]
       logConfiguration = local.data_api_logs
     },
     {
-      name      = "api"
-      image     = var.dagster_image
-      essential = true
-      command   = ["foundation-data-api"]
-      # A blank setting is refused, as the init's: no SIDO is every 시도.
-      environment = [for variable in [
-        { name = "FOUNDATION_PLATFORM_DATA_API_LISTEN", value = "0.0.0.0:${local.data_api_service.api_port}" },
-        { name = "FOUNDATION_PLATFORM_DATA_API_SEARCH_URL", value = local.data_api_engine_url },
-        { name = "FOUNDATION_PLATFORM_DATA_API_SERVING_DIR", value = local.data_api_serving },
-        { name = "FOUNDATION_PLATFORM_DATA_API_SIDO", value = local.data_api_service.index_sido },
-        { name = "FOUNDATION_PLATFORM_DATA_API_COPY_STORE", value = local.contract.collect.work_store.bucket },
-        { name = "FOUNDATION_PLATFORM_DATA_API_COPY_REGION", value = local.contract.region },
-        { name = "FOUNDATION_PLATFORM_DATA_API_COPY_PREFIX", value = local.data_api.copy_prefix },
-        { name = "FOUNDATION_PLATFORM_DATA_API_RELEASE", value = var.dagster_image },
-      ] : variable if trimspace(variable.value) != ""]
+      name        = "api"
+      image       = var.service_images["data-api"]
+      essential   = true
+      command     = ["foundation-data-api"]
+      environment = local.data_api_settings
       # It takes the index lane's newer copies beside the first while it runs (copy.rs).
       mountPoints = [{ sourceVolume = "serving", containerPath = local.data_api_serving }]
       dependsOn   = [{ containerName = "meilisearch", condition = "HEALTHY" }]

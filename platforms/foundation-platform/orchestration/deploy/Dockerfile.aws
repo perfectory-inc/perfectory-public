@@ -36,11 +36,6 @@ COPY config /platform/config
 COPY orchestration/foundation_dagster /platform/orchestration/foundation_dagster
 RUN PYTHONPATH=/platform/orchestration python3 -m foundation_dagster.code_versions --write /code-versions.json
 
-# The one font a member's PDF that carries no Korean font is drawn with (foundation-member-api papers/open.rs).
-FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS korean-font
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-nanum=20200506-1
-
 FROM packages
 
 # The code location's package (orchestration/foundation_dagster), for the code server, its runs and the processes
@@ -49,18 +44,15 @@ ENV PYTHONPATH=/opt/foundation-platform/current/orchestration \
     DAGSTER_HOME=/opt/dagster/home
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dagster \
-    && mkdir -p /opt/dagster/home /srv/data-api \
-    && chown dagster:dagster /opt/dagster/home /srv/data-api
-# The data API task's shared volume (infra/aws data-api.tf): declared here so ECS gives the task's volume this owner.
-VOLUME ["/srv/data-api"]
+    && mkdir -p /opt/dagster/home \
+    && chown dagster:dagster /opt/dagster/home
 
 COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-data-api /opt/foundation-platform/release/foundation-data-api
+# The two APIs' own one-off commands, which the privacy and the restore checks' runs start (privacy.py, restore_validation.py);
+# their services have images of their own (Dockerfile.aws-services).
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-listing-api /opt/foundation-platform/release/foundation-listing-api
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-member-api /opt/foundation-platform/release/foundation-member-api
-COPY --from=korean-font /usr/share/fonts/truetype/nanum/NanumGothic.ttf /usr/share/fonts/truetype/nanum/NanumGothic.ttf
-COPY --from=korean-font /usr/share/doc/fonts-nanum/copyright /usr/share/doc/fonts-nanum/copyright
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 # What a code server's container asks whether it is up with (contract dagster.code_server_health_check).

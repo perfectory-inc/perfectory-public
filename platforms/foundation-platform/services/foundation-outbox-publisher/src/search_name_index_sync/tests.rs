@@ -500,17 +500,6 @@ fn a_part_is_any_first_digits_a_code_has() {
 }
 
 #[test]
-fn a_snapshots_record_from_before_the_said_words_still_reads() -> anyhow::Result<()> {
-    let before = r#"{"version_seq": 1, "snapshot_id": 2, "names": 3}"#;
-    let mut about: NamesAbout = serde_json::from_str(before)?;
-    assert!(about.said.is_empty());
-    about.said = SaidNames::from([("가남".to_owned(), vec!["가라남도".to_owned()])]);
-    let read: NamesAbout = serde_json::from_str(&serde_json::to_string(&about)?)?;
-    assert_eq!(read.said, about.said);
-    Ok(())
-}
-
-#[test]
 fn a_scope_is_sorted_two_digit_sido() -> anyhow::Result<()> {
     assert_eq!(scope_from(Some(" 99, 98,99 "))?, ["98", "99"]);
     assert!(scope_from(None)?.is_empty());

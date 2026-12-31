@@ -14,7 +14,7 @@
 //!
 //! It leaves the data API's task two files in the work store, one of each per scope: the engine's snapshot, and the
 //! service's `DuckDB` copy (`write_parcel_copy`) when the snapshots it is written from moved or a code change asks it
-//! whole: written once here, not by every start of the task (`search_serving_init`).
+//! whole: written once here, not by every start of the task (`foundation-data-api init`).
 //!
 //! A run on a newer place registry than the edition's in service builds another edition (`edition_place`): a copy at a place
 //! of its own and an index of its own, both beside those in service, which stand as they are until the switch. The one
@@ -28,7 +28,8 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use foundation_outbox::object_storage::{
-    names_index, names_snapshot, ServingFileKind, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
+    names_index, names_snapshot, NamesAbout, SaidNames, ServingFileKind, ServingFileStore,
+    WorkStoreSettings, PARCEL_COPY,
 };
 use foundation_publisher_core::{acceptance_gates, code_change};
 use foundation_publisher_silver::duckdb::Connection;
@@ -54,7 +55,7 @@ use crate::{
         contract as table_contract, fewest_rows, max_row_loss_fraction_of, ROW_LOSS_GATE,
     },
     search_engine::OwnEngine,
-    search_said_names::{said_names, Region, SaidNames},
+    search_said_names::{said_names, Region},
 };
 
 /// The index's one declaration.
@@ -63,7 +64,7 @@ const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract
 /// of its own of that release and leaves its snapshot in the work store.
 pub const ENGINE_IMAGE_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE";
 /// The engine's key that may write documents and settings.
-pub const KEY_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY";
+const KEY_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY";
 /// The 시도 the index holds, two digits each, comma-separated; unset: every 시도.
 const SIDO_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_SIDO";
 /// Where the run's `DuckDB` stage lives; unset: the system's temporary directory.
@@ -102,14 +103,10 @@ pub struct IndexContract {
     pub settings: Settings,
 }
 
-/// The files the init container leaves for the domain-1 service.
+/// What the data API's task calls the files the lanes write whole.
 #[derive(Debug, Deserialize)]
 pub struct ServingFiles {
-    pub search_key: String,
-    pub said_names: String,
-    pub edition: String,
-    pub parcels: String,
-    pub deals_by_year: String,
+    parcels: String,
     pub nearby: String,
     pub factory_points: String,
 }
@@ -278,30 +275,6 @@ pub struct CopyAbout {
 pub struct CopyRows {
     parcels: usize,
     places: usize,
-}
-
-/// What the names' snapshot says about itself: the table's commit the index the run filled holds, how many names, and the
-/// words said for the regions as its engine holds them (none in a record written before the lane said them).
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct NamesAbout {
-    version_seq: i64,
-    snapshot_id: i64,
-    pub names: usize,
-    #[serde(default)]
-    said: SaidNames,
-    /// Those words of each index of names it holds, by the index (none in a record of the days it held one).
-    #[serde(default)]
-    indexes: BTreeMap<String, SaidNames>,
-}
-
-impl NamesAbout {
-    /// The words said for the regions in each index the snapshot holds, `index` being the one of no edition.
-    pub fn said_by_index(self, index: &str) -> BTreeMap<String, SaidNames> {
-        if self.indexes.is_empty() {
-            return BTreeMap::from([(index.to_owned(), self.said)]);
-        }
-        self.indexes
-    }
 }
 
 /// Where the lane leaves the `kind` of file of its scope.
@@ -1361,7 +1334,7 @@ pub fn index_contract() -> anyhow::Result<IndexContract> {
 ///
 /// # Errors
 /// The setting is blank or names something that is not a 시도.
-pub fn run_scope() -> anyhow::Result<Vec<String>> {
+fn run_scope() -> anyhow::Result<Vec<String>> {
     scope_from(settings::one(SIDO_ENV)?.as_deref())
 }
 
