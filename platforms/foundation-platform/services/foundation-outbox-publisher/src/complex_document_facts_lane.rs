@@ -468,7 +468,6 @@ fn fact_row(
         ),
         "kinds": kinds,
         "unmeasured": unmeasured,
-        // The files of the shared store this row names (`media_reconcile.rs`).
         "excerpts": excerpts,
     });
     Ok(json!({
