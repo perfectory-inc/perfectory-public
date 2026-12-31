@@ -24,6 +24,7 @@
   },
   "meta": {
     "title": "공짱 — 산업용 부동산 정보",
+    "of": "{what} — 공짱",
     "description": "산업용 부동산 정보 플랫폼"
   },
   "server": {

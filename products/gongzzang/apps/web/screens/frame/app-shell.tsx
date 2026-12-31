@@ -10,6 +10,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { unreadOptions } from "@/lib/data/notifications";
 import { usePostPage } from "@/lib/http/post-page";
+import { isMap } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useLeavesMap } from "@/lib/panel/use-panel-way";
 import { API, ROUTES } from "@/lib/routes";
@@ -89,8 +90,7 @@ export function AppShell({
   const top = usePanelStack().stack.entries.at(-1);
   const half = useLeavesMap(top);
   const covered = top !== undefined && !half;
-  // 매물을 올리는 화면은 지도의 주소 아래에 있지만 지도가 아니에요.
-  const onMap = at(ROUTES.listings.index) && !at(ROUTES.listings.new);
+  const onMap = isMap(path);
   const here = (item: SideNavItem) => ({
     ...item,
     current: item.href === ROUTES.listings.index ? onMap : at(item.href),
@@ -101,7 +101,7 @@ export function AppShell({
       name={t("brand")}
       brand={<Link href={ROUTES.listings.index as Route}>{t("brand")}</Link>}
       search={DATA_API_SERVING ? <Search /> : null}
-      searchOnPhone={path === ROUTES.listings.index && !covered}
+      searchOnPhone={onMap && !covered}
       account={
         <>
           <Button variant="weak" onPress={() => router.push(ROUTES.listings.new as Route)}>

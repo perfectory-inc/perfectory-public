@@ -24,12 +24,12 @@ import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
 import { mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { lotOf } from "@/lib/listings/said";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Deals, Folds, Lost, useFolded } from "./land-facts";
-import { lotOf } from "./listing-card";
 import { Sales } from "./sale-rows";
 import { ShareButton } from "./share";
 

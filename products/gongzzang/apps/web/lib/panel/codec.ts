@@ -10,8 +10,9 @@ import {
   SALE_ID_PATTERN,
   TOWN_ID_PATTERN,
 } from "@/lib/identity/patterns";
+import { ROUTES } from "@/lib/routes";
 import type { PanelKind, PanelStack, PanelStackEntry, PanelView } from "./types";
-import { PANEL_DEPTH_MAX } from "./types";
+import { EMPTY_STACK, PANEL_DEPTH_MAX } from "./types";
 
 /**
  * Spec § 5 — URL = SSOT. 모든 string 파싱은 본 파일만.
@@ -131,6 +132,39 @@ export const g1Codec: PanelStackCodec = {
     return { ok: true, value: { v: 1, entries } };
   },
 };
+
+/** The listing whose own address `pathname` is, if any. */
+function listingAt(pathname: string): string | undefined {
+  const id = pathname.split("/").at(-1) ?? "";
+  const own = pathname === ROUTES.listings.detail(id) && LISTING_ID_PATTERN.test(id);
+  return own ? id : undefined;
+}
+
+/** Whether it is the map's address: its own, or that of the one listing open on it. */
+export const isMap = (pathname: string): boolean =>
+  pathname === ROUTES.listings.index || listingAt(pathname) !== undefined;
+
+/** The panels an address names: the listing whose own address it is, or those of its `?p=`. */
+export function stackAt(pathname: string, p: string | null): PanelStack {
+  const id = listingAt(pathname);
+  if (id) return { v: 1, entries: [{ kind: "listing", id, view: "summary" }] };
+  const read = g1Codec.deserialize(p ?? "");
+  return read.ok ? read.value : EMPTY_STACK;
+}
+
+/** The address of these panels on the page now at `at`. One listing alone on the map is at its own address. */
+export function addressOf(at: Pick<Location, "pathname" | "search">, stack: PanelStack): string {
+  const params = new URLSearchParams(at.search);
+  const [first, ...more] = stack.entries;
+  const map = isMap(at.pathname);
+  const own = map && first?.kind === "listing" && more.length === 0;
+  if (first && !own) params.set("p", g1Codec.serialize(stack));
+  else params.delete("p");
+  const elsewhere = map ? ROUTES.listings.index : at.pathname;
+  const path = own ? ROUTES.listings.detail(first.id) : elsewhere;
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}
 
 /** The parcel the panels are about: the last one opened, or that of the building or the sale a link opened by itself. */
 export function landOf({ entries: [first, ...rest] }: PanelStack): string | undefined {

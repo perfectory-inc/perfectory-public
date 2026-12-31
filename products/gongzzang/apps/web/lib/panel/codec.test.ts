@@ -1,7 +1,41 @@
 // apps/web/lib/panel/codec.test.ts
 import { describe, expect, it } from "vitest";
-import { g1Codec, landOf, ParseError } from "./codec";
+import { addressOf, g1Codec, isMap, landOf, ParseError, stackAt } from "./codec";
 import type { PanelStack } from "./types";
+
+describe("a listing's own address", () => {
+  const listing = {
+    kind: "listing",
+    id: "0193b1e2-7c4a-7d3e-8f21-9a0b1c2d3e4f",
+    view: "summary",
+  } as const;
+  const parcel = { kind: "parcel", id: "9999900501107370000", view: "summary" } as const;
+  const own = `/listings/${listing.id}`;
+  const of = (...entries: PanelStack["entries"]): PanelStack => ({ v: 1, entries });
+
+  it("is the map with the listing open on it", () => {
+    expect(isMap(own)).toBe(true);
+    expect(stackAt(own, null)).toEqual(of(listing));
+  });
+
+  it.each(["/listings/new", "/listings/abc", `${own}/edit`, `/me${own}`])("is not %s", (path) => {
+    expect(isMap(path)).toBe(false);
+    expect(stackAt(path, null)).toEqual(of());
+  });
+
+  it("is where one listing alone on the map stands, and more than it or none do not", () => {
+    const at = (pathname: string) => ({ pathname, search: "?sort=price_asc" });
+    expect(addressOf(at("/listings"), of(listing))).toBe(`${own}?sort=price_asc`);
+    expect(addressOf(at(own), of(listing, parcel))).toBe(
+      `/listings?sort=price_asc&p=listing%3A${listing.id}.summary%3Eparcel%3A${parcel.id}.summary`,
+    );
+    expect(addressOf(at(own), of())).toBe("/listings?sort=price_asc");
+    // Beside another screen it is a panel of that screen.
+    expect(addressOf({ pathname: "/me/bookmarks", search: "" }, of(listing))).toBe(
+      `/me/bookmarks?p=listing%3A${listing.id}.summary`,
+    );
+  });
+});
 
 describe("g1Codec", () => {
   it("serializes single parcel.summary entry", () => {

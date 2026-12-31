@@ -12,6 +12,7 @@ import { press, show } from "@/tests/show";
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_DATA_API_ORIGIN ??= "https://api.example.test";
 });
+vi.mock("next/navigation", () => ({ usePathname: () => "/listings" }));
 vi.mock("@/lib/listings/use-find", () => ({ useFind: () => ({}) }));
 vi.mock("@/lib/map/use-listing-map", () => ({ useListingMap: vi.fn() }));
 vi.mock("@/lib/panel/use-panel-stack", () => ({

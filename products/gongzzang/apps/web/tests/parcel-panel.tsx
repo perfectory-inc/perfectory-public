@@ -30,6 +30,7 @@ vi.mock("@/lib/panel/use-panel-stack", () => ({
     rename: () => {},
   }),
 }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/listings" }));
 
 export { opened };
 

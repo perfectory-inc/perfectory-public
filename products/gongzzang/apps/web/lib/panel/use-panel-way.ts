@@ -2,7 +2,7 @@
 
 import { useNarrow } from "@perfectory/ui";
 import { usePathname } from "next/navigation";
-import { ROUTES } from "@/lib/routes";
+import { isMap } from "./codec";
 import type { PanelStackEntry } from "./types";
 import { usePanelStack } from "./use-panel-stack";
 
@@ -11,7 +11,7 @@ const PLACES: ReadonlySet<string> = new Set(["parcel", "complex", "town"]);
 
 /** 휴대폰의 지도에서 연 땅과 산업단지와 동은 지도를 남기고 아래에서 올라와요. 다른 판은 화면을 덮어요. */
 export function useLeavesMap(entry: PanelStackEntry | undefined): boolean {
-  const onMap = usePathname() === ROUTES.listings.index;
+  const onMap = isMap(usePathname());
   return onMap && entry?.view === "summary" && PLACES.has(entry.kind);
 }
 

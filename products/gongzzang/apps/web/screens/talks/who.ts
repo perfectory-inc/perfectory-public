@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useReducer } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { wordOf } from "@/lib/i18n/word-of";
-import { lotOf } from "../find/listing-card";
+import { lotOf } from "@/lib/listings/said";
 import { dayOf, useDay } from "../notifications/when";
 
 /** 브라우저가 기다릴 수 있는 가장 긴 때, 24일쯤. */

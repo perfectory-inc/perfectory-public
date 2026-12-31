@@ -1,6 +1,9 @@
+import { dehydrate, HydrationBoundary, QueryClient } from "@tanstack/react-query";
 import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FactWords } from "@/features/parcel/fact-words";
+import { listingPanelKey } from "@/lib/listings/platform";
+import { QueryProvider } from "@/lib/query";
 import ListingPanel from "@/screens/find/listing-panel";
 import { useRecentListings } from "@/stores/recent";
 import { press, show } from "@/tests/show";
@@ -34,7 +37,14 @@ function open(
     site = WHOLE,
     view = {},
     answers = {},
-  }: { site?: object; view?: object; answers?: Record<string, unknown> } = {},
+    carried,
+  }: {
+    site?: object;
+    view?: object;
+    answers?: Record<string, unknown>;
+    /** What the page read before the browser did. */
+    carried?: () => Promise<unknown>;
+  } = {},
 ) {
   const asked: string[] = [];
   const listing = {
@@ -78,10 +88,16 @@ function open(
       characteristics: { area_m2: pnu.endsWith(LOT.slice(10)) ? 1000 : 330.5 },
     });
   });
-  const shown = show(
-    <FactWords>
+  const page = new QueryClient();
+  if (carried) void page.prefetchQuery({ queryKey: listingPanelKey(ID), queryFn: carried });
+  const panel = (
+    <HydrationBoundary state={dehydrate(page, { shouldDehydrateQuery: () => true })}>
       <ListingPanel id={ID} />
-    </FactWords>,
+    </HydrationBoundary>
+  );
+  // What fails on the way is asked for again by the app's own rule, not by the tests'.
+  const shown = show(
+    <FactWords>{carried ? <QueryProvider>{panel}</QueryProvider> : panel}</FactWords>,
   );
   return { ...shown, asked };
 }
@@ -112,6 +128,34 @@ it("is remembered short enough for the menu: its kind, town and lot, and its pri
     "임대 420만",
   ]);
   expect(await seen({}, null)).toEqual(["공장", "매매 1억"]);
+});
+
+it("names the tab while it is open", async () => {
+  const { unmount } = open({}, { view: { address: "가상도 가상시 다다동 12-3" } });
+  await vi.waitFor(() => expect(document.title).toBe("공장 매매 1억, 가상시 다다동 — 공짱"));
+  unmount();
+  expect(document.title).toBe("공짱 — 산업용 부동산 정보");
+});
+
+it("is given to others by its own address", async () => {
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  open();
+  await screen.findByRole("heading", { name: "매매 1억" });
+  press("공유");
+  expect(writeText).toHaveBeenCalledWith(`${location.origin}/listings/${ID}`);
+});
+
+it("asks for the listing itself only when the page could not read it", async () => {
+  const reads = (asked: string[]) =>
+    asked.filter((url) => url.endsWith(`/v1/listings/${ID}`)).length;
+  const gone = open({}, { carried: async () => null });
+  await screen.findByText("매물을 찾을 수 없어요");
+  expect(reads(gone.asked)).toBe(0);
+  gone.unmount();
+  const failed = open({}, { carried: () => Promise.reject(new Error("no answer")) });
+  await screen.findByRole("heading", { name: "매매 1억" }, { timeout: 3000 });
+  expect(reads(failed.asked)).toBe(1);
 });
 
 describe("the land a listing says", () => {

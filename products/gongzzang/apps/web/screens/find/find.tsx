@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
+import { townOf } from "@/lib/listings/said";
 import { changeFind, useFind } from "@/lib/listings/use-find";
 import { countText, useListings } from "@/lib/listings/use-listings";
 import { boxOf, textOf } from "@/lib/map/in-sight";
@@ -19,7 +20,7 @@ import { startOf, useMapStore } from "@/stores/map";
 import { MapArea } from "../frame/map-board";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useComplexCards, useComplexesInSight } from "./complex-list";
-import { townOf, useListingCard } from "./listing-card";
+import { useListingCard } from "./listing-card";
 import { useListingCards } from "./listing-list";
 import { Opened } from "./opened";
 

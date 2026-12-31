@@ -209,6 +209,23 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await shown(member.locator("main img, section img").last());
   });
 
+  const visitor = await person(browser, refused);
+  const id = new URL(member.url()).pathname.split("/").pop() ?? "";
+  /** The listing's own page as someone who never signed in is served it: all that is written in it, and its names. */
+  const ownPage = async (headers: Record<string, string> = {}) => {
+    const answer = await visitor.request.get(`/listings/${id}`, { headers });
+    const text = await answer.text();
+    expect([answer.status(), answer.headers()["cache-control"]]).toEqual([200, expect.stringContaining("no-store")]);
+    return {
+      told: [words, "1234567000", "12억 3,456만", "가상시 가상동"].filter((one) => text.includes(one)),
+      names: [/<title>([^<]*)/, /property="og:title" content="([^"]*)/].map((name) => name.exec(text)?.[1]),
+      head: text.slice(0, text.indexOf("</head>")),
+    };
+  };
+  const site = "공짱 — 산업용 부동산 정보";
+  const unsaid = { told: [], names: [site, site] };
+  const its = "공장 매매 12억 3,456만 7,000원, 가상시 가상동 — 공짱";
+
   await test.step("등기부를 붙여 검토를 요청한다", async () => {
     await go("검토 요청");
     await asked("등기부를 올려 주세요");
@@ -218,12 +235,12 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(member.getByRole("heading", { name: "검토를 요청했어요" })).toBeVisible({ timeout: 30_000 });
   });
 
-  const visitor = await person(browser, refused);
   const card = visitor.locator(".press-card").filter({ hasText: words });
   await test.step("승인 전에는 아무에게도 안 보인다", async () => {
     await visitor.goto("/listings");
     await visitor.waitForLoadState("networkidle");
     await expect(card).toHaveCount(0);
+    expect(await ownPage()).toMatchObject(unsaid);
   });
 
   const staff = await person(browser, refused);
@@ -282,6 +299,10 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     }).toPass({ timeout: 60_000 });
     await shows(visitor, card);
     await expect(card.getByText("건물 일부", { exact: true })).toBeVisible();
+    // The land is read after the listing is written, its address with it.
+    await expect.poll(async () => (await ownPage()).names, { timeout: 60_000 }).toEqual([its, its]);
+    // What draws a link's card reads the head alone.
+    expect((await ownPage({ "user-agent": "facebookexternalhit/1.1" })).head).toContain(its);
   });
 
   await test.step("아이폰 사파리에서 매물을 눌러 자세히 본다", async () => {
@@ -309,8 +330,6 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   };
   const everywhere = { seen: [true, true, true] };
   const nowhere = { seen: [false, false, false] };
-  const { items } = await (await visitor.request.get(published)).json();
-  const id: string = items[0].listing.listing_id;
   const why = "주소가 실제와 달라요";
 
   const buyer = await person(browser, refused);
@@ -379,6 +398,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(staff.getByText("매물을 내렸습니다.")).toBeVisible();
     await expect.poll(() => told(id)).toMatchObject(nowhere);
     expect((await told(id)).text).not.toContain(why);
+    expect(await ownPage()).toMatchObject(unsaid);
     await visitor.goto("/listings");
     await visitor.waitForLoadState("networkidle");
     await expect(card).toHaveCount(0);
@@ -403,6 +423,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(staff.getByText("내리기 전 모습으로 되돌렸습니다.")).toBeVisible();
     await expect.poll(() => told(id)).toMatchObject(everywhere);
     expect((await told(id)).text).not.toContain(why);
+    expect((await ownPage()).names).toEqual([its, its]);
     await visitor.goto("/listings");
     await expect(card).toHaveCount(1);
     await member.reload();

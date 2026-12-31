@@ -19,11 +19,11 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { wordOf } from "@/lib/i18n/word-of";
 import { formatAreaRound } from "@/lib/listings/format";
+import { shortTownOf } from "@/lib/listings/said";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
-import { shortTownOf } from "../find/listing-card";
 import { listingQuery, Photo } from "../talks/about";
 import { useShortName } from "../talks/who";
 

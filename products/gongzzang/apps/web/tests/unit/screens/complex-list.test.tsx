@@ -8,7 +8,10 @@ import find from "@/lib/i18n/messages/find.ko.json";
 import { useComplexCards } from "@/screens/find/complex-list";
 import { useMapStore } from "@/stores/map";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/listings",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const one = (code: string, name: string, area: string, parent: string | null = null) => ({
   complex_id: `id-${code}`,

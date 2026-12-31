@@ -79,12 +79,16 @@ export function listingTilesUrl(filters: ListingFilters): string {
 export const listingPanelKey = (id: string) => ["panel", "listing", "summary", id] as const;
 
 /**
- * One published listing as its reader sees it (as the list); one that is not published (or never was), or that the
- * reader may not see, is `null`, the panel's "not found".
+ * One published listing as its reader sees it (as the list, unless `as` says who reads); one that is not published (or
+ * never was), or that the reader may not see, is `null`, the panel's "not found".
  */
-export async function fetchListing(id: string, signal?: AbortSignal): Promise<ListingView | null> {
+export async function fetchListing(
+  id: string,
+  signal?: AbortSignal,
+  as: ReturnType<typeof by> = by(),
+): Promise<ListingView | null> {
   try {
-    const call = { ...by(), path: { listing_id: id }, ...(signal && { signal }) };
+    const call = { ...as, path: { listing_id: id }, ...(signal && { signal }) };
     return (await listingCall(call)).data;
   } catch (error) {
     if (error instanceof PlatformError && error.status === 404) return null;
