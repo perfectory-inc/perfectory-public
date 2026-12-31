@@ -87,6 +87,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import instigators  # noqa: E402
 from foundation_dagster import contract_judge  # noqa: E402
 from foundation_dagster import contract_rules  # noqa: E402
+from foundation_dagster import court_sale_days  # noqa: E402
 from foundation_dagster import data_status  # noqa: E402
 from foundation_dagster import edition_lane  # noqa: E402
 from foundation_dagster import findings  # noqa: E402
@@ -1627,7 +1628,7 @@ def contract_definitions(job_id, lane, platform, declaration):
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
                        description=f"{check} of the data contract of {table} (contract_rules.py), in each run of its lane.")
         for table, check in pairs] + findings.load_specs(load_key, lane["command"], collect_lane.cut_into_sido(job_id, lane))
-        + findings.value_specs(load_key, lane["command"]))
+        + findings.value_specs(load_key, lane["command"]) + court_sale_days.specs(tables, table_key))
     def contract(context):
         import boto3
 
@@ -1666,6 +1667,7 @@ def contract_definitions(job_id, lane, platform, declaration):
         judged = [(table, check, *found.get((table, check), (
             False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"})))
             for table, check in pairs]
+        judged += [(*key, *rest) for key, rest in found.items() if key[1] == court_sale_days.CHECK]
         if lane["command"] in findings.VALUE_COMMANDS:
             judged.append(findings.values_read(tables[0], accounts, latest_evaluations(context.instance)))
         failed = [(table, check, metadata) for table, check, passed, severity, metadata in judged

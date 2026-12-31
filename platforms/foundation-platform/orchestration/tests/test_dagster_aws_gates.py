@@ -6,6 +6,7 @@ verdict wins. Every check a lane declares has its reporter: the step itself, the
 (addendum 2026-12-11). The lanes are test_dagster_aws_collectors.py's `load`.
 """
 
+import inspect
 import pathlib
 import re
 import sys
@@ -270,6 +271,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     "lakehouse_data_commit/row_account.rs").read_text(encoding="utf-8")
         children = {command: command_source(command).read_text(encoding="utf-8")
                     for command in (findings.FACTS_COMMAND, findings.PAPERS_COMMAND)}
+        contract_step = inspect.getsource(collect_lane.contract_checks)
         declared, unreported = set(), set()
         # A lane's load step, and its contract step, whose rules contract_judge judges and which reports load_clean.
         for definition in [*module.defs.assets, *module.defs.asset_checks]:
@@ -326,6 +328,8 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                 elif spec.name == module.sido_partitions.CHECK \
                         and lane["command"] == findings.VERSIONS_COMMAND and '"sidos": sidos' in builds:
                     # The collector judges it from the build's summary `sidos` (sido_partitions.results).
+                    continue
+                elif spec.name == module.court_sale_days.CHECK and "court_sale_days.check(read, publish)" in contract_step:
                     continue
                 unreported.add((job_id, spec.name))
         self.assertIn("legal_dong_pairing_land_polygons", declared)
