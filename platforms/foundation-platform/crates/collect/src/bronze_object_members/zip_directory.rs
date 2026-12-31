@@ -89,7 +89,7 @@ pub enum NameEncoding {
 }
 
 impl NameEncoding {
-    /// The value stored in `catalog.bronze_object_member.member_name_encoding`.
+    /// The value stored in `collect.bronze_object_member.member_name_encoding`.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Utf8Flagged => "utf8_flagged",

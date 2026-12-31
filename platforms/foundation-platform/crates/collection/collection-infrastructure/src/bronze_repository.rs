@@ -74,8 +74,8 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
         let rows = sqlx::query(
             "WITH selected_month AS (
                 SELECT b.snapshot_date
-                FROM catalog.bronze_object b
-                JOIN catalog.source_catalog s ON s.id = b.source_catalog_id
+                FROM collect.bronze_object b
+                JOIN collect.source_catalog s ON s.id = b.source_catalog_id
                 WHERE s.slug IN ($1, $2)
                 GROUP BY b.snapshot_date
                 HAVING bool_or(s.slug = $1) AND bool_or(s.slug = $2)
@@ -83,8 +83,8 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
                 LIMIT 1
              )
              SELECT b.*, s.slug AS selection_source_slug
-             FROM catalog.bronze_object b
-             JOIN catalog.source_catalog s ON s.id = b.source_catalog_id
+             FROM collect.bronze_object b
+             JOIN collect.source_catalog s ON s.id = b.source_catalog_id
              WHERE s.slug IN ($1, $2)
                AND b.snapshot_date = (SELECT snapshot_date FROM selected_month)
              LIMIT 3",
@@ -112,7 +112,7 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
     ) -> Result<Option<SourceCatalogEntry>, CollectionError> {
         let query = format!(
             "SELECT {SOURCE_CATALOG_COLUMNS}
-             FROM catalog.source_catalog
+             FROM collect.source_catalog
              WHERE slug = $1"
         );
         let row = sqlx::query(&query)
@@ -130,7 +130,7 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
     ) -> Result<Option<IngestionRun>, CollectionError> {
         let query = format!(
             "SELECT {INGESTION_RUN_COLUMNS}
-             FROM catalog.ingestion_run
+             FROM collect.ingestion_run
              WHERE id = $1"
         );
         let row = sqlx::query(&query)
@@ -148,7 +148,7 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
     ) -> Result<Vec<BronzeObject>, CollectionError> {
         let query = format!(
             "SELECT {BRONZE_OBJECT_COLUMNS}
-             FROM catalog.bronze_object
+             FROM collect.bronze_object
              WHERE ingestion_run_id = $1
              ORDER BY collected_at, id"
         );
@@ -207,7 +207,7 @@ impl BronzeIngestUnitOfWork for PgBronzeIngestUnitOfWork {
     ) -> Result<Option<BronzeObject>, CollectionError> {
         let query = format!(
             "SELECT {BRONZE_OBJECT_COLUMNS}
-             FROM catalog.bronze_object
+             FROM collect.bronze_object
              WHERE source_catalog_id = $1 AND object_key = $2
              ORDER BY collected_at DESC, created_at DESC, id DESC
              LIMIT 1"
@@ -240,7 +240,7 @@ async fn upsert_source_catalog_entry_on(
     entry: &SourceCatalogEntry,
 ) -> Result<SourceCatalogEntry, CollectionError> {
     let query = format!(
-        "INSERT INTO catalog.source_catalog
+        "INSERT INTO collect.source_catalog
          ({SOURCE_CATALOG_COLUMNS})
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          ON CONFLICT (slug) DO UPDATE
@@ -256,7 +256,7 @@ async fn upsert_source_catalog_entry_on(
              collection_frequency = EXCLUDED.collection_frequency,
              is_active = EXCLUDED.is_active,
              updated_at = now(),
-             version = catalog.source_catalog.version + 1
+             version = collect.source_catalog.version + 1
          RETURNING {SOURCE_CATALOG_COLUMNS}"
     );
     let row = sqlx::query(&query)
@@ -290,7 +290,7 @@ async fn create_ingestion_run_on(
     let logical_records_seen = u64_to_i64("logical_records_seen", run.logical_records_seen)?;
     let objects_written = u64_to_i64("objects_written", run.objects_written)?;
     let query = format!(
-        "INSERT INTO catalog.ingestion_run
+        "INSERT INTO collect.ingestion_run
          ({INGESTION_RUN_COLUMNS})
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING {INGESTION_RUN_COLUMNS}"
@@ -324,7 +324,7 @@ async fn complete_ingestion_run_on(
     let logical_records_seen = u64_to_i64("logical_records_seen", command.logical_records_seen)?;
     let objects_written = u64_to_i64("objects_written", command.objects_written)?;
     let query = format!(
-        "UPDATE catalog.ingestion_run
+        "UPDATE collect.ingestion_run
          SET status = $2,
              finished_at = $3,
              logical_records_seen = $4,
@@ -401,7 +401,7 @@ fn record_bronze_object_query() -> String {
     format!(
         "WITH existing AS (
                  SELECT id
-                 FROM catalog.bronze_object
+                 FROM collect.bronze_object
                  WHERE source_catalog_id = $2 AND (dedupe_key = $7 OR object_key = $9)
                  ORDER BY
                      CASE WHEN dedupe_key = $7 THEN 0 ELSE 1 END,
@@ -411,7 +411,7 @@ fn record_bronze_object_query() -> String {
                  LIMIT 1
              ),
              updated AS (
-                 UPDATE catalog.bronze_object
+                 UPDATE collect.bronze_object
                  SET ingestion_run_id = $3,
                      source_record_id = $4,
                      source_partition_key = $5,
@@ -437,7 +437,7 @@ fn record_bronze_object_query() -> String {
                  RETURNING {BRONZE_OBJECT_COLUMNS}
              ),
              inserted AS (
-                 INSERT INTO catalog.bronze_object
+                 INSERT INTO collect.bronze_object
                  ({BRONZE_OBJECT_COLUMNS})
                  SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
                         $17, $18, $19, $20, $21, $22, $23
@@ -463,7 +463,7 @@ fn record_bronze_object_query() -> String {
                      -- always points at the object this run actually wrote; otherwise a
                      -- re-ingest (the bulk path uploads before this upsert) leaves its new
                      -- object orphaned while the row references a stale object_key. Every
-                     -- object the row ever named stays in catalog.bronze_object_version.
+                     -- object the row ever named stays in collect.bronze_object_version.
                      object_key = EXCLUDED.object_key,
                      ingestion_run_id = EXCLUDED.ingestion_run_id
                  RETURNING {BRONZE_OBJECT_COLUMNS}

@@ -153,6 +153,7 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
             "aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_migrator.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version",
+            "aws_secretsmanager_secret_version.foundation_reader.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_publisher.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_audit_importer.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_operator_requests.secret_string_wo_version",

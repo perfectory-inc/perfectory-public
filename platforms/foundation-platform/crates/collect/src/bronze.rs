@@ -64,8 +64,8 @@ pub async fn objects_of<'a>(
 ) -> anyhow::Result<BTreeMap<String, Object>> {
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT object.checksum_sha256, object.object_key, object.size_bytes
-           FROM catalog.bronze_object AS object
-           JOIN catalog.source_catalog AS source ON source.id = object.source_catalog_id
+           FROM collect.bronze_object AS object
+           JOIN collect.source_catalog AS source ON source.id = object.source_catalog_id
           WHERE source.slug = $1 AND object.checksum_sha256 = ANY($2)
           ORDER BY object.collected_at, object.object_key",
     )

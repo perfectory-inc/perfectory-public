@@ -53,12 +53,12 @@ impl PgLineageStewardshipStore {
             "SELECT d.decision_id, d.subject_code, d.outcome, d.predecessor_code, d.reason_code,
                     d.decided_by, d.decided_at, d.evidence_etag, d.idempotency_key,
                     i.candidates_json, i.from_snapshot_id, i.to_snapshot_id
-             FROM catalog.lineage_steward_decision d
-             JOIN catalog.lineage_review_item i USING (item_id)
-             LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+             FROM staff.lineage_steward_decision d
+             JOIN staff.lineage_review_item i USING (item_id)
+             LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
              WHERE d.unit = 'parcel' AND d.outcome IN ('link', 'not_a_link')
                AND (NOT d.requires_approval OR a.verdict = 'approved')
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
+               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision s
                                WHERE s.supersedes_decision_id = d.decision_id)
                AND i.from_snapshot_id IS NOT NULL AND i.to_snapshot_id IS NOT NULL
                -- A decision on evidence that has since changed has lapsed.
@@ -104,7 +104,7 @@ impl PgLineageStewardshipStore {
     /// Returns a persistence failure.
     pub async fn legal_dong_decisions(&self) -> Result<LegalDongDecisionExport, StewardshipError> {
         let review_items: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM catalog.lineage_review_item WHERE unit = 'legal_dong'",
+            "SELECT count(*) FROM staff.lineage_review_item WHERE unit = 'legal_dong'",
         )
         .fetch_one(&self.pool)
         .await
@@ -112,15 +112,15 @@ impl PgLineageStewardshipStore {
         let rows = sqlx::query(
             "SELECT d.decision_id, d.subject_code, d.predecessor_code, d.decided_by, d.decided_at,
                     d.reason_code, d.note
-             FROM catalog.lineage_steward_decision d
-             JOIN catalog.lineage_review_item i USING (item_id)
-             LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+             FROM staff.lineage_steward_decision d
+             JOIN staff.lineage_review_item i USING (item_id)
+             LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
              WHERE d.unit = 'legal_dong' AND d.outcome = 'link'
                AND (NOT d.requires_approval OR a.verdict = 'approved')
                AND d.evidence_etag = i.evidence_etag
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
+               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision s
                                WHERE s.supersedes_decision_id = d.decision_id)
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision l
+               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision l
                                WHERE l.item_id = d.item_id
                                  AND l.outcome IN ('link', 'not_a_link')
                                  AND (l.decided_at, l.decision_id) > (d.decided_at, d.decision_id))
@@ -171,7 +171,7 @@ impl PgLineageStewardshipStore {
             ));
         }
         let inserted = sqlx::query(
-            "INSERT INTO catalog.lineage_steward_fold (decision_id, derivation_run_id)
+            "INSERT INTO staff.lineage_steward_fold (decision_id, derivation_run_id)
              SELECT id, $2 FROM UNNEST($1::uuid[]) AS t(id)
              ON CONFLICT (decision_id) DO NOTHING",
         )
@@ -205,7 +205,7 @@ impl PgLineageStewardshipStore {
             .map_err(map_sqlx)?;
         let loaded = sqlx::query(
             "SELECT max(queue_published_at) AS published, array_agg(item_id) AS ids
-             FROM catalog.lineage_review_item WHERE unit = $1",
+             FROM staff.lineage_review_item WHERE unit = $1",
         )
         .bind(&handoff.unit)
         .fetch_one(&mut *tx)
@@ -229,19 +229,19 @@ impl PgLineageStewardshipStore {
             .copied()
             .collect();
 
-        sqlx::query("DELETE FROM catalog.lineage_review_claim WHERE item_id = ANY($1)")
+        sqlx::query("DELETE FROM staff.lineage_review_claim WHERE item_id = ANY($1)")
             .bind(&removed)
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-        sqlx::query("DELETE FROM catalog.lineage_review_item WHERE unit = $1")
+        sqlx::query("DELETE FROM staff.lineage_review_item WHERE unit = $1")
             .bind(&handoff.unit)
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
         let items = &handoff.items;
         sqlx::query(
-            "INSERT INTO catalog.lineage_review_item
+            "INSERT INTO staff.lineage_review_item
              (item_id, unit, subject_code, status, candidates_json, evidence_etag,
               from_snapshot_id, to_snapshot_id, evidence_json, queue_published_at)
              SELECT id, $1, code, status, candidates, etag, from_id, to_id, evidence, $2
@@ -385,7 +385,7 @@ where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
     let row = sqlx::query(
-        "SELECT claimed_by, expires_at FROM catalog.lineage_review_claim
+        "SELECT claimed_by, expires_at FROM staff.lineage_review_claim
          WHERE item_id = $1 AND expires_at > $2",
     )
     .bind(item_id)
@@ -411,8 +411,8 @@ where
 {
     let rows = sqlx::query(&format!(
         "SELECT {DECISION_COLUMNS}
-         FROM catalog.lineage_steward_decision d
-         LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+         FROM staff.lineage_steward_decision d
+         LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
          WHERE d.item_id = ANY($1)
          ORDER BY d.decided_at DESC, d.decision_id DESC"
     ))
@@ -429,8 +429,8 @@ async fn decision_by_id(
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
     let row = sqlx::query(&format!(
         "SELECT {DECISION_COLUMNS}
-         FROM catalog.lineage_steward_decision d
-         LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+         FROM staff.lineage_steward_decision d
+         LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
          WHERE d.decision_id = $1"
     ))
     .bind(decision_id)
@@ -448,7 +448,7 @@ async fn replay(
     request_sha256: &str,
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
     let row = sqlx::query(
-        "SELECT decision_id, request_sha256 FROM catalog.lineage_steward_decision
+        "SELECT decision_id, request_sha256 FROM staff.lineage_steward_decision
          WHERE decided_by = $1 AND idempotency_key = $2",
     )
     .bind(decider)
@@ -475,21 +475,21 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         // not superseded, and not refused by a second person.
         let rows = sqlx::query(&format!(
             "SELECT {ITEM_COLUMNS}
-             FROM catalog.lineage_review_item i
+             FROM staff.lineage_review_item i
              WHERE ($1::text IS NULL OR i.status = $1)
                AND ($6::text IS NULL OR i.unit = $6)
                AND ($2::text IS NULL OR starts_with(i.subject_code, $2))
                AND ($3::text IS NULL OR i.subject_code > $3)
                AND i.status <> ALL($7::text[])
                AND (NOT $4 OR NOT EXISTS (
-                    SELECT 1 FROM catalog.lineage_steward_decision d
-                    LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+                    SELECT 1 FROM staff.lineage_steward_decision d
+                    LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
                     WHERE d.item_id = i.item_id
                       AND d.evidence_etag = i.evidence_etag
                       AND d.outcome IN ('link', 'not_a_link')
                       AND a.verdict IS DISTINCT FROM 'rejected'
                       AND NOT EXISTS (
-                          SELECT 1 FROM catalog.lineage_steward_decision s
+                          SELECT 1 FROM staff.lineage_steward_decision s
                           WHERE s.supersedes_decision_id = d.decision_id)))
              ORDER BY i.subject_code
              LIMIT $5"
@@ -511,7 +511,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         let ids = items.iter().map(|item| item.item_id).collect::<Vec<_>>();
         let decisions = decisions_of(&self.pool, &ids).await?;
         let claims = sqlx::query(
-            "SELECT item_id, claimed_by, expires_at FROM catalog.lineage_review_claim
+            "SELECT item_id, claimed_by, expires_at FROM staff.lineage_review_claim
              WHERE item_id = ANY($1) AND expires_at > $2",
         )
         .bind(&ids)
@@ -550,7 +550,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         now: DateTime<Utc>,
     ) -> Result<ReviewItemView, StewardshipError> {
         let row = sqlx::query(&format!(
-            "SELECT {ITEM_COLUMNS} FROM catalog.lineage_review_item i WHERE i.item_id = $1"
+            "SELECT {ITEM_COLUMNS} FROM staff.lineage_review_item i WHERE i.item_id = $1"
         ))
         .bind(item_id)
         .fetch_optional(&self.pool)
@@ -584,7 +584,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
             expires_at: claim_expiry(now),
         };
         sqlx::query(
-            "INSERT INTO catalog.lineage_review_claim (item_id, claimed_by, claimed_at, expires_at)
+            "INSERT INTO staff.lineage_review_claim (item_id, claimed_by, claimed_at, expires_at)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (item_id) DO UPDATE
              SET claimed_by = EXCLUDED.claimed_by, claimed_at = EXCLUDED.claimed_at,
@@ -603,7 +603,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
 
     async fn release(&self, item_id: Uuid, steward: &str) -> Result<(), StewardshipError> {
         sqlx::query(
-            "DELETE FROM catalog.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
+            "DELETE FROM staff.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
         )
         .bind(item_id)
         .bind(steward)
@@ -650,12 +650,12 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         let decision_id = Uuid::now_v7();
         let draft = &command.draft;
         let inserted = sqlx::query(
-            "INSERT INTO catalog.lineage_steward_decision
+            "INSERT INTO staff.lineage_steward_decision
              (decision_id, item_id, unit, subject_code, outcome, predecessor_code, reason_code, note,
               evidence_etag, idempotency_key, request_sha256, decided_by, decided_at,
               supersedes_decision_id, requires_approval)
              SELECT $1, i.item_id, i.unit, i.subject_code, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
-             FROM catalog.lineage_review_item i WHERE i.item_id = $13",
+             FROM staff.lineage_review_item i WHERE i.item_id = $13",
         )
         .bind(decision_id)
         .bind(outcome_wire(draft.outcome))
@@ -693,7 +693,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
             return Err(map_sqlx(error));
         }
         sqlx::query(
-            "DELETE FROM catalog.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
+            "DELETE FROM staff.lineage_review_claim WHERE item_id = $1 AND claimed_by = $2",
         )
         .bind(command.item_id)
         .bind(&command.decider)
@@ -716,7 +716,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
     ) -> Result<DecisionRecord, StewardshipError> {
         let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
         sqlx::query(
-            "SELECT 1 FROM catalog.lineage_steward_decision WHERE decision_id = $1 FOR UPDATE",
+            "SELECT 1 FROM staff.lineage_steward_decision WHERE decision_id = $1 FOR UPDATE",
         )
         .bind(decision_id)
         .fetch_optional(&mut *tx)
@@ -738,7 +738,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
             ));
         }
         sqlx::query(
-            "INSERT INTO catalog.lineage_steward_approval (approval_id, decision_id, verdict, note, approved_by)
+            "INSERT INTO staff.lineage_steward_approval (approval_id, decision_id, verdict, note, approved_by)
              VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(Uuid::now_v7())
@@ -781,12 +781,12 @@ async fn check_references(
     ) {
         // One older parcel cannot be the same land as two newer ones.
         let taken = sqlx::query(
-            "SELECT d.subject_code FROM catalog.lineage_steward_decision d
-             LEFT JOIN catalog.lineage_steward_approval a USING (decision_id)
+            "SELECT d.subject_code FROM staff.lineage_steward_decision d
+             LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
              WHERE d.unit = 'parcel' AND d.outcome = 'link' AND d.predecessor_code = $1
                AND d.subject_code <> $2
                AND a.verdict IS DISTINCT FROM 'rejected'
-               AND NOT EXISTS (SELECT 1 FROM catalog.lineage_steward_decision s
+               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision s
                                WHERE s.supersedes_decision_id = d.decision_id)
              LIMIT 1",
         )
@@ -810,7 +810,7 @@ async fn lock_item(
     item_id: Uuid,
 ) -> Result<ReviewItem, StewardshipError> {
     let row = sqlx::query(&format!(
-        "SELECT {ITEM_COLUMNS} FROM catalog.lineage_review_item i WHERE i.item_id = $1 FOR UPDATE"
+        "SELECT {ITEM_COLUMNS} FROM staff.lineage_review_item i WHERE i.item_id = $1 FOR UPDATE"
     ))
     .bind(item_id)
     .fetch_optional(&mut **tx)

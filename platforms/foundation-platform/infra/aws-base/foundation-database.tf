@@ -1,7 +1,7 @@
 # The Bronze ledger's place on RDS: a database `foundation` on
 # the Dagster instance with the data host's schema, made by the same sqlx migrations (foundation-migrate,
-# from the release's arm64 runtime image), empty until a collector moves in (A2). Its migrator and its
-# runtime role have their own secrets, written write-only like Dagster's. The one-off tasks that make and
+# from the release's arm64 runtime image), empty until a collector moves in (A2). Its migrator and each
+# other role have their own secrets, written write-only like Dagster's. The one-off tasks that make and
 # migrate it, and the rollout steps that run them before the service moves, are below.
 
 variable "runtime_image" {
@@ -27,8 +27,8 @@ locals {
   role_password_sql = file("${path.module}/role-password.sql")
 }
 
-# The migrator owns the schema (DDL in every rollout); the runtime role reads and writes rows, which is
-# what a collector does from A2 (infra/compose/grant-foundation-runtime.sql). A new password: raise the
+# The migrator owns the schema (DDL in every rollout); the runtime role is the
+# collectors' (infra/compose/grant-foundation-runtime.sql). A new password: raise the
 # version and apply; the rollout's bootstrap sets it.
 resource "aws_secretsmanager_secret" "foundation_migrator" {
   name        = local.foundation.migrator_secret
@@ -56,7 +56,7 @@ resource "aws_secretsmanager_secret_version" "foundation_migrator" {
 resource "aws_secretsmanager_secret" "foundation_runtime" {
   provider    = aws.shared
   name        = local.foundation.runtime_secret
-  description = "The foundation database's runtime role (rows only)."
+  description = "The foundation database's collectors' role (the ledger of what the sources gave)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_runtime" {
@@ -101,12 +101,11 @@ resource "aws_secretsmanager_secret_version" "foundation_runtime" {
   secret_string_wo_version = 1
 }
 
-# The publisher role: the runtime role's rights and, alone, the
-# publication revisions' INSERT (foundation-runtime-grants-aws.sql). The tile lanes connect as it.
+# The publisher role: the map's releases, which it alone writes. The tile lanes connect as it.
 resource "aws_secretsmanager_secret" "foundation_publisher" {
   provider    = aws.shared
   name        = local.foundation.publisher_secret
-  description = "The foundation database's publisher role (the runtime role's rows and the publication revisions)."
+  description = "The foundation database's publisher role (the map's releases)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_publisher" {
@@ -127,12 +126,12 @@ resource "aws_secretsmanager_secret_version" "foundation_publisher" {
   secret_string_wo_version = 1
 }
 
-# The AWS staff task's foundation-api (contract database.foundation.staff_*): the
-# runtime role's rights and alone the operator ledger's INSERT. Only the staff task's execution role injects it.
+# The AWS staff task's foundation-api (contract database.foundation.staff_*): what
+# staff ask for and decide. Only the staff task's execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_staff" {
   provider    = aws.shared
   name        = local.foundation.staff_secret
-  description = "The foundation database's staff console role (the runtime role's rows and the operator ledger's requests)."
+  description = "The foundation database's staff console role (what staff ask for and decide)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_staff" {
@@ -295,6 +294,32 @@ resource "aws_secretsmanager_secret_version" "foundation_listing_import" {
   secret_string_wo_version = 1
 }
 
+# The loads' (contract database.foundation.reader_*): read what the collectors landed, and write nothing here
+# (infra/compose/grant-foundation-runtime.sql).
+resource "aws_secretsmanager_secret" "foundation_reader" {
+  provider    = aws.shared
+  name        = local.foundation.reader_secret
+  description = "The foundation database's reader role (reads the ledger of what the sources gave)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "foundation_reader" {
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "foundation_reader" {
+  secret_id = aws_secretsmanager_secret.foundation_reader.id
+  secret_string_wo = jsonencode({
+    engine   = "postgres"
+    host     = aws_db_instance.platform.address
+    port     = aws_db_instance.platform.port
+    dbname   = local.foundation.name
+    username = local.foundation.reader_username
+    password = ephemeral.aws_secretsmanager_random_password.foundation_reader.random_password
+  })
+  secret_string_wo_version = 1
+}
+
 # The broker roster's load (contract database.foundation.broker_roster_*): writes the member service's copy of the
 # roster and where a given address is (foundation-runtime-grants-aws.sql).
 resource "aws_secretsmanager_secret" "foundation_broker_roster" {
@@ -348,11 +373,11 @@ resource "aws_secretsmanager_secret_version" "foundation_listing_holder" {
 }
 
 # The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*): SELECT
-# on catalog.operator_action alone. Only the code servers' execution role injects it.
+# on staff.operator_action alone. Only the code servers' execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_operator_requests" {
   provider    = aws.shared
   name        = local.foundation.operator_requests_secret
-  description = "The foundation database's reader of the console's run-now requests (catalog.operator_action only)."
+  description = "The foundation database's reader of the console's run-now requests (staff.operator_action only)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_operator_requests" {
@@ -405,6 +430,7 @@ locals {
       aws_secretsmanager_secret.dagster_database.arn,
       aws_secretsmanager_secret.foundation_migrator.arn,
       aws_secretsmanager_secret.foundation_runtime.arn,
+      aws_secretsmanager_secret.foundation_reader.arn,
       aws_secretsmanager_secret.foundation_publisher.arn,
       aws_secretsmanager_secret.foundation_audit_importer.arn,
       aws_secretsmanager_secret.foundation_operator_requests.arn,
@@ -508,6 +534,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "APP_PASSWORD", valueFrom = "${aws_secretsmanager_secret.dagster_database.arn}:password::" },
       { name = "MIGRATOR_PASSWORD", valueFrom = local.migrator_password },
       { name = "RUNTIME_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_runtime.arn}:password::" },
+      { name = "READER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_reader.arn}:password::" },
       { name = "PUBLISHER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_publisher.arn}:password::" },
       { name = "AUDIT_IMPORTER_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_audit_importer.arn}:password::" },
       { name = "DAWNEER_SESSION_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:session_password::" },
@@ -536,6 +563,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
     aws_secretsmanager_secret_version.dagster_database,
     aws_secretsmanager_secret_version.foundation_migrator,
     aws_secretsmanager_secret_version.foundation_runtime,
+    aws_secretsmanager_secret_version.foundation_reader,
     aws_secretsmanager_secret_version.foundation_publisher,
     aws_secretsmanager_secret_version.foundation_audit_importer,
     aws_secretsmanager_secret_version.foundation_operator_requests,
@@ -640,6 +668,7 @@ resource "terraform_data" "database_bootstrap" {
     dagster_password   = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
     migrator_password  = aws_secretsmanager_secret_version.foundation_migrator.secret_string_wo_version
     runtime_password   = aws_secretsmanager_secret_version.foundation_runtime.secret_string_wo_version
+    reader_password    = aws_secretsmanager_secret_version.foundation_reader.secret_string_wo_version
     publisher_password = aws_secretsmanager_secret_version.foundation_publisher.secret_string_wo_version
     audit_password     = aws_secretsmanager_secret_version.foundation_audit_importer.secret_string_wo_version
     requests_password  = aws_secretsmanager_secret_version.foundation_operator_requests.secret_string_wo_version

@@ -120,7 +120,6 @@ OUTSIDE = {"SCHEMA audit", AUDIT_DOOR, "SCHEMA listing", "TABLE listing.listing_
            "listing.proposed, listing.validity_news, listing.removal_news, listing.lifted_news",
            # Given again by the migration that made it again.
            "listing.lifted_news"}
-RUNTIME_ROLE = "foundation_api"
 ROSTER_ROLE = "foundation_broker_roster"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.
@@ -129,19 +128,18 @@ OBSERVER_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_operator_requests",
     "GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests",
 }
-# The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster; nothing else.
-RUNTIME_GRANTS = {
-    "GRANT USAGE ON SCHEMA member TO foundation_api",
+# The roster lane loads the member service's copy of the broker roster; nothing else.
+ROSTER_GRANTS = {
+    "GRANT USAGE ON SCHEMA member TO foundation_broker_roster",
     "GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member, "
-    "member.real_estate_broker_lookup_load TO foundation_api",
-    "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
-    "GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_api",
+    "member.real_estate_broker_lookup_load TO foundation_broker_roster",
+    "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_broker_roster",
+    "GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_broker_roster",
     "GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at) "
-    "ON TABLE member.claim TO foundation_api",
+    "ON TABLE member.claim TO foundation_broker_roster",
     "GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at) "
-    "ON TABLE member.document_reading TO foundation_api",
+    "ON TABLE member.document_reading TO foundation_broker_roster",
 }
-ROSTER_GRANTS = {statement.replace(RUNTIME_ROLE, ROSTER_ROLE) for statement in RUNTIME_GRANTS}
 
 # What each listing role reads of the members: who asks and whom they list for, whether an owner and an organization may
 # act now, and which organization is over. No name, no phone, no paper.
@@ -189,7 +187,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_no_other_role_is_granted_anything_on_it(self):
         for name, statement in statements():
             if on_member(statement) and grantees(statement) not in (
-                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}, {ROSTER_ROLE}, {OBSERVER_ROLE},
+                    {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {ROSTER_ROLE}, {OBSERVER_ROLE},
                     *({role} for role in LISTING_GRANTS)):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
@@ -217,10 +215,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
                  and on_member(statement)}
         self.assertEqual(check, RESTORE_CHECK_GRANTS)
 
-    def test_the_runtime_role_loads_the_roster_alone(self):
-        runtime = {statement.rstrip(";") for _name, statement in statements()
-                   if RUNTIME_ROLE in grantees(statement) and on_member(statement)}
-        self.assertEqual(runtime, RUNTIME_GRANTS)
+    def test_the_roster_role_loads_the_roster_alone(self):
         roster = {statement.rstrip(";") for _name, statement in statements() if ROSTER_ROLE in grantees(statement)}
         self.assertEqual(roster, ROSTER_GRANTS)
 

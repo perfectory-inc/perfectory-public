@@ -20,7 +20,7 @@ async fn pool() -> Result<PgPool, sqlx::Error> {
 async fn request(tx: &mut Transaction<'_, Postgres>, action: &str) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO catalog.operator_action (id, job_id, action, actor, reason, expires_at)
+        "INSERT INTO staff.operator_action (id, job_id, action, actor, reason, expires_at)
          VALUES ($1, 'shape_ledger_check', $2, '00000000-0000-4000-8000-0000000000aa', 'a supervised run',
                  CASE WHEN $2 = 'run_now' THEN now() + interval '10 minutes' END)",
     )
@@ -58,23 +58,23 @@ async fn a_run_now_is_answered_once_and_nothing_else_of_it_changes() -> Result<(
     let id = request(&mut tx, "run_now").await?;
 
     for sql in [
-        "UPDATE catalog.operator_action SET reason = 'rewritten' WHERE id = $1",
-        "UPDATE catalog.operator_action SET expires_at = expires_at + interval '1 day' WHERE id = $1",
-        "UPDATE catalog.operator_action SET actor = '00000000-0000-4000-8000-0000000000bb' WHERE id = $1",
-        "DELETE FROM catalog.operator_action WHERE id = $1",
+        "UPDATE staff.operator_action SET reason = 'rewritten' WHERE id = $1",
+        "UPDATE staff.operator_action SET expires_at = expires_at + interval '1 day' WHERE id = $1",
+        "UPDATE staff.operator_action SET actor = '00000000-0000-4000-8000-0000000000bb' WHERE id = $1",
+        "DELETE FROM staff.operator_action WHERE id = $1",
         // An answer is when and what together.
-        "UPDATE catalog.operator_action SET consumed_at = now() WHERE id = $1",
+        "UPDATE staff.operator_action SET consumed_at = now() WHERE id = $1",
     ] {
         assert!(refused(&mut tx, sql, Some(id)).await?, "accepted: {sql}");
     }
     let answer =
-        "UPDATE catalog.operator_action SET consumed_at = now(), outcome = 'started' WHERE id = $1";
+        "UPDATE staff.operator_action SET consumed_at = now(), outcome = 'started' WHERE id = $1";
     assert!(
         !refused(&mut tx, answer, Some(id)).await?,
         "the first answer is refused"
     );
     sqlx::query(answer).bind(id).execute(&mut *tx).await?;
-    let again = "UPDATE catalog.operator_action SET consumed_at = now(), outcome = 'skipped consumed' WHERE id = $1";
+    let again = "UPDATE staff.operator_action SET consumed_at = now(), outcome = 'skipped consumed' WHERE id = $1";
     assert!(
         refused(&mut tx, again, Some(id)).await?,
         "a request was answered twice"
@@ -94,7 +94,7 @@ async fn only_a_run_now_expires_and_only_a_pause_drops_what_is_pending() -> Resu
                   expires: &'static str,
                   reason: &'static str| {
         format!(
-            "INSERT INTO catalog.operator_action (id, job_id, action, drop_pending, actor, reason, expires_at)
+            "INSERT INTO staff.operator_action (id, job_id, action, drop_pending, actor, reason, expires_at)
              VALUES ($1, 'shape_ledger_check', '{action}', {drop_pending}, '00000000-0000-4000-8000-0000000000aa', '{reason}', {expires})"
         )
     };
@@ -139,7 +139,7 @@ async fn the_ledger_is_never_truncated() -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     request(&mut tx, "pause").await?;
     assert!(
-        refused(&mut tx, "TRUNCATE catalog.operator_action", None).await?,
+        refused(&mut tx, "TRUNCATE staff.operator_action", None).await?,
         "the ledger was truncated"
     );
     tx.rollback().await
@@ -156,7 +156,7 @@ async fn a_window_override_names_its_window_and_lasts_at_most_a_week() -> Result
                   start: &'static str,
                   end: &'static str| {
         format!(
-            "INSERT INTO catalog.operator_action (id, job_id, action, actor, reason, expires_at, window_start, window_end)
+            "INSERT INTO staff.operator_action (id, job_id, action, actor, reason, expires_at, window_start, window_end)
              VALUES ($1, 'shape_ledger_check', '{action}', '00000000-0000-4000-8000-0000000000aa', 'collect in the day once', {expires}, {start}, {end})"
         )
     };
@@ -216,7 +216,7 @@ async fn a_window_override_names_its_window_and_lasts_at_most_a_week() -> Result
     assert!(
         refused(
             &mut tx,
-            "UPDATE catalog.operator_action SET window_end = '20:00' WHERE id = $1",
+            "UPDATE staff.operator_action SET window_end = '20:00' WHERE id = $1",
             Some(id)
         )
         .await?,
@@ -336,7 +336,7 @@ fn release_approval(
     generation: &str,
 ) -> String {
     format!(
-        "INSERT INTO catalog.operator_action (id, job_id, action, actor, reason, expires_at, lanes, generation)
+        "INSERT INTO staff.operator_action (id, job_id, action, actor, reason, expires_at, lanes, generation)
          VALUES ($1, '{job}', '{action}', '00000000-0000-4000-8000-0000000000aa', 'the first publish of the lanes', {expires}, {lanes}, {generation})"
     )
 }
@@ -367,8 +367,8 @@ async fn a_cut_over_approval_and_a_full_bake_name_their_lanes_and_keep_them(
     );
     sqlx::query(&approval).bind(id).execute(&mut *tx).await?;
     for sql in [
-        "UPDATE catalog.operator_action SET lanes = 'lanes' WHERE id = $1",
-        "UPDATE catalog.operator_action SET generation = 2 WHERE id = $1",
+        "UPDATE staff.operator_action SET lanes = 'lanes' WHERE id = $1",
+        "UPDATE staff.operator_action SET generation = 2 WHERE id = $1",
     ] {
         assert!(refused(&mut tx, sql, Some(id)).await?, "rewritten: {sql}");
     }

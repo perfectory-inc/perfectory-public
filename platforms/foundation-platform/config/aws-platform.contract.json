@@ -62,7 +62,8 @@
       "perfectory-platform/foundation-migrator": {"writers": ["terraform:aws-base"], "readers": ["aws-base:one_off_execution[bootstrap]", "aws-base:one_off_execution[migrate]"]},
       "perfectory-platform/foundation-operator-requests": {"writers": ["terraform:aws-base"], "readers": ["aws:code_server_execution", "aws-base:one_off_execution[bootstrap]"]},
       "perfectory-platform/foundation-publisher": {"writers": ["terraform:aws-base"], "readers": ["aws-base:one_off_execution[bootstrap]"]},
-      "perfectory-platform/foundation-runtime": {"writers": ["terraform:aws-base"], "readers": ["aws-base:one_off_execution[bootstrap]", "aws:source_delivery"]},
+      "perfectory-platform/foundation-reader": {"writers": ["terraform:aws-base"], "readers": ["aws-base:one_off_execution[bootstrap]", "aws:source_delivery"]},
+      "perfectory-platform/foundation-runtime": {"writers": ["terraform:aws-base"], "readers": ["aws-base:one_off_execution[bootstrap]"]},
       "perfectory-platform/foundation-staff": {"writers": ["terraform:aws-base"], "readers": ["aws-base:one_off_execution[bootstrap]", "aws:staff_execution"]},
       "perfectory-platform/gongzzang": {"writers": ["terraform:aws"], "readers": ["aws:gongzzang_execution", "aws:gongzzang_migrate_execution"]},
       "perfectory-platform/gongzzang-load-access": {"writers": ["aws-ci:cloudflare", "terraform:identity-edge"], "readers": ["aws:load", "cloudflare:gongzzang-access"]},
@@ -615,24 +616,28 @@
       "runtime_username": "foundation_api",
       "migrator_secret": "perfectory-platform/foundation-migrator",
       "runtime_secret": "perfectory-platform/foundation-runtime",
+      "runtime_reason": "The collectors' role: it adds to the ledger of what the sources gave (schema collect), and the lineage load's, which fills the stewards' queue; it reads and writes nothing else (infra/compose/grant-foundation-runtime.sql). A lane names its role (collect.lanes `database`); one that names none opens no database and may read no database secret.",
+      "reader_username": "foundation_reader",
+      "reader_secret": "perfectory-platform/foundation-reader",
+      "reader_reason": "The loads' role: they read what the collectors landed and write tables of the lakehouse, none of this database (infra/compose/grant-foundation-runtime.sql). Its secret: 0.40 USD a month.",
       "publisher_username": "foundation_publisher",
       "publisher_secret": "perfectory-platform/foundation-publisher",
-      "publisher_reason": "The publication revisions (catalog.publication_revision) take no write from the runtime role, which every run and, once the staff plane moves, foundation-api connect as (infra/compose/grant-foundation-runtime.sql). The publisher role has the runtime role's rights (a member of it, inheriting) and, alone, INSERT on the revisions (infra/aws-base/foundation-runtime-grants-aws.sql); the revisions' trigger still refuses every UPDATE and DELETE. The tile lanes' runs connect as it. Its secret: 0.40 USD a month.",
+      "publisher_reason": "The tile bakes' role: it alone writes the map's releases (infra/compose/grant-foundation-runtime.sql). The revisions' trigger still refuses every UPDATE and DELETE. Its secret: 0.40 USD a month.",
       "audit_importer_username": "foundation_audit_importer",
       "audit_importer_secret": "perfectory-platform/foundation-audit-importer",
       "audit_importer_reason": "The audit chain's writer logs in as itself: audit.append checks session_user, and on the data host the owner took the role with SET SESSION AUTHORIZATION, which RDS's master may not (it is no superuser). Each audit/import run also takes in what the services' release before this one wrote to its own tables (listing.audit_event, member.audit_event), through audit.chain_service_events alone, so the importer is a writer of none of their sources and holds no right on those tables. Its own secret, read only by the audit runs' roles (infra/aws-base/audit.tf); 0.40 USD a month (coordinator 2026-12-08).",
     "staff_username": "foundation_staff",
     "staff_secret": "perfectory-platform/foundation-staff",
-    "staff_reason": "The AWS staff task's foundation-api connects as its own role: a member of the runtime role foundation_api, inheriting its rights, and alone the INSERT on catalog.operator_action (infra/aws-base/foundation-runtime-grants-aws.sql), whose run-now rows start a lane job on AWS; every lane run connects as foundation_api and so may not ask for one. The console's audit sources take it as a writer (migration ..._the_aws_staff_console_writes_its_audit_events_as_its_own_role). Its secret: 0.40 USD a month.",
+    "staff_reason": "The console's service's role: it alone asks for a run-now (staff.operator_action) and writes staff's lineage decisions, and appends their audit events; no lane may (infra/compose/grant-foundation-runtime.sql). Its secret: 0.40 USD a month.",
     "operator_requests_username": "foundation_operator_requests",
     "operator_requests_secret": "perfectory-platform/foundation-operator-requests",
-    "operator_requests_reason": "The console's run-now requests on AWS: foundation-api records a run_now in the append-only ledger catalog.operator_action, and the code location's sensor operator_run_now reads the new rows and starts the lane's job with run_key = the request's id, so Dagster starts each request once and the job's own run tags (its lane's role and size) apply, never a caller's. This role may SELECT that one table, and execute listing.listing_version_head (the listing store's head, collect.observed_sources listing_store) and member.address_head (the head of the addresses members gave, collect.observed_sources business_claims), and nothing else (infra/aws-base/foundation-runtime-grants-aws.sql); its password reaches only the code servers (infra/aws/code-servers.tf), which otherwise read no database of the platform's. The staff task reaches no part of Dagster. Its secret: 0.40 USD a month.",
+    "operator_requests_reason": "The console's run-now requests on AWS: foundation-api records a run_now in the append-only ledger staff.operator_action, and the code location's sensor operator_run_now reads the new rows and starts the lane's job with run_key = the request's id, so Dagster starts each request once and the job's own run tags (its lane's role and size) apply, never a caller's. This role may SELECT that one table, and execute listing.listing_version_head (the listing store's head, collect.observed_sources listing_store) and member.address_head (the head of the addresses members gave, collect.observed_sources business_claims), and nothing else (infra/aws-base/foundation-runtime-grants-aws.sql); its password reaches only the code servers (infra/aws/code-servers.tf), which otherwise read no database of the platform's. The staff task reaches no part of Dagster. Its secret: 0.40 USD a month.",
     "listing_username": "foundation_listing",
     "listing_secret": "perfectory-platform/foundation-listing",
     "listing_reason": "The listing service's own role: on the schema listing it appends versions, reports and their decisions, writes the one row that says what a listing is now, keeps what staff wrote of a version beside it (listing.staff_act) and adds its events to the one audit log (audit.append), of which it reads no row; on the schema member it reads by column whose token this is and whom they list for, and no person (infra/aws-base/foundation-runtime-grants-aws.sql). Made by the bootstrap task with the others; only the listing task's execution role injects its password (infra/aws/listing-api.tf). Its secret: 0.40 USD a month.",
     "member_username": "foundation_member",
     "member_secret": "perfectory-platform/foundation-member",
-    "member_reason": "The member service's own role (slice 2): on the schema member SELECT and INSERT, and SELECT on the broker roster the roster lane loads there; outside it three views the schema listing makes for it, whose a listing is, what a review said of it and what a report's decision did, which it tells the members of, and no listing itself; to the one audit log it adds its events (audit.append) and reads no row (infra/aws-base/foundation-runtime-grants-aws.sql). Every other role on the schema member holds one narrow thing: the erasure and import runs theirs, the runtime role the roster's three tables (the roster lane). No membership of the runtime role, so no lane run reaches a person. Made by the bootstrap task with the others; only the member task's execution role injects its password (infra/aws/member-api.tf). Its secret: 0.40 USD a month.",
+    "member_reason": "The member service's own role (slice 2): on the schema member SELECT and INSERT, and SELECT on the broker roster the roster lane loads there; outside it three views the schema listing makes for it, whose a listing is, what a review said of it and what a report's decision did, which it tells the members of, and no listing itself; to the one audit log it adds its events (audit.append) and reads no row (infra/aws-base/foundation-runtime-grants-aws.sql). Every other role on the schema member holds one narrow thing: the erasure and import runs theirs, the roster lane's role the roster's three tables. Made by the bootstrap task with the others; only the member task's execution role injects its password (infra/aws/member-api.tf). Its secret: 0.40 USD a month.",
     "listing_eraser_username": "foundation_listing_eraser",
     "listing_holder_username": "foundation_listing_holder",
     "listing_holder_secret": "perfectory-platform/foundation-listing-holder",
@@ -650,7 +655,7 @@
     "member_erase_username": "foundation_member_erase",
     "erasure_secret": "perfectory-platform/foundation-erasure",
     "member_erase_reason": "The erasure run's role (owner 2026-12-19, items 13 and 16; config/privacy-retention.contract.json): it reads who left (member.member, member.member_version) and deletes a left member's rows of the kinds erased on leaving (contact, interest, notification and its read mark, brokerage membership), and nothing else (infra/aws-base/foundation-runtime-grants-aws.sql). The member service itself only ever adds rows. Made by the bootstrap task with the others; only the erasure run's role reads its secret. Its secret: 0.40 USD a month.",
-      "reason": "The Bronze ledger's place: the data host's foundation schema on this instance, made by the same sqlx migrations (foundation-migrate from the release's arm64 runtime image), empty until a collector moves in (A2). The role names are the ones the migrations and infra/compose/grant-foundation-runtime.sql name (the runtime role is the one the collectors connect as on the data host). The migrator owns the schema; the runtime role reads and writes rows; each has its own secret, written write-only. Every rollout runs bootstrap, migrate, grants and finalize before the service moves (infra/aws-base/pre-deploy.sh)."
+      "reason": "The Bronze ledger's place: the data host's foundation schema on this instance, made by the same sqlx migrations (foundation-migrate from the release's arm64 runtime image), empty until a collector moves in (A2). The role names are the ones the migrations and infra/compose/grant-foundation-runtime.sql name (the runtime role is the collectors'). The migrator owns the schemas; every other role holds what its program does; each has its own secret, written write-only. Every rollout runs bootstrap, migrate, grants and finalize before the service moves (infra/aws-base/pre-deploy.sh)."
     },
     "gongzzang_app": {
       "name": "gongzzang_app",
@@ -1372,7 +1377,7 @@
         "size": "small",
         "handover": "none",
         "state": "table",
-        "database": "publisher",
+        "database": "reader",
         "secrets": [
           "FOUNDATION_PLATFORM_MAP_EDIT_READ_TOKEN"
         ],
@@ -1618,6 +1623,7 @@
         "$comment": "W135: the host's complex-boundary-release.sh up to its Spark load as one publisher command, run-complex-boundary-release: every boundary ZIP of the Bronze ledger silver.industrial_complex_boundary does not record, oldest first, joined to the complexes' current rows and appended as its own edition. Not paused: Bronze holds the one ZIP the table was loaded from, so its first run, at this release, builds the table again from Bronze (coordinator 2026-12-09).",
         "role": "silver-industrial-complex-boundary",
         "command": "run-complex-boundary-release",
+        "database": "reader",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2069,6 +2075,7 @@
         "$comment": "The canonical load after the profile build, as the host ran it before its scope left derived jobs out. It reads the current rows of gold.industrial_complex_profile through its Lakekeeper client and the table's vended credential, and inserts or updates catalog.industrial_complex in this ledger with the outbox events of the same rows. It waits (`waiting`) while that table holds no snapshot, and while catalog.industrial_complex holds no row: the host's rows move first (the industrial-complex table move), never from empty. small: 1,442 rows in one transaction; the host unit's cap was 1G and no run was measured.",
         "role": "industrial-complex-canonical-load",
         "command": "load-industrial-complex-canonical",
+        "database": "publisher",
         "size": "small",
         "handover": "none",
         "state": "table",
@@ -2241,6 +2248,7 @@
       "silver_refresh_building_register_units": {
         "role": "silver-building-register-units",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2256,6 +2264,7 @@
         "$comment": "The floor Silver's load: run-silver-refresh for the lane building-register-floor, the floor and title ZIPs of one ledger release exported in the run and compared like the units; the host's floor cycle is off.",
         "role": "silver-building-register-floor",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2270,6 +2279,7 @@
       "silver_refresh_building_register_unit_areas": {
         "role": "silver-building-register-unit-areas",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2284,6 +2294,7 @@
       "silver_refresh_building_register_apartment_price": {
         "role": "silver-building-register-apartment-price",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2298,6 +2309,7 @@
       "silver_refresh_building_register_exclusive_unit": {
         "role": "silver-building-register-exclusive-unit",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2312,6 +2324,7 @@
       "silver_refresh_building_permit_basis_outline": {
         "role": "silver-building-permit-basis-outline",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2326,6 +2339,7 @@
       "silver_refresh_building_register_master": {
         "role": "silver-building-register-master",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2340,6 +2354,7 @@
       "silver_refresh_building_permit_demolition_loss": {
         "role": "silver-building-permit-demolition-loss",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2354,6 +2369,7 @@
       "silver_refresh_building_energy_monthly_electricity": {
         "role": "silver-building-energy-monthly-electricity",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2368,6 +2384,7 @@
       "silver_refresh_building_energy_monthly_gas": {
         "role": "silver-building-energy-monthly-gas",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2382,6 +2399,7 @@
       "silver_refresh_building_register_sub_parcel": {
         "role": "silver-building-register-sub-parcel",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2396,6 +2414,7 @@
       "silver_refresh_building_permit_parking": {
         "role": "silver-building-permit-parking",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2410,6 +2429,7 @@
       "silver_refresh_building_maintenance_regular_inspection_history": {
         "role": "silver-building-maintenance-regular-inspection-history",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2424,6 +2444,7 @@
       "silver_refresh_building_permit_annex_parking": {
         "role": "silver-building-permit-annex-parking",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2438,6 +2459,7 @@
       "silver_refresh_building_permit_building_outline": {
         "role": "silver-building-permit-building-outline",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2452,6 +2474,7 @@
       "silver_refresh_building_permit_floor_overview": {
         "role": "silver-building-permit-floor-overview",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2466,6 +2489,7 @@
       "silver_refresh_building_permit_major_repair": {
         "role": "silver-building-permit-major-repair",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2480,6 +2504,7 @@
       "silver_refresh_building_permit_site_location": {
         "role": "silver-building-permit-site-location",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2494,6 +2519,7 @@
       "silver_refresh_building_permit_structure_ledger": {
         "role": "silver-building-permit-structure-ledger",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2508,6 +2534,7 @@
       "silver_refresh_building_permit_temporary_building": {
         "role": "silver-building-permit-temporary-building",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2522,6 +2549,7 @@
       "silver_refresh_housing_permit_basis_outline": {
         "role": "silver-housing-permit-basis-outline",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2537,6 +2565,7 @@
         "selects_tables": true,
         "role": "silver-hub-lane-family",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2551,6 +2580,7 @@
       "silver_refresh_land_characteristic": {
         "role": "silver-land-characteristic",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2566,6 +2596,7 @@
       "silver_refresh_land_forest_ledger": {
         "role": "silver-land-forest-ledger",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2581,6 +2612,7 @@
       "silver_refresh_land_individual_price": {
         "role": "silver-land-individual-price",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2596,6 +2628,7 @@
       "silver_refresh_land_ownership": {
         "role": "silver-land-ownership",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2611,6 +2644,7 @@
       "silver_refresh_land_right_registration": {
         "role": "silver-land-right-registration",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2626,6 +2660,7 @@
       "silver_refresh_land_transfer_history": {
         "role": "silver-land-transfer-history",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2641,6 +2676,7 @@
       "silver_refresh_land_use_plan": {
         "role": "silver-land-use-plan",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2656,6 +2692,7 @@
       "silver_refresh_juso_related_lot": {
         "role": "silver-juso-related-lot",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2671,6 +2708,7 @@
       "silver_refresh_juso_road_address": {
         "role": "silver-juso-road-address",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2686,6 +2724,7 @@
       "silver_refresh_land_use_zone_area": {
         "role": "silver-land-use-zone-area",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2701,6 +2740,7 @@
       "silver_refresh_land_use_zone_code": {
         "role": "silver-land-use-zone-code",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2717,6 +2757,7 @@
         "$comment": "The broker Silver of the Basin move, as B1 moved the land lanes (W121d): one AWS lane a table, of the host job's id. The two tables read members of the same Bronze source, so each writes its handoffs under its own prefix (its source contract's handoff_prefix), one writer a prefix.",
         "role": "silver-real-estate-broker-member",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2732,6 +2773,7 @@
       "silver_refresh_real_estate_broker_office": {
         "role": "silver-real-estate-broker-office",
         "command": "run-silver-refresh",
+        "database": "reader",
         "editions": true,
         "size": "xlarge",
         "handover": "none",
@@ -2747,6 +2789,7 @@
       "data_go_kr_file_data": {
         "role": "silver-file-data",
         "command": "run-data-go-kr-file-data-silver",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2776,6 +2819,7 @@
         "$comment": "The registered factories' Silver load: the data.go.kr file data part loads the files whose own_job is JOB, here the one registered_factory file, as data_go_kr_file_data loads the files that name none.",
         "role": "silver-registered-factory",
         "command": "run-data-go-kr-file-data-silver",
+        "database": "reader",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2790,6 +2834,7 @@
       "court_auction_silver": {
         "role": "silver-court-auction",
         "command": "run-court-auction-silver",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2814,6 +2859,7 @@
       "onbid_public_auction_silver": {
         "role": "silver-onbid",
         "command": "run-onbid-public-auction-silver",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -2834,6 +2880,7 @@
       "legal_dong_code_snapshot_silver": {
         "role": "silver-legal-dong-snapshot",
         "command": "run-legal-dong-code-snapshot-silver",
+        "database": "reader",
         "size": "small",
         "handover": "none",
         "state": "table",
@@ -2849,6 +2896,7 @@
         "$comment": "The official PNU change record's Silver load: the contract files' one Silver part loads the files whose own_job is JOB, here vworld-parcel-number-change-history.contract.json's silver_files entry.",
         "role": "silver-parcel-number-change",
         "command": "run-data-go-kr-file-data-silver",
+        "database": "reader",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -2878,6 +2926,7 @@
       "onbid_public_auction_collect": {
         "role": "collect-onbid",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day", "window": {"from": 0, "hours": 2, "timezone": "Asia/Seoul"}, "reason": "Within the first two hours of the KST day: the provider counts each API's daily traffic by KST day, so the one run spends that day's and ends before the next. A daily read never sees a round listed for less than a day: 12 of 2,227 (0.54 %) of the rounds that ended 11-10..11-26 were listed under 24 h, median 167.7 h (Silver, measured 2026-11-27). The owner accepts those. The results of the rounds it sees are not lost: a round is asked for after it leaves the list."},
         "size": "large",
         "handover": "none",
@@ -2903,6 +2952,7 @@
       "data_go_kr_file_data_collect": {
         "role": "collect-data-go-kr-file-data",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
@@ -2930,6 +2980,7 @@
       "employment_insurance_workplace_collect": {
         "role": "collect-employment-insurance-workplace",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
@@ -2944,6 +2995,7 @@
       "registered_factory_collect": {
         "role": "collect-registered-factory",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
@@ -2958,6 +3010,7 @@
       "pension_workplace_collect": {
         "role": "collect-pension-workplace",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
@@ -2972,6 +3025,7 @@
       "juso_electronic_map": {
         "role": "collect-juso-electronic-map",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "large",
         "handover": "none",
@@ -3000,6 +3054,7 @@
       "juso_public_file_collect": {
         "role": "collect-juso-public-file",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
@@ -3014,6 +3069,7 @@
       "legal_dong_code_changes": {
         "role": "collect-code-go-kr-legal-dong",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "freshness": "@datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json#/projection/max_age_days",
         "size": "small",
@@ -3029,6 +3085,7 @@
       "rt_molit_real_transaction_silver": {
         "role": "silver-rt-molit",
         "command": "run-rt-molit-real-transaction-silver",
+        "database": "reader",
         "after_whole": { "collector": "data_go_kr_rtms_collect", "reason": "A national rebuild reads every month's newest file. The collection adds a newly listed 시군구 to every month it holds, so a rebuild started before that has ended reads those months again after it. The approved rebuilds ask for this lane only once the collector's newest run read its source to the end (approved_rebuilds.py)." },
         "size": "xlarge",
         "handover": "none",
@@ -3071,6 +3128,7 @@
       "data_go_kr_rtms_collect": {
         "role": "collect-data-go-kr-rtms",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day", "window": {"from": 0, "hours": 2, "timezone": "Asia/Seoul"}, "reason": "Within the first two hours of the KST day: each API's daily traffic counts a KST day, so the one run spends that day's budget and ends before the next."},
         "size": "medium",
         "handover": "none",
@@ -3100,6 +3158,7 @@
       "industrial_land_sale_notice_factoryon_collect": {
         "role": "collect-sale-notice-factoryon",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
@@ -3115,6 +3174,7 @@
       "industrial_land_sale_notice_ilis_collect": {
         "role": "collect-sale-notice-ilis",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "site": "industryland.or.kr",
         "size": "medium",
@@ -3132,6 +3192,7 @@
       "industrial_land_sale_notice_kicox_collect": {
         "role": "collect-sale-notice-kicox",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
@@ -3148,6 +3209,7 @@
         "$comment": "The industrial land sale notices' Silver load: the contract files' one Silver part loads the entries whose own_job is JOB, here industrial-land-sale-notice.contract.json's silver_files entry.",
         "role": "silver-sale-notice",
         "command": "run-data-go-kr-file-data-silver",
+        "database": "reader",
         "size": "small",
         "handover": "none",
         "state": "table",
@@ -3165,6 +3227,7 @@
       "industrial_complex_notice_collect": {
         "role": "collect-complex-notice",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "site": "industryland.or.kr",
         "size": "medium",
@@ -3181,6 +3244,7 @@
       "silver_industrial_complexes": {
         "role": "silver-industrial-complexes",
         "command": "run-industrial-complex-silver",
+        "database": "reader",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -3200,6 +3264,7 @@
         "$comment": "B4c of the Basin move: steps 1-6 of the host's admin-boundary-release.sh (rounds.py, convert.sh, merge.py, the Spark handoff) as one publisher command, forward only: the newest 읍면동 boundary round the table does not hold, merged against the newest code list, ids across renumbering from the change table and the served parcel edition. Its place-id release is the place-id versions lane's and its tile fold the map-edit fold's.",
         "role": "silver-administrative-boundary",
         "command": "run-administrative-boundary",
+        "database": "reader",
         "size": "medium",
         "handover": "none",
         "state": "table",
@@ -3227,6 +3292,7 @@
         "$comment": "The ILIS notices' Silver load: the contract files' one Silver part loads the entries whose own_job is JOB, here industryland-or-kr.contract.json's silver_files entry.",
         "role": "silver-complex-notice",
         "command": "run-data-go-kr-file-data-silver",
+        "database": "reader",
         "size": "small",
         "handover": "none",
         "state": "table",
@@ -3241,6 +3307,7 @@
       "vworld_parcel_edition": {
         "role": "collect-vworld-parcel-edition",
         "command": "collect-vworld-parcel-edition",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "small",
         "handover": "none",
@@ -3256,6 +3323,7 @@
       "parcel_number_change_history": {
         "role": "collect-parcel-number-change",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "small",
         "handover": "none",
@@ -3270,6 +3338,7 @@
         "$comment": "The 법정동 pairing, the crosswalk build and the pairing's steward lists (STEPS=pairing), each step the publisher's own command (the pairing rules are the publisher's, SSOT 25); the derive and the fold are lineage_derive's, the queue lineage_review_queue's. xlarge: the whole cycle's host peak was 7.1 GB (2026-11-26, journal, read-only). The pairing's first runs (2026-12-18, one 시도 shadows d74fecaa at 16 GB and 9c11ed03 at 30 GB) were killed in the Rust validate: each abolished code held its own copy of its edition pair's land sets; one shared copy per pair since, and the shadow 50bc492d peaked at 11.0 GB. It reads the editions the collector accepted.",
         "role": "lineage-stewardship",
         "command": "run-lineage-stewardship",
+        "database": "runtime",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -3318,6 +3387,7 @@
         "$comment": "The same command with STEPS=lineage: the relation lines, the derive per sido group within DERIVE_DEADLINE_MINUTES, the steward fold. xlarge: its measured runs also built the review queue (lineage_review_queue), so the derive's own peak is not measured. It reads the editions the collector accepted.",
         "role": "lineage-derive",
         "command": "run-lineage-stewardship",
+        "database": "runtime",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -3336,6 +3406,7 @@
         "$comment": "The stewards' review queue: the lots the lineage left open and the source rows no lot was found for, loaded into the steward database when the table took a commit. Apart from lineage_derive, since the sources place their rows by the parcel edition the place release chose: with them above the lineage, no edition could be registered before they had run. xlarge: the queue build peaked 7.0 GB (2026-11-26).",
         "role": "lineage-review-queue",
         "command": "run-lineage-review-queue",
+        "database": "runtime",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -3348,6 +3419,7 @@
       "building_register_titles_collect": {
         "role": "collect-building-register-titles",
         "command": "collect-plan",
+        "database": "runtime",
         "beat": {"every": "day"},
         "site": "hub.go.kr",
         "size": "medium",
@@ -3367,6 +3439,7 @@
       "vworld_dataset_sweep": {
         "role": "collect-vworld-dataset-sweep",
         "command": "collect-plan",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
@@ -3446,6 +3519,7 @@
       "building_hub_bulk_sweep": {
         "role": "collect-building-hub-bulk-sweep",
         "command": "collect-plan",
+        "database": "runtime",
         "beat": {"every": "day"},
         "site": "hub.go.kr",
         "size": "medium",
@@ -3523,6 +3597,7 @@
       "industrial_complex_address_source_collect": {
         "role": "collect-industrial-complex-address",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "site": "industryland.or.kr",
         "size": "medium",
@@ -3547,6 +3622,7 @@
       "silver_refresh_building_register_titles": {
         "role": "silver-building-register-titles",
         "command": "run-silver-refresh",
+        "database": "reader",
         "size": "xlarge",
         "handover": "none",
         "state": "table",
@@ -3561,6 +3637,7 @@
       "court_auction_collect": {
         "role": "collect-court-auction",
         "command": "collect",
+        "database": "runtime",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",

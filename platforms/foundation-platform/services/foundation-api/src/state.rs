@@ -83,15 +83,15 @@ impl AppState {
 }
 
 /// What the staff data status reads (`routes/data_catalog/data_status.rs`): Dagster's one judged row.
-pub const DATA_STATUS_SQL: &str = "SELECT judged_at, document FROM catalog.data_status";
+pub const DATA_STATUS_SQL: &str = "SELECT judged_at, document FROM staff.data_status";
 
 /// Each source's newest object, and the newest day a provider said its data is of: a day taken from when we asked is not
 /// one.
 pub const NEWEST_DELIVERY_SQL: &str = "SELECT source.slug, max(object.collected_at) AS newest_at,
             max(object.snapshot_date) FILTER (WHERE object.snapshot_basis IN
                 ('provider_snapshot_date', 'provider_file_period', 'provider_updated_at')) AS as_of
-     FROM catalog.bronze_object AS object
-     JOIN catalog.source_catalog AS source ON source.id = object.source_catalog_id
+     FROM collect.bronze_object AS object
+     JOIN collect.source_catalog AS source ON source.id = object.source_catalog_id
      GROUP BY source.slug";
 
 /// Both by name, public so the schema test runs each on the migrated database.

@@ -272,7 +272,7 @@ async fn bronze_object_key_conflict_adopts_latest_identity_without_duplicate_row
 
     let row_count: i64 = sqlx::query_scalar(
         "SELECT count(*)
-         FROM catalog.bronze_object
+         FROM collect.bronze_object
          WHERE source_catalog_id = $1 AND object_key = $2",
     )
     .bind(source.id.as_uuid())
@@ -481,7 +481,7 @@ async fn assert_replaced_row_is_kept(
     first_run_id: IngestionRunId,
 ) {
     let kept: Vec<(String, serde_json::Value)> = sqlx::query_as(
-        "SELECT change, prior_row FROM catalog.bronze_object_version
+        "SELECT change, prior_row FROM collect.bronze_object_version
          WHERE bronze_object_id = $1 ORDER BY id",
     )
     .bind(original.id.as_uuid())
@@ -500,8 +500,8 @@ async fn assert_replaced_row_is_kept(
         first_run_id.as_uuid().to_string()
     );
     for rewrite in [
-        "UPDATE catalog.bronze_object_version SET change = 'delete' WHERE bronze_object_id = $1",
-        "DELETE FROM catalog.bronze_object_version WHERE bronze_object_id = $1",
+        "UPDATE collect.bronze_object_version SET change = 'delete' WHERE bronze_object_id = $1",
+        "DELETE FROM collect.bronze_object_version WHERE bronze_object_id = $1",
     ] {
         let refused = sqlx::query(rewrite)
             .bind(original.id.as_uuid())
@@ -535,9 +535,9 @@ async fn assert_one_current_row_per_key(
         .await
         .expect("record third bronze object");
     let (current, versions): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM catalog.bronze_object
+        "SELECT (SELECT count(*) FROM collect.bronze_object
                  WHERE source_catalog_id = $1 AND dedupe_key = $2),
-                (SELECT count(*) FROM catalog.bronze_object_version
+                (SELECT count(*) FROM collect.bronze_object_version
                  WHERE source_catalog_id = $1 AND dedupe_key = $2)",
     )
     .bind(source_id.as_uuid())
@@ -565,17 +565,17 @@ async fn assert_one_current_row_per_key(
 }
 
 async fn cleanup(pool: &PgPool, source_catalog_id: SourceCatalogId) {
-    sqlx::query("DELETE FROM catalog.bronze_object WHERE source_catalog_id = $1")
+    sqlx::query("DELETE FROM collect.bronze_object WHERE source_catalog_id = $1")
         .bind(source_catalog_id.as_uuid())
         .execute(pool)
         .await
         .expect("cleanup bronze object");
-    sqlx::query("DELETE FROM catalog.ingestion_run WHERE source_catalog_id = $1")
+    sqlx::query("DELETE FROM collect.ingestion_run WHERE source_catalog_id = $1")
         .bind(source_catalog_id.as_uuid())
         .execute(pool)
         .await
         .expect("cleanup ingestion run");
-    sqlx::query("DELETE FROM catalog.source_catalog WHERE id = $1")
+    sqlx::query("DELETE FROM collect.source_catalog WHERE id = $1")
         .bind(source_catalog_id.as_uuid())
         .execute(pool)
         .await

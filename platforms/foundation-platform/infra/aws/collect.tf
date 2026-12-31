@@ -98,15 +98,16 @@ locals {
   # Basin, until A9: the served tables the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/basin.tf).
   basin_on        = contains(["live", "retiring"], try(jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.r2_data_catalog.status, "retired"))
   basin_parameter = "/${local.lakekeeper_name}/basin/served_tables"
-  # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
-  # runtime role, the publisher for a lane that publishes tile releases, or the lane's own.
+  # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url); a lane that
+  # names none opens no database, and its role may read no database secret.
   lane_database_secrets = {
     runtime        = data.aws_secretsmanager_secret.foundation_runtime.arn
+    reader         = data.aws_secretsmanager_secret.foundation_reader.arn
     publisher      = data.aws_secretsmanager_secret.foundation_publisher.arn
     listing_import = data.aws_secretsmanager_secret.foundation_listing_import.arn
     broker_roster  = data.aws_secretsmanager_secret.foundation_broker_roster.arn
   }
-  lane_database_secret = { for id, lane in local.collect.lanes : id => local.lane_database_secrets[try(lane.database, "runtime")] }
+  lane_database_secret = { for id, lane in local.collect.lanes : id => local.lane_database_secrets[lane.database] if can(lane.database) }
   # Source key slots, each with the lanes whose commands read it (contract collect.source_secrets).
   source_secrets = { for name, slot in local.collect.source_secrets : name => {
     slot  = slot
@@ -386,10 +387,13 @@ data "aws_iam_policy_document" "lane" {
     actions   = ["lambda:InvokeFunction"]
     resources = [aws_lambda_alias.lane[each.key].arn]
   }
-  statement {
-    sid       = "ReadTheDatabaseRole"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [local.lane_database_secret[each.key]]
+  dynamic "statement" {
+    for_each = contains(keys(local.lane_database_secret), each.key) ? [each.key] : []
+    content {
+      sid       = "ReadTheDatabaseRole"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [local.lane_database_secret[statement.value]]
+    }
   }
   dynamic "statement" {
     for_each = length(each.value.secrets) > 0 ? [each.value.secrets] : []

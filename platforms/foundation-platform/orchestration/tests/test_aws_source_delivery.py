@@ -58,7 +58,7 @@ class TheRunReadsTheDatabaseAndBronze(unittest.TestCase):
         self.assertEqual(tags[collect_lane.KIND_TAG], source_delivery.KIND)
         policy = aws_stack.statements("data.aws_iam_policy_document.source_delivery")
         self.assertEqual({sid: (each["actions"], each["resources"]) for sid, each in policy.items()}, {
-            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.foundation_runtime.arn}"]),
+            "ReadTheDatabaseRole": (["secretsmanager:GetSecretValue"], ["${aws_secretsmanager_secret.foundation_reader.arn}"]),
             "AskTheVendorForTheBronzeReader": (["lambda:InvokeFunction"], ["${aws_lambda_alias.source_delivery.arn}"])})
         lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
         self.assertIn('(local.contract.source_delivery.vend_alias) = { write_prefixes = [] read_prefixes = '

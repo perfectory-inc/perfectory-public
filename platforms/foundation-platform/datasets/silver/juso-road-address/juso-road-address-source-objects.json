@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release_rule": "적재할 판은 Bronze 장부(catalog.bronze_object)와 그 옆의 ZIP 안 이름(catalog.bronze_object_member)에서 고른다. 도로명주소 한글 전체분은 달마다 전국 ZIP 하나이고, 안에 시도마다 파일이 하나씩(rnaddrkor_<시도 영문>.txt) 있다. 판은 장부에 적힌 파일 제목(edition_title, 209911_…)의 달 끝날이다: 장부의 snapshot_date 는 받은 날이라, 그 날로 두면 달 끝부터 받은 날까지의 변동이 빠진다. 파일에 든 시도가 그 날짜에 법정동코드 목록(completeness.regions_from)이 현존으로 둔 시도와 다르면 변환이 거부한다. 아직 잰 적 없는 객체가 있으면 판을 정할 수 없으므로 거부한다(scripts/ops/bronze-object-members.sh).",
+  "release_rule": "적재할 판은 Bronze 장부(collect.bronze_object)와 그 옆의 ZIP 안 이름(collect.bronze_object_member)에서 고른다. 도로명주소 한글 전체분은 달마다 전국 ZIP 하나이고, 안에 시도마다 파일이 하나씩(rnaddrkor_<시도 영문>.txt) 있다. 판은 장부에 적힌 파일 제목(edition_title, 209911_…)의 달 끝날이다: 장부의 snapshot_date 는 받은 날이라, 그 날로 두면 달 끝부터 받은 날까지의 변동이 빠진다. 파일에 든 시도가 그 날짜에 법정동코드 목록(completeness.regions_from)이 현존으로 둔 시도와 다르면 변환이 거부한다. 아직 잰 적 없는 객체가 있으면 판을 정할 수 없으므로 거부한다(scripts/ops/bronze-object-members.sh).",
   "source": "bronze/source=jusogokr__road_address_korean_full",
   "why_this_file_exists": "도로명주소의 공식 원천은 도로명주소 한글이다: 건축물대장 표제부에는 대장에 없는 건물과 지하 구분이 빠지고, 주소정보 전자지도에는 건물 도형이 없는 주소가 빠진다(2026-10 판에서 15,952). 시도 하나가 빠진 판을 올리면 완전해 보이면서 시도 하나가 사라진다.",
   "handoff_prefix": "work/jusogokr__road_address_korean_full_address",
