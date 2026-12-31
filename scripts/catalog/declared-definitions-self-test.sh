@@ -72,9 +72,10 @@ if ! refusal="$(py "$checker" check --root "$root" 2>&1)"; then
   fail "the real definitions are refused: $refusal"
 fi
 # A commit gives back what a renderer makes of it: `show` lays out every file the renderers read, or no reader of an
-# older commit gets an answer.
-rendered=platforms/foundation-platform/orchestration/job-tables.v1.json
-py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show does not give $rendered back"
+# older commit gets an answer. One is made of the definitions, the other of a service's document.
+for rendered in packages/ui/generated/listing-report.json platforms/foundation-platform/orchestration/job-tables.v1.json; do
+  py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show does not give $rendered back"
+done
 # So does one that writes a section deleted since.
 edit_fixture deleted-section
 git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qam older

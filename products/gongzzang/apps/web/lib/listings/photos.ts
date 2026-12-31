@@ -4,7 +4,11 @@
  * The store refuses any other bytes than the signed hash.
  */
 
-import { confirmListingPhoto, uploadListingPhoto } from "@perfectory/platform/listing";
+import {
+  confirmListingPhoto,
+  type PhotoType,
+  uploadListingPhoto,
+} from "@perfectory/platform/listing";
 
 /** The lowercase hex SHA-256 of `file`'s bytes. */
 export async function sha256Hex(file: Blob): Promise<string> {
@@ -15,7 +19,12 @@ export async function sha256Hex(file: Blob): Promise<string> {
 /** Uploads `file` and answers its key. */
 export async function uploadPhoto(file: File): Promise<string> {
   const { data: upload } = await uploadListingPhoto({
-    body: { sha256: await sha256Hex(file), media_type: file.type, size_bytes: file.size },
+    body: {
+      sha256: await sha256Hex(file),
+      // The service refuses any other type.
+      media_type: file.type as PhotoType,
+      size_bytes: file.size,
+    },
   });
   const put = await fetch(upload.url, { method: "PUT", headers: upload.headers, body: file });
   if (!put.ok) throw new Error(`the photo store refused the upload (${put.status})`);

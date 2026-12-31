@@ -10,6 +10,7 @@
   "exports": {
     ".": "./index.ts",
     "./cls": "./cls.ts",
+    "./listing-report": "./generated/listing-report.json",
     "./news": "./news.ts",
     "./photo": "./photo.ts",
     "./styles.css": "./styles.css",

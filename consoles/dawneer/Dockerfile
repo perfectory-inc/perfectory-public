@@ -1,6 +1,6 @@
 # The staff console as the platform account runs it: Next's standalone server. The release builds it with
 # the other AWS images (docker-bake.json), after scripts/ci/generate-declared.sh wrote the web's
-# generated files (src/lib/listing-report.json, src/lib/sido-lanes.json). Its settings are read at run time
+# generated files (src/lib/sido-lanes.json, packages/ui/generated/listing-report.json). Its settings are read at run time
 # (web/src/server/settings.ts), never at build. The context is the repository root, where the webs' one lock is.
 FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS builder
 WORKDIR /repo

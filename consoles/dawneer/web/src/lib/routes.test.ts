@@ -24,8 +24,7 @@ describe("routes", () => {
 
   it("shows a menu to those whom the API lets read its first page, and to nobody else", () => {
     const read = (path: string) => JSON.parse(readFileSync(`../../../platforms/${path}`, "utf8"));
-    const member = read("foundation-platform/generated/openapi/member.v1.json").paths;
-    const { reviewers } = read("foundation-platform/config/listing.contract.json")["x-listing"];
+    const [member, listing] = ["member", "listing"].map((api) => read(`foundation-platform/generated/openapi/${api}.v1.json`).paths);
     const { policies } = read("foundation-platform/config/identity-route-policies.contract.json");
     const roles = Object.fromEntries(MENU.map((item) => [item.href, item.roles?.toSorted()]));
     for (const [href, path] of [
@@ -36,9 +35,10 @@ describe("routes", () => {
       ["/members", "/v1/staff/members/{member_id}/memberships"],
       ["/documents", "/v1/staff/documents"],
       ["/inquiries", "/v1/staff/inquiries"],
+      ["/listings", "/v1/staff/listings"],
+      ["/reports", "/v1/staff/reports"],
     ] as const)
-      expect(roles[href], href).toEqual(member[path].get.security[0].staffToken.toSorted());
-    for (const href of ["/listings", "/reports"]) expect(roles[href], href).toEqual(reviewers.toSorted());
+      expect(roles[href], href).toEqual({ ...member, ...listing }[path].get.security[0].staffToken.toSorted());
     const asked = policies.map((each: { resource: string; action: string }) => `${each.resource}/${each.action}`);
     expect(asked).toEqual(expect.arrayContaining([...RIGHTS]));
   });

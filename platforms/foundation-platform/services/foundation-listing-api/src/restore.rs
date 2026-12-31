@@ -21,6 +21,7 @@ use crate::{
         state::{ClosedReason, Publication, PublicationWord, Revision, Step},
         store::Listing,
     },
+    openapi,
 };
 
 /// 직원이 매물을 내린 일.
@@ -31,8 +32,8 @@ pub struct Removal {
     /// 직원이 회원에게 적은 까닭. 신고로 내렸으면 null 이고 `report_reason` 이 있다.
     #[schema(required = true)]
     pub reason: Option<String>,
-    /// 신고의 까닭 코드(매물 계약의 `x-listing.report.reasons`). 신고한 사람과 신고에 덧붙인 말은 싣지 않는다.
-    #[schema(required = true)]
+    /// 신고의 까닭. 신고한 사람과 신고에 덧붙인 말은 싣지 않는다.
+    #[schema(required = true, value_type = Option<openapi::ReportReason>)]
     pub report_reason: Option<String>,
     /// 내린 때.
     pub removed_at: DateTime<Utc>,
@@ -172,8 +173,8 @@ pub struct RemovalRecord {
     /// 내리며 적은 까닭. 신고로 내렸으면 null 이고 `report_reason` 이 있다.
     #[schema(required = true)]
     pub reason: Option<String>,
-    /// 신고의 까닭 코드(매물 계약의 `x-listing.report.reasons`).
-    #[schema(required = true)]
+    /// 신고의 까닭.
+    #[schema(required = true, value_type = Option<openapi::ReportReason>)]
     pub report_reason: Option<String>,
     /// 내리며 남긴 직원끼리의 메모.
     #[schema(required = true)]

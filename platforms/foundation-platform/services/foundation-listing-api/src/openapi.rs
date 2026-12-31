@@ -1,4 +1,5 @@
-//! The contract's listing by name, for the routes' document: `config/listing.contract.json` alone says what it holds.
+//! What the contract names, for the routes' document: the listing, the codes and limits of its rules, and what a filter
+//! reads of it. `config/listing.contract.json` alone says what each holds.
 
 use anyhow::Context as _;
 use serde_json::{json, Map, Value};
@@ -29,10 +30,44 @@ resources! {
     Listing,
     /// What of it a member writes: [`Listing`] without what the service sets.
     ListingFields,
+    /// Why a member reports a listing.
+    ReportReason,
+    /// What a reviewer decides on a report.
+    ReportDecision,
+    /// How many days a decision keeps a lister from listing.
+    RestrictDays,
+    /// What type of file a photo may be.
+    PhotoType,
 }
 
+/// Where the document says a limit, under which key, and where the contract has it.
+#[allow(clippy::literal_string_with_formatting_args)] // `{listing_id}` is the path's own.
+const LIMITS: [(&str, &str, &str); 4] = [
+    (
+        "/components/schemas/NewReport/properties/memo",
+        "maxLength",
+        "/x-listing/report/memo_max_chars",
+    ),
+    (
+        "/components/schemas/NewUpload/properties/size_bytes",
+        "maximum",
+        "/x-listing/photo_upload/max_bytes",
+    ),
+    (
+        "/paths/~1v1~1listings~1{listing_id}~1reports/post",
+        "x-per-member-per-day",
+        "/x-listing/report/per_member_per_day",
+    ),
+    (
+        "/paths/~1v1~1listings~1photos/post",
+        "x-per-member-per-day",
+        "/x-listing/photo_upload/per_member_per_day",
+    ),
+];
+
 /// `document`, the routes', as it is published (`generated/openapi/listing.v1.json`): the contract's listing and its
-/// definitions under their names, the contract's `x-` keys and notes left out.
+/// definitions under their names, the contract's `x-` keys and notes left out, then what its rules let a caller pick,
+/// what a filter reads, and its limits where a caller meets them.
 ///
 /// # Errors
 /// The contract or the document has no such part.
@@ -82,11 +117,96 @@ pub fn document(mut document: Value, contract: &Value) -> anyhow::Result<Value> 
     let mut defined = Value::Object(defined);
     publish(&mut defined);
     document["info"] = json!({ "title": "Perfectory listing API", "version": "1" });
-    document["components"]["schemas"]
+    let schemas = document["components"]["schemas"]
         .as_object_mut()
-        .context("the routes' document has no schemas")?
-        .extend(defined.as_object().cloned().unwrap_or_default());
+        .context("the routes' document has no schemas")?;
+    schemas.extend(defined.as_object().cloned().unwrap_or_default());
+    schemas.extend(choices(contract)?);
+    schemas.insert("ListingQueryables".to_owned(), queryables(contract)?);
+    for (place, key, limit) in LIMITS {
+        document
+            .pointer_mut(place)
+            .and_then(Value::as_object_mut)
+            .with_context(|| format!("the routes' document has no {place}"))?
+            .insert(key.to_owned(), at(contract, limit)?.clone());
+    }
     Ok(document)
+}
+
+/// What the contract has at `path`.
+fn at<'a>(contract: &'a Value, path: &str) -> anyhow::Result<&'a Value> {
+    contract
+        .pointer(path)
+        .with_context(|| format!("config/listing.contract.json has no {path}"))
+}
+
+/// What the contract's rules let a caller pick, by the names the routes give them: codes with their words, or values.
+fn choices(contract: &Value) -> anyhow::Result<[(String, Value); 4]> {
+    let lines = |path: &str| -> anyhow::Result<&Vec<Value>> {
+        at(contract, path)?
+            .as_array()
+            .with_context(|| format!("config/listing.contract.json {path} is no list"))
+    };
+    let named = |list: &[Value], code: &str| -> Value {
+        list.iter()
+            .map(|line| json!({ "const": line[code], "title": line["label"] }))
+            .collect()
+    };
+    let reasons = lines("/x-listing/report/reasons")?;
+    let decisions = lines("/x-listing/report/decisions")?;
+    let days: Vec<&Value> = decisions
+        .iter()
+        .filter_map(|decision| decision["days"].as_array())
+        .flatten()
+        .collect();
+    let types = lines("/x-listing/photo_upload/media_types")?;
+    Ok([
+        (
+            "ReportReason",
+            json!({ "description": "매물을 신고하는 까닭.", "oneOf": named(reasons, "code") }),
+        ),
+        (
+            "ReportDecision",
+            json!({ "description": "신고에 내리는 결정.", "oneOf": named(decisions, "decision") }),
+        ),
+        (
+            "RestrictDays",
+            json!({ "description": "올리기를 막는 날수.", "type": "integer", "enum": days }),
+        ),
+        (
+            "PhotoType",
+            json!({ "description": "사진 파일의 형식.", "type": "string", "enum": types }),
+        ),
+    ]
+    .map(|(name, schema)| (name.to_owned(), schema)))
+}
+
+/// What a filter reads of a listing, written as the filter catalog writes the land's: each field that is a filter, and
+/// what the service computes, with how it filters (`x-filter`).
+fn queryables(contract: &Value) -> anyhow::Result<Value> {
+    let mut read = Map::new();
+    for path in ["/properties", "/x-listing/computed"] {
+        let declared = at(contract, path)?
+            .as_object()
+            .with_context(|| format!("config/listing.contract.json {path} is no object"))?;
+        for (name, property) in declared {
+            let filter = &property["x-listing"]["filter"];
+            if filter.is_null() {
+                continue;
+            }
+            let mut queryable = property.clone();
+            publish(&mut queryable);
+            queryable["x-filter"] = filter.clone();
+            read.insert(name.clone(), queryable);
+        }
+    }
+    Ok(json!({
+        "title": "ListingQueryables",
+        "description": "매물의 목록·개수·지도가 `filter` 로 거르는 매물의 칸.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": read,
+    }))
 }
 
 /// Leaves out the contract's `x-` keys and notes and points its `$defs` references at the components.
