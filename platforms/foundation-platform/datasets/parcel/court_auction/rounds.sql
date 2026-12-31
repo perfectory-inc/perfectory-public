@@ -39,22 +39,53 @@ case_photos AS (
     OR shown_sha256 IS NOT NULL
   GROUP BY ALL
 ),
+-- 목록이 날마다 말하는 다음 기일. 한 물건의 목록들은 같은 말을 한다.
+coming AS (
+  FROM listed QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, property_seq ORDER BY sale_date, item_seq) = 1
+),
+-- 치른 기일은 물건상세가 적은 것에, 그 뒤로 사건상세가 말한 것을 더한다. 그날의 최저가는 다음 기일이던 때에 들은 것이다.
+held_days AS (
+  SELECT court_office_code, case_no, property_seq, schedule_date, schedule_kind_code, schedule_time_raw, schedule_place, result_code,
+    minimum_bid_price_krw, sale_amount_krw
+  FROM schedules
+  WHERE result_code IS NOT NULL
+  UNION ALL
+  SELECT court_office_code, case_no, property_seq, schedule_date, schedule_kind_code, held.schedule_time_raw, held.schedule_place,
+    held.result_code, told.minimum_bid_price_krw, held.sale_amount_krw
+  FROM (FROM case_schedules WHERE list = 'held') AS held
+  ANTI JOIN (FROM schedules WHERE result_code IS NOT NULL) AS written
+    USING (court_office_code, case_no, property_seq, schedule_date, schedule_kind_code)
+  LEFT JOIN (FROM case_schedules WHERE list = 'coming') AS told
+    USING (court_office_code, case_no, property_seq, schedule_date, schedule_kind_code)
+),
+-- 01 은 매각기일, 02 는 매각결정기일이다. 매각결정기일의 시각과 장소는 물건상세에만 있어, 명세서가 바뀔 때만 다시 묻는 그 답이
+-- 같은 날을 말할 때만 싣는다. 매각(001)이 아닌 결과가 나온 날에는 결정할 것이 없다.
+schedule_days AS (
+  FROM held_days
+  UNION ALL
+  SELECT court_office_code, case_no, property_seq, sale_date, '01', sale_time_raw, sale_place, NULL, minimum_bid_price_krw, NULL
+  FROM coming
+  ANTI JOIN (SELECT * RENAME (schedule_date AS sale_date) FROM held_days WHERE schedule_kind_code = '01')
+    USING (court_office_code, case_no, property_seq, sale_date)
+  UNION ALL
+  SELECT court_office_code, case_no, property_seq, sale_decision_date, '02', sale_decision_time_raw, sale_decision_place, NULL, NULL, NULL
+  FROM coming
+  LEFT JOIN specs USING (court_office_code, case_no, property_seq, sale_decision_date)
+  ANTI JOIN (SELECT * RENAME (schedule_date AS sale_decision_date) FROM held_days WHERE schedule_kind_code = '02')
+    USING (court_office_code, case_no, property_seq, sale_decision_date)
+  ANTI JOIN (SELECT * RENAME (schedule_date AS sale_date) FROM held_days WHERE schedule_kind_code = '01' AND result_code <> '001')
+    USING (court_office_code, case_no, property_seq, sale_date)
+  WHERE sale_decision_date IS NOT NULL
+),
 spec_blocks AS (
   SELECT court_office_code, case_no, property_seq, {
-    'item_usage_name': item_usage.name,
-    'bid_kind_name': bid_kind.name,
     'spec_written_date': spec_written_date,
-    'sale_decision_date': sale_decision_date,
-    'deposit_rate_percent': nullif(deposit_rate_percent, 0),
     'first_rank_setting': first_rank_setting,
     'assumed_rights': assumed_rights,
     'superficies': superficies,
-    'spec_remarks': spec_remarks,
-    'item_remarks': item_remarks
+    'spec_remarks': spec_remarks
   } AS spec
   FROM specs
-  LEFT JOIN names AS item_usage ON item_usage.named = 'silver.court_auction_item_spec.item_usage_code' AND item_usage.code = item_usage_code
-  LEFT JOIN names AS bid_kind ON bid_kind.named = 'silver.court_auction_item_spec.bid_kind_code' AND bid_kind.code = bid_kind_code
 ),
 schedule_blocks AS (
   SELECT court_office_code, case_no, property_seq, list({
@@ -63,9 +94,10 @@ schedule_blocks AS (
     'schedule_kind_name': schedule_kind.name,
     'schedule_place': schedule_place,
     'result_name': result.name,
-    'minimum_bid_price_krw': nullif(minimum_bid_price_krw, 0)
-  } ORDER BY schedule_seq) AS schedule
-  FROM schedules
+    'minimum_bid_price_krw': nullif(minimum_bid_price_krw, 0),
+    'sale_amount_krw': nullif(sale_amount_krw, 0)
+  } ORDER BY schedule_date, schedule_time_raw, schedule_kind_code) AS schedule
+  FROM schedule_days
   LEFT JOIN names AS schedule_kind ON schedule_kind.named = 'silver.court_auction_item_schedule.schedule_kind_code' AND schedule_kind.code = schedule_kind_code
   LEFT JOIN names AS result ON result.named = 'silver.court_auction_item_schedule.result_code' AND result.code = result_code
   GROUP BY ALL
@@ -217,17 +249,30 @@ dividend_blocks AS (
     {'commencement_date': commencement_date, 'notice_date': notice_date, 'deadline_date': deadline_date} AS dividend_notice
   FROM dividend_notices
 ),
--- 물건상세를 아직 읽지 못한 것은 spec 이 null 이고 목록들이 비었다.
+-- 물건상세를 아직 읽지 못한 것은 spec 이 null 이다.
 item_blocks AS (
   SELECT court_office_code, case_no, property_seq, {
     'property_seq': property_seq,
+    'item_usage_name': item_usage.name,
+    'bid_kind_name': bid_kind.name,
+    'bid_start_date': bid_start_date,
+    'bid_end_date': bid_end_date,
+    'deposit_rate_percent': nullif(deposit_rate_percent, 0),
+    'item_remarks': item_remarks,
     'spec': spec,
     'schedule': coalesce(schedule, []),
     'objects': coalesce(objects, []),
     'annexes': coalesce(annexes, []),
     'notice_changes': coalesce(notice_changes, [])
   } AS item
-  FROM (SELECT DISTINCT court_office_code, case_no, property_seq FROM listed)
+  FROM coming
+  LEFT JOIN names AS item_usage ON item_usage.named = 'silver.court_auction_item.item_usage_code' AND item_usage.code = item_usage_code
+  LEFT JOIN names AS bid_kind ON bid_kind.named = 'silver.court_auction_item.bid_kind_code' AND bid_kind.code = bid_kind_code
+  LEFT JOIN (
+    SELECT court_office_code, case_no, property_seq, schedule_date AS sale_date, deposit_rate_percent
+    FROM case_schedules
+    WHERE list = 'coming'
+  ) USING (court_office_code, case_no, property_seq, sale_date)
   LEFT JOIN spec_blocks USING (court_office_code, case_no, property_seq)
   LEFT JOIN schedule_blocks USING (court_office_code, case_no, property_seq)
   LEFT JOIN object_blocks USING (court_office_code, case_no, property_seq)
@@ -308,5 +353,8 @@ FROM (
 JOIN item_blocks USING (court_office_code, case_no, property_seq)
 JOIN case_blocks USING (court_office_code, case_no)
 -- 매각결과가 나온 회차. 사이트는 그 뒤에도 목록에 남겨 둔다.
-LEFT JOIN (SELECT DISTINCT court_office_code, case_no, property_seq, sale_date, true AS settled FROM sales)
-  USING (court_office_code, case_no, property_seq, sale_date)
+LEFT JOIN (
+  SELECT court_office_code, case_no, property_seq, sale_date, true AS settled FROM sales
+  UNION
+  SELECT court_office_code, case_no, property_seq, schedule_date, true FROM held_days WHERE schedule_kind_code = '01'
+) USING (court_office_code, case_no, property_seq, sale_date)
