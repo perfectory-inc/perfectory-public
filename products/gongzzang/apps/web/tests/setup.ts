@@ -27,5 +27,10 @@ afterEach(() => {
   if (words.length > 0) throw new Error(words.join("\n"));
 });
 
-// A screen that stands in for a broken one tells the server (lib/faults.ts): no server is here.
-if (typeof window !== "undefined") navigator.sendBeacon = () => true;
+// No server is here, and the DOM of the tests would really ask the one an address names: a test says what it answers.
+if (typeof window !== "undefined") {
+  navigator.sendBeacon = () => true;
+  globalThis.fetch = async () => {
+    throw new TypeError("no server is here");
+  };
+}
