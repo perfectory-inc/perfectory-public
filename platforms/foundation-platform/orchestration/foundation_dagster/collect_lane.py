@@ -138,11 +138,7 @@ CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_WRITER_CREDENTIAL_PROCESS")
 # (lakehouse_catalog::refuse_static_keys).
 READER_CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROCESS")
 READER_PROFILE_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROFILE")  # credential_profiles: DuckDB's name for it
-CREDENTIAL_ROLES = ("writer", "reader", "tile_writer", "tile_reader")
-# A lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`)
-# and the names the publisher reads them by (tile_derivative_object_storage.rs).
-TILE_ROLES = {"tile_writer": "writer", "tile_reader": "reader"}
-TILE_RELEASE_ROOT = "gold/vector-tiles/releases"
+CREDENTIAL_ROLES = ("writer", "reader")
 R2_CONNECTIONS = PLATFORM_ROOT / "config" / "r2-connections.contract.json"
 # What starts a lane (its job's started_by): its inputs, a Silver or Gold load (eager() on the lanes that produce
 # them); or a person alone (HAND: launch-run, checks.launch.lanes), no condition or sensor asking for it.
@@ -912,7 +908,7 @@ def credential_process(job_id, run_id, role="writer"):
 
 def credential_process_answer(credentials, role="writer"):
     """The vendor's `role` keys in credential_process's JSON (Version 1, with the time they expire)."""
-    pair = credentials["tile_derivatives"][TILE_ROLES[role]] if role in TILE_ROLES else credentials[role]
+    pair = credentials[role]
     return {"Version": 1, "AccessKeyId": pair["access_key_id"], "SecretAccessKey": pair["secret_access_key"],
             "SessionToken": pair["session_token"], "Expiration": pair["expiration"]}
 
@@ -1168,39 +1164,17 @@ def reader_environment(reader, refresh):
             READER_CREDENTIAL_PROCESS_ENV: refresh}
 
 
-def tile_environment(lane, credentials, refresh):
-    """What a tile lane reaches the tile derivatives bucket with: the pairs the vendor gives it there (nothing of any other
-    lane) with the commands that renew them (`refresh`: {tile role: command}), and the actor it records (contract
-    collect.tile_lane_actor_id); the tile address is the step's (tile_lane.step_environment)."""
-    held = credentials.get("tile_derivatives")
-    if not held:
-        if "tiles" in lane:
-            raise RunFailed("the vendor gave the tile lane no tile derivatives pair")
-        return {}
-    env = {env_name("R2_TILE_DERIVATIVES_ACCOUNT_ID"): credentials["account_id"],
-           env_name("R2_TILE_DERIVATIVES_ENDPOINT"): endpoint(credentials),
-           env_name("R2_TILE_DERIVATIVES_BUCKET"): held["bucket"],
-           env_name("R2_TILE_DERIVATIVES_REGION"): "auto",
-           env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT,
-           f"{lane['env_prefix']}_OPERATOR_STAFF_ID": contract()["collect"]["tile_lane_actor_id"]}
-    for role, pair_name in TILE_ROLES.items():
-        pair, name = held[pair_name], f"FOUNDATION_PLATFORM_TILE_DERIVATIVES_{pair_name.upper()}"
-        env.update({f"{name}_ACCESS_KEY_ID": pair["access_key_id"], f"{name}_SECRET_ACCESS_KEY": pair["secret_access_key"],
-                    f"{name}_SESSION_TOKEN": pair["session_token"], f"{name}_CREDENTIAL_PROCESS": refresh[role]})
-    return env
-
-
-# The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a tile release that holds
-# it records its fold.
+# The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a tile lane that holds
+# it records which edits its map has in it.
 MAP_EDIT_WRITE_TOKEN = env_name("MAP_EDIT_WRITE_TOKEN")
 
 
 def work_environment(platform, lane):
-    """The work store for a lane with a place in it (contract collect.work_store.prefixes, a tile lane's
-    tiles.work_prefix): the S3 bucket in the account's Region, reached with its task role (infra/aws collect.tf)."""
+    """The work store for a lane with a place in it (contract collect.work_store.prefixes): the S3
+    bucket in the account's Region, reached with its task role (infra/aws collect.tf)."""
     store = platform["collect"]["work_store"]
     prefixes = [*lane["write_prefixes"], *lane.get("read_prefixes", [])]
-    if "tiles" not in lane and not any(prefix.startswith(tuple(store["prefixes"])) for prefix in prefixes):
+    if not any(prefix.startswith(tuple(store["prefixes"])) for prefix in prefixes):
         return {}
     return {env_name("WORK_BUCKET"): store["bucket"],
             env_name("WORK_REGION"): platform["region"]}
@@ -1302,8 +1276,6 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
         try:
             env = {**environment(lane, credentials, url, keys, work, credential_process(job_id, run_id),
                                  credential_process(job_id, run_id, "reader")),
-                   **tile_environment(lane, credentials,
-                                      {role: credential_process(job_id, run_id, role) for role in TILE_ROLES}),
                    **map_edit_environment(lane),
                    **work_environment(platform, lane),
                    **disk_environment(job_id),

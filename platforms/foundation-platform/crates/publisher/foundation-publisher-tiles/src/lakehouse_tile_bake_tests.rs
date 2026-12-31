@@ -1,5 +1,6 @@
-use serde_json::json;
+use serde_json::{json, Value};
 
+use super::gate::Missing;
 use super::pmtiles_feature_ids::tests::{archive, tile, written};
 use super::*;
 
@@ -16,25 +17,6 @@ fn summary(rows: usize) -> ServedSummary {
         "status": "ready",
     }))
     .unwrap_or_else(|error| panic!("summary fixture: {error}"))
-}
-
-#[test]
-fn only_the_parcels_summary_names_the_silver_snapshot_it_binds() {
-    let mut complex = summary(1);
-    assert_eq!(complex.bound_silver_snapshot(), None);
-    complex.source_snapshot_id = Some("synthetic-edition".to_owned());
-    assert!(complex.validate("complex").is_err());
-    let mut parcels = summary(1);
-    parcels.unit = "parcels".to_owned();
-    assert!(
-        parcels.validate("parcels").is_err(),
-        "parcels bind a snapshot"
-    );
-    parcels.source_snapshot_id = Some(String::new());
-    assert!(parcels.validate("parcels").is_err());
-    parcels.source_snapshot_id = Some("synthetic-edition".to_owned());
-    assert!(parcels.validate("parcels").is_ok());
-    assert_eq!(parcels.bound_silver_snapshot(), Some("synthetic-edition"));
 }
 
 /// Writes `text` as the one part of a fresh parts directory and names it in `summary`, with the
@@ -171,7 +153,6 @@ fn parcel_parts(parts: &[(&str, &[&str])]) -> anyhow::Result<(tempfile::TempDir,
         "feature_id_property": "pnu",
         "geometry_srid": 4326,
         "canonical_iceberg_snapshot_id": "1",
-        "source_snapshot_id": "2",
         "edits_through_change_seq": 0,
         "served_row_count": rows,
         "status": "ready",
@@ -241,7 +222,6 @@ fn a_summary_names_safe_distinct_parts_that_add_up() -> anyhow::Result<()> {
         summary.handoff_parts[0].sha256 = summary.handoff_parts[0].sha256.to_uppercase();
     })?);
     assert!(!check(&|summary| summary.served_row_count = 2)?);
-    assert!(!check(&|summary| summary.source_snapshot_id = None)?);
     assert!(!check(&|summary| summary.handoff_parts = Vec::new())?);
     assert!(!check(&|summary| {
         let first = summary.handoff_parts[0].clone();
@@ -251,15 +231,19 @@ fn a_summary_names_safe_distinct_parts_that_add_up() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn complex_layer() -> ServedLayer {
-    ServedLayer {
-        source_layer: "complex".to_owned(),
-        feature_id_property: "complex_id".to_owned(),
-        tile_min_zoom: 6,
-        tile_max_zoom: 16,
-        render_max_zoom: 22,
-        properties: vec!["complex_id".to_owned(), "official_complex_code".to_owned()],
-    }
+/// What the contract says of `unit`.
+fn unit(unit: &str) -> anyhow::Result<Unit> {
+    BakeContract::parse(CONTRACT_JSON)?.unit(unit)
+}
+
+/// A layer of the fixtures: of these zooms, drawn to 22, with the properties of a complex.
+fn layer_of(source_layer: &str, id: &str, (min, max): (u8, u8)) -> ServedLayer {
+    serde_json::from_value(json!({
+        "dataset": "map_synthetic", "source_layer": source_layer, "feature_id_property": id,
+        "tile_min_zoom": min, "tile_max_zoom": max, "render_min_zoom": min, "render_max_zoom": 22,
+        "feature_filter_properties": {},
+    }))
+    .unwrap_or_else(|error| panic!("layer fixture: {error}"))
 }
 
 /// The header check over an empty archive the crate writes with these zooms, tile type and tile
@@ -277,7 +261,10 @@ fn check_header(
         .create(&mut out)?
         .finalize()?;
     let reader = pmtiles::PmTilesReader::try_from_source(bytes::Bytes::from(out.into_inner()))?;
-    gate::check_pmtiles_header(reader.get_header(), &complex_layer())
+    gate::check_pmtiles_header(
+        reader.get_header(),
+        &layer_of("complex", "complex_id", (6, 16)),
+    )
 }
 
 #[test]
@@ -295,14 +282,7 @@ fn the_archive_header_must_be_mvt_over_the_layer_zooms() {
 
 /// The pmtiles fixture tiles carry `pnu` and `kind` in layer `parcel`; zoom 2 is tile ids 5..21.
 fn parcel_layer(min: u8, max: u8) -> ServedLayer {
-    ServedLayer {
-        source_layer: "parcel".to_owned(),
-        feature_id_property: "pnu".to_owned(),
-        tile_min_zoom: min,
-        tile_max_zoom: max,
-        render_max_zoom: 22,
-        properties: vec!["pnu".to_owned()],
-    }
+    layer_of("parcel", "pnu", (min, max))
 }
 
 fn served(ids: &[&str]) -> ServedIds {
@@ -311,8 +291,8 @@ fn served(ids: &[&str]) -> ServedIds {
 }
 
 /// The gate with every missing id unexplained, as a geometry the map can draw would be.
-fn gate(archive_bytes: &[u8], layer: &ServedLayer, ids: &[&str]) -> anyhow::Result<String> {
-    gate_classified(archive_bytes, layer, ids, &[]).map(|gate| gate.digest)
+fn gate(archive_bytes: &[u8], layer: &ServedLayer, ids: &[&str]) -> anyhow::Result<Vec<String>> {
+    gate_classified(archive_bytes, layer, ids, &[])
 }
 
 /// The gate with the missing ids among `subpixel` classified sub-pixel.
@@ -321,65 +301,20 @@ fn gate_classified(
     layer: &ServedLayer,
     ids: &[&str],
     subpixel: &[&str],
-) -> anyhow::Result<IdGate> {
+) -> anyhow::Result<Vec<String>> {
     let file = written(archive_bytes)?;
     let columns = ["pnu".to_owned(), "kind".to_owned()];
-    gate_archive(
-        file.path(),
-        layer,
-        &columns,
-        &served(ids),
-        |missing| {
-            let mut out = Missing::default();
-            for id in ids.iter().filter(|id| missing.contains(&id_hash(id))) {
-                if subpixel.contains(id) {
-                    out.subpixel.push((*id).to_owned());
-                } else {
-                    out.unexplained.push((*id).to_owned());
-                }
+    gate_archive(file.path(), layer, &columns, &served(ids), |missing| {
+        let mut out = Missing::default();
+        for id in ids.iter().filter(|id| missing.contains(&id_hash(id))) {
+            if subpixel.contains(id) {
+                out.subpixel.push((*id).to_owned());
+            } else {
+                out.unexplained.push((*id).to_owned());
             }
-            Ok(out)
-        },
-        &mut |_, _| Ok(()),
-    )
-}
-
-#[test]
-fn the_id_gate_hands_every_maxzoom_tile_and_id_to_the_sample_collector() -> anyhow::Result<()> {
-    let file = written(&two_zoom_archive(1, 2))?;
-    let columns = ["pnu".to_owned(), "kind".to_owned()];
-    let mut seen = Vec::new();
-    gate_archive(
-        file.path(),
-        &parcel_layer(1, 2),
-        &columns,
-        &served(&["9999900001", "9999900002", "9999900003"]),
-        |_| Ok(Missing::default()),
-        &mut |tile, id| {
-            seen.push((tile, id.to_owned()));
-            Ok(())
-        },
-    )?;
-    assert_eq!(
-        seen,
-        [
-            (5, "9999900001".to_owned()),
-            (5, "9999900002".to_owned()),
-            (9, "9999900002".to_owned()),
-            (9, "9999900003".to_owned())
-        ]
-    );
-    Ok(())
-}
-
-#[test]
-fn an_active_release_baked_from_the_lakehouse_skips_the_first_release_gate() {
-    let skipped = tile_equivalence::skipped(ActiveOrigin::LakehouseBake);
-    assert!(skipped
-        .as_ref()
-        .and_then(|value| value.get("skipped"))
-        .is_some());
-    assert!(tile_equivalence::skipped(ActiveOrigin::OtherOven).is_none());
+        }
+        Ok(out)
+    })
 }
 
 fn two_zoom_archive(min: u8, max: u8) -> Vec<u8> {
@@ -396,16 +331,12 @@ fn two_zoom_archive(min: u8, max: u8) -> Vec<u8> {
 
 #[test]
 fn the_gate_passes_when_maxzoom_carries_exactly_the_served_ids() -> anyhow::Result<()> {
-    let digest = gate(
+    let missing = gate(
         &two_zoom_archive(1, 2),
         &parcel_layer(1, 2),
         &["9999900001", "9999900002", "9999900003"],
     )?;
-    assert_eq!(digest.len(), 64);
-    assert_eq!(
-        digest,
-        served(&["9999900003", "9999900001", "9999900002"]).digest()
-    );
+    assert!(missing.is_empty());
     Ok(())
 }
 
@@ -453,14 +384,13 @@ fn a_missing_id_is_allowed_only_when_its_geometry_is_subpixel_and_is_listed() ->
         "9999900004",
         "9999900005",
     ];
-    let gate = gate_classified(
+    let missing = gate_classified(
         &two_zoom_archive(1, 2),
         &parcel_layer(1, 2),
         &ids,
         &["9999900004", "9999900005"],
     )?;
-    assert_eq!(gate.subpixel, ["9999900004", "9999900005"]);
-    assert_eq!(gate.digest, served(&ids).digest());
+    assert_eq!(missing, ["9999900004", "9999900005"]);
     let refusal = gate_classified(
         &two_zoom_archive(1, 2),
         &parcel_layer(1, 2),
@@ -523,25 +453,16 @@ fn the_real_handoff_reader_classifies_a_missing_rows_geometry() -> anyhow::Resul
 #[test]
 fn the_contract_bakes_parcels_at_maxzoom_detail_13_and_refuses_another_range() -> anyhow::Result<()>
 {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
     // Cut to z17 at detail 13, the archive's unit is mapbox-gl's 8192-unit extent and
     // one pixel at zoom 22; the ground precision of z16 at 14 (parcels, complex) and of z14 at 16
     // (zoning, which lost 642 zones wider than a pixel at the default 12 from 2026-11-03 to 11-07).
-    for unit in ["parcels", "complex", "zoning"] {
-        assert_eq!(contract.maxzoom_detail.get(unit), Some(&13), "{unit}");
-        assert_eq!(contract.tile_max_zoom.get(unit), Some(&17), "{unit}");
+    for name in ["parcels", "complex", "zoning"] {
+        let unit = unit(name)?;
+        assert_eq!(unit.maxzoom_detail, Some(13), "{name}");
+        assert_eq!(unit.layer.drawn.tile_max_zoom, 17, "{name}");
     }
-    let args: Vec<String> = tippecanoe_args(
-        &parcel_layer(14, 16),
-        &["pnu".to_owned()],
-        Some(14),
-        None,
-        None,
-    )
-    .into_iter()
-    .map(|arg| arg.to_string_lossy().into_owned())
-    .collect();
-    assert!(args.contains(&"--full-detail=14".to_owned()), "{args:?}");
+    let args = args_of(&unit("parcels")?, &["pnu"]);
+    assert!(args.contains(&"--full-detail=13".to_owned()), "{args:?}");
     for bad in [11, 17] {
         let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
         value["maxzoom_detail"]["parcels"] = json!(bad);
@@ -557,20 +478,38 @@ fn an_archive_whose_header_zooms_differ_from_the_layer_is_refused() {
     assert!(gate(&two_zoom_archive(0, 2), &parcel_layer(1, 2), &ids).is_err());
 }
 
+/// tippecanoe's arguments for a unit whose rows carry `columns`.
+fn args_of(unit: &Unit, columns: &[&str]) -> Vec<String> {
+    let columns: Vec<String> = columns.iter().map(|name| (*name).to_owned()).collect();
+    tippecanoe_args(unit, &columns)
+        .into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// The `-j` filter among `args`.
+fn filter_of(args: &[String]) -> anyhow::Result<Value> {
+    let at = args.iter().position(|arg| arg == "-j");
+    Ok(serde_json::from_str(
+        &args[at.context("a feature filter")? + 1],
+    )?)
+}
+
+const ZONING: [&str; 5] = [
+    "zone_id",
+    "layer_code",
+    "layer_name",
+    "zone_code",
+    "zone_name",
+];
+
 #[test]
-fn tippecanoe_keeps_the_measured_flags_and_adds_only_temp_and_parallel_read() {
-    let args: Vec<String> = tippecanoe_args(
-        &complex_layer(),
-        &complex_layer().properties,
-        None,
-        None,
-        None,
-    )
-    .into_iter()
-    .map(|arg| arg.to_string_lossy().into_owned())
-    .collect();
+fn tippecanoe_keeps_the_measured_flags_and_adds_only_temp_and_parallel_read() -> anyhow::Result<()>
+{
+    // admin has neither a detail nor a filter of its own.
+    let columns = ["administrative_unit_id", "canonical_code", "scope_kind"];
     assert_eq!(
-        args,
+        args_of(&unit("admin")?, &columns),
         [
             "-o",
             "/w/unit.pmtiles",
@@ -578,9 +517,9 @@ fn tippecanoe_keeps_the_measured_flags_and_adds_only_temp_and_parallel_read() {
             "/w/tmp",
             "-P",
             "-l",
-            "complex",
+            "admin",
             "-Z",
-            "6",
+            "5",
             "-z",
             "16",
             "--no-feature-limit",
@@ -590,66 +529,22 @@ fn tippecanoe_keeps_the_measured_flags_and_adds_only_temp_and_parallel_read() {
             "--force",
             "--quiet",
             "-y",
-            "complex_id",
+            "administrative_unit_id",
             "-y",
-            "official_complex_code",
+            "canonical_code",
+            "-y",
+            "scope_kind",
             "/w/served.geojsons",
         ]
     );
-}
-
-/// The zoning layer as Catalog serves it.
-fn zoning_layer() -> ServedLayer {
-    ServedLayer {
-        source_layer: "zoning".to_owned(),
-        feature_id_property: "zone_id".to_owned(),
-        tile_min_zoom: 10,
-        tile_max_zoom: 17,
-        render_max_zoom: 22,
-        properties: [
-            "zone_id",
-            "layer_code",
-            "layer_name",
-            "zone_code",
-            "zone_name",
-        ]
-        .map(str::to_owned)
-        .into(),
-    }
-}
-
-fn args_of(unit: &str, layer: &ServedLayer, contract: &BakeContract) -> Vec<String> {
-    tippecanoe_args(
-        layer,
-        &layer.properties,
-        contract.maxzoom_detail.get(unit).copied(),
-        contract.feature_min_zoom.get(unit),
-        contract.low_zoom_generalization.get(unit),
-    )
-    .into_iter()
-    .map(|arg| arg.to_string_lossy().into_owned())
-    .collect()
+    Ok(())
 }
 
 #[test]
 fn zoning_starts_its_densest_layers_at_z11_by_a_zoom_filter() -> anyhow::Result<()> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let layer = zoning_layer();
-    let args: Vec<String> = tippecanoe_args(
-        &layer,
-        &layer.properties,
-        None,
-        contract.feature_min_zoom.get("zoning"),
-        None,
-    )
-    .into_iter()
-    .map(|arg| arg.to_string_lossy().into_owned())
-    .collect();
-    let at = args
-        .iter()
-        .position(|arg| arg == "-j")
-        .context("zoning bakes with a feature filter")?;
-    let filter: Value = serde_json::from_str(&args[at + 1])?;
+    let mut zoning = unit("zoning")?;
+    zoning.low_zoom_generalization = None;
+    let args = args_of(&zoning, &ZONING);
     let codes = std::iter::once(54)
         .chain(142..=148)
         .map(|code| json!(format!("D{code:03}")));
@@ -657,47 +552,14 @@ fn zoning_starts_its_densest_layers_at_z11_by_a_zoom_filter() -> anyhow::Result<
     not_in.extend(codes);
     // Every other layer, default 10, is the layer's minzoom: no clause of its own.
     assert_eq!(
-        filter,
+        filter_of(&args)?,
         json!({"zoning": ["all", ["any", not_in, [">=", "$zoom", 11]]]})
     );
-    // The filter is part of the bake inputs: an index made without it is not this bake's.
-    let mut without = contract.feature_min_zoom.clone();
-    without.remove("zoning");
-    assert_ne!(
-        args,
-        tippecanoe_args(&layer, &layer.properties, None, without.get("zoning"), None)
-            .into_iter()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-    );
-    Ok(())
-}
-
-#[test]
-fn only_zoning_has_a_feature_filter_and_other_units_bake_as_before() -> anyhow::Result<()> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    assert_eq!(
-        contract.feature_min_zoom.keys().collect::<Vec<_>>(),
-        ["zoning"]
-    );
-    for (unit, layer) in [
-        ("parcels", parcel_layer(14, 16)),
-        ("complex", complex_layer()),
-        ("admin", complex_layer()),
-    ] {
-        let args = args_of(unit, &layer, &contract);
-        assert!(!args.contains(&"-j".to_owned()), "{unit}: {args:?}");
-        let expected: Vec<String> = tippecanoe_args(
-            &layer,
-            &layer.properties,
-            contract.maxzoom_detail.get(unit).copied(),
-            None,
-            None,
-        )
-        .into_iter()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
-        assert_eq!(args, expected);
+    zoning.feature_min_zoom = None;
+    assert!(!args_of(&zoning, &ZONING).contains(&"-j".to_owned()));
+    for name in ["parcels", "complex", "admin"] {
+        let args = args_of(&unit(name)?, &["id"]);
+        assert!(!args.contains(&"-j".to_owned()), "{name}: {args:?}");
     }
     Ok(())
 }
@@ -711,22 +573,19 @@ fn a_feature_min_zoom_outside_the_layer_or_on_another_property_is_refused() -> a
     ] {
         let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
         *value.pointer_mut(path).context("contract path")? = bad.clone();
-        let min_zoom = &BakeContract::parse(&value.to_string())?.feature_min_zoom["zoning"];
         assert!(
-            min_zoom.validate_for("zoning", &zoning_layer()).is_err(),
+            BakeContract::parse(&value.to_string()).is_err(),
             "{path} = {bad}"
         );
     }
     // A default past the minzoom passes every listed value and the rest only from that zoom.
-    let min_zoom: FeatureMinZoom = serde_json::from_value(
+    let mut zoning = unit("zoning")?;
+    zoning.low_zoom_generalization = None;
+    zoning.feature_min_zoom = serde_json::from_value(
         json!({"property": "layer_code", "min_zoom": {"D998": 10}, "default": 12}),
     )?;
-    let layer = zoning_layer();
     assert_eq!(
-        serde_json::from_str::<Value>(
-            &min_zoom::feature_filter(&layer, &layer.properties, Some(&min_zoom), None)
-                .context("a filter")?
-        )?,
+        filter_of(&args_of(&zoning, &ZONING))?,
         json!({"zoning": ["all", ["any", ["in", "layer_code", "D998"], [">=", "$zoom", 12]]]})
     );
     Ok(())
@@ -734,9 +593,7 @@ fn a_feature_min_zoom_outside_the_layer_or_on_another_property_is_refused() -> a
 
 #[test]
 fn zoning_keeps_only_its_drawn_properties_and_merges_them_below_maxzoom() -> anyhow::Result<()> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let layer = zoning_layer();
-    let args = args_of("zoning", &layer, &contract);
+    let args = args_of(&unit("zoning")?, &ZONING);
     for flag in [
         "--simplification=4",
         "--simplification-at-maximum-zoom=1",
@@ -745,144 +602,78 @@ fn zoning_keeps_only_its_drawn_properties_and_merges_them_below_maxzoom() -> any
     ] {
         assert!(args.contains(&flag.to_owned()), "{flag}: {args:?}");
     }
-    let at = args
-        .iter()
-        .position(|arg| arg == "-j")
-        .context("a -j filter")?;
-    let filter: Value = serde_json::from_str(&args[at + 1])?;
+    let filter = filter_of(&args)?;
     let clauses = filter["zoning"].as_array().context("an all clause")?;
     // The urban facility clause is still first.
     assert_eq!(clauses[0], json!("all"));
     assert_eq!(clauses[1][0], json!("any"));
-    let dropped: Vec<&Value> = clauses[2..].iter().map(|clause| &clause[1]).collect();
-    let expected: Vec<Value> = layer
-        .properties
-        .iter()
-        .filter(|property| !["layer_code", "zone_code"].contains(&property.as_str()))
-        .map(|property| json!(property))
-        .collect();
-    assert_eq!(dropped, expected.iter().collect::<Vec<_>>());
-    assert!(expected.contains(&json!(layer.feature_id_property)));
-    for clause in &clauses[2..] {
-        assert_eq!(clause[0], json!("attribute-filter"));
-        assert_eq!(clause[2], json!([">=", "$zoom", layer.tile_max_zoom]));
-    }
-    // Every other unit bakes without it.
-    assert_eq!(
-        contract.low_zoom_generalization.keys().collect::<Vec<_>>(),
-        ["zoning"]
-    );
+    let deep: Vec<Value> = ["zone_id", "layer_name", "zone_name"]
+        .map(|property| json!(["attribute-filter", property, [">=", "$zoom", 17]]))
+        .into();
+    assert_eq!(clauses[2..], deep);
     Ok(())
 }
 
 #[test]
-fn a_generalization_that_keeps_the_id_or_an_unknown_property_is_refused() -> anyhow::Result<()> {
-    let with = |path: &str, bad: &Value| -> anyhow::Result<String> {
+fn a_contract_that_does_not_fit_together_is_refused() -> anyhow::Result<()> {
+    let kept = "/low_zoom_generalization/zoning/properties";
+    let simplified = "/low_zoom_generalization/zoning/simplification";
+    for (path, bad) in [
+        (kept, json!([])),
+        (kept, json!(["layer_code", "zone_id"])),
+        (kept, json!(["sigungu_code"])),
+        (simplified, json!(0)),
+        (simplified, json!(11)),
+        ("/maps/map_zoning/most_tile_bytes", json!(0)),
+        // A tile above the squares' zoom lies in none of them.
+        ("/maps/map_zoning/zoom", json!(11)),
+        ("/layers/parcels/dataset", json!("map_of_nothing")),
+        ("/layers/parcels/tile_max_zoom", json!(23)),
+        ("/layers/parcels/tile_min_zoom", json!(18)),
+        ("/layers/parcels/render_max_zoom", json!(23)),
+        // One unit of its deepest tiles would be two pixels where it is drawn deepest.
+        ("/layers/complex/tile_max_zoom", json!(16)),
+    ] {
         let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
         *value.pointer_mut(path).context("contract path")? = bad.clone();
-        Ok(value.to_string())
-    };
-    let properties = "/low_zoom_generalization/zoning/properties";
-    for bad in [json!(["layer_code", "zone_id"]), json!(["sigungu_code"])] {
-        let kept =
-            &BakeContract::parse(&with(properties, &bad)?)?.low_zoom_generalization["zoning"];
         assert!(
-            kept.validate_for("zoning", &zoning_layer()).is_err(),
-            "{bad}"
-        );
-    }
-    for (path, bad) in [
-        (properties, json!([])),
-        ("/low_zoom_generalization/zoning/simplification", json!(0)),
-        ("/low_zoom_generalization/zoning/simplification", json!(11)),
-        ("/tile_bytes_budget/zoning", json!(0)),
-    ] {
-        assert!(
-            BakeContract::parse(&with(path, &bad)?).is_err(),
+            BakeContract::parse(&value.to_string()).is_err(),
             "{path} = {bad}"
         );
     }
-    // What the contract says of zoning fits the layer it is served as.
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    contract.feature_min_zoom["zoning"].validate_for("zoning", &zoning_layer())?;
-    contract.low_zoom_generalization["zoning"].validate_for("zoning", &zoning_layer())
-}
-
-#[test]
-fn the_tile_bytes_gate_names_the_largest_tile_of_each_zoom_and_refuses_over_budget(
-) -> anyhow::Result<()> {
-    let small = tile("parcels", &["9999900001"]);
-    let large = tile("parcels", &["9999900001", "9999900002", "9999900003"]);
-    let file = written(&archive(
-        1,
-        2,
-        &[
-            (pmtiles_feature_ids::tile_id(1, 0, 0)?, small.clone()),
-            (pmtiles_feature_ids::tile_id(2, 0, 0)?, small.clone()),
-            (pmtiles_feature_ids::tile_id(2, 1, 0)?, large.clone()),
-        ],
-    ))?;
-    let largest = gate::tile_bytes_gate(file.path(), None)?;
-    assert_eq!(
-        largest,
-        [
-            (
-                1,
-                (small.len() as u64, pmtiles_feature_ids::tile_id(1, 0, 0)?)
-            ),
-            (
-                2,
-                (large.len() as u64, pmtiles_feature_ids::tile_id(2, 1, 0)?)
-            ),
-        ]
-        .into()
-    );
-    assert!(gate::tile_bytes_gate(file.path(), Some(large.len() as u64)).is_ok());
-    let refused = gate::tile_bytes_gate(file.path(), Some(large.len() as u64 - 1))
-        .err()
-        .context("one byte under the largest tile is refused")?;
-    assert!(refused.to_string().contains("(2, 1, 0)"), "{refused}");
+    assert!(unit("roads").is_err());
     Ok(())
 }
 
 #[test]
 fn a_maxzoom_unit_is_at_most_a_pixel_at_render_max_zoom() -> anyhow::Result<()> {
-    // Complex, z16 tiles drawn to 22 at the default 12, was 4 px a unit at zoom 22.
-    let complex = complex_layer();
-    assert!(ensure_maxzoom_detail_reaches_render_max_zoom(&complex, None).is_err());
-    ensure_maxzoom_detail_reaches_render_max_zoom(&complex, Some(14))?;
-    ensure_maxzoom_detail_reaches_render_max_zoom(&parcel_layer(14, 16), Some(14))?;
-    assert!(
-        ensure_maxzoom_detail_reaches_render_max_zoom(&parcel_layer(14, 16), Some(13)).is_err()
-    );
-    let mut admin = complex_layer();
-    admin.render_max_zoom = admin.tile_max_zoom;
-    ensure_maxzoom_detail_reaches_render_max_zoom(&admin, None)?;
-    // Every unit the contract names bakes under the rule with its contract zoom and detail.
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let zoning = zoning_layer();
-    for (unit, mut layer) in [
-        ("zoning", zoning),
-        ("complex", complex),
-        ("parcels", parcel_layer(14, 16)),
-    ] {
-        if let Some(zoom) = contract.tile_max_zoom.get(unit) {
-            layer.tile_max_zoom = *zoom;
-        }
-        ensure_maxzoom_detail_reaches_render_max_zoom(
-            &layer,
-            contract.maxzoom_detail.get(unit).copied(),
-        )?;
-    }
-    Ok(())
+    // z16 tiles drawn to 22 at the default 12 are 4 px a unit at zoom 22.
+    let layer = parcel_layer(14, 16);
+    assert!(ensure_maxzoom_detail_reaches_render_max_zoom(&layer, None).is_err());
+    assert!(ensure_maxzoom_detail_reaches_render_max_zoom(&layer, Some(13)).is_err());
+    ensure_maxzoom_detail_reaches_render_max_zoom(&layer, Some(14))
 }
 
 #[test]
-fn a_contract_maxzoom_is_a_web_mercator_zoom() -> anyhow::Result<()> {
-    for bad in [0, 23] {
-        let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
-        value["tile_max_zoom"]["parcels"] = json!(bad);
-        assert!(BakeContract::parse(&value.to_string()).is_err(), "z{bad}");
+fn an_archive_is_made_of_its_rows_and_its_recipe() -> anyhow::Result<()> {
+    let contract = BakeContract::parse(CONTRACT_JSON)?;
+    let (parcels, columns) = (contract.unit("parcels")?, ["pnu".to_owned()]);
+    let recipe = bake_inputs(&contract.images, 4326, &parcels, &columns);
+    let mut finer = parcels.clone();
+    finer.maxzoom_detail = Some(14);
+    let mut newer = BakeContract::parse(CONTRACT_JSON)?.images;
+    newer.gdal.version_banner.push_str("-next");
+    let rows = written(b"id,geometry\n9911,AA\n")?;
+    let of = |rows: &tempfile::NamedTempFile, recipe: &str| recipe::made_of(rows.path(), recipe);
+    let first = of(&rows, &recipe)?;
+    assert_eq!(first, of(&written(b"id,geometry\n9911,AA\n")?, &recipe)?);
+    assert_ne!(first, of(&written(b"id,geometry\n9912,AA\n")?, &recipe)?);
+    for other in [
+        bake_inputs(&contract.images, 5186, &parcels, &columns),
+        bake_inputs(&contract.images, 4326, &finer, &columns),
+        bake_inputs(&newer, 4326, &parcels, &columns),
+    ] {
+        assert_ne!(first, of(&rows, &other)?, "{other}");
     }
     Ok(())
 }

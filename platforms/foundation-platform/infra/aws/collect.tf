@@ -13,17 +13,10 @@ locals {
   # infra/aws-lakekeeper; collect_lane.lane_role_name.
   lane_role_suffix = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? lane.role : "${substr(lane.role, 0, 54 - length(local.project))}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
   lakehouse_bucket = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.lakehouse.expected_values.FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET
-  tile_bucket      = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).connections.tile_derivatives.expected_values.FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET
-  # The runtime manifest the tile edge serves, its pointer and immutable copies: every tile lane's release writes it, so
-  # no lane names them.
-  tile_runtime_manifest = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).vector_tile_gateway.runtime_manifest
-  tile_lists            = [local.tile_runtime_manifest.object_key, local.tile_runtime_manifest.copies_prefix]
   # A lane's own state prefix is generated from its id, beside the prefixes it declares (contract collect.state_reason).
   # The Worker deploys' smoke in CI is one more alias, read-only on the serving monitors' gate samples and nothing else;
   # the edge probe (edge-probe.tf) reads them through it too.
   # The production checks' r2-list is another, read-only on its areas alone (contract checks.r2_list).
-  # A tile lane's tile prefixes (its unit's releases and merges, and the runtime manifest its release writes) are on
-  # the tile derivatives bucket; every other lane has none.
   # Each lane's prefixes, a Silver refresh lane's from its source contract (generated, SSOT item 35).
   lane_prefixes = jsondecode(file("${path.module}/../../config/collect-lane-prefixes.v1.json")).lanes
   # All a lane writes: what it declares, and its own state.
@@ -35,7 +28,6 @@ locals {
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
     write_prefixes = [for prefix in local.lane_writes[id] : prefix if !local.in_work_store[prefix] || contains(local.collect.work_store.copied_to_r2, prefix)]
     read_prefixes  = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if !local.in_work_store[prefix]]
-    tile_prefixes  = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])
     } }, {
     (local.by_pnu_smoke) = {
       write_prefixes = []
@@ -63,11 +55,10 @@ locals {
       read_prefixes  = []
     }
   })
-  # A lane's prefixes in the work store's bucket (work.tf): the ones it writes, a tile lane's pieces with them, and the
-  # ones it only reads.
+  # A lane's prefixes in the work store's bucket (work.tf): the ones it writes and the ones it only reads.
   work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"
   lane_work = { for id, lane in local.collect.lanes : id => {
-    write = concat([for prefix in local.lane_writes[id] : prefix if local.in_work_store[prefix]], try([lane.tiles.work_prefix], []))
+    write = [for prefix in local.lane_writes[id] : prefix if local.in_work_store[prefix]]
     read  = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if local.in_work_store[prefix] && !contains(local.lane_writes[id], prefix)]
   } }
   # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda
@@ -87,7 +78,7 @@ locals {
   lakekeeper_parameters = "arn:aws:ssm:${local.contract.region}:${local.contract.account.id}:parameter/${local.lakekeeper_name}"
   lakekeeper_catalog    = [for field in ["token_uri", "scope", "catalog_uri", "warehouse"] : "${local.lakekeeper_parameters}/catalog/${field}"]
   # The database role each lane's runs connect as (the contract's lane `database`, collect_lane.database_url): the
-  # runtime role, the publisher for a lane that publishes tile releases, or the lane's own.
+  # runtime role, the publisher for a lane that reads what tiles were released, or the lane's own.
   lane_database_secrets = {
     runtime        = data.aws_secretsmanager_secret.foundation_runtime.arn
     publisher      = data.aws_secretsmanager_secret.foundation_publisher.arn
@@ -280,7 +271,6 @@ resource "aws_lambda_function" "r2_vend" {
     variables = {
       MINT_SECRET             = aws_secretsmanager_secret.r2_mint_token.name
       BUCKET                  = local.lakehouse_bucket
-      TILE_DERIVATIVES_BUCKET = local.tile_bucket
       CREDENTIAL_TTL_SECONDS  = tostring(local.collect.credential_ttl_seconds)
     }
   }

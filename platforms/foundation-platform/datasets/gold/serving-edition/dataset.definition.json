@@ -15,7 +15,11 @@
         "search-name-index-to-serving-edition",
         "nearby-facility-file-to-serving-edition",
         "factory-point-file-to-serving-edition",
-        "industrial-complex-edge-documents-to-serving-edition"
+        "industrial-complex-edge-documents-to-serving-edition",
+        "parcel-tiles-to-serving-edition",
+        "admin-tiles-to-serving-edition",
+        "complex-tiles-to-serving-edition",
+        "zoning-overlay-tiles-to-serving-edition"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -98,6 +102,46 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/complexes.rs"
       ],
       "description": "산업단지마다 목록의 한 줄과 문서를 그 판의 파일로 낸다."
+    },
+    {
+      "from": "parcel-tiles",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
+      ],
+      "description": "필지 지도의 칸과 그 조각의 목록을 그 판의 파일로 낸다. 땅의 번호가 바뀐 판에는 그 판의 지도가 있어야 한다."
+    },
+    {
+      "from": "admin-tiles",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
+      ],
+      "description": "행정구역 경계를 두 경계가 함께 드는 지도 하나의 파일로 낸다."
+    },
+    {
+      "from": "complex-tiles",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
+      ],
+      "description": "산업단지 경계를 두 경계가 함께 드는 지도 하나의 파일로 낸다."
+    },
+    {
+      "from": "zoning-overlay-tiles",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
+      ],
+      "description": "규제 구역 지도의 칸과 그 조각의 목록을 그 판의 파일로 낸다."
     }
   ]
 }

@@ -1,14 +1,14 @@
-"""The one rule of the tile edge's runtime manifest, for everyone who judges it: the asset's check (tile_manifest.py),
-the tile Worker's deploy (scripts/deploy/worker_autodeploy.py), the quarter-hourly edge probe (infra/aws/edge-probe) and
-the gate before an apply that may take an address away (`python tile_edge.py`). Standard library alone: each loads it by
+"""The one rule of the tile edge's runtime manifest, for everyone who judges it: the tile
+Worker's deploy (scripts/deploy/worker_autodeploy.py), the quarter-hourly edge probe (infra/aws/edge-probe) and the gate
+before an apply that may take an address away (`python tile_edge.py`). Standard library alone: each loads it by
 its path.
 
 A map reads the manifest, then each unit's tiles at the address the manifest names. So every address it names must be
 one the contract's gateway serves, and a tile must answer there. 2026-12-22 the gateway moved and the old name was
 deleted while the manifest still named it: every path answered and the map had no tiles.
 
-An address moves in three landings, and the gate holds their order: the new `public_hostname` beside the old one in
-`public_hostname_aliases`; the readdress (tile_lane.py `address`) and the manifest after it; the alias's removal.
+Nothing writes the manifest any more (the tile lanes write the serving files), so its addresses stay as they are until the
+front reads those files.
 """
 
 import json

@@ -267,7 +267,7 @@
       "id": "admin_tile_bake",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The admin boundary tiles as the four tile assets on AWS (W135; publisher run-tile-step, tiles unit admin): one prefix, all, whose input version is gold.administrative_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export), the merge gates it and the release publishes it and records the fold in the map-edit gateway, which retires the folded edits from the overlay.",
+      "description": "The admin boundary tiles as the three tile assets on AWS (W135; publisher run-tile-step, tiles unit admin): one prefix, all, whose input version is gold.administrative_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export), the merge puts it in the one map of the two boundaries (serving files map_places) and tells the map-edit gateway which edits are in it, which retires the folded edits from the overlay.",
       "pipeline_graph_edges": [
         "gold-administrative-boundary-to-admin-tiles"
       ],

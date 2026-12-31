@@ -1,16 +1,16 @@
 //! What decides a baked tile's bytes besides its rows: GDAL's and tippecanoe's arguments and the
-//! versions they run in. An archive on R2 is named after its rows and this recipe, and a merge takes
-//! only archives of one recipe. This file is part of the tile lanes' prefix shape
-//! (`tile_lane.PARTITION_SHAPE`), so a release that changes an argument bakes every prefix again.
+//! versions they run in. An archive is listed with the fingerprint of its rows and of this recipe, and none is baked
+//! again of the same. This file is part of the tile lanes' prefix shape
+//! (`tile_lane.PARTITION_SHAPE`), so a release that changes an argument asks every prefix again.
 
 use std::ffi::OsString;
+use std::fs::File;
+use std::path::Path;
 
+use anyhow::Context as _;
 use sha2::{Digest as _, Sha256};
 
-use super::{
-    min_zoom::{self, FeatureMinZoom, LowZoomGeneralization},
-    Config, ImageSet, ServedLayer,
-};
+use super::{min_zoom, ImageSet, Unit};
 
 /// GDAL's arguments after the image: the served CSV, in `EPSG:{srid}`, repaired and reprojected into
 /// the GeoJSON sequence tippecanoe reads.
@@ -44,13 +44,8 @@ pub(super) fn gdal_args(srid: i32) -> Vec<OsString> {
 /// tippecanoe's arguments after the image: the flags measured on the Seoul pilot,
 /// plus `-t` so its temporary files stay on the work disk and `-P` because the GeoJSON sequence
 /// has one feature per line.
-pub fn tippecanoe_args(
-    layer: &ServedLayer,
-    columns: &[String],
-    maxzoom_detail: Option<u8>,
-    feature_min_zoom: Option<&FeatureMinZoom>,
-    low_zoom_generalization: Option<&LowZoomGeneralization>,
-) -> Vec<OsString> {
+pub fn tippecanoe_args(unit: &Unit, columns: &[String]) -> Vec<OsString> {
+    let layer = &unit.layer;
     let mut args: Vec<OsString> = [
         "-o".to_owned(),
         "/w/unit.pmtiles".to_owned(),
@@ -60,9 +55,9 @@ pub fn tippecanoe_args(
         "-l".to_owned(),
         layer.source_layer.clone(),
         "-Z".to_owned(),
-        layer.tile_min_zoom.to_string(),
+        layer.drawn.tile_min_zoom.to_string(),
         "-z".to_owned(),
-        layer.tile_max_zoom.to_string(),
+        layer.drawn.tile_max_zoom.to_string(),
         "--no-feature-limit".to_owned(),
         "--no-tile-size-limit".to_owned(),
         "--no-tiny-polygon-reduction".to_owned(),
@@ -74,15 +69,18 @@ pub fn tippecanoe_args(
     ]
     .map(OsString::from)
     .into();
-    if let Some(detail) = maxzoom_detail {
+    if let Some(detail) = unit.maxzoom_detail {
         args.push(format!("--full-detail={detail}").into());
     }
-    if let Some(generalization) = low_zoom_generalization {
+    if let Some(generalization) = &unit.low_zoom_generalization {
         args.extend(generalization.args().map(OsString::from));
     }
-    if let Some(filter) =
-        min_zoom::feature_filter(layer, columns, feature_min_zoom, low_zoom_generalization)
-    {
+    if let Some(filter) = min_zoom::feature_filter(
+        layer,
+        columns,
+        unit.feature_min_zoom.as_ref(),
+        unit.low_zoom_generalization.as_ref(),
+    ) {
         args.push("-j".into());
         args.push(filter.into());
     }
@@ -94,29 +92,23 @@ pub fn tippecanoe_args(
     args
 }
 
-/// Everything besides the rows that decides a baked tile's bytes: the tippecanoe
-/// version, not the release's image ID, which every release build changes while the pinned source
-/// commit (and so the bytes it bakes) stays the same.
-pub(super) fn bake_inputs(
-    images: &ImageSet,
-    srid: i32,
-    layer: &ServedLayer,
-    columns: &[String],
-    config: &Config,
-) -> String {
-    let args = tippecanoe_args(
-        layer,
-        columns,
-        config.maxzoom_detail,
-        config.feature_min_zoom.as_ref(),
-        config.low_zoom_generalization.as_ref(),
+/// Everything besides the rows that decides a baked tile's bytes: the tools by what they call themselves, not by the
+/// image they come in, which another build of the same tools names anew.
+pub(super) fn bake_inputs(images: &ImageSet, srid: i32, unit: &Unit, columns: &[String]) -> String {
+    let tools = (
+        &images.gdal.version_banner,
+        &images.tippecanoe.version_banner,
     );
-    let banner = &images.tippecanoe.version_banner;
-    format!("{:?}", (&images.gdal.image, banner, gdal_args(srid), args))
+    let args = (gdal_args(srid), tippecanoe_args(unit, columns));
+    format!("{:?}", (tools, args))
 }
 
-/// The recipe a release records (`vector_tile_release.bake_inputs_sha256`): the SHA-256 of
-/// `bake_inputs`, the digest a partition archive is already named by.
-pub(super) fn recipe_digest(inputs: &str) -> String {
-    format!("{:x}", Sha256::digest(inputs.as_bytes()))
+/// The fingerprint of an archive baked of the rows in `csv` under `recipe`.
+pub(super) fn made_of(csv: &Path, recipe: &str) -> anyhow::Result<String> {
+    let mut hash = Sha256::new();
+    hash.update(recipe);
+    hash.update([0]);
+    let mut rows = File::open(csv).with_context(|| format!("{}", csv.display()))?;
+    std::io::copy(&mut rows, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
 }

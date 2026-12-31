@@ -7,7 +7,7 @@
       "id": "complex-tiles",
       "type": "serving_surface",
       "title": "산업단지 지도 타일",
-      "description": "산업단지 경계를 동적 또는 정적 타일로 제공한다.",
+      "description": "산업단지 경계를 굽고, 읍면동 경계와 한 파일(서빙 파일 map_places)로 낸다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [],
@@ -159,7 +159,7 @@
       "id": "complex_tile_bake",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The industrial-complex boundary tiles as the four tile assets on AWS (W135; publisher run-tile-step, tiles unit complex): one prefix, all, whose input version is gold.industrial_complex_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff, the merge gates it and the release publishes it and records the fold in the map-edit gateway.",
+      "description": "The industrial-complex boundary tiles as the three tile assets on AWS (W135; publisher run-tile-step, tiles unit complex): one prefix, all, whose input version is gold.industrial_complex_boundary's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff, the merge puts it in the one map of the two boundaries (serving files map_places) and tells the map-edit gateway which edits are in it.",
       "pipeline_graph_edges": [
         "gold-industrial-complex-boundary-to-complex-tiles"
       ],

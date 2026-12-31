@@ -135,8 +135,7 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertLessEqual(set(aws_stack.contract()["lakehouse"]["folders"]), declared)
 
     def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
-        # W135: the tile lanes connect as the publisher, which alone may write the
-        # publication revisions, and so do the map-edit folds, which read the publication ledger for the
+        # The map edits' ledger lane connects as the publisher: it reads the publication ledger for the
         # release each edit was saved over; those that write listings or members' tables each as its own; every other
         # lane as the runtime role. The choice is the contract's lane `database`.
         local = aws_stack.stack()["locals"]
@@ -150,8 +149,8 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
                          {"gongzzang_listing_import": "listing_import", "gongzzang_member_import": "listing_import",
                           "real_estate_broker_lookup_load": "broker_roster"})
         self.assertEqual({job_id for job_id, lane in lanes.items() if lane.get("database") == "publisher"},
-                         {job_id for job_id, lane in lanes.items() if "tiles" in lane or (
-                             lane["command"] == "run-map-edit-fold" and lane["environment"]["STEP"] == "ledger")})
+                         {job_id for job_id, lane in lanes.items()
+                          if lane["command"] == "run-map-edit-fold" and lane["environment"]["STEP"] == "ledger"})
 
     def test_a_source_key_s_slot_refuses_every_reader_but_the_lanes_that_name_it(self) -> None:
         deny = body("data.aws_iam_policy_document.source_secret")["statement"][0]
@@ -214,6 +213,13 @@ def dataset_folders() -> set[str]:
     return {f"serving/{name}/" for name in re.findall(r'^pub const \w+: &str = "([a-z-]+)";$', source, re.M)}
 
 
+def map_prefixes(lane: dict) -> set[str]:
+    """The map a tile lane's unit is a layer of (tile-bake-containers.contract.json `layers`), and the archives of it."""
+    layers = json.loads((PLATFORM / "config" / "tile-bake-containers.contract.json").read_text(encoding="utf-8"))["layers"]
+    dataset = layers[lane["tiles"]["unit"]]["dataset"]
+    return {f"serving/{dataset}/", f"serving/{dataset}_baked/"}
+
+
 class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_every_lane_is_a_collector_or_a_load_of_the_job_list(self) -> None:
         jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["aws_jobs"]}
@@ -258,9 +264,10 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # upload lands, the listing photo form's content-keyed head.
             if lane["command"] in ("import-gongzzang-listings", "import-gongzzang-members"):
                 owned |= {LISTING_PHOTOS}
-            # A lane that writes files of the edition writes them under their datasets, and the one file that names them.
+            # A lane that writes files of the edition writes them under their datasets, a tile lane under its map, and the
+            # one file that names them.
             if EDITION in lane["write_prefixes"]:
-                owned |= {EDITION} | dataset_folders()
+                owned |= {EDITION} | (map_prefixes(lane) if "tiles" in lane else dataset_folders())
             # The closing lane writes what was decided and the one file every door reads what is closed from.
             if lane["command"] == "close-public":
                 connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
@@ -284,9 +291,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         self.assertIn(parcel["prefix"], lanes()[parcel["writer_lane"]]["write_prefixes"])
 
     def test_the_lane_that_puts_an_edition_in_service_reads_all_that_is_written_of_it(self) -> None:
-        # It reads the list of every dataset, and comes after the lanes that write them (collect_lane.producers).
+        # It reads the list of every dataset, the maps' among them, and comes after the lanes that write them (collect_lane.producers).
         written = {prefix for lane in lanes().values() if EDITION in lane["write_prefixes"]
-                   for prefix in lane["write_prefixes"]} & dataset_folders()
+                   for prefix in lane["write_prefixes"]} - {EDITION}
         self.assertTrue(written)
         self.assertEqual(set(lanes()["serving_edition_switch"]["read_prefixes"]), written)
 
@@ -294,8 +301,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         seen = {}
         for name, lane in lanes().items():
             for prefix in lane["write_prefixes"]:
-                # A photo is keyed by its content: two that store one store the same bytes.
-                if prefix in (*MEDIA, LISTING_PHOTOS, EDITION, LAND_DOCUMENTS):
+                # A photo is keyed by its content: two that store one store the same bytes. The two boundaries are one map,
+                # whose merges take turns (tile_lane.py).
+                if prefix in (*MEDIA, LISTING_PHOTOS, EDITION, LAND_DOCUMENTS, "serving/map_places/", "serving/map_places_baked/"):
                     continue
                 self.assertNotIn(prefix, seen, f"{name} and {seen.get(prefix)}")
                 seen[prefix] = name

@@ -8,96 +8,39 @@
 //! tables and the features' tags. Geometry is left unread: the MVT `Feature.geometry` field is not
 //! declared below, so the decoder skips it.
 //!
-//! The header, the directories, the tiles and the tile ids are the crate's: [`PmTilesReader`]
-//! over a local file or over any seekable bytes ([`Seekable`]: an R2 object read by range), with a
-//! directory cache so a tile looked up by id reads its leaf once; [`TileId`] and [`TileCoord`] for
-//! the Hilbert numbering. What is here is the glue: the walk of one tile-id range, and the MVT
-//! fields the gate reads (`prost`).
+//! The header, the directories, the tiles and the tile numbers are the crate's: [`PmTilesReader`]
+//! over a local file, with a directory cache so a tile looked up by its number reads its leaf once. What is here is the
+//! glue: the walk of one range of tile numbers, and the MVT fields the gate reads (`prost`).
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::Mutex;
 
 use anyhow::{bail, ensure, Context as _};
 use bytes::Bytes;
 use pmtiles::{
-    BackendResponse, DirEntry, HashMapCache, PmTilesReader, PmtError, PmtResult, SyncBackend,
-    TileCoord, TileId, TileType, MAX_ZOOM, PYRAMID_SIZE_BY_ZOOM,
+    DirEntry, HashMapCache, PmTilesReader, TileId, TileType, MAX_ZOOM, PYRAMID_SIZE_BY_ZOOM,
 };
 use prost::Message as _;
 
 /// An archive as the bake reads it: the crate's reader with a directory cache.
-pub type Archive<B> = PmTilesReader<B, HashMapCache>;
-
-/// Any seekable bytes as the crate's sync backend: one positioned read at a time.
-pub struct Seekable<R>(Mutex<R>);
-
-impl<R: Read + Seek + Send> SyncBackend for Seekable<R> {
-    fn read(&self, offset: u64, length: usize) -> PmtResult<BackendResponse> {
-        let mut reader = self
-            .0
-            .lock()
-            .map_err(|_| PmtError::Reading(std::io::Error::other("the reader lock is poisoned")))?;
-        reader.seek(SeekFrom::Start(offset))?;
-        let mut bytes = Vec::with_capacity(length);
-        (&mut *reader)
-            .take(u64::try_from(length).unwrap_or(u64::MAX))
-            .read_to_end(&mut bytes)?;
-        Ok(BackendResponse::new(Bytes::from(bytes)))
-    }
-}
+pub type Archive = PmTilesReader<File, HashMapCache>;
 
 /// Opens a local archive of MVT tiles.
 ///
 /// # Errors
 /// The file cannot be opened, its header or root directory is not a PMTiles v3 one, or its tiles
 /// are not MVT.
-pub fn open(path: &Path) -> anyhow::Result<Archive<File>> {
-    let file = File::open(path).with_context(|| format!("archive {}", path.display()))?;
-    mvt(PmTilesReader::try_from_source_and_cache(
-        file,
-        HashMapCache::default(),
-    )?)
-    .with_context(|| format!("archive {}", path.display()))
-}
-
-/// Opens an archive of MVT tiles over any seekable bytes (an R2 object read by range).
-///
-/// # Errors
-/// Its header or root directory cannot be read or is not a PMTiles v3 one, or its tiles are not
-/// MVT.
-pub fn open_seekable<R: Read + Seek + Send>(reader: R) -> anyhow::Result<Archive<Seekable<R>>> {
-    mvt(PmTilesReader::try_from_source_and_cache(
-        Seekable(Mutex::new(reader)),
-        HashMapCache::default(),
-    )?)
-}
-
-/// Every archive the bake reads holds MVT tiles.
-fn mvt<B: SyncBackend + Send + Sync>(archive: Archive<B>) -> anyhow::Result<Archive<B>> {
+pub fn open(path: &Path) -> anyhow::Result<Archive> {
+    let named = || format!("archive {}", path.display());
+    let file = File::open(path).with_context(named)?;
+    let archive = PmTilesReader::try_from_source_and_cache(file, HashMapCache::default());
+    let archive = archive.with_context(named)?;
     ensure!(
         archive.get_header().tile_type == TileType::Mvt,
-        "archive tiles are not MVT"
+        "{} holds no MVT tiles",
+        named()
     );
     Ok(archive)
-}
-
-/// The tile id of `z/x/y`.
-///
-/// # Errors
-/// The coordinate is not one of its zoom.
-pub fn tile_id(zoom: u8, x: u32, y: u32) -> anyhow::Result<u64> {
-    Ok(TileId::from(TileCoord::new(zoom, x, y)?).value())
-}
-
-/// The `z/x/y` of a tile id.
-///
-/// # Errors
-/// The id is beyond the deepest zoom.
-pub fn tile_zxy(id: u64) -> anyhow::Result<(u8, u32, u32)> {
-    let coord = TileCoord::from(TileId::new(id)?);
-    Ok((coord.z(), coord.x(), coord.y()))
 }
 
 /// The tile-id range `[start, end)` of one zoom: every lower zoom comes first.
@@ -123,8 +66,8 @@ pub fn zoom_range(zoom: u8) -> (u64, u64) {
 ///
 /// # Errors
 /// A directory cannot be read, the entries are out of tile-id order, or `on_entry` fails.
-pub fn for_each_entry<B: SyncBackend + Send + Sync>(
-    archive: &Archive<B>,
+pub fn for_each_entry(
+    archive: &Archive,
     (start, end): (u64, u64),
     mut on_entry: impl FnMut(DirEntry) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
@@ -151,10 +94,7 @@ pub fn for_each_entry<B: SyncBackend + Send + Sync>(
 ///
 /// # Errors
 /// The id is not a tile id, or the tile cannot be read or decompressed.
-pub fn tile<B: SyncBackend + Send + Sync>(
-    archive: &Archive<B>,
-    id: u64,
-) -> anyhow::Result<Option<Bytes>> {
+pub fn tile(archive: &Archive, id: u64) -> anyhow::Result<Option<Bytes>> {
     Ok(archive.get_tile_decompressed(TileId::new(id)?)?)
 }
 
@@ -198,7 +138,7 @@ pub struct Expect<'a> {
     pub properties: &'a [String],
 }
 
-/// Calls `on_id` with the tile id and the id property of every feature in every tile entry of
+/// Calls `on_id` with the id property of every feature in every tile entry of
 /// `expect.zoom`, in tile-id order. A feature appears once per tile it is in, so the same id can
 /// come many times. Returns the number of tile entries read.
 ///
@@ -207,7 +147,7 @@ pub struct Expect<'a> {
 pub fn for_each_feature_id(
     archive: &Path,
     expect: &Expect<'_>,
-    mut on_id: impl FnMut(u64, &str) -> anyhow::Result<()>,
+    mut on_id: impl FnMut(&str) -> anyhow::Result<()>,
 ) -> anyhow::Result<u64> {
     let archive = open(archive)?;
     let mut tiles = 0_u64;
@@ -241,7 +181,7 @@ pub fn for_each_feature_id(
                         expect.id_property
                     )
                 })?;
-                on_id(tile_id, id)?;
+                on_id(id)?;
             }
         }
         Ok(())

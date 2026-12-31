@@ -60,7 +60,7 @@ pub struct Asked {
 }
 
 /// Asks `service` for every row that `lists` keep, of the edition it has open in this `state`. No row of the datasets
-/// `unasked` is asked for.
+/// `unasked` is asked for, and of a layer of a map, which is drawn and not told, none is kept.
 ///
 /// # Errors
 ///
@@ -77,7 +77,8 @@ pub(crate) async fn ask(
         if unasked.contains(&dataset.as_str()) {
             continue;
         }
-        for (section, fact) in list.facts() {
+        let told = list.facts().iter().filter(|(_, fact)| fact.layer.is_none());
+        for (section, fact) in told {
             let row = |says| Row {
                 dataset,
                 section,

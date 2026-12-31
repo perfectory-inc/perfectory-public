@@ -34,10 +34,7 @@ LANES = {"writes": {"write_prefixes": ["bronze/source=a__list/", "onbid/media/",
          "reads_too": {"write_prefixes": ["bronze/source=b__x/"], "read_prefixes": ["bronze/source=c__profile/"]},
          "reads_only": {"write_prefixes": [], "read_prefixes": ["control/by-pnu-gate-sample/"]},
          "no_scope": {"write_prefixes": [], "read_prefixes": []},
-         "tables": {"write_prefixes": ["bronze/source=d__x/"], "read_tables": ["silver.t"]},
-         "tiles": {"write_prefixes": ["collector-state/tiles/"], "read_prefixes": [],
-                   "tile_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"]}}
-TILE_BUCKET = "foundation-platform-tile-derivatives-prod"
+         "tables": {"write_prefixes": ["bronze/source=d__x/"], "read_tables": ["silver.t"]}}
 MINT = f"{ACCOUNT}:mint-token"
 NOW = datetime.datetime(2026, 11, 27, 8, 0, tzinfo=datetime.timezone.utc)
 FUNCTION = "arn:aws:lambda:ap-northeast-2:091109217099:function:perfectory-platform-r2-vend"
@@ -118,30 +115,6 @@ class CredentialsOnTheLanesObjects(unittest.TestCase):
         self.assertEqual(answer["reader"]["expiration"], answer["expiration"])
 
 
-class ATileLaneGetsItsUnitOnTheTileBucket(unittest.TestCase):
-    """W135: a tile lane's releases and prefix cache live on the tile derivatives
-    bucket. It gets a read-write and a read-only pair there, each on its tile prefixes alone, beside its own pair on
-    the lakehouse bucket; no other lane gets one."""
-
-    def test_two_pairs_on_its_tile_prefixes_alone(self):
-        answer = vend.vend("tiles", "credentials", LANES, BUCKET, 3600, MINT, NOW, Cloudflare(), tile_bucket=TILE_BUCKET)
-        state, tiles = scope(answer["writer"]), answer["tile_derivatives"]
-        self.assertEqual((state["bucket"], state["prefixes"]), (BUCKET, ["collector-state/tiles/"]))
-        for role, permission in (("writer", "object-read-write"), ("reader", "object-read-only")):
-            self.assertEqual(scope(tiles[role]), {"bucket": TILE_BUCKET, "scope": permission, "seconds": 3600,
-                                                  "prefixes": LANES["tiles"]["tile_prefixes"]})
-        self.assertEqual(tiles["bucket"], TILE_BUCKET)
-        # One parent, so one access key id: the publisher tells the pairs apart by their session tokens.
-        self.assertNotEqual(tiles["writer"]["session_token"], tiles["reader"]["session_token"])
-        self.assertEqual({tiles["writer"]["expiration"], tiles["reader"]["expiration"]}, {answer["expiration"]})
-
-    def test_no_other_lane_gets_a_tile_pair_and_a_tile_lane_needs_the_bucket(self):
-        self.assertNotIn("tile_derivatives", vend.vend("writes", "credentials", LANES, BUCKET, 3600, MINT, NOW,
-                                                      Cloudflare(), tile_bucket=TILE_BUCKET))
-        with self.assertRaises(vend.Refused):
-            ask("tiles")
-
-
 class TheVendorRefuses(unittest.TestCase):
     def test_an_empty_scope_is_refused_never_widened_to_the_bucket(self):
         with self.assertRaises(vend.Refused):
@@ -215,9 +188,7 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         # 2026-11-28 (W109e): with eleven lanes the list measured 4,744 bytes, past Lambda's 4 KB of environment, and
         # the apply was refused. The environment holds fixed-size values only; the lanes are the package's lanes.json.
         variables = aws_stack.body("aws_lambda_function.r2_vend")["environment"][0]["variables"]
-        # TILE_DERIVATIVES_BUCKET: the tile lanes' second bucket, one fixed name.
-        self.assertEqual(sorted(variables), ["BUCKET", "CREDENTIAL_TTL_SECONDS", "MINT_SECRET", "TILE_DERIVATIVES_BUCKET"])
-        self.assertEqual(variables["TILE_DERIVATIVES_BUCKET"], "${local.tile_bucket}")
+        self.assertEqual(sorted(variables), ["BUCKET", "CREDENTIAL_TTL_SECONDS", "MINT_SECRET"])
         package = aws_stack.body("data.archive_file.r2_vend")
         self.assertIn("local.vendor_lanes", aws_stack.references(package))
         self.assertIn("lanes.json", json.dumps(package))
@@ -225,8 +196,6 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         lanes = aws_stack.body("local.vendor_lanes")
         self.assertIn("local.collect.state_prefix", aws_stack.references(aws_stack.body("local.lane_writes")))
         self.assertNotIn("read_tables", json.dumps(lanes))
-        # The map's lists of tiles: every tile lane writes them.
-        self.assertIn("tile_prefixes = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])", " ".join(lanes.split()))
 
     def test_the_worker_smoke_alias_reads_the_gate_samples_only(self):
         import aws_stack

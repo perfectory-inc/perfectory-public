@@ -1,9 +1,9 @@
-"""The map tile bakes as the four assets (orchestration/foundation_dagster/tile_lane.py, W135 T4c).
+"""The map tile bakes as three assets (orchestration/foundation_dagster/tile_lane.py).
 
-A tile lane (config/aws-platform.contract.json collect.lanes.<id> with a `tiles` block) is four assets of the AWS code
+A tile lane (config/aws-platform.contract.json collect.lanes.<id> with a `tiles` block) is three assets of the AWS code
 location, every run of them the lane's: `tiles/<unit>/inputs` observed once a table it reads moved, `partitions` one prefix
-each (a dynamic partition per 시도 the served head holds), `merged` of every prefix with its blocking check `gated`,
-and `release`. Only the merge and the release are in the lane's pool: they write the unit's one release.
+each (a dynamic partition per 시도 the served head holds), and `merged` of every prefix: the map's changed squares. Only the
+merge is in a pool, its map's: two lanes make the one map of the two boundaries.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ JOB_ID = "parcel_tile_bake"
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
-class TheFourAssets(unittest.TestCase):
+class TheThreeAssets(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from test_dagster_aws_collectors import load
@@ -44,29 +44,19 @@ class TheFourAssets(unittest.TestCase):
     def key(self, part):
         return dagster.AssetKey(["tiles", "parcels", part])
 
-    def test_the_parcel_lane_is_a_tile_lane_of_the_publisher(self):
+    def test_the_parcel_lane_is_a_tile_lane(self):
         lane = CONTRACT["collect"]["lanes"][JOB_ID]
-        self.assertEqual((lane["command"], lane["tiles"]["unit"], lane["database"]), ("run-tile-step", "parcels", "publisher"))
+        self.assertEqual((lane["command"], lane["tiles"]["unit"]), ("run-tile-step", "parcels"))
         self.assertEqual(lane["environment"]["UNIT"], lane["tiles"]["unit"])
         self.assertEqual(lane["env_prefix"], "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE")
         self.assertEqual((lane["task"]["image"], lane["task"]["cpu_architecture"]), ("tiles", "ARM64"))
 
-    def test_its_assets_are_the_four_and_no_lane_asset(self):
+    def test_its_assets_are_the_three_and_no_lane_asset(self):
         keys = {key.to_user_string() for key in self.graph.get_all_asset_keys()}
-        self.assertTrue({f"tiles/parcels/{part}" for part in ("inputs", "partitions", "merged", "release", "address")} <= keys)
+        self.assertEqual({key for key in keys if key.startswith("tiles/parcels/")},
+                         {f"tiles/parcels/{part}" for part in ("inputs", "partitions", "merged")})
         self.assertNotIn(f"collect/{JOB_ID}", keys)
         self.assertEqual(self.module.lane_keys(JOB_ID, self.lane, {"lanes": {}}), self.tile_lane.keys(self.lane))
-
-    def test_the_address_readdresses_when_the_contract_s_tile_address_changes(self):
-        address = self.graph.get(self.key("address"))
-        self.assertEqual(address.code_version, "https://api.perfectory.io/v1/tiles")
-        self.assertEqual(address.automation_condition.get_label(), "new_or_address_changed")
-        self.assertIn("code_changed", {child.get_label() for child in address.automation_condition.children})
-        z, x, y = (int(part) for part in self.tile_lane.gateway()["proof_tile"].split("/"))
-        self.assertTrue(z <= 30 and x < 2 ** z and y < 2 ** z)
-        env = self.tile_lane.step_environment(self.lane, "address", "run", tile="14/1/2")
-        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_TILE"], "14/1/2")
-        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL"], address.code_version)
 
     def test_the_inputs_and_the_prefixes_share_one_dynamic_partitioning(self):
         inputs, partitions = self.graph.get(self.key("inputs")), self.graph.get(self.key("partitions"))
@@ -79,28 +69,20 @@ class TheFourAssets(unittest.TestCase):
         self.assertIsNone(inputs.automation_condition)
         self.assertEqual(partitions.automation_condition.get_label(), "eager_failed_retry_or_code_changed")
         self.assertIn("code_changed", {child.get_label() for child in partitions.automation_condition.children})
-        # W135: a failed merge or release asks again at the lane's cron once every prefix is there; eager alone waited
-        # for a prefix to move.
-        for part in ("merged", "release"):
-            condition = self.graph.get(self.key(part)).automation_condition
-            self.assertEqual(condition.get_label(), "eager_or_failed_retry_deps_ready")
-            labels = {child.get_label() for child in condition.children}
-            self.assertIn("failed_and_cron_ticked_deps_ready", labels)
+        # A failed merge asks again at the lane's cron once every prefix is there; eager alone waited for one to move.
+        condition = self.graph.get(self.key("merged")).automation_condition
+        self.assertEqual(condition.get_label(), "eager_or_failed_retry_deps_ready")
+        self.assertIn("failed_and_cron_ticked_deps_ready", {child.get_label() for child in condition.children})
 
-    def test_the_merge_takes_every_prefix_and_its_gate_blocks_the_release(self):
+    def test_the_merge_takes_every_prefix(self):
         merged = self.graph.get(self.key("merged"))
         self.assertEqual(set(merged.parent_keys), {self.key("partitions")})
         mapping = self.graph.get_partition_mapping(self.key("merged"), self.key("partitions"))
         self.assertIsInstance(mapping, dagster.AllPartitionMapping)
-        [check_key] = self.graph.get_check_keys_for_assets({self.key("merged")})
-        check = self.graph.get_check_spec(check_key)
-        self.assertEqual((check.name, check.blocking), ("gated", True))
-        self.assertEqual(set(self.graph.get(self.key("release")).parent_keys), {self.key("merged")})
 
     def test_a_change_of_the_prefix_shape_re_materializes_every_prefix(self):
-        """the prefixes' code version is the digest of what a prefix keeps beside its archive, of the recipe it is baked
-        under and of the handoff its step writes, so a release that renames the summary (#2370) or changes a tippecanoe
-        argument asks for every prefix again, baked once approved (lanes.tile_hold); the code location's image holds every file, or its digest would
+        """the prefixes' code version is the digest of the recipe it is baked under and of the handoff its step writes, so a
+        release that changes a tippecanoe argument asks for every prefix again, baked once approved (lanes.tile_hold); the code location's image holds every file, or its digest would
         never move (served_handoff.rs was only in the code-versions stage until 2026-12-22)."""
         partitions = self.graph.get(self.key("partitions"))
         self.assertEqual(partitions.code_version, self.collect_lane.files_version(self.tile_lane.PARTITION_SHAPE))
@@ -114,7 +96,7 @@ class TheFourAssets(unittest.TestCase):
             self.assertTrue(any(relative == source or relative.startswith(source.rstrip("/") + "/") for source in copied),
                             relative)
         # Every argument is written in the recipe or its zoom rules: one written elsewhere would leave prefixes of two
-        # recipes, and the merge refuses those.
+        # recipes in one map.
         source = PLATFORM / "crates/publisher/foundation-publisher-tiles/src"
         for argument in ('"--no-tile-size-limit"', '"-makevalid"', '"--coalesce"'):
             named = {path.name for path in source.glob("*.rs")
@@ -122,14 +104,6 @@ class TheFourAssets(unittest.TestCase):
             with self.subTest(argument=argument):
                 self.assertEqual(len(named), 1)
                 self.assertTrue(any(shape.endswith("/" + min(named)) for shape in self.tile_lane.PARTITION_SHAPE), named)
-        # What a prefix keeps is named in the shape file alone: a name kept elsewhere would change no code version.
-        tiles = PLATFORM / "crates/publisher/foundation-publisher-tiles/src"
-        shape = (tiles / "lakehouse_tile_bake_cache.rs").read_text(encoding="utf-8")
-        for name in ("served-summary.json", '".ids"', '".gate.json"', "const CACHE_ROOT"):
-            named = {path.name for path in tiles.glob("*.rs") if name in path.read_text(encoding="utf-8")}
-            with self.subTest(name=name):
-                self.assertIn(name, shape)
-                self.assertEqual(named, {"lakehouse_tile_bake_cache.rs"})
 
     def test_a_prefix_settled_under_the_new_code_frees_no_other_and_no_merge(self):
         instance, key = dagster.DagsterInstance.ephemeral(), self.key("partitions")
@@ -149,10 +123,34 @@ class TheFourAssets(unittest.TestCase):
         settle("99", now)
         self.assertIsNone(hold(context, key, ["98", "99"]))
 
-    def test_only_the_merge_and_the_release_are_in_the_lane_s_pool(self):
-        pool = self.collect_lane.pool(JOB_ID, self.lane)
-        pools = {part: self.graph.get(self.key(part)).pools for part in ("partitions", "merged", "release")}
-        self.assertEqual(pools, {"partitions": set(), "merged": {pool}, "release": {pool}})
+    def test_the_merges_of_one_map_take_turns(self):
+        lanes = self.tile_lane.tile_lanes(self.collect_lane.contract()["collect"]["lanes"])
+        pools = {lane["tiles"]["unit"]: [self.graph.get(self.tile_lane.key(lane, part)).pools
+                                         for part in ("partitions", "merged")] for lane in lanes.values()}
+        self.assertEqual(pools, {"parcels": [set(), {"map/map_parcels"}], "zoning": [set(), {"map/map_zoning"}],
+                                 "admin": [set(), {"map/map_places"}], "complex": [set(), {"map/map_places"}]})
+
+    def test_the_merge_says_the_last_edit_any_prefix_holds(self):
+        instance, asked = dagster.DagsterInstance.ephemeral(), []
+        instance.add_dynamic_partitions(f"{JOB_ID}_prefixes", ["98", "99"])
+        for prefix, through in (("98", 7), ("99", 0)):
+            instance.report_runless_asset_event(dagster.AssetMaterialization(
+                asset_key=self.key("partitions"), partition=prefix,
+                metadata={"partition": {"prefix": prefix, "made_of": "0a", "edition": "1", "edits_through": through}},
+                tags={"dagster/code_version": self.graph.get(self.key("partitions")).code_version}))
+
+        def run(context, job_id, lane, platform, environment):
+            asked.append(environment)
+            return {"outcome": "changed", "report": mock.Mock(summary={"files": 2, "bytes": 5, "partitions": 2})}
+
+        with mock.patch.object(self.tile_lane.task_lane, "run", side_effect=run), \
+                mock.patch.object(self.tile_lane.collect_lane, "memory_facts", return_value={}):
+            done = self.repository.get_job(self.module.lane_job_name(JOB_ID)).execute_in_process(instance=instance)
+        [made] = done.asset_materializations_for_node(done.get_asset_materialization_events()[0].node_name)
+        self.assertEqual(made.metadata["files"].value, 2)
+        self.assertEqual([(each["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP"],
+                           each["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_EDITS_THROUGH"]) for each in asked],
+                         [("merge", "7")])
 
     def test_every_run_carries_the_lane_s_tags(self):
         tags = self.collect_lane.run_tags(self.collect_lane.contract(), JOB_ID, self.lane)
@@ -190,15 +188,8 @@ class TheFourAssets(unittest.TestCase):
 
 
 class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
-    """the vendor's short pairs on the tile derivatives bucket, scoped to the unit's
-    releases and cache; the gateways' addresses from their contract; the lane actor from this contract. No slot."""
-
-    CREDENTIALS = {"account_id": "acct", "bucket": "foundation-platform-lakehouse-prod",
-                   "tile_derivatives": {"bucket": "foundation-platform-tile-derivatives-prod",
-                                        "writer": {"access_key_id": "w", "secret_access_key": "ws", "session_token": "wt",
-                                                   "expiration": "2026-12-09T00:00:00Z"},
-                                        "reader": {"access_key_id": "r", "secret_access_key": "rs", "session_token": "rt",
-                                                   "expiration": "2026-12-09T00:00:00Z"}}}
+    """What a tile lane writes is its map's place in the work store, which its run role reaches (infra/aws collect.tf); the
+    map edit gateway's address is from its contract."""
 
     def setUp(self):
         from foundation_dagster import collect_lane
@@ -206,64 +197,31 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
         self.collect_lane = collect_lane
         self.lane = CONTRACT["collect"]["lanes"][JOB_ID]
 
-    def test_the_prefixes_are_the_unit_s_releases_and_cache_as_the_publisher_names_them(self):
-        domain = (PLATFORM / "crates/catalog/catalog-domain/src/serving_publication.rs").read_text(encoding="utf-8")
-        cache = (PLATFORM / "crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_cache.rs").read_text(
-            encoding="utf-8")
-        self.assertIn(f'pub const STATIC_RELEASE_OBJECT_ROOT: &str = "{self.collect_lane.TILE_RELEASE_ROOT}";', domain)
-        self.assertIn('format!("{}-{release_id}", unit_key.trim())', domain)
-        self.assertIn('const CACHE_ROOT: &str = "tiles";', cache)
-        self.assertIn('&format!("partitions/{prefix}/', cache)
-        self.assertIn('&format!("merged/', cache)
+    @unittest.skipIf(dagster is None, "Dagster is not installed here")
+    def test_a_lane_writes_its_map_and_the_edition_and_nothing_else(self):
+        from foundation_dagster import tile_lane
+
         edited = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))[
             "map_edit_gateway"]["units"]
-        for job_id, lane in CONTRACT["collect"]["lanes"].items():
-            if "tiles" in lane:
-                unit = lane["tiles"]["unit"]
-                with self.subTest(lane=job_id):
-                    self.assertEqual(lane["tiles"]["r2_prefixes"],
-                                     [f"{self.collect_lane.TILE_RELEASE_ROOT}/{unit}-", f"tiles/{unit}/merged/"])
-                    self.assertEqual(lane["tiles"]["work_prefix"], f"tiles/{unit}/partitions/")
-                    # The gateway's lane token for a unit the gateway takes edits of (map_edit_gateway.units), minted
-                    # by OpenTofu (collect.minted_source_secrets): nothing a person places. A unit nobody edits (the
-                    # regulation zones) holds none, so its release records no fold.
-                    self.assertEqual(lane["secrets"], [self.collect_lane.MAP_EDIT_WRITE_TOKEN] if unit in edited else [])
-                    self.assertIn(self.collect_lane.MAP_EDIT_WRITE_TOKEN, CONTRACT["collect"]["minted_source_secrets"])
+        for job_id, lane in tile_lane.tile_lanes(CONTRACT["collect"]["lanes"]).items():
+            dataset, unit = tile_lane.map_of(lane), lane["tiles"]["unit"]
+            with self.subTest(lane=job_id):
+                self.assertEqual(lane["write_prefixes"],
+                                 ["serving/edition.json", f"serving/{dataset}/", f"serving/{dataset}_baked/"])
+                self.assertIn("FOUNDATION_PLATFORM_WORK_BUCKET", self.collect_lane.work_environment(CONTRACT, lane))
+                # The gateway's lane token for a unit it takes edits of (map_edit_gateway.units), minted by OpenTofu
+                # (collect.minted_source_secrets): nothing a person places. A unit nobody edits holds none.
+                self.assertEqual(lane["secrets"], [self.collect_lane.MAP_EDIT_WRITE_TOKEN] if unit in edited else [])
+                self.assertIn(self.collect_lane.MAP_EDIT_WRITE_TOKEN, CONTRACT["collect"]["minted_source_secrets"])
 
-    def test_the_run_gets_both_pairs_with_their_renewal_the_gateways_and_the_actor(self):
-        refresh = {role: f"renew {role}" for role in self.collect_lane.TILE_ROLES}
-        env = self.collect_lane.tile_environment(self.lane, self.CREDENTIALS, refresh)
-        self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_BUCKET"], "foundation-platform-tile-derivatives-prod")
-        self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_PREFIX"], "gold/vector-tiles/releases")
-        self.assertEqual(env["FOUNDATION_PLATFORM_R2_TILE_DERIVATIVES_ENDPOINT"], "https://acct.r2.cloudflarestorage.com")
-        self.assertEqual((env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_ACCESS_KEY_ID"],
-                          env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_SESSION_TOKEN"],
-                          env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_WRITER_CREDENTIAL_PROCESS"]), ("w", "wt", "renew tile_writer"))
-        self.assertEqual((env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_ACCESS_KEY_ID"],
-                          env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS"]), ("r", "renew tile_reader"))
-        self.assertEqual(self.collect_lane.map_edit_environment(self.lane)["FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL"],
-                         "https://api.perfectory.io/v1/map-edits")
+    def test_only_a_lane_with_a_token_of_the_map_edit_gateway_gets_its_address(self):
+        address = {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": "https://api.perfectory.io/v1/map-edits"}
+        lanes = CONTRACT["collect"]["lanes"]
+        self.assertEqual(self.collect_lane.map_edit_environment(self.lane), address)
         self.assertEqual(self.collect_lane.map_edit_environment({"secrets": []}), {})
         # The ledger lane holds the gateway's reader token, not its writer, and reads the edits there too.
-        lanes = CONTRACT["collect"]["lanes"]
-        self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_ledger"]),
-                         {"FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL": "https://api.perfectory.io/v1/map-edits"})
+        self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_ledger"]), address)
         self.assertEqual(self.collect_lane.map_edit_environment(lanes["map_edit_stale"]), {})
-        self.assertEqual(env["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_OPERATOR_STAFF_ID"],
-                         CONTRACT["collect"]["tile_lane_actor_id"])
-        with self.assertRaises(self.collect_lane.RunFailed):
-            self.collect_lane.tile_environment(self.lane, {"account_id": "acct"}, refresh)
-
-    def test_a_lane_that_bakes_no_tile_gets_none_of_their_pairs(self):
-        refresh = {role: f"renew {role}" for role in self.collect_lane.TILE_ROLES}
-        self.assertEqual(self.collect_lane.tile_environment({"env_prefix": "X"}, {"account_id": "acct"}, refresh), {})
-
-    def test_the_renewal_answers_each_tile_pair(self):
-        for role, pair in (("tile_writer", "writer"), ("tile_reader", "reader")):
-            answer = self.collect_lane.credential_process_answer(self.CREDENTIALS, role)
-            held = self.CREDENTIALS["tile_derivatives"][pair]
-            self.assertEqual((answer["AccessKeyId"], answer["SessionToken"]), (held["access_key_id"], held["session_token"]))
-        self.assertIn("tile_reader", self.collect_lane.credential_process("j", "r", "tile_reader"))
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
@@ -279,8 +237,6 @@ class TheStepsAreTheCommand(unittest.TestCase):
         env = self.tile_lane.step_environment(self.lane, "partition", "run-1", prefix="11")
         self.assertEqual(env, {"FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP": "partition",
                                "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_RUN_ID": "run-1",
-                               "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_PUBLIC_TILES_BASE_URL":
-                                   "https://api.perfectory.io/v1/tiles",
                                "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_PREFIX": "11"})
 
     def test_the_inputs_step_s_versions_are_read_from_its_line(self):

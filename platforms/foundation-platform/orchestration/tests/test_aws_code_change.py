@@ -21,9 +21,9 @@ DECIDES = re.compile(r"\bcode_change::(?:owed|moved|whole|rebuild)\(|\.is_owed\(
 # The lanes started by their inputs that do not decide with the shared part, by command: (count, why not). A new lane
 # decides with the part or names itself here.
 OTHERWISE = {
-    # Their version moves with modules no tile reads (auctions, deals, search names). An archive is named after its rows
+    # Their version moves with modules no tile reads (auctions, deals, search names). An archive is listed under its rows
     # and its recipe instead, and the prefixes' own version is those files' digest (tile_lane.PARTITION_SHAPE).
-    "run-tile-step": (4, "the archive's name is its content"),
+    "run-tile-step": (4, "the archive is listed under its content"),
     "switch-serving-edition": (1, "it builds nothing: other lanes built what it puts in service"),
 }
 

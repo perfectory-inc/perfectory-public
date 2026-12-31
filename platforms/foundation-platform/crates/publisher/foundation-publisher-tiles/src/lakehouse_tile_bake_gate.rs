@@ -4,23 +4,33 @@
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context as _};
+use foundation_serving_files::shape::Layer;
 use pmtiles::{Compression, Header, TileType};
+use serde::Deserialize;
 
 use super::{
     for_each_handoff_line, id_hash, pmtiles_feature_ids, subpixel, ServedIds, ServedRow,
     ServedSummary, MAX_CLASSIFIED_MISSING, NAMED_IDS,
 };
 
-/// The layer the active release serves, which the new archive must reproduce.
-#[derive(Debug, Clone)]
+/// The layer a unit is, in which map.
+#[derive(Debug, Clone, Deserialize)]
 pub struct ServedLayer {
+    /// The map, by its dataset among the serving files.
+    pub dataset: String,
+    /// The layer's name in its tiles.
     pub source_layer: String,
-    pub feature_id_property: String,
-    pub tile_min_zoom: u8,
-    pub tile_max_zoom: u8,
-    /// The deepest zoom the map draws this layer at, overzooming the maxzoom tiles.
-    pub render_max_zoom: u8,
-    pub properties: Vec<String>,
+    /// How it is drawn.
+    #[serde(flatten)]
+    pub drawn: Layer,
+}
+
+impl ServedLayer {
+    /// Whether its things have the property `name` in the tiles.
+    pub(super) fn has(&self, name: &str) -> bool {
+        self.drawn.feature_id_property == name
+            || self.drawn.feature_filter_properties.contains_key(name)
+    }
 }
 
 /// Checks a PMTiles v3 header: MVT tiles over exactly the layer's zoom range, in compressions the
@@ -34,12 +44,13 @@ pub fn check_pmtiles_header(header: &Header, layer: &ServedLayer) -> anyhow::Res
         "archive tiles are not MVT"
     );
     ensure!(
-        (header.min_zoom, header.max_zoom) == (layer.tile_min_zoom, layer.tile_max_zoom),
+        (header.min_zoom, header.max_zoom)
+            == (layer.drawn.tile_min_zoom, layer.drawn.tile_max_zoom),
         "archive zooms {}..{} differ from the layer's {}..{}",
         header.min_zoom,
         header.max_zoom,
-        layer.tile_min_zoom,
-        layer.tile_max_zoom
+        layer.drawn.tile_min_zoom,
+        layer.drawn.tile_max_zoom
     );
     for (what, compression) in [
         ("directory", header.internal_compression()),
@@ -55,28 +66,26 @@ pub fn check_pmtiles_header(header: &Header, layer: &ServedLayer) -> anyhow::Res
 
 /// The gate: the archive's header matches the layer, and its maxzoom tiles carry exactly the
 /// served ids — none missing, none extra. A feature appears in every maxzoom tile it touches, so
-/// presence is a bit per served id. Returns the evidence digest of the id set.
+/// presence is a bit per served id. Returns the ids it lets go missing: too small to draw.
 pub fn gate_archive(
     archive: &Path,
     layer: &ServedLayer,
     columns: &[String],
     ids: &ServedIds,
     classify_missing: impl FnOnce(&[u128]) -> anyhow::Result<Missing>,
-    observe: &mut dyn FnMut(u64, &str) -> anyhow::Result<()>,
-) -> anyhow::Result<IdGate> {
+) -> anyhow::Result<Vec<String>> {
     check_pmtiles_header(pmtiles_feature_ids::open(archive)?.get_header(), layer)?;
     let mut found = vec![0_u64; ids.len().div_ceil(64)];
     let (mut extra, mut extra_named) = (0_u64, Vec::new());
     pmtiles_feature_ids::for_each_feature_id(
         archive,
         &pmtiles_feature_ids::Expect {
-            zoom: layer.tile_max_zoom,
+            zoom: layer.drawn.tile_max_zoom,
             layer: &layer.source_layer,
-            id_property: &layer.feature_id_property,
+            id_property: &layer.drawn.feature_id_property,
             properties: columns,
         },
-        |tile, id| {
-            observe(tile, id)?;
+        |id| {
             if let Some(index) = ids.position(id_hash(id)) {
                 found[index / 64] |= 1_u64 << (index % 64);
             } else {
@@ -121,42 +130,11 @@ pub fn gate_archive(
             missing.len(),
             ids.len(),
             classified.subpixel.len(),
-            layer.render_max_zoom,
+            layer.drawn.render_max_zoom,
             classified.unexplained.len()
         );
     }
-    Ok(IdGate {
-        digest: ids.digest(),
-        subpixel: classified.subpixel,
-    })
-}
-
-/// The largest stored (compressed) tile of each zoom, as `(bytes, tile id)`, read from the
-/// directories only. W42: refused when one exceeds `budget`, naming the zoom and tile.
-pub fn tile_bytes_gate(
-    archive: &Path,
-    budget: Option<u64>,
-) -> anyhow::Result<std::collections::BTreeMap<u8, (u64, u64)>> {
-    let archive = pmtiles_feature_ids::open(archive)?;
-    let mut largest = std::collections::BTreeMap::<u8, (u64, u64)>::new();
-    pmtiles_feature_ids::for_each_entry(&archive, (0, u64::MAX), |entry| {
-        let (zoom, _, _) = pmtiles_feature_ids::tile_zxy(entry.tile_id())?;
-        let slot = largest.entry(zoom).or_default();
-        if u64::from(entry.length()) > slot.0 {
-            *slot = (u64::from(entry.length()), entry.tile_id());
-        }
-        Ok(())
-    })?;
-    if let Some(budget) = budget {
-        for (zoom, (bytes, tile)) in &largest {
-            ensure!(
-                bytes <= &budget,
-                "tile {:?} (z{zoom}) stores {bytes} bytes, over the unit's tile_bytes_budget of {budget}",
-                pmtiles_feature_ids::tile_zxy(*tile)?
-            );
-        }
-    }
-    Ok(largest)
+    Ok(classified.subpixel)
 }
 
 /// The served ids the maxzoom tiles miss, by whether their own geometry explains it.
@@ -166,13 +144,6 @@ pub struct Missing {
     pub subpixel: Vec<String>,
     /// Anything else, an unreadable geometry included. Refused.
     pub unexplained: Vec<String>,
-}
-
-/// What the maxzoom id gate proves: the archive carries every served id but the listed sub-pixel ones.
-#[derive(Debug)]
-pub struct IdGate {
-    pub digest: String,
-    pub subpixel: Vec<String>,
 }
 
 /// Reads the handoff again for the rows whose id hash is in `missing` and classifies each by its

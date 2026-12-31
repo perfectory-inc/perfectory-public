@@ -54,8 +54,8 @@ artifact, where a worker reads them with gh.
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
   (refetch.py), for a lane whose command reads that switch alone. `count_only` true asks a board's list alone, for a
   collector of posts: the run says how many it would read, reads none, and does not spend the day. An entry's `tables`
-  are the tables of the lane its run builds, and no other of them. An entry's `jobs` (a tile lane's `address` and
-  `manifest`, a versions build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job`
+  are the tables of the lane its run builds, and no other of them. An entry's `jobs` (a versions
+  build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job`
   release, of any lane that writes tables, takes their readers back to the edition before the one they read and holds them
   there (`to` before), or lets them go on (`to` newest): table_release.py. `job` prefixes, of any tile lane, bakes the one
   `prefix` it names (checks.launch.prefixes). `job` files_job, of a collect lane by provider file,

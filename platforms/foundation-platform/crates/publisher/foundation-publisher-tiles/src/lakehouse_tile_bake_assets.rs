@@ -1,271 +1,85 @@
-//! The tile bake as the four assets, the bake's shared part on AWS: what each
-//! asset's step runs inside the tiles task. A caller (the publisher's tile asset commands) reads the
-//! served rows of one prefix (§10) into a handoff and its summary, then calls these in turn.
+//! The two steps of a map: a prefix's archive, and the map made of the archives. A caller (the publisher's tile asset
+//! commands) reads the served rows of one prefix into a handoff and its summary, then calls these in turn.
 //!
-//! - [`bake_partition`]: one prefix's archive, kept in the work store under the hash of its served rows and the
-//!   bake recipe (§3): a prefix whose rows and recipe did not move is not baked again. Its own maxzoom
-//!   id gate runs beside it; the ids it served and the ids it allowed to be missing (sub-pixel) are kept
-//!   with the archive for the merge.
-//! - [`merge_partitions`]: the prefixes' archives merged into one, named after the partitions it
-//!   holds, then every gate of a release over it: the byte budget, the maxzoom id gate over the union
-//!   of the prefixes' ids, and the first-release equivalence when the active release came from
-//!   another oven; first, that every prefix of the served head is baked at the head's input version
-//!   (§2 "한 스냅숏"). Its evidence is written to R2 beside it, one per head, whether it passed or
-//!   not: a refusal is the merge's outcome, not a failed run. The same archives are merged once.
-//! - [`release`]: reads that evidence, refuses what did not pass, and publishes the merged archive
-//!   through the one path every bake publishes by ([`super::publish`]): the build, its result, the
-//!   promotion and the fold of the edits it carries.
+//! - [`bake_partition`]: one prefix's archive, listed among the serving files with the fingerprint of its rows and of the
+//!   recipe: a prefix whose rows and recipe did not move is not baked again. It carries every served row but
+//!   those too small to draw, or the bake is refused.
+//! - [`make_map`]: the map of every prefix the served head holds, and of the other layers in the same map. Of its
+//!   squares it makes those again that a changed archive has a tile in; readers see them all at once.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufWriter;
+use std::sync::Arc;
 
-use foundation_outbox::object_storage::{ObjectStorageStreamingService as _, R2ObjectStorage};
-use foundation_outbox::vector_tile_manifest::{
-    publish_active_runtime_manifest, WrittenRuntimeManifest,
-};
-use foundation_publisher_core::ledger_pool;
-use serde::{Deserialize, Serialize};
+use foundation_publisher_core::serving_store::{edition_of, ServingStore};
+use foundation_serving_files::shape::Built;
+use foundation_serving_files::write::{archive_key, Baked, Store, Writer, Written};
+use serde::Serialize;
 
-use super::upload::{gate_built, upload_gated, Classify};
+use super::recipe::made_of;
 use super::*;
 
-#[path = "lakehouse_tile_bake_cache.rs"]
-mod cache;
-use cache::*;
+/// The snapshot of each table some rows were read from.
+pub type Tables = BTreeMap<String, i64>;
 
-/// The bytes one ranged read of a cached object fetches.
-const DOWNLOAD_CHUNK_BYTES: usize = 8 << 20;
-
-/// One prefix's cached archive, as its asset reports it and the merge reads it.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+/// One prefix's archive, as its asset reports it.
+#[derive(Clone, Debug, Serialize)]
 pub struct Partition {
-    /// The feature-id prefix (a 시도, or `all` for a unit baked whole).
+    /// The feature-id prefix (a 시도, a layer of the zones, or `all` for a unit baked whole).
     pub prefix: String,
-    /// The archive's key in the work store; its side files share the stem.
-    pub key: String,
-    /// The served rows the archive holds.
+    /// The fingerprint of its rows and of the recipe.
+    pub made_of: String,
+    /// The served rows it holds.
     pub rows: usize,
-    /// Whether this run baked it (`false`: the cache held it).
+    /// Whether this run baked it (`false`: the list had the one of the same rows).
     pub baked: bool,
-    /// The served snapshot the prefix's rows were read from: its summary (the edits it folds, its
-    /// parts) is kept beside the archive under it ([`summary_key`]), and the merge and the release
-    /// make the unit's summary of the prefixes' ones.
-    pub snapshot: String,
-    /// The prefix's input version at that snapshot: the merge takes the archive
-    /// for the head's rows only while the head's version of the prefix is still this one.
-    pub input_version: String,
+    /// How many of the rows this run left out of the deepest tiles, too small to draw there.
+    pub too_small: usize,
+    /// The edition it is of.
+    pub edition: String,
+    /// The last edit of the map its rows have in them.
+    pub edits_through: u64,
 }
 
-/// The served table's head as a merge reads it: its snapshot and each prefix's input version.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct Head {
-    pub snapshot: String,
-    pub versions: BTreeMap<String, String>,
+/// The dataset the archives of a map lie in, which no reader of the map opens.
+fn baked_of(map: &str) -> String {
+    format!("{map}_baked")
 }
 
-/// Why the head's rows are not the partitions' ("한 스냅숏"): a prefix the head
-/// holds and no partition bakes, one baked at another version, or one the head no longer holds.
-fn behind(head: &Head, partitions: &[Partition]) -> Option<String> {
-    let baked: BTreeMap<&str, &str> = partitions
-        .iter()
-        .map(|partition| (partition.prefix.as_str(), partition.input_version.as_str()))
+/// The unit of this step: what its environment sets and what the contract says of it.
+fn unit_of_step() -> anyhow::Result<(Config, BakeContract, Unit)> {
+    let config = Config::from_env()?;
+    let contract = BakeContract::parse(CONTRACT_JSON)?;
+    let unit = contract.unit(&config.unit_key)?;
+    Ok((config, contract, unit))
+}
+
+async fn writer_of(run: Uuid) -> anyhow::Result<Writer<ServingStore>> {
+    let store = ServingStore::from_env().await?;
+    Ok(Writer::new(store, run.simple().to_string()))
+}
+
+/// The edition that rows read from `tables` are of: the one of the register the map is drawn by, else the one in
+/// service.
+///
+/// # Errors
+/// The rows were read from several snapshots of that register, or from none; or the pointer cannot be read.
+async fn edition<'a, S: Store>(
+    writer: &Writer<S>,
+    map: &Squares,
+    tables: impl IntoIterator<Item = &'a Tables>,
+) -> anyhow::Result<String> {
+    let Some(register) = &map.edition_by else {
+        return writer.in_service().await;
+    };
+    let snapshots: BTreeSet<Option<i64>> = tables
+        .into_iter()
+        .map(|tables| tables.get(register).copied())
         .collect();
-    let mut found = Vec::new();
-    for (prefix, version) in &head.versions {
-        match baked.get(prefix.as_str()) {
-            None => found.push(format!("{prefix}: not baked")),
-            Some(baked) if baked != version => {
-                found.push(format!(
-                    "{prefix}: baked at {baked}, the head is at {version}"
-                ));
-            }
-            Some(_) => {}
-        }
+    match snapshots.iter().collect::<Vec<_>>().as_slice() {
+        [Some(one)] => Ok(edition_of(*one)),
+        _ => bail!("the rows are not of one snapshot of {register}: {snapshots:?}"),
     }
-    found.extend(
-        baked
-            .keys()
-            .filter(|prefix| !head.versions.contains_key(**prefix))
-            .map(|prefix| format!("{prefix}: the head holds no row of it")),
-    );
-    (!found.is_empty()).then(|| found.join("; "))
-}
-
-/// The served summaries of `partitions`, as their prefixes' bakes kept them.
-async fn summaries(
-    pieces: &R2ObjectStorage,
-    partitions: &[Partition],
-) -> anyhow::Result<Vec<ServedSummary>> {
-    let mut out = Vec::with_capacity(partitions.len());
-    for partition in partitions {
-        let key = summary_key(partition)?;
-        out.push(
-            serde_json::from_slice(&pieces.get_object_bytes(&key).await?)
-                .with_context(|| format!("the served summary {key}"))?,
-        );
-    }
-    Ok(out)
-}
-
-/// The merge's evidence, written to R2 beside the merged archive.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MergeEvidence {
-    /// Whether every gate passed; the release publishes nothing else.
-    pub passed: bool,
-    /// Where this evidence is kept (beside the merged archive), which the release reads.
-    pub evidence_key: String,
-    /// The served head the merge took the prefixes' archives for: the snapshot the release names.
-    pub snapshot: String,
-    /// Why a gate refused, when one did.
-    pub refusal: Option<String>,
-    /// The merged archive's R2 key.
-    pub merged_key: String,
-    /// The partitions it holds, by prefix.
-    pub partitions: Vec<Partition>,
-    /// The tile properties, the feature id first.
-    pub columns: Vec<String>,
-    /// The recipe digest the release records (`recipe_digest`).
-    pub recipe: String,
-    /// The SHA-256 of the sorted served id hashes (`ServedIds::digest`).
-    pub ids_digest: Option<String>,
-    /// The ids the maxzoom tiles were allowed to miss.
-    pub subpixel: Vec<String>,
-    /// The first-release equivalence verdict, or why it was skipped (`tile_equivalence::skipped`).
-    pub equivalence: Value,
-}
-
-/// The tile derivative bucket's writer and reader.
-fn storage() -> anyhow::Result<(R2ObjectStorage, R2ObjectStorage)> {
-    let config = TileDerivativeR2Config::from_env()?;
-    Ok((
-        R2ObjectStorage::from_config(config.writer.clone()),
-        R2ObjectStorage::from_config(config.reader_config()),
-    ))
-}
-
-/// Uploads `path` create-only to `key` and reads it back, unless `key` is there: a side file is
-/// named after what it says (the archive's rows and recipe, or a snapshot), so the one there is the
-/// one a run that stopped before its archive left.
-async fn put(
-    (writer, reader): (&R2ObjectStorage, &R2ObjectStorage),
-    key: &str,
-    path: &Path,
-) -> anyhow::Result<()> {
-    if !reader.object_exists(key).await? {
-        let _ = create_only_upload_and_rehash(writer, reader, path, key).await?;
-    }
-    Ok(())
-}
-
-/// Copies the object `key` to `path` by ranged reads.
-async fn download(reader: &R2ObjectStorage, key: &str, path: &Path) -> anyhow::Result<()> {
-    let mut source = reader
-        .open_seekable_object(key, DOWNLOAD_CHUNK_BYTES)
-        .await
-        .with_context(|| format!("the cached object {key}"))?;
-    let target = path.to_owned();
-    tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-        let mut out = BufWriter::with_capacity(1 << 20, File::create(&target)?);
-        std::io::copy(&mut source, &mut out)?;
-        out.into_inner()
-            .map_err(|error| error.into_error())?
-            .sync_all()?;
-        Ok(())
-    })
-    .await
-    .context("the download stopped")?
-}
-
-/// The settings of one asset step: the configured unit and its contract, with the handoff it reads
-/// (none for the merge and the release, which read the prefixes' archives) and the idempotency keys
-/// of the run that started it.
-fn step_config(handoff: PathBuf, run_id: &str) -> anyhow::Result<(Config, BakeContract)> {
-    ensure!(
-        !run_id.is_empty()
-            && run_id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'),
-        "{run_id:?} is not a run id"
-    );
-    with_contract(Config::from_env(
-        handoff,
-        (
-            format!("tile-assets-{run_id}-build"),
-            format!("tile-assets-{run_id}-promote"),
-        ),
-    )?)
-}
-
-/// The unit's served summary at the head `snapshot` of its prefixes' ones, each read at the
-/// snapshot its archive was baked from: one edition, one CRS; the rows and parts of every prefix (a
-/// part named under its prefix), and the newest edit any prefix folds.
-fn unit_summary(
-    unit: &str,
-    partitions: &[Partition],
-    summaries: Vec<ServedSummary>,
-    snapshot: &str,
-) -> anyhow::Result<ServedSummary> {
-    ensure!(
-        partitions.len() == summaries.len(),
-        "a summary per partition"
-    );
-    let mut whole: Option<ServedSummary> = None;
-    let mut parts = Vec::new();
-    for (partition, summary) in partitions.iter().zip(summaries) {
-        let prefix = &partition.prefix;
-        summary.validate(unit)?;
-        ensure!(
-            summary.canonical_iceberg_snapshot_id == partition.snapshot,
-            "prefix {prefix}'s summary is of snapshot {}, not {}",
-            summary.canonical_iceberg_snapshot_id,
-            partition.snapshot
-        );
-        ensure!(
-            summary.served_row_count == partition.rows,
-            "prefix {prefix} holds {} rows, its summary {}",
-            partition.rows,
-            summary.served_row_count
-        );
-        for part in &summary.handoff_parts {
-            parts.push(HandoffPart {
-                path: format!("{prefix}/{}", part.path),
-                ..part.clone()
-            });
-        }
-        let Some(whole) = &mut whole else {
-            whole = Some(summary);
-            continue;
-        };
-        ensure!(
-            (
-                &summary.schema_version,
-                &summary.source_snapshot_id,
-                summary.geometry_srid,
-                &summary.feature_id_property,
-            ) == (
-                &whole.schema_version,
-                &whole.source_snapshot_id,
-                whole.geometry_srid,
-                &whole.feature_id_property,
-            ),
-            "prefix {prefix} was read from edition {:?} (EPSG:{}), not {:?} (EPSG:{})",
-            summary.source_snapshot_id,
-            summary.geometry_srid,
-            whole.source_snapshot_id,
-            whole.geometry_srid
-        );
-        whole.served_row_count += summary.served_row_count;
-        whole.edits_through_change_seq = whole
-            .edits_through_change_seq
-            .max(summary.edits_through_change_seq);
-    }
-    // The prefixes' rows are the head's (`behind` found none behind): the release names the head.
-    let mut whole = whole.context("no partition")?;
-    // The unit's parts are every prefix's, each under its prefix.
-    whole.handoff_parts = parts;
-    snapshot.clone_into(&mut whole.canonical_iceberg_snapshot_id);
-    whole.validate(unit)?;
-    Ok(whole)
 }
 
 fn fresh_work(config: &Config, label: &str) -> anyhow::Result<PathBuf> {
@@ -277,36 +91,34 @@ fn fresh_work(config: &Config, label: &str) -> anyhow::Result<PathBuf> {
     Ok(work)
 }
 
-/// Bakes the prefix `prefix` from its handoff (`handoff`, `summary`), unless the work store holds its archive.
-/// The archive is named after its rows and the recipe, so a code change that moves neither bakes
-/// nothing again; the lane's code version moves with modules no tile reads.
+/// Bakes the prefix `prefix` of its handoff (`handoff`, `summary`), whose rows were read from `tables`, and lists it; not
+/// again where the list has the archive of the same rows and recipe.
 ///
 /// # Errors
-/// The handoff, the active release or the work store cannot be read, the bake fails, or its own maxzoom
-/// gate refuses it.
+/// The handoff or the store cannot be read, the bake fails, or its maxzoom tiles do not carry the served rows.
 pub async fn bake_partition(
-    (prefix, input_version): (&str, &str),
+    prefix: &str,
     (handoff, summary): (PathBuf, PathBuf),
-    run_id: &str,
+    tables: Tables,
+    run: Uuid,
 ) -> anyhow::Result<Partition> {
-    let (config, contract) = step_config(handoff, run_id)?;
+    let (config, contract, unit) = unit_of_step()?;
     let served: ServedSummary =
         serde_json::from_str(&std::fs::read_to_string(&summary)?).context("served summary")?;
     served.validate(&config.unit_key)?;
-    let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;
-    let active = read_active_static(&pool, &config).await?;
-    pool.close().await;
+    let writer = writer_of(run).await?;
+    let edition = edition(&writer, &unit.map, [&tables]).await?;
+    let held = writer
+        .held(&edition, &baked_of(&unit.layer.dataset))
+        .await?;
     let work = fresh_work(&config, prefix)?;
-    let served = Arc::new(served);
+    let (srid, edits_through) = (served.geometry_srid, served.edits_through_change_seq);
+    let handed = Arc::new((served, handoff));
     let (columns, ids) = {
-        let (served, handoff, csv) = (
-            served.clone(),
-            config.served_handoff.clone(),
-            work.join("served.csv"),
-        );
+        let (handed, csv) = (Arc::clone(&handed), work.join("served.csv"));
         tokio::task::spawn_blocking(move || -> anyhow::Result<(Vec<String>, ServedIds)> {
             let out = BufWriter::with_capacity(1 << 20, File::create(&csv)?);
-            let prepared = prepare_handoff(&served, &handoff, out)?;
+            let prepared = prepare_handoff(&handed.0, &handed.1, out)?;
             prepared
                 .csv
                 .into_inner()
@@ -317,80 +129,48 @@ pub async fn bake_partition(
         .await
         .context("the handoff reader stopped")??
     };
-    let srid = served.geometry_srid;
-    let recipe_inputs = bake_inputs(&contract.images, srid, &active.layer, &columns, &config);
-    let key = partition_key(
-        &config.unit_key,
-        prefix,
-        &work.join("served.csv"),
-        &recipe_inputs,
-    )?;
-    let pieces = pieces().await?;
     let rows = ids.len();
-    let cached = pieces.object_exists(&key).await?;
-    if !cached {
-        bake_unit(
-            &config,
-            &contract.images,
-            &work,
-            &columns,
-            srid,
-            &active.layer,
-        )
-        .await?;
-        let archive = work.join("unit.pmtiles");
-        let gate = {
-            let (archive, layer, columns_for_gate, handoff, served) = (
-                archive.clone(),
-                active.layer.clone(),
-                columns.clone(),
-                config.served_handoff.clone(),
-                served.clone(),
-            );
-            tokio::task::spawn_blocking(move || -> anyhow::Result<(IdGate, ServedIds)> {
-                let render_max_zoom = layer.render_max_zoom;
-                let gate = gate_archive(
-                    &archive,
-                    &layer,
-                    &columns_for_gate,
-                    &ids,
-                    |missing| classify_missing(&served, &handoff, missing, render_max_zoom),
-                    &mut |_: u64, _: &str| -> anyhow::Result<()> { Ok(()) },
-                )?;
-                Ok((gate, ids))
+    let recipe = bake_inputs(&contract.images, srid, &unit, &columns);
+    let made_of = made_of(&work.join("served.csv"), &recipe)?;
+    let there = held.made_of(&archive_key(&unit.layer.source_layer, prefix));
+    let (mut archive, mut too_small) = (None, 0);
+    if there != Some(made_of.as_str()) {
+        bake_unit(&config, (&contract.images, &unit), &work, &columns, srid).await?;
+        let path = work.join("unit.pmtiles");
+        let (gated, layer) = (path.clone(), unit.layer.clone());
+        let gate = tokio::task::spawn_blocking(move || {
+            gate_archive(&gated, &layer, &columns, &ids, |missing| {
+                classify_missing(&handed.0, &handed.1, missing, layer.drawn.render_max_zoom)
             })
-            .await
-            .context("the prefix gate stopped")??
-        };
-        let (gate, ids) = gate;
-        // The side files first: the archive's presence says its prefix is whole.
-        let ids_file = work.join("ids.bin");
-        std::fs::write(&ids_file, ids_bytes(&ids))?;
-        put((&pieces, &pieces), &sibling(&key, IDS), &ids_file).await?;
-        let gate_file = work.join("gate.json");
-        std::fs::write(
-            &gate_file,
-            serde_json::to_vec(&PartitionGate {
-                columns,
-                recipe_inputs,
-                subpixel: gate.subpixel,
-            })?,
-        )?;
-        put((&pieces, &pieces), &sibling(&key, GATE), &gate_file).await?;
-        let _ = create_only_upload_and_rehash(&pieces, &pieces, &archive, &key).await?;
-    }
-    if let Err(error) = std::fs::remove_dir_all(&work) {
-        tracing::warn!(path = %work.display(), error = %error, "failed to remove the prefix work directory");
+        });
+        too_small = gate.await.context("the prefix gate stopped")??.len();
+        archive = Some(path);
     }
     let partition = Partition {
         prefix: prefix.to_owned(),
-        key,
+        made_of: made_of.clone(),
         rows,
-        baked: !cached,
-        snapshot: served.canonical_iceberg_snapshot_id.clone(),
-        input_version: input_version.to_owned(),
+        baked: archive.is_some(),
+        too_small,
+        edition,
+        edits_through,
     };
-    put((&pieces, &pieces), &summary_key(&partition)?, &summary).await?;
+    let baked = Baked {
+        made_of,
+        archive,
+        layer: unit.layer.source_layer,
+        drawn: unit.layer.drawn,
+        region: prefix.to_owned(),
+        built: Built {
+            tables,
+            places: u64::try_from(rows)?,
+            ..Built::default()
+        },
+    };
+    writer.baked(&held, &baked).await?;
+    if let Err(error) = std::fs::remove_dir_all(&work) {
+        tracing::warn!(path = %work.display(), error = %error, "failed to remove the prefix work directory");
+    }
     println!(
         "lakehouse-tile-partition-json {}",
         serde_json::to_string(&partition)?
@@ -398,289 +178,59 @@ pub async fn bake_partition(
     Ok(partition)
 }
 
-/// Merges `partitions` into one archive (unless R2 holds the merge of the same archives) and gates it
-/// as the unit's release of the served `head`; writes the evidence to R2 beside the merged archive,
-/// one per head, and returns it.
+/// Makes the unit's map of the prefixes in `head`, each with the tables its rows were read from, and of the other layers
+/// the map has; then, where that map is in service, tells the store of its edits that those up to `edits_through` are in
+/// it.
 ///
 /// # Errors
-/// A store or the active release cannot be read, or the merge fails. A gate that refuses, or a prefix
-/// behind the head, is not an error: the evidence says it.
-#[allow(clippy::too_many_lines)]
-pub async fn merge_partitions(
-    mut partitions: Vec<Partition>,
-    head: &Head,
-    run_id: &str,
-) -> anyhow::Result<MergeEvidence> {
-    let (config, _contract) = step_config(PathBuf::new(), run_id)?;
-    partitions.sort_by(|a, b| a.prefix.cmp(&b.prefix));
-    let (writer, reader) = storage()?;
-    let merged = merged_key(&config.unit_key, &partitions)?;
-    ensure!(
-        !head.snapshot.is_empty() && head.snapshot.bytes().all(|byte| byte.is_ascii_digit()),
-        "{:?} is not a snapshot id",
-        head.snapshot
-    );
-    let evidence_key = sibling(&merged, &format!(".{}.evidence.json", head.snapshot));
-    if reader.object_exists(&evidence_key).await? {
-        let evidence: MergeEvidence =
-            serde_json::from_slice(&reader.get_object_bytes(&evidence_key).await?)?;
-        println!(
-            "lakehouse-tile-merge-json {}",
-            serde_json::to_string(&evidence)?
-        );
-        return Ok(evidence);
+/// A prefix is not baked in this edition yet, a tile is larger than it may be, another run made the map meanwhile, or a
+/// store fails. Then the map stays as it is.
+pub async fn make_map(
+    head: &BTreeMap<String, Tables>,
+    edits_through: u64,
+    run: Uuid,
+) -> anyhow::Result<Written> {
+    let (config, _, unit) = unit_of_step()?;
+    let writer = writer_of(run).await?;
+    let written = map_of(&writer, &unit, head).await?;
+    // The map of an edition being built is seen by nobody yet, and its edits stay laid over the one that is. The first
+    // run after it went in service tells of them.
+    if is_seen(&writer, &unit, head).await? {
+        record_fold(&config, edits_through, run).await?;
     }
-    let mut evidence = MergeEvidence {
-        passed: false,
-        refusal: None,
-        evidence_key: evidence_key.clone(),
-        snapshot: head.snapshot.clone(),
-        merged_key: merged.clone(),
-        partitions,
-        columns: Vec::new(),
-        recipe: String::new(),
-        ids_digest: None,
-        subpixel: Vec::new(),
-        equivalence: Value::Null,
-    };
-    let work = fresh_work(&config, "merge")?;
-    if let Some(why) = behind(head, &evidence.partitions) {
-        evidence.refusal = Some(format!("not every prefix is at the head's version: {why}"));
-    } else {
-        gate_merge(&config, run_id, (&writer, &reader), &work, &mut evidence).await?;
-    }
-    let evidence_file = work.join("evidence.json");
-    std::fs::File::create(&evidence_file)?.write_all(&serde_json::to_vec(&evidence)?)?;
-    put((&writer, &reader), &evidence_key, &evidence_file).await?;
-    if let Err(error) = std::fs::remove_dir_all(&work) {
-        tracing::warn!(path = %work.display(), error = %error, "failed to remove the merge work directory");
-    }
-    println!(
-        "lakehouse-tile-merge-json {}",
-        serde_json::to_string(&evidence)?
-    );
-    Ok(evidence)
-}
-
-/// The merge and every gate of a release over it, into `evidence`.
-async fn gate_merge(
-    config: &Config,
-    run_id: &str,
-    (writer, reader): (&R2ObjectStorage, &R2ObjectStorage),
-    work: &Path,
-    evidence: &mut MergeEvidence,
-) -> anyhow::Result<()> {
-    let partitions = &evidence.partitions;
-    let pieces = pieces().await?;
-    let served = unit_summary(
-        &config.unit_key,
-        partitions,
-        summaries(&pieces, partitions).await?,
-        &evidence.snapshot,
-    )?;
-    let mut hashes = Vec::with_capacity(served.served_row_count);
-    let mut subpixel = BTreeMap::new();
-    let mut gates = Vec::with_capacity(partitions.len());
-    for partition in partitions {
-        hashes.extend(ids_of(
-            &pieces
-                .get_object_bytes(&sibling(&partition.key, IDS))
-                .await?,
-        )?);
-        let gate: PartitionGate = serde_json::from_slice(
-            &pieces
-                .get_object_bytes(&sibling(&partition.key, GATE))
-                .await?,
-        )?;
-        for id in &gate.subpixel {
-            subpixel.insert(id_hash(id), id.clone());
-        }
-        gates.push(gate);
-    }
-    let first = gates.first().context("no partition gate")?;
-    ensure!(
-        gates
-            .iter()
-            .all(|gate| gate.columns == first.columns && gate.recipe_inputs == first.recipe_inputs),
-        "the partitions were baked under different recipes or properties"
-    );
-    let (columns, recipe_inputs) = (first.columns.clone(), first.recipe_inputs.clone());
-    let ids = ServedIds::from_hashes(hashes)
-        .map_err(|hash| anyhow::anyhow!("two prefixes serve the id hash {hash:x}"))?;
-    let target = work.join("merged.pmtiles");
-    // The same archives were merged before (another head with the same rows): the gates run again
-    // over that merge; the archives are not merged again.
-    let merged_before = reader.object_exists(&evidence.merged_key).await?;
-    if merged_before {
-        download(reader, &evidence.merged_key, &target).await?;
-    } else {
-        let mut archives = Vec::with_capacity(partitions.len());
-        for partition in partitions {
-            let archive = work.join(format!("{}.pmtiles", partition.prefix));
-            download(&pieces, &partition.key, &archive).await?;
-            archives.push(archive);
-        }
-        let (inputs, out) = (archives.clone(), target.clone());
-        let deadline = std::time::Instant::now() + config.tool_timeout;
-        tokio::task::spawn_blocking(move || pmtiles_merge::merge_archives(&inputs, &out, deadline))
-            .await
-            .context("the merge stopped")??;
-        for archive in &archives {
-            std::fs::remove_file(archive)?;
-        }
-    }
-    let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;
-    let active = read_active_static(&pool, config).await?;
-    pool.close().await;
-    let samples = SampleContract::parse(tile_equivalence::SAMPLE_CONTRACT_JSON)?;
-    let classify: Classify = Box::new(move |missing: &[u128]| {
-        let mut out = Missing::default();
-        for hash in missing {
-            match subpixel.get(hash) {
-                Some(id) => out.subpixel.push(id.clone()),
-                None => out.unexplained.push(format!("{hash:032x}")),
-            }
-        }
-        out.subpixel.sort_unstable();
-        Ok(out)
-    });
-    let gated = gate_built(
-        config,
-        &format!("merge-{run_id}"),
-        target,
-        (columns.clone(), ids),
-        (&active.layer, compared_with(&active)),
-        &samples,
-        classify,
-    )
-    .await;
-    evidence.columns = columns;
-    evidence.recipe = recipe_digest(&recipe_inputs);
-    match gated {
-        Ok(gated) => {
-            evidence.equivalence = match &gated.equivalence {
-                Some((outcome, file)) => {
-                    // The whole evidence outlives the task: it goes to R2 beside the archive.
-                    let key = sibling(
-                        &evidence.merged_key,
-                        &format!(".{}.equivalence.json", evidence.snapshot),
-                    );
-                    put((writer, reader), &key, file).await?;
-                    tile_equivalence::verdict(outcome, &key)?
-                }
-                None => tile_equivalence::skipped(active.origin).unwrap_or_default(),
-            };
-            if !merged_before {
-                let _ = create_only_upload_and_rehash(
-                    writer,
-                    reader,
-                    &gated.archive,
-                    &evidence.merged_key,
-                )
-                .await?;
-            }
-            evidence.passed = true;
-            evidence.ids_digest = Some(gated.ids.digest);
-            evidence.subpixel = gated.ids.subpixel;
-        }
-        Err(error) => evidence.refusal = Some(format!("{error:#}")),
-    }
-    Ok(())
-}
-
-/// Publishes the merged archive whose evidence is `evidence_key` as the unit's release of the head
-/// the merge took it for.
-///
-/// Whether it published: nothing to do when the active release already shows the snapshot under
-/// the recipe.
-///
-/// # Errors
-/// The evidence did not pass, the active release moved since, or the build, its upload or the
-/// promotion is refused.
-pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
-    let (config, _contract) = step_config(PathBuf::new(), run_id)?;
-    let (_, reader) = storage()?;
-    let evidence: MergeEvidence =
-        serde_json::from_slice(&reader.get_object_bytes(evidence_key).await?)
-            .with_context(|| format!("the merge evidence {evidence_key}"))?;
-    ensure!(
-        evidence.passed,
-        "the merge's gates refused {}: {}",
-        evidence.merged_key,
-        evidence.refusal.as_deref().unwrap_or("no reason recorded")
-    );
-    ensure!(
-        evidence.evidence_key == evidence_key,
-        "{evidence_key} holds the evidence of {}",
-        evidence.evidence_key
-    );
-    let served = unit_summary(
-        &config.unit_key,
-        &evidence.partitions,
-        summaries(&pieces().await?, &evidence.partitions).await?,
-        &evidence.snapshot,
-    )?;
-    let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;
-    let active = read_active_static(&pool, &config).await?;
-    if active.shows(&served.canonical_iceberg_snapshot_id, &evidence.recipe) {
-        unchanged(&config.unit_key, &active.snapshot);
-        pool.close().await;
-        return Ok(false);
-    }
-    // The merged archive's bytes as stored: the release copies it server-side and checks the copy
-    // against them (W140), so the task reads it once and writes nothing to R2 but the copy request.
-    let rehash = reader
-        .read_object_sha256_and_size_by_rehash(&evidence.merged_key)
-        .await
-        .with_context(|| format!("the merged archive {}", evidence.merged_key))?
-        .with_context(|| format!("the merged archive {} is gone", evidence.merged_key))?;
-    let (archive_key, rehash) = (evidence.merged_key.as_str(), &rehash);
-    let id_gate = IdGate {
-        digest: evidence
-            .ids_digest
-            .clone()
-            .context("passing evidence names its id digest")?,
-        subpixel: evidence.subpixel.clone(),
-    };
-    let published = publish(
-        &config,
-        &pool,
-        &active,
-        &served,
-        evidence.recipe.clone(),
-        |build_job_id| {
-            upload_gated(
-                &config,
-                build_job_id,
-                (archive_key, rehash),
-                &id_gate,
-                evidence.equivalence.clone(),
-                &served,
-            )
-        },
-    )
-    .await;
-    pool.close().await;
-    published.map(|()| true)
-}
-
-/// The runtime manifest's one writer: the manifest Catalog marks active, every unit in it, written
-/// for the tile edge (`api.perfectory.io/v1/tiles/runtime-manifest`).
-///
-/// No step that moves a unit's active release writes it: the Dagster asset `tiles/manifest`, below
-/// every one of them, runs this alone.
-///
-/// # Errors
-/// No manifest is active, or the ledger or the bucket refuses.
-pub async fn publish_manifest() -> anyhow::Result<WrittenRuntimeManifest> {
-    let (writer, _) = storage()?;
-    let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;
-    let written = publish_active_runtime_manifest(&pool, &writer)
-        .await
-        .context("writing the runtime manifest for the tile edge")?
-        .context("no runtime manifest is active")?;
-    pool.close().await;
     Ok(written)
+}
+
+/// Whether the map made of `head` is of the edition in service.
+async fn is_seen<S: Store>(
+    writer: &Writer<S>,
+    unit: &Unit,
+    head: &BTreeMap<String, Tables>,
+) -> anyhow::Result<bool> {
+    let edition = edition(writer, &unit.map, head.values()).await?;
+    Ok(writer.in_service().await? == edition)
+}
+
+async fn map_of<S: Store>(
+    writer: &Writer<S>,
+    unit: &Unit,
+    head: &BTreeMap<String, Tables>,
+) -> anyhow::Result<Written> {
+    let (layer, map) = (&unit.layer.source_layer, &unit.layer.dataset);
+    ensure!(!head.is_empty(), "the served head holds nothing of {layer}");
+    let edition = edition(writer, &unit.map, head.values()).await?;
+    let baked = writer.held(&edition, &baked_of(map)).await?;
+    let own = archive_key(layer, "");
+    let of_others = baked.keys().filter(|key| !key.starts_with(&own));
+    let of: BTreeSet<String> = head
+        .keys()
+        .map(|prefix| archive_key(layer, prefix))
+        .chain(of_others.map(str::to_owned))
+        .collect();
+    writer.baked_only(&baked, &of).await?;
+    let baked = writer.held(&edition, &baked_of(map)).await?;
+    let held = writer.held(&edition, map).await?;
+    writer.squares(&held, &baked, &of, &unit.map).await
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@
 pub mod check;
 pub mod customer;
 pub mod datasets;
-pub mod mvt;
+mod mvt;
 pub mod read;
 pub mod shape;
 #[cfg(any(test, feature = "test-fixtures"))]
