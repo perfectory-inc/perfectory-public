@@ -133,6 +133,13 @@ impl Held {
         self.list.facts().get(section)?.built.get(sido)
     }
 
+    /// What each 시도 of a section was built from.
+    pub fn every_built(&self, section: &str) -> impl Iterator<Item = (&str, &Built)> {
+        let fact = self.list.facts().get(section);
+        let built = fact.into_iter().flat_map(|fact| &fact.built);
+        built.map(|(sido, built)| (sido.as_str(), built))
+    }
+
     /// The files of the rows `work` is about, and what their sections were built from.
     fn share(&self, work: &Work) -> (Vec<&FileLine>, BTreeMap<&str, &Built>) {
         let facts = self.list.facts().iter();
