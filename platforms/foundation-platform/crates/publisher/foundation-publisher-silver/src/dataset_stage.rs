@@ -124,7 +124,10 @@ impl Definition {
                 && section == read.split.is_none()
                 && section == read.title.is_some()
                 && section == read.file.is_some()
-                && (section || (read.other_sources.is_empty() && !read.every_parcel)),
+                && (section
+                    || (read.other_sources.is_empty()
+                        && !read.every_parcel
+                        && read.reads.values().all(|read| read.source.is_none()))),
             "a folder writes a table, by its split, or gives a section of a document by its title, file and value"
         );
         ensure!(
@@ -187,6 +190,9 @@ pub(crate) struct Read {
     pub(crate) bronze: Option<String>,
     #[serde(default)]
     pub(crate) columns: Vec<String>,
+    /// The official name of the source it is of, by which a document says whose word a value is and as of which day: on one
+    /// input of each source of a section, the one whose as-of day is the source's.
+    pub(crate) source: Option<String>,
     /// How a table of no parcel (a code list) becomes the one the SQL reads.
     pub(crate) lookup: Option<LookupDefinition>,
     /// Whether the SQL reads every version the table keeps of its rows, their removals too, and not the current ones

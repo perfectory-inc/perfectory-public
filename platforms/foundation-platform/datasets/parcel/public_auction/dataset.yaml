@@ -20,6 +20,7 @@ steps:
     reads:
       items:
         table: silver.onbid_real_estate_item
+        source: 온비드
         columns:
           - cltr_mng_no
           - pbct_cdtn_no

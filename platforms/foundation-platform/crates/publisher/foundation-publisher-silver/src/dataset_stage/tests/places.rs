@@ -30,6 +30,7 @@ file: slow
 reads:
   factories:
     table: silver.registered_factory
+    source: 등록공장
     columns: [company_name]
 value: {type: array, items: {type: string}}
 ";

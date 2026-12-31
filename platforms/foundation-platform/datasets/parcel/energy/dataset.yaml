@@ -4,6 +4,7 @@ file: slow
 reads:
   electricity:
     table: silver.building_energy_monthly_electricity
+    source: 건축HUB 건물에너지
     columns: [use_ym, usage_amount]
   gas:
     table: silver.building_energy_monthly_gas

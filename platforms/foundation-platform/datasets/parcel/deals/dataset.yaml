@@ -4,6 +4,7 @@ file: daily
 reads:
   deals:
     table: gold.parcel_real_transaction
+    source: 실거래가
     columns: [real_transaction_json, transaction_total]
 value:
   type: object

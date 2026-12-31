@@ -527,6 +527,8 @@ fn a_folder_is_a_section_by_its_title_file_and_value_and_has_nothing_of_a_table(
         ("title:", "key: [place_id]\ntitle:"),
         ("title:", "split: whole\ntitle:"),
         ("title:", "other_sources: [ledgers]\ntitle:"),
+        ("title:", "other_sources: [owners]\ntitle:"),
+        ("    source: 토지소유\n", ""),
         ("type: array", "type: list"),
     ] {
         assert!(DEFINITION.contains(from), "{from}");
@@ -538,6 +540,18 @@ fn a_folder_is_a_section_by_its_title_file_and_value_and_has_nothing_of_a_table(
         let read = Definition::read(&format!("{table}\n{said}"));
         assert_eq!(read.is_ok(), taken, "{said}: {read:?}");
     }
+}
+
+/// A document says of each value whose word it is, and as of the day of that source's table.
+#[test]
+fn a_section_names_the_sources_of_its_values() -> anyhow::Result<()> {
+    let sections = BTreeMap::from_iter(crate::dataset_folders::sections("parcel")?);
+    let ownership = sections["ownership"].section();
+    assert_eq!(
+        json!([ownership.sources, ownership.other_sources]),
+        json!([{"토지소유": "silver.land_ownership"}, {"토지(임야)대장": "silver.land_forest_ledger"}])
+    );
+    Ok(())
 }
 
 /// The section of one row a place owners are told of, whose SQL gives `columns`, with its rows loaded.
