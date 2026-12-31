@@ -2,10 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::{
-    extract::State as Extracted,
-    http::{HeaderMap, StatusCode},
-};
+use axum::{extract::State as Extracted, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -380,10 +377,9 @@ pub(crate) async fn upload(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Member>,
     Query(to): Query<Upload>,
-    headers: HeaderMap,
     Bytes(file): Bytes,
 ) -> Answer<Json<MyDocument>> {
-    let document_id = upload::upload(&state, caller.member_id, to, &headers, &file).await?;
+    let document_id = upload::upload(&state, caller.member_id, to, &file).await?;
     Ok(Json(theirs(&state, caller.member_id, document_id).await?))
 }
 

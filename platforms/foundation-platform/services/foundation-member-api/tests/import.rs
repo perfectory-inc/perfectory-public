@@ -38,7 +38,8 @@ use foundation_member_api::{
     import_logins::{OldLogin, Password},
     nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
     organization::Kind,
-    papers::Area,
+    papers::{Area, Takes},
+    schema,
     vault::{found_by, Vault},
 };
 use serde_json::json;
@@ -552,7 +553,8 @@ async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
         ];
         let store = Arc::new(MemoryPapers::default());
         let papers = papers(store.clone(), Arc::new(Reads(vec![certificate, license])));
-        let tools = Tools { papers: &papers, vault: &TestVault, pages: 3 };
+        let takes = Takes::of(&schema()?, "paper_upload")?;
+        let tools = Tools { papers: &papers, vault: &TestVault, pages: 3, takes: &takes };
         let mut report = Report::default();
         import_documents(&importer, &tools, &old, &folders(), &documents, &mut report).await?;
         assert_eq!((report.documents, report.numbers_painted, report.waiting_for_staff), (2, 1, 0));
@@ -717,10 +719,12 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
         }
         let store = Arc::new(MemoryPapers::default());
         let papers = papers(store.clone(), Arc::new(Reads(sheets)));
+        let takes = Takes::of(&schema()?, "paper_upload")?;
         let tools = Tools {
             papers: &papers,
             vault: &TestVault,
             pages: 3,
+            takes: &takes,
         };
         let mut all = Report::default();
         import_documents(
@@ -837,10 +841,12 @@ async fn an_old_corporations_numbers_are_one_business_and_a_branchs_own_manager_
             });
         }
         let papers = papers(Arc::new(MemoryPapers::default()), Arc::new(Reads(sheets)));
+        let takes = Takes::of(&schema()?, "paper_upload")?;
         let tools = Tools {
             papers: &papers,
             vault: &TestVault,
             pages: 3,
+            takes: &takes,
         };
         let files = TestOldFiles(files);
         let mut report = Report::default();

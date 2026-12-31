@@ -566,9 +566,15 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         // One that is not kept, and one that does not open, which is the member's to send again.
         let failed = upload(&rig, &theirs, "business_certificate", photo(NOT_KEPT)?).await?;
         assert_eq!(failed.0, 503, "{}", failed.1);
-        let unreadable =
-            upload(&rig, &theirs, "business_certificate", b"synthetic".to_vec()).await?;
-        assert_eq!(refused(&unreadable), (422, "unreadable"));
+        // A file is what its first bytes say, whatever its request does.
+        for (file, says) in [
+            (&b"\xFF\xD8\xFFsynthetic"[..], (422, "unreadable")),
+            (b"GIF89a synthetic", (415, "photo_type")),
+            (b"", (422, "empty")),
+        ] {
+            let sent = upload(&rig, &theirs, "business_certificate", file.to_vec()).await?;
+            assert_eq!(refused(&sent), says);
+        }
         assert_eq!(
             refused(&upload(&rig, &theirs, "other", photo(8)?).await?),
             (422, "kind")

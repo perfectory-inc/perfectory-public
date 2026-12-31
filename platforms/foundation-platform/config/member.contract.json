@@ -32,6 +32,12 @@
       "read_again_per_day": 50,
       "reason": "The pages Textract reads in a day, every member's papers together: what bounds the money however many members send papers. A page is 0.0015 USD, a page painted over is read up to three times more, so 500 is 0.75 USD and at most 3: abuse going on for a month stays under a fifth of the account's cap. From four fifths of it each reading says one ERROR line, which alarms (aws-platform.contract.json alarms.logged_errors). read_pages_per_member is one member's share of it, some ten title deeds, so none of them alone uses it up. Past either an upload stands and is read by itself once the day has room. read_again_per_paper and read_again_per_day bound how often staff have one paper, and all papers together, read again in a day (429 past either): a reading that failed three times the same way is staff's to look at."
     },
+    "paper_upload": { "media_types": ["image/jpeg", "image/png", "application/pdf"], "max_bytes": 10485760 },
+    "paper_upload_reason": "What a member may upload as a paper (POST /v1/me/documents), and what an old member's paper is imported as. A file is what its first bytes say, never what its request says: another kind is 415, one that then does not open is 422. max_bytes is the largest page Textract takes, and past it the service answers 413 without reading on; how many pages a paper holds is certificates.pages and business_documents.pages. The two webs relay no file larger, and their tests hold them to these.",
+    "photo_upload": { "media_types": ["image/jpeg", "image/png", "image/webp"], "max_bytes": 10485760 },
+    "photo_upload_reason": "What a member or an agent may upload as a photo of a conversation (POST …/conversations/{conversation_id}/photos), known by its first bytes as a paper is. Each is drawn again and not kept as it came.",
+    "inquiry_mail": { "max_bytes": 10485760 },
+    "inquiry_mail_reason": "The largest mail to the inquiry address that staff open in the console: a larger one is listed as too_large and stays in its bucket. Whatever its kind, a mail is shown as text alone, never its HTML, and an attachment by its name and size, never opened; one Amazon SES did not pass as free of a virus is not opened at all.",
     "broker_office": {
       "sector_words": ["부동산중개"],
       "trade_name_words": ["공인중개사사무소", "부동산중개"],
