@@ -17,6 +17,8 @@ def raw(column, of=""):
     return f"unhex(replace({of}{column}, '-', '')) AS {column}"
 
 
+# A sixteenth of the places at a time where they are joined: the ids begin evenly.
+PARTS = [f"place_id >= '{first:x}'" + (f" AND place_id < '{first + 1:x}'" if first < 15 else "") for first in range(16)]
 # Of each: its rows in the order of its key, the key, and the columns whose values repeat.
 TABLES = {
     "place": (f"SELECT {raw('place_id')}, unit, scope, status, current_code, {raw('redirect_to')}, {raw('now_at')} FROM place_current", ["place_id"], ["unit", "scope", "status"]),
@@ -30,11 +32,12 @@ TABLES = {
     # What a place's answer needs in one row: its point as whole millionths, its one version's release, and whether it has more.
     "whole": (f"""SELECT {raw('place_id', 'p.')}, p.unit, p.scope, p.status, p.current_code, {raw('redirect_to', 'p.')}, {raw('now_at', 'p.')}, CAST(round(c.lat * 1e6) AS INTEGER) AS lat, CAST(round(c.lon * 1e6) AS INTEGER) AS lon,
                         v.release_id, v.published_at, v.versions
-                 FROM place_current p LEFT JOIN parcel_codes c ON c.pnu = p.current_code AND c.place_id = p.place_id
-                      LEFT JOIN (SELECT place_id, any_value(release_id) AS release_id, any_value(published_at) AS published_at, CAST(count(*) AS INTEGER) AS versions FROM place_versions GROUP BY place_id) v ON v.place_id = p.place_id
+                 FROM (FROM place_current WHERE @part@) p LEFT JOIN (FROM parcel_codes WHERE @part@) c ON c.pnu = p.current_code AND c.place_id = p.place_id
+                      LEFT JOIN (SELECT place_id, any_value(release_id) AS release_id, any_value(published_at) AS published_at, CAST(count(*) AS INTEGER) AS versions
+                                 FROM place_versions WHERE @part@ GROUP BY place_id) v ON v.place_id = p.place_id
                  ORDER BY p.place_id""", ["place_id"], ["unit", "scope", "status", "release_id", "published_at", "versions"]),
     "earlier": (f"""SELECT {raw('place_id')}, version_seq, status, current_code, {raw('redirect_to')}, release_id, published_at, removed FROM place_versions
-                    WHERE place_id IN (SELECT place_id FROM place_versions GROUP BY place_id HAVING count(*) > 1) ORDER BY place_id, version_seq""", ["place_id"], ["status", "release_id", "published_at"]),
+                    WHERE @part@ AND place_id IN (SELECT place_id FROM place_versions WHERE @part@ GROUP BY place_id HAVING count(*) > 1) ORDER BY place_id, version_seq""", ["place_id"], ["status", "release_id", "published_at"]),
 }
 
 
@@ -54,9 +57,10 @@ def main():
     for name in sys.argv[6:] or TABLES:
         select, key, repeated = TABLES[name]
         began = time.time()
-        rows = engine.sql(select).to_arrow_reader(ROWS * 64)
-        ids = {field.name for field in rows.schema if pa.types.is_binary(field.type)}
-        schema = pa.schema([pa.field(field.name, pa.binary(16) if field.name in ids else field.type) for field in rows.schema])
+        parts = [select.replace("@part@", part) for part in PARTS] if "@part@" in select else [select]
+        found = engine.sql(parts[0]).to_arrow_reader(ROWS * 64).schema
+        ids = {field.name for field in found if pa.types.is_binary(field.type)}
+        schema = pa.schema([pa.field(field.name, pa.binary(16) if field.name in ids else field.type) for field in found])
         firsts, held, path = [], None, OUT / f"{name}.{FORMAT}"
         if FORMAT == "arrow":
             writer = pa.ipc.new_file(str(path), schema, options=pa.ipc.IpcWriteOptions(compression=None if CODEC == "none" else CODEC))
@@ -71,7 +75,7 @@ def main():
             else:
                 writer.write_table(pa.Table.from_batches([batch]), row_group_size=GROUP)
 
-        for batch in rows:
+        for batch in (batch for part in parts for batch in engine.sql(part).to_arrow_reader(ROWS * 64)):
             batch = pa.record_batch([column.cast(field.type) if field.name in ids else column for column, field in zip(batch.columns, schema, strict=True)], schema=schema)
             # Row groups of one size, whatever the engine hands over at a time.
             held = batch if held is None else pa.concat_batches([held, batch])
