@@ -16,6 +16,7 @@ use crate::{
     complexes::route::{complex, complexes},
     edition,
     limits::within_limits,
+    maps,
     parcel::route::{parcel, unit_prices, units},
     refusal::Refusal,
     serving::{Reading, Serving},
@@ -49,6 +50,8 @@ pub fn router(serving: Serving, named: Named) -> Router {
         .route("/v1/complexes", get(complexes))
         .route("/v1/complexes/{complex_id}", get(complex))
         .route("/v1/edition", get(edition::edition))
+        .route("/v1/maps", get(maps::maps))
+        .route("/v1/maps/{map}/{list}/{z}/{x}/{y}", get(maps::tile))
         .with_state(serving);
     within_limits(routes)
         .layer(Extension(named))

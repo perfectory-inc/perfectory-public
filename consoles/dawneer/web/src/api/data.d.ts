@@ -191,6 +191,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/maps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The maps in service: where each one's tiles are, and what is drawn of them.
+         * @description # Errors
+         *     No edition was read yet, or a map's list cannot be read now (503).
+         */
+        get: operations["maps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/maps/{map}/{list}/{z}/{x}/{y}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One vector tile of a map (Mapbox Vector Tile 2.1, gzip).
+         * @description # Errors
+         *     There is no such tile (400), the map has no such list any more (404), or it cannot be read now (503).
+         */
+        get: operations["tile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/parcels/{asked}": {
         parameters: {
             query?: never;
@@ -967,6 +1009,35 @@ export interface components {
          * @enum {string}
          */
         LotMatch: "exact" | "similar";
+        /** @description One layer of a map. */
+        MapLayer: {
+            /** @description The properties it may be filtered by, with the type of each. */
+            feature_filter_properties: {
+                [key: string]: string;
+            };
+            /** @description The property that says which thing a shape is. */
+            feature_id_property: string;
+            /**
+             * Format: int32
+             * @description The last one.
+             */
+            render_max_zoom: number;
+            /**
+             * Format: int32
+             * @description The first zoom it is drawn at.
+             */
+            render_min_zoom: number;
+            /**
+             * Format: int32
+             * @description The last one. Deeper, these are drawn larger.
+             */
+            tile_max_zoom: number;
+            /**
+             * Format: int32
+             * @description The first zoom it has tiles of.
+             */
+            tile_min_zoom: number;
+        };
         /** @description A name found. */
         NameHit: {
             /** @description The industrial complex it names. */
@@ -1351,6 +1422,25 @@ export interface components {
              */
             sections: {
                 [key: string]: components["schemas"]["SectionSources"];
+            };
+        };
+        /** @description One map. */
+        ServedMap: {
+            /** @description Its layers, by the name each has in the tiles. */
+            layers: {
+                [key: string]: components["schemas"]["MapLayer"];
+            };
+            /**
+             * @description The path of its tiles on this host, with `{z}`, `{x}` and `{y}` for the tile's. A newer map has another.
+             * @example /v1/maps/map_places/<list>/{z}/{x}/{y}
+             */
+            tiles: string;
+        };
+        /** @description The maps in service. */
+        ServedMaps: {
+            /** @description By their names. One that was not drawn yet is not among them. */
+            maps: {
+                [key: string]: components["schemas"]["ServedMap"];
             };
         };
         /** @description One parcel of a building's land. */
@@ -1755,6 +1845,92 @@ export interface operations {
                 content?: never;
             };
             /** @description The registry copy or the factory points are missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    maps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The maps in service */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServedMaps"];
+                };
+            };
+            /** @description The files cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    tile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The map's name, as `/v1/maps` has it */
+                map: string;
+                /** @description What the map was made of, as the path in `/v1/maps` has it */
+                list: string;
+                /** @description The tile's zoom */
+                z: number;
+                /** @description Its column */
+                x: number;
+                /** @description Its row */
+                y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-protobuf": number[];
+                };
+            };
+            /** @description Nothing is drawn there */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description There is no such tile */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The map has another list now: ask `/v1/maps` again */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;

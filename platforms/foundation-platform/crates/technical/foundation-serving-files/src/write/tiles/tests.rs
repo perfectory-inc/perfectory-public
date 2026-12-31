@@ -12,6 +12,7 @@ use tempfile::NamedTempFile;
 
 use super::{Baked, Squares};
 use crate::mvt::tests::{features, layer, mvt};
+use crate::read::tiles::Maps;
 use crate::shape::{file_key, Built, Fact, Layer, EDITION_KEY};
 use crate::shelf::Shelf;
 use crate::write::{Held, Writer, Written};
@@ -146,10 +147,12 @@ impl Lane {
         Some(PmTilesReader::try_from_source(bytes).unwrap())
     }
 
-    /// The tile of this key out of the map, as it is stored.
+    /// The tile of this key out of the map, as a customer reads it.
     async fn tile(&mut self, key: &str) -> Option<Bytes> {
-        let held = self.held(MAP).await;
-        self.file(&held, key).await?.get_tile(tile(key)).unwrap()
+        let list = self.held(MAP).await.name.unwrap();
+        let maps = Maps::new(Arc::clone(&self.shelf), 1 << 20);
+        let at = TileCoord::from(tile(key));
+        maps.tile(MAP, &list, at).await.unwrap()
     }
 
     /// The lands in a tile of the map, in order; none when there is no such tile.

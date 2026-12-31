@@ -2904,6 +2904,7 @@ dependencies = [
  "futures-util",
  "geo",
  "meilisearch-sdk",
+ "pmtiles",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -5985,7 +5986,9 @@ dependencies = [
  "flate2",
  "futures-util",
  "integer-encoding 4.1.0",
+ "moka",
  "thiserror 2.0.21",
+ "tokio",
  "twox-hash",
 ]
 

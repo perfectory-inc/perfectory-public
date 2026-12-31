@@ -46,4 +46,5 @@ foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
 foundation-serving-files = { workspace = true, features = ["test-fixtures"] }
+pmtiles = { workspace = true }
 tempfile = { workspace = true }

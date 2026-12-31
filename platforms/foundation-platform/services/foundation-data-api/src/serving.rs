@@ -23,8 +23,9 @@ pub use foundation_serving_files::datasets::{
     COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION,
     UNIT, UNIT_PRICE,
 };
+use foundation_serving_files::read::tiles::Maps;
 use foundation_serving_files::read::{Files, Keys, Served, Store};
-use foundation_serving_files::shape::{texts, Edition, Fact, List, KEY};
+use foundation_serving_files::shape::{texts, Edition, Fact, List, Name, KEY};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
@@ -54,6 +55,9 @@ const LOOK_EVERY: Duration = Duration::from_secs(15);
 
 /// How many bytes of the files' keys and indexes are kept. A parcel whose file is among them takes one read less.
 const KEPT_BYTES: u64 = 128 * 1024 * 1024;
+
+/// How many bytes of the maps' directories are kept. A tile whose directory is among them takes one read.
+const KEPT_DIRECTORIES: u64 = 32 * 1024 * 1024;
 
 /// The work store's bucket.
 #[derive(Clone, Debug)]
@@ -216,6 +220,7 @@ struct Now {
 #[derive(Clone, Debug)]
 pub struct Serving {
     files: Arc<Files<Bucket>>,
+    maps: Arc<Maps<Bucket>>,
     now: watch::Receiver<Now>,
     /// The state that was asked for last of those no open edition is in.
     wanted: watch::Sender<Option<String>>,
@@ -250,6 +255,12 @@ impl Serving {
             closed,
         })
     }
+
+    /// The maps, each tile of the list its address names.
+    #[must_use]
+    pub fn maps(&self) -> &Maps<Bucket> {
+        &self.maps
+    }
 }
 
 /// One edition and one closed list. No answer is made of two.
@@ -271,6 +282,13 @@ impl Reading {
     #[must_use]
     pub fn has(&self, dataset: &str) -> bool {
         self.open.served.list(dataset).is_ok()
+    }
+
+    /// The name of the list it has of a dataset, of a map too.
+    #[must_use]
+    pub fn list_named(&self, dataset: &str) -> Option<&Name> {
+        let datasets = &self.open.served.edition.datasets;
+        datasets.get(dataset).map(|named| &named.list)
     }
 
     /// What of the edition lies in memory.
@@ -360,6 +378,7 @@ impl Keeper {
     /// nothing before the first [`look`](Self::look).
     #[must_use]
     pub fn new(bucket: Bucket, closed_key: String) -> (Self, Serving) {
+        let maps = Arc::new(Maps::new(bucket.clone(), KEPT_DIRECTORIES));
         let files = Arc::new(Files::new(bucket, DATASETS, KEPT_BYTES));
         let (sender, now) = watch::channel(Now::default());
         let (asked, wanted) = watch::channel(None);
@@ -371,6 +390,7 @@ impl Keeper {
         };
         let serving = Serving {
             files,
+            maps,
             now,
             wanted: asked,
         };
