@@ -407,7 +407,7 @@ async fn read_input(
          JOIN catalog.vector_tile_release AS input ON input.id = build.input_release_id
          JOIN catalog.vector_tile_publication_unit AS unit ON unit.id = build.publication_unit_id
          WHERE build.id = $1 AND build.kind = 'readdress' AND unit.unit_key = $2
-           AND input.source_kind = 'static_pmtiles' AND input.validated_at IS NOT NULL",
+           AND input.validated_at IS NOT NULL",
     )
     .bind(build_id.as_uuid())
     .bind(&config.unit_key)

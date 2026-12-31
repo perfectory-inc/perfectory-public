@@ -1,10 +1,5 @@
 //! Use case for promoting a validated static build to the active serving source.
 //!
-//! This is the second half of the switch that [`crate::mark_tile_layer_dynamic`] opens. A static
-//! `PMTiles` release may only replace a dynamic release built from the same data revision, and the
-//! previous dynamic release is preserved as the fallback so
-//! [`crate::rollback_tile_layer_source`] has somewhere to return to.
-//!
 //! What this layer can decide is narrow. The transaction owns every artifact fact, so this layer
 //! only normalizes the operator-provided unit and idempotency key.
 

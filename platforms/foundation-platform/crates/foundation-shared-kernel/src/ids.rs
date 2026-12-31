@@ -84,20 +84,11 @@ impl PlaceId {
 }
 id_newtype!(ParcelId, "Catalog parcel identifier.");
 id_newtype!(BuildingId, "Catalog building identifier.");
-id_newtype!(ManufacturerId, "Catalog manufacturer identifier.");
 id_newtype!(SourceRecordId, "Catalog source record identifier.");
 id_newtype!(SourceCatalogId, "Catalog Bronze source catalog identifier.");
 id_newtype!(IngestionRunId, "Catalog Bronze ingestion run identifier.");
 id_newtype!(BronzeObjectId, "Catalog Bronze object metadata identifier.");
 id_newtype!(FileAssetId, "Catalog file asset identifier.");
-id_newtype!(
-    VectorTileManifestId,
-    "Catalog vector tile manifest identifier."
-);
-id_newtype!(
-    VectorTileArtifactId,
-    "Catalog vector tile artifact identifier."
-);
 id_newtype!(
     VectorTileRuntimeManifestId,
     "Catalog vector tile runtime manifest v2 identifier."
@@ -109,10 +100,6 @@ id_newtype!(
 id_newtype!(
     VectorTileDataRevisionId,
     "Catalog logical vector tile data revision identifier."
-);
-id_newtype!(
-    PostgisProjectionRevisionId,
-    "Catalog complete `PostGIS` serving projection revision identifier."
 );
 id_newtype!(
     VectorTileBuildJobId,
