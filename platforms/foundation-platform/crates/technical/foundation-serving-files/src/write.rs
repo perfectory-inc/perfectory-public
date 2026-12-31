@@ -7,10 +7,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{bail, ensure, Context as _};
+use anyhow::{anyhow, bail, ensure, Context as _};
 use arrow_array::cast::AsArray as _;
 use arrow_array::{Array as _, ArrayRef, RecordBatch, StringArray};
 use arrow_select::concat::concat_batches;
@@ -20,12 +20,13 @@ use futures_util::future::try_join_all;
 use futures_util::stream::{self, StreamExt as _, TryStreamExt as _};
 use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
 use serde_json::value::RawValue;
+use sha2::{Digest as _, Sha256};
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 
 use crate::shape::{
-    file_key, file_of, files_of, list_key, texts, Built, Document, FileLine, List, Name, Pointer,
-    Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
+    file_key, file_of, files_of, is_run, list_key, texts, Built, Document, FileLine, List, Name,
+    Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
 };
 
 #[cfg(test)]
@@ -56,6 +57,9 @@ pub trait Store: Send + Sync {
 
     /// Puts a file or a list, which is named by its own content and run: one that lies there already is the same.
     fn put(&self, key: &str, bytes: Bytes) -> impl Future<Output = anyhow::Result<()>> + Send;
+
+    /// [`put`](Self::put) of what lies on the disk, which may be more than the memory holds.
+    fn put_file(&self, key: &str, path: &Path) -> impl Future<Output = anyhow::Result<()>> + Send;
 
     /// The bytes and the version of the pointer, which lies at [`EDITION_KEY`]; none when there is none yet.
     fn pointer(&self) -> impl Future<Output = anyhow::Result<Option<(Bytes, String)>>> + Send;
@@ -94,7 +98,7 @@ pub struct Part {
     /// All of its rows, not those that changed alone: a place that is not among them has it no more.
     pub whole: bool,
     /// A Parquet file of `key`, `value` and `other_source` in the order of the keys, a row for each place. No `value` is a
-    /// place that has it no more.
+    /// place that has it no more. Of [whole files](Writer::files), the folder they lie in.
     pub rows: PathBuf,
     /// What the rows were built from. How many places have the section is the writer's to say.
     pub built: Built,
@@ -137,7 +141,7 @@ impl Held {
 }
 
 impl<S: Store> Writer<S> {
-    /// The way of the run called `run`, by a name no other run has.
+    /// The way of the run called `run`, by a name of letters and digits that no other run has.
     #[must_use]
     pub fn new(store: S, run: impl Into<String>) -> Self {
         Self {
@@ -151,8 +155,9 @@ impl<S: Store> Writer<S> {
     ///
     /// # Errors
     ///
-    /// The pointer or the list cannot be read.
+    /// The pointer or the list cannot be read, or the run's name is none.
     pub async fn held(&self, edition: &str, dataset: &str) -> anyhow::Result<Held> {
+        ensure!(is_run(&self.run), "no run is called {:?}", self.run);
         self.look(edition, dataset, None).await
     }
 
@@ -178,8 +183,7 @@ impl<S: Store> Writer<S> {
         parts.sort_by_key(|part| part.section != PLACE);
         let work = Work {
             under: sido.to_owned(),
-            cut: DOCUMENTS,
-            documents: true,
+            kind: Kind::Documents,
             sections: sections.clone(),
             parts,
         };
@@ -202,8 +206,30 @@ impl<S: Store> Writer<S> {
         ensure!(part.whole, "plain rows are given whole");
         let work = Work {
             under: under.to_owned(),
-            cut,
-            documents: false,
+            kind: Kind::Rows(cut),
+            sections: BTreeMap::from([(part.section.clone(), section.clone())]),
+            parts: vec![part],
+        };
+        self.write(held, work).await
+    }
+
+    /// Puts whole files, which the service hands on as they are: a finished answer, a cell of the map. In the folder that
+    /// `part` names, each is called by its key; an empty one is a key that has none any more. They take the place of all
+    /// those whose keys begin with `under` or, not given [whole](Part::whole), of those with their own keys.
+    ///
+    /// # Errors
+    ///
+    /// As of [`documents`](Self::documents); or something else than files lies in the folder.
+    pub async fn files(
+        &self,
+        held: &Held,
+        under: &str,
+        section: &Section,
+        part: Part,
+    ) -> anyhow::Result<Written> {
+        let work = Work {
+            under: under.to_owned(),
+            kind: Kind::Files,
             sections: BTreeMap::from([(part.section.clone(), section.clone())]),
             parts: vec![part],
         };
@@ -344,9 +370,14 @@ impl<S: Store> Writer<S> {
 
     /// Makes the files of what `work` says on top of what the dataset holds, and puts those that are new.
     async fn make(&self, on: &Held, work: &Arc<Work>) -> anyhow::Result<Made> {
+        let cut = match work.kind {
+            Kind::Documents => DOCUMENTS,
+            Kind::Rows(cut) => cut,
+            Kind::Files => return self.whole_files(on, work).await,
+        };
         let mut present: BTreeMap<String, Vec<FileLine>> = BTreeMap::new();
         for line in work.files_in(&on.list) {
-            let town = work.town_of(&line.first_key)?.to_owned();
+            let town = cut.town_of(&line.first_key)?.to_owned();
             present.entry(town).or_default().push(line.clone());
         }
         let (kept, gone): (Vec<_>, Vec<_>) = on
@@ -365,14 +396,14 @@ impl<S: Store> Writer<S> {
 
         let (sender, receiver) = mpsc::channel(1);
         let shared = Arc::clone(work);
-        let reader = spawn_blocking(move || shared.read(towns, &sender));
+        let reader = spawn_blocking(move || shared.read(cut, towns, &sender));
         let towns = stream::unfold(receiver, |mut receiver| async move {
             Some((receiver.recv().await?, receiver))
         });
         let done: Vec<Done> = towns
             .map(|town| {
                 let lines = present.get(&town.start).cloned().unwrap_or_default();
-                self.town(&on.dataset, work, town, lines, reads)
+                self.town(&on.dataset, work, cut, town, lines, reads)
             })
             .buffered(TOWNS_AT_ONCE)
             .try_collect()
@@ -420,6 +451,7 @@ impl<S: Store> Writer<S> {
         &self,
         dataset: &str,
         work: &Arc<Work>,
+        cut: Cut,
         town: Town,
         lines: Vec<FileLine>,
         reads: bool,
@@ -431,7 +463,8 @@ impl<S: Store> Writer<S> {
         let present = try_join_all(read).await?;
         let Town { start, given } = town;
         let (shared, run) = (Arc::clone(work), self.run.clone());
-        let (made, counts) = spawn_blocking(move || shared.files(&present, &given, &run)).await??;
+        let (made, counts) =
+            spawn_blocking(move || shared.files(cut, &present, &given, &run)).await??;
 
         let mut done = Done {
             start,
@@ -458,17 +491,135 @@ impl<S: Store> Writer<S> {
         try_join_all(puts).await?;
         Ok(done)
     }
+
+    /// Puts the whole files that are new.
+    async fn whole_files(&self, on: &Held, work: &Work) -> anyhow::Result<Made> {
+        let there = work.files_in(&on.list).into_iter();
+        let there: BTreeMap<&str, &FileLine> =
+            there.map(|line| (line.first_key.as_str(), line)).collect();
+        let mut made = Made::default();
+        for part in &work.parts {
+            let mut lines = if part.whole {
+                BTreeMap::new()
+            } else {
+                there.clone()
+            };
+            let (folder, under) = (part.rows.clone(), work.under.clone());
+            let given = spawn_blocking(move || files_of_folder(&folder, &under)).await??;
+            let given: Vec<(String, Option<FileLine>)> = stream::iter(given)
+                .map(|(key, path)| {
+                    let there = there.get(key.as_str()).copied();
+                    self.whole_file(&on.dataset, there, key, path)
+                })
+                .buffered(TOWNS_AT_ONCE)
+                .try_collect()
+                .await?;
+            for (key, line) in &given {
+                let Some(line) = line else {
+                    lines.remove(key.as_str());
+                    continue;
+                };
+                if there.get(key.as_str()) != Some(&line) {
+                    made.written.files += 1;
+                    made.written.bytes += line.bytes;
+                }
+                lines.insert(key, line);
+            }
+            let places = u64::try_from(lines.len())?;
+            made.files.extend(lines.into_values().cloned());
+            let built = Built {
+                places,
+                ..part.built.clone()
+            };
+            made.written.places.insert(part.section.clone(), places);
+            made.built.insert(part.section.clone(), built);
+        }
+        Ok(made)
+    }
+
+    /// The line of the file at `path`, which is put unless it is the one that is `there`; none of an empty one.
+    async fn whole_file(
+        &self,
+        dataset: &str,
+        there: Option<&FileLine>,
+        key: String,
+        path: PathBuf,
+    ) -> anyhow::Result<(String, Option<FileLine>)> {
+        let from = path.clone();
+        let (sha256, bytes) = spawn_blocking(move || {
+            let mut digest = Sha256::new();
+            let bytes = std::io::copy(&mut File::open(from)?, &mut digest)?;
+            anyhow::Ok((format!("{:x}", digest.finalize()), bytes))
+        })
+        .await??;
+        if bytes == 0 {
+            return Ok((key, None));
+        }
+        if let Some(there) = there.filter(|there| there.name.sha256 == sha256) {
+            return Ok((key, Some(there.clone())));
+        }
+        let name = Name {
+            sha256,
+            run: self.run.clone(),
+        };
+        self.store
+            .put_file(&file_key(dataset, &name), &path)
+            .await?;
+        let line = FileLine {
+            first_key: key.clone(),
+            last_key: key.clone(),
+            name,
+            bytes,
+            tail_bytes: 0,
+        };
+        Ok((key, Some(line)))
+    }
+}
+
+/// The files in a folder by their names, which are their keys and begin with `under`.
+fn files_of_folder(folder: &Path, under: &str) -> anyhow::Result<BTreeMap<String, PathBuf>> {
+    let mut files = BTreeMap::new();
+    let there =
+        std::fs::read_dir(folder).with_context(|| format!("no folder {}", folder.display()))?;
+    for file in there {
+        let file = file?;
+        let key = file.file_name().into_string();
+        let key = key.map_err(|name| anyhow!("{} is no key", name.display()))?;
+        ensure!(
+            file.file_type()?.is_file() && key.starts_with(under),
+            "{key} is no file whose key begins with {under}"
+        );
+        files.insert(key, file.path());
+    }
+    Ok(files)
 }
 
 /// What a run is to do to the rows under one start of their keys.
 #[derive(Debug)]
 struct Work {
     under: String,
-    cut: Cut,
-    /// The rows are documents, in which other sections stay; else they are put as they are.
-    documents: bool,
+    kind: Kind,
     sections: BTreeMap<String, Section>,
     parts: Vec<Part>,
+}
+
+/// What is given.
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    /// What sections say, put into documents in which the others stay.
+    Documents,
+    /// Rows, put as they are into files cut like this.
+    Rows(Cut),
+    /// The files themselves.
+    Files,
+}
+
+impl Cut {
+    /// The start of a key that its file's rows share: a 동's code.
+    fn town_of(self, key: &str) -> anyhow::Result<&str> {
+        key.get(..self.group)
+            .with_context(|| format!("the key {key} is too short"))
+    }
 }
 
 /// The rows given for one 동, by the parts.
@@ -535,12 +686,6 @@ impl Work {
             .collect()
     }
 
-    /// The start of a key that its file's rows share: a 동's code.
-    fn town_of<'a>(&self, key: &'a str) -> anyhow::Result<&'a str> {
-        key.get(..self.cut.group)
-            .with_context(|| format!("the key {key} is too short"))
-    }
-
     /// Whether what a section said before stays where no part says otherwise.
     fn keeps(&self, section: &str) -> bool {
         let whole = |part: &Part| part.whole && part.section == section;
@@ -566,7 +711,7 @@ impl Work {
     }
 
     /// Reads the parts 동 by 동, with those of `towns` no part tells of, and hands each on.
-    fn read(&self, towns: Vec<String>, to: &mpsc::Sender<Town>) -> anyhow::Result<()> {
+    fn read(&self, cut: Cut, towns: Vec<String>, to: &mpsc::Sender<Town>) -> anyhow::Result<()> {
         let mut parts = self
             .parts
             .iter()
@@ -577,7 +722,7 @@ impl Work {
             let mut start = towns.peek().map(String::as_str);
             for rows in &parts {
                 if let Some(key) = rows.next_key()? {
-                    let next = self.town_of(key)?;
+                    let next = cut.town_of(key)?;
                     start = Some(start.map_or(next, |start| start.min(next)));
                 }
             }
@@ -599,11 +744,12 @@ impl Work {
     /// One 동's files, made of what its files say and what is given.
     fn files(
         &self,
+        cut: Cut,
         present: &[Bytes],
         given: &[Vec<RecordBatch>],
         run: &str,
     ) -> anyhow::Result<(Vec<(Bytes, FileLine)>, Counts)> {
-        let (rows, counts) = if self.documents {
+        let (rows, counts) = if matches!(self.kind, Kind::Documents) {
             let present = present
                 .iter()
                 .map(|file| {
@@ -623,9 +769,9 @@ impl Work {
             (rows, sections.map(|section| (section, count)).collect())
         };
         let keys: Vec<&str> = texts(&rows, KEY)?.iter().flatten().collect();
-        let files = files_of(&keys, self.cut.group)
+        let files = files_of(&keys, cut.group)
             .into_iter()
-            .map(|at| file_of(&rows.slice(at.start, at.len()), self.cut.rows_a_block, run))
+            .map(|at| file_of(&rows.slice(at.start, at.len()), cut.rows_a_block, run))
             .collect::<anyhow::Result<_>>()?;
         Ok((files, counts))
     }

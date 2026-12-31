@@ -108,3 +108,20 @@ async fn a_file_put_twice_is_the_same_and_one_that_is_not_there_is_an_error() {
 
     assert!(store.get("serving/parcel/files/0b-1").await.is_err());
 }
+
+#[tokio::test]
+async fn a_whole_file_is_put_as_it_lies_on_the_disk() {
+    let (_server, bucket, store) = open().await;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("870-396");
+    std::fs::write(&path, "tiles").unwrap();
+
+    let key = "serving/map/files/0c-1";
+    store.put_file(key, &path).await.unwrap();
+    // The client sends a file in frames (`aws-chunked`), which S3 takes off.
+    let put = bucket.0.lock().unwrap()[key].0.clone();
+    assert!(String::from_utf8(put).unwrap().contains("tiles"));
+
+    let missing = folder.path().join("870-397");
+    assert!(store.put_file(key, &missing).await.is_err());
+}
