@@ -204,6 +204,16 @@ describe("the relay", () => {
     expect(services.asked[1]?.headers).not.toHaveProperty("x-staff-address");
   });
 
+  it("asks for a published document without the staff member's token", async () => {
+    const { cookie } = await signIn();
+    const path = "industrial-complexes/index/current.json";
+    expect((await relay(`documents/${path}`)).status).toBe(401);
+    expect((await relay(`documents/${path}`, { cookie, headers: { "cf-connecting-ip": ADDRESS } })).status).toBe(200);
+    expect(services.asked).toEqual([expect.objectContaining({ url: `/v1/${path}` })]);
+    expect(services.asked[0]?.headers).not.toHaveProperty("authorization");
+    expect(services.asked[0]?.headers).not.toHaveProperty("x-staff-address");
+  });
+
   it("passes no write but one of the console's own pages, and no address it does not list", async () => {
     const { cookie, csrf } = await signIn();
     const path = `foundation/lineage-review/items/${ID}/decisions`;
@@ -212,7 +222,7 @@ describe("the relay", () => {
     for (const headers of [{}, { "x-csrf": "wrong" }, { ...csrf, origin: "https://elsewhere.example.test" }])
       expect((await decide(headers)).status).toBe(403);
     expect((await relay(`listing/listings/${ID}/submit`, { cookie, method: "POST", headers: csrf })).status).toBe(404);
-    expect((await relay(`foundation/complexes/${ID}/attachments`, { cookie })).status).toBe(404);
+    expect((await relay(`foundation/lineage-review/items/${ID}/delete`, { cookie })).status).toBe(404);
     expect((await decide(csrf, "x".repeat(64 * 1024 + 1))).status).toBe(413);
     expect(services.asked).toEqual([]);
 
