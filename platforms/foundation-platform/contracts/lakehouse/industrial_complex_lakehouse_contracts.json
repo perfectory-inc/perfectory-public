@@ -5208,6 +5208,11 @@
           "required": true
         },
         {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "floor_type_code_raw",
           "logical_type": "string",
           "required": false
@@ -5352,6 +5357,7 @@
         "bucket(16, mgm_bldrgst_pk)"
       ],
       "sort_order": [
+        "pnu",
         "mgm_bldrgst_pk",
         "floor_index",
         "floor_row_id"
@@ -6016,6 +6022,7 @@
         "bucket(32, mgm_bldrgst_pk)"
       ],
       "sort_order": [
+        "pnu",
         "mgm_bldrgst_pk",
         "area_kind",
         "floor_index",

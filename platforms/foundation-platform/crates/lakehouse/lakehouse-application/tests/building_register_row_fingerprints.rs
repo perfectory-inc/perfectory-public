@@ -59,8 +59,9 @@ const VALUES: [&str; 30] = [
 ];
 
 /// Line `n` of a register of `columns` columns: every field picked by its line and column, the
-/// parcel codes mostly well-formed; now and then too few fields or no key.
-fn line(n: u64, columns: u64) -> String {
+/// parcel codes from the column `lot` on and mostly well-formed; now and then too few fields or no
+/// key.
+fn line(n: u64, columns: u64, lot: u64) -> String {
     let pick = |column: u64, of: usize| {
         let digest = Sha256::digest(format!("{n}:{column}").as_bytes());
         usize::from(u16::from_be_bytes([digest[0], digest[1]])) % of
@@ -75,12 +76,16 @@ fn line(n: u64, columns: u64) -> String {
             0 if n.is_multiple_of(89) => " ".to_owned(),
             // A few lines share a key, as duplicate rows do.
             0 => format!(" {} ", 1_000_000 + n / 3),
-            8 => ["99999", "99998", "9999"][pick(8, 20).saturating_sub(17)].to_owned(),
-            9 => "00101".to_owned(),
-            10 => ["0", "1", "2"][pick(10, 20).saturating_sub(17)].to_owned(),
-            11 => format!("{:04}", pick(11, 10_000)),
-            12 => ["0000", "0007", "12", ""][pick(12, 4)].to_owned(),
-            _ => VALUES[pick(column, VALUES.len())].to_owned(),
+            _ => match column.checked_sub(lot) {
+                Some(0) => {
+                    ["99999", "99998", "9999"][pick(column, 20).saturating_sub(17)].to_owned()
+                }
+                Some(1) => "00101".to_owned(),
+                Some(2) => ["0", "1", "2"][pick(column, 20).saturating_sub(17)].to_owned(),
+                Some(3) => format!("{:04}", pick(column, 10_000)),
+                Some(4) => ["0000", "0007", "12", ""][pick(column, 4)].to_owned(),
+                _ => VALUES[pick(column, VALUES.len())].to_owned(),
+            },
         })
         .collect::<Vec<_>>()
         .join("|")
@@ -113,17 +118,18 @@ fn fingerprint(rows: &[Result<String, String>]) -> String {
 /// The lines parsed: the rows to normalize together, and each refusal in its line's place.
 fn parsed<R, E: std::fmt::Display>(
     columns: u64,
+    lot: u64,
     parse: impl Fn(&str, &str, u64) -> Result<R, E>,
 ) -> (Vec<R>, Vec<Result<String, String>>) {
     let mut records = Vec::new();
     let mut refusals = Vec::new();
     for n in 1..=LINES {
-        match parse(&line(n, columns), KEY, n) {
+        match parse(&line(n, columns, lot), KEY, n) {
             Ok(record) => records.push(record),
             Err(error) => refusals.push(Err(error.to_string())),
         }
     }
-    let first = line(1, columns);
+    let first = line(1, columns, lot);
     for refused in [parse(&first, " ", 1), parse(&first, KEY, 0)] {
         refusals.push(match refused {
             Ok(_) => Ok("accepted".to_owned()),
@@ -152,7 +158,7 @@ fn normalized<R, T, E: std::fmt::Display>(
 
 fn unit() -> anyhow::Result<String> {
     let crosswalk = SigunguCrosswalk::identity();
-    let (records, mut out) = parsed(27, |line, key, n| {
+    let (records, mut out) = parsed(27, 8, |line, key, n| {
         parse_building_register_unit_source_row_from_hub_bulk_text_line_via(
             &crosswalk, line, key, n,
         )
@@ -177,7 +183,7 @@ fn unit() -> anyhow::Result<String> {
 
 fn unit_area() -> anyhow::Result<String> {
     let crosswalk = SigunguCrosswalk::identity();
-    let (records, mut out) = parsed(39, |line, key, n| {
+    let (records, mut out) = parsed(39, 8, |line, key, n| {
         parse_building_register_unit_area_source_row_from_hub_bulk_text_line_via(
             &crosswalk, line, key, n,
         )
@@ -211,7 +217,7 @@ fn unit_area() -> anyhow::Result<String> {
 
 fn title() -> anyhow::Result<String> {
     let crosswalk = SigunguCrosswalk::identity();
-    let (records, mut out) = parsed(77, |line, key, n| {
+    let (records, mut out) = parsed(77, 8, |line, key, n| {
         title::parse_building_register_title_source_row_from_hub_bulk_text_line_via(
             &crosswalk, line, key, n,
         )
@@ -237,10 +243,10 @@ fn title() -> anyhow::Result<String> {
 }
 
 fn floor() -> anyhow::Result<String> {
-    let (records, mut out) = parsed(
-        33,
-        parse_building_register_floor_source_row_from_hub_bulk_text_line,
-    );
+    let crosswalk = SigunguCrosswalk::identity();
+    let (records, mut out) = parsed(33, 4, |line, key, n| {
+        parse_building_register_floor_source_row_from_hub_bulk_text_line(&crosswalk, line, key, n)
+    });
     let (valid_from_utc, ingested_at_utc) = stamps()?;
     let mut rows = Vec::new();
     for row in normalized(&records, |records| {
