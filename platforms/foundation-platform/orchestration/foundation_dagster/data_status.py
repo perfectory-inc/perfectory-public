@@ -82,7 +82,7 @@ def endpoints():
 @functools.cache
 def made_by():
     """{lane: the titles of what it makes} and {lane: the pipeline graph's nodes it writes}, by the edges its job carries."""
-    graph = json.loads(collect_lane.GRAPH.read_text(encoding="utf-8"))
+    graph = collect_lane.pipeline_graph()
     ends, titles = {edge["id"]: edge["to"] for edge in graph["edges"]}, {node["id"]: node["title"] for node in graph["nodes"]}
     nodes = {entry["id"]: list(dict.fromkeys(ends[edge] for edge in entry.get("pipeline_graph_edges", []) if edge in ends))
              for entry in collect_lane.all_jobs(collect_lane.jobs())}
@@ -92,7 +92,7 @@ def made_by():
 @functools.cache
 def screens():
     """{source: the screens its data reaches}, by the pipeline graph's live edges."""
-    graph = json.loads(collect_lane.GRAPH.read_text(encoding="utf-8"))
+    graph = collect_lane.pipeline_graph()
     nodes, following = {node["id"]: node for node in graph["nodes"]}, {}
     for edge in graph["edges"]:
         if edge["status"] in LIVE and nodes[edge["to"]]["type"] != "source_group":

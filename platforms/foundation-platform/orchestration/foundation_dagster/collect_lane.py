@@ -56,6 +56,7 @@ import json
 import operator
 import os
 import pathlib
+import pickle
 import re
 import shlex
 import subprocess
@@ -156,7 +157,17 @@ NO_STATE_OBJECT = (TABLE_STATE, LEDGER_STATE)
 
 
 def contract(job_list=None):
-    """The platform contract, each lane with its job's started_by, its command's env_prefix and its generated prefixes (SSOT 5, 35)."""
+    """The platform contract, each lane with its job's started_by, its command's env_prefix and its generated prefixes (SSOT 5, 35).
+    Read once a process; each caller's is a copy of its own to change."""
+    return pickle.loads(_contract()) if job_list is None else _contract_of(job_list)
+
+
+@functools.cache
+def _contract():
+    return pickle.dumps(_contract_of(None))
+
+
+def _contract_of(job_list):
     platform, generated = (json.loads(path.read_text(encoding="utf-8")) for path in (CONTRACT, LANE_PREFIXES))
     started = {entry["id"]: entry.get("started_by") for entry in all_jobs(job_list)}
     prefixes = platform["collect"]["command_env_prefixes"]
@@ -176,8 +187,7 @@ def jobs():
 
 def all_jobs(job_list=None):
     """Every job: each an AWS lane's (`aws_jobs`; SSOT 19)."""
-    job_list = job_list or jobs()
-    return job_list.get("aws_jobs", [])
+    return (job_list or _read_json(JOBS)).get("aws_jobs", [])
 
 
 def job(job_id, job_list=None):
@@ -413,7 +423,7 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     so a load starts after the load it reads, not beside it (W135, coordinator 2026-12-09)."""
     platform = platform or contract()
     job_list = job_list or jobs()
-    graph = json.loads(GRAPH.read_text(encoding="utf-8"))
+    graph = pipeline_graph()
     edges = {edge["id"]: edge for edge in graph["edges"]}
     kinds = {node["id"]: node["type"] for node in graph["nodes"]}
     by_id = {entry["id"]: entry for entry in all_jobs(job_list)}
@@ -462,7 +472,7 @@ def input_tables(job_id, lane, declaration, job_list=None):
     """The tables lane `job_id` reads as inputs: its select grants but those read only at a pinned snapshot (contract
     `pinned_reads`, W135) with their current tables, and those only a check reads (check_reads). A current table
     is an input of its own, versioned apart from its table (its first build appends nothing to the table)."""
-    artifact = _read_graph(LAKEHOUSE_CONTRACTS / "industrial_complex_lakehouse_contracts.json")["contracts"]
+    artifact = _read_json(LAKEHOUSE_CONTRACTS / "industrial_complex_lakehouse_contracts.json")["contracts"]
     pinned = set(lane.get("pinned_reads", {}))
     skipped = {*pinned, *check_reads(job_id, job_list, declaration)}
     skipped |= {artifact[t]["current_table"] for t in skipped if artifact.get(t, {}).get("current_table")}
@@ -476,11 +486,11 @@ VALIDATES = "validates"
 
 def pipeline_graph():
     """The pipeline graph (GRAPH), read once per path."""
-    return _read_graph(GRAPH)
+    return _read_json(GRAPH)
 
 
 @functools.cache
-def _read_graph(path):
+def _read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
