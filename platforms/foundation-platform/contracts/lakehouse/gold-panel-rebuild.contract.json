@@ -27,6 +27,11 @@
         "purpose": "A contract's purpose, for readers.",
         "decision": "The ADR a contract or an entry follows, for readers (a string; a structured decision is hashed)."
       },
+      "columns": {
+        "meaning": "What the source calls a column; an entry of a `columns` mapping says it, for readers and the catalog.",
+        "unit": "The unit of a column's numbers, for readers; elsewhere a `unit` says how a table is loaded or cut, and is hashed.",
+        "codes": "Where the names of a column's codes are: another column, a list of the source's, or the codes with their names."
+      },
       "fields": {
         "vworld-parcel-source-objects.json": {
           "new_edition_bounds.max_sido_set_difference": "How far a proposed edition's 시도 may differ before the proposal is refused: read by vworld_parcel_editions::check_not_partial, which no Gold producer reaches.",

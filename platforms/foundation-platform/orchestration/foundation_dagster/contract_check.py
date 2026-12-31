@@ -64,7 +64,7 @@ def contract_check_job(platform, latest_of):
     """The job; `latest_of` is lanes.latest_evaluations."""
     from dagster import AssetCheckEvaluation, AssetCheckSeverity, AssetKey, job, op
 
-    from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
+    from foundation_dagster import contract_judge
 
     @op(name=OP, pool=NAME, config_schema={"tables": [str]})
     def judge(context):
