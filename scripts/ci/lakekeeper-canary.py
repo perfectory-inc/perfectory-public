@@ -242,6 +242,20 @@ def probe_environment(c: dict, s: dict, run: str, principal: str) -> dict:
     }
 
 
+def writer_environment(c: dict, s: dict) -> dict:
+    """What the release's check-lakehouse-catalog-writes reads: the operator's client."""
+    operator = c["identity"]["operator"]
+    return {
+        "LAKEHOUSE_CHECK_CATALOG_URI": f"{catalog_url(c)}/catalog",
+        "LAKEHOUSE_CHECK_WAREHOUSE": c["warehouse"]["bucket"],
+        "LAKEHOUSE_CHECK_TOKEN_URI": f"{issuer_url(c)}/token",
+        "LAKEHOUSE_CHECK_SCOPE": c["identity"]["scope"],
+        "LAKEHOUSE_CHECK_TABLE": "silver.w109_rust_smoke",  # names-are-declared-once: the rust probe's own smoke table in the canary's run-scoped warehouse, not a lakehouse table
+        "LAKEHOUSE_CHECK_CLIENT_ID": client_id(operator),
+        "LAKEHOUSE_CHECK_CLIENT_SECRET": s["clients"][operator],
+    }
+
+
 def secret_values(s: dict) -> dict:
     """What T22 looks for in the logs, by name (probes/log-scan.sh SECRET_<NAME>)."""
     return {
@@ -429,16 +443,7 @@ def step(principal: str, arguments: list[str]) -> int:
     if principal == "logscan":
         return logscan(state)
     if principal == "rust":
-        operator = c["identity"]["operator"]
-        values = {
-            "LAKEHOUSE_CHECK_CATALOG_URI": f"{catalog_url(c)}/catalog",
-            "LAKEHOUSE_CHECK_WAREHOUSE": c["warehouse"]["bucket"],
-            "LAKEHOUSE_CHECK_TOKEN_URI": f"{issuer_url(c)}/token",
-            "LAKEHOUSE_CHECK_SCOPE": c["identity"]["scope"],
-            "LAKEHOUSE_CHECK_TABLE": "silver.w109_rust_smoke",  # names-are-declared-once: the rust probe's own smoke table in the canary's run-scoped warehouse, not a lakehouse table
-            "LAKEHOUSE_CHECK_CLIENT_ID": client_id(operator),
-            "LAKEHOUSE_CHECK_CLIENT_SECRET": s["clients"][operator],
-        }
+        values = writer_environment(c, s)
         command = ["docker", "run", NO_PULL, "--rm", *network, "--entrypoint", PUBLISHER, *env_args(values), state["image"], *arguments]
     else:
         if principal not in c["identity"]["principals"]:
