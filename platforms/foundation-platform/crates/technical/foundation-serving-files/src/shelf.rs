@@ -7,6 +7,7 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use arrow_array::RecordBatch;
@@ -45,6 +46,8 @@ pub enum Trouble {
     NoAnswer,
     /// It fails at once.
     Refusal,
+    /// It is answered after this long.
+    Late(Duration),
 }
 
 impl read::Store for Arc<Shelf> {
@@ -57,6 +60,7 @@ impl read::Store for Arc<Shelf> {
         match trouble {
             Some(Trouble::NoAnswer) => std::future::pending().await,
             Some(Trouble::Refusal) => anyhow::bail!("refused"),
+            Some(Trouble::Late(by)) => tokio::time::sleep(by).await,
             None => {}
         }
         let object = self
