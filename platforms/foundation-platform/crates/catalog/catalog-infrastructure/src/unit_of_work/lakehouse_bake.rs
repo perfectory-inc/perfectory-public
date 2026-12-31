@@ -10,7 +10,6 @@ use sqlx::{Postgres, Transaction};
 use super::{
     claim_build_key_tx, invalid_runtime, map_sqlx, set_lock_timeout_tx, CatalogError,
     CatalogMutationKind, PgPool, Row, StartLakehouseBakeCommand, Utc, Uuid, VectorTileBuildJobId,
-    VectorTileBuildKind,
 };
 use catalog_application::ports::LakehouseBakeSilverSource;
 
@@ -50,7 +49,7 @@ pub(super) async fn start(
     let row = sqlx::query(
         "SELECT unit.id AS publication_unit_id, unit.active_release_id, unit.serving_generation,
                 release.data_revision, release.canonical_iceberg_snapshot_id,
-                release.source_kind, release.validated_at, release.bake_inputs_sha256,
+                release.validated_at, release.bake_inputs_sha256,
                 revision.source_record_id, revision.bronze_object_id
          FROM catalog.vector_tile_publication_unit AS unit
          JOIN catalog.vector_tile_release AS release
@@ -68,17 +67,10 @@ pub(super) async fn start(
         invalid_runtime("lakehouse bake input does not belong to the publication unit")
     })?;
     let active: Option<Uuid> = row.try_get("active_release_id").map_err(map_sqlx)?;
-    let source_kind: String = row.try_get("source_kind").map_err(map_sqlx)?;
     let validated: Option<chrono::DateTime<Utc>> = row.try_get("validated_at").map_err(map_sqlx)?;
-    if active != Some(command.input_release_id.as_uuid())
-        || source_kind
-            != VectorTileBuildKind::LakehouseBake
-                .input_source_kind()
-                .as_str()
-        || validated.is_none()
-    {
+    if active != Some(command.input_release_id.as_uuid()) || validated.is_none() {
         return Err(invalid_runtime(
-            "lakehouse bake input must be the active validated static_pmtiles release",
+            "lakehouse bake input must be the active validated release",
         ));
     }
     refuse_a_served_snapshot_under_its_recipe(&row, &command)?;
@@ -216,11 +208,6 @@ async fn mint_output_revision(
 ) -> Result<Uuid, CatalogError> {
     let source_record_id = anchor.source_record_id;
     let bronze_object_id = anchor.bronze_object_id;
-    // Not the input's administrative revision: that link is keyed by the administrative revision's
-    // own snapshot, which a Gold snapshot never equals, so carrying it would be refused by
-    // `publication_revision_administrative_lineage_fkey` — and it would claim a derivation this
-    // revision does not have. A lakehouse bake derives from the Gold snapshot it names.
-    let derived_from: Option<Uuid> = None;
     // The revision ledger admits writes only from a publisher transaction.
     sqlx::query("SELECT set_config('foundation.temporal_publisher', 'on', true)")
         .execute(&mut **tx)
@@ -229,8 +216,8 @@ async fn mint_output_revision(
     sqlx::query(
         "INSERT INTO catalog.publication_revision
          (id, publication_unit_id, canonical_iceberg_snapshot_id, source_record_id,
-          bronze_object_id, derived_from_administrative_revision)
-         VALUES ($1, $2, $3, $4, $5, $6)
+          bronze_object_id)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (publication_unit_id, canonical_iceberg_snapshot_id) DO NOTHING",
     )
     .bind(Uuid::new_v4())
@@ -238,7 +225,6 @@ async fn mint_output_revision(
     .bind(snapshot)
     .bind(source_record_id)
     .bind(bronze_object_id)
-    .bind(derived_from)
     .execute(&mut **tx)
     .await
     .map_err(map_sqlx)?;

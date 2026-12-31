@@ -2,8 +2,8 @@
 //!
 //! The unit row, its first data revision, the validated static release with its layer and a
 //! complete runtime manifest are written in one transaction, in the fixed lock order of every other
-//! publication: pointer, every unit, then the gate. The gate admits a static first publication only
-//! for a unit whose `born_from` is `lakehouse_bake`.
+//! publication: pointer, every unit, then the gate. The gate admits a first publication only for a
+//! unit whose `born_from` is `lakehouse_bake`.
 
 use super::static_release::insert_static_runtime_manifest_tx;
 use super::{
@@ -181,10 +181,10 @@ async fn insert_unit_and_first_release_tx(
     sqlx::query(
         "INSERT INTO catalog.vector_tile_release
          (id, publication_unit_id, data_revision, canonical_iceberg_snapshot_id,
-          source_record_id, source_file_asset_ids, source_kind, martin_source_id,
+          source_record_id, source_file_asset_ids, martin_source_id,
           tiles_url_template, pmtiles_object_key, pmtiles_file_asset_id, pmtiles_sha256,
           pmtiles_bytes, validated_at, validation_evidence_sha256, bake_inputs_sha256)
-         VALUES ($1, $2, $3, $4, $5, ARRAY[$13]::uuid[], 'static_pmtiles', $6, $7, $8, $9, $10,
+         VALUES ($1, $2, $3, $4, $5, ARRAY[$13]::uuid[], $6, $7, $8, $9, $10,
                  $11, now(), $12, $14)",
     )
     .bind(release_id)

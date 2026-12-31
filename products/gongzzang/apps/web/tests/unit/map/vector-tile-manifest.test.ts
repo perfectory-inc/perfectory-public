@@ -11,6 +11,16 @@ import {
 import platformHosts from "@/lib/platform-hosts.json";
 import { env } from "@/lib/public-env";
 
+const PARCELS_RELEASE = "parcels-0196e7e0-3c20-7000-8000-000000000062";
+const staticSource = {
+  kind: "static_pmtiles",
+  martin_source_id: PARCELS_RELEASE,
+  pmtiles_object_key: `gold/vector-tiles/releases/${PARCELS_RELEASE}.pmtiles`,
+  pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
+  pmtiles_sha256: "a".repeat(64),
+  pmtiles_bytes: 123,
+};
+
 describe("foundation-platform vector tile runtime manifest consumer", () => {
   it("reads the manifest an environment names, and allows its host in the CSP", () => {
     const env = {
@@ -102,10 +112,9 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
           active_release_id: "0196e7e0-3c20-7000-8000-000000000062",
           canonical_iceberg_snapshot_id: "70000000000000001",
           source: {
-            kind: "dynamic_postgis",
-            martin_source_id: "parcels",
-            tiles_url_template: "http://127.0.0.1:3110/parcels/{z}/{x}/{y}",
-            cache_policy: "no_store",
+            ...staticSource,
+            tiles_url_template:
+              "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
           },
           layers: {
             parcels: {
@@ -136,7 +145,7 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
           },
         },
       }),
-    ).toThrow();
+    ).toThrow(/globally unique/);
     expect(() =>
       parseVectorTileRuntimeManifest({
         ...base,
@@ -202,10 +211,8 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
           active_release_id: "0196e7e0-3c20-7000-8000-000000000062",
           canonical_iceberg_snapshot_id: "70000000000000001",
           source: {
-            kind: "dynamic_postgis",
-            martin_source_id: "parcels",
+            ...staticSource,
             tiles_url_template: "http://127.0.0.1:3110/not-parcels/{z}/{x}/{y}",
-            cache_policy: "no_store",
           },
           layers: {
             parcels: {
@@ -243,10 +250,9 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
           active_release_id: "0196e7e0-3c20-7000-8000-000000000062",
           canonical_iceberg_snapshot_id: "1",
           source: {
-            kind: "dynamic_postgis",
-            martin_source_id: "parcels",
-            tiles_url_template: "http://127.0.0.1:3101/parcels/{z}/{x}/{y}",
-            cache_policy: "no_store",
+            ...staticSource,
+            tiles_url_template:
+              "http://127.0.0.1:3101/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
           },
           layers: {
             parcels: {

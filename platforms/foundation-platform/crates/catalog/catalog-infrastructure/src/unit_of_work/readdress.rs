@@ -3,7 +3,7 @@
 use super::{
     claim_build_key_tx, invalid_runtime, map_sqlx, set_lock_timeout_tx, CatalogError,
     CatalogMutationKind, PgPool, Row, StartStaticReleaseReaddressCommand, Utc, Uuid,
-    VectorTileBuildJobId, VectorTileBuildKind,
+    VectorTileBuildJobId,
 };
 
 pub(super) async fn start(
@@ -44,7 +44,7 @@ pub(super) async fn start(
     let row = sqlx::query(
         "SELECT unit.id AS publication_unit_id, unit.active_release_id, unit.serving_generation,
                 release.data_revision, release.canonical_iceberg_snapshot_id,
-                release.source_kind, release.validated_at
+                release.validated_at
          FROM catalog.vector_tile_publication_unit AS unit
          JOIN catalog.vector_tile_release AS release
            ON release.id = $2 AND release.publication_unit_id = unit.id
@@ -58,14 +58,10 @@ pub(super) async fn start(
     .map_err(map_sqlx)?
     .ok_or_else(|| invalid_runtime("readdress input does not belong to the publication unit"))?;
     let active: Option<Uuid> = row.try_get("active_release_id").map_err(map_sqlx)?;
-    let source_kind: String = row.try_get("source_kind").map_err(map_sqlx)?;
     let validated: Option<chrono::DateTime<Utc>> = row.try_get("validated_at").map_err(map_sqlx)?;
-    if active != Some(command.input_release_id.as_uuid())
-        || source_kind != VectorTileBuildKind::Readdress.input_source_kind().as_str()
-        || validated.is_none()
-    {
+    if active != Some(command.input_release_id.as_uuid()) || validated.is_none() {
         return Err(invalid_runtime(
-            "readdress input must be the active validated static_pmtiles release",
+            "readdress input must be the active validated release",
         ));
     }
     let build_job_id = VectorTileBuildJobId::new(Uuid::now_v7());
