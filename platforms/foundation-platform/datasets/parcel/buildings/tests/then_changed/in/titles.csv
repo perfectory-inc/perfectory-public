@@ -1,0 +1,15 @@
+mgm_bldrgst_pk,pnu,main_or_annex_kind,register_kind_name_raw,dong_name_raw,purpose_name_raw,structure_name_raw,building_area_m2,floor_area_m2,ground_floor_count,basement_floor_count,approval_year,approval_date_raw,indoor_mechanical_parking_count,outdoor_mechanical_parking_count,indoor_self_parking_count,outdoor_self_parking_count,building_coverage_ratio,floor_area_ratio,height_m,passenger_elevator_count,emergency_elevator_count,row_state
+o1,9999910100100010000,main,집합,본관,업무시설,철근콘크리트구조,,,,,,,,,,,,,,,,active
+o2,9999910100100010000,main,집합,,업무시설,철근콘크리트구조,,,,,,,,,,,,,,,,active
+t1,9999910100100030000,main,집합,,업무시설,철근콘크리트구조,,,,,,,,,,,,,,,,active
+r1,9999910200100010000,main,집합,,업무시설,철근콘크리트구조,,,,,,,,,,,,,,,,active
+nowhere,9999910900100010000,main,집합,,업무시설,철근콘크리트구조,,,,,,,,,,,,,,,,active
+v1,9999910100100060000,main,집합,,업무시설,철근콘크리트구조,,100.1,,,,,,,,5,50,100,,,,active
+v3,9999910100100060000,annex,집합,,업무시설,철근콘크리트구조,,50,,,,,,,,,,,,,,active
+q1,9999910100100070000,main,집합,,업무시설,철근콘크리트구조,,400,,,,,,,7,,,,,,,active
+d1,9999910100100080000,main,집합,,업무시설,철근콘크리트구조,500,900,3,,,,,,,,,,,,,active
+g1,9999910100100090000,main,집합,,업무시설,철근콘크리트구조,,300,0,2,1999,19990230,,,,,,,200,50,50,active
+g2,9999910100100090000,,집합,,업무시설,철근콘크리트구조,0,0,0,,,,0,0,0,0,,,,,,active
+w1,9999910100100100000,main,집합,,업무시설,철근콘크리트구조,,10,,,,,,,,,,,,,,active
+f1,9999910100100050000,main,일반,A동,창고시설,일반철골구조,500,1500,2,1,2005,20050310,,,,20,45,150,12.5,2,1,active
+f2,9999910100100050000,main,집합,,업무시설,철근콘크리트구조,,,,,,,,,,,,,,,,removed

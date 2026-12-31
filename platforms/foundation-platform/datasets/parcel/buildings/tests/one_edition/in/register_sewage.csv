@@ -1,0 +1,8 @@
+mgm_bldrgst_pk,mode_cd_nm,unit_gb_cd_nm,capa_psper,capa_lube,row_state
+f1,부패탱크방법,인용,50,,active
+f1,부패탱크방법,인용,50,,active
+f1,접촉폭기방법,루베,30,0,active
+f1,,인용,99999,12.5,active
+f1,기타,인용,많음,0,active
+f1,,인용,0,큼,active
+o1,부패탱크방법,인용,50,,active
