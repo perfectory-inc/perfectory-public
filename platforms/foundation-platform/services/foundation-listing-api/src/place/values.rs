@@ -17,6 +17,7 @@ use std::{
 };
 
 use anyhow::Context as _;
+use foundation_shared_kernel::ids::PlaceId;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::Deserialize;
 use serde_json::Value;
@@ -450,13 +451,19 @@ impl Places {
         let text =
             |line: &Fields, name: &str| line.get(name).and_then(Value::as_str).map(str::to_owned);
         let builds = lines(fields, "spaces").next().is_some();
-        let excluded: BTreeSet<&str> = fields
+        let left_out = fields
             .get("excluded_place_ids")
             .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
+            .filter(|_| builds);
+        let mut excluded = BTreeSet::new();
+        for id in left_out.into_iter().flatten().filter_map(Value::as_str) {
+            // A member's own words: nothing but a place's id goes into an address.
+            if PlaceId::parse(id).is_none() {
+                continue;
+            }
+            let place = self.today(id, edition).await?;
+            excluded.insert(place.map_or_else(|| id.to_owned(), |place| place.id));
+        }
         for (at, parcel) in lines(fields, "parcels").enumerate() {
             let Some(place_id) = text(parcel, "place_id") else {
                 land.whole = false;
@@ -464,6 +471,7 @@ impl Places {
                 continue;
             };
             let place = self.today(&place_id, edition).await?;
+            let place_id = place.as_ref().map_or(place_id, |place| place.id.clone());
             let there = place.as_ref().and_then(|place| place.now_at.clone());
             land.now_at
                 .push(Some(there.clone().unwrap_or_else(|| place_id.clone())));
