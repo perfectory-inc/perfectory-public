@@ -1002,8 +1002,9 @@ output "results" {
     # secret's key by its top-level name only (valueFrom json-key), as the staff plane's console does (infra/aws staff.tf).
     { for name, app in zitadel_application_oidc.console : "${name}_client_id" => app.client_id },
     { for name, app in zitadel_application_oidc.console : "${name}_client_secret" => app.client_secret },
-    # A member app's client, likewise: an id only, a public client has no secret.
+    # A member app's client, likewise.
     { for name, app in zitadel_application_oidc.member : "${name}_client_id" => app.client_id },
+    { for name, app in zitadel_application_oidc.member : "${name}_client_secret" => app.client_secret },
     # Each member-token service's audiences, <service>_audience (contract identity.audiences).
     { for service, kinds in local.audiences : "${service}_audience" => join(",", [for kind in kinds : kind == "members" ? zitadel_project.members.id : zitadel_project.platform.id]) },
   )
