@@ -1,6 +1,6 @@
 # Each member's data key, wrapped by the contact key, outside every database backup (contract member_api.contact_keys,
 # scale-ledger S78): the erasure run deletes a member's key and every copy of their contact, in the store or a backup,
-# opens no more. A restore never brings this bucket back. No bucket policy (the CI ceiling refuses one): the member
+# opens no more. A restore never brings this bucket back. Its policy is infra/aws-ci-root's: the member
 # task's and the import's IAM policies read and create keys, and the erasure run's alone deletes one.
 
 locals {
