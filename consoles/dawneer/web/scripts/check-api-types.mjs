@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import openapiTS, { astToString, COMMENT_HEADER } from "openapi-typescript";
+import { DOORS, staffDoors } from "./staff-doors.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const foundation = resolve(here, "../../../../platforms/foundation-platform/generated/openapi");
@@ -53,6 +54,11 @@ for (const [types, source] of Object.entries(sources)) {
     console.error(`src/api/${types} is stale: run \`pnpm api:generate\` and commit the result.`);
     stale += 1;
   }
+}
+if (write) writeFileSync(DOORS, staffDoors());
+else if (readFileSync(DOORS, "utf8").replaceAll("\r\n", "\n") !== staffDoors()) {
+  console.error("src/api/staff-doors.json is stale: run `pnpm api:generate` and commit the result.");
+  stale += 1;
 }
 if (stale) process.exit(1);
 console.log(`OK dawneer api types ${write ? "written from" : "match"} ${Object.keys(sources).length} documents`);
