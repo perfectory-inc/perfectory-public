@@ -113,7 +113,9 @@ impl NtsRegistry {
     /// The HTTP client cannot be built.
     pub fn new(url: &str, service_key: String) -> anyhow::Result<Self> {
         Ok(Self {
-            client: reqwest::Client::builder().timeout(ANSWER_WITHIN).build()?,
+            client: service_shell::outward(crate::SERVICE)?
+                .timeout(ANSWER_WITHIN)
+                .build()?,
             url: url.to_owned(),
             service_key,
             rate: ProviderRate::new("nts-businessman"),
