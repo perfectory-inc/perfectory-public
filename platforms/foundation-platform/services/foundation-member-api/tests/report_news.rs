@@ -547,13 +547,16 @@ async fn a_lister_hears_that_a_listing_is_asked_of_and_an_office_how_many() -> T
             .bind(its)
             .execute(&admin)
             .await?;
+        // All at once, as the daily run writes them: one look finds an office's all.
+        let mut run = admin.begin().await?;
         for (name, said) in [("direct", "asked"), ("one", "asked"), ("two", "asked"), ("direct", "lapsed")] {
             sqlx::query("INSERT INTO listing.validity_notice (listing_id, said) VALUES ($1, $2)")
                 .bind(id(name))
                 .bind(said)
-                .execute(&admin)
+                .execute(&mut *run)
                 .await?;
         }
+        run.commit().await?;
         assert_eq!(told_now(&pool).await?, 4);
         assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
         let told: Vec<(Uuid, String, String, String, serde_json::Value)> = sqlx::query_as(
