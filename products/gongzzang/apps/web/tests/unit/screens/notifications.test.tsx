@@ -49,7 +49,10 @@ function Said({ of }: { of: Notification }) {
   return `${title}|${note ?? ""}`;
 }
 const said = (kind: string, detail?: unknown, given: { inquiry?: string } = {}) => {
-  const { container, unmount } = show(<Said of={one(kind, detail)} />, given);
+  const { container, unmount } = show(
+    <Said of={one(kind, detail, { target_kind: targetOf(kind) })} />,
+    given,
+  );
   const text = container.textContent ?? "";
   unmount();
   return text;
@@ -84,6 +87,15 @@ describe("a notification", () => {
     ["business_taken_over", { verified_by: "nts" }, "국세청 확인으로", null],
     ["business_taken_over", { verified_by: "staff" }, "직원이 그분의 서류를 확인했어요", null],
     ["business_number_merged", null, "본점 사업자등록증으로", "/me/business?more"],
+    [
+      "membership_changed",
+      { place: "joined", role: "representative" },
+      "역할: 대표",
+      "/me/business",
+    ],
+    ["membership_changed", { place: "removed_by_staff" }, "직원이 서류를 확인하고", "/me/business"],
+    ["membership_changed", { place: "closed" }, "폐업한 것으로 나와", "/me/business"],
+    ["membership_changed", null, "지금 소속을 확인해 주세요", "/me/business"],
     ["business_claim_approved", null, "직원이 서류를 확인했어요", "/me/business"],
     ["business_claim_approved", { verified_by: "roster" }, "명부에 올라", "/me/business"],
     ["business_claim_refused", { verified_by: "roster" }, "확인하지 못했어요", "/me/business"],
