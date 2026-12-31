@@ -4,6 +4,8 @@ service, and nothing runs before the release's identity image (whose record mirr
 
 import json
 import re
+import shutil
+import subprocess
 import unittest
 
 import aws_stack
@@ -584,7 +586,8 @@ class TheConsoleSignIn(unittest.TestCase):
         out; a run of the same definition after the service's update applies only the walk and stores nothing."""
         infra = aws_stack.PLATFORM / "infra" / "aws"
         config = (infra / "identity-config.tf").read_text(encoding="utf-8")
-        self.assertIn("tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof;", config)
+        self.assertIn("tofu plan -input=false -no-color -out=/tmp/plan -exclude=terraform_data.console_sign_in_proof;", config)
+        self.assertIn("tofu apply -input=false -no-color /tmp/plan;", config)
         self.assertIn('if [ \\"$PROOF_ONLY\\" = 1 ]; then tofu apply -input=false -no-color -auto-approve -target=terraform_data.console_sign_in_proof; exit 0; fi;', config)
         self.assertEqual(config.count('{ name = "PROOF_ONLY", value = "0" }'), 2)
         service = (infra / "identity.tf").read_text(encoding="utf-8")
@@ -593,6 +596,25 @@ class TheConsoleSignIn(unittest.TestCase):
         self.assertIn("aws_ecs_service.identity.task_definition", proof)
         self.assertIn('for name in ["apply", "store"] : { name = name, environment = [{ name = "PROOF_ONLY", value = "1" }] }', proof)
         self.assertIn("aws_ecs_task_definition.identity_config.family", proof)
+
+    @unittest.skipUnless(shutil.which("jq"), "needs jq, which the CI runner and the image have")
+    def test_a_plan_that_deletes_an_organization_or_a_project_or_cannot_be_read_is_not_applied(self) -> None:
+        config = (aws_stack.PLATFORM / "infra" / "aws" / "identity-config.tf").read_text(encoding="utf-8")
+        self.assertLess(config.index("jq -e '"), config.index("tofu apply -input=false -no-color /tmp/plan;"))
+        program = config.split("jq -e '", 1)[1].split("' /tmp/plan.json", 1)[0].replace('\\"', '"')
+
+        def passes(plan: str) -> bool:
+            return subprocess.run(["jq", "-e", program], input=plan, capture_output=True, text=True, check=False).returncode == 0
+
+        def plan(kind: str, *actions: str) -> str:
+            return json.dumps({"resource_changes": [{"address": f"{kind}.x", "type": kind, "change": {"actions": list(actions)}}]})
+
+        self.assertTrue(passes(plan("zitadel_org", "update")))
+        self.assertTrue(passes(plan("zitadel_machine_user", "delete")))
+        self.assertFalse(passes(plan("zitadel_org", "delete")))
+        self.assertFalse(passes(plan("zitadel_project", "delete", "create")))
+        self.assertFalse(passes(""))
+        self.assertFalse(passes("{}"))
 
     def test_a_failed_walk_puts_the_service_back_and_one_that_did_not_run_does_not(self) -> None:
         """A walk that failed (pre-deploy.sh answers 2) leaves the service on what it ran before; ECS rolls back only a
