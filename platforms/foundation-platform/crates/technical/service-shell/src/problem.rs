@@ -8,7 +8,7 @@ use axum::{
         FromRequest, FromRequestParts, Request,
     },
     http::{
-        header::{CONTENT_TYPE, WWW_AUTHENTICATE},
+        header::{CONTENT_TYPE, RETRY_AFTER, WWW_AUTHENTICATE},
         request::Parts,
         HeaderValue, StatusCode,
     },
@@ -40,6 +40,9 @@ pub struct Problem {
     /// Why, for the log alone.
     #[serde(skip)]
     cause: Option<String>,
+    /// In how many seconds to ask again, for the answer's header.
+    #[serde(skip)]
+    again: Option<u64>,
 }
 
 /// One field that is not right.
@@ -94,6 +97,7 @@ impl Problem {
             detail: detail.into(),
             violations: Vec::new(),
             cause: None,
+            again: None,
         }
     }
 
@@ -126,6 +130,13 @@ impl Problem {
         self
     }
 
+    /// With when it is worth asking again, which `detail` says too.
+    #[must_use]
+    pub const fn again_in(mut self, seconds: u64) -> Self {
+        self.again = Some(seconds);
+        self
+    }
+
     /// With the fields that are not right.
     #[must_use]
     pub fn at(mut self, violations: Vec<Violation>) -> Self {
@@ -145,6 +156,9 @@ impl IntoResponse for Problem {
         headers.insert(CONTENT_TYPE, HeaderValue::from_static(MEDIA_TYPE));
         if self.status == StatusCode::UNAUTHORIZED {
             headers.insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
+        if let Some(seconds) = self.again {
+            headers.insert(RETRY_AFTER, seconds.into());
         }
         response.extensions_mut().insert(told);
         response

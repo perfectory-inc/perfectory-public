@@ -19,7 +19,7 @@ use foundation_identity_token::{
 use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
-use crate::{audit::Looks, Behind, Problem};
+use crate::{audit::Looks, front::viewer, run::no_such_path, Behind, Problem};
 
 /// Verifies one project's sign-in tokens.
 #[async_trait]
@@ -111,6 +111,9 @@ mod sealed {
 pub trait Door: sealed::Sealed + Clone + Send + Sync + 'static {
     /// What is known of a caller the door let in.
     type Who: Clone + Send + Sync + 'static;
+
+    /// Whether how often one caller asks is limited: a person's is, our own service's is not.
+    const COUNTED: bool = true;
 
     /// The caller, or the answer that refuses them.
     fn admit(
@@ -573,12 +576,17 @@ impl sealed::Sealed for Service {}
 
 impl Door for Service {
     type Who = CallingService;
+    const COUNTED: bool = false;
 
     async fn admit(
         &self,
         request: &Parts,
         identities: &Identities,
     ) -> Result<CallingService, Problem> {
+        if viewer(&request.headers).is_some() {
+            // The published documents do not name the route, so the front's callers are not told it is there.
+            return Err(no_such_path());
+        }
         let services = identities.services.as_deref().ok_or_else(unready)?;
         let role = services.roles.get(self.0).ok_or_else(unready)?;
         let sent = bearer(&request.headers).ok_or_else(signed_out)?;

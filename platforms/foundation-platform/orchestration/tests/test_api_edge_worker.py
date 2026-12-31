@@ -71,6 +71,13 @@ class TheApiEdge(unittest.TestCase):
             policies = body(f"cloudflare_zero_trust_access_application.{service}", EDGE)["policies"]
             self.assertIn("${cloudflare_zero_trust_access_policy.api_edge.id}", [p["id"] for p in policies], service)
 
+    def test_a_service_lets_one_visitor_ask_as_often_as_the_edge_does(self) -> None:
+        """Until every service has a door of its own, a visitor meets either (service-shell front.rs)."""
+        front = (PLATFORM / "crates" / "technical" / "service-shell" / "src" / "front.rs").read_text(encoding="utf-8")
+        limit = CONTRACT["api_edge"]["rate_limit"]
+        self.assertIn(f"const AT_MOST: u32 = {limit['limit']};", front)
+        self.assertIn(f"const WINDOW: Duration = Duration::from_secs({limit['period']});", front)
+
     def test_each_published_document_says_where_its_routes_are_called(self) -> None:
         public = {PLATFORM / document for document in CONTRACT["api_edge"]["apis"].values()}
         for path in sorted((PLATFORM / "generated" / "openapi").glob("*.json")):
