@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use anyhow::{ensure, Context as _};
@@ -92,6 +93,28 @@ impl Name {
 impl std::fmt::Display for Name {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}-{}", self.sha256, self.run)
+    }
+}
+
+/// Whether a run may be called so: names are read back out of addresses, and none may lead elsewhere.
+pub(crate) fn is_run(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+impl FromStr for Name {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> anyhow::Result<Self> {
+        let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+        let (sha256, run) = text
+            .split_once('-')
+            .filter(|(sha256, _)| sha256.len() == 64 && sha256.bytes().all(hex))
+            .filter(|(_, run)| is_run(run))
+            .with_context(|| format!("{text} names no file"))?;
+        Ok(Self {
+            sha256: sha256.to_owned(),
+            run: run.to_owned(),
+        })
     }
 }
 

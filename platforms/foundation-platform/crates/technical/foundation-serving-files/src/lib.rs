@@ -5,7 +5,8 @@
 //! named by their own fingerprint, so an edition that changes a town writes that town's file, the list and the pointer.
 //!
 //! [`read::Files`] answers a question by key: edition, list, the file's index (kept once read), one block.
-//! [`write::Writer`] puts a run's rows where their keys lie: files, list, pointer.
+//! [`write::Writer`] puts a run's rows where their keys lie: files, list, pointer. Files that are handed on whole lie in
+//! lists of the same kind, each under a key of its own.
 
 pub mod read;
 pub mod shape;
