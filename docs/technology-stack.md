@@ -77,7 +77,7 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | 원천(공공 API·웹사이트)에 묻는 속도: 스로틀·시간 초과·끊긴 연결이면 늦추고 `Retry-After` 를 지킨다 | AWS SDK 적응형 재시도 모드의 CUBIC 토큰 버킷 — aws-smithy-runtime `1.16.2` 의 `client_rate_limiter.rs` 를 그대로 들여온 `foundation-provider-pace::ProviderRate`(Apache-2.0, 그 크레이트는 그 두 메서드를 공개하지 않는다). HTTP 답은 `outbound-http-infrastructure` 의 `execute_paced`·`record_response` 가 읽는다. | 원천마다 손으로 고른 고정 간격(500 ms·5 초·15 초)이 생기고, 그 숫자가 run 을 몇 시간 늘린다(2026-12-01 공매 6,212 초). semgrep 규칙 `collectors-wait-only-on-the-provider` 가 수집기의 `sleep` 을 거부한다 |
 | 원천 하나에 동시에 보내는 요청 수(AIMD) | [tower-resilience-core](https://github.com/joshrotenberg/tower-resilience) 의 `AimdController`(MIT/Apache-2.0, 기본 기능 없이) 위의 `foundation-provider-pace::InFlight` | 넓히고 줄이는 규칙을 레인마다 다시 짠다(법원경매의 옛 `Pace`) |
 | 초성 검색, 조사(은/는·이/가) 자동 선택, 한글 분해·조합 | [es-hangul](https://github.com/toss/es-hangul) | 자모 배열과 유니코드 산술을 손으로 적게 된다. 한국어가 1차 언어인 제품에서 가장 조용히 틀리는 자리다 |
-| 서버가 받은 Zitadel JWT 의 서명 확인(API·identity·Foundation) | [jsonwebtoken](https://github.com/Keats/jsonwebtoken) 의 `jwk::JwkSet`·`DecodingKey::from_jwk`, 영역마다 검증기 하나(영역 간 Cargo 의존 금지라 영역마다 하나): 발견 문서의 `jwks_uri`, 모르는 `kid` 는 최소 간격 뒤에만 다시, 받기는 한 번에 하나. semgrep 규칙 `one-jwks-verifier` 가 다른 곳의 JWKS 받기를 거부한다. 시험 키는 시험이 돌 때 만든다(gitleaks 규칙 `private-key-body-without-header`) | 영역마다 손으로 짠 캐시가 갈라져 모르는 `kid` 마다 IdP 를 부르고(2026-12-02 감사), 시험용 개인 키가 PEM 머리를 나눠 비밀 스캐너를 피한 채 커밋된다 |
+| 서버가 받은 Zitadel JWT 의 서명 확인(플랫폼의 API 서비스) | [jsonwebtoken](https://github.com/Keats/jsonwebtoken) 의 `jwk::JwkSet`·`DecodingKey::from_jwk`, 검증기 하나(`crates/technical/foundation-identity-token`): 발견 문서의 `jwks_uri`, 모르는 `kid` 는 최소 간격 뒤에만 다시, 받기는 한 번에 하나. semgrep 규칙 `one-jwks-verifier` 가 다른 곳의 JWKS 받기를 거부한다. 시험 키는 시험이 돌 때 만든다(gitleaks 규칙 `private-key-body-without-header`) | 영역마다 손으로 짠 캐시가 갈라져 모르는 `kid` 마다 IdP 를 부르고(2026-12-02 감사), 시험용 개인 키가 PEM 머리를 나눠 비밀 스캐너를 피한 채 커밋된다 |
 | 웹 로그인(OIDC 인가 코드·PKCE·갱신·로그아웃)과 받은 JWT 의 서명 확인 | [oauth4webapi](https://github.com/panva/oauth4webapi) — 인가·로그아웃·폐기(RFC 7009) 주소는 발견 문서에서 읽는다; [jose](https://github.com/panva/jose) `jwtVerify`·`createRemoteJWKSet`(모르는 `kid` 는 마지막으로 받은 뒤 쿨다운이 지나야 다시 받는다) — 둘 다 [packages/web-session](../packages/web-session/README.md) 만 부른다. 서명 확인 없이 claim 을 읽는 `decodeJwt` 는 Biome 이 거부한다 | IdP 경로를 손으로 쓰면 옮길 때 조용히 깨지고, payload 를 손으로 풀어 읽은 `jti` 가 거부 목록·감사 기록에 들어간다(2026-12-02 W123) |
 
 운영 규칙:
@@ -131,7 +131,7 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 |---|---|---|
 | Gongzzang | Rust/Axum API·worker, Next.js web | PostgreSQL/PostGIS, Valkey, listing R2 namespace |
 | Foundation | collection, Bronze, Catalog, normalization apply, lakehouse control | PostgreSQL/PostGIS ledger, R2 raw/object, Iceberg contracts |
-| Identity | identity-api, provisioner/migrator | PostgreSQL identity schema, Zitadel issuer contract |
+| Identity | Zitadel | Zitadel 의 PostgreSQL, 앱·로그인 정책 설정 |
 | Intelligence | 문서 글자·사실 뽑기 작업(Python), AI 노드 | 자기 표 없음(읽은 것은 Foundation 의 레인이 싣는다), 로컬 모델 런타임 |
 
 플랫폼 간 직접 DB/Cargo path 결합은 금지하고 published HTTP contract만 사용한다.

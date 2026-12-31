@@ -17,7 +17,6 @@ export default defineConfig({
       OIDC_CLIENT_ID: "web-test-client",
       OIDC_CLIENT_SECRET: "web-test-secret",
       DAWNEER_FOUNDATION_API_BASE_URL: "http://foundation.example.test/",
-      DAWNEER_IDENTITY_API_BASE_URL: "http://identity.example.test",
       DAWNEER_LISTING_API_BASE_URL: "https://api.example.test",
       DAWNEER_DOCUMENT_PHOTO_ORIGIN: "https://photos.example.test",
       DAWNEER_GONGZZANG_BASE_URL: "https://site.example.test",

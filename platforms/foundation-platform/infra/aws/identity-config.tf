@@ -7,8 +7,8 @@
 # Zitadel's port. Once Zitadel is healthy the second container, the release's identity-config image (the module and its
 # lock file in it, infra/identity-zitadel/Dockerfile), checks both against the digests its environment names, applies
 # the module with the setup task's admin token and keeps the output `results`; the third stores that in
-# `identity.secrets.results` (the project id identity-api checks as its audience, the consoles' clients, the
-# provisioner's bindings) and ends the task: its Zitadel is stopped and exits 0 (`server shutdown gracefully`, measured
+# `identity.secrets.results` (the project id foundation-api checks as its audience, the consoles'
+# clients) and ends the task: its Zitadel is stopped and exits 0 (`server shutdown gracefully`, measured
 # 2026-12-09 on v4.21.0). The service starts after it, so it reads results that exist. The state is in the database
 # `identity.zitadel.config_database` on the platform instance (the bootstrap task makes it and its login), encrypted
 # with the passphrase of `identity.secrets.config` (infra/identity-zitadel/main.tf says why there).
@@ -39,7 +39,6 @@ locals {
     { name = "TF_VAR_member_applications", value = file("${local.identity_platform}/config/member-applications.v1.json") },
     { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
     { name = "TF_VAR_staff_grants", value = file("${local.identity_platform}/config/staff-grants.v1.json") },
-    { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
     { name = "TF_VAR_member_import", value = tostring(local.contract.member_import.active) },
     { name = "TF_VAR_member_link", value = jsonencode({ username = local.zitadel.member_link_username }) },
     # A new period is a new configuration, which makes the new tokens; the services that hold one redeploy on it.
@@ -104,7 +103,7 @@ data "aws_secretsmanager_secret_versions" "identity_staff_owner" {
 
 resource "aws_secretsmanager_secret" "identity_results" {
   name        = local.identity.secrets.results
-  description = "The Zitadel configuration's results (project_id, consoles' clients, the workload principals' bindings), written by the identity config task."
+  description = "The Zitadel configuration's results (project_id, consoles' clients), written by the identity config task."
 }
 
 # Cloudflare Access's client (contract staff.access): the config task writes it apart from the results, so the

@@ -152,7 +152,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
     let example = read_area_file(".env.example")?;
     for required in [
         "DATABASE_URL=postgres://foundation_api:",
-        "IDENTITY_API_BASE_URL=",
+        "FOUNDATION_PLATFORM_STAFF_DIRECTORY=",
         "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE=foundation-api",
     ] {
         assert!(
@@ -163,7 +163,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
     let local_example = read_area_file(".env.local.example")?;
     for required in [
         "DATABASE_URL=postgres://foundation_api:",
-        "IDENTITY_API_BASE_URL=",
+        "FOUNDATION_PLATFORM_STAFF_DIRECTORY=",
         "ZITADEL_ISSUER_URL=",
         "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE=",
     ] {

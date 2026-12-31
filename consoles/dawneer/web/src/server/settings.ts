@@ -18,7 +18,6 @@ const Settings = z.object({
   OIDC_CLIENT_ID: z.string().min(1),
   OIDC_CLIENT_SECRET: z.string().min(1),
   DAWNEER_FOUNDATION_API_BASE_URL: base,
-  DAWNEER_IDENTITY_API_BASE_URL: base,
   /** The API edge, which passes the staff token on to the listing and the member service. */
   DAWNEER_LISTING_API_BASE_URL: base,
   /** Where a member's document photo is shown from: a signed address of the member service's bucket. */
@@ -43,7 +42,6 @@ export const settings = once(() => {
     clientId: given.OIDC_CLIENT_ID,
     clientSecret: given.OIDC_CLIENT_SECRET,
     foundation: given.DAWNEER_FOUNDATION_API_BASE_URL,
-    identity: given.DAWNEER_IDENTITY_API_BASE_URL,
     edge: given.DAWNEER_LISTING_API_BASE_URL,
     documentOrigin: given.DAWNEER_DOCUMENT_PHOTO_ORIGIN,
     gongzzang: given.DAWNEER_GONGZZANG_BASE_URL,
