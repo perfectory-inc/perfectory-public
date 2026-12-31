@@ -19,7 +19,7 @@
       "on_leave": "erase",
       "days": null,
       "basis": "개인정보 보호법 제21조: destroyed without delay once its purpose ends.",
-      "stores": ["member.contact_version", "zitadel.user"]
+      "stores": ["member.contact_version", "member.contact", "zitadel.user"]
     },
     {
       "kind": "member_activity",

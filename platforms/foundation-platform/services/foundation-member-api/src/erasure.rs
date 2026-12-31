@@ -412,23 +412,24 @@ pub const EXPIRIES: [(&str, &str); 6] = [
     ),
     (
         "consent_record",
-        "DELETE FROM member.consent WHERE member_id IN (SELECT member_id FROM \
-         (SELECT DISTINCT ON (member_id) member_id, left_at FROM member.member_version \
-          ORDER BY member_id, version DESC) newest WHERE left_at < now() - make_interval(days => $1))",
+        "DELETE FROM member.consent WHERE member_id IN \
+         (SELECT member_id FROM member.member WHERE left_at < now() - make_interval(days => $1))",
     ),
     (
         "ownership_document",
-        "SELECT d.document_id, d.member_id, d.object_key FROM member.document d \
-         WHERE (EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id) \
-             OR EXISTS (SELECT 1 FROM member.claim c \
-                 WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id))) \
+        // Each table is read once: a claim's papers are looked for by theirs, never the claims once for each paper.
+        "WITH brought AS (SELECT p.document_id, c.claim_id, c.state FROM member.claim c \
+             CROSS JOIN LATERAL (VALUES (c.power_of_attorney_id), (c.seal_certificate_id)) p (document_id) \
+             WHERE p.document_id IS NOT NULL) \
+         SELECT d.document_id, d.member_id, d.object_key FROM member.document d \
+         WHERE (d.document_id IN (SELECT l.document_id FROM member.listing_document l) \
+             OR d.document_id IN (SELECT b.document_id FROM brought b)) \
          AND NOT EXISTS (SELECT 1 FROM member.listing_document l JOIN listing.listing_of o USING (listing_id) \
              WHERE l.document_id = d.document_id \
              AND (o.closed_at IS NULL OR o.closed_at >= now() - make_interval(days => $1))) \
-         AND NOT EXISTS (SELECT 1 FROM member.claim c \
-             WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id) \
-             AND (c.state NOT IN ('joined', 'refused') OR EXISTS (SELECT 1 FROM member.claim_decision r \
-                 WHERE r.claim_id = c.claim_id AND r.recorded_at >= now() - make_interval(days => $1))))",
+         AND NOT EXISTS (SELECT 1 FROM brought b WHERE b.document_id = d.document_id \
+             AND (b.state NOT IN ('joined', 'refused') OR EXISTS (SELECT 1 FROM member.claim_decision r \
+                 WHERE r.claim_id = b.claim_id AND r.recorded_at >= now() - make_interval(days => $1))))",
     ),
     (
         "access_record",
@@ -514,8 +515,7 @@ const LEFT_WAITING: &str = concat!(
     "SELECT DISTINCT d.member_id FROM member.document d WHERE ",
     waits_for!(),
     " IS NOT NULL \
-     AND (SELECT v.left_at FROM member.member_version v WHERE v.member_id = d.member_id \
-          ORDER BY v.version DESC LIMIT 1) IS NOT NULL"
+     AND EXISTS (SELECT FROM member.member m WHERE m.member_id = d.member_id AND m.left_at IS NOT NULL)"
 );
 
 /// Deletes `object_key` of `member_id`, or with none all their papers, wherever they are.

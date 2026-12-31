@@ -107,14 +107,7 @@ impl World {
 
     /// Takes [`WAITING`]'s newest version back, as a restore or a write that failed after the ledger's would.
     async fn forget(&self) -> sqlx::Result<()> {
-        sqlx::query(
-            "DELETE FROM member.member_version WHERE member_id = $1 AND version = \
-                     (SELECT max(version) FROM member.member_version WHERE member_id = $1)",
-        )
-        .bind(WAITING)
-        .execute(&self.admin)
-        .await?;
-        Ok(())
+        rows::forget(&self.admin, WAITING).await
     }
 }
 
