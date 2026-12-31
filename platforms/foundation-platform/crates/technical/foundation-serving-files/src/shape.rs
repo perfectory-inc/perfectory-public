@@ -426,6 +426,17 @@ impl List {
     pub const fn facts(&self) -> &BTreeMap<String, Fact> {
         &self.facts
     }
+
+    /// Whether `other` has the same rows, built from the same, whichever of them either has as samples.
+    #[must_use]
+    pub fn says_as(&self, other: &Self) -> bool {
+        let mut facts = self.facts.iter().zip(&other.facts);
+        self.files == other.files
+            && self.facts.len() == other.facts.len()
+            && facts.all(|((name, fact), (other_name, other))| {
+                name == other_name && fact.section == other.section && fact.built == other.built
+            })
+    }
 }
 
 /// A place's document as its file has it: what each section says of it.
@@ -449,6 +460,23 @@ pub struct Fact {
     /// What its rows were built from, by the first two digits of their keys: the 시도 a parcel was first registered in.
     #[serde(default)]
     pub built: BTreeMap<String, Built>,
+    /// Some of its rows, by the same digits. What a customer is told is held against these before it is told to all.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub samples: BTreeMap<String, Vec<Sample>>,
+}
+
+/// A row as it was given to be put into a file.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Sample {
+    /// Its key.
+    pub key: String,
+    /// What it says, as the text of a document has it: of a section its value, of a plain row all columns but the key. None
+    /// is a place that has the section no more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    /// It is from the section's other source ([`Section::other_sources`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_source: bool,
 }
 
 /// Where a section comes from.
