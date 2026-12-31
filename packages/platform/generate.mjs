@@ -17,7 +17,13 @@ for (const service of SERVICES) {
     output: { path: `generated/${service}` },
     logs: { level: "error" },
     plugins: [
-      { name: "@hey-api/client-next", throwOnError: true, runtimeConfigPath: "./browser" },
+      // `through` puts the address before the path, so the document's own server is not the client's.
+      {
+        name: "@hey-api/client-next",
+        throwOnError: true,
+        runtimeConfigPath: "./browser",
+        baseUrl: false,
+      },
       "@hey-api/typescript",
       "@hey-api/sdk",
       { name: "@tanstack/react-query", mutationOptions: true },

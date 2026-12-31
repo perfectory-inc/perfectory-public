@@ -15,7 +15,8 @@ use utoipa::{
     openapi::{
         path::Operation,
         security::{HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme},
-        ContentBuilder, OpenApi, Ref, RefOr, ResponseBuilder,
+        server::ServerBuilder,
+        ContentBuilder, OpenApi, Ref, RefOr, ResponseBuilder, Server,
     },
     PartialSchema as _, ToSchema as _,
 };
@@ -27,6 +28,34 @@ use crate::{
     request::Who,
     run::Limits,
 };
+
+/// Where the routes of a document are called. Every document says it.
+#[derive(Clone, Copy, Debug)]
+pub enum At {
+    /// The API platform's one public address.
+    Edge,
+    /// Beside the staff console, which alone calls them and knows the address from its settings.
+    Console,
+}
+
+impl At {
+    /// As a document's `servers` says it.
+    #[must_use]
+    pub fn server(self) -> Server {
+        // The address is the contract's (`api_edge.hostname`); orchestration/tests/test_api_edge_worker.py holds them equal.
+        let (url, says) = match self {
+            Self::Edge => ("https://api.perfectory.io", "공개 주소."),
+            Self::Console => (
+                "/",
+                "공개 주소가 없다. 직원 콘솔만 자기 설정의 주소로 부른다.",
+            ),
+        };
+        ServerBuilder::new()
+            .url(url)
+            .description(Some(says))
+            .build()
+    }
+}
 
 /// The state of a handler behind the door `D`: the service's own state `S`. Its type holds the door, so a handler that
 /// takes another door's caller does not fit the route.
@@ -154,10 +183,12 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
         self
     }
 
-    /// The document of the routes: their operations with each door's security, and [`Problem`] as every other answer.
+    /// The document of the routes, called `at`: their operations with each door's security, and [`Problem`] as every
+    /// other answer.
     #[must_use]
-    pub fn openapi(&self) -> OpenApi {
+    pub fn openapi(&self, at: At) -> OpenApi {
         let mut document = self.document.get_openapi().clone();
+        document.servers = Some(vec![at.server()]);
         let components = document.components.get_or_insert_with(Default::default);
         components
             .schemas
