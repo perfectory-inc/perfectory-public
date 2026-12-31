@@ -465,7 +465,6 @@ async fn record_export(
             action: "audit.exported".to_owned(),
             operation: "access".to_owned(),
             actor_kind: "staff".to_owned(),
-            actor_staff_id: None,
             actor_subject: Some(who.to_owned()),
             object_type: "audit".to_owned(),
             object_id: "events".to_owned(),

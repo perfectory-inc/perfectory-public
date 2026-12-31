@@ -610,35 +610,6 @@ fn a_lane_is_at_most_two_builds_whatever_it_holds() {
     assert!(lane_selections(&[]).is_empty());
 }
 
-/// A lane's `required_env` has to name what its targets actually read, or
-/// the refusal it promises never fires.
-///
-/// identity's lane required `IDENTITY_TEST_DATABASE_URL`, which no test in
-/// the repository reads, while `live_provisioning` reads
-/// `IDENTITY_PROVISIONER_TEST_DATABASE_URL` and used to `return Ok(())` when
-/// it was absent. So the lane started, ran a test that connected to nothing,
-/// and reported a pass. `--ignored` did select that test, so the
-/// zero-execution check cannot see this variant — only naming the variable
-/// the target really needs closes it.
-#[test]
-fn identity_lane_requires_the_urls_its_targets_actually_read() {
-    let area = AREAS.iter().find(|area| area.slug == "identity").unwrap();
-    let lane = area
-        .live_lanes
-        .iter()
-        .find(|lane| lane.name == "postgres")
-        .expect("identity must declare a postgres live lane");
-
-    assert_eq!(
-        lane.required_env,
-        &[
-            "IDENTITY_ROLE_GRANT_TEST_DATABASE_URL",
-            "IDENTITY_PROVISIONER_TEST_DATABASE_URL",
-        ],
-        "one entry per target, each the variable that target reads"
-    );
-}
-
 /// A target that runs nothing is a lane failure, not a lane pass: nextest fails only a run that has no test at all.
 #[test]
 fn a_lane_target_that_runs_nothing_is_a_failure_not_a_pass() {

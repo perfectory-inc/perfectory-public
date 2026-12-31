@@ -391,7 +391,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         release = {"dagster_image": "i@sha256:" + "a" * 64, "dagster_service_image": "i@sha256:" + "b" * 64,
                    "maintenance_image": "i@sha256:" + "d" * 64, "runtime_image": "i@sha256:" + "c" * 64,
                    "raon_image": "i@sha256:" + "e" * 64, "console_image": "i@sha256:" + "f" * 64,
-                   "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64, "documents_image": None, "matching_image": None,
+                   "tiles_image": "i@sha256:" + "0" * 64, "documents_image": None, "matching_image": None,
                    "gongzzang_web_image": "i@sha256:" + "1" * 64, "identity_config_image": None}
         services = {"member-api": "i@sha256:" + "2" * 64}
         out = io.StringIO()
@@ -425,14 +425,14 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                 mock.patch.object(self.module.images, "variables", return_value={"dagster_image": "a", "dagster_service_image": "b",
                                                                        "maintenance_image": "m", "runtime_image": "c",
                                                                        "raon_image": "x", "console_image": "y",
-                                                                       "identity_image": "z", "tiles_image": "t", "documents_image": "d",
+                                                                       "tiles_image": "t", "documents_image": "d",
                                                                        "matching_image": "n",
                                                                        "gongzzang_web_image": "w", "identity_config_image": "k"}), \
                 mock.patch.object(self.module.images, "digests", return_value={}), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40)
         self.assertEqual(sorted(values), ["ai_node_commit", "console_image", "dagster_image", "dagster_service_image", "documents_image",
-                                          "gongzzang_web_image", "identity_config_image", "identity_image", "maintenance_image",
+                                          "gongzzang_web_image", "identity_config_image", "maintenance_image",
                                           "matching_image", "raon_image", "runtime_image", "service_images", "source_commit", "tiles_image"])
         self.assertEqual(values["ai_node_commit"], "2" * 40)
 

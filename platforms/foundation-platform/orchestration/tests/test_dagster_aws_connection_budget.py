@@ -59,7 +59,7 @@ class EveryLoginInOneBudget(unittest.TestCase):
         worst = sorted(costs.values(), reverse=True)
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 64, 53))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 68, 53))
         # What Dagster holds at once while that many runs go: theirs, the daemon's, which it keeps, and the code server's.
         clients = load()[1].contract()["database"]["connection_budget"]["clients"]
         held = sum(worst[:limit]) + sum(clients[name]["per_task"] for name in ("dagster_daemon", "dagster_code_server"))
@@ -77,8 +77,6 @@ class EveryLoginInOneBudget(unittest.TestCase):
             return (root / areas[area] / path).read_text(encoding="utf-8")
 
         pinned = {
-            "staff_identity_api": (r"\.max_connections\((\d+)\)\s*\.connect_lazy", "identity",
-                                   "services/identity-api/src/state.rs"),
             "staff_dawneer": (r"new Pool\([^)]*max: (\d+)", "dawneer", "web/src/server/staff.ts"),
             "member_api": (r"PgPoolOptions::new\(\)\s*(?://[^\n]*\s*)?\.max_connections\((\d+)\)", "foundation",
                            "services/foundation-member-api/src/lib.rs"),

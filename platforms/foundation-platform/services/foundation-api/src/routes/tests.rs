@@ -20,6 +20,7 @@ mod lineage_review;
 mod map_edits;
 mod routing;
 mod run_now;
+mod staff_accounts;
 
 /// Tokens of the form `number:Role`: the member of staff who signs in by that number and holds that one role.
 struct SyntheticStaff;
