@@ -621,19 +621,20 @@ resource "terraform_data" "setup_user_gone" {
   }
 }
 
-# A member app is a public client: the browser's code flow with PKCE, no secret. Roles and the user's profile ride in the
+# A member app is its web's server: the code flow with PKCE and the client's secret. Roles and the user's profile ride in the
 # ID token, which the web reads its session from, and the roles in the access token, which the product API checks.
 resource "zitadel_application_oidc" "member" {
-  for_each                    = local.members
-  org_id                      = zitadel_org.members.id
-  project_id                  = zitadel_project.members.id
-  name                        = each.key
-  redirect_uris               = each.value.redirect_uris
-  post_logout_redirect_uris   = each.value.post_logout_redirect_uris
-  response_types              = ["OIDC_RESPONSE_TYPE_CODE"]
-  grant_types                 = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"]
-  app_type                    = "OIDC_APP_TYPE_WEB"
-  auth_method_type            = "OIDC_AUTH_METHOD_TYPE_NONE"
+  for_each                  = local.members
+  org_id                    = zitadel_org.members.id
+  project_id                = zitadel_project.members.id
+  name                      = each.key
+  redirect_uris             = each.value.redirect_uris
+  post_logout_redirect_uris = each.value.post_logout_redirect_uris
+  response_types            = ["OIDC_RESPONSE_TYPE_CODE"]
+  grant_types               = ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE", "OIDC_GRANT_TYPE_REFRESH_TOKEN"]
+  app_type                  = "OIDC_APP_TYPE_WEB"
+  # Only the product's server exchanges and renews the tokens, with the secret and PKCE both.
+  auth_method_type            = "OIDC_AUTH_METHOD_TYPE_BASIC"
   access_token_type           = "OIDC_TOKEN_TYPE_JWT"
   access_token_role_assertion = true
   id_token_role_assertion     = true
@@ -654,7 +655,7 @@ resource "zitadel_application_oidc" "member" {
 # redirected into the issuer's own login (Login V2, an authRequest) and that page must answer 2xx. Anything else fails
 # the apply. The walk reaches the service's Zitadel, so it runs alone after the service's update (infra/aws identity.tf
 # identity_sign_in_proof, -target), and the configuration's run leaves it out (-exclude). Each member app's is walked
-# the same way; a public client must send a PKCE challenge, so every walk sends RFC 7636's example one (the walk stops
+# the same way; a web sends a PKCE challenge, so every walk sends RFC 7636's example one (the walk stops
 # at the login page and redeems no code).
 resource "terraform_data" "console_sign_in_proof" {
   for_each         = merge(zitadel_application_oidc.console, zitadel_application_oidc.member)
@@ -1253,7 +1254,7 @@ output "member_import" {
 }
 
 # What the edge probe's sign-in check walks every few minutes (infra/aws edge-probe.tf, contract edge_probe.sign_in): one
-# member app's public client and its redirect, as a browser sends them (no secret; the app is a public PKCE client).
+# member app's client id and its redirect, as a browser sends them (no secret: the page asks for none).
 output "sign_in_probe" {
   # Every web app a person signs in through (the consoles, Cloudflare Access in front of them, the member apps), by name:
   # what the edge probe walks. The provider marks a client id sensitive; an id and a redirect are public, and they go

@@ -10,4 +10,4 @@ COPY --from=ghcr.io/opentofu/opentofu:1.13.13@sha256:d81dd6c4c57a513130c322e491e
 # (main.tf, console_app_login_v2). No version: Alpine keeps only the newest one, so a pin stops building.
 RUN apk add --no-cache curl jq
 WORKDIR /work
-COPY main.tf .terraform.lock.hcl member-secret.sh ./
+COPY main.tf .terraform.lock.hcl ./
