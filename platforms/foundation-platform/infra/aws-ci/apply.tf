@@ -338,7 +338,7 @@ data "aws_iam_policy_document" "apply_serving" {
 # Analyzer (W141) and the audit chain's bucket. The base role's alone.
 data "aws_iam_policy_document" "apply_watch" {
   # The audit chain's bucket (infra/aws-base audit.tf), made and kept by its name. No bucket policy: the
-  # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
+  # fixed layer sets those, and none more is needed (only IAM policies of this account name the bucket).
   statement {
     sid       = "KeepTheAuditBucket"
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
