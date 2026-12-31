@@ -98,12 +98,13 @@ tokens = tokens_now()
 assert len(tokens) == 2, len(tokens)
 SELLER = "00000000-0000-7000-8000-000000000001"
 people = dict(line.split("|") for line in sql("SELECT member_id, zitadel_sub FROM member.member WHERE zitadel_sub IN (" + ",".join(f"'{each}'" for each in tokens) + ")").splitlines())
-placed = set(sql("SELECT member_id FROM member.membership WHERE active").splitlines())
-BROKER = next(member for member in people if member not in placed)
-TOKENS = {member: tokens[subject] for member, subject in people.items()}
 BUSINESS, OFFICE = "00000000-0000-7000-8000-000000000003", "00000000-0000-7000-8000-0000000000f1"
-sql(f"""INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number) VALUES ('{OFFICE}', 'brokerage', '99999', '99999-2026-00001');
-INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through) VALUES ('{OFFICE}', '{BROKER}', 1, 'representative', true, 'staff');""")
+placed = dict(line.split("|") for line in sql("SELECT member_id, organization_id FROM member.membership WHERE active").splitlines())
+# The second run on one stack finds its broker in the office the first put them in.
+BROKER = next(member for member in people if placed.get(member, OFFICE) == OFFICE)
+TOKENS = {member: tokens[subject] for member, subject in people.items()}
+sql(f"""INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number) VALUES ('{OFFICE}', 'brokerage', '99999', '99999-2026-00001') ON CONFLICT DO NOTHING;
+INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through) VALUES ('{OFFICE}', '{BROKER}', 1, 'representative', true, 'staff') ON CONFLICT DO NOTHING;""")
 
 ENDS = {member: claims(token)["exp"] for member, token in TOKENS.items()}
 WEB = run("docker", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", named("gongzzang-web-1")).split()[0]
@@ -224,7 +225,7 @@ tags = {}  # listing -> the version it is at
 def fields(member):
     photos = [f"media/listing-photo/sha256/{rng.randrange(16**64):064x}.jpg" for _ in range(8)]
     if PHOTOS_ARE_KEPT:
-        sql("INSERT INTO listing.photo_upload (upload_id, member_id, photo) VALUES " + ",".join(f"(gen_random_uuid(), '{member}', '{each}')" for each in photos))
+        sql("INSERT INTO listing.photo_upload (upload_id, member_id, photo, asked_at) VALUES " + ",".join(f"(gen_random_uuid(), '{member}', '{each}', now() - interval '2 days')" for each in photos))
     return {"category": "land", "transaction_method": "direct", "deal_type": "sale", "visibility": "public", "scope": "all", "sale_price_krw": rng.randrange(1, 90) * 100_000_000,
             "parcels": [{"pnu": f"99999{rng.randrange(400):05d}1{rng.randrange(9000):04d}0000"}], "spaces": [], "photos": photos,
             "description": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "합성 설명 " * 80}]}]}}
@@ -773,6 +774,16 @@ def caches():
         at_production_size(False)
 
 
+def at_rest():
+    global idle
+    time.sleep(75)
+    counts("SELECT pg_stat_statements_reset()")
+    idle = rest(60)
+    print(", ".join(f"{name} {used * 60:.0f} ms of CPU a minute" for name, used in idle.items()))
+    print(counts(f"""SELECT s.calls, round((s.total_exec_time / s.calls)::numeric, 1), left(regexp_replace(s.query, '\\s+', ' ', 'g'), 150) FROM pg_stat_statements s
+              JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = '{LOGIN}' ORDER BY s.total_exec_time DESC LIMIT 5"""), flush=True)
+
+
 def fixed():
     """From here on both copies are the build of the fix."""
     binary = pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/target/release/foundation-listing-api"
@@ -780,6 +791,7 @@ def fixed():
         again(copy, binary=binary)
         # As compose starts them: a photo is confirmed at each.
         print(copy, "is the fix, healthy:", ask(copy, "/healthz").status)
+    at_rest()
 
 
 def mixed():
@@ -820,12 +832,7 @@ def said():
 
 
 print("== rest", flush=True)
-time.sleep(75)
-counts("SELECT pg_stat_statements_reset()")
-idle = rest(60)
-print(", ".join(f"{name} {used * 60:.0f} ms of CPU a minute" for name, used in idle.items()))
-print(counts(f"""SELECT s.calls, round((s.total_exec_time / s.calls)::numeric, 1), left(regexp_replace(s.query, '\\s+', ' ', 'g'), 150) FROM pg_stat_statements s
-              JOIN pg_roles r ON r.oid = s.userid WHERE r.rolname = '{LOGIN}' ORDER BY s.total_exec_time DESC LIMIT 5"""), flush=True)
+at_rest()
 failed = 0
 for part in [globals()[name] for name in sys.argv[1:]] or [writes, memory, crowds, overlaps, said]:
     print(f"\n######## {part.__name__}", flush=True)
