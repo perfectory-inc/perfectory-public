@@ -174,7 +174,7 @@ impl Api {
             return Ok(line);
         };
         let store = out.media.context("there is no store for the media")?;
-        Ok(media.stored(&line, store).await.unwrap_or(line))
+        Ok(media.stored(&line, &out.seen, store).await.unwrap_or(line))
     }
 }
 
@@ -562,7 +562,7 @@ fn told_bid_infos(_seen: &Seen, lines: Lines<'_>) -> anyhow::Result<BTreeMap<Str
     Ok(items)
 }
 
-/// The details by the number they were asked with, whole once every file they name is stored.
+/// The details by the number they were asked with, whole once every file they name is stored; and those files.
 fn told_details(
     seen: &Seen,
     lines: Lines<'_>,
@@ -572,6 +572,7 @@ fn told_details(
     let mut details = BTreeMap::new();
     for line in lines {
         let line = line?;
+        details.extend(media::told_files(&line));
         let whole = match contract.answered(&line) {
             Some(Answer::Rows { items, .. }) => {
                 items.iter().all(|item| contract.media.all_stored(item))
