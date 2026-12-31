@@ -33,7 +33,7 @@ use std::{collections::BTreeMap, net::SocketAddr, path::Path, sync::Arc};
 use anyhow::Context;
 use axum::{
     extract::{Request, State},
-    http::{HeaderName, HeaderValue},
+    http::{header, HeaderName, HeaderValue},
     middleware::{from_fn, from_fn_with_state, map_response, Next},
     response::Response,
     routing::get,
@@ -48,6 +48,7 @@ use foundation_shared_kernel::{
     industry_codes::{industry_codes, IndustryCodes},
     panics::in_background,
     settings::non_blank,
+    stop,
 };
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
@@ -710,8 +711,16 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
     if let Some(store) = store {
         app = serving_routes(&store.settings).await?.fallback_service(app);
     }
+    // As the services' shell ends each connection of a copy that was asked to stop.
+    let app = app.layer(map_response(|mut response: Response| async move {
+        if stop::leaving() {
+            let headers = response.headers_mut();
+            headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
+        }
+        response
+    }));
     axum::serve(listener, app)
-        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
+        .with_graceful_shutdown(stop::unasked())
         .await?;
     Ok(())
 }
