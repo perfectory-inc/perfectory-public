@@ -64,12 +64,13 @@ describe("changedKeys", () => {
 });
 
 describe("actorText", () => {
-  it("prefers the staff account, then a member, then the source's own id", () => {
+  it("names a staff member by their number, a member by their short id, and else the source's own id", () => {
     const id = "00000000-0000-4000-8000-0000000000aa";
-    const name = (staff: string, other?: string) => (staff === "1" ? "한보기" : `직원 ${other}`);
+    const name = (staff: string) => (staff === "1" ? "한보기" : `직원 ${staff}`);
     expect(actorText({ actor_kind: "staff", actor_staff_id: id, actor_subject: "1" }, name)).toBe("한보기");
+    expect(actorText({ actor_kind: "unlinked", actor_subject: "staff:1" }, name)).toBe("한보기");
     expect(actorText({ actor_kind: "staff", actor_staff_id: id }, name)).toBe(`직원 ${id}`);
-    expect(actorText({ actor_kind: "unlinked", actor_external: `member:${id}` }, name)).toBe("회원 0000…00aa");
+    expect(actorText({ actor_kind: "unlinked", actor_subject: `member:${id}` }, name)).toBe("회원 0000…00aa");
     expect(actorText({ actor_kind: "unlinked", actor_external: "unix:1000@ai-server" }, name)).toBe("unix:1000@ai-server");
     expect(actorText({ actor_kind: "system", actor_external: "hold" }, name)).toBe("시스템");
   });

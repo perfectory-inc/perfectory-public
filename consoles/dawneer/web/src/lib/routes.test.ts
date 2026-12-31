@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { flowFocus, flowHref, MENU, menuFor, RIGHTS, under } from "./routes";
+import { flowFocus, flowHref, MENU, menuFor, under } from "./routes";
 
 describe("routes", () => {
   it("reads back from an address what a link opens beside the flow screen", () => {
@@ -24,32 +24,49 @@ describe("routes", () => {
 
   it("shows a menu to those whom the API lets read its first page, and to nobody else", () => {
     const read = (path: string) => JSON.parse(readFileSync(`../../../platforms/${path}`, "utf8"));
-    const member = read("foundation-platform/generated/openapi/member.v1.json").paths;
+    const opens = (document: string, path: string) =>
+      read(`foundation-platform/generated/openapi/${document}.v1.json`).paths[path].get.security[0].staffToken.toSorted();
     const { reviewers } = read("foundation-platform/config/listing.contract.json")["x-listing"];
-    const { policies } = read("foundation-platform/config/identity-route-policies.contract.json");
-    const roles = Object.fromEntries(MENU.map((item) => [item.href, item.roles?.toSorted()]));
-    for (const [href, path] of [
-      ["/deals", "/v1/staff/deal-requests"],
-      ["/talk-reports", "/v1/staff/conversation-reports"],
-      ["/terms", "/v1/staff/terms"],
-      ["/claims", "/v1/staff/claims"],
-      ["/members", "/v1/staff/members/{member_id}/memberships"],
-      ["/documents", "/v1/staff/documents"],
-      ["/inquiries", "/v1/staff/inquiries"],
+    const roles = Object.fromEntries(MENU.map((item) => [item.href, item.roles.toSorted()]));
+    for (const [href, document, path] of [
+      ["/deals", "member", "/v1/staff/deal-requests"],
+      ["/lineage", "lineage-review", "/catalog/v1/lineage-review/items"],
+      ["/flow", "data-catalog", "/data-catalog/v1/data-status"],
+      ["/complexes", "catalog", "/catalog/v1/complexes"],
+      ["/talk-reports", "member", "/v1/staff/conversation-reports"],
+      ["/terms", "member", "/v1/staff/terms"],
+      ["/claims", "member", "/v1/staff/claims"],
+      ["/members", "member", "/v1/staff/members/{member_id}/memberships"],
+      ["/documents", "member", "/v1/staff/documents"],
+      ["/inquiries", "member", "/v1/staff/inquiries"],
+      ["/audit", "data-catalog", "/data-catalog/v1/audit/events"],
     ] as const)
-      expect(roles[href], href).toEqual(member[path].get.security[0].staffToken.toSorted());
+      expect(roles[href], href).toEqual(opens(document, path));
     for (const href of ["/listings", "/reports"]) expect(roles[href], href).toEqual(reviewers.toSorted());
-    const asked = policies.map((each: { resource: string; action: string }) => `${each.resource}/${each.action}`);
-    expect(asked).toEqual(expect.arrayContaining([...RIGHTS]));
   });
 
   it("gives each person their own menus", () => {
-    const labels = (roles: string[], rights: string[] = []) => menuFor(roles, (right) => rights.includes(right)).map((item) => item.label);
-    expect(labels([])).toEqual(["산업단지"]);
-    expect(labels(["BrokerVerifier"])).toEqual(["산업단지", "회원·인증", "서류"]);
-    expect(labels(["DealAgent"])).toEqual(["의뢰", "산업단지"]);
-    expect(labels(["Admin"], ["foundation.metadata/read"])).toEqual(["의뢰", "데이터 흐름", "산업단지", "매물 검토", "매물 신고", "대화 신고", "약관", "회원·인증", "문의함", "권한 설정"]);
-    const opens = (role: string) => menuFor([role], () => false).find(({ label }) => label === "회원·인증")?.href;
+    const labels = (...roles: string[]) => menuFor(roles).map((item) => item.label);
+    expect(labels()).toEqual([]);
+    expect(labels("BrokerVerifier")).toEqual(["산업단지", "회원·인증", "서류"]);
+    expect(labels("DealAgent")).toEqual(["의뢰", "산업단지"]);
+    expect(labels("LineageSteward")).toEqual(["필지 계보 검토", "데이터 흐름", "산업단지"]);
+    expect(labels("AuditReader")).toEqual(["산업단지", "감사 기록"]);
+    expect(labels("Admin")).toEqual([
+      "의뢰",
+      "필지 계보 검토",
+      "데이터 흐름",
+      "산업단지",
+      "매물 검토",
+      "매물 신고",
+      "대화 신고",
+      "약관",
+      "회원·인증",
+      "문의함",
+      "감사 기록",
+      "권한 설정",
+    ]);
+    const opens = (role: string) => menuFor([role]).find(({ label }) => label === "회원·인증")?.href;
     expect([opens("BrokerVerifier"), opens("Operator")]).toEqual(["/claims", "/members"]);
   });
 });

@@ -176,6 +176,11 @@ async fn slow() -> &'static str {
     "late"
 }
 
+#[utoipa::path(get, path = "/v1/beside", responses((status = 200)))]
+async fn beside() -> &'static str {
+    "beside"
+}
+
 const ANYONE: Public = Public {
     because: "a test's route",
 };
@@ -477,6 +482,31 @@ fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> 
         "#/components/schemas/Problem"
     );
     assert!(document["components"]["schemas"]["Violation"].is_object());
+    Ok(())
+}
+
+/// A service publishes one document an area and serves them all: the routes come together, the documents stay apart.
+#[tokio::test]
+async fn routes_beside_others_are_served_and_stay_out_of_their_document() -> anyhow::Result<()> {
+    let both = Api::<App>::new()
+        .route(ANYONE, routes!(slow))
+        .beside(Api::new().route(ANYONE, routes!(panics)));
+    let document = serde_json::to_value(both.openapi())?;
+    assert!(document["paths"]["/v1/slow"].is_object());
+    assert!(document["paths"]["/v1/panics"].is_null());
+    let both = api().beside(Api::new().route(Member, routes!(beside)));
+    let service = both.router(&App { word: "hello" }, identities(), Limits::default())?;
+    assert_eq!(
+        get(&service, "/v1/login", Some("member")).await?.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&service, "/v1/beside", Some("member")).await?.status(),
+        StatusCode::OK
+    );
+    // Its own door came with it.
+    let refused = get(&service, "/v1/beside", None).await?;
+    assert_eq!(problem(refused, 401).await?["code"], "signed_out");
     Ok(())
 }
 

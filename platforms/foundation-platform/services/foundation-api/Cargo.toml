@@ -14,7 +14,6 @@ workspace = true
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true }
-base64 = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 csv = { workspace = true }
@@ -24,10 +23,7 @@ serde_json = { workspace = true }
 service-shell = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync"] }
-tower = { workspace = true }
-tower-http = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
 uuid = { workspace = true }
 
@@ -44,8 +40,7 @@ stewardship-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
-aws-lc-rs = { workspace = true }
 foundation-disposable-database = { workspace = true }
-jsonwebtoken = { workspace = true }
 sha2 = { workspace = true }
+tower = { workspace = true }
 wiremock = { workspace = true }
