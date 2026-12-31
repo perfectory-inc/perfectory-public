@@ -51,7 +51,7 @@ resource "aws_vpc_security_group_egress_rule" "code_servers" {
 }
 
 # What a code server does with AWS: its sensors publish metadata-only notifications to the alarm topic
-# (orchestration/foundation_dagster/alerts.py), and the sweep deletes a database restored for a lane's run whose expiry passed
+# (orchestration/foundation_dagster/alerts.py), one of them counts the inquiries that wait, and the sweep deletes a database restored for a lane's run whose expiry passed
 # (restored_database_sweep). Nothing else; no run carries this role.
 resource "aws_iam_role" "code_server" {
   name                 = "${local.project}-code-server"
@@ -64,6 +64,17 @@ data "aws_iam_policy_document" "code_server" {
     sid       = "PublishAlarms"
     actions   = ["sns:Publish"]
     resources = [data.aws_sns_topic.alarms.arn]
+  }
+  # When each inquiry came (orchestration/foundation_dagster/staff_waiting.py): the names of the mails and never a mail.
+  statement {
+    sid       = "ListTheInquiries"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.inquiries.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.inquiry.prefix}*"]
+    }
   }
   # The sweep of restored databases (orchestration/foundation_dagster/restored_database.py): it lists the instances and
   # deletes only those under the restored prefix; which have expired is their tag's to say.

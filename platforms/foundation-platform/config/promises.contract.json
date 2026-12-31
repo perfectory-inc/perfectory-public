@@ -1,0 +1,5 @@
+{
+  "$comment": "What we promise about time, once each: the code that keeps one or tells of one that is late reads it here. staff: what members sent is looked at by staff within within_hours; the lists of only_counted are counted on the menu and never called late, because no answer is promised. told: what is late is told in one message each weekday from weekdays_from_hour.",
+  "staff": { "within_hours": 24, "only_counted": ["deal_request"] },
+  "told": { "weekdays_from_hour": 9, "timezone": "Asia/Seoul" }
+}

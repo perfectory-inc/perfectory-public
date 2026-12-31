@@ -113,6 +113,7 @@ from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
+from foundation_dagster import staff_waiting  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
 from foundation_dagster import tile_lane, tile_manifest  # noqa: E402
 from foundation_dagster import acceptance_gates  # noqa: E402
@@ -1758,4 +1759,5 @@ def definitions():
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),
                              member_standing.definitions(platform), event_log_cleanup.definitions(platform),
-                             tile_manifest.definitions(lanes, platform, job_list))
+                             tile_manifest.definitions(lanes, platform, job_list),
+                             staff_waiting.definitions(platform))
