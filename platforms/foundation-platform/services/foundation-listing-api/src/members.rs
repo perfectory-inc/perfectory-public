@@ -9,12 +9,12 @@ use anyhow::{bail, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Members, Standing};
+use service_shell::{Duty, Members, Standing};
 use sqlx::{PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::listing::rules::Facts;
+use crate::{listing::rules::Facts, refusal::Reason, Answer};
 
 /// 매물을 올린 조직의 갈래.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
@@ -52,31 +52,49 @@ impl Members for StoredMembers {
 }
 
 /// A member's place in an organization now.
-#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Seat {
     /// The organization's kind.
     pub kind: OrganizationKind,
     /// Their role there: `representative`, `broker` or `assistant`.
-    pub role: String,
+    role: String,
 }
 
 impl Seat {
-    /// `member`'s place in `organization` now, if any.
+    /// `member`'s place in `organization` now, if any, for what takes `duty` there.
+    ///
+    /// No one has a place without saying what for, so no way to a listing forgets to ask. Which role may do which is the
+    /// database's to say (`member.duties`).
     ///
     /// # Errors
-    /// The store refuses the read.
+    /// They are there and may not do that, or the store refuses the read.
     pub async fn of(
         reads: &mut PgConnection,
         member: Uuid,
         organization: Uuid,
-    ) -> sqlx::Result<Option<Self>> {
-        sqlx::query_as(
-            "SELECT kind, role FROM member.membership_current WHERE member_id = $1 AND organization_id = $2",
+        duty: Duty,
+    ) -> Answer<Option<Self>> {
+        let found: Option<(OrganizationKind, String, bool)> = sqlx::query_as(
+            "SELECT kind, role, $3 = ANY (member.duties(kind, role)) FROM member.membership_current \
+              WHERE member_id = $1 AND organization_id = $2",
         )
         .bind(member)
         .bind(organization)
+        .bind(duty)
         .fetch_optional(reads)
-        .await
+        .await?;
+        let Some((kind, role, may)) = found else {
+            return Ok(None);
+        };
+        if may {
+            return Ok(Some(Self { kind, role }));
+        }
+        Err(match (duty, kind) {
+            (Duty::Oversee | Duty::ManagePeople, _) => Reason::NotItsRepresentative,
+            (Duty::Offer, OrganizationKind::Business) => Reason::NotAnOffices,
+            _ => Reason::BrokersOnly,
+        }
+        .into())
     }
 
     /// What a version says its writer wrote it as.
@@ -92,16 +110,19 @@ impl Seat {
 /// What a version says of who wrote it when they sell what is theirs.
 pub const BUSINESS: &str = "business";
 
-/// Who answers for a listing an assistant (중개보조원, no one's 담당자 by law) writes at `office`, or no one.
+/// Who answers at `organization` for a listing of `held`'s, or of no one's: they while they may take charge there, else its
+/// 대표 or a broker of it, or no one.
 ///
 /// # Errors
 /// The store refuses the read.
-pub async fn for_an_assistant(
+pub async fn in_charge(
     reads: &mut PgConnection,
-    office: Uuid,
+    organization: Uuid,
+    held: Option<Uuid>,
 ) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar("SELECT member.in_charge($1, NULL)")
-        .bind(office)
+    sqlx::query_scalar("SELECT member.in_charge($1, $2)")
+        .bind(organization)
+        .bind(held)
         .fetch_one(reads)
         .await
 }

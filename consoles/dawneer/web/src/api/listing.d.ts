@@ -158,7 +158,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** 의뢰를 받는 중개법인과의 공동중개에 동의하거나 그만둔다. 공개된 중개 매물만 동의할 수 있고, 그만두기는 언제든 된다. 비공개로 바꾸면 저절로 그만둔 것이 된다. 매물의 내용은 그대로다. */
+        /** 의뢰를 받는 중개법인과의 공동중개에 동의하거나 그만둔다. 대표와 소속 공인중개사만 한다. 공개된 중개 매물만 동의할 수 있고, 그만두기는 언제든 된다. 비공개로 바꾸면 저절로 그만둔 것이 된다. 매물의 내용은 그대로다. */
         put: operations["agreeToCoBrokerage"];
         post?: never;
         delete?: never;
@@ -193,7 +193,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 사무소가 받은 의뢰에 이 매물을 제안한다. 매물의 공동중개 동의도 같이 켜지며, 둘 다 되거나 둘 다 안 된다. 제안은 담당자만 보고, 이미 제안했으면 그대로다. */
+        /** 사무소가 받은 의뢰에 이 매물을 제안한다. 대표와 소속 공인중개사만 한다. 매물의 공동중개 동의도 같이 켜지며, 둘 다 되거나 둘 다 안 된다. 제안은 담당자만 보고, 이미 제안했으면 그대로다. */
         post: operations["proposeListing"];
         delete?: never;
         options?: never;
@@ -525,7 +525,7 @@ export interface components {
         CaseFacts: {
             /** @description 담당 회원의 이용이 정지되어 있다. */
             lister_suspended: boolean;
-            /** @description 사무소나 사업자가 영업 중이고, 거기 일할 수 있는 회원이 있다. */
+            /** @description 사무소나 사업자가 영업 중이고, 거기 매물을 담당할 수 있는 회원이 있다. */
             organization_open: boolean;
             papers: null | components["schemas"]["OwnershipPapers"];
             /**

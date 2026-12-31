@@ -325,7 +325,7 @@ pub struct ListingCase {
 /// 올린 쪽에 대해 아는 것.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct CaseFacts {
-    /// 사무소나 사업자가 영업 중이고, 거기 일할 수 있는 회원이 있다.
+    /// 사무소나 사업자가 영업 중이고, 거기 매물을 담당할 수 있는 회원이 있다.
     pub organization_open: bool,
     /// 담당 회원의 이용이 정지되어 있다.
     pub lister_suspended: bool,

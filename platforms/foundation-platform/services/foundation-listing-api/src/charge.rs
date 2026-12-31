@@ -6,7 +6,7 @@
 
 use axum::extract::State as Shared;
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, Path};
+use service_shell::{Caller, Duty, Json, Member, Path};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -14,31 +14,13 @@ use uuid::Uuid;
 use crate::{
     audit::Actor,
     listing::store::{commit_in, load_to_write, Listing, Write},
-    members::{OrganizationKind, Seat},
+    members::Seat,
     refusal::Reason,
     Answer, AppState,
 };
 
 /// The most listings one hand-over names: each is a version and an audit event in one transaction.
 const MOST_NAMED: usize = 500;
-
-/// The place of `member`, a representative of `organization_id`.
-///
-/// # Errors
-/// They are none, or the store refuses the read.
-pub async fn represents(
-    reads: &mut PgConnection,
-    member: Uuid,
-    organization_id: Uuid,
-) -> Answer<Seat> {
-    let seat = Seat::of(reads, member, organization_id)
-        .await?
-        .ok_or(Reason::NotTheirOrganization)?;
-    if seat.role != "representative" {
-        return Err(Reason::NotItsRepresentative.into());
-    }
-    Ok(seat)
-}
 
 /// 한 회원이 담당하는 매물의 수.
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
@@ -63,7 +45,9 @@ pub async fn in_charge(
     Path(organization_id): Path<Uuid>,
 ) -> Answer<Json<Vec<ListingsInCharge>>> {
     let mut reads = state.pool.acquire().await?;
-    represents(&mut reads, caller.member_id, organization_id).await?;
+    Seat::of(&mut reads, caller.member_id, organization_id, Duty::Oversee)
+        .await?
+        .ok_or(Reason::NotTheirOrganization)?;
     let counts = sqlx::query_as(
         "SELECT c.member_id, count(*) AS count FROM listing.listing l \
           CROSS JOIN LATERAL (SELECT member.in_charge(l.organization_id, l.owner_member_id) AS member_id) c \
@@ -119,7 +103,9 @@ pub async fn hand_over(
         return Err(Reason::BadHandOver.into());
     }
     let mut tx = state.pool.begin().await?;
-    let seat = represents(&mut tx, caller.member_id, organization_id).await?;
+    let seat = Seat::of(&mut tx, caller.member_id, organization_id, Duty::Oversee)
+        .await?
+        .ok_or(Reason::NotTheirOrganization)?;
     may_take(&mut tx, to, organization_id).await?;
     if let Some(from) = from {
         listing_ids = sqlx::query_scalar(
@@ -177,20 +163,19 @@ pub async fn hand_over(
 
 /// Refuses `member` when they may not answer for a listing of `organization_id`.
 async fn may_take(reads: &mut PgConnection, member: Uuid, organization_id: Uuid) -> Answer<()> {
-    let seat = Seat::of(reads, member, organization_id)
-        .await?
-        .ok_or(Reason::TakerElsewhere)?;
-    if seat.kind == OrganizationKind::Brokerage && seat.role == "assistant" {
-        return Err(Reason::TakerAnAssistant.into());
-    }
-    let acts: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.acting_member WHERE member_id = $1)")
-            .bind(member)
-            .fetch_one(reads)
-            .await?;
-    if acts {
-        Ok(())
-    } else {
-        Err(Reason::TakerSuspended.into())
+    let found: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT $3 = ANY (member.duties(m.kind, m.role)), \
+                EXISTS (SELECT FROM member.acting_member a WHERE a.member_id = m.member_id) \
+           FROM member.membership_current m WHERE m.member_id = $1 AND m.organization_id = $2",
+    )
+    .bind(member)
+    .bind(organization_id)
+    .bind(Duty::TakeCharge)
+    .fetch_optional(reads)
+    .await?;
+    match found.ok_or(Reason::TakerElsewhere)? {
+        (false, _) => Err(Reason::TakerAnAssistant.into()),
+        (true, false) => Err(Reason::TakerSuspended.into()),
+        (true, true) => Ok(()),
     }
 }

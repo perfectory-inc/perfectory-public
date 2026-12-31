@@ -2,6 +2,7 @@
 
 mod anothers;
 mod co_brokerage;
+mod duties;
 mod entrust;
 mod lists;
 mod old_owner;
