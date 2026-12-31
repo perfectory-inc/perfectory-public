@@ -1,9 +1,7 @@
 //! The one steward queue's items, computed by the publisher.
 //!
-//! Unit `parcel` from `silver.parcel_lineage` (the rules of `lineage_review_queue.review_queue`) and
-//! unit `place_reference` from every parcel source Silver the resolver placed; they replaced the
-//! Spark jobs `lineage_review_queue_to_gold` and `place_reference_queue_to_gold` on the queue's
-//! takeover.
+//! One list a table ([`review_list`]): the parcels `silver.parcel_lineage` left open, or the rows of a
+//! parcel source Silver the resolver found no lot for.
 //!
 //! A parcel is on the queue when the best derived row of its newest derivations is `needs_review`
 //! or `pending` and no standing steward decision closes it; its candidates and fingerprint are the
@@ -16,8 +14,13 @@
 use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
+use chrono::{DateTime, Utc};
 use duckdb::Connection;
-use stewardship_domain::{evidence_etag, ReviewStatus};
+use stewardship_domain::{
+    evidence_etag,
+    handoff::{HandoffItem, ReviewHandoff},
+    ItemKind, ReviewStatus,
+};
 use uuid::Uuid;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
@@ -31,14 +34,10 @@ use crate::lineage_steward_read::{
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
-/// The parcel lineage the parcel unit reads.
+/// The parcel lineage, whose list is of parcels; every other table's is of its own rows.
 pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_stage::LINEAGE_TABLE;
-/// The unit of a parcel's lineage question.
-pub const PARCEL_UNIT: &str = "parcel";
-/// The unit of a source row no resolver could place.
-pub const PLACE_REFERENCE_UNIT: &str = "place_reference";
 /// The column a placed source names its unresolved rows' reason in.
 pub const REASON: &str = "pnu_unresolved_reason";
 /// The reasons the source withheld: the value is not in the row, so a steward cannot decide it.
@@ -49,37 +48,13 @@ pub const SAMPLE_KEYS: usize = 5;
 /// The subject's code part of an item without a 법정동 code.
 const NO_CODE: &str = "-";
 
-/// One item of the queue, as `gold.lineage_review_queue` holds it (its stamp aside).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct QueueItem {
-    /// `parcel` or `place_reference`.
-    pub unit: &'static str,
-    /// The parcel, or `<source>|<reason>|<code>`.
-    pub subject_code: String,
-    /// `UUIDv5(URL, lineage-review:<unit>:<subject_code>)`.
-    pub item_id: String,
-    /// Why it is on the queue.
-    pub status: ReviewStatus,
-    /// The evidence a steward sees.
-    pub candidates_json: String,
-    /// `sha256(<status>\n<candidates_json>)`.
-    pub evidence_etag: String,
-    /// Parcel: the earlier edition of the latest derived row; place reference: the source snapshot
-    /// the queue read before.
-    pub from_snapshot_id: Option<String>,
-    /// Parcel: the later edition of the latest derived row; place reference: the source snapshot
-    /// read.
-    pub to_snapshot_id: Option<String>,
-}
-
 /// Stable per subject: the question is the same whichever run asked it.
 #[must_use]
-pub fn item_id(unit: &str, subject_code: &str) -> String {
+pub fn item_id(unit: &str, subject_code: &str) -> Uuid {
     Uuid::new_v5(
         &Uuid::NAMESPACE_URL,
         format!("lineage-review:{unit}:{subject_code}").as_bytes(),
     )
-    .to_string()
 }
 
 fn is_review(grade: &str) -> bool {
@@ -90,7 +65,38 @@ fn optional(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-/// The parcel unit's open items and the counts behind them.
+/// The list `table` at `source` says, read at its snapshot `pin`: of the lineage the parcels it left
+/// open, of a source its rows no lot was found for; and the counts behind the parcels
+/// ([`parcel_items`]).
+///
+/// # Errors
+/// `table` cannot be read, or an item is one the steward database does not take.
+pub fn review_list(
+    connection: &Connection,
+    source: &Source<'_>,
+    table: &str,
+    pin: i64,
+    published_at_utc: DateTime<Utc>,
+) -> anyhow::Result<(ReviewHandoff, BTreeMap<String, u64>)> {
+    let (unit, of, items, counts) = if table == LINEAGE_SOURCE {
+        let (items, counts) = parcel_items(&load_review_lineage(connection, source)?)?;
+        (ItemKind::Parcel, None, items, counts)
+    } else {
+        let groups = load_unresolved(connection, source, table)?;
+        let items = place_reference_items(table, pin, &groups)?;
+        (
+            ItemKind::PlaceReference,
+            Some(table),
+            items,
+            BTreeMap::new(),
+        )
+    };
+    let list = ReviewHandoff::of(unit, of, published_at_utc, items)
+        .with_context(|| format!("the review items of {table} are refused"))?;
+    Ok((list, counts))
+}
+
+/// The open items of the lineage's list and the counts behind them.
 ///
 /// The counts are `open_<status>`, `closed_by_steward`, `closed_by_evidence` and
 /// `reopened_by_new_evidence`; `rows` are every lineage row of the parcels that ever had a
@@ -100,7 +106,7 @@ fn optional(text: &str) -> Option<String> {
 /// A row has a grade the lineage does not use.
 pub fn parcel_items(
     rows: &[LineageRow],
-) -> anyhow::Result<(Vec<QueueItem>, BTreeMap<String, u64>)> {
+) -> anyhow::Result<(Vec<HandoffItem>, BTreeMap<String, u64>)> {
     let mut by_successor: BTreeMap<&str, Vec<&LineageRow>> = BTreeMap::new();
     for row in newest_derivations(rows) {
         by_successor
@@ -143,15 +149,15 @@ pub fn parcel_items(
             }
         }
         count(format!("open_{status}"));
-        items.push(QueueItem {
-            unit: PARCEL_UNIT,
+        items.push(HandoffItem {
+            item_id: item_id(ItemKind::Parcel.wire(), successor),
             subject_code: successor.to_owned(),
-            item_id: item_id(PARCEL_UNIT, successor),
             status,
             candidates_json,
             evidence_etag: etag,
             from_snapshot_id: optional(&latest.from_snapshot_id),
             to_snapshot_id: optional(&latest.to_snapshot_id),
+            evidence_json: None,
         });
     }
     Ok((items, counts))
@@ -216,8 +222,8 @@ pub struct UnresolvedGroup {
 
 /// The groups of `table`'s current rows at `source` that hold no `pnu`.
 ///
-/// As the Spark job `place_reference_queue_to_gold` read them. A row's key is its contract key (or
-/// `row_key`), each part as text joined by `|` with a null part left out.
+/// A row's key is its contract key (or `row_key`), each part as text joined by `|` with a null part
+/// left out.
 ///
 /// # Errors
 /// Returns an error when `table` has no contract or cannot be read.
@@ -309,15 +315,15 @@ pub fn load_unresolved(
         .collect()
 }
 
-/// `table`'s place reference items, one per group, without their
-/// snapshot pair (the caller's: the snapshot read before and the one read now).
+/// `table`'s place reference items, one per group, each naming the snapshot `pin` it was read at.
 ///
 /// # Errors
 /// Returns an error when a text cannot be written as JSON.
 pub fn place_reference_items(
     table: &str,
+    pin: i64,
     groups: &[UnresolvedGroup],
-) -> anyhow::Result<Vec<QueueItem>> {
+) -> anyhow::Result<Vec<HandoffItem>> {
     let text = |value: &str| serde_json::to_string(value);
     let mut sorted: Vec<&UnresolvedGroup> = groups.iter().collect();
     sorted.sort_by(|a, b| {
@@ -359,21 +365,21 @@ pub fn place_reference_items(
         } else {
             ReviewStatus::Steward
         };
-        items.push(QueueItem {
-            unit: PLACE_REFERENCE_UNIT,
-            item_id: item_id(PLACE_REFERENCE_UNIT, &subject_code),
+        items.push(HandoffItem {
+            item_id: item_id(ItemKind::PlaceReference.wire(), &subject_code),
             subject_code,
             status,
             evidence_etag: evidence_etag(status, &body),
             candidates_json: body,
             from_snapshot_id: None,
-            to_snapshot_id: None,
+            to_snapshot_id: Some(pin.to_string()),
+            evidence_json: None,
         });
     }
     Ok(items)
 }
 
-/// What the queue reads: the lineage (the parcel unit), then each place reference source.
+/// What the queue reads: the lineage, then each place reference source.
 #[must_use]
 pub fn inputs() -> Vec<&'static str> {
     std::iter::once(LINEAGE_SOURCE.as_str())

@@ -286,7 +286,7 @@ pub fn review_handoff(
         let status: ReviewStatus =
             serde_json::from_value(serde_json::Value::String(status.clone()))?;
         items.push(HandoffItem {
-            item_id: item_id(REVIEW_UNIT, old_code).parse()?,
+            item_id: item_id(REVIEW_UNIT, old_code),
             subject_code: old_code.clone(),
             status,
             evidence_etag: evidence_etag(status, &candidates_json),
@@ -299,6 +299,7 @@ pub fn review_handoff(
     Ok(ReviewHandoff {
         schema_version: HANDOFF_SCHEMA_VERSION.to_owned(),
         unit: REVIEW_UNIT.to_owned(),
+        source: None,
         published_at_utc: now,
         item_count: items.len(),
         items,

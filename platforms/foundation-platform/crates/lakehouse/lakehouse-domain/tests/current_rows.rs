@@ -11,7 +11,7 @@
 use lakehouse_domain::{
     industrial_complex_lakehouse_contracts, CurrentRowsError, LakehouseTableContract,
     CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE, GOLD_COMPLEX_DOCUMENT_FACTS,
-    GOLD_NUMBER_WITHOUT_PLACE, SILVER_INDUSTRIAL_COMPLEXES,
+    SILVER_INDUSTRIAL_COMPLEXES, SILVER_LEGAL_DONG_CODE_CURRENT,
 };
 use serde_json::{json, Map, Value};
 
@@ -111,7 +111,7 @@ fn the_rows_as_of_a_version_are_the_current_rows_of_the_versions_up_to_it() {
         .rows_as_of_sql("t", &["mgmt_key"], "2099'")
         .is_some_and(|sql| sql.contains("vintage <= '2099'''")));
     assert_eq!(
-        GOLD_NUMBER_WITHOUT_PLACE.rows_as_of_sql("t", &["pnu"], "1"),
+        SILVER_LEGAL_DONG_CODE_CURRENT.rows_as_of_sql("t", &["code"], "1"),
         None
     );
 }
@@ -119,10 +119,15 @@ fn the_rows_as_of_a_version_are_the_current_rows_of_the_versions_up_to_it() {
 #[test]
 fn a_table_without_versions_or_with_a_predicate_is_refused_not_guessed() {
     assert_eq!(
-        GOLD_NUMBER_WITHOUT_PLACE.current_rows(&[]),
-        Err(CurrentRowsError::NotVersioned("gold.number_without_place"))
+        SILVER_LEGAL_DONG_CODE_CURRENT.current_rows(&[]),
+        Err(CurrentRowsError::NotVersioned(
+            "silver.legal_dong_code_current"
+        ))
     );
-    assert_eq!(GOLD_NUMBER_WITHOUT_PLACE.current_rows_sql_template(), None);
+    assert_eq!(
+        SILVER_LEGAL_DONG_CODE_CURRENT.current_rows_sql_template(),
+        None
+    );
     // `valid_to_utc IS NULL` is SQL: decoded rows cannot apply it, the SQL rendering does.
     assert_eq!(
         SILVER_INDUSTRIAL_COMPLEXES.current_rows(&[]),

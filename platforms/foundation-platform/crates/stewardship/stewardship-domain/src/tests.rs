@@ -558,12 +558,12 @@ fn a_place_reference_takes_no_link_but_a_note() {
 fn a_place_reference_handoff_names_the_subject_its_evidence_stands_under() {
     use super::handoff::{parse_handoff, HANDOFF_SCHEMA_VERSION};
 
-    let document = |subject: &str, status: &str, evidence: &str| {
+    let list = |source: Option<&str>, subject: &str, status: &str, evidence: &str| {
         let etag = super::status_from_wire(status)
             .map(|s| evidence_etag(s, evidence))
             .unwrap_or_default();
         serde_json::json!({
-            "schema_version": HANDOFF_SCHEMA_VERSION, "unit": "place_reference",
+            "schema_version": HANDOFF_SCHEMA_VERSION, "unit": "place_reference", "source": source,
             "published_at_utc": "2099-09-30T00:00:00Z", "item_count": 1,
             "items": [{"item_id": Uuid::nil(), "subject_code": subject, "status": status,
                        "candidates_json": evidence, "evidence_etag": etag,
@@ -571,8 +571,17 @@ fn a_place_reference_handoff_names_the_subject_its_evidence_stands_under() {
         })
         .to_string()
     };
+    let document = |subject: &str, status: &str, evidence: &str| {
+        list(Some("silver.real_transaction"), subject, status, evidence)
+    };
     let evidence = reference_evidence(REFERENCE);
     assert!(parse_handoff(&document(REFERENCE, "awaiting_data", &evidence)).is_ok());
+    for source in [None, Some("silver.registered_factory")] {
+        assert!(
+            parse_handoff(&list(source, REFERENCE, "awaiting_data", &evidence)).is_err(),
+            "a list of {source:?} holds another source's item"
+        );
+    }
     assert!(
         parse_handoff(&document(REFERENCE, "pending", &evidence)).is_err(),
         "a parcel status"
