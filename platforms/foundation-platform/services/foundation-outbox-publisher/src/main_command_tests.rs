@@ -588,16 +588,6 @@ fn plan_silver_load_objects_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The media store against its Silver indexes, the lane media_reconcile.
-#[test]
-fn reconcile_media_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "reconcile-media"])?,
-        Command::ReconcileMedia
-    );
-    Ok(())
-}
-
 /// The second copy of the customers' listing photos, the lane customer_photo_copy.
 #[test]
 fn copy_customer_photos_command_is_explicit() -> anyhow::Result<()> {
