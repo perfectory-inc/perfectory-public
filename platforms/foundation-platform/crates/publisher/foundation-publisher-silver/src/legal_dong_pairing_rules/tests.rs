@@ -449,6 +449,69 @@ fn two_changes() -> Vec<TableRow> {
     ]
 }
 
+/// A 동 is paired with the 리 of its name the table creates on its last day in the same 시군구, and a 리 with such a 동. A
+/// 리 the table knows only the last day of and one of another 시군구 are nobody's, and a 동 whose lots the official history
+/// moves to two codes is no one's.
+#[test]
+fn a_dong_that_became_a_ri_of_its_name_is_paired() -> anyhow::Result<()> {
+    const DAY: &str = "20990101";
+    let row = |code: &str, name: &str, created: &str, abolished: &str| TableRow {
+        region_cd: code.to_owned(),
+        status: if abolished.is_empty() {
+            "존재"
+        } else {
+            "폐지"
+        }
+        .to_owned(),
+        created_date: created.to_owned(),
+        abolished_date: abolished.to_owned(),
+        full_name: format!("합성도 {name}"),
+        parent_cd: String::new(),
+    };
+    let rows = [
+        row("9999910100", "합성시 가나동", "", DAY),
+        row("9999910200", "합성시 다라동", "", DAY),
+        row("9999910300", "합성시 마바동", "", DAY),
+        row("9999910400", "합성시 자차동", DAY, ""),
+        row("9999910500", "합성시 타파동", "", DAY),
+        row("9999925000", "합성시 새읍", DAY, ""),
+        row("9999925021", "합성시 새읍 가나리", DAY, ""),
+        row("9999925022", "합성시 새읍 타파리", DAY, ""),
+        row("9999931021", "합성시 옛면 다라리", DAY, DAY),
+        row("9999932021", "합성시 남은면 자차리", "", DAY),
+        row("9999831021", "다른군 옛면 마바리", DAY, ""),
+    ];
+    let link = |old: &str, new: &str| (old.to_owned(), new.to_owned(), DAY.to_owned());
+    let links: [OfficialLink; 2] = [
+        link("9999910500100010000", "9999925022100010000"),
+        link("9999910500100020000", "9999925021100020000"),
+    ];
+    let result = pair_changes(
+        &rows,
+        PairingInputs {
+            decided: &[],
+            jibun: &Evidence::Off,
+            official_links: Some(&links),
+            min_share: 0.9,
+            land_tolerance: (0.0, 0.0),
+        },
+    )?;
+    let got: Vec<(&str, &str, &str)> = result
+        .pairs
+        .iter()
+        .map(|pair| (&*pair.old_code, &*pair.new_code, &*pair.source))
+        .collect();
+    let source = "derived:code-go-kr:date+name:20990101";
+    assert_eq!(
+        got,
+        [
+            ("9999910100", "9999925021", source),
+            ("9999932021", "9999910400", source)
+        ]
+    );
+    Ok(())
+}
+
 /// The editions a test's contract holds, each extracted on the tenth of its month.
 fn edition_contract(names: &[&str]) -> Value {
     let editions: serde_json::Map<String, Value> = names

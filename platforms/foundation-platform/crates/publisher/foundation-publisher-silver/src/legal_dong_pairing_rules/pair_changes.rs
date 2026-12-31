@@ -3,8 +3,9 @@
 //! The order is the evidence's strength for what it can see: 0. a pair the change table already
 //! records stands (a derived one official evidence contradicts is withdrawn); 1. date + name;
 //! 2. the official parcel-number history, which decides before 3. the 지번 sets; 4. a 시군구 or
-//! 시도 rolls up from its 동·리. Steps repeat until nothing changes; whatever is left goes on the
-//! review list. The Python docstring of the same name is the long form of every rule here.
+//! 시도 rolls up from its 동·리; 5. date + name between a 동 and a 리. Steps repeat until nothing
+//! changes; whatever is left goes on the review list. The Python docstring of the same name is the
+//! long form of rules 0 to 4.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -1041,6 +1042,83 @@ impl<'a> Pairing<'a> {
         (received, total)
     }
 
+    /// (시군구 before, 시군구 after) of every pair held.
+    fn sigungu_moves(&self) -> BTreeSet<(String, String)> {
+        self.successors
+            .iter()
+            .flat_map(|(old, news)| {
+                news.iter()
+                    .map(move |new| (head(old, 5).to_owned(), head(new, 5).to_owned()))
+            })
+            .collect()
+    }
+
+    /// The date + name rule between a 동 and a 리, for what nothing else settles: {old: new}.
+    ///
+    /// A 동 that becomes a 리 of a 읍, or a 리 that becomes a 동, keeps its name but for that last letter. The movement
+    /// history says so too, but its file comes out weeks after the code table's day.
+    fn renamed_across_levels(&self) -> BTreeMap<String, String> {
+        let taken: BTreeSet<&String> = self.successors.values().flatten().collect();
+        let mapping = self.sigungu_moves();
+        let mut candidates = BTreeMap::new();
+        for old in self.unsettled() {
+            let Some(row) = self.row(&old).filter(|_| self.named(&old)) else {
+                continue;
+            };
+            let name = own_name(row);
+            let (level, name) = match (name.strip_suffix('동'), name.strip_suffix('리')) {
+                (Some(stem), _) if code_level(&old) == "eupmyeondong" => {
+                    ("ri", format!("{stem}리"))
+                }
+                (_, Some(stem)) if code_level(&old) == "ri" => {
+                    ("eupmyeondong", format!("{stem}동"))
+                }
+                _ => continue,
+            };
+            let found: BTreeSet<String> = self
+                .created
+                .get(&(row.abolished_date.as_str(), level, name.as_str()))
+                .into_iter()
+                .flatten()
+                .map(|new| (*new).to_owned())
+                .filter(|new| {
+                    let (before, after) = (head(&old, 5).to_owned(), head(new, 5).to_owned());
+                    !taken.contains(new)
+                        && (before == after || mapping.contains(&(before, after)))
+                        // The table writes the 폐지일 for a 생성일 it does not know.
+                        && self.abolished_date(new) != row.abolished_date
+                        && !self.divided(&old, new)
+                })
+                .collect();
+            candidates.insert(old, found);
+        }
+        one_to_one(&candidates)
+    }
+
+    /// Whether the official rows of `old`'s own change divide it: none moves it whole, and a lot's names a code that is
+    /// not `new`.
+    fn divided(&self, old: &str, new: &str) -> bool {
+        let window = self.change_window(old);
+        let rows: Vec<&(String, String, String)> = self
+            .dated_by_old
+            .get(old)
+            .into_iter()
+            .flatten()
+            .filter(|(_, _, day)| window.contains(day))
+            .collect();
+        rows.iter().all(|(lot, _, _)| !lot.is_empty())
+            && rows.iter().any(|(_, target, _)| target != new)
+    }
+
+    /// Accepts what the date + name rule answers, unless official evidence names another code.
+    fn accept_named(&mut self, old: &str, new: &str, detail: &str) {
+        let source = format!("derived:code-go-kr:date+name:{}", self.abolished_date(old));
+        match self.official_contradiction(old, new) {
+            Some(against) => self.overrule(old, new, &source, against),
+            None => self.accept(old, new, &source, "rule", detail),
+        }
+    }
+
     /// The date + name rule for the codes of `level` no official or code-table pair holds:
     /// {old: (new, detail)}, in its two fixed steps.
     fn date_name_answers(&self, level: &str) -> BTreeMap<String, (String, &'static str)> {
@@ -1084,13 +1162,7 @@ impl<'a> Pairing<'a> {
                 .map(|(old, new)| (old, (new, "sido"))),
         );
         // Step 2: inside the 시군구 mapping the pairs and step 1 give.
-        let mut mapping: BTreeSet<(String, String)> = BTreeSet::new();
-        for (old, news) in &self.successors {
-            mapping.extend(
-                news.iter()
-                    .map(|new| (head(old, 5).to_owned(), head(new, 5).to_owned())),
-            );
-        }
+        let mut mapping = self.sigungu_moves();
         mapping.extend(
             answers
                 .iter()
@@ -1210,12 +1282,7 @@ impl<'a> Pairing<'a> {
                         // Another source names another code: the rule adds no second successor.
                         continue;
                     }
-                    let source =
-                        format!("derived:code-go-kr:date+name:{}", self.abolished_date(&old));
-                    match self.official_contradiction(&old, &new) {
-                        Some(against) => self.overrule(&old, &new, &source, against),
-                        None => self.accept(&old, &new, &source, "rule", detail),
-                    }
+                    self.accept_named(&old, &new, detail);
                 }
             }
             for old in self.unsettled().into_iter().rev() {
@@ -1242,6 +1309,9 @@ impl<'a> Pairing<'a> {
                         );
                     }
                 }
+            }
+            for (old, new) in self.renamed_across_levels() {
+                self.accept_named(&old, &new, "across_levels"); // 5
             }
             if self.result.pairs.len() == before_round {
                 break;
