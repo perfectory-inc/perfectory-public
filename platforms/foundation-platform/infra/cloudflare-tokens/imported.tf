@@ -54,30 +54,6 @@ locals {
         },
       ]
     }
-    "foundation-platform-postgres-recovery-reader-prod" = {
-      id       = "84f242a43c5503073cd9cb63e1f81669"
-      policies = [
-        {
-          effect = "allow"
-          groups = [
-            ["6a018a9f2fc74eb6b293b0c548f38b39", "Workers R2 Storage Bucket Item Read"],
-          ]
-          resources = jsonencode({ "com.cloudflare.edge.r2.bucket.${local.edge.account_id}_default_foundation-platform-postgres-recovery-prod" = "*" })
-        },
-      ]
-    }
-    "foundation-platform-postgres-recovery-writer-prod" = {
-      id       = "337e550e829561626bf3e9e6867def7b"
-      policies = [
-        {
-          effect = "allow"
-          groups = [
-            ["2efd5506f9c8494dacb1fa10a3e7d5b6", "Workers R2 Storage Bucket Item Write"],
-          ]
-          resources = jsonencode({ "com.cloudflare.edge.r2.bucket.${local.edge.account_id}_default_foundation-platform-postgres-recovery-prod" = "*" })
-        },
-      ]
-    }
     "foundation-platform-tile-derivatives-reader-prod" = {
       id       = "998b5d761c393ddbf9a556ff2f7735c4"
       policies = [
