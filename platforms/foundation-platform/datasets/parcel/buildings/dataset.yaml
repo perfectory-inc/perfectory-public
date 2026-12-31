@@ -1,0 +1,190 @@
+# 땅 위의 건물: 건축물대장의 표제부 한 장이 건물 하나다. 호실은 수만 세고, 하나하나는 「호실」 갈래가 말한다.
+title: 건물
+file: slow
+contracts:
+  building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
+  person_name_words: config/person-name-words.contract.json
+reads:
+  titles:
+    table: silver.building_register_title
+    columns:
+      - mgm_bldrgst_pk
+      - register_kind_name_raw
+      - main_or_annex_kind
+      - dong_name_raw
+      - purpose_name_raw
+      - structure_name_raw
+      - building_area_m2
+      - floor_area_m2
+      - ground_floor_count
+      - basement_floor_count
+      - approval_year
+      - approval_date_raw
+      - indoor_mechanical_parking_count
+      - outdoor_mechanical_parking_count
+      - indoor_self_parking_count
+      - outdoor_self_parking_count
+      - building_coverage_ratio
+      - floor_area_ratio
+      - height_m
+      - passenger_elevator_count
+      - emergency_elevator_count
+  # 총괄표제부. 카드가 여럿인 땅도 있어 열쇠를 함께 읽는다.
+  registers:
+    table: silver.building_register_master
+    columns:
+      - mgmt_key
+      - building_area_m2
+      - total_floor_area_m2
+      - parking_count
+      - building_coverage_ratio
+      - floor_area_ratio
+steps:
+  floors:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk]
+      register_floors:
+        table: silver.building_register_floor
+        columns:
+          - mgm_bldrgst_pk
+          - floor_row_id
+          - floor_kind
+          - floor_number
+          - floor_index
+          - floor_display_ko
+          - usage_name_raw
+          - area_m2
+    sql: floors.sql
+    columns:
+      - register_pk
+      - floor_row_id
+      - floor_kind
+      - floor_number
+      - floor_index
+      - floor_display_ko
+      - usage_name_raw
+      - area_m2
+  sewage:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk, purpose_name_raw]
+      register_sewage:
+        table: silver.building_register_sewage_facility
+        columns: [mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube]
+    sql: sewage.sql
+    columns: [register_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube]
+  # 세는 호실은 「호실」 갈래가 내는 호실이다.
+  units:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk]
+      register_units:
+        table: silver.building_register_unit
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - building_mgm_bldrgst_pk
+          - dong_name_raw
+          - unit_label_ko
+          - unit_name_raw
+          - unit_number
+          - floor_kind
+          - floor_number
+          - floor_index
+          - unit_row_id
+          - building_link_method
+          - building_link_source_record_id
+          - building_link_input_sha256
+          - building_link_reason
+          - normalization_application_id
+      areas:
+        table: silver.building_register_unit_area
+        columns: [mgm_bldrgst_pk, area_row_id, area_kind, area_m2, usage_name_raw, structure_name_raw]
+    sql: datasets/parcel/units/units.sql
+    columns: [unit_pk, register_pk, dong_name, ho_name, floor_label, exclusive_area_m2]
+functions:
+  checked_register: datasets/functions/checked_register.sql
+  evidenced_building: datasets/functions/evidenced_building.sql
+  if_unread: datasets/functions/if_unread.sql
+  names_a_person: datasets/functions/names_a_person.sql
+  number_of: datasets/functions/number_of.sql
+  stated_floor_area: datasets/functions/stated_floor_area.sql
+  written_twice: datasets/functions/written_twice.sql
+value:
+  type: object
+  properties:
+    site:
+      title: 땅에 선 건물 모두
+      description: 총괄표제부가 말하고, 그것이 없으면 주건축물의 표제부가 말한다.
+      type: [object, "null"]
+      properties:
+        floor_area_m2:
+          title: 연면적
+          description: 건물마다의 연면적을 더한 것과 다르다. 부속건축물의 넓이는 주건축물의 것에 들어 있다.
+          type: [number, "null"]
+          x-unit: ㎡
+        parking_count: {title: 주차 수, type: [integer, "null"], x-unit: 대}
+        building_coverage_ratio: {title: 건폐율, type: [number, "null"], x-unit: "%"}
+        floor_area_ratio: {title: 용적률, type: [number, "null"], x-unit: "%"}
+    buildings:
+      title: 건물
+      type: array
+      items:
+        type: object
+        properties:
+          register_pk: {title: 관리건축물대장PK, type: string}
+          register_division_name:
+            title: 대장구분
+            description: 일반 또는 집합. 일반건축물에는 호실의 대장이 없다.
+            type: [string, "null"]
+          is_annex: {title: 부속건축물인지, type: boolean}
+          dong_name: {title: 동명칭, description: 사람의 이름으로 읽히는 것은 비운다., type: [string, "null"]}
+          purpose_name: {title: 주용도, type: [string, "null"]}
+          structure_name: {title: 구조, type: [string, "null"]}
+          floor_area_m2: {title: 연면적, type: [number, "null"], x-unit: ㎡}
+          stories: {title: 지상층수, type: [integer, "null"], x-unit: 층}
+          below_ground_floors: {title: 지하층수, type: [integer, "null"], x-unit: 층}
+          built_year: {title: 사용승인한 해, type: [integer, "null"], x-unit: 년}
+          approval_date:
+            title: 사용승인일
+            description: 대장이 날까지 적은 건물에만 있다.
+            type: [string, "null"]
+          height_m: {title: 높이, type: [number, "null"], x-unit: m}
+          passenger_elevator_count: {title: 승용승강기수, type: [integer, "null"], x-unit: 대}
+          emergency_elevator_count: {title: 비상용승강기수, type: [integer, "null"], x-unit: 대}
+          sewage_facilities:
+            title: 오수정화시설
+            description: 공장, 창고, 근린생활시설, 판매시설의 것.
+            type: array
+            items:
+              type: object
+              properties:
+                method_name: {title: 형식, type: [string, "null"]}
+                capacity_persons: {title: 용량(사람 수), type: [number, "null"], x-unit: 명}
+                capacity_m3: {title: 용량(부피), type: [number, "null"], x-unit: ㎥}
+          floors:
+            title: 층별개요
+            description: 아래층부터. 한 층을 용도마다 한 줄씩 적는다.
+            type: array
+            items:
+              type: object
+              properties:
+                floor_kind:
+                  title: 층구분
+                  description: 지상 above_ground, 지하 basement, 옥탑 rooftop, 각층 all_floors, 복수층의 아래와 위 multi_floor_lower·multi_floor_upper.
+                  type: [string, "null"]
+                  enum: [above_ground, basement, rooftop, all_floors, multi_floor_lower, multi_floor_upper, unknown, null]
+                floor_number: {title: 층번호, type: [integer, "null"]}
+                floor_index: {title: 층의 높이, description: 지하는 음수다. 층으로 세지 않는 옥탑과 각층은 비운다., type: [integer, "null"]}
+                floor_display_ko: {title: 층, type: [string, "null"]}
+                usage_name: {title: 용도, type: [string, "null"]}
+                area_m2: {title: 넓이, type: [number, "null"], x-unit: ㎡}
+          unit_count: {title: 호실 수, type: integer, x-unit: 호}
+    unlinked_unit_count:
+      title: 어느 건물인지 모르는 호실 수
+      type: integer
+      x-unit: 호
