@@ -38,6 +38,8 @@ type Call = Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer> | BodyI
 
 async function send(address: string, { body, ...init }: Call, token?: string): Promise<Response> {
   const headers = new Headers(init.headers);
+  // The service is next door, and Next.js makes the answer small for the browser: it need not be done twice.
+  headers.set("accept-encoding", "identity");
   if (token) headers.set("authorization", `Bearer ${token}`);
   const cut = new AbortController();
   const late = setTimeout(

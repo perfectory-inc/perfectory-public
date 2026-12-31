@@ -132,6 +132,7 @@ describe("a call that is let by", () => {
     expect(sent.get("if-match")).toBe('"3"');
     expect(sent.get("idempotency-key")).toBe("key_1");
     expect(sent.get("cookie")).toBeNull();
+    expect(sent.get("accept-encoding")).toBe("identity");
     expect(answer.headers.get("x-request-id")).toBe("req_1");
   });
 

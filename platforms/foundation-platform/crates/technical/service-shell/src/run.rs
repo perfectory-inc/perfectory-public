@@ -19,7 +19,14 @@ use axum::{
 };
 use foundation_shared_kernel::staff_address;
 use tokio::sync::Semaphore;
-use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::{
+    catch_panic::CatchPanicLayer,
+    compression::{
+        predicate::{NotForContentType, Predicate as _, SizeAbove},
+        CompressionLayer, DefaultPredicate,
+    },
+    CompressionLevel,
+};
 
 use crate::{problem::Problem, request::logged};
 
@@ -119,6 +126,21 @@ pub fn log() {
         .init();
 }
 
+/// `router`, its answers made smaller for who can read them so: nothing on the way to a reader does it for an answer that no
+/// one keeps.
+///
+/// The cheapest level, for the servers are small: a list of fifty listings takes a millisecond or two and goes out a
+/// quarter of its size, and the best level would take two to six times as long for a sixth less.
+fn squeezed(router: Router) -> Router {
+    // Under a kilobyte it goes in one packet either way. The first of these leaves out pictures and the answers that come
+    // piece by piece, and the layer itself what is small already (`Content-Encoding`).
+    let worth = DefaultPredicate::new()
+        .and(SizeAbove::new(1024))
+        .and(NotForContentType::const_new("application/pdf"));
+    let layer = CompressionLayer::new().quality(CompressionLevel::Fastest);
+    router.layer(layer.compress_when(worth))
+}
+
 /// Serves `router` at `listen` until the process is asked to stop, then finishes the requests in flight.
 ///
 /// # Errors
@@ -129,7 +151,7 @@ pub async fn serve(listen: &str, router: Router) -> anyhow::Result<()> {
         .await
         .with_context(|| format!("{address} cannot be listened on"))?;
     tracing::info!(%address, "listening");
-    axum::serve(listener, router)
+    axum::serve(listener, squeezed(router))
         .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
         .await?;
     Ok(())
@@ -168,4 +190,98 @@ fn address(listen: &str) -> anyhow::Result<SocketAddr> {
     listen
         .parse()
         .with_context(|| format!("{listen} is not an address to listen on"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+
+    use axum::{
+        body::{Body, Bytes},
+        http::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE},
+    };
+    use futures_util::{future::ready, stream, StreamExt as _};
+    use tower::ServiceExt as _;
+
+    use super::*;
+
+    const NEWS: &[u8] = b"event: message\ndata: {}\n\n";
+
+    /// The answer of `kind` to someone who can read `accepted`: how it was squeezed, and its body.
+    async fn answer(kind: &'static str, accepted: &str) -> anyhow::Result<(Option<String>, Body)> {
+        let routes = Router::new()
+            .route(
+                "/",
+                get(move || async move { ([(CONTENT_TYPE, kind)], list()) }),
+            )
+            .route(
+                "/news",
+                get(|| async {
+                    // The next piece is long in coming.
+                    let first = stream::once(ready(anyhow::Ok(Bytes::from_static(NEWS))));
+                    let news = Body::from_stream(first.chain(stream::pending()));
+                    ([(CONTENT_TYPE, "text/event-stream")], news)
+                }),
+            )
+            .route(
+                "/small-already",
+                get(|| async { ([(CONTENT_ENCODING, "br")], list()) }),
+            );
+        let path = match kind {
+            "news" => "/news",
+            "small already" => "/small-already",
+            _ => "/",
+        };
+        let request = Request::get(path).header(ACCEPT_ENCODING, accepted);
+        let response = squeezed(routes)
+            .oneshot(request.body(Body::empty())?)
+            .await?;
+        let how = response.headers().get(CONTENT_ENCODING);
+        let how = how.map(|how| how.to_str().map(str::to_owned)).transpose()?;
+        Ok((how, response.into_body()))
+    }
+
+    fn list() -> String {
+        r#"{"listing_id":"synthetic"}"#.repeat(1000)
+    }
+
+    async fn whole(body: Body) -> anyhow::Result<Bytes> {
+        Ok(axum::body::to_bytes(body, usize::MAX).await?)
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_squeezed_for_who_can_read_it_so() -> anyhow::Result<()> {
+        let (how, body) = answer("application/json", "gzip, deflate, br").await?;
+        assert_eq!(how.as_deref(), Some("gzip"));
+        let body = whole(body).await?;
+        assert!(body.len() * 10 < list().len());
+        let mut read = String::new();
+        flate2::read::GzDecoder::new(&body[..]).read_to_string(&mut read)?;
+        assert_eq!(read, list());
+        let (how, _) = answer("application/json", "gzip, br, zstd").await?;
+        assert_eq!(how.as_deref(), Some("zstd"));
+
+        // Who did not say so, and what is small already.
+        for (kind, accepted, how) in [
+            ("application/json", "identity", None),
+            ("image/jpeg", "gzip", None),
+            ("application/pdf", "gzip", None),
+            ("small already", "gzip", Some("br")),
+        ] {
+            let (squeezed, body) = answer(kind, accepted).await?;
+            assert_eq!(squeezed.as_deref(), how, "{kind}");
+            assert_eq!(whole(body).await?, list(), "{kind}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn news_comes_piece_by_piece() -> anyhow::Result<()> {
+        let (how, body) = answer("news", "gzip, br, zstd").await?;
+        assert_eq!(how, None);
+        let mut pieces = body.into_data_stream();
+        let first = tokio::time::timeout(Duration::from_secs(5), pieces.next());
+        assert_eq!(first.await?.context("no piece")??, NEWS);
+        Ok(())
+    }
 }
