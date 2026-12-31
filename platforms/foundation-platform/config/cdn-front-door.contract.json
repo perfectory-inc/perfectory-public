@@ -29,6 +29,8 @@
     "api": {
       "public_hostname": "api.perfectory.io",
       "default_door": "api",
+      "http": "https-only",
+      "http_reason": "The API is called over https alone; http answers 403. A front of pages names none and redirects, as a person types an address without its scheme.",
       "reason": "One public address for the platform (owner 2026-12-22): the API at /v1/, the data files and the tiles under /v1/ beside it, the photos at /media/ and /cdn-cgi/image/ (Cloudflare's transformation answers only at the root). The login (id.perfectory.io) stays its own host, as identity providers are."
     },
     "gongzzang": {
