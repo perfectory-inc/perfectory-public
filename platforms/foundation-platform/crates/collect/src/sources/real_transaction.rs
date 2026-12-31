@@ -210,7 +210,11 @@ impl Source for Kind {
                     .await?;
             }
             // Each 시군구's pages held the count the provider gave, this time or when they landed.
-            let held = out.month_lines(&task.0).await?;
+            // One that does not read back lands again: the answers in hand cost more than the comparison saves.
+            let held = out.month_lines(&task.0).await.unwrap_or_else(|error| {
+                tracing::warn!(error = %format!("{error:#}"), "the held month does not read back");
+                None
+            });
             if held.is_some_and(|held| say_the_same(&held, &lines)) {
                 let (day, at) = (kst_date(out.at).to_string(), out.at);
                 out.seen.note(&same_of(&task.0), &day, at).await?;

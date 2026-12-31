@@ -19,8 +19,8 @@ use serde_json::{json, Value as JsonValue};
 use crate::{
     http::files_client,
     media_store::{
-        spool_response, store_spooled_received, store_spooled_shown, MediaStore, SourceMedia,
-        Stored, StoredMedia,
+        spool_response, store_spooled_received, store_spooled_shown, MediaStore, Stored,
+        StoredMedia,
     },
     seen::Seen,
     spec::{MediaRules, Spec},
@@ -43,23 +43,20 @@ pub fn told_files(line: &JsonValue) -> impl Iterator<Item = (String, String)> + 
     files.map(|(url, facts)| (file_of(url), facts.to_string()))
 }
 
-/// The file `seen` holds of `url`.
+/// The file `seen` holds of `url`, when its size tells its content: a raster no screen reads (kept beside its display
+/// master) has the size of every picture as wide and high.
 fn held(seen: &Seen, url: &str) -> Option<StoredMedia> {
     let facts: JsonValue = serde_json::from_str(seen.get(&file_of(url))?).ok()?;
+    if facts["source_sha256"].is_string() {
+        return None;
+    }
     let text = |name: &str| facts[name].as_str().map(str::to_owned);
     Some(StoredMedia {
         sha256: text("sha256")?,
         media_format: text("media_format")?,
         size_bytes: facts["size_bytes"].as_u64()?,
         longest_px: None,
-        source: match text("source_sha256") {
-            Some(sha256) => Some(SourceMedia {
-                sha256,
-                media_format: text("source_media_format")?,
-                size_bytes: facts["source_size_bytes"].as_u64()?,
-            }),
-            None => None,
-        },
+        source: None,
     })
 }
 
@@ -281,15 +278,10 @@ impl Media {
         if response.content_length().is_some_and(|bytes| bytes > cap) {
             return Ok(Stored::Oversize);
         }
+        // Told before the body is read: dropping the response leaves it unread.
+        let held = held.filter(|held| response.content_length() == Some(held.size_bytes));
         if let Some(held) = held {
-            let received = held
-                .source
-                .as_ref()
-                .map_or(held.size_bytes, |of| of.size_bytes);
-            // Told before the body is read: dropping the response leaves it unread.
-            if response.content_length() == Some(received) {
-                return Ok(Stored::Deduplicated(held));
-            }
+            return Ok(Stored::Deduplicated(held));
         }
         let spooled = spool_response(response, cap).await?;
         // What no signature names is an error page of the provider's, not a file.

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
+use image::ImageFormat;
 use serde_json::{json, Value};
 use wiremock::{
     matchers::{method, path},
@@ -27,10 +28,10 @@ fn round(item: &str, condition: i64, changed: &str, ends: &str) -> Value {
     json!({"cltrMngNo": item, "pbctCdtnNo": condition, "mdfcnDt": changed, "cltrBidEndDt": ends})
 }
 
-fn png(side: u32) -> Vec<u8> {
+fn picture(side: u32, format: ImageFormat) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_luma8(side, side)
-        .write_to(&mut out, image::ImageFormat::Png)
+        .write_to(&mut out, format)
         .unwrap();
     out.into_inner()
 }
@@ -51,12 +52,13 @@ impl Provider {
                 return ResponseTemplate::new(503)
             }
             "dnldFile.do" => {
-                let side = match get("downloadImageKind") {
-                    "THNL_NM" => 100,
-                    "PAPER" => 200,
-                    _ => 300,
+                let (side, format) = match get("downloadImageKind") {
+                    "THNL_NM" => (100, ImageFormat::Png),
+                    "PAPER" => (200, ImageFormat::Png),
+                    "MAP" => (300, ImageFormat::Bmp),
+                    _ => (300, ImageFormat::Png),
                 };
-                let file = [&png(side), self.tail.as_bytes()].concat();
+                let file = [&picture(side, format), self.tail.as_bytes()].concat();
                 return ResponseTemplate::new(200).set_body_bytes(file);
             }
             _ if get("serviceKey") != "the-key" || get("resultType") != "json" => {
@@ -323,10 +325,12 @@ async fn a_file_whose_address_announces_the_held_size_is_not_received_again() ->
                 .collect::<Vec<_>>(),
         );
     }
-    // The photo, its original, the appraisal and the map.
-    assert_eq!(files[0].len(), 4);
-    assert_eq!(files[1], files[0]);
-    assert!(files[2].iter().zip(&files[0]).all(|(new, old)| new != old));
+    // The photo, its original, the appraisal and the map: a bitmap, whose size tells only how wide and high it is.
+    let received = |day: usize| {
+        let pairs = files[day].iter().zip(&files[day - 1]);
+        pairs.filter(|(new, old)| new != old).count()
+    };
+    assert_eq!([files[0].len(), received(1), received(2)], [4, 1, 4]);
     Ok(())
 }
 
