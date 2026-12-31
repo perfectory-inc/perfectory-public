@@ -99,3 +99,5 @@ service-identity-infrastructure = { path = "crates/service-identity/service-iden
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+# A number that no longer fits stops the work instead of wrapping to a wrong one.
+overflow-checks = true
