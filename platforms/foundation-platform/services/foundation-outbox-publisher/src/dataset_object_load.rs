@@ -84,6 +84,7 @@ const COURT: ObjectLane = ObjectLane {
         "silver/court-auction-case",
         "silver/court-auction-related-case",
         "silver/court-auction-case-property",
+        "silver/court-auction-case-schedule",
         "silver/court-auction-case-party",
         "silver/court-auction-survey",
         "silver/court-auction-survey-property",
