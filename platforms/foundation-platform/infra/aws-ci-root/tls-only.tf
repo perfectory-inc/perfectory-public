@@ -10,6 +10,7 @@ locals {
     local.contract.customer_photos.copy_bucket,
     local.contract.member_api.inquiry.bucket,
     local.contract.member_api.papers.bucket,
+    local.warehouse.bucket,
   ])
 }
 
@@ -36,8 +37,8 @@ resource "aws_s3_bucket_policy" "tls_only" {
   for_each = local.tls_only_buckets
   bucket   = each.value
   policy   = data.aws_iam_policy_document.tls_only[each.value].json
-  # The one of these buckets this layer makes itself (below); the others stand already.
-  depends_on = [aws_s3_bucket_public_access_block.member_papers]
+  # Those of these buckets this layer makes itself (below, tables.tf); the others stand already.
+  depends_on = [aws_s3_bucket_public_access_block.member_papers, aws_s3_bucket_public_access_block.tables]
 }
 
 # A new bucket is made here, before the stack that uses it (infra/aws): that stack's apply may set no policy, and this one

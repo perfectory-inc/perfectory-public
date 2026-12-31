@@ -22,7 +22,11 @@ OWN_POLICY = {
 def value(expression: str, directory: Path):
     """The contract value `local.x.y.z` names, through the locals that name another (`local.inquiry.bucket`)."""
     _, name, *keys = expression.removeprefix("${").removesuffix("}").split(".")
-    node = contract() if name == "contract" else value(aws_stack.stack(directory)["locals"][name], directory)
+    if name == "contract":
+        node = contract()
+    else:
+        held = aws_stack.stack(directory)["locals"][name]
+        node = aws_stack.of_a_contract(held, directory) or value(held, directory)
     for key in keys:
         node = node[key]
     return node
@@ -50,6 +54,22 @@ class TlsOnly(unittest.TestCase):
         self.assertEqual((read["actions"], read["principals"]), (["s3:GetObject"], [{"type": "Service", "identifiers": ["cloudfront.amazonaws.com"]}]))
         self.assertEqual(read["condition"], [{"test": "ArnLike", "variable": "aws:SourceArn", "values": ["arn:aws:cloudfront::${local.account}:distribution/*"]}])
         block = body("aws_s3_bucket_public_access_block.kept_static", ROOT_STACK)
+        self.assertEqual({value for key, value in block.items() if key != "bucket"}, {True})
+
+    def test_a_merged_change_never_takes_the_tables_away(self) -> None:
+        ci, lanes = (statements(f"data.aws_iam_policy_document.{name}", ROOT_STACK) for name in ("keep", "keep_workloads"))
+        guard = ci["TheTablesHomeStaysAsMade"]
+        self.assertEqual((guard["effect"], guard["resources"], "condition" in guard), ("Deny", ["${local.keep_tables}*", "arn:aws:glue:${local.region}:${local.account}:database/*", "arn:aws:glue:${local.region}:${local.account}:table/*"], False))
+        self.assertEqual(set(guard["actions"]), {"glue:*Delete*", "glue:Update*", "s3:Delete*", "s3:PutBucket*", "s3:PutLifecycleConfiguration"})
+        # A lane deletes a file of its tables, and never the version that brings it back nor the database that names them all.
+        kept = lanes["KeptVersionsStay"]
+        self.assertIn("${local.keep_tables}*", kept["resources"])
+        self.assertLessEqual({"glue:DeleteDatabase", "glue:UpdateDatabase", "s3:DeleteObjectVersion"}, set(kept["actions"]))
+        self.assertIn("arn:aws:glue:${local.region}:${local.account}:database/*", kept["resources"])
+        self.assertFalse({"glue:UpdateTable", "glue:DeleteTable"} & set(kept["actions"]))
+        self.assertNotIn("s3:DeleteObject", kept["actions"])
+        self.assertIn("glue:PutResourcePolicy", contract()["ci"]["sharing"])
+        block = body("aws_s3_bucket_public_access_block.tables", ROOT_STACK)
         self.assertEqual({value for key, value in block.items() if key != "bucket"}, {True})
 
 

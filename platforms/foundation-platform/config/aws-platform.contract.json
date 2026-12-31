@@ -215,6 +215,7 @@
       "backup:PutBackupVaultSharingPolicy",
       "ecr:SetRepositoryPolicy",
       "events:PutPermission",
+      "glue:PutResourcePolicy",
       "lambda:AddLayerVersionPermission",
       "lambda:UpdateFunctionUrlConfig",
       "rds:ModifyDBClusterSnapshotAttribute",
