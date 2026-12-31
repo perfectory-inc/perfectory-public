@@ -8,7 +8,7 @@
       "type": "silver_table",
       "title": "건축물대장 공동주택가격",
       "description": "헤더 없는 원천을 레이아웃 계약과 스트리밍으로 변환하는 코드 경로가 있다. 운영 적재량·조인율은 실행 증거로 확인한다.",
-      "status": "implemented",
+      "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
@@ -21,7 +21,7 @@
       "from": "source-building-hub-bulk",
       "to": "silver-building-register-apartment-price",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "export-building-register-apartment-price-silver-handoff",
         "run-silver-refresh"
@@ -36,7 +36,7 @@
       "from": "silver-legal-dong-code-change",
       "to": "silver-building-register-apartment-price",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
@@ -46,7 +46,7 @@
       "from": "silver-sigungu-crosswalk",
       "to": "silver-building-register-apartment-price",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],
@@ -56,7 +56,7 @@
       "from": "silver-legal-dong-code",
       "to": "silver-building-register-apartment-price",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "partial",
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
       ],

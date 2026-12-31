@@ -790,13 +790,13 @@ fn a_release_that_lost_ordinary_land_parcels_is_refused_before_it_is_staged() ->
     Ok(())
 }
 
-/// `name` holding `rows` of the unit prices (the unit, the reference date, the price, the vintage).
+/// `name` holding `rows` of the apartment prices (the unit, the reference date, the price, the vintage).
 fn prices(stage: &DuckDbParquetStage, name: &str, rows: &str) -> anyhow::Result<()> {
-    let columns = unit_prices()?
+    let columns = apartment_prices()?
         .columns
         .iter()
         .map(|column| match column.name {
-            "mgm_bldrgst_pk" | "base_date" | "price_won" | "vintage" => {
+            "mgmt_key" | "base_date" | "price_won" | "vintage" => {
                 format!("v.{}", column.name)
             }
             "ingested_at_utc" => "to_timestamp(4070908800) AS ingested_at_utc".to_owned(),
@@ -807,18 +807,18 @@ fn prices(stage: &DuckDbParquetStage, name: &str, rows: &str) -> anyhow::Result<
         .join(", ");
     stage.connection().execute_batch(&format!(
         "CREATE OR REPLACE TABLE {name} AS SELECT {columns} FROM ({rows}) \
-         v(mgm_bldrgst_pk, base_date, price_won, vintage)"
+         v(mgmt_key, base_date, price_won, vintage)"
     ))?;
     Ok(())
 }
 
-fn unit_prices() -> anyhow::Result<&'static LakehouseTableContract> {
+fn apartment_prices() -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(
-        lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE
+        lakehouse_domain::SILVER_BUILDING_REGISTER_APARTMENT_PRICE
             .table_name
             .as_str(),
     )
-    .context("the unit prices table")
+    .context("the apartment prices table")
 }
 
 #[test]
@@ -826,12 +826,9 @@ fn a_release_that_shortens_too_many_histories_is_refused_and_rewritten_records_a
 ) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let contract = unit_prices()?;
-    let rule = CompareRule::of(
-        contract,
-        &crate::unit_official_price_stage::CONTENT.map(str::to_owned),
-    )?;
-    assert_eq!(rule.key, ["mgm_bldrgst_pk", "base_date"]);
+    let contract = apartment_prices()?;
+    let rule = CompareRule::of(contract, &["pnu", "price_won"].map(str::to_owned))?;
+    assert_eq!(rule.key, ["mgmt_key", "base_date"]);
     // Two compare buckets of 1,000 units with two records each.
     let held = "SELECT p || '-' || i, d, 100, '209901' FROM (VALUES ('98'), ('99')) a(p), \
                 range(1000) t(i), (VALUES ('20970101'), ('20980101')) b(d)";

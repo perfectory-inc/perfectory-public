@@ -160,18 +160,6 @@ fn lineage_steward_fold_commands_are_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn exclusive_unit_streaming_export_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-building-register-exclusive-unit-silver-handoff"
-        ])?,
-        Command::ExportBuildingRegisterExclusiveUnitSilverHandoff
-    );
-    Ok(())
-}
-
-#[test]
 fn permit_basis_streaming_export_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([

@@ -120,7 +120,6 @@ mod scoring_pairs_export;
 mod served_handoff;
 mod shapefile_polygon_reader;
 mod tile_assets;
-mod unit_official_price_versions_build;
 mod zoning_handoff_export;
 
 const TOKIO_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
@@ -174,8 +173,6 @@ enum Command {
     RunSilverRefresh,
     #[command(name = "export-building-register-apartment-price-silver-handoff")]
     ExportBuildingRegisterApartmentPriceSilverHandoff,
-    #[command(name = "export-building-register-exclusive-unit-silver-handoff")]
-    ExportBuildingRegisterExclusiveUnitSilverHandoff,
     #[command(name = "export-building-permit-basis-outline-silver-handoff")]
     ExportBuildingPermitBasisOutlineSilverHandoff,
     #[command(name = "export-housing-permit-basis-outline-silver-handoff")]
@@ -295,8 +292,6 @@ enum Command {
     SyncFactoryPoints,
     #[command(name = "init-search-serving")]
     InitSearchServing,
-    #[command(name = "build-unit-official-price-versions")]
-    BuildUnitOfficialPriceVersions,
     #[command(name = "export-legal-dong-steward-decisions")]
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
@@ -547,9 +542,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportIndustrialComplexGoldProfiles => {
             Box::pin(industrial_complex_gold_profile_export::run())
         }
-        Command::ExportBuildingRegisterExclusiveUnitSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::EXCLUSIVE_UNIT.run())
-        }
         Command::ExportBuildingPermitBasisOutlineSilverHandoff => {
             Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_BASIS.run())
         }
@@ -667,9 +659,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),
-        Command::BuildUnitOfficialPriceVersions => {
-            Box::pin(unit_official_price_versions_build::run())
-        }
         Command::ExportLegalDongStewardDecisions => {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }

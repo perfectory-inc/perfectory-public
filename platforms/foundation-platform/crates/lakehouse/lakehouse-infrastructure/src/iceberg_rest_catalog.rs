@@ -864,10 +864,9 @@ impl IcebergRestCatalog {
         }))
     }
 
-    /// What orders a table's loads (`lakehouse_ingest.read_ingested_objects` and the snapshots
-    /// `unit_official_price.batch_commit_order` reads): every load identity `main` records with the
-    /// snapshot that appended it (its lineage's summaries, oldest first, then the durable copy), `main`'s
-    /// head, and every snapshot the metadata holds with its parent and commit instant.
+    /// What orders a table's loads: every load identity `main` records with the snapshot that appended
+    /// it (its lineage's summaries, oldest first, then the durable copy), `main`'s head, and every
+    /// snapshot the metadata holds with its parent and commit instant.
     ///
     /// Returns `Ok(None)` when the table does not exist.
     ///
