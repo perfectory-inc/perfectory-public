@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 
 DASH, MASK = "‐‑–—―−－~-", "*xX●○◯〇＊•·#"
 NUMBER = re.compile(rf"(?<![\d{DASH}])(\d\d)(\d\d)(\d\d)\s?[{DASH}]\s?(\d{{7}}(?!\d)|[1-8]?\s?[{MASK}])")
@@ -55,9 +55,16 @@ AT_HOME = re.compile(
 OWNERS = re.compile(
     r"소유자.{0,8}주소|주소.{0,4}성명(?!상호)|성명주소|토지(?:등의)?세목|토지조서|물건조서|소유자(?:명부|조서)|관계인의성명"
 )
+ADDRESSES = re.compile(r"(?:성명|이름|소유자|공유자|권리자|대상자|점유자|수령인).{0,12}(?<!이메일)(?<!인터넷)주소|주소.{0,4}(?:성명|이름|소유자)(?!상호)")
+OF_A_COMPANY = re.compile(r"㈜|\(주\)|주식회사|유한회사|법인|조합|공사|공단|은행|금고|대표|회사|사무소|시청|군청|구청")
+HOME_BY_ROAD = re.compile(rf"(?={_HOME})[^\n]*?(?:[로길]\s*\d+|\d\s*호|아파트|빌라)")
 _NAME = rf"[ \t\n]+([{_SURNAMES}][가-힣]{{1,3}})(?![가-힣])"
 AFTER_A_HOME = re.compile(rf"{_HOME}[^\n]{{0,60}}?[\d)호지]{_NAME}")
 AFTER_A_UNIT = re.compile(rf"\d동\s*\d+호[^\n가-힣]{{0,3}}(?:\([^\n)]{{0,40}}\))?{_NAME}")
+# The rules above look for the common ones; what a model already takes for a name may start with a rarer one too.
+_RARER_SURNAMES = "갈감경공국금기단맹명모목반복빈사소승시어연예왕용은음좌편팽표피"
+# A lot, and no day, sum or unit.
+_LOT = r"\s*(?:산\s*)?\d{1,4}(?:\s?-\s?\d{1,4})?(?![\d,.\-]|\s?[호동층세㎡%])"
 # How far above and below its line a day's column of names is looked for.
 NEAR_LINES = 3
 
@@ -94,17 +101,60 @@ def beside_a_name(text: str) -> bool:
     return False
 
 
+def may_be_called(word: str) -> bool:
+    """Whether a word is one that a Korean name may be: a surname and as much again, or two of them."""
+    name = re.sub(r"\s+", "", word)
+    return re.fullmatch("[가-힣]{2,5}", name) is not None and name[0] in _SURNAMES + _RARER_SURNAMES
+
+
+def is_a_place(name: str, text: str) -> bool:
+    """Whether a name is one of a place: no one's ends as a town's does, and a village's has a lot after it wherever it stands,
+    one of them such as no other number is."""
+    said = r"\s*".join(map(re.escape, name))
+    return name[-1] in "읍면" or (
+        name[-1] in "동리로길" and re.search(rf"{said}\s*(?:산\s*\d|\d+\s?-\s?\d)", text) is not None and re.search(rf"{said}(?!{_LOT})", text) is None
+    )
+
+
+def in_a_register(text: str) -> bool:
+    """A register writes a person's home under who holds a right."""
+    return HOLDERS.search(text) is not None and AT_HOME.search(text) is not None
+
+
 def at_home(text: str) -> bool:
-    """A person's name with their home: under it, as a register writes who holds a right, or before it, as a notice lists
-    whose the land is. A company's address and the property's own are not a home, and one word after the property's own is
-    no name: two are."""
+    """Whether a text that is not read surely may tell a person's home: under their name, as a register writes who holds a
+    right, or before it, as a notice lists whose the land is. A company's address and the property's own are not a home, and
+    one word after the property's own is no name: two are."""
     return (
-        HOLDERS.search(text) is not None
-        and AT_HOME.search(text) is not None
+        in_a_register(text)
         or OWNERS.search(re.sub(r"[^가-힣]", "", text)) is not None
         or AFTER_A_UNIT.search(text) is not None
         or len(set(AFTER_A_HOME.findall(text))) > 1
     )
+
+
+def may_have_an_address(text: str) -> bool:
+    return re.search(_HOME, text) is not None or ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) is not None
+
+
+def lists_homes(text: str) -> bool:
+    """A list with a column of names and one of addresses, and two of them that are of a road or a unit."""
+    return ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) is not None and len(HOME_BY_ROAD.findall(text)) > 1
+
+
+def lives_at(names: Collection[str], text: str) -> bool:
+    """Whether one of the people the page names stands with their home: on their line, after them or, by its road or its unit,
+    before them. Land is told by its lot, and whose it is may be shown. A list with a column of addresses is of homes."""
+    if len(names) > 1 and ADDRESSES.search(re.sub(r"[^가-힣]", "", text)):
+        return True
+    for line in text.split("\n"):
+        if OF_A_COMPANY.search(re.sub(r"\s", "", line)):
+            continue
+        for name in names:
+            for found in re.finditer(r"\s*".join(map(re.escape, name)), line):
+                if re.search(_HOME, line[found.end() :]) or HOME_BY_ROAD.search(line[: found.start()]):
+                    return True
+    return False
 
 
 def _days(line: str) -> Iterator[int]:

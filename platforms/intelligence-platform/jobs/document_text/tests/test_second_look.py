@@ -6,63 +6,97 @@ from unittest import mock
 from document_text import second_look
 
 
-def found(text, *words, of=second_look.names_someone):
-    """What `of` says of a text whose model finds `words`."""
-    with mock.patch.object(second_look, "_reader", return_value=lambda _: list(words)):
-        return of(text)
-
-
-def listed(text, *words):
-    return found(text, *((word, 0.99) for word in words), of=second_look.lists_people)
+def told(text, *names, of_a_notice=False):
+    """What is said of a text whose model is sure of `names`."""
+    with mock.patch.object(second_look, "_reader", return_value=lambda _: [(name, 0.99) for name in names]):
+        return second_look.tells_of_a_life(text, of_a_notice)
 
 
 class SecondLookTest(unittest.TestCase):
-    def test_a_page_with_a_name_it_is_sure_of_is_closed(self):
-        self.assertTrue(found("101호 홍길동 45.20 12,000,000", ("홍길동", 0.98)))
-        self.assertTrue(found("101호 NGUYEN VAN AN 45.20", ("NGUYEN VAN AN", 0.8)))
-        self.assertFalse(found("본건은 석우리 인근에 위치함.", ("석우", 0.4)))
-        self.assertFalse(found("본건은 석우리 인근에 위치함."))
-        # One letter, a number or a mark is no name.
-        self.assertFalse(found("가 1 -", ("가", 0.99), ("1 -", 0.99)))
+    def test_a_name_alone_may_be_shown(self):
+        for text in ("소유자 홍길동", "현재 홍길동씨가 101호를 창고로 이용하고 있음.", "101호 관리인 홍길동과 면담함.", "공유자 홍길동 지분 2분의 1"):
+            self.assertFalse(told(text, "홍길동"), text)
+        for text in (
+            "연번 지번 지목 면적 소유자\n1 999-1 전 1,234 홍길동\n2 999-2 답 567 임꺽정",
+            "소재지 면적 권리자\n합성시 합성동 99-9 1,234 홍길동\n합성시 합성동 99-8 567 임꺽정",
+            "연번 성명 물건 보상액(원)\n1 홍길동 창고 9,000,000\n2 임꺽정 과수 8,000,000",
+        ):
+            self.assertFalse(told(text, "홍길동", "임꺽정", of_a_notice=True), text)
 
-    def test_who_signs_by_their_office_is_not_a_tenant(self):
-        for text in ("감정평가사 홍 길 동 (인)", "감정평가사: 홍길동", "홍길동 감정평가사"):
-            self.assertFalse(found(text, ("홍길동", 0.99)), text)
-        self.assertTrue(found("감정평가사 임꺽정, 101호 홍길동", ("홍길동", 0.99)))
-        self.assertFalse(found("감정평가사\n홍 길 동", ("홍 길 동", 0.99)))
-        self.assertTrue(found("101호 임꺽정\n감정평가사 홍길동", ("임꺽정", 0.99), ("홍길동", 0.99)))
-        self.assertFalse(found("감정평가사\n\n홍 길 동 (인)", ("홍 길 동", 0.99)))
+    def test_what_someone_pays_for_a_place_is_theirs(self):
+        for text in ("호수 성명 보 증 금 월세\n101호 홍길동 12,000,000 500,000", "2층 홍길동 월세 500,000원", "이용자 차임\n홍길동 500,000", "상호 대표 임대료\n가상 홍길동 500,000"):
+            self.assertTrue(told(text, "홍길동"), text)
+            self.assertFalse(told(text), "no name")
+        # A table that goes on from the page before has no word for its sums. A notice's are of land.
+        rows = "101호 홍길동 45.20 12,000,000 500,000\n102호 가상상사 45.20 12,000,000 500,000"
+        self.assertTrue(told(rows, "홍길동"))
+        self.assertFalse(told(rows, "홍길동", of_a_notice=True))
+        self.assertFalse(told("소유자 홍길동\n대지 45.20 12,000,000 500,000", "홍길동"))
+        # A bid's deposit is no rent, and a lease's in a notice is.
+        self.assertFalse(told("입찰보증금은 입찰금액의 10% 이상. 담당자 홍길동, 문의 임꺽정", "홍길동", "임꺽정", of_a_notice=True))
+        self.assertTrue(told("임차인 홍길동 임대차보증금 12,000,000원", "홍길동", of_a_notice=True))
+
+    def test_a_home_is_theirs_and_land_is_not(self):
+        for text in (
+            "연번 성명 주소\n1 홍길동 합성시 합성로 12",
+            "9 합성동 999-9 답 99 홍 길 동 합성시 합성동 12-3",
+            "합성시 합성로 12 홍길동",
+            "전입세대 홍길동 2099.01.02",
+            "홍길동이 거주하고 있음",
+            "권리자 및 기타사항\n채무자 김합성\n 경기도 합성시 합성동 99, 999동 999호",
+        ):
+            self.assertTrue(told(text, "홍길동", "홍 길 동", of_a_notice=True), text)
+            self.assertTrue(told(text, "홍길동", "홍 길 동"), text)
+        self.assertTrue(told("성 명 주 소\n홍길동 임꺽정", "홍길동", "임꺽정"))
+        for text in ("㈜가상 대표 홍길동 합성시 합성로 12", "담당자 홍길동 합성시 합성로 12", "예금주 홍길동"):
+            self.assertFalse(told(text, "홍길동", of_a_notice=True), text)
+
+    def test_a_family_is_theirs(self):
+        for text in ("세대주 홍길동", "소유자의 자 홍길동이 무상으로 사용함.", "홍길동의 배우자", "상속인 홍길동"):
+            self.assertTrue(told(text, "홍길동"), text)
+        for text in ("소유자 홍길동, 다세대주택", "홍길동 운동장 남측", "학교법에 의거 주무관청 홍길동", "문의 처 홍길동"):
+            self.assertFalse(told(text, "홍길동"), text)
+
+    def test_who_answers_for_a_page_is_not_of_it(self):
+        signed = "보증금 및 월세의 시세를 참고함.\n감정평가사 홍 길 동 (인)"
+        self.assertFalse(told(signed, "홍 길 동"))
+        self.assertFalse(told("보증금 시세\n감정평가사\n\n홍 길 동 (인)", "홍 길 동"))
         # An office at the end of one line is not of the name that starts the next, nor of the same name elsewhere.
-        self.assertTrue(found("홍길동 감정평가사\n임꺽정 101호", ("홍길동", 0.99), ("임꺽정", 0.99)))
-        self.assertTrue(found("감정평가사 홍길동\n101호 홍길동", ("홍길동", 0.99)))
-        self.assertTrue(found("감정평가사 홍길\n동", ("홍길\n동", 0.99)))
-        # The head of a shop is a person of it, and what the shop does is no office.
-        self.assertTrue(found("101호 홍길동 법무사", ("홍길동", 0.99)))
-        self.assertTrue(found("대표자 홍길동", ("홍길동", 0.99)))
+        self.assertTrue(told("보증금\n홍길동 감정평가사\n임꺽정 101호", "홍길동", "임꺽정"))
+        self.assertTrue(told(signed + "\n101호 홍길동", "홍길동"))
+        # A company's head and an office's clerk, of a notice alone; whoever is listed under them is not theirs.
+        heads = "회사명 대 표 자 월세\n가상 홍길동\n모의 임꺽정"
+        self.assertFalse(told(heads, "홍길동", "임꺽정", of_a_notice=True))
+        self.assertTrue(told(heads, "홍길동", "임꺽정"))
+        self.assertTrue(told(heads + "\n연번 성 명 금액\n1 성춘향 1,000", "홍길동", "성춘향", of_a_notice=True))
+        for head in ("대표소유자", "공유자 대표 성명", "대표 연락처", "회사 대표전화 02-0000-0000", "상호 대표번호"):
+            self.assertTrue(told(head + " 월세\n가상 홍길동", "홍길동", of_a_notice=True), head)
 
-    def test_a_notice_that_lists_people_is_closed(self):
-        self.assertTrue(listed("연번 성명 금액\n1 홍길동 1,000\n2 임꺽정 2,000", "홍길동", "임꺽정"))
-        self.assertTrue(listed("연번 성명 금액\n1 홍 길 동 1,000\n2 임꺽정 2,000", "홍 길 동", "임꺽정"))
-        with mock.patch.object(second_look, "_reader", return_value=lambda _: [("홍길동", 0.99), ("임꺽정", 0.99)]):
-            self.assertFalse(second_look.lists_people("1 홍길동\n2 임꺽정", 3))
-        # The mayor's name, and places, companies and one word read twice are no list.
-        self.assertFalse(listed("합성시장 홍길동", "홍길동"))
-        self.assertFalse(listed("합성시 모의군 고시 (주)가상건설 홍길동", "합성시", "모의군", "가상건설", "홍길동"))
-        self.assertFalse(listed("신가상 신가상장동력", "신가상", "신가상장동력"))
-        # Nor are the heads of the companies that develop it.
-        heads = "회사명 대 표 자\n가상 홍길동\n모의 임꺽정"
-        self.assertFalse(listed(heads, "홍길동", "임꺽정"))
-        self.assertTrue(listed("대표전화 02-0000-0000\n가상 홍길동\n모의 임꺽정", "홍길동", "임꺽정"))
-        for head in ("대표소유자", "공유자 대표 성명", "공유자 대표자", "대표 연락처", "회사 대표전화 02-0000-0000", "상호 대표번호"):
-            self.assertTrue(listed(head + "\n가상 홍길동\n모의 임꺽정", "홍길동", "임꺽정"), head)
-        # Others may be listed under them, or before.
-        others = "연번 성 명 금액\n1 성춘향 1,000\n2 이몽룡 2,000"
-        for text in (heads + "\n" + others, others + "\n" + heads):
-            self.assertTrue(listed(text, "홍길동", "임꺽정", "성춘향", "이몽룡"), text)
+    def test_what_the_model_is_not_sure_of_or_is_no_word_is_no_name(self):
+        for word, sure in (("홍길동", 0.4), ("가", 0.99), ("1 -", 0.99), ("가상건설", 0.99), ("버스정류장", 0.9)):
+            with mock.patch.object(second_look, "_reader", return_value=lambda _, word=word, sure=sure: [(word, sure)]):
+                self.assertFalse(second_look.tells_of_a_life(f"월세 {word}"), word)
 
-    def test_a_page_without_a_word_is_not_asked_of(self):
+    def test_a_place_or_a_word_the_model_takes_for_a_name_is_none(self):
+        for text, taken in (
+            ("성명 주소\n전정리 999-1 9.9*9.9\n전정리 산99 1식", "전정리"),
+            ("성명 주소\n합성군 전정면 합성리 9", "전정면"),
+        ):
+            self.assertFalse(told(text, taken, of_a_notice=True), text)
+        # A name that ends as a village does stands without a lot somewhere, and a foreigner's starts with no surname.
+        self.assertTrue(told("월세 500,000\n101호 홍길동\n홍길동 999-1", "홍길동"))
+        self.assertTrue(told("월세 500,000\n홍길동 101호", "홍길동"))
+        self.assertTrue(told("월세 500,000\n쯔엉가상 101호", "쯔엉가상"))
+
+    def test_what_places_are_let_for_is_no_ones(self):
+        self.assertFalse(told("건물 전체의 임대료 수준. 상가의 전면 홍길동", "홍길동"))
+        for text in ("월 임대료 홍길동", "임대료 : 500,000 홍길동", "호 이름 임대료(원)\n1 홍길동 5"):
+            self.assertTrue(told(text, "홍길동"), text)
+
+    def test_a_page_that_says_nothing_of_a_life_is_not_asked_of(self):
         with mock.patch.object(second_look, "_reader", side_effect=AssertionError):
-            self.assertFalse(second_look.names_someone(" \n"))
+            for text in (" \n", "본건은 북측으로 도로에 접함. 소유자 홍길동"):
+                self.assertFalse(second_look.tells_of_a_life(text))
 
     def test_the_pieces_of_a_name_are_one_word(self):
         text = "101호 홍길동 45.20 임꺽정"

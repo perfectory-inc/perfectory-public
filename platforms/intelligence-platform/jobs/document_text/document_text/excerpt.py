@@ -1,8 +1,7 @@
 """The pages of a notice that a reader opens, cut out as a small PDF of their own: the notice itself stays private.
 
-A page that lists lots with what they are, tells a person's home or birth date, or carries a notice served on someone
-is not cut out: `withheld`. A name alone does not keep a page back: the notice itself names who develops a complex. A list of
-people does, for which a second reader is asked too (`second_look.py`).
+A page that tells a person's birth date, or names one with their home, their family or what they pay for a place, is not cut
+out: `tells`. A name alone does not keep a page back: the notice itself says who develops a complex and whose the land is.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from pathlib import Path
 
 from . import person
 from .extract import drawn, read_scan
-from .second_look import lists_people
+from .second_look import tells_of_a_life
 
 CUT_SECONDS = 60
 # A cut page is held to its original by the mean grey of each square about a letter wide: of 2,297 cut pages 2,294 are
@@ -29,34 +28,13 @@ WAYS = ((), ("-dNoOutputFonts",))
 COARSE = 72
 # Ghostscript leaves some pictures finer, as the strips it draws a see-through mark in: a page with one is not taken.
 STILL_COARSE = 1.5
-# A line of a 토지조서: lot number, 지목, area. One may be a sentence; two are a list.
-LOT = re.compile(
-    r"(?:산\s?)?\d{1,4}(?:\s?-\s?\d{1,4})?\s?(?:번지)?\s*"
-    r"(?:전|답|임야|임|대지|대|과수원|과|목장용지|목|잡종지|잡|도로|도|구거|구|하천|천|유지|유|묘지|묘|창고용지|창|공장용지|장|제방|제|종교용지|종|학교용지|학)"
-    r"\s+[\d,]+(?:\.\d+)?(?![가-힣])"
-)
-HOME = re.compile(r"\d{2,4}\s?동\s?\d{3,4}\s?호")
-# A gazette prints the next notice on the same page; a plan only says how it would serve one (공시송달방법).
-SERVED = re.compile(r"공\s*시\s*송\s*달\s*공\s*고|청\s*문\s*통\s*지")
 # A gazette's next notice may be a table of people by the year they were born in, the day masked.
 BORN = re.compile(r"생\s*년\s*월\s*일|(?:19|20)\d\d\s?[.\-]\s?\*")
 
 
-# On a page as it is drawn a table of roads reads as such a list (its width, 도로, its length), and a count of kinds as two rows.
-ROWS_DRAWN = 3
-ROAD = "도로"
-
-
-def withheld(text: str, rows: int = 2) -> bool:
-    lots = sum(LOT.search(line) is not None for line in text.split("\n"))
-    return lots >= rows or any(rule.search(text) for rule in (HOME, SERVED, BORN)) or person.named(text)
-
-
 def tells(text: str, is_drawn: bool = False) -> bool:
-    """What is read off a drawn page has words that are not on it, so more of them make a list."""
-    if is_drawn:
-        return withheld(text.replace(ROAD, ""), ROWS_DRAWN) or lists_people(text, ROWS_DRAWN)
-    return withheld(text) or lists_people(text)
+    """What is read off a drawn page is not read surely enough to find a name in: a list with a column of homes is enough."""
+    return BORN.search(text) is not None or person.named(text) or tells_of_a_life(text, True) or is_drawn and person.lists_homes(text)
 
 
 def kept(pdf: Path, texts: list[str], pages: list[int]) -> Iterator[tuple[int, bool]]:
