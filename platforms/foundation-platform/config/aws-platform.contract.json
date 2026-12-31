@@ -295,11 +295,11 @@
       "workflow": ".github/workflows/release.yml",
       "session_minutes": 60,
       "repository_prefix": "perfectory-platform/",
-      "repositories": ["code-location", "console", "dagster", "documents", "gongzzang-web", "identity", "identity-config", "maintenance", "matching", "raon", "runtime", "tiles"],
+      "repositories": ["code-location", "console", "dagster", "data-api", "documents", "gongzzang-web", "identity", "identity-config", "listing-api", "maintenance", "matching", "member-api", "raon", "runtime", "tiles"],
       "mirrors_repository": "mirrors",
       "keep": 20,
       "pull_policy": "perfectory-platform-image-pull",
-      "repositories_reason": "One private repository for each image an apply runs, and one for the images we do not build (images.mirrors), which never expires. A tag is written once. Each holds its newest `keep` images: a rollback goes back that many builds of the image, not that many releases.",
+      "repositories_reason": "One private repository for each image an apply runs, made one deploy before its first image, which is pushed before the apply, and one for the images we do not build (images.mirrors), which never expires. A tag is written once. Each holds its newest `keep` images: a rollback goes back that many builds of the image, not that many releases.",
       "reason": "Pushes the images main's release builds into this account's private registry, and nothing else: no other role is granted a push. Its environment is the one that writes CI's compiler and build caches, which no deploy role trusts: an image build runs the packages it installs, and with a deploy role's environment any of them could ask for that role's token. Repositories refuse a second push of a tag, so what a tag was deployed as stays what the release built."
     },
     "deployers": {

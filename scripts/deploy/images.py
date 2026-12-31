@@ -43,7 +43,7 @@ PINS = json.loads((ROOT / "tools/technology-versions.contract.json").read_text(e
 BAKE = json.loads((ROOT / "docker-bake.json").read_text(encoding="utf-8"))
 REGISTRY = f"{CONTRACT['account']['id']}.dkr-ecr.{CONTRACT['region']}.on.aws"
 PREFIX = CONTRACT["ci"]["images"]["repository_prefix"]
-IMAGES = CONTRACT["ci"]["images"]["repositories"]
+IMAGES = [name for name in CONTRACT["ci"]["images"]["repositories"] if name in BAKE["target"]]
 BUILDKIT = "moby/buildkit:v0.33.0@sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3"
 
 # AWS runs on Graviton, but the RAON agent's vendor ships it for x86 alone. Nothing is emulated.
