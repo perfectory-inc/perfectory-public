@@ -14,13 +14,12 @@
 //! The routes answer the product's API alone (their door), so no one on the internet checks a password here past the
 //! web's limits.
 
-use std::collections::HashMap;
-use std::hash::{BuildHasher, RandomState};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context};
 use async_trait::async_trait;
+use aws_lc_rs::digest::{digest, SHA256};
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -123,11 +122,16 @@ pub trait Emails: Send + Sync {
     async fn sign_in_of(&self, email: &str) -> anyhow::Result<Option<String>>;
 }
 
-/// Where a sign-in is recorded.
+/// Where a sign-in is recorded, and the wrong passwords before it are counted, by every copy of the service together.
 #[async_trait]
 pub trait Records: Send + Sync {
     /// Records that `user` signed in now.
     async fn signed_in(&self, user: &str) -> anyhow::Result<()>;
+    /// Counts a try at the name of the hash `name` before it is checked, so tries sent together are all counted: whether
+    /// it may be, none after `most` of them within a minute.
+    async fn may_try(&self, name: &[u8], most: i32) -> anyhow::Result<bool>;
+    /// Takes back a try that was not a wrong password.
+    async fn not_wrong(&self, name: &[u8]) -> anyhow::Result<()>;
 }
 
 /// Why no one is signed in.
@@ -152,41 +156,7 @@ pub enum Turned {
 pub(crate) const LONGEST_PASSWORD: usize = 200;
 
 /// The wrong passwords one name may give in a minute.
-const WRONG_A_MINUTE: u32 = 10;
-
-/// The wrong passwords of the last minute by the name typed, kept as its hash: no name stays, and a long one takes no
-/// more room.
-// shortcut: held in this process, so each copy of the service counts its own and a restart forgets; a shared store is
-// the upgrade once more than a few copies run.
-#[derive(Default)]
-struct WrongPasswords {
-    names: RandomState,
-    counted: Mutex<HashMap<u64, (Instant, u32)>>,
-}
-
-impl WrongPasswords {
-    /// Counts a try at `name` before it is checked, so tries sent together are all counted: `None` when it rests.
-    fn begin(&self, name: &str, now: Instant) -> Option<u64> {
-        let name = self.names.hash_one(name.trim().to_lowercase());
-        let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
-        counted.retain(|_, (since, _)| now.duration_since(*since) < Duration::from_secs(60));
-        let (_, tries) = counted.entry(name).or_insert((now, 0));
-        let may = *tries < WRONG_A_MINUTE;
-        if may {
-            *tries += 1;
-        }
-        drop(counted);
-        may.then_some(name)
-    }
-
-    /// Takes back a try that was not a wrong password.
-    fn not_wrong(&self, name: u64) {
-        let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, tries)) = counted.get_mut(&name) {
-            *tries = tries.saturating_sub(1);
-        }
-    }
-}
+const WRONG_A_MINUTE: i32 = 10;
 
 /// The members' sign-in.
 pub struct SignIn {
@@ -196,7 +166,6 @@ pub struct SignIn {
     organization: String,
     clients: Vec<String>,
     origins: Vec<String>,
-    wrong: WrongPasswords,
 }
 
 /// Whether `value` may be one Zitadel id in a path: letters, digits, `_` and `-` (`V2_<number>` for an auth request,
@@ -227,7 +196,6 @@ impl SignIn {
             organization,
             clients,
             origins,
-            wrong: WrongPasswords::default(),
         }
     }
 
@@ -301,16 +269,21 @@ impl SignIn {
             Some(false) => return Ok(Err(Turned::Refused)),
             Some(true) => {}
         }
-        let Some(tried) = self.wrong.begin(name, Instant::now()) else {
+        // Its hash: the store keeps no name, and a long one takes no more room.
+        let tried = digest(&SHA256, name.trim().to_lowercase().as_bytes());
+        if !self.records.may_try(tried.as_ref(), WRONG_A_MINUTE).await? {
             return Ok(Err(Turned::Resting));
-        };
+        }
         // No one's: Zitadel fails on one too long, which would say whose name has a password.
         if password.is_empty() || password.len() > LONGEST_PASSWORD {
             return Ok(Err(Turned::Wrong));
         }
         let answer = self.check_password(request, name, password).await;
         if !matches!(answer, Ok(Err(Turned::Wrong))) {
-            self.wrong.not_wrong(tried);
+            // It is answered all the same: at worst the name rests a try sooner.
+            if let Err(error) = self.records.not_wrong(tried.as_ref()).await {
+                tracing::warn!(error = %error, "a try that was not wrong stays counted");
+            }
         }
         answer
     }
@@ -960,33 +933,9 @@ pub(crate) async fn finish(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        answered, Checked, Directory as _, Session, WrongPasswords, ZitadelDirectory,
-        WRONG_A_MINUTE,
-    };
+    use super::{answered, Checked, Directory as _, Session, ZitadelDirectory};
     use axum::{extract::Path, http::StatusCode, response::IntoResponse as _, routing::post, Json};
     use serde_json::{json, Value};
-    use std::time::{Duration, Instant};
-
-    /// Only the wrong passwords of one name count, however it is cased, and the rest ends within the minute.
-    #[test]
-    fn a_name_rests_a_minute_after_its_wrong_passwords() {
-        let (wrong, start) = (WrongPasswords::default(), Instant::now());
-        for _ in 0..WRONG_A_MINUTE * 2 {
-            let right = wrong.begin("someone", start);
-            assert!(right.is_some());
-            wrong.not_wrong(right.unwrap_or_default());
-        }
-        for _ in 0..WRONG_A_MINUTE {
-            assert!(wrong.begin("someone", start).is_some());
-        }
-        assert_eq!(wrong.begin(" SomeOne", start), None);
-        assert!(wrong.begin("another", start).is_some());
-        // Asking while it rests makes it no longer.
-        let later = start + Duration::from_secs(60);
-        assert!(wrong.begin("someone", later).is_some());
-        assert_eq!(wrong.counted.lock().map(|names| names.len()).ok(), Some(1));
-    }
 
     /// What a real Zitadel 4.23.2 (and 4.21.0) answered: the sentence is English, the id is the same in any language.
     #[tokio::test]

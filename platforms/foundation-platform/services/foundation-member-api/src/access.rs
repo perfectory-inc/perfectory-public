@@ -33,6 +33,29 @@ impl Records for PgPool {
     async fn signed_in(&self, user: &str) -> anyhow::Result<()> {
         add(self, "login", user).await
     }
+
+    async fn may_try(&self, name: &[u8], most: i32) -> anyhow::Result<bool> {
+        sqlx::query("DELETE FROM member.wrong_password WHERE since < now() - interval '1 minute'")
+            .execute(self)
+            .await?;
+        let counted = sqlx::query(
+            "INSERT INTO member.wrong_password AS counted (name_sha256) VALUES ($1) \
+             ON CONFLICT (name_sha256) DO UPDATE SET tries = counted.tries + 1 WHERE counted.tries < $2",
+        )
+        .bind(name)
+        .bind(most)
+        .execute(self)
+        .await?;
+        Ok(counted.rows_affected() == 1)
+    }
+
+    async fn not_wrong(&self, name: &[u8]) -> anyhow::Result<()> {
+        sqlx::query("UPDATE member.wrong_password SET tries = tries - 1 WHERE name_sha256 = $1 AND tries > 0")
+            .bind(name)
+            .execute(self)
+            .await?;
+        Ok(())
+    }
 }
 
 /// 로그아웃한 사람.

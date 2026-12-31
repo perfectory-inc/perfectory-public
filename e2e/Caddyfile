@@ -6,27 +6,37 @@
 (tls) {
 	tls /e2e/edge.pem /e2e/edge.key
 }
+# The copies of a service, by its name and port, each request at the next one.
+(copies) {
+	reverse_proxy {
+		dynamic a {args[0]} {args[1]} {
+			refresh 1s
+		}
+		lb_policy round_robin
+		header_up CF-Connecting-IP {remote_host}
+	}
+}
 
 https://{$ISSUER_HOST} {
 	import tls
 	handle /ui/v2/login* {
-		reverse_proxy login:3000
+		import copies login 3000
 	}
 	handle {
-		reverse_proxy zitadel:8080
+		import copies zitadel 8080
 	}
 }
 
 https://{$WEB_HOST} {
 	import tls
-	reverse_proxy gongzzang-web:3000 {
-		header_up CF-Connecting-IP {remote_host}
-	}
+	import copies gongzzang-web 3000
 }
 
 https://{$CONSOLE_HOST} {
 	import tls
-	reverse_proxy identity-api:3120
+	reverse_proxy identity-api:3120 identity-api-2:3120 {
+		lb_policy round_robin
+	}
 }
 
 https://{$API_HOST} {
@@ -35,7 +45,7 @@ https://{$API_HOST} {
 	header Access-Control-Allow-Origin https://{$WEB_HOST}
 	@listing path /v1/listings* /v1/organizations/*/listing-* /v1/staff/listings /v1/staff/reports /v1/staff/cases/listing/*
 	handle @listing {
-		reverse_proxy listing-api:8080
+		import copies listing-api 8080
 	}
 	# The data API's one lookup a listing asks: every parcel is one place.
 	handle /v1/places:lookup {
@@ -54,7 +64,7 @@ https://{$API_HOST} {
 	}
 	@member path /v1/me /v1/me/* /v1/members* /v1/organizations* /v1/invites* /v1/terms* /v1/sign-in* /v1/staff*
 	handle @member {
-		reverse_proxy member-api:8080
+		import copies member-api 8080
 	}
 	# shortcut: the parcel gateway's display size is the stored file as it is, until the Worker itself runs here.
 	handle /media/sized/* {
