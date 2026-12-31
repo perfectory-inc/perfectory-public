@@ -211,6 +211,8 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     expect([answer.status(), answer.headers()["cache-control"]]).toEqual([200, expect.stringContaining("no-store")]);
     return {
       told: [words, "1234567000", "12억 3,456만", "가상시 가상동"].filter((one) => text.includes(one)),
+      /** What is there to read before any code comes. */
+      drawn: text.replaceAll(/<script.*?<\/script>/gs, ""),
       names: [/<title>([^<]*)/, /property="og:title" content="([^"]*)/].map((name) => name.exec(text)?.[1]),
       head: text.slice(0, text.indexOf("</head>")),
     };
@@ -294,6 +296,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(card.getByText("건물 일부", { exact: true })).toBeVisible();
     // The land is read after the listing is written, its address with it.
     await expect.poll(async () => (await ownPage()).names, { timeout: 60_000 }).toEqual([its, its]);
+    expect((await ownPage()).drawn).toContain(words);
     // What draws a link's card reads the head alone.
     expect((await ownPage({ "user-agent": "facebookexternalhit/1.1" })).head).toContain(its);
   });

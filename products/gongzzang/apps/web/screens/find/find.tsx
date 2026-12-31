@@ -40,23 +40,17 @@ export function Find(): React.ReactElement {
   const [listed, setListed] = useState(true);
   const [failed, setFailed] = useState(false);
   const picked = useMapStore((state) => state.picked);
-  const narrow = useNarrow();
-  // 서버와 첫 그림에서는 휴대폰인지 몰라요.
-  const [known, setKnown] = useState(false);
-  useEffect(() => {
-    setKnown(true);
-    return () => useMapStore.setState({ picked: null });
-  }, []);
-  const phone = known && narrow;
+  const phone = useNarrow();
+  useEffect(() => () => useMapStore.setState({ picked: null }), []);
   const ground = useRef<HTMLDivElement>(null);
   // 목록은 지도를 기다리지 않아요: 지도가 보일 네모는 지도가 설 자리와 화면의 크기로 정해져요. 열린 판이 있으면 지도가 그것이
   // 보이게 옮겨 가니, 어디를 보일지는 지도가 말해요.
   // biome-ignore lint/correctness/useExhaustiveDependencies: 처음에 한 번이에요. 그 뒤로는 지도가 말해요.
   useEffect(() => {
-    if (!known || top || !ground.current || useMapStore.getState().box === null) return;
+    if (top || !ground.current || useMapStore.getState().box === null) return;
     useMapStore.setState({ box: textOf(boxOf(startOf(spot), ground.current)) });
-  }, [known]);
-  const behind = known && (
+  }, []);
+  const behind = (
     <MapArea first>
       {layer === "listing" && <Filters />}
       {!phone && !listed && !top && <Pill onOpen={() => setListed(true)} />}
@@ -64,10 +58,8 @@ export function Find(): React.ReactElement {
   );
   const list = <List {...(!phone && { onClose: () => setListed(false) })} onFailed={setFailed} />;
   if (!phone) {
-    // 휴대폰에서는 곧 다른 자리에 다시 서요: 알기 전에 열면 그 판이 읽는 것을 모두 두 번 물어요.
-    const opened = known && top && <Opened entry={top} />;
     return (
-      <Board ground={ground} behind={behind} opened={opened}>
+      <Board ground={ground} behind={behind} opened={top && <Opened entry={top} />}>
         {(listed || top) && <Slot>{list}</Slot>}
       </Board>
     );

@@ -1,13 +1,16 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { dehydrate, QueryClient } from "@tanstack/react-query";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { prerender } from "react-dom/static";
 import { beforeEach, expect, it, vi } from "vitest";
 // The door loads these two on its own. Here they are loaded first, so that no test waits for code.
 import "@/features/parcel/fact-words";
 import "@/lib/api/parcels";
+import { listingPanelKey } from "@/lib/listings/platform";
 import { KINDS } from "@/lib/panel/codec";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { OpenBoard } from "@/screens/find/open-board";
-import { PANELS } from "@/screens/find/opened";
-import { show } from "@/tests/show";
+import { FirstReadProvider, PANELS } from "@/screens/find/opened";
+import { framed, show } from "@/tests/show";
 
 const COMPLEX: PanelStackEntry = {
   kind: "complex",
@@ -15,6 +18,11 @@ const COMPLEX: PanelStackEntry = {
   view: "summary",
 };
 const PARCEL: PanelStackEntry = { kind: "parcel", id: "9999900000100120003", view: "summary" };
+const LISTING: PanelStackEntry = {
+  kind: "listing",
+  id: "00000000-0000-7000-8000-000000000001",
+  view: "summary",
+};
 
 let entries: PanelStackEntry[] = [];
 const [pop, truncate] = [vi.fn(), vi.fn()];
@@ -41,6 +49,11 @@ vi.mock("@/screens/find/parcel-panel", () => ({
     throw new Error("broken");
   },
 }));
+let code: Promise<void> | undefined;
+vi.mock("@/screens/find/trades-panel", async () => {
+  await code;
+  return { default: () => <p>실거래 판</p> };
+});
 
 const board = (
   <OpenBoard behind="지도">
@@ -80,6 +93,47 @@ it("has nowhere to go back to from the only one, and nothing where none is open"
   show(board);
   await screen.findByText(COMPLEX.id);
   expect(screen.queryByRole("button", { name: "뒤로" })).toBeNull();
+});
+
+it("shows what the server read for the panel, which asks for itself only when that did not come", async () => {
+  const ask = vi.fn(async () => new Response(null, { status: 404 }));
+  vi.stubGlobal("fetch", ask);
+  const open = (came: boolean) => {
+    const read = new QueryClient();
+    if (came) read.setQueryData(listingPanelKey(LISTING.id), null);
+    const first = { of: LISTING, state: Promise.resolve(dehydrate(read)) };
+    return act(async () => show(<FirstReadProvider value={first}>{board}</FirstReadProvider>));
+  };
+  entries = [LISTING];
+  const { unmount } = await open(true);
+  // The panel's own code is really loaded first.
+  await screen.findByText("매물을 찾을 수 없어요", {}, { timeout: 10_000 });
+  expect(ask).not.toHaveBeenCalled();
+  unmount();
+  await open(false);
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+  vi.unstubAllGlobals();
+}, 20_000);
+
+it("keeps the parcel's panel the server drew until its code comes, though its place is told before that", async () => {
+  entries = [{ ...PARCEL, view: "trades" }];
+  const place = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", () => place.promise);
+  const container = document.body.appendChild(document.createElement("div"));
+  const { prelude } = await prerender(framed(board));
+  container.innerHTML = await new Response(prelude).text();
+  // The browser has none of the code the server had.
+  vi.resetModules();
+  const coming = Promise.withResolvers<void>();
+  code = coming.promise;
+  const { OpenBoard: Board } = await import("@/screens/find/open-board");
+  await act(async () => show(<Board behind="지도">{board.props.children}</Board>, { container }));
+  await act(async () => place.resolve(new Response(null, { status: 404 })));
+  expect(screen.getByText("실거래 판")).toBeVisible();
+  expect(screen.queryByText("자세히")).toBeNull();
+  await act(async () => coming.resolve());
+  expect(screen.getByText("실거래 판")).toBeVisible();
+  vi.unstubAllGlobals();
 });
 
 it("offers to load the page again when a panel breaks, and can still be closed", async () => {

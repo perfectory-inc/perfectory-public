@@ -16,15 +16,15 @@ export const MapKeyProvider = MapKey.Provider;
 export function MapArea(props: {
   readonly first?: boolean;
   readonly children?: ReactNode;
-}): React.ReactElement {
-  return <ListingMap mapKey={useContext(MapKey)} {...props} />;
+}): ReactNode {
+  const mapKey = useContext(MapKey);
+  // 첫 그림의 폭은 서버의 짐작이에요. 틀렸으면 부르지 않을 지도라, 제 폭으로 다시 본 뒤에 불러요.
+  const [known, setKnown] = useState(false);
+  useEffect(() => setKnown(true), []);
+  return known && <ListingMap mapKey={mapKey} {...props} />;
 }
 
 /** 지도 위의 판들. 휴대폰에서는 판이 화면을 덮으니 지도를 부르지 않아요. */
 export function MapBoard({ children }: { readonly children?: ReactNode }): React.ReactElement {
-  const narrow = useNarrow();
-  // 서버와 첫 그림에서는 휴대폰인지 몰라요.
-  const [known, setKnown] = useState(false);
-  useEffect(() => setKnown(true), []);
-  return <OpenBoard behind={known && !narrow && <MapArea />}>{children}</OpenBoard>;
+  return <OpenBoard behind={!useNarrow() && <MapArea />}>{children}</OpenBoard>;
 }
