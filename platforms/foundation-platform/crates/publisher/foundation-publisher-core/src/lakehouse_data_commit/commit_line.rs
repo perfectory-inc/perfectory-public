@@ -64,8 +64,8 @@ pub(super) fn write_shares(
 /// The rows a table holds after a commit, from the commit's summary: a table of appended row
 /// versions records its current rows (`foundation.current-records`), any other
 /// holds its `total-records` less its `total-position-deletes`. A position delete a compaction left
-/// pointing at no live file is still subtracted (`IcebergRestCatalog::load_snapshot_record_count`
-/// reads those from the manifests), so the line can undercount a table a merge once wrote to.
+/// pointing at no live file is still subtracted (a rebuild's publication counts those back in, `record_count_at` of the
+/// catalogue client), so the line can undercount a table a merge once wrote to.
 pub(super) fn current_records(summary: &HashMap<String, String>) -> Option<u64> {
     let read = |key: &str| summary.get(key).and_then(|value| value.parse::<u64>().ok());
     read(CURRENT_RECORDS_KEY)

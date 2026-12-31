@@ -551,62 +551,16 @@ impl IcebergRestCatalog {
         let Some(snapshot_id) = payload.current_snapshot_id_i64() else {
             return Ok(None);
         };
-        manifest_list_of(table_name, payload, snapshot_id, false).map(Some)
+        manifest_list_of(table_name, payload, snapshot_id).map(Some)
     }
 
-    /// Resolves the manifest list of `snapshot`, wherever `main` stands now: a bake pinned to
-    /// the snapshot it started from reads that snapshot to the end. The pin says
-    /// what keeps it.
-    ///
-    /// Returns `Ok(None)` when the table does not exist.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the catalog cannot be reached, or when the metadata no longer
-    /// holds the snapshot (expired) or omits its manifest list.
-    pub async fn load_snapshot_manifest_list(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        snapshot: crate::SnapshotPin,
-    ) -> Result<Option<IcebergSnapshotManifestList>, LakehouseError> {
-        let Some(payload) = self.load_table_response(table_name).await? else {
-            return Ok(None);
-        };
-        manifest_list_of(table_name, payload, snapshot.id(), true).map(Some)
-    }
-
-    /// The number of live rows of `snapshot_id`, as the table metadata records it: the snapshot
-    /// summary's `total-records` less its `total-position-deletes`, plus the dangling deletes among
-    /// them, as `by_pnu_panel_delta.live_rows` reads it. `total-records` counts a
-    /// row a merge-on-read MERGE replaced until compaction folds the delete in: on 2026-11-08 the
-    /// parcel panel's merge of 69,211 changed PNUs recorded 39,930,722 for a table of 39,861,511
-    /// rows, and the by-PNU bake refused its patch. A compaction (`replace`) that rewrites a data
-    /// file drops its deleted rows but may keep the delete file, whose deletes then point at no live
-    /// file and are still counted in `total-position-deletes` ([`dangling_position_deletes`]): on
-    /// 2026-11-13 the parcel panel's compaction left 17, and the bake read 39,861,494 rows for a
-    /// table of 39,861,511 and refused every run after.
-    /// Equality deletes are refused: no Gold writer makes them, and their count is not one of rows.
-    /// A table of appended row versions answers its current rows, `foundation.current-records` of
-    /// the snapshot or of the commit a compaction followed.
-    ///
-    /// Returns `Ok(None)` when the table does not exist.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the catalog cannot be reached, the metadata no longer holds
-    /// the snapshot (expired), its summary records no row count, or it carries equality deletes.
-    pub async fn load_snapshot_record_count(
-        &self,
-        table_name: lakehouse_domain::TableName,
-        snapshot_id: i64,
-    ) -> Result<Option<u64>, LakehouseError> {
-        let Some(payload) = self.load_table_response(table_name).await? else {
-            return Ok(None);
-        };
-        Self::record_count_at(table_name, &payload.metadata, snapshot_id).map(Some)
-    }
-
-    /// [`Self::load_snapshot_record_count`] of `snapshot_id` in loaded `metadata`.
+    /// The number of live rows of `snapshot_id` in loaded `metadata`: the snapshot summary's `total-records` less its
+    /// `total-position-deletes`, plus the dangling deletes among them. `total-records` counts a row a merge-on-read MERGE
+    /// replaced until a compaction folds the delete in. A compaction (`replace`) that rewrites a data file drops its
+    /// deleted rows but may keep the delete file, whose deletes then point at no live file and are still counted in
+    /// `total-position-deletes` ([`dangling_position_deletes`]). Equality deletes are refused: no writer makes them, and
+    /// their count is not one of rows. A table of appended row versions answers its current rows,
+    /// `foundation.current-records` of the snapshot or of the commit a compaction followed.
     fn record_count_at(
         table_name: lakehouse_domain::TableName,
         metadata: &IcebergTableMetadata,
@@ -1290,13 +1244,11 @@ fn ingested_batch_objects<'a>(
 pub const EDITION_KEY: &str = "foundation.edition";
 const EDITION_PROPERTY_PREFIX: &str = "foundation.edition.";
 
-/// The manifest list of `snapshot_id` in a loaded table. `pinned`: the caller named the snapshot,
-/// so its absence means it expired (the words `by-pnu-serving-bake.sh` reads).
+/// The manifest list of `snapshot_id`, the current snapshot of a loaded table.
 fn manifest_list_of(
     table_name: lakehouse_domain::TableName,
     payload: LoadTableResponse,
     snapshot_id: i64,
-    pinned: bool,
 ) -> Result<IcebergSnapshotManifestList, LakehouseError> {
     let snapshot = payload
         .metadata
@@ -1304,13 +1256,9 @@ fn manifest_list_of(
         .iter()
         .find(|snapshot| snapshot.snapshot_id == snapshot_id)
         .ok_or_else(|| {
-            LakehouseError::Upstream(if pinned {
-                format!("{table_name} metadata no longer holds snapshot {snapshot_id}")
-            } else {
-                format!(
-                    "Iceberg REST load table response omitted metadata for current snapshot {snapshot_id}"
-                )
-            })
+            LakehouseError::Upstream(format!(
+                "Iceberg REST load table response omitted metadata for current snapshot {snapshot_id}"
+            ))
         })?;
     let manifest_list_location = snapshot
         .manifest_list

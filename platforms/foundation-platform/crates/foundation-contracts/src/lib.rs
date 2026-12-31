@@ -12,9 +12,6 @@ pub mod catalog;
 /// Shared Foundation Platform HTTP error envelopes.
 pub mod error;
 
-/// Independently baked public buildings, floors and units.
-pub mod building_panel;
-
 /// Parcel-lineage steward review items, decisions and approvals.
 pub mod lineage_review;
 

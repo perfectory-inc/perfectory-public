@@ -367,15 +367,13 @@ async fn ensure_table_returns_existing_snapshot_without_cloudflare_business_api(
 
 const TAGGED: i64 = 999_990_000_000_000_001;
 const OTHER: i64 = 999_990_000_000_000_002;
-const MERGED: i64 = 999_990_000_000_000_031;
-const EQUALITY: i64 = 999_990_000_000_000_032;
-const GOLD_PATH: &str = "/v1/cloudflare-catalog-prefix/namespaces/gold/tables/parcel_profile";
+const GOLD_PATH: &str = "/v1/cloudflare-catalog-prefix/namespaces/gold/tables/place_id_registry";
 
 async fn mount_gold(server: &MockServer, refs: serde_json::Value) {
     Mock::given(method("GET"))
         .and(path(GOLD_PATH))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://lakehouse/gold/parcel_profile/metadata/00002.json",
+            "metadata-location": "r2://lakehouse/gold/place_id_registry/metadata/00002.json",
             "metadata": {
                 "current-snapshot-id": OTHER,
                 "snapshots": [{"snapshot-id": TAGGED}, {"snapshot-id": OTHER}],
@@ -396,7 +394,7 @@ async fn ingested_batch_objects_are_the_identities_main_records() -> Result<(), 
     Mock::given(method("GET"))
         .and(path(GOLD_PATH))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://lakehouse/gold/parcel_profile/metadata/00003.json",
+            "metadata-location": "r2://lakehouse/gold/place_id_registry/metadata/00003.json",
             "metadata": {
                 "current-snapshot-id": OTHER,
                 "refs": {
@@ -418,7 +416,7 @@ async fn ingested_batch_objects_are_the_identities_main_records() -> Result<(), 
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let ingested = catalog
-        .load_ingested_batch_objects(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name)
+        .load_ingested_batch_objects(lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(
@@ -438,7 +436,7 @@ async fn an_expired_ingest_record_is_read_from_the_durable_property() -> Result<
     Mock::given(method("GET"))
         .and(path(GOLD_PATH))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://lakehouse/gold/parcel_profile/metadata/00005.json",
+            "metadata-location": "r2://lakehouse/gold/place_id_registry/metadata/00005.json",
             "metadata": {
                 "current-snapshot-id": OTHER,
                 "refs": {"main": {"snapshot-id": OTHER, "type": "branch"}},
@@ -457,7 +455,7 @@ async fn an_expired_ingest_record_is_read_from_the_durable_property() -> Result<
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let ingested = catalog
-        .load_ingested_batch_objects(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name)
+        .load_ingested_batch_objects(lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(
@@ -479,7 +477,7 @@ async fn the_ingest_commit_log_names_each_load_s_snapshot_and_every_held_instant
     Mock::given(method("GET"))
         .and(path(GOLD_PATH))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://lakehouse/gold/parcel_profile/metadata/00006.json",
+            "metadata-location": "r2://lakehouse/gold/place_id_registry/metadata/00006.json",
             "metadata": {
                 "current-snapshot-id": OTHER,
                 "refs": {
@@ -505,7 +503,7 @@ async fn the_ingest_commit_log_names_each_load_s_snapshot_and_every_held_instant
         .await;
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let log = catalog
-        .load_ingest_commit_log(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name)
+        .load_ingest_commit_log(lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(log.head, Some(OTHER));
@@ -619,227 +617,6 @@ async fn aws_glue_commits_a_table_at_a_time() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The parcel panel's commits of 2026-11-11..13: a merge-on-read MERGE, a compaction that rewrote
-/// the merged files and kept their delete files (17 deletes now point at no live file), and an
-/// empty append. Its rows stay 39,861,511; the summary arithmetic alone read 39,861,494.
-#[tokio::test]
-async fn a_compaction_that_keeps_its_delete_files_does_not_lose_rows() -> Result<(), Box<dyn Error>>
-{
-    let server = MockServer::start().await;
-    mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
-    Mock::given(method("GET"))
-        .and(path(GOLD_PATH))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://lakehouse/gold/parcel_profile/metadata/00003.json",
-            "metadata": {
-                "current-snapshot-id": 14,
-                "snapshots": [
-                    {"snapshot-id": 10, "summary": {"operation": "overwrite", "total-records": "39861511",
-                                                    "total-position-deletes": "0"}},
-                    {"snapshot-id": 12, "parent-snapshot-id": 10,
-                     "summary": {"operation": "overwrite", "added-records": "1389",
-                                 "added-position-deletes": "70600", "total-records": "39932111",
-                                 "total-position-deletes": "70600"}},
-                    {"snapshot-id": 13, "parent-snapshot-id": 12,
-                     "summary": {"operation": "replace", "deleted-records": "70600", "added-records": "70583",
-                                 "total-records": "39932094", "total-position-deletes": "70600"}},
-                    {"snapshot-id": 14, "parent-snapshot-id": 13,
-                     "summary": {"operation": "append", "total-records": "39932094",
-                                 "total-position-deletes": "70600"}},
-                    {"snapshot-id": 15, "parent-snapshot-id": 14,
-                     "summary": {"operation": "overwrite", "added-records": "5", "removed-position-deletes": "100",
-                                 "added-position-deletes": "105", "total-records": "39932099",
-                                 "total-position-deletes": "70605"}}
-                ]
-            }
-        })))
-        .mount(&server)
-        .await;
-    let catalog = IcebergRestCatalog::new(config(&server))?;
-    for snapshot in [12, 13, 14] {
-        assert_eq!(
-            catalog
-                .load_snapshot_record_count(
-                    lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
-                    snapshot
-                )
-                .await?,
-            Some(39_861_511),
-            "snapshot {snapshot}"
-        );
-    }
-    let refused = catalog
-        .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name, 15)
-        .await;
-    assert!(
-        refused
-            .as_ref()
-            .is_err_and(|error| error.to_string().contains("dangle")),
-        "a merge that removes deletes while some dangle was counted: {refused:?}"
-    );
-    Ok(())
-}
-
-/// A table of appended row versions holds every version of a key, and its rows
-/// are the current ones its producer records (`foundation.current-records`), past a compaction.
-#[tokio::test]
-async fn a_versions_table_s_record_count_is_its_current_rows() -> Result<(), Box<dyn Error>> {
-    let server = MockServer::start().await;
-    mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
-    Mock::given(method("GET"))
-        .and(path(GOLD_PATH))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://lakehouse/gold/parcel_profile/metadata/00004.json",
-            "metadata": {
-                "current-snapshot-id": 23,
-                "snapshots": [
-                    {"snapshot-id": 21, "summary": {"operation": "append", "total-records": "100",
-                                                    "foundation.version-seq": "1",
-                                                    "foundation.current-records": "100"}},
-                    {"snapshot-id": 22, "parent-snapshot-id": 21,
-                     "summary": {"operation": "append", "total-records": "107",
-                                 "foundation.version-seq": "2", "foundation.current-records": "99"}},
-                    {"snapshot-id": 23, "parent-snapshot-id": 22,
-                     "summary": {"operation": "replace", "total-records": "107"}}
-                ]
-            }
-        })))
-        .mount(&server)
-        .await;
-    let catalog = IcebergRestCatalog::new(config(&server))?;
-    for (snapshot, rows) in [(21, 100), (22, 99), (23, 99)] {
-        assert_eq!(
-            catalog
-                .load_snapshot_record_count(
-                    lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
-                    snapshot
-                )
-                .await?,
-            Some(rows),
-            "snapshot {snapshot}"
-        );
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_snapshot_record_count_is_its_summary_total_records() -> Result<(), Box<dyn Error>> {
-    let server = MockServer::start().await;
-    mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
-    Mock::given(method("GET"))
-        .and(path(GOLD_PATH))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://lakehouse/gold/parcel_profile/metadata/00002.json",
-            "metadata": {
-                "current-snapshot-id": OTHER,
-                "snapshots": [
-                    {"snapshot-id": TAGGED, "summary": {"operation": "overwrite", "total-records": "5945767"}},
-                    {"snapshot-id": OTHER, "summary": {"operation": "overwrite"}},
-                    // A merge-on-read MERGE: 69,211 replaced rows still counted in
-                    // total-records, deleted by position (the parcel panel, 2026-11-08).
-                    {"snapshot-id": MERGED, "summary": {"operation": "overwrite", "total-records": "39930722",
-                                                        "total-position-deletes": "69211",
-                                                        "total-equality-deletes": "0"}},
-                    {"snapshot-id": EQUALITY, "summary": {"operation": "overwrite", "total-records": "10",
-                                                          "total-equality-deletes": "2"}}
-                ]
-            }
-        })))
-        .mount(&server)
-        .await;
-    let catalog = IcebergRestCatalog::new(config(&server))?;
-    assert_eq!(
-        catalog
-            .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name, TAGGED)
-            .await?,
-        Some(5_945_767)
-    );
-    assert_eq!(
-        catalog
-            .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name, MERGED)
-            .await?,
-        Some(39_861_511),
-        "a merge-on-read snapshot's replaced rows were counted"
-    );
-    assert!(
-        catalog
-            .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name, EQUALITY)
-            .await
-            .is_err(),
-        "equality deletes were read as a row count"
-    );
-    assert!(
-        catalog
-            .load_snapshot_record_count(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name, OTHER)
-            .await
-            .is_err(),
-        "a summary without total-records was read as a count"
-    );
-    assert!(
-        catalog
-            .load_snapshot_record_count(
-                lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
-                999_990_000_000_000_009
-            )
-            .await
-            .is_err(),
-        "an expired snapshot was read as a count"
-    );
-    Ok(())
-}
-
-/// A bake pinned to the snapshot it started from reads that snapshot after `main`
-/// moved on (generation 5 of the parcel lane was thrown away after 15 h on 2026-10-24 because the
-/// bake read only the current snapshot); an expired pin is named as such.
-#[tokio::test]
-async fn a_pinned_snapshot_is_read_after_main_moved_and_an_expired_one_is_named(
-) -> Result<(), Box<dyn Error>> {
-    let server = MockServer::start().await;
-    mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
-    Mock::given(method("GET"))
-        .and(path(GOLD_PATH))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "metadata-location": "r2://lakehouse/gold/parcel_profile/metadata/00003.json",
-            "metadata": {
-                "current-snapshot-id": OTHER,
-                "snapshots": [
-                    {"snapshot-id": TAGGED, "timestamp-ms": 1_777_777_000_000_i64,
-                     "manifest-list": "r2://lakehouse/gold/parcel_profile/metadata/snap-pinned.avro"},
-                    {"snapshot-id": OTHER, "timestamp-ms": 1_777_777_777_000_i64,
-                     "manifest-list": "r2://lakehouse/gold/parcel_profile/metadata/snap-now.avro"}
-                ]
-            }
-        })))
-        .mount(&server)
-        .await;
-    let catalog = IcebergRestCatalog::new(config(&server))?;
-    let pinned = catalog
-        .load_snapshot_manifest_list(
-            lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
-            lakehouse_infrastructure::SnapshotPin::head(TAGGED),
-        )
-        .await?
-        .ok_or("the table was not found")?;
-    assert_eq!(pinned.snapshot_id, TAGGED);
-    assert_eq!(
-        pinned.manifest_list_location,
-        "r2://lakehouse/gold/parcel_profile/metadata/snap-pinned.avro"
-    );
-    let expired = catalog
-        .load_snapshot_manifest_list(
-            lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
-            lakehouse_infrastructure::SnapshotPin::head(999_990_000_000_000_009),
-        )
-        .await
-        .err()
-        .ok_or("an expired pin was read")?;
-    assert!(
-        expired.to_string().contains("no longer holds snapshot"),
-        "{expired}"
-    );
-    Ok(())
-}
-
 #[tokio::test]
 async fn a_tag_is_committed_only_where_no_reference_of_its_name_exists(
 ) -> Result<(), Box<dyn Error>> {
@@ -872,13 +649,13 @@ async fn a_tag_is_committed_only_where_no_reference_of_its_name_exists(
     let catalog = IcebergRestCatalog::new(config(&server))?;
     catalog
         .create_tag(
-            lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
+            lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
             "served-parcel-by-pnu-1",
             TAGGED,
         )
         .await?;
     let refs = catalog
-        .load_snapshot_refs(lakehouse_domain::GOLD_PARCEL_PROFILE.table_name)
+        .load_snapshot_refs(lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name)
         .await?
         .ok_or_else(|| std::io::Error::other("table should exist"))?;
     assert_eq!(refs.snapshot_ids, vec![TAGGED, OTHER]);
@@ -909,7 +686,7 @@ async fn a_tag_is_never_moved_nor_set_on_an_expired_snapshot() -> Result<(), Box
     // The same tag on the same snapshot is a re-run, not a second commit.
     catalog
         .create_tag(
-            lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
+            lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
             "served-parcel-by-pnu-1",
             TAGGED,
         )
@@ -925,7 +702,7 @@ async fn a_tag_is_never_moved_nor_set_on_an_expired_snapshot() -> Result<(), Box
     ] {
         let error = catalog
             .create_tag(
-                lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
+                lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
                 name,
                 snapshot,
             )
@@ -966,7 +743,7 @@ async fn a_tag_is_removed_only_while_it_names_the_expected_snapshot() -> Result<
     let catalog = IcebergRestCatalog::new(config(&server))?;
     catalog
         .remove_tag(
-            lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
+            lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
             "served-parcel-by-pnu-1",
             TAGGED,
         )
@@ -974,7 +751,7 @@ async fn a_tag_is_removed_only_while_it_names_the_expected_snapshot() -> Result<
     // Absent is already removed; a branch and another snapshot's tag are never removed.
     catalog
         .remove_tag(
-            lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
+            lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
             "served-parcel-by-pnu-9",
             TAGGED,
         )
@@ -983,7 +760,7 @@ async fn a_tag_is_removed_only_while_it_names_the_expected_snapshot() -> Result<
         assert!(
             catalog
                 .remove_tag(
-                    lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
+                    lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
                     name,
                     snapshot
                 )
@@ -1014,7 +791,7 @@ async fn a_conflicting_tag_commit_is_an_error() -> Result<(), Box<dyn Error>> {
     let catalog = IcebergRestCatalog::new(config(&server))?;
     let error = catalog
         .create_tag(
-            lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
+            lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
             "served-parcel-by-pnu-1",
             TAGGED,
         )
@@ -1046,7 +823,7 @@ async fn a_read_only_token_is_refused_naming_catalog_write() -> Result<(), Box<d
         let catalog = IcebergRestCatalog::new(config(&server))?;
         let error = catalog
             .create_tag(
-                lakehouse_domain::GOLD_PARCEL_PROFILE.table_name,
+                lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
                 "served-parcel-by-pnu-1",
                 TAGGED,
             )

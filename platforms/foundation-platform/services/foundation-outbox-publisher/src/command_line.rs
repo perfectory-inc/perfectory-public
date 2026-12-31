@@ -1,13 +1,12 @@
 //! The publisher's command line, parsed by clap.
 //!
 //! Every command takes its settings from the environment, so a command line is one word. `describe-checks` takes the commands it describes. A command
-//! whose name a contract spells (a section pack command, a HUB family lane's export) is a `Table`:
+//! whose name a contract spells (a HUB family lane's export) is a `Table`:
 //! clap learns its names from that contract, so they are listed in `--help`, an unknown word is
 //! clap's error, and two commands of the same name fail `Cli::command().debug_assert()`.
 
 use clap::error::ErrorKind;
 use clap::{ArgMatches, FromArgMatches, Parser, Subcommand};
-use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::PackCommand;
 
 use crate::{describe_checks, Command};
 
@@ -102,13 +101,5 @@ impl Spelled for KindVersions {
             .iter()
             .map(|kind| (kind.job.to_owned(), Self(kind.job)))
             .collect()
-    }
-}
-
-/// The section pack commands. A contract that cannot be read names none, and the
-/// pack commands' own runs report it.
-impl Spelled for PackCommand {
-    fn table() -> Vec<(String, Self)> {
-        Self::all().unwrap_or_default()
     }
 }

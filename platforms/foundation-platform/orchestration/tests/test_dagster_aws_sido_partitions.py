@@ -26,7 +26,7 @@ class SidoPartitions(unittest.TestCase):
         self.assertEqual(partitioned, expected)
         self.assertTrue(expected, "no Gold build commits a 시도 at a time")
         in_one_run = collect_lane.in_one_run(platform, platform["collect"]["lanes"])
-        self.assertLessEqual({"gold_parcel_factories_versions_build", "gold_parcel_panel_versions_build"}, set(in_one_run))
+        self.assertLessEqual({"gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build"}, set(in_one_run))
         self.assertEqual({tuple(tags.values()) for tags in in_one_run.values()}, {(codes[0], codes[-1])})
         told = json.loads((Path(__file__).parents[4] / "consoles/dawneer/web/src/lib/sido-lanes.json").read_text(encoding="utf-8"))
         self.assertEqual((told["runs"], set(told["lanes"])), (len(codes), partitioned - set(in_one_run)),
