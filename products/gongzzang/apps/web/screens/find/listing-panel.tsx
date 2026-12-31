@@ -26,7 +26,7 @@ import { type ReactNode, useEffect } from "react";
 import { Group, Records, Rows } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
-import { mainZoning, parcelQuery } from "@/lib/api/parcels";
+import { parcelQuery } from "@/lib/api/parcels";
 import { formatDay } from "@/lib/data/business";
 import { formatAreaRound } from "@/lib/listings/format";
 import { useOfferedBadges } from "@/lib/listings/offered";
@@ -270,11 +270,11 @@ function Head({
   const priceOf = useDealPrice();
   const perOf = usePer();
   const pyeong = useMapStore((state) => state.pyeong);
-  const { listing, area } = view;
+  const { listing, area, zone_name: zone } = view;
   const badges = useOfferedBadges(listing);
   const facilities = useTopFacilities(listing);
-  const land = useQuery({ ...parcelQuery(pnu), enabled: listing.category === "land" }).data;
-  const zone = land && mainZoning(land)?.zone_name;
+  const ofLand = listing.category === "land";
+  const land = useQuery({ ...parcelQuery(pnu), enabled: ofLand }).data;
   const road = land?.characteristics?.road_contact;
   const direct = listing.transaction_method === "direct";
   const violates = violatesOn(listing);
@@ -313,7 +313,7 @@ function Head({
         rows={[
           area.land_m2 != null && [t("top.land"), formatAreaRound(area.land_m2, pyeong)],
           area.floor_m2 != null && [t("top.floor"), formatAreaRound(area.floor_m2, pyeong)],
-          zone && [t("top.zone"), zone],
+          ofLand && zone && [t("top.zone"), zone],
           road && [t("top.road"), road],
           ...facilities,
         ]}
