@@ -68,6 +68,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/edition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The edition in service: its name, and every section's sources with their dates.
+         * @description # Errors
+         *     No edition was read yet (503).
+         */
+        get: operations["edition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/factories/points": {
         parameters: {
             query?: never;
@@ -120,6 +141,51 @@ export interface paths {
          *     not answer (503).
          */
         get: operations["industry_regions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parcels/{asked}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One parcel: where it is, and what every official source says of it.
+         * @description A number it had before and an id merged into it name it too. For one that ended the answer is the parcel that stands
+         *     there now and `instead_of`; where none does, it is where the ended one was and no section.
+         *
+         *     # Errors
+         *     Neither a number nor an id (400), none has it (404), or the files cannot be read now (503).
+         */
+        get: operations["parcel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parcels/{asked}/units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The units (호실) of the buildings on a parcel, which may be longer than all else said of it.
+         * @description # Errors
+         *     Neither a number nor an id (400), no standing parcel has it (404), or the files cannot be read now (503).
+         */
+        get: operations["units"];
         put?: never;
         post?: never;
         delete?: never;
@@ -298,6 +364,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Where a parcel is, in words. */
+        Address: {
+            /** @description The lot number after it (`산 12-3`). */
+            lot: string;
+            /** @description The region's whole name. */
+            region?: string | null;
+        };
         /** @description What a square metre sold for. */
         AreaPrice: {
             /** @description The area it is over. */
@@ -516,6 +589,11 @@ export interface components {
             /** @description The last three years by the land's zoning, whichever `zone` is asked for. */
             zones: components["schemas"]["ZoneDeals"];
         };
+        /** @description An industrial complex around a parcel. */
+        EnclosingComplex: {
+            complex_id: string;
+            name: string;
+        };
         /**
          * @description The registered factories as points, column by column: the `n`th of every list from `lon` on is of one point, one of
          *     the factories of one industry and size on one parcel.
@@ -673,6 +751,14 @@ export interface components {
             /** @description Those by year, the oldest first; a year without one is left out. */
             years: components["schemas"]["YearDeals"][];
         };
+        /** @description A parcel that ended. */
+        InsteadOf: {
+            place_id: string;
+            /** @description Its last number. */
+            pnu: string;
+            /** @description The day that number ended. */
+            until?: string | null;
+        };
         /** @description A parcel a lot number or a road address names. */
         LotHit: {
             /**
@@ -764,6 +850,56 @@ export interface components {
             kind: string;
             /** @description Its name in its source. */
             name?: string | null;
+        };
+        /** @description One number (PNU) a parcel has had. */
+        Number: {
+            /** @description The day it began; none when no source says. */
+            from?: string | null;
+            pnu: string;
+            /** @description The day it ended; none while it is the parcel's. */
+            until?: string | null;
+        };
+        /** @description An official source. */
+        OfficialSource: {
+            /**
+             * @description The day or the month whose state it tells, by the 시도 a parcel was first registered in (its `as_of_region`). One
+             *     it is not read for yet is not among them.
+             */
+            as_of: {
+                [key: string]: string;
+            };
+            name: string;
+        };
+        /** @description A parcel, and what every official source says of it. */
+        Parcel: {
+            address: components["schemas"]["Address"];
+            /**
+             * @description The 시도 by which `/v1/edition` tells the dates of its sources: the one it was first registered in, which stays
+             *     when the region is renumbered.
+             */
+            as_of_region: string;
+            complex?: null | components["schemas"]["EnclosingComplex"];
+            instead_of?: null | components["schemas"]["InsteadOf"];
+            /** Format: double */
+            lat?: number | null;
+            /** @description The 법정동 that number is in. */
+            legal_dong_code: string;
+            /**
+             * Format: double
+             * @description The longitude of the point inside it that a map marker stands on.
+             */
+            lon?: number | null;
+            /** @description Every number it has had, the newest first. */
+            numbers: components["schemas"]["Number"][];
+            /** @description The parcel's own id, which never changes. */
+            place_id: string;
+            /** @description Its number (PNU) today; of one that ended, its last. */
+            pnu: string;
+            /** @description By their names. Their values are the registry's `parcel_document`. */
+            sections: {
+                [key: string]: components["schemas"]["Section"];
+            };
+            status: components["schemas"]["Standing"];
         };
         /** @description A place: what it is now and every version the registry appended. */
         Place: {
@@ -935,6 +1071,28 @@ export interface components {
             /** @description The query as read. */
             query: string;
         };
+        /** @description What one official source, or two together, say of a parcel. */
+        Section: {
+            /** @description Where it was read from, when that is not its first source but the other one `/v1/edition` names. */
+            source?: string | null;
+            state: components["schemas"]["State"];
+            value?: Record<string, never> | null;
+        };
+        /** @description Where a section comes from. */
+        SectionSources: {
+            /** @description What it is read from where those say nothing: the answer's `source` then says so. */
+            other_sources?: components["schemas"]["OfficialSource"][];
+            sources: components["schemas"]["OfficialSource"][];
+        };
+        /** @description The edition in service. */
+        ServedEdition: {
+            /** @description Its name, which the header `Foundation-Parcel-Edition` of the answers read from it says too. */
+            edition: string;
+            /** @description Where each section of its answers comes from, by the section's name. */
+            sections: {
+                [key: string]: components["schemas"]["SectionSources"];
+            };
+        };
         /** @description One parcel of a building's land. */
         SiteLot: {
             /**
@@ -958,6 +1116,16 @@ export interface components {
          * @enum {string}
          */
         SoldPart: "whole" | "unit" | "share" | "unknown";
+        /**
+         * @description Whether a parcel stands.
+         * @enum {string}
+         */
+        Standing: "standing" | "ended";
+        /**
+         * @description Whether a section is there.
+         * @enum {string}
+         */
+        State: "given" | "none" | "not_yet" | "withheld";
         /** @description How many stores lie within one reach of the parcel. */
         StoresWithin: {
             /**
@@ -1158,6 +1326,33 @@ export interface operations {
             };
         };
     };
+    edition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The edition in service and its sources */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServedEdition"];
+                };
+            };
+            /** @description No edition was read yet */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     factory_points: {
         parameters: {
             query?: never;
@@ -1236,6 +1431,94 @@ export interface operations {
                 content?: never;
             };
             /** @description The registry copy or the factory points are missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    parcel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The parcel's number (PNU, 19 digits), today's or an earlier one, or its id */
+                asked: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The parcel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Parcel"];
+                };
+            };
+            /** @description Neither a number nor an id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No parcel has it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The files cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    units: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The parcel's number (PNU, 19 digits), today's or an earlier one, or its id */
+                asked: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The section `units` of the parcel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Section"];
+                };
+            };
+            /** @description Neither a number nor an id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No standing parcel has it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The files cannot be read now */
             503: {
                 headers: {
                     [name: string]: unknown;

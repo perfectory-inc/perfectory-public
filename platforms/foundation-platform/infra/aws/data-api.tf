@@ -281,8 +281,8 @@ data "aws_iam_policy_document" "data_api_edition_reader" {
   }
 }
 
-# The task's own role: the init and the service read the copies (contract data_api.copy_prefix) in the work store,
-# nothing else.
+# The task's own role: the init and the service read the copies (contract data_api.copy_prefix) and the serving files
+# (crate foundation-serving-files) in the work store, nothing else.
 resource "aws_iam_role" "data_api" {
   name                 = local.contract.data_api.task.role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -304,6 +304,11 @@ data "aws_iam_policy_document" "data_api" {
     sid       = "ReadTheCopies"
     actions   = ["s3:GetObject"]
     resources = ["${local.work_bucket}/${local.data_api.copy_prefix}*"]
+  }
+  statement {
+    sid       = "ReadTheServingFiles"
+    actions   = ["s3:GetObject"]
+    resources = ["${local.work_bucket}/serving/*"]
   }
 }
 

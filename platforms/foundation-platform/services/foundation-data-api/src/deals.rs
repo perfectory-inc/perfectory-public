@@ -21,7 +21,7 @@ use crate::{
     complex_deals::{inside, InsideDeals},
     deal_regions::{asked_for, codes_under, with_dongs, DealRegion},
     places::{with, with_copy},
-    search::Refusal,
+    refusal::Refusal,
     AppState,
 };
 

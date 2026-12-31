@@ -2890,13 +2890,16 @@ name = "foundation-data-api"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-array 60.2.0",
  "axum",
+ "bytes",
  "clap",
  "duckdb",
  "foundation-http-validators",
  "foundation-outbox",
  "foundation-publisher-core",
  "foundation-publisher-silver",
+ "foundation-serving-files",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "futures-util",

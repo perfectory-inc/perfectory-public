@@ -7,14 +7,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use axum::{
     extract::{Query, State},
     http::StatusCode,
-    response::{IntoResponse, Response},
     Json,
 };
 use meilisearch_sdk::search::{MatchingStrategies, SearchQuery, SearchResult, SearchResults};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::{lot, places::with_copy, AppState};
+use crate::{lot, places::with_copy, refusal::Refusal, AppState};
 
 /// The longest query taken, in characters.
 const MAX_QUERY_CHARS: usize = 100;
@@ -215,15 +214,6 @@ impl NameDocument {
             lon: self.geo.as_ref().map(|geo| geo.lng),
             register: self.register,
         }
-    }
-}
-
-/// A refusal, as JSON.
-pub struct Refusal(pub(crate) StatusCode, pub(crate) String);
-
-impl IntoResponse for Refusal {
-    fn into_response(self) -> Response {
-        (self.0, Json(serde_json::json!({ "error": self.1 }))).into_response()
     }
 }
 
