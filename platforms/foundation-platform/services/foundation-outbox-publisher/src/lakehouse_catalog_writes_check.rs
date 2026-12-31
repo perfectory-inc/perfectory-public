@@ -10,8 +10,13 @@
 //! the catalog's commit of several tables), make and remove a tag, remove a branch `main` has left
 //! behind, publish a load branch. The same append with a wrong static key must fail: a key set beside a
 //! vending catalog wins over the vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's
-//! static key would set. Last, what a lane that checks before it publishes does to two tables, one of
-//! them new: append to a branch the append itself makes, and publish both in one commit.
+//! static key would set. Then what a lane that checks before it publishes does to two tables, one of
+//! them new: append to a branch the append itself makes, and publish both in one commit. Last, several
+//! appends to one table at once: none is lost.
+//!
+//! With no client set the catalog is AWS Glue's and the writer is the task's role. Glue commits a table at a
+//! time, so there each table is published by itself; and it is no rig that goes with the run, so what the
+//! check made there it removes.
 //!
 //! Each printed line is one JSON check. No token, secret or credential is printed. A failed check
 //! fails the command.
@@ -28,7 +33,7 @@ use anyhow::{bail, ensure, Context};
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
 use foundation_publisher_core::{
-    lakehouse_catalog::{contract_table, CatalogSettings},
+    lakehouse_catalog::{contract_table, table_ident, CatalogSettings},
     lakehouse_data_commit::{
         row_account::WHOLE, AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount,
         StagedFile, Unit,
@@ -36,6 +41,8 @@ use foundation_publisher_core::{
     lakehouse_rest_catalog,
 };
 use foundation_shared_kernel::settings;
+use futures_util::future::join_all;
+use iceberg::Catalog;
 use lakehouse_domain::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -75,6 +82,8 @@ const TAG: &str = "w109_t8_tag";
 const STALE_BRANCH: &str = "w109_t8_stale";
 const LOAD_BRANCH: &str = "w109_t8_load";
 const ROWS: i64 = 3;
+/// How many appends are made at once: as many rounds end within iceberg-rust's own retries of a refused commit.
+const WRITERS: usize = 4;
 
 const COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
@@ -95,7 +104,7 @@ const COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// The check's own table shape: synthetic rows only, created under the `_smoke` name it is given.
-const SMOKE: LakehouseTableContract = LakehouseTableContract {
+pub(crate) const SMOKE: LakehouseTableContract = LakehouseTableContract {
     table_name: lakehouse_domain::CATALOG_WRITES_CHECK_SMOKE,
     layer: LakehouseLayer::Silver,
     physical_format: LakehousePhysicalFormat::Parquet,
@@ -115,10 +124,8 @@ const SMOKE: LakehouseTableContract = LakehouseTableContract {
 struct Settings {
     catalog_uri: String,
     warehouse: String,
-    token_uri: String,
-    scope: String,
-    client_id: String,
-    client_secret: String,
+    /// The principal the check writes as. AWS Glue's catalog knows none: it is the task's role that writes.
+    client: Option<LakehouseCatalogClient>,
     table: String,
 }
 
@@ -129,28 +136,59 @@ impl Settings {
             table.ends_with("_smoke") && table.split('.').count() == 2,
             "{TABLE_ENV} must be namespace.<name>_smoke: this check writes synthetic rows only to a smoke table"
         );
+        let client = match settings::one(CLIENT_ID_ENV)? {
+            Some(client_id) => Some(LakehouseCatalogClient {
+                client_id,
+                client_secret: settings::required(CLIENT_SECRET_ENV)?,
+                token_uri: settings::required(TOKEN_URI_ENV)?,
+                scope: settings::required(SCOPE_ENV)?,
+            }),
+            None => None,
+        };
         Ok(Self {
             catalog_uri: settings::required(CATALOG_URI_ENV)?,
             warehouse: settings::required(WAREHOUSE_ENV)?,
-            token_uri: settings::required(TOKEN_URI_ENV)?,
-            scope: settings::required(SCOPE_ENV)?,
-            client_id: settings::required(CLIENT_ID_ENV)?,
-            client_secret: settings::required(CLIENT_SECRET_ENV)?,
+            client,
             table,
         })
     }
 
+    /// The settings of a lane at this catalog.
+    fn lanes(&self) -> anyhow::Result<CatalogSettings> {
+        CatalogSettings::checked(
+            LakehouseCatalogConfig {
+                provider: if self.client.is_some() {
+                    LakehouseCatalogProvider::IcebergRest
+                } else {
+                    LakehouseCatalogProvider::AwsGlue
+                },
+                catalog_uri: self.catalog_uri.clone(),
+                warehouse: self.warehouse.clone(),
+                catalog_token: None,
+            },
+            self.client.clone(),
+            |name| !matches!(settings::one(name), Ok(None)),
+        )
+    }
+
+    async fn open(&self) -> anyhow::Result<Arc<dyn Catalog>> {
+        match &self.client {
+            Some(client) => lakehouse_rest_catalog::open(self.vended(client)).await,
+            None => Ok(self.lanes()?.open(&[]).await?.0),
+        }
+    }
+
     /// iceberg-rust's own catalog properties: its OAuth2 client, and no storage key.
-    fn vended(&self) -> HashMap<String, String> {
+    fn vended(&self, client: &LakehouseCatalogClient) -> HashMap<String, String> {
         [
             ("uri", self.catalog_uri.clone()),
             ("warehouse", self.warehouse.clone()),
             (
                 "credential",
-                format!("{}:{}", self.client_id, self.client_secret),
+                format!("{}:{}", client.client_id, client.client_secret),
             ),
-            ("oauth2-server-uri", self.token_uri.clone()),
-            ("scope", self.scope.clone()),
+            ("oauth2-server-uri", client.token_uri.clone()),
+            ("scope", client.scope.clone()),
             (
                 "header.x-iceberg-access-delegation",
                 "vended-credentials".to_owned(),
@@ -195,7 +233,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .collect();
     ensure!(
         held.is_empty(),
-        "{held:?} set: this check runs with the vended credential only"
+        "{held:?} set: this check runs with the vended credential or the task's role only"
     );
     let settings = Settings::from_env()?;
     let mut checks = Checks::default();
@@ -203,11 +241,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let staging = tempfile::tempdir()?;
     let table = contract_table(&settings.table)?;
 
-    let committer = match lakehouse_rest_catalog::open(settings.vended()).await {
+    let committer = match settings.open().await {
         Ok(catalog) => LakehouseDataCommitter::new(catalog),
         Err(error) => {
             checks.record(
-                "open the catalog with client credentials and no storage key",
+                "open the catalog with no storage key",
                 false,
                 json!(told(&error)),
             );
@@ -232,30 +270,13 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         None,
     )
     .await;
-    let Some(first) = checks_snapshot(&mut checks, "append through the vended credential", first)
-    else {
+    let Some(first) = checks_snapshot(&mut checks, "append with no storage key", first) else {
         bail!("failed checks: {:?}", checks.failed);
     };
 
     // The lanes' own client: its refs and prefix carry the catalog session's
     // authorization, never a token of this check's.
-    let rest = CatalogSettings::checked(
-        LakehouseCatalogConfig {
-            provider: LakehouseCatalogProvider::IcebergRest,
-            catalog_uri: settings.catalog_uri.clone(),
-            warehouse: settings.warehouse.clone(),
-            catalog_token: None,
-        },
-        Some(LakehouseCatalogClient {
-            client_id: settings.client_id.clone(),
-            client_secret: settings.client_secret.clone(),
-            token_uri: settings.token_uri.clone(),
-            scope: settings.scope.clone(),
-        }),
-        |name| !matches!(settings::one(name), Ok(None)),
-    )?
-    .rest_catalog()
-    .await?;
+    let rest = settings.lanes()?.rest_catalog().await?;
 
     let tagged = rest.create_tag(contract_table(&table)?, TAG, first).await;
     checks.record(
@@ -284,12 +305,12 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         contract_table(&table)?,
         &format!("t8-{run_id}-2"),
         ROWS,
-        Some((&rest, first)),
+        settings.client.is_some().then_some((&rest, first)),
     )
     .await;
     let Some(second) = checks_snapshot(
         &mut checks,
-        "append again in the commit of several tables: main leaves the branch",
+        "append again, where it can in the commit of several tables: main leaves the branch",
         second,
     ) else {
         bail!("failed checks: {:?}", checks.failed);
@@ -332,35 +353,69 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         json!(refs),
     );
 
-    let mut wrong = settings.vended();
-    wrong.insert("s3.access-key-id".to_owned(), WRONG_KEY_ID.to_owned());
-    wrong.insert("s3.secret-access-key".to_owned(), WRONG_SECRET.to_owned());
-    let refused = match lakehouse_rest_catalog::open(wrong).await {
-        Ok(catalog) => append(
-            &LakehouseDataCommitter::new(catalog),
-            staging.path(),
-            contract_table(&table)?,
-            &format!("t8-{run_id}-3"),
-            2 * ROWS,
-            None,
-        )
-        .await
-        .map(|_| ()),
-        Err(error) => Err(error),
-    };
-    checks.record(
-        "with a wrong static key set beside the catalog the append fails (the key wins over the vended one)",
-        refused.is_err(),
-        json!(refused.as_ref().map_err(told).err()),
-    );
-    let refs = refs_of(&rest, table).await?;
-    checks.record(
-        "and commits nothing",
-        refs.get("main") == Some(&(second, "branch".to_owned())),
-        json!(refs),
-    );
+    if let Some(client) = &settings.client {
+        let mut wrong = settings.vended(client);
+        wrong.insert("s3.access-key-id".to_owned(), WRONG_KEY_ID.to_owned());
+        wrong.insert("s3.secret-access-key".to_owned(), WRONG_SECRET.to_owned());
+        let refused = match lakehouse_rest_catalog::open(wrong).await {
+            Ok(catalog) => append(
+                &LakehouseDataCommitter::new(catalog),
+                staging.path(),
+                contract_table(&table)?,
+                &format!("t8-{run_id}-3"),
+                2 * ROWS,
+                None,
+            )
+            .await
+            .map(|_| ()),
+            Err(error) => Err(error),
+        };
+        checks.record(
+            "with a wrong static key set beside the catalog the append fails (the key wins over the vended one)",
+            refused.is_err(),
+            json!(refused.as_ref().map_err(told).err()),
+        );
+        let refs = refs_of(&rest, table).await?;
+        checks.record(
+            "and commits nothing",
+            refs.get("main") == Some(&(second, "branch".to_owned())),
+            json!(refs),
+        );
+    }
 
-    candidates(&settings, &mut checks, &rest, staging.path(), table, run_id).await?;
+    let new = contract_table(&format!("silver.t{run_id}_smoke"))?;
+    let in_one_commit = if settings.client.is_some() { 2 } else { 1 };
+    for tables in [table, new].chunks(in_one_commit) {
+        candidates(
+            &settings,
+            &mut checks,
+            &rest,
+            staging.path(),
+            tables,
+            run_id,
+        )
+        .await?;
+    }
+    at_once(
+        &mut checks,
+        &committer,
+        &rest,
+        staging.path(),
+        table,
+        run_id,
+    )
+    .await?;
+    if settings.client.is_none() {
+        let catalog = settings.open().await?;
+        for made in [table, new] {
+            let removed = remove(catalog.as_ref(), made).await;
+            checks.record(
+                "remove what the check made",
+                removed.is_ok(),
+                json!(removed.as_ref().map_err(told).err()),
+            );
+        }
+    }
 
     println!("{}", json!({"note": "done", "failed": checks.failed}));
     ensure!(
@@ -371,68 +426,114 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Two tables' candidates (`IcebergRestCatalog::publish_candidates`): `table`, which has a `main`, and
-/// one made here, which has none until it is published.
+/// The candidates of `tables`, made if absent, published in one commit (`IcebergRestCatalog::publish_candidates`). A
+/// table made here has no `main` until it is published.
 async fn candidates(
     settings: &Settings,
     checks: &mut Checks,
     rest: &IcebergRestCatalog,
     staging: &Path,
-    table: TableName,
+    tables: &[TableName],
     run_id: u128,
 ) -> anyhow::Result<()> {
-    let main = refs_of(rest, table).await?.remove("main");
-    let new = contract_table(&format!("silver.t{run_id}_smoke"))?;
     let branch = format!("candidate-{run_id}");
+    let named: Vec<String> = tables
+        .iter()
+        .map(|table| format!("{table}={branch}"))
+        .collect();
     // `rest` reads each table as its readers do, `writer` as the run that writes the candidates.
     let writer = rest
         .clone()
-        .with_candidates(CandidateBranches::parse(Some(&format!(
-            "{table}={branch},{new}={branch}"
-        )))?);
-    let committer = LakehouseDataCommitter::with_candidates(
-        lakehouse_rest_catalog::open(settings.vended()).await?,
-        writer.clone(),
-    );
-    committer.create_table_if_absent_named(&SMOKE, new).await?;
+        .with_candidates(CandidateBranches::parse(Some(&named.join(",")))?);
+    let committer = LakehouseDataCommitter::with_candidates(settings.open().await?, writer.clone());
     let batch = format!("t8-{run_id}-candidate");
     let mut heads = Vec::new();
-    for (of, name) in [
-        (table, "append to a candidate the append makes"),
-        (new, "append to the candidate of a table without a main"),
-    ] {
-        let appended = append(&committer, staging, of, &batch, 3 * ROWS, None).await;
-        let Some(head) = checks_snapshot(checks, name, appended) else {
+    for table in tables {
+        committer
+            .create_table_if_absent_named(&SMOKE, *table)
+            .await?;
+        let main = refs_of(rest, *table).await?.remove("main");
+        let appended = append(&committer, staging, *table, &batch, 3 * ROWS, None).await;
+        let Some(head) =
+            checks_snapshot(checks, "append to a candidate the append makes", appended)
+        else {
             bail!("failed checks: {:?}", checks.failed);
         };
-        heads.push((of, (head, "branch".to_owned())));
+        let head = (head, "branch".to_owned());
+        let refs = refs_of(rest, *table).await?;
+        checks.record(
+            "the candidate is on its branch and main did not move",
+            refs.get("main") == main.as_ref() && refs.get(&branch) == Some(&head),
+            json!(refs),
+        );
+        heads.push((*table, head));
     }
-    let (old_refs, new_refs) = (refs_of(rest, table).await?, refs_of(rest, new).await?);
-    checks.record(
-        "the candidates are on their branch and no main moved",
-        old_refs.get("main") == main.as_ref()
-            && !new_refs.contains_key("main")
-            && old_refs.get(&branch) == Some(&heads[0].1)
-            && new_refs.get(&branch) == Some(&heads[1].1),
-        json!([old_refs, new_refs]),
-    );
     let published = writer.publish_candidates().await;
     checks.record(
-        "publish_candidates: both tables in one commit",
-        matches!(&published, Ok(tables) if tables.len() == 2),
+        "publish_candidates: the tables in one commit",
+        matches!(&published, Ok(published) if published.len() == tables.len()),
         json!(published
             .as_ref()
             .map(Vec::len)
             .map_err(ToString::to_string)),
     );
-    for (of, head) in heads {
-        let refs = refs_of(rest, of).await?;
+    for (table, head) in heads {
+        let refs = refs_of(rest, table).await?;
         checks.record(
             "the published candidate is main and its branch is gone",
             refs.len() == 1 && refs.get("main") == Some(&head),
             json!(refs),
         );
     }
+    Ok(())
+}
+
+/// Appends of several runs at once: of those made on one head the catalog takes one, and the others go again on the head
+/// that won.
+async fn at_once(
+    checks: &mut Checks,
+    committer: &LakehouseDataCommitter,
+    rest: &IcebergRestCatalog,
+    staging: &Path,
+    table: TableName,
+    run_id: u128,
+) -> anyhow::Result<()> {
+    let batches: Vec<String> = (0..WRITERS)
+        .map(|writer| format!("t8-{run_id}-at-once-{writer}"))
+        .collect();
+    let appends: Vec<_> = batches
+        .iter()
+        .map(|batch| append(committer, staging, table, batch, 4 * ROWS, None))
+        .collect();
+    let mut landed = Vec::new();
+    for outcome in join_all(appends).await {
+        landed.extend(checks_snapshot(
+            checks,
+            "append beside other writers",
+            outcome,
+        ));
+    }
+    let history = rest.load_main_snapshot_history(table).await?;
+    let kept = history
+        .unwrap_or_default()
+        .iter()
+        .filter(|snapshot| landed.contains(&snapshot.snapshot_id))
+        .count();
+    checks.record(
+        "every append made at once is in the history of main",
+        kept == WRITERS,
+        json!({"writers": WRITERS, "kept": kept}),
+    );
+    Ok(())
+}
+
+/// Takes `table` out of the catalog and its files out of the bucket.
+async fn remove(catalog: &dyn Catalog, table: TableName) -> anyhow::Result<()> {
+    let ident = table_ident(table)?;
+    let made = catalog.load_table(&ident).await?;
+    catalog.drop_table(&ident).await?;
+    let files = made.metadata().location().trim_end_matches('/');
+    made.file_io().delete_prefix(format!("{files}/")).await?;
     Ok(())
 }
 
@@ -469,7 +570,7 @@ fn checks_snapshot(
 
 /// One staged file of `ROWS` synthetic rows, appended in a batch of its own; `together`: through the
 /// catalog's commit of several tables, on that head (`LakehouseDataCommitter::append_together`).
-async fn append(
+pub(crate) async fn append(
     committer: &LakehouseDataCommitter,
     staging: &Path,
     table: TableName,
@@ -546,20 +647,25 @@ async fn refs_of(
 
 #[cfg(test)]
 mod tests {
+    use foundation_publisher_core::lakehouse_catalog::CatalogAccess;
+
     use super::*;
 
     #[test]
     fn the_check_writes_only_to_a_smoke_table_and_holds_no_storage_key() {
+        let client = LakehouseCatalogClient {
+            client_id: "client".to_owned(),
+            client_secret: "secret".to_owned(),
+            token_uri: "https://issuer.invalid/oauth2/token".to_owned(),
+            scope: "catalog".to_owned(),
+        };
         let settings = Settings {
             catalog_uri: "http://catalog.invalid:8181/catalog".to_owned(),
             warehouse: "warehouse".to_owned(),
-            token_uri: "https://issuer.invalid/oauth2/token".to_owned(),
-            scope: "catalog".to_owned(),
-            client_id: "client".to_owned(),
-            client_secret: "secret".to_owned(),
+            client: Some(client.clone()),
             table: "silver.w109_rust_smoke".to_owned(),
         };
-        let properties = settings.vended();
+        let properties = settings.vended(&client);
         assert!(
             properties.keys().all(|key| !key.contains("access-key")
                 && !key.contains("secret")
@@ -569,5 +675,22 @@ mod tests {
         );
         assert_eq!(properties["credential"], "client:secret");
         assert_eq!(properties["s3.disable-config-load"], "true");
+    }
+
+    #[test]
+    fn without_a_client_the_check_writes_at_aws_glue_as_the_tasks_role() -> anyhow::Result<()> {
+        let settings = Settings {
+            catalog_uri: "https://glue.xx-fixture-1.amazonaws.com/iceberg".to_owned(),
+            warehouse: "000000000000".to_owned(),
+            client: None,
+            table: SMOKE.table_name.as_str().to_owned(),
+        };
+        assert!(matches!(
+            settings.lanes()?.access(),
+            CatalogAccess::Role {
+                region: "xx-fixture-1"
+            }
+        ));
+        Ok(())
     }
 }
