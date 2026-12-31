@@ -259,6 +259,8 @@ foundation-publisher-tiles = { path = "crates/publisher/foundation-publisher-til
 lto = "off"
 codegen-units = 1
 strip = "symbols"
+# A sum of money or area that no longer fits stops the work instead of wrapping to a wrong number (a bake's CPU: 4.6% more).
+overflow-checks = true
 
 [profile.dev]
 opt-level = 0
