@@ -21,14 +21,16 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{
     routes, Api, At, Behind, Caller, GuestOrMember, Identities, Json, Limits, Member,
-    MemberEvenSuspended, Members, Problem, Public, Query, RequestId, Service, SignedIn, Staff,
-    Standing, Tokens,
+    MemberEvenSuspended, Members, Problem, Public, Query, RequestId, Service, Services, SignedIn,
+    Staff, Standing, Tokens,
 };
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
 const MEMBER: Uuid = Uuid::from_u128(7);
 const SECRET: &str = "synthetic-secret-of-32-characters";
+/// The role the calling service runs as.
+const ROLE: &str = "arn:aws:iam::000000000000:role/the-web";
 
 struct TestTokens;
 
@@ -36,7 +38,7 @@ struct TestTokens;
 impl Tokens for TestTokens {
     async fn verify(&self, token: &str) -> Result<VerifiedMember, IdentityTokenVerificationError> {
         let roles = match token {
-            "member" | "suspended" | "left" | "stranger" => BTreeSet::new(),
+            "member" | "suspended" | "left" | "stranger" | ROLE => BTreeSet::new(),
             "reviewer" => BTreeSet::from(["reviewer".to_owned()]),
             "keys-gone" => return Err(IdentityTokenVerificationError::Infrastructure),
             _ => return Err(IdentityTokenVerificationError::Unauthorized),
@@ -170,18 +172,26 @@ fn api() -> Api<App> {
         .route(MemberEvenSuspended, routes!(own))
         .route(GuestOrMember, routes!(goods))
         .route(Staff::any_of(["reviewer"]), routes!(reviews))
-        .route(Service("gongzzang"), routes!(inside))
+        .route(Service("web"), routes!(inside))
         .route(ANYONE, routes!(broken))
         .route(ANYONE, routes!(panics))
         .route_within(Duration::from_millis(50), ANYONE, routes!(slow))
 }
 
 fn identities() -> Identities {
+    identities_of("web", SECRET)
+}
+
+fn identities_of(service: &str, secret: &str) -> Identities {
     Identities {
         member_tokens: Some(Arc::new(TestTokens)),
         staff_tokens: Some(Arc::new(TestTokens)),
         members: Some(Arc::new(TestMembers)),
-        services: [("gongzzang", SECRET.to_owned())].into(),
+        services: Some(Arc::new(Services {
+            tokens: Arc::new(TestTokens),
+            roles: [(service.to_owned(), ROLE.to_owned())].into(),
+            secrets: [(service.to_owned(), secret.to_owned())].into(),
+        })),
     }
 }
 
@@ -239,7 +249,8 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/goods", "left", "guest"),
         ("/v1/goods", "stranger", "guest"),
         ("/v1/reviews", "reviewer", "reviewer"),
-        ("/v1/inside", SECRET, "gongzzang"),
+        ("/v1/inside", ROLE, "web"),
+        ("/v1/inside", SECRET, "web"),
     ] {
         let response = get(&service, path, Some(token)).await?;
         assert_eq!(response.status(), StatusCode::OK, "{path} {token}");
@@ -265,6 +276,8 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/reviews", Some("member"), 403, "role_missing"),
         ("/v1/inside", None, 401, "signed_out"),
         ("/v1/inside", Some("member"), 401, "signed_out"),
+        ("/v1/inside", Some("forged"), 401, "signed_out"),
+        ("/v1/inside", Some("keys-gone"), 503, "sign_in_unavailable"),
     ] {
         let response = get(&service, path, token).await?;
         assert_eq!(
@@ -291,10 +304,9 @@ async fn a_service_does_not_start_without_what_its_doors_ask() -> anyhow::Result
     assert!(without(|known| known.member_tokens = None));
     assert!(without(|known| known.staff_tokens = None));
     assert!(without(|known| known.members = None));
-    assert!(without(|known| known.services.clear()));
-    assert!(without(|known| {
-        known.services.insert("gongzzang", "short".to_owned());
-    }));
+    assert!(without(|known| known.services = None));
+    assert!(without(|known| *known = identities_of("another", SECRET)));
+    assert!(without(|known| *known = identities_of("web", "short")));
     // Two paths in one `routes!`.
     assert!(Api::new()
         .route(ANYONE, routes!(broken, set_word))
@@ -434,7 +446,7 @@ fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> 
     );
     assert_eq!(
         operation("/v1/inside")["security"],
-        json!([{"serviceSecret": ["gongzzang"]}])
+        json!([{"serviceSecret": ["web"]}])
     );
     assert_eq!(
         operation("/v1/me")["responses"]["default"]["content"]["application/problem+json"]

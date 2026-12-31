@@ -270,10 +270,20 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_member_link.arn}:token::", api)
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", api)
 
-    def test_each_api_inside_the_vpc_answers_the_contract_s_callers_alone(self) -> None:
-        contract = aws_stack.contract()
-        self.assertEqual({api: contract[api]["internal"]["callers"] for api in ("data_api", "listing_api", "member_api")},
-                         {"data_api": ["listing_api", "member_api", "runs"], "listing_api": ["gongzzang_app"], "member_api": ["listing_api", "gongzzang_app"]})
+    def test_each_api_inside_the_vpc_answers_the_services_that_say_they_call_it_alone(self) -> None:
+        # Each service says whom it calls once, in its own service.json; the ports, the roles that may ask for a token
+        # and the member API's list of them come from there.
+        root = aws_stack.STACK.parents[3]
+        services = {"gongzzang-web": ("gongzzang_app", "products/gongzzang/apps/web"),
+                    "listing-api": ("listing_api", "platforms/foundation-platform/services/foundation-listing-api"),
+                    "member-api": ("member_api", "platforms/foundation-platform/services/foundation-member-api")}
+        said = {key: json.loads((root / path / "service.json").read_text(encoding="utf-8"))["calls"] for key, path in services.values()}
+        calls = {key: {called.replace("-", "_") for called in names if "." not in called} for key, names in said.items()}
+        self.assertEqual(calls, {"gongzzang_app": {"member_api", "listing_api"}, "listing_api": {"member_api", "data_api"}, "member_api": {"data_api"}})
+        ours = body("local.our_services")
+        self.assertEqual({name: service["key"] for name, service in ours.items()}, {name: key for name, (key, _) in services.items()})
+        for name, (_, path) in services.items():
+            self.assertIn(f"{path.removeprefix('platforms/foundation-platform/')}/service.json", ours[name]["calls"])
         rule = body("aws_vpc_security_group_ingress_rule.internal")
         self.assertEqual((rule["for_each"], rule["security_group_id"], rule["referenced_security_group_id"]),
                          ("${local.internal_calls}", "${local.internal_groups[each.value.api]}", "${local.internal_groups[each.value.caller]}"))
@@ -291,10 +301,42 @@ class IdentityOnAws(unittest.TestCase):
         for caller, task in (("gongzzang_app", "gongzzang"), ("listing_api", "listing_api")):
             definitions = body(f"aws_ecs_task_definition.{task}")["container_definitions"]
             asked = {api for api in ("data_api", "listing_api", "member_api") if re.search(rf'local\.internal_urls\[\\*"{api}', definitions)}
-            self.assertEqual(asked, {api for api in ("data_api", "listing_api", "member_api") if caller in contract[api]["internal"]["callers"]})
+            self.assertEqual(asked, {api for api in ("data_api", "listing_api", "member_api") if api in calls[caller]})
             self.assertNotIn("api_edge.hostname", definitions)
 
-    def test_the_listing_api_asks_the_member_api_with_a_secret_the_two_alone_hold(self) -> None:
+    def test_each_service_says_which_hosts_outside_the_vpc_it_asks(self) -> None:
+        # The sign-in's keys, the public edge, and the providers its code names.
+        root = aws_stack.STACK.parents[3]
+        def read(path):
+            return (root / path).read_text(encoding="utf-8")
+        services = "platforms/foundation-platform/services"
+        login = json.loads(read("platforms/identity-platform/config/identity-runtime-endpoints.contract.json"))["public_issuer"]["host"]
+        edge = json.loads(read("platforms/foundation-platform/config/cdn-front-door.contract.json"))["fronts"]["api"]["public_hostname"]
+        def named(service):
+            return {host for path in (root / services / service / "src").rglob("*.rs")
+                    for host in re.findall(r'(?:_URL: &str = |endpoint: format!\()"https://([a-z0-9.-]+)', path.read_text(encoding="utf-8"))}
+        for path, hosts in ((f"{services}/foundation-member-api", {login} | named("foundation-member-api")),
+                            (f"{services}/foundation-listing-api", {login, edge} | named("foundation-listing-api")),
+                            ("products/gongzzang/apps/web", {login, edge})):
+            outside = [called for called in json.loads(read(f"{path}/service.json"))["calls"] if "." in called]
+            self.assertEqual(sorted(outside), sorted(hosts), path)
+
+    def test_a_caller_shows_the_member_api_the_role_it_runs_as(self) -> None:
+        # The role may ask AWS for a token for the member API alone, for as long as the callers ask (role_token.rs,
+        # role-token.ts), and the member API is told whose tokens to take and who signs them.
+        (statement,) = statements("data.aws_iam_policy_document.member_caller").values()
+        self.assertEqual(statement["actions"], ["sts:GetWebIdentityToken"])
+        self.assertEqual({(only["test"], only["variable"], *only["values"]) for only in statement["condition"]},
+                         {("ForAllValues:StringEquals", "sts:IdentityTokenAudience", "member-api"), ("Null", "sts:IdentityTokenAudience", "false"),
+                          ("NumericLessThanEquals", "sts:DurationSeconds", "300")})
+        self.assertEqual(body("aws_iam_role_policy.member_caller")["for_each"], "${local.member_callers}")
+        api = body("aws_ecs_task_definition.member_api")["container_definitions"]
+        self.assertIn("for name, role in local.member_callers : name => role.arn", api)
+        self.assertIn("data.aws_iam_outbound_web_identity_federation.account.issuer_identifier", api)
+        for name in ("gongzzang", "listing_api"):
+            self.assertEqual(body(f"aws_ecs_task_definition.{name}")["task_role_arn"], f"${{aws_iam_role.{name}.arn}}")
+
+    def test_the_listing_api_s_old_secret_is_the_two_s_alone(self) -> None:
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         listing = body("aws_ecs_task_definition.listing_api")["container_definitions"]
         self.assertEqual(body("aws_ssm_parameter.member_listing_caller")["type"], "SecureString")
