@@ -20,6 +20,7 @@ use foundation_listing_api::{
     fields::{schema, Contract},
     list::filter::Properties,
     members::{MemberService, StoredMembers},
+    photo::Photos,
     place::Places,
     router, AppState,
 };
@@ -119,6 +120,11 @@ pub struct Stage {
 
 impl Stage {
     pub async fn new(admin: PgPool) -> TestResult<Self> {
+        Self::storing(admin, None).await
+    }
+
+    /// With `photos` for its photo store.
+    pub async fn storing(admin: PgPool, photos: Option<Photos>) -> TestResult<Self> {
         let pool = login(&admin, LISTING).await?;
         let (issuer, others) = (issuer().await, MockServer::start().await);
         let roster = roster_load(&admin).await?;
@@ -130,7 +136,7 @@ impl Stage {
                 properties: Arc::new(Properties::declared(&schema()?)?),
                 members: Arc::new(MemberService::new(&others.uri(), SECRET.to_owned())?),
                 places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),
-                photos: None,
+                photos: photos.map(Arc::new),
             },
             identities(&issuer.uri(), &pool)?,
         )?;
@@ -401,13 +407,27 @@ impl Stage {
         Ok(answer.status == StatusCode::OK)
     }
 
-    /// A new draft of `member`'s for `organization`.
+    /// `member` uploaded the photos `fields` names, as the confirm writes it.
+    pub async fn puts_up(&self, member: Uuid, fields: &Value) -> TestResult {
+        sqlx::query(
+            "INSERT INTO listing.photo_upload (upload_id, member_id, photo) \
+             SELECT gen_random_uuid(), $1, photo FROM jsonb_array_elements_text(coalesce($2::jsonb, '[]')) AS photo",
+        )
+        .bind(member)
+        .bind(fields.get("photos"))
+        .execute(&self.admin)
+        .await?;
+        Ok(())
+    }
+
+    /// A new draft of `member`'s for `organization`, its photos their uploads.
     pub async fn draft(
         &self,
         member: Uuid,
         organization: Uuid,
         fields: &Value,
     ) -> TestResult<Uuid> {
+        self.puts_up(member, fields).await?;
         let made = self
             .post(
                 As::Member(member),

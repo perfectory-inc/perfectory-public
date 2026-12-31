@@ -171,7 +171,7 @@ pub(crate) async fn restriction(
     }))
 }
 
-/// 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다.
+/// 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다. `photos` 에는 부른 회원이 올리고 확인까지 마친 사진만 적는다(`photo_not_ready`).
 #[utoipa::path(
     post,
     path = "/v1/listings",
@@ -227,6 +227,7 @@ pub(crate) async fn create(
     let mut tx = state.pool.begin().await?;
     let facts = members::facts(&mut tx, Some(organization_id), owner, Some(member)).await?;
     may_be_public(&facts)?;
+    photo::put_up(&mut tx, member, None, &body).await?;
     let listing = Listing::made(organization, owner, body, &state.contract);
     let write = Write {
         action: "create",
@@ -286,7 +287,7 @@ fn accepted(state: &AppState, before: Option<&Fields>, body: &Fields) -> Result<
     }
 }
 
-/// 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`).
+/// 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`). `photos` 에는 이 매물에 있던 사진과 부른 회원이 올리고 확인까지 마친 사진만 적는다(`photo_not_ready`).
 #[utoipa::path(
     put,
     path = "/v1/listings/{listing_id}",
@@ -305,12 +306,24 @@ pub(crate) async fn edit(
     headers: HeaderMap,
     Json(sent): Json<Fields>,
 ) -> Answer<Response> {
-    let mut tx = state.pool.begin().await?;
-    let (listing, written_as) = held(&mut tx, listing_id, caller.member_id, &headers).await?;
+    let mut found = None;
+    let (mut tx, listing, written_as, mut body) = loop {
+        let mut tx = state.pool.begin().await?;
+        let (listing, written_as) = held(&mut tx, listing_id, caller.member_id, &headers).await?;
+        let before = Some(&listing.body);
+        let mut body = state.contract.written(sent.clone(), before, listing.way());
+        accepted(&state, before, &body)?;
+        photo::put_up(&mut tx, caller.member_id, Some(listing_id), &body).await?;
+        let new = place::unplaced(&body, before);
+        if new.is_empty() || found.is_some() {
+            place::placed(&mut body, before, &found.unwrap_or_default());
+            break (tx, listing, written_as, body);
+        }
+        // Where new land is is asked with neither the listing nor a connection held: it is read again after.
+        tx.rollback().await?;
+        found = Some(place::find(state.places.as_deref(), place::ON_WRITE, new).await);
+    };
     let before = &listing.body;
-    let mut body = state.contract.written(sent, Some(before), listing.way());
-    accepted(&state, Some(before), &body)?;
-    place::on_write(state.places.as_deref(), &mut body, Some(before)).await;
     let step = Step::Edit {
         reviewed_fields: state.contract.reviews_again(before, &body),
     };

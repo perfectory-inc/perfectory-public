@@ -42,7 +42,7 @@ import {
 } from "@/lib/listings/platform";
 import { useDealPrice, useDealWord } from "@/lib/listings/price";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
-import { type MediaStore, type StoredFile, storedPhoto } from "@/lib/media/photo-src";
+import { storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { parcelPlaceQuery, tellNumber } from "@/lib/parcels/place";
@@ -239,19 +239,13 @@ function RecordOf({ view: { listing, address } }: { readonly view: ListingView }
   );
 }
 
-/**
- * 모두가 보는 매물의 사진은 가장자리가 크기를 줄여 줘요. 그렇지 않은 매물은 이 회원에게만 잠깐 열리는 주소가 매물과
- * 함께 와요.
- */
+/** 모두가 보는 매물의 사진은 그대로 열려요. 그렇지 않은 매물은 이 회원에게만 잠깐 열리는 표가 매물과 함께 와요. */
 function Pictures({ view, name }: { readonly view: ListingView; readonly name: string }) {
-  const signed = new Map(view.photos?.items.map(({ key, url }) => [storedPhoto(key)?.sha256, url]));
-  const store: MediaStore = view.photos
-    ? { file: ({ sha256 }) => signed.get(sha256) ?? "" }
-    : parcelMediaStore();
+  const passes = new Map(view.photos?.items.map(({ key, pass }) => [key, pass]));
   const photos = (view.listing.photos ?? [])
-    .map(storedPhoto)
-    .filter((photo): photo is StoredFile => photo !== null);
-  return <Photos store={store} photos={photos} name={name} />;
+    .map((key) => storedPhoto(key, passes.get(key)))
+    .filter((photo) => photo !== null);
+  return <Photos store={parcelMediaStore()} photos={photos} name={name} />;
 }
 
 function Head({

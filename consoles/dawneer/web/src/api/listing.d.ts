@@ -14,7 +14,7 @@ export interface paths {
         /** 매물의 목록: 공개된 것은 `sort` 의 차례로, 내 것은 마지막에 고친 것부터. */
         get: operations["listings"];
         put?: never;
-        /** 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다. */
+        /** 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다. `photos` 에는 부른 회원이 올리고 확인까지 마친 사진만 적는다(`photo_not_ready`). */
         post: operations["createListing"];
         delete?: never;
         options?: never;
@@ -82,7 +82,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다. */
+        /** 부른 회원이 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다. */
         post: operations["confirmListingPhoto"];
         delete?: never;
         options?: never;
@@ -124,7 +124,7 @@ export interface paths {
         };
         /** 매물 하나. 부른 사람이 볼 수 있는 것만 답하고, 나머지는 없는 것과 같다. */
         get: operations["listing"];
-        /** 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`). */
+        /** 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`). `photos` 에는 이 매물에 있던 사진과 부른 회원이 올리고 확인까지 마친 사진만 적는다(`photo_not_ready`). */
         put: operations["editListing"];
         post?: never;
         delete?: never;
@@ -864,7 +864,7 @@ export interface components {
             occupancy?: components["schemas"]["Occupancy"];
             /** @description 매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다. */
             parcels: components["schemas"]["Parcel"][];
-            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
+            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. 누구나 보는 매물의 사진은 `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{키}` 로 받고, 나머지는 답의 `photos` 가 주는 표를 끼워 받는다. */
             photos?: string[];
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
@@ -979,7 +979,7 @@ export interface components {
             occupancy?: components["schemas"]["Occupancy"];
             /** @description 매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다. */
             parcels: components["schemas"]["Parcel"][];
-            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
+            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. 누구나 보는 매물의 사진은 `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{키}` 로 받고, 나머지는 답의 `photos` 가 주는 표를 끼워 받는다. */
             photos?: string[];
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
@@ -1458,18 +1458,23 @@ export interface components {
          * @enum {string}
          */
         Revision: "none" | "draft" | "in_review" | "rejected";
-        /** @description 사진 하나의 주소. */
+        /** @description 사진 하나를 보는 표. */
         SignedPhoto: {
             /** @description 사진의 키. */
             key: string;
-            /** @description 받을 주소. */
-            url: string;
+            /**
+             * @description 줄인 사진을 여는 표. 누구나 보는 사진의 주소에서 크기와 키 사이에 끼운다:
+             *     `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{pass}/{key}`.
+             */
+            pass: string;
+            /** @description 올린 파일 그대로의 주소. 직원이 매물을 확인할 때만 있다. */
+            url?: string | null;
         };
-        /** @description 부른 사람만 쓰는 사진 주소. */
+        /** @description 부른 사람이 사진을 보는 표. */
         SignedPhotos: {
             /**
              * Format: date-time
-             * @description 주소가 끝나는 때.
+             * @description 이때까지는 쓸 수 있다.
              */
             expires_at: string;
             /** @description 매물의 `photos` 차례대로. */

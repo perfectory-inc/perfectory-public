@@ -4,10 +4,11 @@
 //! A parcel number is turned into its place here, as a listing is written and as one is asked for ([`Places::at`]): past
 //! this door listings are found, told apart and joined by place alone.
 //!
-//! A write asks once, briefly ([`ON_WRITE`]): a parcel no place had is written with the reason `no_place_id`, and one
-//! not answered in time with `pending`. [`ask_again`] asks in the background for every listing whose newest version
-//! waits, and writes what it learns as its next version (`place`, by the service itself), what is out and what is being
-//! changed as they were. The resolution is the data API's: nothing here guesses a place.
+//! A write asks once, briefly ([`ON_WRITE`]), and holds no connection to the store while it does: a parcel no place had
+//! is written with the reason `no_place_id`, and one not answered in time with `pending`. [`ask_again`] asks in the
+//! background for every listing whose newest version waits, and writes what it learns as its next version (`place`, by
+//! the service itself), what is out and what is being changed as they were. The resolution is the data API's: nothing
+//! here guesses a place.
 
 pub mod values;
 
@@ -33,7 +34,7 @@ use crate::{
 };
 
 /// How long a write waits: a lookup takes milliseconds, and a save does not wait on a slow one; the background asks again.
-const ON_WRITE: Duration = Duration::from_millis(300);
+pub(crate) const ON_WRITE: Duration = Duration::from_millis(300);
 /// How long one who asks for the listings of a parcel waits for where it is.
 const ON_READ: Duration = Duration::from_secs(2);
 /// How long the background waits for one answer.
@@ -68,7 +69,7 @@ type Edition = OnceLock<String>;
 
 /// What the lookup answered for one parcel number.
 #[derive(Debug, Eq, PartialEq)]
-enum Found {
+pub(crate) enum Found {
     Place(String),
     NoPlace,
     NotNow,
@@ -77,7 +78,11 @@ enum Found {
 /// What the registry says of a place today.
 #[derive(Debug, Deserialize)]
 struct Place {
+    #[serde(skip)]
+    id: String,
     status: String,
+    /// The place it became.
+    redirect_to: Option<String>,
     /// The parcel standing on its spot, itself while it stands: where to look, and not the same land. None when the map
     /// draws none there.
     now_at: Option<String>,
@@ -182,8 +187,8 @@ impl Places {
         }
     }
 
-    /// What the land `pnu` names is now, as the registry says it (`current`, `historic`: divided, merged or closed,
-    /// `redirected`); [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
+    /// What the land `pnu` names is now, as the registry says it (`current`, or `historic`: divided, merged or closed);
+    /// [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
     pub async fn standing(&self, pnu: &str) -> String {
         match self.look_up(pnu, IN_BACKGROUND).await {
             Found::Place(id) => match self.today(&id, &Edition::new()).await {
@@ -213,10 +218,18 @@ impl Places {
         tokio::time::timeout(ON_READ, asked).await.ok()?
     }
 
-    /// The place `id` as it is today; none when the registry has none.
+    /// The place `id` as it is today, or the one it became: the same land under another id. None when the registry has
+    /// none.
     async fn today(&self, id: &str, edition: &Edition) -> anyhow::Result<Option<Place>> {
-        self.read(&format!("{}/v1/places/{id}", self.data_api), edition)
-            .await
+        let at = |id: &str| format!("{}/v1/places/{id}", self.data_api);
+        let mut id = id.to_owned();
+        let mut place: Option<Place> = self.read(&at(&id), edition).await?;
+        // One that became another leads to a place that stands or ended itself, as the data API follows it.
+        if let Some(same) = place.as_ref().and_then(|place| place.redirect_to.clone()) {
+            place = self.read(&at(&same), edition).await?;
+            id = same;
+        }
+        Ok(place.map(|place| Place { id, ..place }))
     }
 
     /// The edition of the parcels every door answers from now; none while there is none, or it is not told.
@@ -262,48 +275,52 @@ impl Places {
 /// Writes the place of each parcel of `fields`, the one `before` gave it kept: an edit that moves nothing changes none.
 /// Without `places` every other waits for the background.
 pub async fn on_write(places: Option<&Places>, fields: &mut Fields, before: Option<&Fields>) {
-    place(places, ON_WRITE, fields, before).await;
+    let found = find(places, ON_WRITE, unplaced(fields, before)).await;
+    placed(fields, before, &found);
 }
 
-async fn place(
-    places: Option<&Places>,
-    within: Duration,
-    fields: &mut Fields,
-    before: Option<&Fields>,
-) {
-    let mut known = fields::places(before);
-    let unplaced: BTreeSet<String> = lines(fields, "parcels")
+/// The parcels of `fields` that `before` gave no place.
+pub(crate) fn unplaced(fields: &Fields, before: Option<&Fields>) -> BTreeSet<String> {
+    let known = fields::places(before);
+    lines(fields, "parcels")
         .filter_map(|parcel| parcel.get("pnu")?.as_str())
         .filter(|pnu| is_pnu(pnu) && !known.contains_key(*pnu))
         .map(str::to_owned)
-        .collect();
-    let mut nowhere = BTreeSet::new();
-    if let Some(places) = places {
-        let asked = unplaced.into_iter().take(MOST_PARCELS).map(|pnu| async {
-            let found = places.look_up(&pnu, within).await;
-            (pnu, found)
-        });
-        for (pnu, found) in join_all(asked).await {
-            match found {
-                Found::Place(place) => {
-                    known.insert(pnu, place);
-                }
-                Found::NoPlace => {
-                    nowhere.insert(pnu);
-                }
-                Found::NotNow => {}
-            }
-        }
-    }
+        .collect()
+}
+
+/// What the lookup answers for the first [`MOST_PARCELS`] of `parcels`, each asked `within` that long.
+pub(crate) async fn find(
+    places: Option<&Places>,
+    within: Duration,
+    parcels: BTreeSet<String>,
+) -> BTreeMap<String, Found> {
+    let Some(places) = places else {
+        return BTreeMap::new();
+    };
+    let asked = parcels.into_iter().take(MOST_PARCELS).map(|pnu| async {
+        let found = places.look_up(&pnu, within).await;
+        (pnu, found)
+    });
+    join_all(asked).await.into_iter().collect()
+}
+
+/// Writes the place of each parcel of `fields`: the one `before` gave it, or what was `found`.
+pub(crate) fn placed(
+    fields: &mut Fields,
+    before: Option<&Fields>,
+    found: &BTreeMap<String, Found>,
+) {
+    let known = fields::places(before);
     for parcel in lines_mut(fields, "parcels") {
         let pnu = parcel
             .get("pnu")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let (name, said) = match known.get(pnu) {
-            Some(place) => ("place_id", json!(place)),
-            None if nowhere.contains(pnu) => ("place_unresolved_reason", json!(NO_PLACE)),
-            None => ("place_unresolved_reason", json!(PENDING)),
+        let (name, said) = match (known.get(pnu), found.get(pnu)) {
+            (Some(place), _) | (None, Some(Found::Place(place))) => ("place_id", json!(place)),
+            (None, Some(Found::NoPlace)) => ("place_unresolved_reason", json!(NO_PLACE)),
+            (None, Some(Found::NotNow) | None) => ("place_unresolved_reason", json!(PENDING)),
         };
         parcel.remove("place_unresolved_reason");
         parcel.insert(name.to_owned(), said);
@@ -368,7 +385,9 @@ pub async fn ask_again(
         round += 1;
         asked.insert(listing_id, Instant::now());
         let mut body = listing.body.clone();
-        place(Some(places), IN_BACKGROUND, &mut body, Some(&listing.body)).await;
+        let before = Some(&listing.body);
+        let found = find(Some(places), IN_BACKGROUND, unplaced(&body, before)).await;
+        placed(&mut body, before, &found);
         if body == listing.body {
             continue;
         }
