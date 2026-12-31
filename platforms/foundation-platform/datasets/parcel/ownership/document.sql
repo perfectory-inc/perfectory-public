@@ -39,17 +39,16 @@ owned AS (
   FROM land FULL JOIN units USING (place_id)
 ),
 ledger AS (
-  -- 대장의 공유인 수는 대표 한 사람을 뺀 수다. 한 땅의 줄들이 서로 다르게 말하면 비운다.
-  SELECT place_id, any_value(said) AS said
+  -- 대장의 공유인 수는 대표 한 사람을 뺀 수다.
+  SELECT place_id, any_value(said) AS said, count(DISTINCT said) AS sayings
   FROM (
-    SELECT DISTINCT
+    SELECT
       place_id,
       {'name': ownership_kind_name(ownership_kind_code, ownership_kind_name), 'count': co_owner_count::BIGINT + 1} AS said
     FROM ledgers
     WHERE ownership_kind_name IS NOT NULL AND co_owner_count IS NOT NULL
-  )
+  ) ANTI JOIN owners USING (place_id)
   GROUP BY place_id
-  HAVING count(*) = 1
 )
 SELECT
   place_id,
@@ -70,4 +69,8 @@ SELECT
   [] AS unit_owner_kinds,
   0 AS unit_owner_total,
   true AS other_source
-FROM ledger ANTI JOIN owners USING (place_id)
+FROM ledger
+WHERE sayings = 1
+UNION ALL BY NAME
+-- 한 땅의 줄들이 서로 다르게 말한다.
+SELECT place_id, ['owner_kinds', 'owner_total'] AS disagrees FROM ledger WHERE sayings > 1
