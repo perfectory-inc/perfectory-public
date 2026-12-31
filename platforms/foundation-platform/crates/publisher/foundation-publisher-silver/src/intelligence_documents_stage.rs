@@ -65,25 +65,18 @@ pub fn media_key(prefix: &str, sha256: &str, media_format: &str) -> anyhow::Resu
 /// Loads a run's file of `contract`'s table as the temp table `id_run_rows`, stamped with
 /// `run_id`, in the table's columns and types; returns how many rows (0 for a file not there).
 ///
-/// `columns` are the table's. Every line's keys must be exactly those but `run_id`, in any order
-/// (they are read by name), so a run cannot write what the table does not hold.
+/// Every line's keys must be exactly the table's columns but `run_id`, in any order (they are read by
+/// name), so a run cannot write what the table does not hold.
 ///
 /// # Errors
-/// `columns` are not the table's, a line has other keys, an instant is not
-/// `yyyy-MM-ddTHH:mm:ssZ`, or `DuckDB` fails.
+/// A line has other keys, an instant is not `yyyy-MM-ddTHH:mm:ssZ`, or `DuckDB` fails.
 pub fn stage_run_rows(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
-    columns: &[String],
     path: &Path,
     run_id: &str,
 ) -> anyhow::Result<u64> {
-    let table = contract.table_name.as_str();
-    let held: Vec<&str> = contract.columns.iter().map(|column| column.name).collect();
-    ensure!(
-        columns.iter().map(String::as_str).eq(held.iter().copied()),
-        "{table}: the lines hold {columns:?}, the lakehouse contract {held:?}"
-    );
+    let table = contract.table_name;
     stage
         .connection()
         .execute_batch("DROP TABLE IF EXISTS id_run_rows; DROP TABLE IF EXISTS id_run_lines")?;
@@ -91,10 +84,11 @@ pub fn stage_run_rows(
         return Ok(0);
     }
     stage.load_lines(path, "id_run_lines")?;
-    let written: Vec<String> = columns
+    let written: Vec<&str> = contract
+        .columns
         .iter()
+        .map(|column| column.name)
         .filter(|name| *name != "run_id")
-        .cloned()
         .collect();
     let declared = written
         .iter()

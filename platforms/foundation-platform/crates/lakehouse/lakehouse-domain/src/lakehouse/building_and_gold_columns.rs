@@ -729,7 +729,7 @@ pub(super) const SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS: &[LakehouseColumn]
     },
 ];
 
-pub(super) const GOLD_COMPLEX_CATALOG_COLUMNS: &[LakehouseColumn] = &[
+pub(super) const GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "complex_id",
         logical_type: "string",

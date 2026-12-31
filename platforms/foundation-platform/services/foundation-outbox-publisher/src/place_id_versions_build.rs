@@ -6,9 +6,8 @@
 //! `silver.parcel_registry` as of the served edition, one region after another over one read; the
 //! admin unit from the snapshots of `silver.administrative_boundary`; both with the legal-dong
 //! code crosswalk read from `silver.legal_dong_code_current` (SSOT item 1). The publisher appends
-//! the keys that changed to each versions table (`gold_versions_commit`, keyed as the replaced tables
-//! and partitioned by (unit, scope)), the three in one catalog commit: a reader finds the whole
-//! release or the one before it.
+//! the keys that changed to each versions table (`gold_versions_commit`, partitioned by (unit,
+//! scope)), the three in one catalog commit: a reader finds the whole release or the one before it.
 //! A third table holds every number a parcel standing today has had (`gold.place_number`, by PNU):
 //! the parcel lane bakes its index of numbers from it.
 //! No Spark session.
@@ -20,10 +19,9 @@
 //! changelog is built: only the Spark Golds read the old one, and they and the Spark release were
 //! deleted (W146; host retirement B2, 2026-12-15).
 //!
-//! The tables took the replaced Golds' names in the Lakekeeper catalog (B5 of
-//! the Basin move): the build is no shadow and reads its inputs at their
-//! heads (`gold_versions_commit::planned_inputs`), through the catalog its environment names (on
-//! AWS the lane's Lakekeeper client). An input with no snapshot yet makes the run wait.
+//! The build reads its inputs at their heads (`gold_versions_commit::input_pins`), through the
+//! catalog its environment names (on AWS the lane's Lakekeeper client). An input with no snapshot
+//! yet makes the run wait.
 //!
 //! Of the commit bounds it keeps one row per key (the diff) and the registry's statuses;
 //! it has no floor on lost rows, as an id is never removed from the registry and the Spark job had
@@ -112,8 +110,8 @@ const NUMBER_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
       sha256(to_json({'pnu': pnu, 'place_id': place_id, 'place_unit': place_unit})::VARCHAR) AS row_digest \
     FROM built_number;";
 
-/// The registry rows that break the replaced table's gates: a status it has not, or a redirect on an
-/// id that is not redirected, or a place standing on the spot of one that did not end.
+/// The registry rows that break its gates: a status it has not, or a redirect on an id that is not
+/// redirected, or a place standing on the spot of one that did not end.
 const GATES_SQL: &str = "SELECT count(*) FROM built_registry \
     WHERE status NOT IN ('current', 'historic', 'redirected') \
        OR (redirect_to IS NOT NULL AND status <> 'redirected') \
@@ -353,10 +351,8 @@ async fn build() -> anyhow::Result<()> {
     let committer = LakehouseDataCommitter::from_env().await?;
 
     // Plan: the inputs at their heads.
-    let versions::Planned { pins, .. } = versions::planned_inputs(
+    let pins = versions::input_pins(
         &catalog,
-        REGISTRY.as_str(),
-        REGISTRY.as_str(),
         &[
             REGISTRY_SOURCE.as_str(),
             BOUNDARY_TABLE.as_str(),

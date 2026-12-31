@@ -89,7 +89,7 @@ const CURRENT: &str = "current";
 const HISTORIC: &str = "historic";
 const REDIRECTED: &str = "redirected";
 
-/// The tables each region's build leaves, the columns of the replaced Golds before their stamps.
+/// The tables each region's build leaves: the release's columns before their stamps.
 const BUILT_SQL: &str = "CREATE OR REPLACE TABLE built_registry (unit VARCHAR, scope VARCHAR, \
     place_id VARCHAR, status VARCHAR, current_code VARCHAR, redirect_to VARCHAR, last_lon DOUBLE, \
     last_lat DOUBLE, now_at VARCHAR); \

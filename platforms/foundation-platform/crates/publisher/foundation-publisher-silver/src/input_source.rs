@@ -50,7 +50,7 @@ pub enum Source<'a> {
 impl Source<'_> {
     /// Whether nothing was written to `table` yet, as far as the run knows: a table born empty it holds no pin of.
     ///
-    /// A build leaves one out of its pins only while it holds no commit (`gold_versions_commit::planned_inputs`), so the
+    /// A build leaves one out of its pins only while it holds no commit (`gold_versions_commit::input_pins`), so the
     /// base side of the next build knows by the missing pin that its base read no row, whichever snapshot of the table's
     /// current rows this run pinned.
     fn unwritten(&self, table: &str) -> bool {

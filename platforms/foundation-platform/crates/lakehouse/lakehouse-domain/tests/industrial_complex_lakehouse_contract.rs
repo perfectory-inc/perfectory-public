@@ -5,11 +5,11 @@ use std::{collections::BTreeSet, error::Error, io};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contracts, LakehouseColumn, LakehouseCurrentRowLatest,
     LakehouseLayer, LakehousePhysicalFormat, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution, TableName, GOLD_COMPLEX_CATALOG, GOLD_COMPLEX_DOCUMENT_FACTS,
-    SILVER_BUILDING_PERMIT_BASIS_OUTLINE, SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT,
-    SILVER_BUILDING_REGISTER_FLOORS, SILVER_BUILDING_REGISTER_MASTER,
-    SILVER_BUILDING_REGISTER_TITLES, SILVER_BUILDING_REGISTER_UNITS,
-    SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
+    LakehouseWriteDistribution, TableName, GOLD_COMPLEX_DOCUMENT_FACTS,
+    GOLD_INDUSTRIAL_COMPLEX_PROFILE, SILVER_BUILDING_PERMIT_BASIS_OUTLINE,
+    SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT, SILVER_BUILDING_REGISTER_FLOORS,
+    SILVER_BUILDING_REGISTER_MASTER, SILVER_BUILDING_REGISTER_TITLES,
+    SILVER_BUILDING_REGISTER_UNITS, SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
     SILVER_COURT_AUCTION_ITEM_DETAIL, SILVER_COURT_AUCTION_ITEM_PHOTO,
     SILVER_COURT_AUCTION_SALE_RESULT, SILVER_INDUSTRIAL_COMPLEXES,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES, SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT,
@@ -115,7 +115,7 @@ fn no_contract_partitions_on_a_column_it_does_not_require() {
 /// being invented for it.
 #[test]
 fn the_industrial_complex_tables_neither_require_nor_partition_on_a_region() {
-    for contract in [SILVER_INDUSTRIAL_COMPLEXES, GOLD_COMPLEX_CATALOG] {
+    for contract in [SILVER_INDUSTRIAL_COMPLEXES, GOLD_INDUSTRIAL_COMPLEX_PROFILE] {
         for region in ["sido_code", "sigungu_code"] {
             assert_eq!(
                 column_required(&contract, region),

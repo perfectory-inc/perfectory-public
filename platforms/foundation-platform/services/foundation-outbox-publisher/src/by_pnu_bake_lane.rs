@@ -54,7 +54,6 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::numbers;
 use foundation_publisher_by_pnu::{
-    by_pnu_serving_manifest_publish,
     by_pnu_serving_pins::{past_of, pins_at},
     by_pnu_serving_store::MANIFEST_KEY,
 };
@@ -120,10 +119,11 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         "by-pnu-bake {name}: packs in bucket {}",
         store.bucket().unwrap_or_default()
     );
-    let gold_table = by_pnu_serving_manifest_publish::gold_table(lane);
+    let gold = lane.gold();
     ensure!(
-        lakehouse_domain::replaced_of(gold_table.as_str()).is_some(),
-        "{name} bakes {gold_table}, not a table of appended row versions: no change set reads it"
+        gold.current_row_latest().is_some(),
+        "{name} bakes {}, not a table of appended row versions: no change set reads it",
+        gold.table_name
     );
     let bake = Lane {
         lane,

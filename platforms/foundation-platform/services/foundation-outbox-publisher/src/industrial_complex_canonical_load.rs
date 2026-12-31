@@ -40,7 +40,7 @@ use catalog_domain::{
 use catalog_infrastructure::PgCatalogUnitOfWork;
 use chrono::{NaiveDate, SecondsFormat, Utc};
 use foundation_shared_kernel::ids::ComplexId;
-use lakehouse_domain::GOLD_COMPLEX_CATALOG;
+use lakehouse_domain::GOLD_INDUSTRIAL_COMPLEX_PROFILE;
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use std::collections::BTreeSet;
@@ -245,9 +245,10 @@ const COLUMNS_LEFT_NULL: &[&str] = &["primary_bjdong_code"];
 /// Gold columns [`plan_catalog_rows`] reads into a canonical row.
 ///
 /// The summary reports the *complement* of this against the Gold contract rather than a second
-/// hand-written list. A column added to `gold.complex_catalog` and not read here then shows up as
-/// unloaded on the next run; a hand-written list would have kept reporting the old answer, which is
-/// how this command described `address_text` as unloadable for as long as it was true and no longer.
+/// hand-written list. A column added to `gold.industrial_complex_profile` and not read here then
+/// shows up as unloaded on the next run; a hand-written list would have kept reporting the old
+/// answer, which is how this command described `address_text` as unloadable for as long as it was
+/// true and no longer.
 const GOLD_COLUMNS_LOADED: &[&str] = &[
     "complex_id",
     "official_complex_code",
@@ -282,7 +283,7 @@ const GOLD_COLUMNS_LOADED: &[&str] = &[
 
 /// Gold contract columns this load does not consume.
 fn gold_columns_not_loaded() -> Vec<&'static str> {
-    GOLD_COMPLEX_CATALOG
+    GOLD_INDUSTRIAL_COMPLEX_PROFILE
         .columns
         .iter()
         .map(|column| column.name)
@@ -391,7 +392,12 @@ fn plan_catalog_rows(rows: &[JsonMap<String, JsonValue>]) -> anyhow::Result<Cano
         let development_stage = optional_row_string(row, "development_stage")
             .map(|raw| IndustrialComplexDevelopmentStage::from_wire(raw.as_str()))
             .transpose()
-            .map_err(|error| anyhow::anyhow!("gold.complex_catalog development_stage: {error}"))?;
+            .map_err(|error| {
+                anyhow::anyhow!(
+                    "{} development_stage: {error}",
+                    GOLD_INDUSTRIAL_COMPLEX_PROFILE.table_name
+                )
+            })?;
 
         match canonical_area_m2(row.get("official_area_sqm")) {
             Ok(area_m2) => planned.push(IndustrialComplexCatalogRow {
@@ -399,7 +405,7 @@ fn plan_catalog_rows(rows: &[JsonMap<String, JsonValue>]) -> anyhow::Result<Cano
                 official_complex_code,
                 name,
                 kind,
-                // gold.complex_catalog has no legal-dong column; see the module comment.
+                // The Gold has no legal-dong column; see the module comment.
                 primary_bjdong_code: None,
                 area_m2,
                 status,

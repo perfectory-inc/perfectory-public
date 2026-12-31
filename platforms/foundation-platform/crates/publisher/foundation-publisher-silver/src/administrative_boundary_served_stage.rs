@@ -27,9 +27,6 @@ pub const SILVER: lakehouse_domain::TableName =
 /// The official code list the matching gate checks against.
 pub const CODE_LIST_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::REFERENCE_LEGAL_DONG_CODE_SNAPSHOT.table_name;
-/// The table this versions table replaces (its twin).
-pub const REPLACED: lakehouse_domain::TableName =
-    lakehouse_domain::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED.table_name;
 /// The boundaries' one CRS (the Silver and served contracts declare it).
 pub const GEOMETRY_SRID: i32 = 4326;
 /// What a build reads, each at its pin.
@@ -109,7 +106,7 @@ pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Re
         other_crs == 0,
         "{other_crs} rows of {SILVER} are not EPSG:{GEOMETRY_SRID}"
     );
-    // Born empty, the ledger is unpinned while it holds no snapshot (`planned_inputs`).
+    // Born empty, the ledger is unpinned while it holds no snapshot (`input_pins`).
     map_edit_fold_stage::load_ledger(connection, UNIT, pins.get(LEDGER_TABLE.as_str()).copied())
 }
 

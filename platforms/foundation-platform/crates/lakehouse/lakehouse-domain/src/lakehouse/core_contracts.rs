@@ -2,7 +2,7 @@
 //! `lakehouse.rs` unchanged.
 
 use super::building_and_gold_columns::{
-    GOLD_COMPLEX_CATALOG_COLUMNS, SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
+    GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS, SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
     SILVER_BUILDING_REGISTER_TITLES_COLUMNS, SILVER_BUILDING_REGISTER_UNITS_COLUMNS,
     SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
 };
@@ -431,7 +431,7 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
 };
 
 /// Gold projection for API list/detail and consumer read models.
-pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract {
+pub const GOLD_INDUSTRIAL_COMPLEX_PROFILE: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("gold.industrial_complex_profile"),
     layer: LakehouseLayer::Gold,
     physical_format: LakehousePhysicalFormat::Parquet,
@@ -440,7 +440,7 @@ pub const GOLD_COMPLEX_CATALOG: LakehouseTableContract = LakehouseTableContract 
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["complex_id"]),
     },
-    columns: GOLD_COMPLEX_CATALOG_COLUMNS,
+    columns: GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS,
     // Follows the canonical table it projects: the snapshot the rows were published
     // from.
     partition_spec: &["source_snapshot_id"],
