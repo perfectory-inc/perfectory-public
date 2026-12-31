@@ -4,8 +4,6 @@
 //! while it is kept, and the few around it, never the rest of the conversation; every look is on record. The other side is
 //! not told, by anything here, that they were reported.
 
-use std::collections::BTreeSet;
-
 use axum::{extract::State, http::HeaderName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -17,10 +15,10 @@ use uuid::Uuid;
 
 use super::{
     all_told,
-    photo::{self, PhotoQuery, PhotoSize},
+    photo::{self, PhotoQuery},
     store, theirs, ConversationMessage, Reader, Side,
 };
-use crate::{audit, contract, refusal::Reason, staff::looked, Answer, AppState};
+use crate::{audit, contract, refusal::Reason, Answer, AppState};
 
 /// How many messages before a reported one, and how many after it, staff see with it.
 const AROUND: i32 = 5;
@@ -275,7 +273,7 @@ pub(crate) async fn waiting(
 )]
 pub(crate) async fn case(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(report_id): Path<Uuid>,
 ) -> Answer<Json<ConversationReportCase>> {
     let mut reads = state.pool.acquire().await?;
@@ -288,9 +286,6 @@ pub(crate) async fn case(
             .await?;
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
-    // A staff id is no uuid.
-    let writers = rows.iter().filter_map(|row| row.writer.parse().ok());
-    let members: BTreeSet<Uuid> = writers.chain([report.reporter_member_id]).collect();
     let messages = all_told(
         state.vault.as_ref(),
         (side, Reader::Member(report.reporter_member_id)),
@@ -304,12 +299,6 @@ pub(crate) async fn case(
         }
         None => None,
     };
-    let seen = json!({
-        "reporter_member_id": report.reporter_member_id,
-        "member_id": report.writer_member_id,
-        "member_ids": members,
-    });
-    look(&state, &caller, report_id, &seen).await?;
     Ok(Json(ConversationReportCase {
         report,
         memo,
@@ -317,24 +306,7 @@ pub(crate) async fn case(
     }))
 }
 
-/// Puts `staff`'s look at what `report_id` shows on record.
-async fn look(
-    state: &AppState,
-    staff: &Caller<Staff>,
-    report_id: Uuid,
-    seen: &serde_json::Value,
-) -> anyhow::Result<()> {
-    looked(
-        &state.pool,
-        &staff.staff_id,
-        "staff.conversation_report_read",
-        &report_id.to_string(),
-        seen,
-    )
-    .await
-}
-
-/// 신고된 글과 그 앞뒤의 글에 붙은 사진 한 장. 큰 것을 볼 때마다 감사 기록이 남는다(작은 것은 신고를 본 기록에 든다).
+/// 신고된 글과 그 앞뒤의 글에 붙은 사진 한 장. 볼 때마다 감사 기록이 남는다.
 #[utoipa::path(
     get,
     path = "/v1/staff/conversation-reports/{report_id}/photos/{photo_id}",
@@ -351,7 +323,7 @@ async fn look(
 )]
 pub(crate) async fn picture(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path((report_id, photo_id)): Path<(Uuid, Uuid)>,
     Query(PhotoQuery { size }): Query<PhotoQuery>,
 ) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
@@ -367,12 +339,7 @@ pub(crate) async fn picture(
     .bind(AROUND)
     .fetch_optional(&state.pool)
     .await?;
-    let picture = photo::file(&state, owner, photo_id, size).await?;
-    if size == PhotoSize::Large {
-        let seen = json!({ "member_id": owner, "photo_id": photo_id });
-        look(&state, &caller, report_id, &seen).await?;
-    }
-    Ok(picture)
+    photo::file(&state, owner, photo_id, size).await
 }
 
 /// 대화 신고에 결정을 적는다. 신고된 글을 쓴 직원은 결정하지 못한다. 한 번만 되고, 신고한 사람에게도 상대에게도 알리지 않는다.

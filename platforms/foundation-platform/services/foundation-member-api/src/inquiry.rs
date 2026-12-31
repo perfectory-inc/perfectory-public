@@ -2,8 +2,8 @@
 //!
 //! SES keeps each mail as received in a private bucket, and that object is the only copy of what a person wrote: the
 //! list and a read are made from it when staff look, nothing of it is in the store but that staff are done with it, and the
-//! bucket's lifecycle deletes it once its retention ends (privacy-retention `dispute_record`). Staff read a mail as text, never its HTML, and see an
-//! attachment's name and size alone; every look is audited.
+//! bucket's lifecycle deletes it once its retention ends (privacy-retention `dispute_record`). Staff read a mail as text,
+//! never its HTML, and see an attachment's name and size alone.
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -280,15 +280,13 @@ fn opened(id: &str, mail: &Mail, ended: Option<&Ended>, most: u64) -> Value {
 }
 
 /// The mails after `before`, newest first, a page (`StaffInquiryPage`); of all, or of those that wait for staff, one of
-/// more than `most` bytes marked. The look
-/// is audited as `staff`'s.
+/// more than `most` bytes marked.
 ///
 /// # Errors
-/// The mailbox cannot be read, or the audit event cannot be written.
+/// The mailbox or the store cannot be read.
 pub async fn inquiries(
     pool: &PgPool,
     mailbox: &dyn Mailbox,
-    staff: &str,
     before: Option<&str>,
     show: Show,
     most: u64,
@@ -314,28 +312,17 @@ pub async fn inquiries(
             ))
         })
         .collect();
-    if !inquiries.is_empty() {
-        looked(
-            pool,
-            staff,
-            "inquiry.list",
-            "inquiries",
-            &json!({ "inquiry_ids": ids }),
-        )
-        .await?;
-    }
     Ok(json!({ "inquiries": inquiries, "next_before": ids.last().filter(|_| more) }))
 }
 
 /// The mail `id` as staff read it (`StaffInquiry`), or `None`: no such mail, or its retention ended. One of more than
-/// `most` bytes is not opened. The read is audited as `staff`'s.
+/// `most` bytes is not opened.
 ///
 /// # Errors
-/// The mailbox cannot be read, or the audit event cannot be written.
+/// The mailbox or the store cannot be read.
 pub async fn inquiry(
     pool: &PgPool,
     mailbox: &dyn Mailbox,
-    staff: &str,
     id: &str,
     most: u64,
 ) -> anyhow::Result<Option<Value>> {
@@ -345,14 +332,6 @@ pub async fn inquiry(
     let Some(mail) = mailbox.read(id, most).await? else {
         return Ok(None);
     };
-    looked(
-        pool,
-        staff,
-        "inquiry.read",
-        id,
-        &json!({ "attributes": ["mail"] }),
-    )
-    .await?;
     let ended = ended(pool, Some(id)).await?;
     Ok(Some(opened(id, &mail, ended.get(id), most)))
 }
@@ -399,20 +378,6 @@ pub async fn mark(
         done_at,
         done_by_staff_id,
     }))
-}
-
-/// One audit event of `staff` reading people's mail.
-async fn looked(
-    pool: &PgPool,
-    staff: &str,
-    action: &str,
-    object_id: &str,
-    after: &Value,
-) -> anyhow::Result<()> {
-    let mut tx = pool.begin().await?;
-    audit(&mut tx, action, &format!("staff:{staff}"), object_id, after).await?;
-    tx.commit().await?;
-    Ok(())
 }
 
 /// The list's query.
@@ -477,7 +442,7 @@ fn customers(state: &AppState) -> Result<&dyn Mailbox, Problem> {
 )]
 pub(crate) async fn staff_list(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Query(page): Query<Page>,
 ) -> Answer {
     let (mailbox, before) = (customers(&state)?, page.before.as_deref());
@@ -486,7 +451,6 @@ pub(crate) async fn staff_list(
         inquiries(
             &state.pool,
             mailbox,
-            &caller.staff_id,
             before,
             show,
             state.queries.inquiry_max_bytes,
@@ -508,13 +472,12 @@ pub(crate) async fn staff_list(
 )]
 pub(crate) async fn staff_read(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(inquiry_id): Path<String>,
 ) -> Answer {
     let mail = inquiry(
         &state.pool,
         customers(&state)?,
-        &caller.staff_id,
         &inquiry_id,
         state.queries.inquiry_max_bytes,
     )

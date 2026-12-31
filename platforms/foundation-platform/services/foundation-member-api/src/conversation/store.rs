@@ -22,8 +22,6 @@ pub struct Row {
     pub conversation_id: Uuid,
     /// Whose key what staff write is sealed with.
     pub seeker_member_id: Uuid,
-    /// Whom staff who read it see: who began it and, when it is staff's side that did, who lists the listing.
-    pub members: Vec<Uuid>,
     /// The side of who reads.
     pub side: Side,
     /// Whether they read alone: an assistant of the office on that side.
@@ -128,7 +126,6 @@ const OPEN_TO_SEEKER: &str = "member.opens_to_seeker(c.conversation_id, l.listin
 fn row(reader: Reader<'_>) -> String {
     format!(
         "SELECT c.conversation_id, c.seeker_member_id, \
-            array_remove(ARRAY[c.seeker_member_id, CASE s.side WHEN 'seeker' THEN coalesce(o.member_id, o.answers) END], NULL) AS members, \
             s.side, s.read_only, \
             (SELECT CASE WHEN s.side = 'holder' OR c.for_request_id IS NOT NULL OR {OPEN_TO_SEEKER} THEN to_jsonb(l) \
                          ELSE to_jsonb(l) || jsonb_build_object('address', NULL) END \

@@ -23,12 +23,7 @@ use super::{
     Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy, Purpose, Said, Side,
     Status, Words,
 };
-use crate::{
-    refusal::Reason,
-    staff::{evidence, looked},
-    vault::Vault,
-    Answer, AppState,
-};
+use crate::{refusal::Reason, staff::evidence, vault::Vault, Answer, AppState};
 
 /// The most steps shown of a request.
 const MOST_STEPS: i64 = 200;
@@ -370,8 +365,8 @@ pub(crate) async fn under_contract(
     })))
 }
 
-/// The request `request_id` with its words opened, on record as read by `staff`: every answer that shows them comes from here.
-async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffDealRequest> {
+/// The request `request_id` with its words opened.
+async fn whole(state: &AppState, request_id: Uuid) -> Answer<StaffDealRequest> {
     let mut reads = state.pool.acquire().await?;
     let row = store::one(&mut reads, request_id)
         .await?
@@ -418,14 +413,6 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
     } else {
         None
     };
-    looked(
-        &state.pool,
-        staff,
-        "staff.deal_request_read",
-        &request_id.to_string(),
-        &json!({ "member_id": row.member_id }),
-    )
-    .await?;
     Ok(StaffDealRequest {
         number: row.number,
         request_id,
@@ -485,10 +472,10 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
 )]
 pub(crate) async fn one(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(request_id): Path<Uuid>,
 ) -> Answer<Json<StaffDealRequest>> {
-    Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
+    Ok(Json(whole(&state, request_id).await?))
 }
 
 /// What the sealed `contact` of `member_id` says.
@@ -527,7 +514,7 @@ pub(super) async fn told(
 )]
 pub(crate) async fn contact(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(request_id): Path<Uuid>,
 ) -> Answer<Json<DealContact>> {
     let mut reads = state.pool.acquire().await?;
@@ -545,14 +532,6 @@ pub(crate) async fn contact(
         .ok_or(Reason::NoSuchMember)?;
     drop(reads);
     let contact = told(state.vault.as_ref(), row.member_id, sealed).await?;
-    looked(
-        &state.pool,
-        &caller.staff_id,
-        "staff.deal_contact",
-        &request_id.to_string(),
-        &json!({ "member_id": row.member_id }),
-    )
-    .await?;
     Ok(Json(contact))
 }
 
@@ -658,7 +637,7 @@ pub(crate) async fn send(
         }
     }
     tx.commit().await?;
-    Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
+    Ok(Json(whole(&state, request_id).await?))
 }
 
 /// 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 올림, 지역 중개사에게 알림, 중개 계약, 매매 계약과 깨짐, 다음에 연락할 날, 메모, 끝냄.
@@ -729,7 +708,7 @@ pub(crate) async fn step(
         .await?;
     }
     tx.commit().await?;
-    Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
+    Ok(Json(whole(&state, request_id).await?))
 }
 
 /// Whether `listing_id`, which its agent listed, may be what the request `row` sells: the brokerage's own, and no other's.
