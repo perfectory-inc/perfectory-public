@@ -4,14 +4,12 @@
 //!
 //! The shape of each place that stands today ([`ServedBoundaries`], `parcel_shape`), a row a place
 //! and the number it shows a label of the row: parcel geometry takes no staff edits, so every row is
-//! an edition's, as the source holds it. This module also holds the bake handoff's line and the row
-//! digest.
+//! an edition's, as the source holds it. This module also holds the bake handoff's line.
 
 use std::{collections::BTreeMap, fmt::Write as _, time::Instant};
 
 use anyhow::ensure;
 use duckdb::Connection;
-use sha2::{Digest, Sha256};
 
 use crate::input_source::Source;
 use crate::kind_versions_stage::{elapsed, fill, is_plain, KindVersionsStage, RangedRead, RowSet};
@@ -37,29 +35,6 @@ pub fn handoff_line(feature_id: &str, geometry_wkb: &[u8], origin: &str) -> Stri
     )
 }
 
-/// A served row's content digest: the PNU, the geometry's checksum, the CRS and the origin.
-///
-/// Not the edition or the stamps, so a new edition appends only the parcels whose geometry moved. A
-/// place that takes another number is one more row of it, the number a reader shows with it.
-#[must_use]
-pub fn row_digest(pnu: &str, geometry_checksum_sha256: &str, origin: &str) -> String {
-    let mut digest = Sha256::new();
-    for part in [
-        pnu,
-        geometry_checksum_sha256,
-        &GEOMETRY_SRID.to_string(),
-        origin,
-    ] {
-        digest.update(part.as_bytes());
-        digest.update([0x1f]);
-    }
-    format!("{:x}", digest.finalize())
-}
-
-/// The `DuckDB` expression of [`row_digest`] over a row's columns.
-pub const ROW_DIGEST_SQL: &str = "sha256(pnu || chr(31) || geometry_checksum_sha256 || chr(31) || \
-     CAST(geometry_srid AS VARCHAR) || chr(31) || origin || chr(31))";
-
 /// The cadastral editions the boundaries are served from.
 pub const PARCEL_SOURCE: &str = crate::parcel_shape::PARCEL_SOURCE.as_str();
 /// A 시도's shapes, read by its ranges (never spooled: 39,861,511 geometries).
@@ -70,14 +45,14 @@ const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, place_id 
     place_unit VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER, \
     geometry_checksum_sha256 VARCHAR, origin VARCHAR, \
     source_snapshot_id VARCHAR, silver_iceberg_snapshot_id VARCHAR, \
-    edits_through_change_seq BIGINT, published_at_utc TIMESTAMP, row_digest VARCHAR);";
+    edits_through_change_seq BIGINT, published_at_utc TIMESTAMP);";
 
 /// The served rows of the loaded part into `built`: the parcels' shapes, each from the source and no
 /// edit through (`edits_through_change_seq` 0).
 const BUILD_SQL: &str = "INSERT INTO built \
     SELECT pnu, place_id, place_unit, geometry_wkb, geometry_srid, geometry_checksum_sha256, origin, \
       source_snapshot_id, '@silver@' AS silver_iceberg_snapshot_id, CAST(0 AS BIGINT) AS edits_through_change_seq, \
-      CAST('@published@' AS TIMESTAMP) AS published_at_utc, @digest@ AS row_digest \
+      CAST('@published@' AS TIMESTAMP) AS published_at_utc \
     FROM (SELECT pnu, place_id, place_unit, geometry_wkb, CAST(@srid@ AS INTEGER) AS geometry_srid, \
             geometry_checksum_sha256, 'source' AS origin, source_snapshot_id \
           FROM edition_rows) \
@@ -175,7 +150,6 @@ impl KindVersionsStage for ServedBoundaries {
             &[
                 ("silver", source_snapshot_id),
                 ("published", published_at_utc),
-                ("digest", ROW_DIGEST_SQL),
                 ("srid", &GEOMETRY_SRID.to_string()),
                 ("targeted", targeted),
             ],

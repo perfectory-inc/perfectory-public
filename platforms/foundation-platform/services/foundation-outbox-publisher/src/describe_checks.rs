@@ -111,18 +111,4 @@ mod tests {
         assert_eq!(found["no-such-command"], json!({"status": "unknown"}));
         Ok(())
     }
-
-    /// A run refuses to report a check the answer does not hold: the code location would refuse
-    /// the run.
-    #[test]
-    fn a_check_the_answer_does_not_hold_is_not_reported() -> anyhow::Result<()> {
-        let declared = kind_versions_build::declared(&kind_versions_build::FACTORY_INDUSTRY_BUILD)?;
-        let record = json!({"table": "gold.factory_industry", "check": "not_declared",
-                            "passed": true});
-        let refused = kind_versions_build::report("gold.factory_industry", &declared, &record);
-        assert!(refused.is_err());
-        let counts = json!({"table": "gold.factory_industry", "check": "rows_and_keys",
-                            "passed": true, "sido": "99", "rows": 1});
-        kind_versions_build::report("gold.factory_industry", &declared, &counts)
-    }
 }

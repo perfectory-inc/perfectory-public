@@ -12,8 +12,8 @@ use crate::gold_versions_support::contract;
 pub(crate) const CATALOG_VERSIONS: &str = GOLD_INDUSTRIAL_COMPLEX_PROFILE.table_name.as_str();
 
 /// The current rows among `rows` (a snapshot of [`CATALOG_VERSIONS`]), each with only the columns
-/// that say something of the complex: the row digest, the version and the removal marker a commit
-/// adds are not its content, so a profile's content hash does not move with them.
+/// that say something of the complex: the version and the removal marker a commit adds are not its
+/// content, so a profile's content hash does not move with them.
 pub(crate) fn current_rows(
     rows: &[JsonMap<String, JsonValue>],
 ) -> anyhow::Result<Vec<JsonMap<String, JsonValue>>> {

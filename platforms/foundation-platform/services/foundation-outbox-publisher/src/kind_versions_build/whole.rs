@@ -1,5 +1,4 @@
-//! A whole-table lane of the shared versions build (revision 2026-11-26): one
-//! partition, keyed by the table's current-row key.
+//! A whole-table lane of the shared versions build: one partition, keyed by the table's current-row key.
 //!
 //! The run is the shared one without the 시도: the same plan ([`plan`]: the inputs' pins, the base
 //! commit), the stage's one-pass build into `built`, the shared diff over the
@@ -20,7 +19,6 @@ use serde_json::{json, Value};
 
 use super::{
     checks::{declared, run_result_checks},
-    content_columns,
     explained::Explanations,
     plan,
     plan::whole_table_bounds,
@@ -46,7 +44,6 @@ pub(super) async fn run(
     let summary_path = settings::required(super::SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let versions_contract = contract(table.as_str())?;
-    let content_columns = content_columns(versions_contract);
     let Plan {
         rehearsal,
         catalog,
@@ -127,13 +124,11 @@ pub(super) async fn run(
     let commit = Commit {
         table,
         versions: versions_contract,
-        content_columns,
         head,
         base: base.clone(),
         version_seq,
         source_snapshot_id: built.source_snapshot_id.clone(),
         published_at_utc: published_at_utc.clone(),
-        appended_columns: None,
     };
     let run = versions::run_id(table, &pins, &code, "");
     let key = commit.key()?.join(", ");
@@ -167,7 +162,6 @@ pub(super) async fn run(
         println!("rehearsed {table}: nothing committed");
         return Ok(());
     };
-    let digests = versions::digests(connection, &commit)?;
     // One file: the table has no partition, and its key names no 시도.
     let files = if diff.keys() > 0 {
         vec![duck.write(
@@ -178,7 +172,7 @@ pub(super) async fn run(
     } else {
         Vec::new()
     };
-    let (fingerprint, current_records) = versions::after_digests(&commit, &diff, digests)?;
+    let current_records = versions::rows_after(base.as_ref(), &diff)?;
     let recorded_explanation = whole_table_bounds(
         table.as_str(),
         base.as_ref(),
@@ -196,7 +190,7 @@ pub(super) async fn run(
     };
     let properties = super::commit_properties(
         &commit,
-        (fingerprint, current_records),
+        current_records,
         (&built_from, &currents),
         diff.keys(),
     )?;
@@ -216,7 +210,6 @@ pub(super) async fn run(
             "code_version": code, "rows": built.rows,
             "recorded_explanation": recorded_explanation, "diff": diff, "checks": checks,
             "current_records": current_records,
-            "content_fingerprint": versions::fingerprint_text(fingerprint),
             "files": files.len(), "tags": tags, "duckdb_memory_limit_bytes": memory_limit,
             "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
             "seconds": started.elapsed().as_secs_f64(),
@@ -234,13 +227,12 @@ pub(super) async fn run(
     Ok(())
 }
 
-/// Of the keys both the build and the head hold, how many differ in each column.
+/// Of the keys both the build and the head hold, how many differ in each column of their content.
 fn columns_moved(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result<Value> {
-    let key = commit.key()?;
     let counts = commit
-        .content_columns
+        .versions
+        .content_columns()
         .iter()
-        .filter(|column| !key.contains(column))
         .map(|column| {
             format!("'{column}': count(*) FILTER (WHERE b.{column} IS DISTINCT FROM c.{column})")
         })
@@ -249,7 +241,7 @@ fn columns_moved(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result
     let counted: String = connection.query_row(
         &format!(
             "SELECT to_json({{{counts}}})::VARCHAR FROM built b JOIN current_rows c USING ({})",
-            key.join(", ")
+            commit.key()?.join(", ")
         ),
         [],
         |row| row.get(0),
@@ -263,28 +255,28 @@ mod tests {
 
     #[test]
     fn a_rehearsal_names_the_columns_the_build_moves() -> anyhow::Result<()> {
-        let connection = Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE built AS FROM (VALUES ('a', 'new', 'same'), ('b', NULL, 'same'), \
-               ('added', 'x', 'x')) t(name_id, name, kind); \
-             CREATE TABLE current_rows AS FROM (VALUES ('a', 'old', 'same'), ('b', 'old', 'same'), \
-               ('removed', 'x', 'x')) t(name_id, name, kind);",
-        )?;
         let commit = Commit {
             table: lakehouse_domain::GOLD_SEARCH_NAME.table_name,
             versions: contract("gold.search_name")?,
-            content_columns: vec!["name_id", "name", "kind"],
             head: None,
             base: None,
             version_seq: 2,
             source_snapshot_id: "1".to_owned(),
             published_at_utc: "2099-01-01T00:00:00Z".to_owned(),
-            appended_columns: None,
         };
-        assert_eq!(
-            columns_moved(&connection, &commit)?,
-            json!({"name": 2, "kind": 0})
-        );
+        let connection = Connection::open_in_memory()?;
+        let columns = commit.built_columns().join(" VARCHAR, ");
+        connection.execute_batch(&format!(
+            "CREATE TABLE built ({columns} VARCHAR); CREATE TABLE current_rows ({columns} VARCHAR); \
+             INSERT INTO built (name_id, name, kind, published_at_utc) VALUES \
+               ('a', 'new', 'same', '2'), ('b', NULL, 'same', '2'), ('added', 'x', 'x', '2'); \
+             INSERT INTO current_rows (name_id, name, kind, published_at_utc) VALUES \
+               ('a', 'old', 'same', '1'), ('b', 'old', 'same', '1'), ('removed', 'x', 'x', '1');"
+        ))?;
+        let moved = columns_moved(&connection, &commit)?;
+        assert_eq!((&moved["name"], &moved["kind"]), (&json!(2), &json!(0)));
+        // When a row was built is no column of its content.
+        assert!(moved.get("published_at_utc").is_none(), "{moved}");
         Ok(())
     }
 }

@@ -2,17 +2,16 @@
 //!
 //! The SQL returns the table's own columns and reads each input's current rows by the name the
 //! definition gives it. A number a source wrote becomes its place through `door`
-//! (`place_door::door_sql`), which the driver gives the SQL that reads it. The build's stamps and the
-//! digest are written here once, and every row is held to its contract: a required column holds a
-//! value.
+//! (`place_door::door_sql`), which the driver gives the SQL that reads it. The build's stamps are
+//! written here once, and every row is held to its contract: a required column holds a value.
 
 use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
-    LakehouseRowVersions, LakehouseTableContract, GOLD_VERSIONS_DIGEST_COLUMN,
-    GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
+    LakehouseRowVersions, LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN,
+    GOLD_VERSION_SEQ_COLUMN,
 };
 
 use crate::{
@@ -22,7 +21,7 @@ use crate::{
     kind_versions_stage::is_plain,
     place_door::{self, CODES_SOURCE, DOOR, NUMBERS_SOURCE},
     place_id_join::PLACES_SOURCE,
-    row_fold::content_columns,
+    silver_changes::table_key,
     whole_table_stage::{WholeBuilt, WholeTableStage},
 };
 
@@ -201,22 +200,19 @@ impl WholeDataset {
     ) -> anyhow::Result<(String, String, String)> {
         const SOURCE: &str = "source_snapshot_id";
         let own_source = returned.iter().any(|column| column == SOURCE);
-        let content: Vec<_> = content_columns(self.contract)
-            .into_iter()
-            .filter(|column| *column != INPUT_SNAPSHOTS)
-            .collect();
+        let its_own = [
+            table_key(self.contract)?,
+            self.contract.content_columns(),
+            vec![SOURCE],
+        ]
+        .concat();
         for column in returned {
             ensure!(
-                content.contains(&column.as_str()) || column == SOURCE,
+                its_own.contains(&column.as_str()),
                 "the SQL of {} returns {column}, which is not the table's to return",
                 self.contract.table_name
             );
         }
-        let digested = content
-            .iter()
-            .map(|column| format!("'{column}': {column}"))
-            .collect::<Vec<_>>()
-            .join(", ");
         let (mut typed, mut columns, mut nulls) = (Vec::new(), Vec::new(), Vec::new());
         for column in self.contract.columns {
             let name = column.name;
@@ -227,9 +223,6 @@ impl WholeDataset {
             let kind = duckdb_type(column.logical_type)
                 .with_context(|| format!("{name} is {}", column.logical_type))?;
             columns.push(match name {
-                GOLD_VERSIONS_DIGEST_COLUMN => {
-                    format!("sha256(to_json({{{digested}}})::VARCHAR) AS {name}")
-                }
                 "published_at_utc" => format!("CAST('{published_at_utc}' AS {kind}) AS {name}"),
                 SOURCE if !own_source => format!("'{inputs_snapshots}' AS {name}"),
                 INPUT_SNAPSHOTS => format!("'{inputs_snapshots}' AS {name}"),

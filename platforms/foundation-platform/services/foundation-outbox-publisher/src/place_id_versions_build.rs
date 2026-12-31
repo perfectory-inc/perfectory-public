@@ -53,17 +53,15 @@ use foundation_publisher_silver::{
     },
     process_memory,
 };
-use lakehouse_domain::{
-    LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
-};
+use lakehouse_domain::LakehouseTableContract;
 use lakehouse_infrastructure::IcebergSnapshotSummary;
 use serde_json::{json, Value};
 
 use crate::{
     gold_versions_commit::{
-        self as versions, Base, Commit, Diff, Digests, CODE_VERSION_PROPERTY,
-        CURRENT_RECORDS_PROPERTY, FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY,
-        SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
+        self as versions, Base, Commit, Diff, CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY,
+        KEYS_CHANGED_PROPERTY, SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY,
+        VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{contract, held, max_row_loss_fraction_of, write_summary},
 };
@@ -78,38 +76,22 @@ const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIO
 // `gold_takeover_check.declared`); `tables` names the three.
 
 /// `built` from the registry rows of one region or unit. `release_id` is the run's (`<unit>-` and
-/// the version), a stamp neither the digest nor the verdict reads; `row_digest` (the column the
-/// versions table adds) is the SHA-256 of `to_json` of the content. A row with no last point digests as it did before
-/// those columns, so only the parcels that ended are new versions.
+/// the version), a stamp no comparison reads.
 const REGISTRY_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     SELECT unit, scope, place_id, status, current_code, redirect_to, last_lon, last_lat, now_at, \
-      unit || '-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc, \
-      CASE WHEN last_lon IS NULL THEN \
-        sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'status': status, \
-          'current_code': current_code, 'redirect_to': redirect_to})::VARCHAR) \
-      ELSE sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'status': status, \
-          'current_code': current_code, 'redirect_to': redirect_to, 'last_lon': last_lon, \
-          'last_lat': last_lat, 'now_at': now_at})::VARCHAR) END AS row_digest \
+      unit || '-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc \
     FROM built_registry;";
 
-/// `built` from the bridge rows of one region or unit, as [`REGISTRY_BUILT_SQL`]. A line with no
-/// method (a period the registry gave) digests as it did before the column, so
-/// only the lines a code change touched are new versions.
+/// `built` from the bridge rows of one region or unit, as [`REGISTRY_BUILT_SQL`].
 const BRIDGE_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     SELECT unit, scope, place_id, code, valid_from, valid_to, method, \
-      unit || '-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc, \
-      CASE WHEN method IS NULL THEN \
-        sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'code': code, \
-          'valid_from': valid_from, 'valid_to': valid_to})::VARCHAR) \
-      ELSE sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'code': code, \
-          'valid_from': valid_from, 'valid_to': valid_to, 'method': method})::VARCHAR) END AS row_digest \
+      unit || '-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc \
     FROM built_bridge;";
 
 /// `built` from the numbers of one 시도, as [`REGISTRY_BUILT_SQL`].
 const NUMBER_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
     SELECT pnu, place_id, place_unit, \
-      'parcel-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc, \
-      sha256(to_json({'pnu': pnu, 'place_id': place_id, 'place_unit': place_unit})::VARCHAR) AS row_digest \
+      'parcel-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc \
     FROM built_number;";
 
 /// The registry rows that break its gates: a status it has not, or a redirect on an id that is not
@@ -127,9 +109,7 @@ struct Table {
     base: Option<Base>,
     /// Its releases `main` still names, newest first: each one's version and served edition.
     releases: Vec<(i64, String)>,
-    content_columns: Vec<&'static str>,
     diff: Diff,
-    digests: Digests,
     files: Vec<foundation_publisher_core::lakehouse_data_commit::StagedFile>,
 }
 
@@ -138,13 +118,11 @@ impl Table {
         Commit {
             table: self.versions.table_name,
             versions: self.versions,
-            content_columns: self.content_columns.clone(),
             head: self.head,
             base: self.base.clone(),
             version_seq: self.version_seq(),
             source_snapshot_id: String::new(),
             published_at_utc: published_at_utc.to_owned(),
-            appended_columns: None,
         }
     }
 
@@ -167,17 +145,13 @@ impl Table {
             .replace("@release@", &format!("versions-{}", self.version_seq()))
             .replace("@published_at_utc@", published_at_utc);
         let commit = self.commit(published_at_utc);
-        let (diff, digests) = in_any_order(connection, || {
+        let diff = in_any_order(connection, || {
             connection.execute_batch(&built)?;
             ensure_no_commit_tables(connection)?;
-            Ok((
-                versions::diff(connection, &commit, range)?,
-                versions::digests(connection, &commit)?,
-            ))
+            versions::diff(connection, &commit, range)
         })?;
         let files = versions::stage(duck, shape, run, self.versions)?;
         self.diff += diff;
-        self.digests += digests;
         self.files.extend(files);
         Ok(())
     }
@@ -422,16 +396,7 @@ async fn build() -> anyhow::Result<()> {
             head: versions::Head::of(&catalog, versions_contract, &history).await?,
             base,
             releases: releases(&history),
-            content_columns: versions_contract
-                .columns
-                .iter()
-                .map(|column| column.name)
-                .filter(|name| {
-                    ![GOLD_VERSION_SEQ_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN].contains(name)
-                })
-                .collect(),
             diff: Diff::default(),
-            digests: Digests::default(),
             files: Vec::new(),
         });
     }
@@ -637,8 +602,7 @@ async fn build() -> anyhow::Result<()> {
     let mut commits = Vec::new();
     for (table, run) in tables.iter().zip(&runs) {
         let commit = table.commit(&published_at_utc);
-        let (fingerprint, current_records) =
-            versions::after_digests(&commit, &table.diff, table.digests)?;
+        let current_records = versions::rows_after(commit.base.as_ref(), &table.diff)?;
         let properties = BTreeMap::from([
             (
                 VERSION_SEQ_PROPERTY.to_owned(),
@@ -647,10 +611,6 @@ async fn build() -> anyhow::Result<()> {
             (
                 CURRENT_RECORDS_PROPERTY.to_owned(),
                 current_records.to_string(),
-            ),
-            (
-                FINGERPRINT_PROPERTY.to_owned(),
-                versions::fingerprint_text(fingerprint),
             ),
             (
                 SOURCE_SNAPSHOTS_PROPERTY.to_owned(),
@@ -663,16 +623,10 @@ async fn build() -> anyhow::Result<()> {
             (CODE_VERSION_PROPERTY.to_owned(), code.clone()),
             (SERVED_EDITION_PROPERTY.to_owned(), served.clone()),
         ]);
-        commits.push((
-            commit,
-            properties,
-            run.as_str(),
-            current_records,
-            fingerprint,
-        ));
+        commits.push((commit, properties, run.as_str(), current_records));
     }
     let mut committed = Vec::new();
-    for (table, (commit, properties, run, current_records, fingerprint)) in
+    for (table, (commit, properties, run, current_records)) in
         tables.iter().zip(commits)
     {
         let snapshot = versions::append(
@@ -701,7 +655,6 @@ async fn build() -> anyhow::Result<()> {
             "parent_snapshot_id": table.head.map(|head| head.snapshot),
             "version_seq": commit.version_seq, "run": run, "diff": table.diff,
             "current_records": current_records,
-            "content_fingerprint": versions::fingerprint_text(fingerprint),
             "files": table.files.len(), "tags": tags,
         }));
     }

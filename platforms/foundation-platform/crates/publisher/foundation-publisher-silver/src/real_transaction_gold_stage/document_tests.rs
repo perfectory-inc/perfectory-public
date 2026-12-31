@@ -5,16 +5,16 @@ use std::collections::BTreeMap;
 use duckdb::Connection;
 use serde_json::{json, Value};
 
-use super::{gold_rows, row_digest_sql, CONTENT_COLUMNS, JSON_DOUBLE};
+use super::{gold_rows, JSON_DOUBLE};
 use crate::real_transaction_placement_stage::place;
 use crate::real_transaction_placement_stage::tests::{
     inference, inputs, pnu, Deal, INDUSTRIAL, OTHER, OTHER_NAME,
 };
 
-/// `pnu → (document, transaction_total, place_id, row_digest)`.
-type Documents = BTreeMap<String, (Value, i64, Option<String>, String)>;
+/// `pnu → (document, transaction_total, place_id)`.
+type Documents = BTreeMap<String, (Value, i64, Option<String>)>;
 /// One `gold_rows` row as read back.
-type GoldRow = (String, String, i64, Option<String>, String);
+type GoldRow = (String, String, i64, Option<String>);
 
 /// Places the deals and builds the Gold rows; the place of a parcel is `P-<pnu>`.
 fn documents(connection: &Connection, scored: bool) -> anyhow::Result<Documents> {
@@ -25,23 +25,13 @@ fn documents(connection: &Connection, scored: bool) -> anyhow::Result<Documents>
     )?;
     gold_rows(connection)?;
     let rows: Vec<GoldRow> = connection
-        .prepare(
-            "SELECT pnu, real_transaction_json, transaction_total, place_id, row_digest FROM gold_rows",
-        )?
+        .prepare("SELECT pnu, real_transaction_json, transaction_total, place_id FROM gold_rows")?
         .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
         })?
         .collect::<Result<_, _>>()?;
     rows.into_iter()
-        .map(|(p, text, total, id, digest)| {
-            Ok((p, (serde_json::from_str(&text)?, total, id, digest)))
-        })
+        .map(|(p, text, total, id)| Ok((p, (serde_json::from_str(&text)?, total, id))))
         .collect()
 }
 
@@ -107,7 +97,7 @@ fn a_scored_deal_shows_on_its_parcel_with_its_tier_and_accuracy() -> anyhow::Res
         &ownership,
     )?;
     let docs = documents(&connection, true)?;
-    let (document, total, id, _) = &docs[&pick];
+    let (document, total, id) = &docs[&pick];
     let deals = document["transactions"]
         .as_array()
         .cloned()
@@ -192,48 +182,6 @@ fn the_document_is_its_fields_in_order() -> anyhow::Result<()> {
          \"transactions_omitted\":0}}"
     );
     assert_eq!(text, expected);
-    Ok(())
-}
-
-/// The digest is of every content column: changing any one of them changes it.
-#[test]
-fn every_content_column_moves_the_row_digest() -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
-    let digest = |values: &[String]| -> anyhow::Result<String> {
-        let select = CONTENT_COLUMNS
-            .iter()
-            .zip(values)
-            .map(|(column, value)| format!("{value} AS {column}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        Ok(connection.query_row(
-            &format!("SELECT {} FROM (SELECT {select})", row_digest_sql()),
-            [],
-            |row| row.get(0),
-        )?)
-    };
-    let number = |value: i64| format!("CAST({value} AS BIGINT)");
-    let base: Vec<String> = CONTENT_COLUMNS
-        .iter()
-        .map(|column| match *column {
-            "transaction_total" => number(1),
-            other => format!("'{other}'"),
-        })
-        .collect();
-    let first = digest(&base)?;
-    assert_eq!(first.len(), 64);
-    for (index, column) in CONTENT_COLUMNS.iter().enumerate() {
-        let other = if *column == "transaction_total" {
-            number(2)
-        } else {
-            "'other'".to_owned()
-        };
-        for changed in ["NULL".to_owned(), other] {
-            let mut values = base.clone();
-            values[index].clone_from(&changed);
-            assert_ne!(digest(&values)?, first, "{column} = {changed}");
-        }
-    }
     Ok(())
 }
 

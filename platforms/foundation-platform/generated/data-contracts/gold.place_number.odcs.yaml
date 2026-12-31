@@ -43,10 +43,6 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
-      - name: "row_digest"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "version_seq"
         physicalType: "long"
         logicalType: "integer"
@@ -64,8 +60,6 @@ schema:
         description: "of the current rows: one row per pnu"
       - type: "text"
         description: "of the current rows: place_id is a place whose registry status is current"
-      - type: "text"
-        description: "of the current rows: row_digest contains content only"
       - type: "library"
         metric: "duplicateValues"
         arguments:

@@ -1,10 +1,10 @@
 //! The codes carried to the ones in force, a split code dropped, the finest level naming the levels above, the 시도's
-//! name, and a digest that ignores the build's stamps.
+//! name, and content that is the same whatever the build stamps.
 
 use duckdb::Connection;
 
-use super::{digests, empty_inputs, fill, folder, STAMP};
-use crate::input_source::Source;
+use super::{empty_inputs, fill, folder, STAMP};
+use crate::{input_source::Source, whole_table_stage::content_for_test};
 
 const FOLDER: &str = "national/industrial-complexes";
 
@@ -99,16 +99,17 @@ fn the_codes_are_carried_to_the_current_ones_and_named() -> anyhow::Result<()> {
 }
 
 #[test]
-fn the_digest_is_the_content_and_not_the_build_s_stamps() -> anyhow::Result<()> {
+fn a_later_build_of_the_same_rows_changes_no_content() -> anyhow::Result<()> {
+    let dataset = folder(FOLDER)?;
     let connection = Connection::open_in_memory()?;
     let complex = |name| [["'kept'", "'99'", "'99991'", "'9999110200'", name]];
     load(&connection, &complex("'셋단지'"))?;
     build(&connection, "6/7/8/9", STAMP)?;
-    let first = digests(&connection, "complex_id")?;
+    let first = content_for_test(&connection, dataset.contract)?;
     build(&connection, "6/8/8/9", "2099-02-03T00:00:00Z")?;
-    assert_eq!(digests(&connection, "complex_id")?, first);
+    assert_eq!(content_for_test(&connection, dataset.contract)?, first);
     load(&connection, &complex("'넷단지'"))?;
     build(&connection, "6/8/8/9", "2099-02-03T00:00:00Z")?;
-    assert_ne!(digests(&connection, "complex_id")?, first);
+    assert_ne!(content_for_test(&connection, dataset.contract)?, first);
     Ok(())
 }

@@ -690,9 +690,10 @@ class TheConditionStartsIt(unittest.TestCase):
         module, collect_lane = load()
         platform, key = collect_lane.contract(), module.table_key("gold.parcel_marker")
         declared = platform["collect"]["sido_partitions"]
-        node, every = module.defs.resolve_asset_graph().get(key), len(declared["codes"])
+        graph = module.defs.resolve_asset_graph()
+        node, every = graph.get(key), len(declared["codes"])
         self.assertEqual(node.backfill_policy, dagster.BackfillPolicy.single_run())
-        read = min(node.parent_keys)
+        read = min(parent for parent in node.parent_keys if not graph.get(parent).is_partitioned)
         minute, hour = (int(part) for part in collect_lane.cron_of(declared["starts"])[0].split()[:2])
         beat = datetime.datetime(2026, 11, 27, hour, minute, tzinfo=datetime.timezone.utc)
         times = [beat + datetime.timedelta(hours=hours, minutes=1)

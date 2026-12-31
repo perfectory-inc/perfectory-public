@@ -12,7 +12,7 @@ use crate::{
     data_go_kr_file_data_stage::PlaceInputs,
     duckdb_parquet_stage::DuckDbParquetStage,
     place_identity_stage,
-    silver_changes::{changed_of, content_columns, current_rows_of, table_key},
+    silver_changes::{changed_of, current_rows_of, table_key},
 };
 
 /// What asking about a table's rows again did.
@@ -89,7 +89,7 @@ impl ObjectDataset {
     pub(super) fn moved(&self, stage: &DuckDbParquetStage, current: &str) -> anyhow::Result<u64> {
         self.placed(stage)?;
         let mut compared = table_key(self.contract)?;
-        compared.extend(content_columns(self.contract)?);
+        compared.extend(self.contract.content_columns());
         changed_of(
             stage,
             self.contract,

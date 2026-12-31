@@ -1,5 +1,3 @@
-use foundation_publisher_silver::place_door::NUMBERS_SOURCE;
-
 use super::*;
 
 mod explained;
@@ -41,20 +39,12 @@ fn a_run_is_asked_for_sido_by_their_two_digits_or_for_none() -> anyhow::Result<(
     Ok(())
 }
 
-/// A ranged read has no spool a partial run could compare: its input is whole-table.
 #[test]
-fn what_a_lane_reads_by_its_ranges_is_a_whole_table_input() {
+fn a_partial_run_sees_every_change_of_what_its_lane_reads_by_ranges() {
     for kind in KIND_BUILDS {
-        let Some(stage) = kind.sido_stage() else {
-            continue;
-        };
-        for read in stage.ranged_reads() {
-            assert!(
-                stage.whole_table_inputs().contains(&read.input),
-                "{} reads {} by its ranges",
-                kind.table,
-                read.input
-            );
+        if let Some(stage) = kind.sido_stage() {
+            let unseen = unseen_ranged_inputs(stage);
+            assert!(unseen.is_empty(), "{}: {unseen:?}", kind.table);
         }
     }
 }
@@ -70,6 +60,18 @@ fn a_sido_s_range_bounds_its_keys_and_the_last_one_is_open() -> anyhow::Result<(
     Ok(())
 }
 
+/// A run refuses to report a check `describe-checks` does not answer: the code location would refuse
+/// the run.
+#[test]
+fn a_check_no_declaration_names_is_not_reported() -> anyhow::Result<()> {
+    let declared = declared(&FACTORY_INDUSTRY_BUILD)?;
+    let record = json!({"table": "gold.factory_industry", "check": "not_declared", "passed": true});
+    assert!(checks::report("gold.factory_industry", &declared, &record).is_err());
+    let counts = json!({"table": "gold.factory_industry", "check": "rows_and_keys",
+                        "passed": true, "sido": "99", "rows": 1});
+    checks::report("gold.factory_industry", &declared, &counts)
+}
+
 /// A head of a hundred rows.
 fn hundred_rows() -> versions::Base {
     versions::Base {
@@ -80,7 +82,6 @@ fn hundred_rows() -> versions::Base {
         code_version: "1".to_owned(),
         served_edition: None,
         current_records: 100,
-        fingerprint: (0, 0),
     }
 }
 
@@ -175,9 +176,10 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
         // The coverage is judged on a table keyed by the parcel's place first that serves
         // sections (`*_json`).
         let versions = contract(kind.table)?;
-        let sections = content_columns(versions)
+        let sections = versions
+            .columns
             .iter()
-            .any(|column| column.ends_with("_json"));
+            .any(|column| column.name.ends_with("_json"));
         let by_parcel = versions
             .current_row_latest()
             .is_some_and(|latest| latest.key.first() == Some(&PLACE_ID_COLUMN));
@@ -189,61 +191,4 @@ fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> any
         );
     }
     Ok(())
-}
-
-/// A table whose rows are another's is compared with it only over the 시도 the two built from the
-/// same parcels, by the same numbers.
-#[test]
-fn only_a_sido_built_from_the_same_parcels_is_compared_with_the_other_table() {
-    let from = |parcels: i64, code: &str| versions::BuiltFrom {
-        pins: [PLACES_SOURCE, NUMBERS_SOURCE]
-            .map(|table| (table.as_str().to_owned(), parcels))
-            .into(),
-        code_version: code.to_owned(),
-        served_edition: "edition-b".to_owned(),
-    };
-    let states = |code: &str, sidos: &[(&str, i64, u64, Option<u128>)]| {
-        let mut states = versions::PartitionStates::default();
-        for (sido, parcels, rows, sum) in sidos {
-            states.record(
-                sido,
-                &format!("{code}-{parcels}"),
-                &from(*parcels, code),
-                *rows,
-                *sum,
-            );
-        }
-        states
-    };
-    let points = states(
-        "points",
-        &[
-            ("91", 1, 3, Some(30)),
-            ("92", 1, 3, Some(30)),
-            ("93", 1, 2, Some(30)),
-            ("94", 1, 3, Some(30)),
-            ("95", 1, 3, Some(30)),
-            ("96", 1, 3, Some(30)),
-            ("97", 1, 3, Some(30)),
-        ],
-    );
-    let mut shapes = states(
-        "shapes",
-        &[
-            ("91", 1, 3, Some(30)),
-            // Another sum, another count, an older reading, and a sum not kept; 96 is not built.
-            ("92", 1, 3, Some(31)),
-            ("93", 1, 3, Some(30)),
-            ("94", 2, 4, Some(40)),
-            ("95", 1, 3, None),
-        ],
-    );
-    // Built before a place's numbers were read: its rows may stand under others.
-    let mut by_no_number = from(1, "shapes");
-    by_no_number.pins.remove(NUMBERS_SOURCE.as_str());
-    shapes.record("97", "shapes-before", &by_no_number, 3, Some(31));
-    assert_eq!(
-        same_rows::compare_rows(&points, &shapes),
-        (4, vec!["92".to_owned(), "93".to_owned()])
-    );
 }

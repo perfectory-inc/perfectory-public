@@ -9,9 +9,6 @@ use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
 };
 use foundation_shared_kernel::settings;
-use lakehouse_domain::{
-    LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
-};
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 
 use super::{KindBuild, PARTITIONS_ENV, REHEARSAL_ENV};
@@ -49,17 +46,6 @@ pub(super) fn whole_table_bounds(
         Verdict::Admitted(explained) => Ok(explained),
         Verdict::Refused(why) => anyhow::bail!(why),
     }
-}
-
-/// The table's columns but the two each commit adds: its shape's, and the digest a shape that
-/// names none gains (the served boundaries).
-pub(super) fn content_columns(versions_contract: &LakehouseTableContract) -> Vec<&'static str> {
-    versions_contract
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| ![GOLD_VERSION_SEQ_COLUMN, GOLD_VERSIONS_REMOVAL_COLUMN].contains(name))
-        .collect()
 }
 
 /// What a lane's run settles before it computes anything: whether it rehearses,

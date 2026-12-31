@@ -53,10 +53,6 @@ fn snapshot(id: i64, pins: Option<&str>) -> IcebergSnapshotSummary {
             "code".to_owned(),
         );
         summary.insert("foundation.current-records".to_owned(), "2".to_owned());
-        summary.insert(
-            "foundation.content-fingerprint".to_owned(),
-            "rows:2;digest_sum:5".to_owned(),
-        );
     }
     IcebergSnapshotSummary {
         snapshot_id: id,

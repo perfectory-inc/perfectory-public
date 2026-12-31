@@ -43,10 +43,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "row_digest"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "source_snapshot_id"
         physicalType: "string"
         logicalType: "string"
@@ -74,8 +70,6 @@ schema:
         description: "of the current rows: pnu matches the cadastral grammar"
       - type: "text"
         description: "of the current rows: every row has its section"
-      - type: "text"
-        description: "of the current rows: row_digest contains content only"
       - type: "text"
         description: "of the current rows: published_at_utc is present"
       - type: "library"

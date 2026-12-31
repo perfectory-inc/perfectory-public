@@ -152,9 +152,8 @@ pub struct DataAppend<'a> {
     /// What `main` already records as loaded
     /// (`IcebergRestCatalog::load_ingested_batch_objects`): the re-run guard.
     pub already_ingested: &'a BTreeSet<String>,
-    /// The other summary properties the job committed with on Spark, in the same value form
-    /// (`foundation.content-fingerprint`, `foundation.source-iceberg-snapshots`,
-    /// `foundation.keys-changed`, `foundation.build-source-sha`).
+    /// The other summary properties the commit records (`foundation.source-iceberg-snapshots`,
+    /// `foundation.keys-changed`, `foundation.build-source-sha256`).
     pub summary: BTreeMap<String, String>,
     /// What became of the rows the load read ([`RowAccount`]): recorded on the table's
     /// materialization with the commit, for its `contract_rows_by_sido` check.

@@ -5,8 +5,7 @@
 --
 -- Inputs: `priced` (every deal of real_transaction_placement_stage's `placed`, its place or NULL, with its price),
 -- `factory_lots(place_id)` and `served(place_id, place_unit, pnu)`, the places with the number each shows. The stage fills
--- the document bound less its envelope, a deal's JSON object over `priced`'s columns and the digest of every content
--- column (`row_digest_sql`).
+-- the document bound less its envelope and a deal's JSON object over `priced`'s columns.
 --
 -- The JSON is text built field by field: every key, a missing value null, a double as `json_double`
 -- writes it. `DuckDB`'s own `to_json` is used for strings and lists of strings only. The bound counts
@@ -32,8 +31,5 @@ documents AS (
   SELECT place_id, '{"transactions":[],"transactions_omitted":0}', 0::BIGINT
   FROM factory_lots ANTI JOIN own USING (place_id)
 )
-SELECT *, {row_digest} AS row_digest
-FROM (
-  SELECT s.pnu, d.real_transaction_json, d.transaction_total, d.place_id, s.place_unit
-  FROM documents d JOIN served s USING (place_id)
-);
+SELECT s.pnu, d.real_transaction_json, d.transaction_total, d.place_id, s.place_unit
+FROM documents d JOIN served s USING (place_id);

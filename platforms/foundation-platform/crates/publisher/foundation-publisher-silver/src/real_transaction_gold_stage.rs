@@ -68,29 +68,6 @@ const JSON_DOUBLE: &str = "CREATE OR REPLACE MACRO json_double(v) AS \
     CASE WHEN isnan(v) THEN '\"NaN\"' WHEN isinf(v) AND v > 0 THEN '\"Infinity\"' \
       WHEN isinf(v) THEN '\"-Infinity\"' ELSE CAST(v AS VARCHAR) END";
 
-/// The content columns of `gold.parcel_real_transaction`: every column but the digest and the two per-commit stamps.
-pub const CONTENT_COLUMNS: [&str; 5] = [
-    "pnu",
-    "real_transaction_json",
-    "transaction_total",
-    "place_id",
-    "place_unit",
-];
-
-/// The `row_digest` of a built row: the SHA-256 of `to_json` of every content column.
-///
-/// The versions table appends only the keys whose digest moved, so a column the digest left out
-/// would change unseen.
-#[must_use]
-pub fn row_digest_sql() -> String {
-    let fields = CONTENT_COLUMNS
-        .iter()
-        .map(|column| format!("'{column}': {column}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!("sha256(to_json({{{fields}}})::VARCHAR)")
-}
-
 /// The JSON object of `fields`, as a `DuckDB` text expression over `priced`'s columns (`types`:
 /// name → `DuckDB` type), in their order: every key, a missing value null, a date as its ISO
 /// text, a double as `json_double` writes it and a list of strings as JSON.
@@ -120,9 +97,9 @@ fn entry_sql(types: &BTreeMap<String, String>, fields: &[&str]) -> anyhow::Resul
 
 /// Builds `gold_rows` and returns its row count.
 ///
-/// The rows are [`CONTENT_COLUMNS`] and `row_digest`, from the `placed` that
+/// The rows are the table's columns less the two per-commit stamps, which the caller adds: from the `placed` that
 /// `real_transaction_placement_stage::place` leaves, `factory_lots(place_id)` (a document though it has no deal) and
-/// `served(place_id, place_unit, pnu)`; the caller adds the two per-commit stamps.
+/// `served(place_id, place_unit, pnu)`.
 ///
 /// # Errors
 /// Returns `DuckDB`'s error, or refuses a `placed` without a field the document carries.
@@ -143,8 +120,7 @@ pub fn gold_rows(connection: &duckdb::Connection) -> anyhow::Result<u64> {
         .execute_batch(
             &DOCUMENT_SQL
                 .replace("{transaction}", &entry_sql(&types, &TRANSACTION_FIELDS)?)
-                .replace("{budget}", &DOCUMENT_BUDGET.to_string())
-                .replace("{row_digest}", &row_digest_sql()),
+                .replace("{budget}", &DOCUMENT_BUDGET.to_string()),
         )
         .context("DuckDB failed to build the 실거래 documents")?;
     let rows: i64 = connection.query_row("SELECT count(*) FROM gold_rows", [], |row| row.get(0))?;

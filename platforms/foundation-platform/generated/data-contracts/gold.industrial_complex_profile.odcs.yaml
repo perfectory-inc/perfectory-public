@@ -179,10 +179,6 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
-      - name: "row_digest"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "version_seq"
         physicalType: "long"
         logicalType: "integer"
@@ -204,8 +200,6 @@ schema:
         description: "of the current rows: iceberg_snapshot_id is present"
       - type: "text"
         description: "of the current rows: published_at_utc is present"
-      - type: "text"
-        description: "of the current rows: row_digest contains content only"
       - type: "library"
         metric: "duplicateValues"
         arguments:

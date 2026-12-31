@@ -24,8 +24,7 @@ pub(crate) const BOUNDARY_SERVED_BUILD: KindBuild = KindBuild {
 /// committed (no table created, no tag moved). The lane's `rehearsal` job sets it (rehearsal_lane.py).
 pub(crate) const REHEARSAL_ENV: &str = "FOUNDATION_PLATFORM_GOLD_VERSIONS_REHEARSAL";
 
-/// The industrial-complex profiles: one partition, keyed by its complex (revision 2026-11-26). The
-/// profile export reads its current rows.
+/// The industrial-complex profiles: one partition, keyed by its complex. The profile export reads its current rows.
 pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
     table: "gold.industrial_complex_profile",
     job: "build-complex-catalog-versions",
@@ -68,7 +67,7 @@ pub(crate) const FACTORY_INDUSTRY_BUILD: KindBuild = KindBuild {
     partitioning: Partitioning::Folder("national/factory-industries"),
 };
 
-/// The parcels' marker points, of the same rows as the served parcel boundaries. It is a table and
+/// The parcels' marker points, worked out of the served parcel boundaries' rows. It is a table and
 /// a lane of its own, so building it writes nothing the boundaries' readers follow.
 pub(crate) const PARCEL_MARKER_BUILD: KindBuild = KindBuild {
     table: parcel_marker_stage::TABLE.as_str(),

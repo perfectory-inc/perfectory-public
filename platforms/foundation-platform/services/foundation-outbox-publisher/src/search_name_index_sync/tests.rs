@@ -106,19 +106,19 @@ fn the_copys_place_of_a_code_is_the_one_rule_and_carries_no_split() -> anyhow::R
     Ok(())
 }
 
-/// 2026-12-22: the first nationwide run took every scope for a 시도 and stopped at the 읍면동 places' `national`.
+/// A scope is a 시도's, or `national` for the 읍면동 places.
 #[test]
 fn the_registry_is_ranked_in_every_scope_it_holds() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     connection.execute_batch(
         "CREATE TABLE copy_registry (unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, \
            current_code VARCHAR, redirect_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP, \
-           row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR, now_at VARCHAR); \
+           version_seq BIGINT, row_state VARCHAR, now_at VARCHAR); \
          INSERT INTO copy_registry SELECT *, NULL FROM (VALUES \
-           ('parcel', '99', 'p1', 'current', '9999910101100010000', NULL, 'r1', TIMESTAMP '2099-01-01', 'a', 1, NULL), \
-           ('parcel', '99', 'p1', 'current', '9999910101100020000', NULL, 'r2', TIMESTAMP '2099-01-02', 'b', 2, NULL), \
-           ('parcel', '99', 'p2', 'redirected', NULL, 'p1', 'r2', TIMESTAMP '2099-01-02', 'c', 2, NULL), \
-           ('admin', 'national', 'd1', 'current', '9999910100', NULL, 'r1', TIMESTAMP '2099-01-01', 'd', 1, NULL));",
+           ('parcel', '99', 'p1', 'current', '9999910101100010000', NULL, 'r1', TIMESTAMP '2099-01-01', 1, NULL), \
+           ('parcel', '99', 'p1', 'current', '9999910101100020000', NULL, 'r2', TIMESTAMP '2099-01-02', 2, NULL), \
+           ('parcel', '99', 'p2', 'redirected', NULL, 'p1', 'r2', TIMESTAMP '2099-01-02', 2, NULL), \
+           ('admin', 'national', 'd1', 'current', '9999910100', NULL, 'r1', TIMESTAMP '2099-01-01', 1, NULL));",
     )?;
     rank_registry(&connection, &index_contract()?.parcels)?;
     let rows = |sql: &str| -> anyhow::Result<Vec<String>> {
