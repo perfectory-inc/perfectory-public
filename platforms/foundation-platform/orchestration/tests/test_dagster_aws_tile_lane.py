@@ -47,7 +47,6 @@ class TheThreeAssets(unittest.TestCase):
     def test_the_parcel_lane_is_a_tile_lane(self):
         lane = CONTRACT["collect"]["lanes"][JOB_ID]
         self.assertEqual((lane["command"], lane["tiles"]["unit"]), ("run-tile-step", "parcels"))
-        self.assertEqual(lane["environment"]["UNIT"], lane["tiles"]["unit"])
         self.assertEqual(lane["env_prefix"], "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE")
         self.assertEqual((lane["task"]["image"], lane["task"]["cpu_architecture"]), ("tiles", "ARM64"))
 
@@ -257,7 +256,8 @@ class TheStepsAreTheCommand(unittest.TestCase):
 
     def test_a_step_s_settings_are_under_the_lane_s_prefix(self):
         env = self.tile_lane.step_environment(self.lane, "partition", "run-1", prefix="11")
-        self.assertEqual(env, {"FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP": "partition",
+        self.assertEqual(env, {"FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_UNIT": "parcels",
+                               "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP": "partition",
                                "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_RUN_ID": "run-1",
                                "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_PREFIX": "11"})
 

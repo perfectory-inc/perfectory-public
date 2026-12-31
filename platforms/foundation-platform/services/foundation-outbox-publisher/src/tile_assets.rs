@@ -26,6 +26,7 @@ use std::path::PathBuf;
 
 use anyhow::{ensure, Context as _};
 use foundation_publisher_core::pipes;
+use foundation_publisher_silver::parcel_boundary_served_stage;
 use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Tables};
 use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use uuid::Uuid;
@@ -33,7 +34,7 @@ use uuid::Uuid;
 use crate::gold_versions_commit::{base, fingerprint_text, PartitionStates};
 use crate::kind_versions_build::BOUNDARY_SERVED_BUILD;
 use crate::parcel_boundary_handoff_export::{self, Request};
-use crate::polygon_handoff_export::{self, polygon_unit};
+use crate::polygon_handoff_export::{self, polygon_unit, PolygonUnit};
 use crate::public_data_control_support::required_env_value;
 use crate::zoning_handoff_export;
 
@@ -100,14 +101,37 @@ fn input_versions(states: &PartitionStates) -> BTreeMap<String, String> {
 /// The one prefix of a polygon unit baked whole.
 const WHOLE_PREFIX: &str = "all";
 
-/// The served table the lane's unit bakes: the parcels' by 시도, a polygon unit's whole, the zones'
-/// Silver by layer.
-fn served_table() -> anyhow::Result<&'static str> {
-    let unit = setting("UNIT")?;
-    if unit == zoning_handoff_export::UNIT {
-        return Ok(zoning_handoff_export::TABLE.as_str());
+/// Whose rows the lane's unit draws, and how they are cut into prefixes: all a new layer of the map says of itself here.
+enum Rows {
+    /// The parcels' served table, by 시도.
+    Parcels,
+    /// A polygon unit's served table, whole.
+    Whole(PolygonUnit),
+    /// The zones' Silver, by layer.
+    Zones,
+}
+
+impl Rows {
+    fn of(unit: &str) -> anyhow::Result<Self> {
+        Ok(match (unit, polygon_unit(unit)) {
+            (_, Some(whole)) => Self::Whole(whole),
+            (parcel_boundary_served_stage::UNIT, None) => Self::Parcels,
+            (zoning_handoff_export::UNIT, None) => Self::Zones,
+            _ => anyhow::bail!("no rows are named for the tile unit {unit:?}"),
+        })
     }
-    Ok(polygon_unit(&unit).map_or(BOUNDARY_SERVED_BUILD.table, |unit| unit.build.table))
+
+    fn of_the_lane() -> anyhow::Result<Self> {
+        Self::of(&setting("UNIT")?)
+    }
+
+    fn table(&self) -> &'static str {
+        match self {
+            Self::Parcels => BOUNDARY_SERVED_BUILD.table,
+            Self::Whole(unit) => unit.build.table,
+            Self::Zones => zoning_handoff_export::TABLE.as_str(),
+        }
+    }
 }
 
 /// A fresh directory under the lane's work root for `label`'s scratch files.
@@ -127,7 +151,8 @@ fn remove(work: &PathBuf) {
 /// parcels, the whole table's content fingerprint for a polygon unit (its one prefix), each layer's
 /// current rows' count and digest sum for the zones.
 async fn head() -> anyhow::Result<Head> {
-    let table = foundation_publisher_core::lakehouse_catalog::contract_table(served_table()?)?;
+    let rows = Rows::of_the_lane()?;
+    let table = foundation_publisher_core::lakehouse_catalog::contract_table(rows.table())?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
     // Refuses a table whose rebuild is not published.
     catalog.load_input_pin(table).await?;
@@ -140,19 +165,22 @@ async fn head() -> anyhow::Result<Head> {
     let snapshot = lakehouse_infrastructure::data_head(&history)
         .with_context(|| format!("{table} holds no rows"))?
         .snapshot_id;
-    let unit = setting("UNIT")?;
     let mut states = PartitionStates::default();
-    let versions = if unit == zoning_handoff_export::UNIT {
-        let work = scratch("versions")?;
-        let versions = zoning_handoff_export::layer_versions(snapshot, &work);
-        remove(&work);
-        versions?
-    } else if polygon_unit(&unit).is_some() {
-        let built = base(&history)?.with_context(|| format!("{table} records no build"))?;
-        BTreeMap::from([(WHOLE_PREFIX.to_owned(), fingerprint_text(built.fingerprint))])
-    } else {
-        states = PartitionStates::of(&history)?;
-        input_versions(&states)
+    let versions = match rows {
+        Rows::Zones => {
+            let work = scratch("versions")?;
+            let versions = zoning_handoff_export::layer_versions(snapshot, &work);
+            remove(&work);
+            versions?
+        }
+        Rows::Whole(_) => {
+            let built = base(&history)?.with_context(|| format!("{table} records no build"))?;
+            BTreeMap::from([(WHOLE_PREFIX.to_owned(), fingerprint_text(built.fingerprint))])
+        }
+        Rows::Parcels => {
+            states = PartitionStates::of(&history)?;
+            input_versions(&states)
+        }
     };
     ensure!(
         !versions.is_empty(),
@@ -175,7 +203,7 @@ async fn head() -> anyhow::Result<Head> {
 async fn inputs() -> anyhow::Result<()> {
     let head = head().await?;
     let summary = serde_json::json!({
-        "table": served_table()?,
+        "table": Rows::of_the_lane()?.table(),
         "snapshot": head.snapshot.to_string(),
         "prefixes": head.versions,
     });
@@ -194,27 +222,30 @@ async fn bake_partition() -> anyhow::Result<()> {
         .remove(&prefix)
         .with_context(|| format!("the head {} holds no row of {prefix}", head.snapshot))?;
     let work = scratch(&format!("handoff-{prefix}"))?;
-    let unit = setting("UNIT")?;
     // Every unit hands the bake the same shape: a parts directory and its summary.
     let (output, summary) = (work.join("parts"), work.join("summary.json"));
-    if unit == zoning_handoff_export::UNIT {
-        zoning_handoff_export::export(&prefix, head.snapshot, &output, &summary)?;
-    } else if let Some(unit) = polygon_unit(&unit) {
-        ensure!(
-            prefix == WHOLE_PREFIX,
-            "{} is baked whole, not by prefix {prefix}",
-            unit.unit
-        );
-        polygon_handoff_export::export(&unit, head.snapshot, &output, &summary)?;
-    } else {
-        parcel_boundary_handoff_export::export(Request {
-            output: output.clone(),
-            summary: summary.clone(),
-            parts_wanted: PREFIX_PARTS,
-            snapshot: head.snapshot,
-            sido: prefix.clone(),
-        })
-        .await?;
+    match Rows::of_the_lane()? {
+        Rows::Zones => {
+            zoning_handoff_export::export(&prefix, head.snapshot, &output, &summary)?;
+        }
+        Rows::Whole(unit) => {
+            ensure!(
+                prefix == WHOLE_PREFIX,
+                "{} is baked whole, not by prefix {prefix}",
+                unit.unit
+            );
+            polygon_handoff_export::export(&unit, head.snapshot, &output, &summary)?;
+        }
+        Rows::Parcels => {
+            parcel_boundary_handoff_export::export(Request {
+                output: output.clone(),
+                summary: summary.clone(),
+                parts_wanted: PREFIX_PARTS,
+                snapshot: head.snapshot,
+                sido: prefix.clone(),
+            })
+            .await?;
+        }
     }
     let baked = assets::bake_partition(&prefix, (output, summary), tables, run).await;
     remove(&work);
@@ -294,5 +325,20 @@ mod tests {
                 ("99".to_owned(), "version:v7".to_owned()),
             ])
         );
+    }
+
+    /// A layer whose rows nobody named is refused: it was drawn from the parcels.
+    #[test]
+    fn a_unit_no_rows_are_named_for_is_refused() -> anyhow::Result<()> {
+        for (unit, table) in [
+            ("parcels", "gold.parcel_boundary"),
+            ("admin", "gold.administrative_boundary"),
+            ("complex", "gold.industrial_complex_boundary"),
+            ("zoning", "silver.land_use_zone_area"),
+        ] {
+            assert_eq!(Rows::of(unit)?.table(), table);
+        }
+        assert!(Rows::of("buildings").is_err());
+        Ok(())
     }
 }

@@ -72,7 +72,7 @@ def map_of(lane):
 def step_environment(lane, step, run_id, **settings):
     """The step's settings, under the lane's prefix: none secret (the task's RunTask overrides carry them)."""
     prefix = lane["env_prefix"]
-    env = {f"{prefix}_STEP": step, f"{prefix}_STEP_RUN_ID": run_id}
+    env = {f"{prefix}_UNIT": unit(lane), f"{prefix}_STEP": step, f"{prefix}_STEP_RUN_ID": run_id}
     env.update({f"{prefix}_STEP_{name.upper()}": value for name, value in settings.items()})
     return env
 

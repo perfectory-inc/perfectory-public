@@ -1356,7 +1356,6 @@
         "secrets": ["FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"],
         "environment": {
           "CONFIRM": "1",
-          "UNIT": "parcels",
           "TOOL_TIMEOUT_SECONDS": "10800"
         },
         "work_dirs": ["WORK_ROOT"],
@@ -1652,7 +1651,6 @@
         ],
         "environment": {
           "CONFIRM": "1",
-          "UNIT": "admin",
           "TOOL_TIMEOUT_SECONDS": "3600"
         },
         "work_dirs": [
@@ -1692,7 +1690,6 @@
         ],
         "environment": {
           "CONFIRM": "1",
-          "UNIT": "complex",
           "TOOL_TIMEOUT_SECONDS": "3600"
         },
         "work_dirs": [
@@ -1811,7 +1808,6 @@
         "secrets": [],
         "environment": {
           "CONFIRM": "1",
-          "UNIT": "zoning",
           "TOOL_TIMEOUT_SECONDS": "3600"
         },
         "work_dirs": [
