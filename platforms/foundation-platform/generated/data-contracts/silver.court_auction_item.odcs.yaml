@@ -205,6 +205,26 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
+      - name: "item_usage_code"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "bid_kind_code"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
+      - name: "bid_start_date"
+        physicalType: "date"
+        logicalType: "date"
+        required: false
+      - name: "bid_end_date"
+        physicalType: "date"
+        logicalType: "date"
+        required: false
+      - name: "item_remarks"
+        physicalType: "string"
+        logicalType: "string"
+        required: false
     quality:
       - type: "text"
         description: "append_only"

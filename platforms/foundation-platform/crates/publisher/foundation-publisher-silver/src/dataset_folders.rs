@@ -821,6 +821,28 @@ static FOLDERS: [Folder; 46] = [
         ],
     ),
     Folder::new(
+        "silver/court-auction-case-schedule",
+        include_str!("../../../../datasets/silver/court-auction-case-schedule/dataset.yaml"),
+        &[
+            (
+                "rows.sql",
+                include_str!("../../../../datasets/silver/court-auction-case-schedule/rows.sql"),
+            ),
+            (
+                "datasets/functions/court_data.sql",
+                include_str!("../../../../datasets/functions/court_data.sql"),
+            ),
+            (
+                "datasets/functions/court_items.sql",
+                include_str!("../../../../datasets/functions/court_items.sql"),
+            ),
+            (
+                "datasets/functions/court_whole.sql",
+                include_str!("../../../../datasets/functions/court_whole.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
         "silver/court-auction-code",
         include_str!("../../../../datasets/silver/court-auction-code/dataset.yaml"),
         &[

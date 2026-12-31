@@ -42,6 +42,11 @@ steps:
           - print_address_raw
           - pnu
           - source_code_pnu_raw
+          - item_usage_code
+          - bid_kind_code
+          - bid_start_date
+          - bid_end_date
+          - item_remarks
       photos:
         table: silver.court_auction_item_photo
         columns:
@@ -80,20 +85,14 @@ steps:
           - court_office_code
           - case_no
           - property_seq
-          - item_usage_code
-          - bid_kind_code
-          - bid_start_date
-          - bid_end_date
           - sale_decision_date
           - sale_decision_time_raw
           - sale_decision_place
-          - deposit_rate_percent
           - spec_written_date
           - assumed_rights
           - superficies
           - spec_remarks
           - first_rank_setting
-          - item_remarks
       schedules:
         table: silver.court_auction_item_schedule
         columns:
@@ -107,6 +106,21 @@ steps:
           - schedule_place
           - result_code
           - minimum_bid_price_krw
+          - sale_amount_krw
+      case_schedules:
+        table: silver.court_auction_case_schedule
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - list
+          - schedule_date
+          - schedule_time_raw
+          - schedule_kind_code
+          - schedule_place
+          - result_code
+          - minimum_bid_price_krw
+          - deposit_rate_percent
           - sale_amount_krw
       objects:
         table: silver.court_auction_item_property

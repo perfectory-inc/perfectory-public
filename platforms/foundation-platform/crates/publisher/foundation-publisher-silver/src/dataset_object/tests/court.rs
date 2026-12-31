@@ -22,7 +22,7 @@ const OBJECT_KEY: &str =
 const RUN: &str = "20990102T030405Z";
 
 /// Each folder with the synthetic object it reads.
-const FOLDERS: [(&str, &str); 21] = [
+const FOLDERS: [(&str, &str); 22] = [
     ("code", "common_codes"),
     ("dividend-notice", "dividend_notices"),
     ("dividend-property", "dividend_notices"),
@@ -31,6 +31,7 @@ const FOLDERS: [(&str, &str); 21] = [
     ("case", "case_detail"),
     ("related-case", "case_detail"),
     ("case-property", "case_detail"),
+    ("case-schedule", "case_detail"),
     ("case-party", "case_detail"),
     ("survey", "case_survey"),
     ("survey-property", "case_survey"),
@@ -162,6 +163,39 @@ fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<
             ],
             "{name}"
         );
+    }
+    Ok(())
+}
+
+/// The list says the price of the last sale held and that of the coming one: an item in progress is sold at the second, a
+/// result is of the first.
+#[test]
+fn a_listed_item_says_what_its_coming_sale_is_held_under() -> anyhow::Result<()> {
+    let row = json!({
+        "boCd": "B999999", "saNo": "20990130000001", "maemulSer": "1", "mokmulSer": "1", "maeGiil": "20990315",
+        "minmaePrice": "70000000", "notifyMinmaePrice1": "49000000", "maemulUtilCd": "07", "ipchalGbncd": "000332",
+        "ipgiganFday": "20990301", "ipgiganTday": "20990308", "mulBigo": "일괄매각",
+    });
+    let body = json!({"data": {"dlt_srchResult": [row]}}).to_string();
+    let line = json!({"request": {}, "http_status": 200, "body": body}).to_string();
+    for (name, columns, said) in [
+        (
+            "item",
+            "minimum_bid_price_krw item_usage_code bid_kind_code bid_start_date bid_end_date item_remarks",
+            "49000000|07|000332|2099-03-01|2099-03-08|일괄매각",
+        ),
+        ("sale-result", "minimum_bid_price_krw", "70000000"),
+    ] {
+        let directory = tempfile::tempdir()?;
+        let stage = DuckDbParquetStage::open(directory.path())?;
+        load_reference(&stage)?;
+        stage.connection().execute_batch(
+            "CREATE TEMP TABLE place_parcels AS SELECT '9999910100100070000' AS pnu;",
+        )?;
+        let folder = object(&format!("silver/court-auction-{name}"))?;
+        let path = landed(stage.directory(), &line)?;
+        read(&stage, folder, &path).with_context(|| name.to_owned())?;
+        assert_eq!(texts(&stage, columns.split(' '))?, [said], "{name}");
     }
     Ok(())
 }

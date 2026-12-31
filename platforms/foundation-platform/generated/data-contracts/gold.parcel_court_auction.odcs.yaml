@@ -117,6 +117,7 @@ customProperties:
       - "silver.court_auction_case_filing"
       - "silver.court_auction_case_party"
       - "silver.court_auction_case_property"
+      - "silver.court_auction_case_schedule"
       - "silver.court_auction_code"
       - "silver.court_auction_dividend_notice"
       - "silver.court_auction_dividend_property"
