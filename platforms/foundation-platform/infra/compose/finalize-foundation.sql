@@ -9,7 +9,7 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM pg_catalog.pg_roles
-        WHERE rolname IN ('foundation_migrator', 'foundation_api', 'foundation_audit_importer', 'foundation_publisher',
+        WHERE rolname IN ('foundation_migrator', 'foundation_api', 'foundation_audit_importer', 'foundation_publisher', 'foundation_reader',
                           'foundation_operator_requests', 'foundation_staff')
           AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit OR rolreplication OR rolbypassrls)
     ) THEN

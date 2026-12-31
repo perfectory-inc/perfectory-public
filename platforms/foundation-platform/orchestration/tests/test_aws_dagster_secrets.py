@@ -166,6 +166,7 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
             "aws_secretsmanager_secret_version.foundation_listing_holder.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_listing_import.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_broker_roster.secret_string_wo_version",
+            "aws_secretsmanager_secret_version.foundation_reader.secret_string_wo_version",
             "aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version",
             "aws_secretsmanager_secret_version.identity_database.secret_string_wo_version",
             "aws_secretsmanager_secret_version.identity_config.secret_string_wo_version"]))
