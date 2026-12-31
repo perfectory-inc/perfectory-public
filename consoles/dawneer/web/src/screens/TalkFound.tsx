@@ -65,10 +65,8 @@ function Around({ client, id, who, found, onBack }: Of & { found: ConversationMe
           <ChatBubbles
             who={who}
             items={bubbles(
-              page.data.messages,
+              page.data.messages.map((said) => ({ id: String(said.number), said })),
               page.data.other_read,
-              [],
-              () => undefined,
               (photo, size) => client.conversationPhoto(id, photo, size),
               { actsOf: () => [], cardOf: () => undefined, who },
             )}
