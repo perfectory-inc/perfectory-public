@@ -39,7 +39,7 @@ fn a_scan_shaped_select_renders_dates_instants_and_decimals_as_the_scan_does() -
                 required: false,
             },
         ],
-        ..lakehouse_domain::SILVER_COURT_AUCTION_ITEM_DETAIL
+        ..lakehouse_domain::SILVER_COURT_AUCTION_ITEM_PHOTO
     };
     const QUOTED: LakehouseTableContract = LakehouseTableContract {
         columns: &[LakehouseColumn {

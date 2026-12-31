@@ -368,9 +368,7 @@ pub enum CurrentRowsError {
 /// What failing this prevents: a re-derivation (a lane's code version changed, #2220)
 /// appends a read again under its source snapshot and line, as a newer version of it. The court
 /// auction tables ordered their versions by snapshot and line alone, so the two versions tied, the
-/// current-row rule (`rank() = 1`) kept both, and four tables held 43,245 keys twice (W121g,
-/// 2026-12-16: `silver.court_auction_case_document_fetch_attempt` 31,492, `item_detail` 9,925,
-/// `sale_specification_fetch_attempt` 1,498, `appraisal_report_fetch_attempt` 330). A new contract
+/// current-row rule (`rank() = 1`) kept both, and four tables held 43,245 keys twice. A new contract
 /// fails here the day it is written, not after its first re-derivation.
 #[cfg(test)]
 mod version_order {
