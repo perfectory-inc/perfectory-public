@@ -1044,7 +1044,7 @@ async fn a_token_from_before_opens_no_paper_of_one_suspended_or_gone() -> TestRe
 async fn saw(pool: &PgPool, action: &str, ago: &str, members: usize) -> TestResult {
     let whose: Vec<Uuid> = std::iter::repeat_with(Uuid::now_v7).take(members).collect();
     sqlx::query(
-        "SELECT audit.append($1, now() - $2::interval, 'member', $1::text, $3, 'access', 'unlinked', NULL, 'staff:staff-1', \
+        "SELECT audit.append($1, now() - $2::interval, 'member', $1::text, $3, 'access', 'staff', NULL, 'staff-1', \
          NULL, true, NULL, 'member', 'synthetic', NULL, $4, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
     )
     .bind(Uuid::now_v7())

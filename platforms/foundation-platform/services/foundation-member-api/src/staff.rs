@@ -165,10 +165,9 @@ pub async fn tell_of_many(pool: &PgPool, staff: &str) {
 }
 
 async fn count_seen(pool: &PgPool, staff: &str) -> anyhow::Result<()> {
-    let actor = format!("staff:{staff}");
     let (opened, seen, told_hour, told_day): (i64, i64, bool, bool) =
         sqlx::query_as("SELECT opened, seen, told_hour, told_day FROM member.seen_by_staff($1)")
-            .bind(&actor)
+            .bind(staff)
             .fetch_one(pool)
             .await?;
     for (within, members, most, told) in [
@@ -186,7 +185,7 @@ async fn count_seen(pool: &PgPool, staff: &str) -> anyhow::Result<()> {
             audit(
                 &mut *pool.acquire().await?,
                 "staff.saw_many",
-                &actor,
+                &format!("staff:{staff}"),
                 staff,
                 &what,
             )
