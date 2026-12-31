@@ -31,7 +31,6 @@ pub(super) fn building_register_floor_transport_columns() -> Vec<String> {
         "valid_from_utc",
         "valid_to_utc",
         "ingested_at_utc",
-        "row_checksum_sha256",
     ]
     .into_iter()
     .map(str::to_owned)

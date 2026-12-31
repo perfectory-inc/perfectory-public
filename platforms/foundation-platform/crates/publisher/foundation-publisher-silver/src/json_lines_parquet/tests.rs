@@ -29,7 +29,6 @@ fn line(number: u32) -> String {
         "valid_from_utc": "2099-12-01T00:00:00Z",
         "valid_to_utc": null,
         "ingested_at_utc": "2099-12-02T03:04:05.678901234Z",
-        "row_checksum_sha256": "0".repeat(64),
         "not_a_column": 1,
     })
     .to_string()

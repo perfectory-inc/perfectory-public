@@ -229,17 +229,6 @@ fn absent_parent_fact_never_confirms_a_matching_name() -> anyhow::Result<()> {
         assert!(row["building_main_or_annex"].is_null());
         assert!(row["building_title_unit_count"].is_null());
         assert_eq!(row["unit_name_raw"], "101");
-        let mut payload = row.clone();
-        let checksum = payload
-            .as_object_mut()
-            .expect("row")
-            .remove("row_checksum_sha256")
-            .expect("checksum");
-        use sha2::{Digest, Sha256};
-        assert_eq!(
-            checksum,
-            format!("{:x}", Sha256::digest(serde_json::to_vec(&payload)?))
-        );
         fs::remove_dir_all(config.bronze_local_object_root)?;
     }
     Ok(())

@@ -1082,12 +1082,6 @@ pub fn check_release(
         }
     }
     let names = column_names(contract);
-    if names.contains(&"row_checksum_sha256") {
-        checks.push((
-            "row_checksum_sha256 must be lowercase sha256 hex".to_owned(),
-            "NOT regexp_full_match(row_checksum_sha256, '[0-9a-f]{64}')".to_owned(),
-        ));
-    }
     if names.contains(&"normalization_status") {
         checks.push((
             "normalization_status is outside the allowed domain".to_owned(),

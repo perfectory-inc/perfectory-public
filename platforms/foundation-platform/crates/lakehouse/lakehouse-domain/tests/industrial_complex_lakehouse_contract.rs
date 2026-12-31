@@ -493,7 +493,6 @@ fn building_register_units_contract_is_canonical_and_entity_keyed() {
     assert!(has_column(&contract, "normalization_status"));
     assert!(has_column(&contract, "source_snapshot_id"));
     assert!(has_column(&contract, "bronze_object_key"));
-    assert!(has_column(&contract, "row_checksum_sha256"));
     // Unpartitioned on purpose. Bucketing on `pnu` scattered neighbouring PNUs across 256
     // hash buckets while the sort order below gathers them, so a PNU-range read had to open
     // every bucket to find what one file could have held.

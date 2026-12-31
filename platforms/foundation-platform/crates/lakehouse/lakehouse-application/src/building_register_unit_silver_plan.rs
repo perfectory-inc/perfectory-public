@@ -12,7 +12,7 @@ use foundation_normalization_domain::{
 use crate::building_register_basis::{BuildingRegisterBasisIndex, BuildingRegisterUnitParent};
 use crate::building_register_line::{RegisterLine, MGM_BLDRGST_PK_INDEX};
 use crate::building_register_title::BuildingTitleKeyIndex;
-use crate::silver_row_json::{row_checksum, row_to_jsonl};
+use crate::silver_row_json::row_to_jsonl;
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use thiserror::Error;
@@ -142,8 +142,6 @@ pub struct BuildingRegisterUnitSilverRow {
     /// UTC timestamp when this row entered the lakehouse flow.
     #[serde(serialize_with = "crate::silver_row_json::utc_seconds")]
     pub ingested_at_utc: DateTime<Utc>,
-    /// Lowercase SHA-256 checksum of the row payload excluding this checksum field.
-    pub row_checksum_sha256: String,
 }
 
 /// Error returned while normalizing building-register units into Silver rows.
@@ -223,8 +221,8 @@ pub fn unit_key_rank(record: &BuildingRegisterUnitSourceRow, index: u32) -> Natu
 /// Normalizes building-register unit source rows into Silver rows.
 ///
 /// # Errors
-/// Returns `BuildingRegisterUnitSilverPlanError` when required lineage is empty or row JSON
-/// serialization fails while computing checksums.
+/// Returns `BuildingRegisterUnitSilverPlanError` when required lineage is empty or a row breaks
+/// the pnu/block invariant.
 pub fn normalize_building_register_unit_silver_rows(
     input: &BuildingRegisterUnitSilverRowsInput<'_>,
 ) -> Result<Vec<BuildingRegisterUnitSilverRow>, BuildingRegisterUnitSilverPlanError> {
@@ -259,7 +257,7 @@ pub fn normalize_building_register_unit_silver_rows(
 /// source relationships remain unresolved even when names match or there is one title.
 ///
 /// # Errors
-/// Returns an input error when normalization or checksum serialization fails.
+/// Returns an input error when normalization fails.
 pub fn normalize_building_register_unit_silver_rows_with_parent_keys(
     input: &BuildingRegisterUnitSilverRowsInput<'_>,
     building_keys: &BuildingTitleKeyIndex,
@@ -291,10 +289,6 @@ pub fn normalize_building_register_unit_silver_rows_with_parent_keys(
             }
         }
     }
-    for row in &mut rows {
-        row.row_checksum_sha256 =
-            row_checksum(row).map_err(BuildingRegisterUnitSilverPlanError::InvalidInput)?;
-    }
     Ok(rows)
 }
 
@@ -313,7 +307,7 @@ fn build_silver_row(
             floor_label: None,
         },
     });
-    let mut row = BuildingRegisterUnitSilverRow {
+    let row = BuildingRegisterUnitSilverRow {
         // Named by the unit's key, never its file line: a monthly file moves every line.
         unit_row_id: natural_row_identity(
             "building-register-unit",
@@ -349,15 +343,12 @@ fn build_silver_row(
         source_line_number: record.source_line_number,
         valid_from_utc: input.valid_from_utc,
         ingested_at_utc: input.ingested_at_utc,
-        row_checksum_sha256: String::new(),
     };
     validate_pnu_block_invariant(
         row.pnu.as_deref(),
         &row.register_parcel_key,
         record.sigungu_is_placeholder,
     )?;
-    row.row_checksum_sha256 =
-        row_checksum(&row).map_err(BuildingRegisterUnitSilverPlanError::InvalidInput)?;
     Ok(row)
 }
 
@@ -401,7 +392,6 @@ mod tests {
         BEOPJEONGDONG_CODE_INDEX, BONBEON_INDEX, BUBEON_INDEX, DAEJI_KIND_INDEX, SIGUNGU_CODE_INDEX,
     };
     use serde_json::{Map as JsonMap, Value as JsonValue};
-    use sha2::{Digest as _, Sha256};
 
     fn parse_building_register_unit_source_row_from_hub_bulk_text_line(
         line: &str,
@@ -467,7 +457,6 @@ mod tests {
         assert_eq!(row.floor_kind, "above_ground");
         assert_eq!(row.floor_index, Some(6));
         assert_eq!(row.normalization_status, "accepted");
-        assert_eq!(row.row_checksum_sha256.len(), 64);
         Ok(())
     }
 
@@ -513,7 +502,7 @@ mod tests {
     {
         let row = normalize_one(&line("102동", "624호", "20", "지상", "6"))?;
         let jsonl = building_register_unit_silver_row_to_jsonl(&row)?;
-        let mut record: JsonMap<String, JsonValue> = serde_json::from_str(&jsonl)?;
+        let record: JsonMap<String, JsonValue> = serde_json::from_str(&jsonl)?;
         let contract_columns = lakehouse_domain::SILVER_BUILDING_REGISTER_UNITS
             .columns
             .iter()
@@ -531,14 +520,6 @@ mod tests {
         assert_eq!(
             record["source_record_id"],
             "bronze/source=hubgokr__building_register_exclusive_unit/x.zip"
-        );
-        let checksum = record
-            .remove("row_checksum_sha256")
-            .ok_or("row checksum must exist")?;
-        let payload = serde_json::to_string(&record)?;
-        assert_eq!(
-            checksum,
-            format!("{:x}", Sha256::digest(payload.as_bytes()))
         );
         Ok(())
     }

@@ -145,10 +145,6 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
-      - name: "row_checksum_sha256"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "row_state"
         physicalType: "string"
         logicalType: "string"
@@ -168,8 +164,6 @@ schema:
         description: "normalization_status_in_allowed_values"
       - type: "text"
         description: "proposal_required_rows_preserved"
-      - type: "text"
-        description: "row_checksum_sha256_valid"
       - type: "text"
         description: "ordinary_land_pnu_null_share <= 0.0005 and increase <= 0.001"
       - type: "library"
@@ -207,7 +201,6 @@ schema:
             - "source_line_number"
             - "valid_from_utc"
             - "ingested_at_utc"
-            - "row_checksum_sha256"
             - "row_state"
             - "source_part_id"
         mustBe: 0

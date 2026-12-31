@@ -275,7 +275,6 @@ pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTab
         "floor_row_id_not_null",
         "normalization_status_in_allowed_values",
         "proposal_required_rows_preserved",
-        "row_checksum_sha256_valid",
     ],
     // 2026-09-01 실측: 표가 아직 없어 실물로 확인하지 못했다. 형제 두 표와 같은 생산자를 쓴다.
     load: LakehouseLoadUnit::Run {
@@ -329,7 +328,6 @@ pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTab
         "register_parcel_key_not_null",
         "normalization_status_in_allowed_values",
         "main_or_annex_kind_in_allowed_values",
-        "row_checksum_sha256_valid",
         ORDINARY_LAND_PNU_NULL_SHARE_GATE,
     ],
     // 표제부도 한 실행이 전국 스냅숏 하나를 통째로 낳는다 — 층·호·면적과 같은 단위다.
@@ -377,7 +375,6 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
         "normalization_status_in_allowed_values",
         "proposal_required_rows_preserved",
         "building_link_method_in_allowed_values",
-        "row_checksum_sha256_valid",
         ORDINARY_LAND_PNU_NULL_SHARE_GATE,
     ],
     // 2026-09-01 실측: 값 1개, 파이프라인 실행 이름. 19,765,555 행이 한 실행에서 나왔다.
@@ -417,7 +414,6 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
         "area_kind_in_allowed_values",
         "normalization_status_in_allowed_values",
         "proposal_required_rows_preserved",
-        "row_checksum_sha256_valid",
         ORDINARY_LAND_PNU_NULL_SHARE_GATE,
     ],
     // A release loads part by part, one handoff part one load identity: a run that ends resumes at

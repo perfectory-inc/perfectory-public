@@ -137,10 +137,6 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
-      - name: "row_checksum_sha256"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "row_state"
         physicalType: "string"
         logicalType: "string"
@@ -152,8 +148,6 @@ schema:
         description: "normalization_status_in_allowed_values"
       - type: "text"
         description: "proposal_required_rows_preserved"
-      - type: "text"
-        description: "row_checksum_sha256_valid"
       - type: "library"
         metric: "duplicateValues"
         arguments:
@@ -187,7 +181,6 @@ schema:
             - "valid_from_utc"
             - "valid_to_utc"
             - "ingested_at_utc"
-            - "row_checksum_sha256"
             - "row_state"
         mustBe: 0
         description: "no two current rows are the same row"

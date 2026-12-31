@@ -13,7 +13,7 @@ use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_domain::{LakehouseTableContract, SILVER_INDUSTRIAL_COMPLEXES};
 use serde_json::Value;
 
-use super::{checksum_sql, stage_export, StagedComplexes};
+use super::{stage_export, StagedComplexes};
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 use crate::silver_load_pass::PassRows;
 
@@ -111,47 +111,6 @@ fn the_rows_are_read_as_the_spark_frame_read_them() -> anyhow::Result<()> {
         "rounded half up to the scale"
     );
     assert_eq!(padded["business_period_start_month"], "2099-01");
-    for row in &rows {
-        let checksum = row["row_checksum_sha256"].as_str().context("checksum")?;
-        assert!(checksum.len() == 64 && checksum.bytes().all(|b| b.is_ascii_hexdigit()));
-    }
-    assert_ne!(
-        rows[0]["row_checksum_sha256"],
-        rows[1]["row_checksum_sha256"]
-    );
-    Ok(())
-}
-
-#[test]
-fn the_checksum_is_stable_and_covers_every_other_column_in_name_order() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    let (first, _) = stage_text(&directory.path().join("a"), EXPORT)?;
-    let (second, _) = stage_text(&directory.path().join("b"), EXPORT)?;
-    let checksums = |stage: &DuckDbParquetStage| -> anyhow::Result<Vec<Value>> {
-        Ok(rows(stage)?
-            .into_iter()
-            .map(|row| row["row_checksum_sha256"].clone())
-            .collect())
-    };
-    assert_eq!(checksums(&first)?, checksums(&second)?);
-
-    let sql = checksum_sql(contract())?;
-    assert!(!sql.contains("\"row_checksum_sha256\""));
-    let positions = contract()
-        .columns
-        .iter()
-        .filter(|column| column.name != "row_checksum_sha256")
-        .map(|column| {
-            sql.find(&format!("\"{}\" :=", column.name))
-                .map(|at| (column.name, at))
-                .with_context(|| format!("{} is not hashed", column.name))
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    let mut by_position = positions.clone();
-    by_position.sort_by_key(|(_, at)| *at);
-    let mut by_name = positions;
-    by_name.sort_by_key(|(name, _)| *name);
-    assert_eq!(by_position, by_name, "keys in name order");
     Ok(())
 }
 

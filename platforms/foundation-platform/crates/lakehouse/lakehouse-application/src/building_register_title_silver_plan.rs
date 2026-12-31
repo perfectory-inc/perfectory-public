@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use crate::building_register_line::{RegisterLine, MGM_BLDRGST_PK_INDEX};
 use crate::building_register_row_identity::row_identity;
-use crate::silver_row_json::{row_checksum, row_to_jsonl};
+use crate::silver_row_json::row_to_jsonl;
 
 // Shared with `building_register_title.rs` (the witness reader) by value, not by import:
 // both were measured off the same file, and the parity test below keeps them agreeing.
@@ -222,8 +222,6 @@ pub struct BuildingRegisterTitleSilverRow {
     /// UTC timestamp when this row entered the lakehouse flow.
     #[serde(serialize_with = "crate::silver_row_json::utc_offset")]
     pub ingested_at_utc: DateTime<Utc>,
-    /// Lowercase SHA-256 checksum of the row payload excluding this checksum field.
-    pub row_checksum_sha256: String,
 }
 
 /// Error returned while normalizing 표제부 rows into Silver rows.
@@ -300,7 +298,7 @@ pub fn parse_building_register_title_source_row_from_hub_bulk_text_line_via(
 /// Normalizes 표제부 source rows into Silver rows.
 ///
 /// # Errors
-/// Returns an error when required lineage is empty or checksum serialization fails.
+/// Returns an error when required lineage is empty.
 pub fn normalize_building_register_title_silver_rows(
     input: &BuildingRegisterTitleSilverRowsInput<'_>,
 ) -> Result<Vec<BuildingRegisterTitleSilverRow>, BuildingRegisterTitleSilverPlanError> {
@@ -314,11 +312,11 @@ pub fn normalize_building_register_title_silver_rows(
             "bronze_object_key must not be empty".to_owned(),
         ));
     }
-    input
+    Ok(input
         .records
         .iter()
         .map(|record| build_silver_row(record, input))
-        .collect()
+        .collect())
 }
 
 /// Serializes one Silver 표제부 row into its canonical JSONL line.
@@ -371,7 +369,7 @@ fn parse_approval_year(raw: &str, newest: i32) -> Option<i32> {
 fn build_silver_row(
     record: &BuildingRegisterTitleSourceRow,
     input: &BuildingRegisterTitleSilverRowsInput<'_>,
-) -> Result<BuildingRegisterTitleSilverRow, BuildingRegisterTitleSilverPlanError> {
+) -> BuildingRegisterTitleSilverRow {
     let main_or_annex_kind = main_or_annex_wire(&record.main_or_annex_name_raw);
     // The kind decides the status: 552 of 8,051,204 measured rows state no 주부속구분, and a
     // row loaded as `unknown` says so rather than being guessed into `main`. Everything else
@@ -382,7 +380,13 @@ fn build_silver_row(
         ("accepted", "accepted_title")
     };
 
-    let mut row = BuildingRegisterTitleSilverRow {
+    // Not the unit plan's pnu/block invariant. That invariant says "no standard PNU only for
+    // block parcels", and it holds for 전유부 — but the first national title run refused on a
+    // real row whose 대지구분코드 is simply unstated (register_parcel_key byte 10 padded to `0`
+    // from an empty code, 본번/부번 0000). A title without a stated parcel kind has no standard
+    // PNU, and recording `None` is the honest row; the projection later counts it as an orphan
+    // rather than this plan refusing the whole snapshot over it.
+    BuildingRegisterTitleSilverRow {
         title_row_id: row_identity(
             "building-register-title",
             record.source_record_id.as_str(),
@@ -429,17 +433,7 @@ fn build_silver_row(
         source_line_number: record.source_line_number,
         valid_from_utc: input.valid_from_utc,
         ingested_at_utc: input.ingested_at_utc,
-        row_checksum_sha256: String::new(),
-    };
-    // Not the unit plan's pnu/block invariant. That invariant says "no standard PNU only for
-    // block parcels", and it holds for 전유부 — but the first national title run refused on a
-    // real row whose 대지구분코드 is simply unstated (register_parcel_key byte 10 padded to `0`
-    // from an empty code, 본번/부번 0000). A title without a stated parcel kind has no standard
-    // PNU, and recording `None` is the honest row; the projection later counts it as an orphan
-    // rather than this plan refusing the whole snapshot over it.
-    row.row_checksum_sha256 =
-        row_checksum(&row).map_err(BuildingRegisterTitleSilverPlanError::InvalidInput)?;
-    Ok(row)
+    }
 }
 
 #[cfg(test)]
@@ -550,7 +544,6 @@ mod tests {
         assert_eq!(row.normalization_status, "accepted");
         assert_eq!(row.normalization_reason, "accepted_title");
         assert!(!row.title_row_id.is_empty());
-        assert_eq!(row.row_checksum_sha256.len(), 64);
         Ok(())
     }
 
@@ -713,18 +706,6 @@ mod tests {
             matches!(&result, Err(error) if error.to_string().contains("management key")),
             "the management key is the natural key downstream: {result:?}"
         );
-    }
-
-    #[test]
-    fn the_checksum_excludes_itself_and_is_stable() -> TestResult {
-        let records = [parse(&line_with(&[]))?];
-        let rows_a = normalize_building_register_title_silver_rows(&input(&records))?;
-        let rows_b = normalize_building_register_title_silver_rows(&input(&records))?;
-
-        assert_eq!(rows_a[0].row_checksum_sha256, rows_b[0].row_checksum_sha256);
-        let jsonl = building_register_title_silver_row_to_jsonl(&rows_a[0])?;
-        assert!(jsonl.contains("row_checksum_sha256"));
-        Ok(())
     }
 
     #[test]

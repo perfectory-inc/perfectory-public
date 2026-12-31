@@ -8,12 +8,6 @@
 //! (only the changed keys are appended). The caller adds them, or none, to its pass
 //! and commits it once, recording every Bronze object the export was built from that the table does
 //! not record yet (`silver_load_pass`).
-//!
-//! `row_checksum_sha256` is the rule every Silver producer that writes the column follows: SHA-256 of
-//! the row's other columns as one compact JSON object, keys in name order, a null as `null`, every
-//! value as its text (a date `yyyy-MM-dd`, an instant `yyyy-MM-ddTHH:MM:SSZ`, a decimal at its scale).
-//! The Spark job hashed Spark's `to_json` of the struct instead; a row it wrote keeps its checksum,
-//! and the checksum is not compared (it is the load's, not the source's).
 
 use std::path::Path;
 
@@ -41,13 +35,12 @@ const ROWS_SQL: &str = include_str!("industrial_complex_silver_stage/rows.sql");
 const CHANGED_SQL: &str = include_str!("industrial_complex_silver_stage/changed.sql");
 
 /// Columns the load writes rather than the source states: never compared.
-const LOAD_COLUMNS: [&str; 6] = [
+const LOAD_COLUMNS: [&str; 5] = [
     "source_record_id",
     "source_snapshot_id",
     "valid_from_utc",
     "valid_to_utc",
     "ingested_at_utc",
-    "row_checksum_sha256",
 ];
 
 /// One export, staged: its rows are the stage relation `complex_rows`, the changed ones
@@ -80,45 +73,6 @@ fn sql_list(values: &[&str]) -> String {
         .map(|value| format!("'{}'", value.replace('\'', "''")))
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// The checksum expression over every contract column but the checksum, in name order.
-///
-/// # Errors
-/// A column whose logical type has no text rule here, or a column name that is not plain.
-pub fn checksum_sql(contract: &LakehouseTableContract) -> anyhow::Result<String> {
-    let mut columns = contract
-        .columns
-        .iter()
-        .filter(|column| column.name != "row_checksum_sha256")
-        .collect::<Vec<_>>();
-    columns.sort_by_key(|column| column.name);
-    let mut fields = Vec::with_capacity(columns.len());
-    for column in columns {
-        ensure!(
-            column
-                .name
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
-            "{} is not a plain column name",
-            column.name
-        );
-        let name = column.name;
-        let text = match column.logical_type {
-            "string" => format!("\"{name}\""),
-            "date" => format!("strftime(\"{name}\", '%Y-%m-%d')"),
-            // An instant as UTC text: the cast to a plain timestamp is UTC without ICU.
-            "timestamp" => format!("strftime(CAST(\"{name}\" AS TIMESTAMP), '%Y-%m-%dT%H:%M:%SZ')"),
-            decimal if decimal.starts_with("decimal(") => format!("CAST(\"{name}\" AS VARCHAR)"),
-            "int" => format!("CAST(\"{name}\" AS VARCHAR)"),
-            other => bail!("{name}: a {other} column has no checksum text"),
-        };
-        fields.push(format!("\"{name}\" := CAST({text} AS VARCHAR)"));
-    }
-    Ok(format!(
-        "sha256(CAST(to_json(struct_pack({})) AS VARCHAR))",
-        fields.join(", ")
-    ))
 }
 
 /// The Spark job's refusals, each a predicate over `complex_rows` and its message.
@@ -167,10 +121,6 @@ fn gates(contract: &LakehouseTableContract) -> Vec<(String, String)> {
             "NOT regexp_full_match(complex_id, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')"
                 .to_owned(),
             "complex_id must be a lowercase UUID string".to_owned(),
-        ),
-        (
-            "NOT regexp_full_match(row_checksum_sha256, '[0-9a-f]{64}')".to_owned(),
-            "row_checksum_sha256 must be lowercase sha256 hex".to_owned(),
         ),
         (
             ["sido_code:2", "sigungu_code:5", "primary_bjdong_code:10"]
@@ -382,7 +332,7 @@ pub fn stage_export(
         .context("DuckDB could not read the export's lines")?;
     derive_ids(connection)?;
     connection
-        .execute_batch(&ROWS_SQL.replace("{checksum}", &checksum_sql(contract)?))
+        .execute_batch(ROWS_SQL)
         .context("DuckDB could not build the rows of the export")?;
     refuse_invalid(connection, contract)?;
     judge_parts(connection)?;
