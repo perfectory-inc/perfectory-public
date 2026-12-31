@@ -61,7 +61,13 @@ async fn a_direct_listing_goes_out_only_on_the_papers_staff_opened() -> TestResu
         let said: Value = sqlx::query_scalar("SELECT after FROM listing.audit_event WHERE action = 'listing.approve'")
             .fetch_one(&stage.admin)
             .await?;
-        assert_eq!((&said["owners"], &said["note"]), (&json!(["self"]), &json!("확인함")));
+        assert_eq!(said["owners"], json!(["self"]));
+        let note: String = sqlx::query_scalar("SELECT note FROM listing.staff_act WHERE listing_id = $1")
+            .bind(listing)
+            .fetch_one(&stage.admin)
+            .await?;
+        assert_eq!(note, "확인함");
+        stage.keeps_no_word(&["확인함"]).await?;
 
         // Asked since the version under review: a look before it was sent there is none of it.
         let sent: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
@@ -329,6 +335,7 @@ async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_busin
         }
         assert_eq!(held["facts"]["restrictions"].as_array().map(Vec::len), Some(1));
         assert!(stage.sees(As::Guest, listing).await?);
+        stage.keeps_no_word(&["사진이 다른 곳입니다", "반복 위반"]).await?;
         // Neither the owner nor the business's other representative puts anything out, nor a reviewer for them.
         let refused = (403, "posting_restricted");
         let create = format!("/v1/listings?organization_id={firm}");

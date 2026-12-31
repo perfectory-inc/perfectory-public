@@ -774,7 +774,6 @@ async fn carry(
             actor: None,
             member: None,
             written_as: "system",
-            reason: None,
             beside: None,
         };
         commit_in(&mut tx, contract, before.as_ref(), &now, None, &write)
@@ -1799,7 +1798,6 @@ mod tests {
                 actor: None,
                 member: None,
                 written_as: "system",
-                reason: None,
                 beside: None,
             };
             // What a reviewer wrote, and what one of our programs ended, the import leaves as it is.
