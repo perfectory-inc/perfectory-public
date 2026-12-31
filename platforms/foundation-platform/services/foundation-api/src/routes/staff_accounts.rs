@@ -8,7 +8,9 @@ use std::time::Duration;
 use axum::{extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{request::answering, routes, Api, Caller, Json, Path, Problem, Query, Staff};
+use service_shell::{
+    request::answering, routes, Api, At, Caller, Json, Path, Problem, Query, Staff,
+};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use super::{bad_query, door, Answer};
@@ -45,7 +47,7 @@ struct Document;
 /// The deterministic `OpenAPI` document of the staff accounts API.
 #[must_use]
 pub fn staff_accounts_openapi_document() -> utoipa::openapi::OpenApi {
-    Document::openapi().merge_from(api().openapi())
+    Document::openapi().merge_from(api().openapi(At::Console))
 }
 
 impl From<Refusal> for Problem {
