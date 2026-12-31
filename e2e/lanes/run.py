@@ -61,7 +61,8 @@ def catalog_contract(lanes: list[str], bucket: str) -> dict:
     grants = load(PLATFORM / "config" / "lakekeeper-declaration.v1.json")["lanes"]
     c = copy.deepcopy(canary.contract())
     c["warehouse"]["bucket"] = bucket
-    c["identity"]["principals"] = {name: {"declared": True} for name in (c["identity"]["operator"], *lanes)}
+    # Beside the canary's own: a catalog that takes roles does not start without one to take.
+    c["identity"]["principals"] |= {lane: {"declared": True} for lane in lanes}
     c["reconciler"] = {"drift": "fail", "lanes": {lane: grants[lane] for lane in lanes},
                        "tables": sorted({table for lane in lanes for held in grants[lane].values() for table in held})}
     return c
