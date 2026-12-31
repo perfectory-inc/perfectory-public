@@ -1,0 +1,15 @@
+# A service on the shell asks others over HTTP through `service_shell::outward`, which looks up only the hosts its own
+# service.json names and follows no redirect. A client built beside it reaches any host.
+rules:
+  - id: services-ask-through-the-shell
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This builds an HTTP client of its own. Build it from `service_shell::outward(crate::SERVICE)?` and name the host
+      in the service's service.json `calls`.
+    paths:
+      include:
+        - /platforms/foundation-platform/services/foundation-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-listing-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-member-api/src/**/*.rs
+    pattern-regex: \bClient::(new\(\)|builder\(\))|\bClientBuilder::new\(
