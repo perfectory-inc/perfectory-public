@@ -19,13 +19,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::Context as _;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
-use sqlx::{
-    postgres::{PgConnectOptions, PgPoolOptions},
-    Acquire as _, PgConnection, PgPool,
-};
+use sqlx::{Acquire as _, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -124,15 +120,11 @@ pub struct Preview {
 pub async fn run(settings: &StandingSettings) -> anyhow::Result<serde_json::Value> {
     // The member service's login ends a statement in a screen's 5 s (infra/aws-base/foundation-bootstrap.sql); this daily job
     // reads the whole roster at once. A preview's transaction is idle while the tax office is asked.
-    let options = settings.database_url.parse::<PgConnectOptions>()?.options([
+    let long = [
         ("statement_timeout", "5min"),
         ("idle_in_transaction_session_timeout", "5min"),
-    ]);
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .connect_with(options)
-        .await
-        .context("the member store does not connect")?;
+    ];
+    let pool = service_shell::store_with(&settings.database_url, 1, &long).await?;
     let registry = NtsRegistry::new(NTS_STATUS_URL, settings.data_go_kr_service_key.clone())?;
     let queries = Queries::from_contract(&crate::schema()?)?;
     if settings.preview {

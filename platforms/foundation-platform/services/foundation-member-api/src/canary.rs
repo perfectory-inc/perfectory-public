@@ -5,7 +5,7 @@
 
 use anyhow::{ensure, Context};
 use foundation_shared_kernel::settings::non_blank;
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
@@ -124,11 +124,7 @@ pub struct CheckSettings {
 /// # Errors
 /// The store does not connect, or [`check`] fails.
 pub async fn run_check(settings: &CheckSettings) -> anyhow::Result<()> {
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&settings.database_url)
-        .await
-        .context("the database to check does not connect")?;
+    let pool = service_shell::store(&settings.database_url, 1).await?;
     let vault = KmsVault::new(
         settings.contact_key.clone(),
         settings.lookup_key.clone(),

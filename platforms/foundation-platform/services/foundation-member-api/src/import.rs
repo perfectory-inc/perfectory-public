@@ -25,7 +25,7 @@ use chrono::{DateTime, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde_json::{json, Value};
 use service_shell::audit::{record, By, Event};
-use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -1184,22 +1184,18 @@ fn representative(old: &OldBusiness) -> Result<&str, &'static str> {
 /// The contract, the copy, Zitadel, the vault, the ledger or the store fails; see [`import`].
 pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let contract = contract()?;
-    let source = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&settings.source_database_url)
+    let source = service_shell::store(&settings.source_database_url, 1)
         .await
-        .context("the restored copy does not connect")?;
+        .context("the restored copy")?;
     check_columns(&source, &contract).await?;
     let mut members = read_members(&source, &contract).await?;
     let offices = read_offices(&source).await?;
     let documents = crate::import_documents::read_documents(&source).await?;
     let listings = crate::import_listings::read_listings(&source).await?;
     source.close().await;
-    let copy = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&settings.logins_database_url)
+    let copy = service_shell::store(&settings.logins_database_url, 1)
         .await
-        .context("the restored copy of the old logins does not connect")?;
+        .context("the restored copy of the old logins")?;
     let mut logins = crate::import_logins::read_logins(&copy, &contract).await?;
     copy.close().await;
     for member in &mut members {
@@ -1207,12 +1203,10 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     }
     let moving = members.iter().filter(|member| member.active);
     let logins = crate::import_logins::counted(moving.map(|member| &member.login), &contract)?;
-    let pool = PgPoolOptions::new()
-        // A one-off task's share of the connection budget (database.connection_budget one_off).
-        .max_connections(1)
-        .connect(&settings.database_url)
+    // A one-off task's share of the connection budget (database.connection_budget one_off).
+    let pool = service_shell::store(&settings.database_url, 1)
         .await
-        .context("the member store does not connect")?;
+        .context("the member store")?;
     let vault = crate::vault::KmsVault::new(
         settings.contact_key.clone(),
         settings.lookup_key.clone(),

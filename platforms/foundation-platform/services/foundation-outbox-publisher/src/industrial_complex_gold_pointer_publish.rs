@@ -14,11 +14,11 @@ use async_trait::async_trait;
 use catalog_application::ports::CatalogRepository as _;
 use catalog_infrastructure::PgCatalogRepository;
 use chrono::{DateTime, Utc};
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::ComplexId;
 use foundation_shared_kernel::settings;
 use lakehouse_application::PublishIndustrialComplexGoldPointer;
 use lakehouse_infrastructure::PgLakehousePublicationUnitOfWork;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::industrial_complex_gold_profile_store::{
@@ -66,7 +66,7 @@ const PROFILE_LOCAL_ROOT_ENV: &str =
 /// Publishes the current Gold pointer for one industrial complex.
 pub async fn run() -> anyhow::Result<()> {
     let config = PublishIndustrialComplexGoldPointerConfig::from_env(Utc::now())?;
-    let pool = PgPool::connect(config.database_url.as_str())
+    let pool = ledger_pool::connect(config.database_url.as_str())
         .await
         .context("failed to connect to database for industrial-complex Gold pointer publish")?;
     let catalog_repository = PgCatalogRepository::new(pool.clone());

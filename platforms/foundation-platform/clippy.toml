@@ -9,6 +9,13 @@
 # run was refused (401, 2026-12-11). `CatalogSettings::rest_catalog` is its one caller for every command;
 # the API's metadata reader (a service with its own read-only token, no lane) and the adapter's own
 # tests are the other allowed calls.
+#
+# How a connection to the database is, is written once: `service_shell::store` for a service and the commands of its image,
+# `foundation_publisher_core::ledger_pool` for a run. A run keeps its own: it repeats few statements and ends, its sums
+# gain from the compiler a service turns off, and its contract sizes its pool.
 disallowed-methods = [
     { path = "lakehouse_infrastructure::IcebergRestCatalog::new", reason = "open the catalog from its settings: foundation_publisher_core::lakehouse_catalog::catalog_from_env, or CatalogSettings::{from_env, reader_from_env, for_config} and rest_catalog" },
+    { path = "sqlx_core::pool::PoolOptions::new", reason = "a service opens its database with service_shell::store, a run with foundation_publisher_core::ledger_pool" },
+    { path = "sqlx_core::pool::Pool::connect", reason = "a service opens its database with service_shell::store, a run with foundation_publisher_core::ledger_pool" },
+    { path = "sqlx_core::pool::Pool::connect_with", reason = "a service opens its database with service_shell::store, a run with foundation_publisher_core::ledger_pool" },
 ]
