@@ -118,7 +118,7 @@ async fn a_waiting_listing_is_named_in_the_list_and_told_whole_in_its_case() -> 
         let fields = land_but(&json!({
             "category": "factory",
             "visibility": "private",
-            "description": "목록에는 없는 글",
+            "description": { "type": "doc", "content": [] },
             "spaces": [{ "pnu": PNU, "building_register_key": "9" }],
             "excluded_place_ids": [left_out, divided, "../regions"],
         }));
