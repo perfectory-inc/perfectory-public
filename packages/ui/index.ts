@@ -56,6 +56,7 @@ export { SegmentedControl, type SegmentedControlProps } from "./parts/SegmentedC
 export { Select, type SelectProps } from "./parts/Select";
 export { SideNav, type SideNavItem, type SideNavProps } from "./parts/SideNav";
 export { Skeleton } from "./parts/Skeleton";
+export { SkipToPage, type SkipToPageProps } from "./parts/SkipToPage";
 export { Stepper, type StepperProps } from "./parts/Stepper";
 export { Switch, type SwitchProps } from "./parts/Switch";
 export { TabBar, type TabBarProps } from "./parts/TabBar";
