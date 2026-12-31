@@ -16,6 +16,7 @@ mod factories;
 mod ownership;
 mod parcel_land;
 mod registers;
+mod sections;
 mod sub_parcels;
 mod unit_price;
 

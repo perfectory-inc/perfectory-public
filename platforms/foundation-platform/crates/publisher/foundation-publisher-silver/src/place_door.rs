@@ -22,8 +22,8 @@ use lakehouse_domain::LakehouseRowVersions;
 use crate::{
     input_source::Source,
     kind_versions_stage::{
-        contract, elapsed, fill, holds_parquet, insert_changed_keys, is_plain, sidos_of, spool_by,
-        sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX,
+        contract, elapsed, fill, holds_parquet, insert_changed_keys, is_plain, range_of, sidos_of,
+        spool_by, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX,
     },
     legal_dong_code_change_stage::former_codes_sql,
     place_id_join::{current_lines_sql, PLACES_SOURCE},
@@ -250,6 +250,53 @@ pub(crate) fn spool_places(
     Ok(read_millis)
 }
 
+/// The predicate on `m.pnu` of the rows that may be of the places born in `born`: every row, when it names no 시도.
+///
+/// A source writes a place's row under any number the place has had, one of another 시도 among them, and the registry alone
+/// knows them all: the 시도 of the numbers [`spool_places`] left of those places, and of the codes their 동 had that the
+/// registry does not know ([`OTHER_CODES`]). [`load_region`] opens the parts of the same 시도.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read the numbers.
+pub(crate) fn written_range(
+    connection: &Connection,
+    dir: &Path,
+    suffix: &str,
+    born: Option<&BTreeSet<String>>,
+) -> anyhow::Result<String> {
+    let Some(born) = born else {
+        return Ok("TRUE".to_owned());
+    };
+    let numbers = format!("{NUMBERS}{suffix}");
+    let Some(held) = parts_of(dir, &sql_dir(dir)?, &numbers, born) else {
+        return Ok("FALSE".to_owned());
+    };
+    range_of(
+        connection,
+        "m.pnu",
+        &format!(
+            "(WITH held AS (SELECT DISTINCT substr(pnu, 1, 10) AS code FROM {held}) \
+              SELECT code AS pnu FROM held \
+              UNION ALL SELECT o.code FROM {OTHER_CODES}{suffix} o SEMI JOIN held ON held.code = o.held)"
+        ),
+    )
+}
+
+/// The parts of the spool `name` in `dir` that hold the 시도 `of`; `None` when no row of them was written to one.
+fn parts_of(dir: &Path, dir_text: &str, name: &str, of: &BTreeSet<String>) -> Option<String> {
+    let parts = of
+        .iter()
+        .filter(|sido| dir.join(name).join(format!("sido={sido}")).is_dir())
+        .map(|sido| format!("'{dir_text}/{name}/sido={sido}/*.parquet'"))
+        .collect::<Vec<_>>();
+    (!parts.is_empty()).then(|| {
+        format!(
+            "read_parquet([{}], hive_partitioning = false)",
+            parts.join(", ")
+        )
+    })
+}
+
 /// Adds to the numbers of `side` those of [`OTHER_NUMBERS`] (as `read` left them) that the rows of `spools` were written
 /// under: what a 시도's load places a row by, and a partial run finds a changed row's place by.
 ///
@@ -326,20 +373,7 @@ pub fn load_region(
         "the 시도 {sido:?} is not two digits"
     );
     let dir_text = sql_dir(dir)?;
-    // The parts of the spool `name` that hold the 시도 `of`; none for one no row was written to.
-    let read = |name: &str, of: &BTreeSet<String>| -> Option<String> {
-        let parts = of
-            .iter()
-            .filter(|sido| dir.join(name).join(format!("sido={sido}")).is_dir())
-            .map(|sido| format!("'{dir_text}/{name}/sido={sido}/*.parquet'"))
-            .collect::<Vec<_>>();
-        (!parts.is_empty()).then(|| {
-            format!(
-                "read_parquet([{}], hive_partitioning = false)",
-                parts.join(", ")
-            )
-        })
-    };
+    let read = |name: &str, of: &BTreeSet<String>| parts_of(dir, &dir_text, name, of);
     let born = BTreeSet::from([sido.to_owned()]);
     let rows_of = |name: &str, columns: &[&str]| {
         let name = format!("{name}{suffix}");
