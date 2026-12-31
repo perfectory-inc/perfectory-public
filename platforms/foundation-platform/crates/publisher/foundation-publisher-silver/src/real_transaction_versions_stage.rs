@@ -35,7 +35,7 @@ use serde_json::Value;
 
 use crate::input_source::Source;
 use crate::kind_versions_stage::{
-    elapsed, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX, PART_DIGITS,
+    elapsed, is_plain, spool_by, KindVersionsStage, RowSet, BASE_SUFFIX, PART_DIGITS,
 };
 use crate::place_door::{self, DOOR, SERVED};
 use crate::real_transaction_gold_stage as gold;
@@ -145,22 +145,15 @@ pub fn readers(edges: &[(String, String)]) -> BTreeSet<(String, String)> {
 ///
 /// `@query@` holds a `node` column; a row without one names no place and is not spooled. The file
 /// carries the query's columns less `node`, then `part`; the 시도 is the directory.
-const SPOOL_SQL: &str = "CREATE OR REPLACE TABLE @shape@ AS \
-       SELECT * EXCLUDE (node), node AS part FROM (@query@) LIMIT 0; \
-     COPY (SELECT * EXCLUDE (node), substr(part, 1, 2) AS sido FROM ( \
-             SELECT t.*, t.node AS part FROM (@query@) t WHERE t.node IS NOT NULL \
-             UNION ALL \
-             SELECT t.*, r.part FROM (@query@) t JOIN rt_part_readers r ON r.node = t.node)) \
-     TO '@dir@/@name@' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), OVERWRITE_OR_IGNORE);";
+const SPOOL_SQL: &str = "SELECT * EXCLUDE (node) FROM ( \
+       SELECT t.*, t.node AS part FROM (@query@) t WHERE t.node IS NOT NULL \
+       UNION ALL \
+       SELECT t.*, r.part FROM (@query@) t JOIN rt_part_readers r ON r.node = t.node)";
 
 /// The group of lots (`placement::LOT_MACROS`) of the number `pnu` of a relation joined with the crosswalk as `x`:
 /// what [`RealTransactionKind::deals_query`] gives a deal.
 const LOT_OF_NUMBER: &str =
     "rt_pnu_lot_group(coalesce(x.current_code, substr(n.pnu, 1, 10)), n.pnu)";
-
-fn fill(template: &str, values: &[(&str, &str)]) -> String {
-    crate::kind_versions_stage::fill(template, values)
-}
 
 fn count(connection: &Connection, sql: &str) -> anyhow::Result<u64> {
     let value: i64 = connection.query_row(sql, [], |row| row.get(0))?;
@@ -176,17 +169,18 @@ fn spool_by_part(
     suffix: &str,
     dir_text: &str,
 ) -> anyhow::Result<u64> {
-    connection
-        .execute_batch(&fill(
-            SPOOL_SQL,
-            &[
-                ("query", query),
-                ("shape", &format!("rt_shape_{name}")),
-                ("dir", dir_text),
-                ("name", &format!("{name}{suffix}")),
-            ],
-        ))
-        .with_context(|| format!("spooling {name}{suffix} by the part that reads each row"))?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE rt_shape_{name} AS \
+         SELECT * EXCLUDE (node), node AS part FROM ({query}) LIMIT 0;"
+    ))?;
+    spool_by(
+        connection,
+        &SPOOL_SQL.replace("@query@", query),
+        "part",
+        dir_text,
+        &format!("{name}{suffix}"),
+        "data",
+    )?;
     count(
         connection,
         &format!("SELECT count(*) FROM ({query}) WHERE node IS NULL"),

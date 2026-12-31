@@ -23,7 +23,7 @@ use crate::{
     input_source::Source,
     kind_versions_stage::{
         contract, elapsed, fill, holds_parquet, insert_changed_keys, is_plain, range_of, sidos_of,
-        spool_by, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX, TYPES,
+        spool_by, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX,
     },
     legal_dong_code_change_stage::former_codes_sql,
     place_id_join::{current_lines_sql, PLACES_SOURCE},
@@ -193,7 +193,7 @@ pub(crate) fn door_sql(
     ))
 }
 
-/// Every file of the spool `name` under `dir_text`.
+/// Every file of the spool `name` under `dir_text`: one at least, whatever was read ([`spool_by`]).
 pub(crate) fn spooled(dir_text: &str, name: &str) -> String {
     format!("read_parquet('{dir_text}/{name}/*/*.parquet', hive_partitioning = false)")
 }
@@ -378,7 +378,7 @@ pub fn load_region(
     let rows_of = |name: &str, columns: &[&str]| {
         let name = format!("{name}{suffix}");
         read(&name, &born).map_or_else(
-            || none_of(dir, &dir_text, &name, columns),
+            || none_of(&dir_text, &name, columns),
             |rows| format!("SELECT {} FROM {rows}", columns.join(", ")),
         )
     };
@@ -455,7 +455,7 @@ fn load_row_set(
         || {
             format!(
                 "SELECT CAST(NULL AS VARCHAR) AS place_id, CAST(NULL AS VARCHAR) AS place_unit, * FROM ({})",
-                none_of(dir, &dir_text, &name, &columns)
+                none_of(&dir_text, &name, &columns)
             )
         },
         |spooled| {
@@ -563,14 +563,13 @@ fn one_number_a_place(set: &RowSet) -> anyhow::Result<bool> {
     ))
 }
 
-/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have or would have ([`spool_by`]).
-fn none_of(dir: &Path, dir_text: &str, name: &str, columns: &[&str]) -> String {
-    let rows = if holds_parquet(&dir.join(name)) {
+/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have or would have.
+fn none_of(dir_text: &str, name: &str, columns: &[&str]) -> String {
+    format!(
+        "SELECT {} FROM {} LIMIT 0",
+        columns.join(", "),
         spooled(dir_text, name)
-    } else {
-        format!("read_parquet('{dir_text}/{name}{TYPES}')")
-    };
-    format!("SELECT {} FROM {rows} LIMIT 0", columns.join(", "))
+    )
 }
 
 /// Leaves `targets(place_id, place_unit)`: the places a partial run rebuilds, found once from the two sides' spools.
