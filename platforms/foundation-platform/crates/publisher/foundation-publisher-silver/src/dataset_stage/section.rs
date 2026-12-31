@@ -42,7 +42,7 @@ const NOTHING: &str =
 
 /// The most rows in a group of the file. The engine writes a group's column as one page, and who merges the sections
 /// holds a page of each.
-const ROWS_A_GROUP: usize = 10_240;
+pub const ROWS_A_GROUP: usize = 10_240;
 
 /// A value is its place's, whichever number the source wrote it under.
 const BUILD_SQL: &str = "\
