@@ -31,6 +31,7 @@ mkdir "$MEASURED"
 python3 "$measure/ask.py" idle
 sql "$DB_ADMIN" foundation --set many=10000 <"$measure/listings.sql"
 python3 "$measure/ask.py"
+python3 "$measure/profile.py"
 (cd "$here" && pnpm exec playwright test cost.spec.ts --project chrome)
 exit 0
 """)

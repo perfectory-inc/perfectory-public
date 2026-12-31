@@ -145,9 +145,13 @@ def tile(z):
 
 
 def filtered():
-    price = rng.randrange(10, 90) * 100_000_000
-    return urllib.parse.quote(rng.choice(["category IN ('factory','warehouse') AND deal_type = 'sale'", "category IN ('land')",
-                                          "category IN ('factory') AND deal_type = 'lease'"]) + (f" AND sale_price_krw <= {price}" if rng.random() < 0.5 else ""))
+    """What the screens send (lib/listings/filters.ts): CQL2 as JSON."""
+    among = lambda name, *values: {"op": "in", "args": [{"property": name}, list(values)]}
+    kept = rng.choice([[among("category", "factory", "warehouse"), among("deal_type", "sale")], [among("category", "land")],
+                       [among("category", "factory"), among("deal_type", "lease")]])
+    if rng.random() < 0.5:
+        kept = [*kept, {"op": "<=", "args": [{"property": "sale_price_krw"}, rng.randrange(10, 90) * 100_000_000]}]
+    return urllib.parse.quote(json.dumps(kept[0] if len(kept) == 1 else {"op": "and", "args": kept}))
 
 
 pick = lambda of: of[rng.randrange(len(of))]
@@ -172,7 +176,6 @@ QUESTIONS = [
     ("매물 지도 조각 z15", LISTING, None, lambda: f"/v1/listings/tiles/{tile(15)}"),
     ("매물 지도 조각 z9 (필터)", LISTING, None, lambda: f"/v1/listings/tiles/{tile(9)}?filter={filtered()}"),
     ("매물 하나", LISTING, None, lambda: f"/v1/listings/{pick(numbered)}"),
-    ("매물 필터 목록", LISTING, None, lambda: "/v1/listings/queryables"),
     ("매물 서비스 상태", LISTING, None, lambda: "/healthz"),
     ("회원 서비스 상태", MEMBER, None, lambda: "/healthz"),
     ("약관", MEMBER, None, lambda: "/v1/terms"),
@@ -210,6 +213,7 @@ QUESTIONS = [
     # The screens, as a browser opens them first (the page) and as the site turns to them (its data alone).
     ("화면: 첫 화면 (손님)", WEB, None, lambda: "/"),
     ("화면: 매물 찾기 (손님)", WEB, None, lambda: "/listings"),
+    ("화면: 매물 찾기 (손님, 압축 없이)", WEB, None, lambda: "/listings"),
     ("화면: 매물 하나 (손님)", WEB, None, lambda: f"/listings/{pick(numbered)}"),
     ("화면: 로그인", WEB, None, lambda: "/login"),
     ("화면: 매물 찾기", WEB, "seller", lambda: "/listings"),
@@ -234,7 +238,10 @@ def many(label, service, who, make, count):
     asked = [make() for _ in range(count)]
     counted, started, at = statements(), {name: cpu(name) for name in ALL}, time.monotonic()
     waits, sizes, answers = [], [], {}
-    more = {"Accept": "text/html", "Sec-Fetch-Dest": "document"} if label.startswith("화면") else None
+    more = {"Accept": "text/html", "Sec-Fetch-Dest": "document"} if label.startswith("화면") else {}
+    # The front door asks for a compressed answer whoever asks it.
+    if "압축 없이" not in label:
+        more |= {"Accept-Encoding": "gzip, br"}
     for path in asked:
         status, text, wait, _ = ask(service, path, who, more=more)
         answers[status] = answers.get(status, 0) + 1

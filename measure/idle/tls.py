@@ -7,11 +7,11 @@ import subprocess
 import sys
 import time
 
-OUT, WATCHED = pathlib.Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 150
+OUT, WATCHED = pathlib.Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 660
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEPLOY, AWS = ROOT / "platforms/foundation-platform/orchestration/deploy", ROOT / "platforms/foundation-platform/infra/aws"
 # name -> (sslmode, whether each storage looks for its tables when it is made)
-KINDS = {"TLS, as on AWS": ("verify-full", True), "no TLS": ("disable", True), "TLS, tables not looked for": ("verify-full", False)}
+KINDS = {"TLS, tables not looked for": ("verify-full", False), "TLS, as on AWS": ("verify-full", True)}
 
 
 def run(*args, check=True, **more):
@@ -83,7 +83,7 @@ def main():
     for nth, (kind, (ssl, looks)) in enumerate(KINDS.items()):
         start("daemon", images["dagster"], {}, "dagster", ssl, looks, "dagster-daemon", "run", "-w", "/opt/dagster/workspace.yaml")
         # The first look at everything (tables, every asset's first freshness) is not the rest.
-        time.sleep(150 if nth == 0 else 75)
+        time.sleep(150)
         sql("SELECT pg_stat_statements_reset()")
         names = ["daemon", "code-server", "db"]
         before, opened, at = {name: cpu(name) for name in names}, int(sql("SELECT sessions FROM pg_stat_database WHERE datname = 'dagster'")), time.monotonic()
