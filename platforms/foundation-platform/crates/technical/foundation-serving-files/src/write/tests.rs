@@ -710,6 +710,34 @@ async fn a_land_without_a_place_or_a_section_has_no_document() -> anyhow::Result
     Ok(())
 }
 
+/// A land may have a document of each of its buildings: what is said of the land itself is said of them all.
+#[tokio::test]
+async fn a_row_speaks_for_every_document_under_its_key() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let of = |land: &String| ["", "11", "111", "12"].map(|building| format!("{land}{building}"));
+    let buildings: Vec<String> = lands(1, 3).iter().flat_map(of).collect();
+    lane.first(&buildings).await?;
+
+    // Of the second land's four, one alone is told of again.
+    let left = &buildings[6..7];
+    let rows = [say_nothing(&buildings[4..5]), say(left, "second")].concat();
+    let changed = lane.part(ENERGY, false, &rows, 2)?;
+    lane.run("second", HERE, vec![changed]).await?;
+
+    let at_once = Lane::new()?;
+    let rest = say(&buildings, "first");
+    let energy = [&rest[..4], &say(left, "second"), &rest[8..]].concat();
+    let parts = vec![
+        at_once.part(PLACE, true, &rest, 1)?,
+        at_once.part(ENERGY, true, &energy, 2)?,
+        at_once.part(OWNERSHIP, true, &rest, 1)?,
+    ];
+    at_once.run("first", HERE, parts).await?;
+    at_once.writer("first").switch(EDITION, REGISTRY, 7).await?;
+    assert_eq!(lane.documents().await?, at_once.documents().await?);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_section_the_code_names_no_more_leaves_every_document() -> anyhow::Result<()> {
     let lane = Lane::new()?;
