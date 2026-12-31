@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::{
     access, account, claim, consent, contract, conversation, deal, document, enumerated, erasure,
     identity, inbox, inquiry, live, me, membership, organization, schema, sign_in, staff,
-    suspension, AppState,
+    staff_waiting, suspension, AppState,
 };
 
 /// The product's web, which signs members in on its own screens.
@@ -317,6 +317,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         // Staff.
         .route(staff_doors.any, routes!(staff::session))
+        .route_within(ASKS_OTHERS, Staff::any(), routes!(staff_waiting::count))
         .route(
             staff_doors.terms.clone(),
             routes!(consent::drafts, consent::new_draft),
@@ -382,8 +383,13 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         .route_within(
             ASKS_OTHERS,
-            staff_doors.inquiry,
+            staff_doors.inquiry.clone(),
             routes!(inquiry::staff_read),
+        )
+        .route_within(
+            ASKS_OTHERS,
+            staff_doors.inquiry,
+            routes!(inquiry::staff_done),
         )
         // Our own services.
         .route_within(ASKS_OTHERS, Service(GONGZZANG), routes!(sign_in::options))

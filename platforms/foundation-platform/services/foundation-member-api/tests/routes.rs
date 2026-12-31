@@ -263,7 +263,11 @@ async fn every_route_refuses_whoever_it_is_not_for() -> TestResult {
                     let named = roles.as_array().map_or(0, Vec::len);
                     assert_eq!(others.len() + named, ROLES.len(), "{roles}");
                     let without = token(&issuer.uri(), STAFF, "staff-sub", &others)?;
-                    vec![(member.clone(), unknown), (without, forbidden)]
+                    // A door that names no role is any staff member's: it refuses only who is none.
+                    let refused = (named > 0).then_some((without, forbidden));
+                    std::iter::once((member.clone(), unknown))
+                        .chain(refused)
+                        .collect()
                 }
                 Some(_) => vec![(member.clone(), unknown), (administrator.clone(), unknown)],
             };
