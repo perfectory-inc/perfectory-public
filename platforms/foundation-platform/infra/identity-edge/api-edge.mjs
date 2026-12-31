@@ -32,6 +32,8 @@ const KEYS = {};
 const KEY_HEADER = "x-api-key";
 const KEY_ID_HEADER = "x-api-key-id";
 const RECIPIENT_HEADER = "x-customer-recipient";
+// CloudFront's number of the request: the services log it, so one number names a request at the front and behind it.
+const REQUEST_NUMBER_HEADER = "x-amz-cf-id";
 
 // if-match: a listing write names the version it changes (foundation-listing-api write.rs).
 const FORWARDED_HEADERS = ["accept", "if-none-match", "if-match", "authorization", "content-type"];
@@ -101,6 +103,8 @@ async function served(request, env, send, store, later) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  const number = request.headers.get(REQUEST_NUMBER_HEADER);
+  if (number) headers.set(REQUEST_NUMBER_HEADER, number);
   if (caller?.recipient) headers.set(RECIPIENT_HEADER, caller.recipient);
   if (headers.has("authorization")) {
     // Anything but an address goes on as a word of ours: odd bytes would make a service drop the whole header.

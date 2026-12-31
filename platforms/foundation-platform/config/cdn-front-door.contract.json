@@ -13,6 +13,8 @@
     "reason": "60 s is CloudFront's largest keep-alive without a quota request: the regional edge cache reuses one TLS connection to the Cloudflare edge instead of a handshake per miss. 30 s is CloudFront's default read timeout and above every Worker's answer (the by-PNU latency gate bounds them in seconds)."
   },
   "load_balancer": {
+    "services": ["listing-api"],
+    "services_reason": "The services whose paths go to the load balancer; the others' go to the API edge's Worker. A service is named one deployment after its service.json names a door, for the two applies run side by side: its rules must stand before a front asks them. The list goes with the last of the three: the load balancer is then the front's default door.",
     "read_timeout_seconds": 35,
     "reason": "The fronts' way to our own services (infra/aws load-balancer.tf). Five seconds past the longest answer of a service behind it (30 s, services/foundation-listing-api/src/routes.rs), so that the service says itself that it could not answer in time. A server that leaves keeps its last requests as long, since nobody waits longer."
   },

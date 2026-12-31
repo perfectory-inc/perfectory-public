@@ -21,10 +21,10 @@ const send = async (request) => {
   return new Response("{}", { status: 200, headers: { "set-cookie": "CF_Authorization=x", etag: '"1"' } });
 };
 
-test("a declared route goes to its service with the token, and the cookie stays behind", async () => {
+test("a declared route goes to its service with the token and the front's number, and the cookie stays behind", async () => {
   asked.length = 0;
   const response = await answer(
-    new Request("https://api.example.test/v1/listings/abc?x=1", { headers: { accept: "application/json", cookie: "a=b" } }),
+    new Request("https://api.example.test/v1/listings/abc?x=1", { headers: { accept: "application/json", cookie: "a=b", "x-amz-cf-id": "cf_1==" } }),
     env(),
     send,
   );
@@ -36,6 +36,7 @@ test("a declared route goes to its service with the token, and the cookie stays 
   assert.equal(upstream.headers.get("cf-access-client-id"), "id");
   assert.equal(upstream.headers.get("cf-access-client-secret"), "secret");
   assert.equal(upstream.headers.get("accept"), "application/json");
+  assert.equal(upstream.headers.get("x-amz-cf-id"), "cf_1==");
   assert.equal(upstream.headers.get("cookie"), null);
 });
 

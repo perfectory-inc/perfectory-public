@@ -120,6 +120,8 @@ locals {
   kept_static        = local.platform.gongzzang_app.kept_static
   kept_static_store  = "kept-static-store"
   kept_static_fronts = { gongzzang = local.kept_static }
+  # The balanced services' paths (../doors reads them from the public documents), which go to the load balancer.
+  balanced = [for name in local.contract.load_balancer.services : module.doors.services[name]]
   # Every front's path behaviours, in order: the photo paths of a photo host first (CloudFront takes the first
   # behaviour that matches, and /media/* would match a listing photo's sizes), then each door's paths.
   # The public files and their sizes, which may be closed (contract cache.media_ttl_seconds).
@@ -136,6 +138,9 @@ locals {
       flatten([for door_name, door in local.doors : [
         for path in door.paths : { path = path, origin = door_name, cache = door.caching == "origin" ? "origin" : "pass-through" }
       ] if door.front == name]),
+      flatten([for service in local.balanced : [
+        for path in service.paths : { path = path, origin = "load-balancer", cache = "balanced" }
+      ] if service.front == name]),
     )
   }
   # The queries a fronted gateway accepts (r2-connections request_path.accepted_queries, e.g. the building lane's
@@ -304,6 +309,34 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
+data "aws_cloudfront_origin_request_policy" "all_viewer_and_cloudfront" {
+  name = "Managed-AllViewerAndCloudFrontHeaders-2022-06"
+}
+
+module "doors" {
+  source = "../doors"
+}
+
+data "aws_lb" "door" {
+  region = local.platform.region
+  name   = "${local.platform.tags.project}-door"
+}
+
+# CloudFront's own way into the VPC: the load balancer has no address on the internet.
+resource "aws_cloudfront_vpc_origin" "door" {
+  vpc_origin_endpoint_config {
+    name                   = data.aws_lb.door.name
+    arn                    = data.aws_lb.door.arn
+    http_port              = 80
+    https_port             = 443
+    origin_protocol_policy = local.contract.origin.protocol
+    origin_ssl_protocols {
+      items    = [local.contract.origin.tls]
+      quantity = 1
+    }
+  }
+}
+
 # Server-Timing names the PoP and whether the edge held the answer: what the verification reads. The two security headers
 # are for the API's answers. The web sends its own HSTS, which stays (override false); ours covers its one hostname alone.
 resource "aws_cloudfront_response_headers_policy" "timing" {
@@ -382,6 +415,20 @@ resource "aws_cloudfront_distribution" "front" {
     }
   }
 
+  # Our services by the load balancer inside the VPC (infra/aws load-balancer.tf), which waits longer than this does.
+  dynamic "origin" {
+    for_each = anytrue([for service in local.balanced : service.front == each.key]) ? [aws_cloudfront_vpc_origin.door.id] : []
+    content {
+      origin_id   = "load-balancer"
+      domain_name = data.aws_lb.door.dns_name
+      vpc_origin_config {
+        vpc_origin_id            = origin.value
+        origin_keepalive_timeout = local.contract.origin.keepalive_timeout_seconds
+        origin_read_timeout      = local.contract.load_balancer.read_timeout_seconds
+      }
+    }
+  }
+
   # One short try of the store: the web is asked next.
   dynamic "origin" {
     for_each = [for name, kept in local.kept_static_fronts : kept if name == each.key]
@@ -425,7 +472,8 @@ resource "aws_cloudfront_distribution" "front" {
   # cache none: a customer's listing photo is never kept here: Cloudflare keeps it
   # and its purge removes it when no published listing names it any longer (aws-platform listing_api.photo_purge).
   # cache origin: the origin's Cache-Control decides (the files). pass-through: every method, header and query
-  # reaches the Worker and nothing is kept (the edit store).
+  # reaches the Worker and nothing is kept (the edit store). balanced: the same to our services, with the visitor's Host,
+  # which the load balancer's certificate and rules are for, and CloudFront's own headers (the visitor's address).
   dynamic "ordered_cache_behavior" {
     for_each = local.behaviours[each.key]
     content {
@@ -433,10 +481,10 @@ resource "aws_cloudfront_distribution" "front" {
       target_origin_id           = ordered_cache_behavior.value.origin
       viewer_protocol_policy     = each.value.http
       compress                   = true
-      allowed_methods            = ordered_cache_behavior.value.cache == "pass-through" ? local.every_method : ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
+      allowed_methods            = contains(["pass-through", "balanced"], ordered_cache_behavior.value.cache) ? local.every_method : ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
       cached_methods             = ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
       cache_policy_id            = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_cache_policy.kept[contains(local.media_paths, ordered_cache_behavior.value.path) ? "media" : "origin"].id : data.aws_cloudfront_cache_policy.disabled.id
-      origin_request_policy_id   = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : ordered_cache_behavior.value.cache == "pass-through" ? data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id : null
+      origin_request_policy_id   = ordered_cache_behavior.value.cache == "origin" ? aws_cloudfront_origin_request_policy.visitor.id : ordered_cache_behavior.value.cache == "pass-through" ? data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id : ordered_cache_behavior.value.cache == "balanced" ? data.aws_cloudfront_origin_request_policy.all_viewer_and_cloudfront.id : null
       response_headers_policy_id = aws_cloudfront_response_headers_policy.timing.id
     }
   }

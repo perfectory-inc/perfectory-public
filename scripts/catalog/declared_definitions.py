@@ -797,7 +797,7 @@ def runs(service):
 def public_services(hosts, deploys, aws):
     """The platform's public services (PUBLIC_SERVICES), each with its one health read: every public hostname of
     PLATFORM_HOSTS is a service (the API edge's, one per API it routes to). A Worker's
-    health is its deploy's smoke, an API's its own `health` ({path, status, and `sampled`: {lane, prefix} of a read by PNU}); a public hostname with none
+    health is its deploy's smoke, an API's its own `health`, or with a door its document's (open_read; {path, status, and `sampled`: {lane, prefix} of a read by PNU}); a public hostname with none
     is refused, so a new public service cannot go unwatched. `enabled`: whether it serves now (an API with no task does
     not)."""
     smoke = {worker["gateway"]: {key: value for key, value in worker["smoke"].items() if key != "reason"}
@@ -1002,17 +1002,31 @@ def silver_refresh_sources(root):
     return lanes
 
 
+def open_read(document, api):
+    """The first read of a published document that anyone may ask with nothing given: its 200 says the front, the load
+    balancer and the service answer."""
+    for path, operations in document["paths"].items():
+        read = operations.get("get", {})
+        needs = [parameter for parameter in read.get("parameters", []) if parameter.get("required")]
+        if read and not needs and {} in read.get("security", [{}]):
+            return {"path": path, "status": 200}
+    raise DefinitionError(f"{api} publishes no read that anyone may ask with nothing given: nothing outside could see it answer")
+
+
 def aws_contract(root):
     """config/aws-platform.contract.json with each Silver refresh lane's prefixes, which the lane does not state
-    (COLLECT_PREFIXES), and the service and the log group of each service whose folder says what it is (SERVICE_FOLDERS);
-    {} where the tree has none (a test's)."""
+    (COLLECT_PREFIXES), and the service and the log group of each service whose folder says what it is (SERVICE_FOLDERS),
+    and what is asked of it from outside where it has a door; {} where the tree has none (a test's)."""
     if not (root / AWS).is_file():
         return {}
     aws = read_json(root / AWS)
     for path in sorted(root.glob(SERVICE_FOLDERS)):
         name, service = path.parent.name.removeprefix("foundation-"), read_json(path)
         if "port" in service:  # else it only says whom it calls
-            aws[name.replace("-", "_")] |= {"service": service, "task": {"log_group": f"/{aws['tags']['project']}/{name}"}}
+            api = name.replace("-", "_")
+            aws[api] |= {"service": service, "task": {"log_group": f"/{aws['tags']['project']}/{name}"}}
+            if "door" in service:
+                aws[api]["health"] = open_read(read_json(path.parents[2] / aws["api_edge"]["apis"][api]), api)
     sources = None
     for lane_id, lane in aws["collect"]["lanes"].items():
         if lane["command"] != SILVER_REFRESH:
@@ -1188,6 +1202,10 @@ def show(root, rev, path):
         (tree / config).mkdir(parents=True, exist_ok=True)
         for name, data in _files(root, rev, config, "*.json").items():
             (tree / config / name).write_bytes(data)
+        openapi = "platforms/foundation-platform/generated/openapi"
+        for name, data in _files(root, rev, openapi, "*.json").items():
+            (tree / openapi).mkdir(parents=True, exist_ok=True)
+            (tree / openapi / name).write_bytes(data)
         services = pathlib.PurePosixPath(SERVICE_FOLDERS).parents[1].as_posix()
         for name, data in _files(root, rev, services, pathlib.PurePosixPath(SERVICE_FOLDERS).name, recursive=True).items():
             (tree / services / name).parent.mkdir(parents=True, exist_ok=True)

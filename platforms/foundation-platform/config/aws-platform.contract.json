@@ -144,6 +144,10 @@
         "identity-edge": {
           "../../${document}": ["generated/openapi/*.json"]
         },
+        "cdn": {
+          "../../services/${folder}/service.json": ["services/*/service.json"],
+          "../../${document}": ["generated/openapi/*.json"]
+        },
         "lakehouse-bucket": {
           "../cloudflare/${local.bucket}.bucket-lock.json": ["infra/cloudflare/*.bucket-lock.json"]
         }
@@ -3828,11 +3832,6 @@
     "reason": "The domain-1 data API is one always-on task of four containers: its init (the code location's foundation-outbox-publisher init-search-serving, once: it takes the copy and the names' snapshot index_lane left under copy_prefix), Meilisearch (engine_image, pinned and mirrored like every image AWS runs, on engine_port of the loopback, started from that snapshot; an engine release the lane has not run yet starts from the release before's, which it moves to its own as it imports it), foundation-data-api on api_port and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task reads no catalog. Nothing comes in to the task but by the tunnel."
   },
   "listing_api": {
-    "health": {
-      "path": "/v1/listings",
-      "status": 200
-    },
-    "health_reason": "The one read the edge probe asks of the listing API on the API edge (config/public-services.v1.json, generated): a route of its OpenAPI document that needs no parameter, so a 200 says the edge, the tunnel and the service answer.",
     "photos": { "vend_alias": "listing_photos" },
     "photos_reason": "A member's listing photo upload (services/foundation-listing-api src/photo.rs): the task's role (task.role) may invoke only this alias of the R2 credential vendor (infra/aws collect.tf r2_vend), which mints an hour's read-write keys on the photo keys alone, the naming contract's listing_photo_upload, listing_photo and listing_photo_public prefixes; the service presigns each PUT and GET and copies each confirmed upload with them, puts and deletes the markers of shown photos, and asks again before they expire. No key is placed by hand. Cost: a vendor call an hour, inside Lambda's free tier, 0 USD a month.",
     "photo_purge": {
