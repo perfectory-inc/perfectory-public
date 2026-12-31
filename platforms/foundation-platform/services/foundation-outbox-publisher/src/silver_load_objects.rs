@@ -12,10 +12,10 @@
 //! the object's row and bytes), and fetches the rest into a directory of its
 //! own run, which the load reads and the script removes.
 //!
-//! Two bounds. The horizon is how far back a table's record can be believed: an expired snapshot
-//! takes its record with it, so only objects landed within `lakehouse-maintenance.contract.json`'s
-//! `retain_days` (less a margin) are compared at all; an older one would read as unloaded and be
-//! appended again. An object landed when its ledger row was written, which a re-key keeps (R2's
+//! Two bounds. The horizon ([`horizon`]) is how far back a table's record can be believed: an expired snapshot
+//! takes its record with it, so an unrecorded object that landed before the oldest snapshot the table keeps may
+//! have been loaded, and would be appended again. One that landed since was not, however long no run came for it.
+//! An object landed when its ledger row was written, which a re-key keeps (R2's
 //! own modification time would restart with a copy). The window is how late an object may arrive in
 //! a healthy pipeline. An unrecorded object inside the horizon but older than the window is still
 //! owed and loaded, and is named `late` in the plan: the lane reports it beside what it loaded, a warning of its
@@ -47,7 +47,7 @@ use foundation_shared_kernel::settings;
 const PREFIX: &str = "FOUNDATION_PLATFORM_SILVER_LOAD";
 const MAINTENANCE_CONTRACT: &str =
     include_str!("../../../contracts/lakehouse/lakehouse-maintenance.contract.json");
-/// Days kept between the horizon and the snapshot retention, so a record about to expire is not
+/// Days kept between the snapshot retention and what is taken for certainly kept, so a record about to expire is not
 /// read as an answer.
 const HORIZON_MARGIN_DAYS: i64 = 2;
 
@@ -86,6 +86,18 @@ fn find_retain_days(value: &JsonValue) -> Option<i64> {
     }
 }
 
+/// From when on an unrecorded object was certainly never loaded; `None` when that is so of every one.
+///
+/// What loaded it would be a snapshot committed after it landed, and `main` keeps all of those since the oldest it keeps
+/// (`since`, with whether it is the table's first: [`kept_lineage`]), and all younger than the retention (`retained`).
+/// The earlier of the two: a table no run came to for weeks keeps an old one, and owes what landed after it.
+fn horizon(
+    (since, first): (Option<DateTime<Utc>>, bool),
+    retained: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    (!first).then(|| since.map_or(retained, |since| since.min(retained)))
+}
+
 /// Unrecorded objects inside the horizon, oldest first, at most `max_objects` of them; those older
 /// than the window whose window ran out after the table's first snapshot (`born_at`) are also named
 /// late.
@@ -98,12 +110,11 @@ pub(crate) fn select(
     recorded: &BTreeSet<String>,
     now: DateTime<Utc>,
     window_days: i64,
-    horizon_days: i64,
+    horizon: Option<DateTime<Utc>>,
     max_objects: usize,
     born_at: Option<DateTime<Utc>>,
 ) -> Selection {
     let late_before = now - Duration::days(window_days);
-    let horizon = now - Duration::days(horizon_days);
     let mut newest: BTreeMap<&str, &LedgerObject> = BTreeMap::new();
     let mut oldest_recorded: BTreeMap<&str, DateTime<Utc>> = BTreeMap::new();
     for object in listed {
@@ -132,7 +143,7 @@ pub(crate) fn select(
         ..Selection::default()
     };
     for object in listed {
-        if object.landed_at < horizon && !told(object) {
+        if horizon.is_some_and(|horizon| object.landed_at < horizon) && !told(object) {
             selection.beyond_horizon += 1;
         } else if !object.is_owed(recorded, None) {
             selection.recorded += 1;
@@ -349,10 +360,10 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         left_in_bronze,
     } = *request;
     let left_in_bronze = left_in_bronze.map(regex::Regex::new).transpose()?;
-    let horizon_days = snapshot_retain_days()? - HORIZON_MARGIN_DAYS;
-    if window_days < 1 || window_days >= horizon_days {
+    let retained_days = snapshot_retain_days()? - HORIZON_MARGIN_DAYS;
+    if window_days < 1 || window_days >= retained_days {
         bail!(
-            "{PREFIX}_WINDOW_DAYS is {window_days}; it must be at least 1 and shorter than the horizon ({horizon_days} days: the snapshot retention less {HORIZON_MARGIN_DAYS}), past which a load record may have expired"
+            "{PREFIX}_WINDOW_DAYS is {window_days}; it must be at least 1 and shorter than {retained_days} days (the snapshot retention less {HORIZON_MARGIN_DAYS}), past which a load record may have expired"
         );
     }
 
@@ -379,7 +390,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         )
         .await?
         .unwrap_or_default();
-    let (born_at, complete) = kept_lineage(
+    let kept = kept_lineage(
         &catalog
             .load_ingest_commit_log(
                 foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
@@ -388,31 +399,11 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
             .unwrap_or_default(),
     );
     let now = Utc::now();
-    // A table that still keeps its first snapshot has lost no load record: every listed object is
-    // compared, however old, so a table rebuilt from Bronze loads all its history (W121e: the
-    // rebuilt silver.legal_dong_code listed its 284 objects past the horizon and loaded none).
-    let horizon_days = if complete {
-        listed
-            .iter()
-            .map(|object| (now - object.landed_at).num_days() + 1)
-            .fold(horizon_days, i64::max)
-    } else {
-        horizon_days
-    };
+    let horizon = horizon(kept, now - Duration::days(retained_days));
     // The lane's code version while no run of it succeeded under it (2026-12-10
     // addendum; Dagster gives it, code_change.environment).
     let derivation = code_change::rebuild()?;
-    let new = |bound| {
-        select(
-            &listed,
-            &recorded,
-            now,
-            window_days,
-            horizon_days,
-            bound,
-            born_at,
-        )
-    };
+    let new = |bound| select(&listed, &recorded, now, window_days, horizon, bound, kept.0);
     let selection = match derivation.as_deref() {
         Some(version) => select_derived(&listed, &recorded, version, new(usize::MAX), max_objects),
         None => new(max_objects),
@@ -456,7 +447,7 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
         "schema_version": PLAN_SCHEMA,
         "table": table,
         "window_days": window_days,
-        "horizon_days": horizon_days,
+        "horizon": horizon,
         "derivation": derivation,
         "selection": selection,
         "objects": objects,
@@ -480,16 +471,21 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
 #[cfg(test)]
 mod tests {
     use super::{
-        kept_lineage, plan_entry, select, select_derived, snapshot_retain_days, source_of,
+        horizon, kept_lineage, plan_entry, select, select_derived, snapshot_retain_days, source_of,
     };
     use crate::bronze_ledger_objects::LedgerObject;
-    use chrono::{DateTime, Utc};
+    use chrono::{DateTime, Duration, Utc};
     use std::collections::{BTreeMap, BTreeSet};
 
     fn at(text: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(text)
             .map(|value| value.with_timezone(&Utc))
             .unwrap_or_default()
+    }
+
+    /// Of a table whose oldest snapshot is as old as the retention.
+    fn retained(now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        Some(now - Duration::days(28))
     }
 
     /// The provider's file id and update day reach the plan, null when the collector recorded none:
@@ -552,7 +548,7 @@ mod tests {
         let now = at("2099-01-10T06:00:00Z");
         let born = Some(at("2098-01-01T00:00:00Z"));
         let derived = |recorded: &BTreeSet<String>, bound| {
-            let new = select(&listed, recorded, now, 7, 28, usize::MAX, born);
+            let new = select(&listed, recorded, now, 7, retained(now), usize::MAX, born);
             select_derived(&listed, recorded, "c0de", new, bound)
         };
         let selection = derived(&recorded, 10);
@@ -575,7 +571,7 @@ mod tests {
         assert_eq!(selection.beyond_bound, 2);
         // What the version's commits recorded counts as loaded for every later plain plan.
         recorded.extend([4, 5].map(|index| format!("{}@c0de", listed[index].key)));
-        let plain = select(&listed, &recorded, now, 7, 28, 10, born);
+        let plain = select(&listed, &recorded, now, 7, retained(now), 10, born);
         assert!(plain.owed.is_empty(), "{:?}", plain.owed);
         // An earlier edition received after the one shown now does not take its place.
         let mut listed = listed.clone();
@@ -583,7 +579,7 @@ mod tests {
         let past = upload("m-209903", '9', "2098-02-15T00:00:00Z");
         let listed = [&listed[3..4], &[past]].concat();
         let loaded = listed.iter().map(|object| object.key.clone()).collect();
-        let new = select(&listed, &loaded, now, 7, 28, usize::MAX, born);
+        let new = select(&listed, &loaded, now, 7, retained(now), usize::MAX, born);
         let selection = select_derived(&listed, &loaded, "c0de", new, 10);
         assert_eq!((selection.superseded, selection.rederived), (0, 2));
         // Nor does the next year's edition take the place of this year's.
@@ -591,7 +587,7 @@ mod tests {
         years[0].earlier_edition = false;
         years[0].edition_year = Some("2098".to_owned());
         years[1].edition_year = Some("2099".to_owned());
-        let new = select(&years, &loaded, now, 7, 28, usize::MAX, born);
+        let new = select(&years, &loaded, now, 7, retained(now), usize::MAX, born);
         let selection = select_derived(&years, &loaded, "c0de", new, 10);
         assert_eq!((selection.superseded, selection.rederived), (0, 2));
     }
@@ -613,7 +609,7 @@ mod tests {
             &recorded,
             at("2099-01-10T06:00:00Z"),
             7,
-            28,
+            retained(at("2099-01-10T06:00:00Z")),
             10,
             Some(at("2098-01-01T00:00:00Z")),
         );
@@ -631,7 +627,7 @@ mod tests {
         ];
         let owed = |recorded: &BTreeSet<String>| {
             let now = at("2099-01-10T06:00:00Z");
-            select(&listed, recorded, now, 7, 28, 10, None).owed
+            select(&listed, recorded, now, 7, retained(now), 10, None).owed
         };
         let recorded = BTreeSet::from([listed[0].key.clone()]);
         assert_eq!(owed(&recorded), [listed[1].key.clone()]);
@@ -657,7 +653,7 @@ mod tests {
             &recorded,
             at("2099-01-10T06:00:00Z"),
             7,
-            28,
+            retained(at("2099-01-10T06:00:00Z")),
             10,
             born,
         );
@@ -686,11 +682,45 @@ mod tests {
             &recorded,
             at("2099-01-10T06:00:00Z"),
             7,
-            28,
+            retained(at("2099-01-10T06:00:00Z")),
             1,
             born,
         );
         assert_eq!((bounded.owed.len(), bounded.beyond_bound), (1, 2));
+    }
+
+    /// The calculations stood still for weeks: no commit, and no maintenance either. What came meanwhile was dropped from the
+    /// plan on its 29th day, and nothing said so.
+    #[test]
+    fn what_landed_while_no_run_came_is_owed_however_long_ago() {
+        let now = at("2099-03-01T00:00:00Z");
+        let days_ago = |days| now - Duration::days(days);
+        let landed = |days| {
+            let leaf = format!("{days}.gz");
+            LedgerObject {
+                landed_at: days_ago(days),
+                ..object(&leaf, "2099-01-01T00:00:00Z")
+            }
+        };
+        let listed = [46, 40, 1].map(landed);
+        let owed = |oldest_kept| {
+            let horizon = horizon((Some(oldest_kept), false), days_ago(28));
+            let none = BTreeSet::new();
+            let selection = select(&listed, &none, now, 7, horizon, 10, Some(oldest_kept));
+            (selection.owed, selection.beyond_horizon)
+        };
+        let keys = |from: usize| -> Vec<String> {
+            let listed = listed[from..].iter();
+            listed.map(|object| object.key.clone()).collect()
+        };
+        assert_eq!(owed(days_ago(45)), (keys(1), 1));
+        // Maintenance came back and expired all but the last commit, made before the second landed.
+        assert_eq!(owed(days_ago(41)), (keys(1), 1));
+        // A table committed every day: what it lacks from before its oldest snapshot may have been loaded then.
+        assert_eq!(owed(days_ago(30)), (keys(2), 2));
+        // Its oldest is yesterday's: a younger snapshot than the retention is expired by no maintenance.
+        assert_eq!(owed(days_ago(1)), (keys(2), 2));
+        assert_eq!(horizon((None, true), days_ago(28)), None, "nothing expired");
     }
 
     /// W109e (the first Lakekeeper switch): a component's tables are rebuilt from Bronze into tables
@@ -706,14 +736,14 @@ mod tests {
         ];
         let none = BTreeSet::new();
         let now = at("2099-01-10T06:00:00Z");
-        let first_fill = select(&listed, &none, now, 3, 28, 10, None);
+        let first_fill = select(&listed, &none, now, 3, retained(now), 10, None);
         assert_eq!((first_fill.owed.len(), first_fill.late.len()), (2, 0));
         let born_today = select(
             &listed,
             &none,
             now,
             3,
-            28,
+            retained(now),
             10,
             Some(at("2099-01-10T05:00:00Z")),
         );
@@ -723,7 +753,7 @@ mod tests {
             &none,
             now,
             3,
-            28,
+            retained(now),
             10,
             Some(at("2099-01-02T00:00:00Z")),
         );
