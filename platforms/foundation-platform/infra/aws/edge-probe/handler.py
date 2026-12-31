@@ -1,6 +1,6 @@
 """The quarter-hourly edge probe from outside Cloudflare (coordinator 2026-12-19, edge-probe.tf), and every few minutes
-the sign-in of every web app and the members' API reads of the sign-up (event {"sign_in": true}, contract
-edge_probe.sign_in: `sign_in_all`).
+what a person opens, every web app's sign-in and the member site's screens (walk.py), and the members' API reads of the
+sign-up (event {"sign_in": true}, contract edge_probe.sign_in).
 
 What it watches is config/public-services.v1.json, generated from the contracts (scripts/catalog/declared_definitions.py
 `public_services`): every public service of the platform with its one health declaration. No service is named here.
@@ -13,7 +13,8 @@ Each run, for every enabled service, its health: a by-PNU Worker is read with th
   to place to document to tile (probe_renumbered), on the parcel documents' metric, and every answer on that way must
   be of the edition that serves now (other_editions).
 It puts one metric per service (1 failing, 0 not) and the number it probed; CloudWatch alarms judge the change and tell
-the alarm topic. No state is kept here, and no PNU leaves this function (the metrics name services).
+the alarm topic. No state is kept here. A failure is printed with the address and what it answered, and no PNU goes past
+the log: the metrics and the answer, which a public workflow prints, name services.
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ import urllib.request
 
 import boto3
 
+from walk import walk
+
 ROOT = pathlib.Path(__file__).resolve().parent
 GATE_SAMPLE_PREFIX = "control/by-pnu-gate-sample/"
 SERVICES = ROOT / "config/public-services.v1.json"
@@ -51,61 +54,9 @@ EDITION = "/v1/parcels/edition"
 EDITION_HEADER = "foundation-parcel-edition"
 SAY_THEIR_EDITION = ("/v1/search", "/v1/places/", "/v1/deals", "/v1/parcels/by-pnu/", "/v1/tiles/")
 SWITCH_SECONDS = 600
-# The sign-in check's service (contract edge_probe.sign_in) and RFC 7636's example challenge: a public client must send
-# one, and the walk stops at the login page, so no code is ever redeemed.
+# The metric of what a person opens (contract edge_probe.sign_in, walk.py).
 SIGN_IN = "identity.sign_in"
-PKCE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-MAX_LOGIN_REDIRECTS = 5
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-def sign_in(issuer: str, app: dict, within: float, opener=None, clock=time.monotonic) -> list[str]:
-    """The sign-in as a browser starts it: the issuer's authorize for `app` must redirect into its own Login V2 page
-    (an authRequest), that page must answer 200, and both within `within` seconds. Its failures (none: it signed in)."""
-    opener = opener or urllib.request.build_opener(_NoRedirect)
-    query = urllib.parse.urlencode({"response_type": "code", "scope": "openid", "client_id": app.get("client_id", ""),
-                                    "redirect_uri": app.get("redirect_uri", ""), "code_challenge": PKCE_CHALLENGE,
-                                    "code_challenge_method": "S256"})
-    authorize = f"https://{issuer}/oauth/v2/authorize?{query}"
-    started = clock()
-
-    def get(url):
-        try:
-            with opener.open(urllib.request.Request(url, headers={"User-Agent": "perfectory-edge-probe"}), timeout=within) as response:
-                return response.status, response.headers.get("Location")
-        except urllib.error.HTTPError as error:
-            return error.code, error.headers.get("Location")
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
-            return None, str(error)
-
-    status, location = get(authorize)
-    if status not in (302, 303) or "authRequest=" not in (location or ""):
-        return [f"authorize answered {status}, not a redirect into the login page"]
-    # A member app signs in on the product's own pages (its login_version's base URI), which sit behind the site's
-    # staff gate until launch: the walk holds Zitadel to sending the browser there and stops.
-    login = app.get("login") or ""
-    if login and urllib.parse.urlsplit(login).hostname != issuer:
-        if not location.startswith(f"{login}/login?"):
-            return [f"authorize sent the browser to {location.split('?')[0]}, not {login}/login"]
-        elapsed = clock() - started
-        return [f"the redirect took {elapsed:.1f} s, over {within:g} s"] if elapsed > within else []
-    # Login V2 moves the request on within itself (307 to the page that asks for the name), as a browser follows.
-    url = authorize
-    for _ in range(MAX_LOGIN_REDIRECTS):
-        url = urllib.parse.urljoin(url, location)
-        if urllib.parse.urlsplit(url).hostname != issuer:
-            return ["authorize redirected off the issuer"]
-        status, location = get(url)
-        if status not in (301, 302, 303, 307, 308):
-            break
-    if status != 200:
-        return [f"the login page answered {status}, not 200"]
-    elapsed = clock() - started
-    return [f"the login page took {elapsed:.1f} s, over {within:g} s"] if elapsed > within else []
+LISTINGS = "api_edge.listing_api"
 
 
 def load_probe():
@@ -191,16 +142,16 @@ def probe_services(probe, services: dict[str, dict], samples: dict[str, str]) ->
 
 def probe_sampled(one, prefix: str, sample: list[str]) -> None:
     """The service's answer for a PNU: the first of the lane's gate sample it does not answer 404 must end in a 200 (the
-    lookup's redirect is followed to the place). No PNU is in the failure."""
+    lookup's redirect is followed to the place)."""
 
     scanned = sample[: one.policy["scan_documents"]]
     for pnu in scanned:
         status = one.get(f"{prefix}{pnu}")[0]
         if status != 404:
             if status != 200:
-                one.fail(f"GET {prefix}<a sampled PNU> answered {status or 'nothing'}, not 200")
+                one.fail(f"GET {prefix}{pnu} answered {status or 'nothing'}, not 200")
             return
-    one.fail(f"GET {prefix}<a sampled PNU> answered 404 for each of {len(scanned)}")
+    one.fail(f"GET {prefix}{', '.join(scanned)} answered 404 for each")
 
 
 def probe_tiles(probe) -> list[str]:
@@ -369,25 +320,18 @@ def put_sign_in(failures: list[str], cloudwatch=None) -> None:
         {"MetricName": "ServiceFailed", "Dimensions": [{"Name": "Service", "Value": SIGN_IN}], "Value": 1.0 if failures else 0.0}])
 
 
-def sign_in_all(issuer: str, apps: dict[str, dict], within: float, walk=sign_in) -> list[str]:
-    """Every web app's sign-in (`apps`, identity-zitadel output sign_in_probe: name -> client id and redirect), each
-    failure named by its app; none to walk is a failure, as the parameter before the identity configuration wrote it."""
-    if not apps:
-        return ["no web app to walk: the identity configuration has not written the parameter"]
-    return [f"{name}: {failure}" for name, app in sorted(apps.items()) for failure in walk(issuer, app, within)]
-
-
 def handler(event, context):
     if (event or {}).get("sign_in"):
         apps = json.loads(boto3.client("ssm").get_parameter(Name=os.environ["SIGN_IN_PARAMETER"])["Parameter"]["Value"])
-        failures = sign_in_all(os.environ["SIGN_IN_ISSUER"], apps, float(os.environ["SIGN_IN_WITHIN_SECONDS"]))
+        services = enabled_services()
+        failures = walk(os.environ["SIGN_IN_ISSUER"], apps, services[LISTINGS]["hostname"],
+                        float(os.environ["SIGN_IN_WITHIN_SECONDS"]))
         put_sign_in(failures)
         print(json.dumps({"service": SIGN_IN, "failed": bool(failures), "failures": failures}, ensure_ascii=False), flush=True)
         # The members' API reads of the sign-up (contract edge_probe.sign_in.services) by their declared health, on the
-        # services' own metrics and alarms: no PNU is in their paths.
+        # services' own metrics and alarms.
         wanted = set(filter(None, os.environ.get("SIGN_IN_SERVICES", "").split(",")))
-        results = probe_services(load_probe(), {name: service for name, service in enabled_services().items()
-                                                if name in wanted}, {})
+        results = probe_services(load_probe(), {name: service for name, service in services.items() if name in wanted}, {})
         put_services(results)
         for name, service_failures in sorted(results.items()):
             print(json.dumps({"service": name, "failed": bool(service_failures), "failures": service_failures},
@@ -402,7 +346,6 @@ def handler(event, context):
         print(json.dumps({"renumbered_towns": renumbered}, ensure_ascii=False), flush=True)
         results.setdefault(PARCEL_DOCUMENTS, []).extend(renumbered)
     put_metrics(results)
-    # The health failures are counted, not printed: a by-PNU read's path holds a PNU.
     for name, failures in sorted(results.items()):
-        print(json.dumps({"service": name, "failed": bool(failures), "failures": len(failures)}, ensure_ascii=False), flush=True)
+        print(json.dumps({"service": name, "failed": bool(failures), "failures": failures}, ensure_ascii=False), flush=True)
     return {"probed": len(results), "failed": sorted(name for name, failures in results.items() if failures)}

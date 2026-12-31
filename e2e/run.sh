@@ -317,6 +317,9 @@ for copy in "${copies[@]}"; do
   answered="$(grep -c '"route":"/v1/' "$RUN/copy.log")"
   echo "a copy answered $answered requests"
 done
+echo "== the walk production is watched by"
+SSL_CERT_FILE="$RUN/ca.pem" python3 "$aws/edge-probe/walk.py" "$ISSUER_HOST" \
+  "{\"gongzzang\": {\"login\": \"https://$WEB_HOST\"}}" "$API_HOST"
 echo "== a deploy's last look"
 # The two terms every member consents to, published as an approval in the console publishes them.
 sql "$DB_ADMIN" foundation <<'SQL'

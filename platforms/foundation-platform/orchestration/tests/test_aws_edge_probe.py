@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import json
@@ -18,6 +19,9 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 STACK = PLATFORM / "infra/aws"
 
 sys.modules.setdefault("boto3", types.ModuleType("boto3"))
+sys.path.insert(0, str(STACK / "edge-probe"))
+import walk  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("edge_probe_handler", STACK / "edge-probe/handler.py")
 handler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(handler)
@@ -110,9 +114,8 @@ class TheHandler(unittest.TestCase):
 
         self.assertEqual(failures(_10000=200), [])
         self.assertEqual(failures(_20000=200), [], "a sampled PNU no place has is passed over")
-        for broken in (failures(_10000=503), failures(_30000=200)):
-            self.assertEqual(len(broken), 1, "503, and 404 for every one it scans")
-            self.assertNotIn("99999", broken[0], "no PNU in the failure")
+        self.assertEqual(failures(_10000=503), ["GET /v1/lookup?pnu=9999910101100010000 answered 503, not 200"])
+        self.assertEqual(len(failures(_30000=200)), 1, "404 for every one it scans")
         self.assertEqual(failures(samples={}), [], "no gate sample to ask with")
 
     def test_the_real_probe_reads_every_public_service_from_the_files_the_samples_are_in(self):
@@ -352,6 +355,7 @@ class TheStack(unittest.TestCase):
             self.assertIn(f'"{relative}"', text)
             self.assertIn(relative, probe)
         self.assertIn('"scripts/ops/by-pnu-edge-probe.py"', text)
+        self.assertIn('toset(["handler.py", "walk.py"])', text)
         reads = (STACK / "edge-probe/handler.py").read_text(encoding="utf-8")
         for relative in ("orchestration/foundation_dagster/tile_edge.py", "config/public-services.v1.json"):
             self.assertIn(f'"{relative}"', text)
@@ -359,7 +363,8 @@ class TheStack(unittest.TestCase):
 
 
 class SignInOpener:
-    """Answers each URL by the first matching prefix in `answers`: (status, Location); a missing one raises URLError."""
+    """Answers each URL by the first matching prefix in `answers`: (status, Location, the page); a missing one raises
+    URLError."""
 
     def __init__(self, answers, clock=None, step=0.0):
         self.answers, self.opened, self.clock, self.step = answers, [], clock, step
@@ -368,13 +373,14 @@ class SignInOpener:
         self.opened.append(request.full_url)
         if self.clock is not None:
             self.clock.now += self.step
-        for prefix, (status, location) in self.answers.items():
+        for prefix, (status, location, *page) in self.answers.items():
             if request.full_url.startswith(prefix):
                 headers = {"Location": location} if location else {}
                 if status >= 300:
-                    raise handler.urllib.error.HTTPError(request.full_url, status, "", headers, None)
-                return mock.MagicMock(**{"__enter__.return_value": mock.Mock(status=status, headers=headers)})
-        raise handler.urllib.error.URLError("unreachable")
+                    raise walk.urllib.error.HTTPError(request.full_url, status, "", headers, None)
+                return mock.MagicMock(**{"__enter__.return_value": mock.Mock(
+                    status=status, headers=headers, **{"read.return_value": "".join(page).encode()})})
+        raise walk.urllib.error.URLError("unreachable")
 
 
 class Clock:
@@ -392,10 +398,12 @@ class TheSignIn(unittest.TestCase):
     APP = {"client_id": "111111111111111111", "redirect_uri": "https://app.example.invalid/api/auth/callback"}
     AUTHORIZE = f"https://{ISSUER}/oauth/v2/authorize"
     LOGIN = f"https://{ISSUER}/ui/v2/login/login?authRequest=V2_1"
+    SITE = "https://app.example.invalid"
+    BUTTON = {f"{SITE}/api/auth/login": (302, f"{AUTHORIZE}?scope=openid+org")}
 
     def test_a_redirect_into_the_login_page_that_answers_in_time_signs_in(self):
         opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)})
-        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), [])
+        self.assertEqual(walk.sign_in(self.ISSUER, self.APP, 10, opener=opener), [])
         self.assertIn("client_id=111111111111111111", opener.opened[0])
         self.assertIn("code_challenge_method=S256", opener.opened[0])
         self.assertEqual(opener.opened[1], self.LOGIN)
@@ -403,60 +411,100 @@ class TheSignIn(unittest.TestCase):
     def test_login_v2_s_own_redirects_are_followed_on_the_issuer(self):
         name = f"https://{self.ISSUER}/ui/v2/login/loginname?authRequest=V2_1"
         opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (307, "/ui/v2/login/loginname?authRequest=V2_1"), name: (200, None)})
-        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), [])
+        self.assertEqual(walk.sign_in(self.ISSUER, self.APP, 10, opener=opener), [])
         self.assertEqual(opener.opened[2], name)
         loop = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (307, "/ui/v2/login/login?authRequest=V2_1")})
-        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=loop), ["the login page answered 307, not 200"])
+        self.assertEqual(walk.sign_in(self.ISSUER, self.APP, 10, opener=loop), [f"GET {self.LOGIN.split('?')[0]} answered 307, not 200"])
 
     def test_a_hang_an_error_or_a_slow_walk_fails(self):
-        self.assertEqual(len(handler.sign_in(self.ISSUER, self.APP, 10, opener=SignInOpener({}))), 1)
+        self.assertEqual(len(walk.sign_in(self.ISSUER, self.APP, 10, opener=SignInOpener({}))), 1)
         opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (502, None)})
-        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=opener), ["the login page answered 502, not 200"])
+        self.assertEqual(walk.sign_in(self.ISSUER, self.APP, 10, opener=opener), [f"GET {self.LOGIN.split('?')[0]} answered 502, not 200"])
         error = SignInOpener({self.AUTHORIZE: (400, None)})
-        self.assertIn("authorize answered 400", handler.sign_in(self.ISSUER, self.APP, 10, opener=error)[0])
+        self.assertIn("authorize answered 400", walk.sign_in(self.ISSUER, self.APP, 10, opener=error)[0])
         elsewhere = SignInOpener({self.AUTHORIZE: (302, "https://evil.example.invalid/x?authRequest=1")})
-        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=elsewhere), ["authorize redirected off the issuer"])
+        self.assertEqual(walk.sign_in(self.ISSUER, self.APP, 10, opener=elsewhere), ["authorize redirected off the issuer"])
         clock = Clock()
         slow = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)}, clock, 6.0)
-        self.assertEqual(handler.sign_in(self.ISSUER, self.APP, 10, opener=slow, clock=clock), ["the login page took 12.0 s, over 10 s"])
+        self.assertEqual(walk.sign_in(self.ISSUER, self.APP, 10, opener=slow, clock=clock), ["the login page took 12.0 s, over 10 s"])
 
-    def test_a_member_app_is_sent_to_the_product_s_own_login_page_and_the_walk_stops_there(self):
-        # The product's pages sit behind the site's staff gate until launch: only Zitadel's redirect is held.
-        member = {**self.APP, "login": "https://app.example.invalid"}
-        ours = SignInOpener({self.AUTHORIZE: (302, "https://app.example.invalid/login?authRequest=V2_1")})
-        self.assertEqual(handler.sign_in(self.ISSUER, member, 10, opener=ours), [])
-        self.assertEqual(len(ours.opened), 1)
-        issuer_s = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1")})
-        self.assertEqual(handler.sign_in(self.ISSUER, member, 10, opener=issuer_s),
-                         ["authorize sent the browser to /ui/v2/login/login, not https://app.example.invalid/login"])
+    def test_a_member_app_signs_in_on_the_product_s_own_page_once_it_asks_for_a_password(self):
+        member = {**self.APP, "login": self.SITE}
+        there = (302, f"{self.SITE}/login?authRequest=V2_1")
+        asks = SignInOpener({**self.BUTTON, self.AUTHORIZE: there, f"{self.SITE}/login": (200, None, '<input name="password"/>')})
+        self.assertEqual(walk.sign_in(self.ISSUER, member, 10, opener=asks), [])
+        self.assertEqual(asks.opened, [f"{self.SITE}/api/auth/login", f"{self.AUTHORIZE}?scope=openid+org", there[1]],
+                         "the request the product makes, not one of the walk's own")
+        for page, why in (((500, None), "500, not 200"), ((200, None, '<script>name="password"</script>'), "200 without 'name=\"password\"'")):
+            opener = SignInOpener({**self.BUTTON, self.AUTHORIZE: there, f"{self.SITE}/login": page})
+            self.assertEqual(walk.sign_in(self.ISSUER, member, 10, opener=opener), [f"GET {self.SITE}/login answered {why}"])
+        broken = SignInOpener({f"{self.SITE}/api/auth/login": (303, "/login?error=unavailable")})
+        self.assertEqual(walk.sign_in(self.ISSUER, member, 10, opener=broken),
+                         [f"POST {self.SITE}/api/auth/login answered 303, not a redirect to the issuer's authorize"])
+        issuer_s = SignInOpener({**self.BUTTON, self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1")})
+        self.assertEqual(walk.sign_in(self.ISSUER, member, 10, opener=issuer_s),
+                         [f"authorize sent the browser to https://{self.ISSUER}/ui/v2/login/login, not {self.SITE}/login"])
         # A staff app's login on the issuer is walked into the page as before.
         staff = {**self.APP, "login": f"https://{self.ISSUER}/ui/v2/login"}
         opener = SignInOpener({self.AUTHORIZE: (302, "/ui/v2/login/login?authRequest=V2_1"), self.LOGIN: (200, None)})
-        self.assertEqual(handler.sign_in(self.ISSUER, staff, 10, opener=opener), [])
+        self.assertEqual(walk.sign_in(self.ISSUER, staff, 10, opener=opener), [])
+
+    def screens(self, **broken):
+        """What `screens` finds on a member site that serves all it opens but for `broken`."""
+        listing = {"listing_id": "01", "parcels": [{"place_id": "p", "pnu": "9999910101100010000"}]}
+        answers = {"api": (200, None, json.dumps({"items": [{"listing": listing}]})), "code": (200, None),
+                   "listing": (200, None, "<title>공장 매매 1억 원 — 공짱</title>"), "parcel": (200, None, "<nav>매물</nav>"),
+                   "first": (200, None, '<nav>매물</nav><script src="/_next/static/chunks/a.js"></script>'), **broken}
+        at = {"api": "https://api.example.invalid/v1/listings?limit=1", "code": f"{self.SITE}/_next/static/chunks/a.js",
+              "listing": f"{self.SITE}/listings/01", "parcel": f"{self.SITE}/listings?p=parcel:9999910101100010000.summary",
+              "first": f"{self.SITE}/listings"}
+        opener = SignInOpener({**{at[name]: answers[name] for name in at}, f"{self.SITE}/": (307, "/listings")})
+        return walk.screens(self.SITE, "api.example.invalid", walk.getter(10, opener))
+
+    def test_a_visitor_s_screens_fail_by_their_address_and_what_they_answered(self):
+        self.assertEqual(self.screens(), [])
+        for name, page, why in (
+                ("first", (500, None), "/listings answered 500, not 200"),
+                ("first", (200, None, '<script src="/_next/static/chunks/a.js">매물</script>'), "/listings answered 200 without '매물'"),
+                ("first", (200, None, "<nav>매물</nav>"), "/ answered 200 without the code it runs"),
+                ("code", (404, None), "/_next/static/chunks/a.js answered 404, not 200"),
+                ("listing", (200, None, "<title>공짱 — 산업용 부동산 정보</title>"), "/listings/01 answered 200 without ' — 공짱</title>'"),
+                ("parcel", (502, None), "/listings?p=parcel:9999910101100010000.summary answered 502, not 200")):
+            with self.subTest(name, why=why):
+                self.assertEqual(self.screens(**{name: page}), [f"GET {self.SITE}{why}"])
+        for answer in ((503, None), (200, None, '{"items": []}'), (200, None, "<html>")):
+            self.assertEqual(len(self.screens(api=answer)), 1, "no listing to open is a failure, not a pass")
 
     def test_every_web_app_is_walked_and_a_failure_names_its_app(self):
-        walked = []
+        walked, looked = [], []
 
-        def walk(issuer, app, within):
+        def sign_in(issuer, app, within):
             walked.append(app["client_id"])
-            return ["the login page answered 502, not 200"] if app["client_id"] == "2" else []
+            return ["GET /login answered 502, not 200"] if app["client_id"] == "2" else []
 
-        apps = {"gongzzang": {"client_id": "2"}, "dawneer": {"client_id": "1"}, "access": {"client_id": "3"}}
-        self.assertEqual(handler.sign_in_all(self.ISSUER, apps, 10, walk=walk),
-                         ["gongzzang: the login page answered 502, not 200"])
-        self.assertEqual(sorted(walked), ["1", "2", "3"])
-        self.assertEqual(len(handler.sign_in_all(self.ISSUER, {}, 10, walk=walk)), 1,
+        def screens(site, api, get):
+            looked.append((site, api))
+            return ["GET / answered 500, not 200"]
+
+        apps = {"gongzzang": {"client_id": "2", "login": self.SITE}, "dawneer": {"client_id": "1"}, "access": {"client_id": "3"}}
+        self.assertEqual(walk.walk(self.ISSUER, apps, "api", 10, sign_in=sign_in, screens=screens),
+                         ["gongzzang: GET /login answered 502, not 200", "gongzzang: GET / answered 500, not 200"])
+        self.assertEqual((sorted(walked), looked), (["1", "2", "3"], [(self.SITE, "api")]))
+        self.assertEqual(len(walk.walk(self.ISSUER, {}, "api", 10)), 1,
                          "the parameter before the identity configuration wrote it walks nothing: a failure")
 
     def test_the_sign_in_run_reads_the_members_api_onto_its_own_metric(self):
-        services = {"api_edge.member_api": {"hostname": "api.example.invalid", "enabled": True,
+        services = {"api_edge.listing_api": {"hostname": "api.example.invalid"},
+                    "api_edge.member_api": {"hostname": "api.example.invalid", "enabled": True,
                                             "health": {"kind": "http", "path": "/v1/terms", "status": 200}},
                     "b_gw": {"hostname": "b.example.invalid", "enabled": True,
                              "health": {"kind": "http", "path": "/", "status": 200}}}
-        ssm = mock.Mock(**{"get_parameter.return_value": {"Parameter": {"Value": "{}"}}})
+        ssm = mock.Mock(**{"get_parameter.return_value": {"Parameter": {"Value": json.dumps({"gongzzang": {**self.APP, "login": self.SITE}})}}})
+        site = SignInOpener({**self.BUTTON, self.AUTHORIZE: (302, f"{self.SITE}/login?authRequest=V2_1"), f"{self.SITE}/": (500, None)})
         cloudwatch = mock.Mock()
-        probed = {}
-        with mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "ns", "SIGN_IN_PARAMETER": "p", "SIGN_IN_ISSUER": self.ISSUER,
+        probed, log = {}, io.StringIO()
+        with contextlib.redirect_stdout(log), mock.patch.object(walk.urllib.request, "build_opener", return_value=site), \
+                mock.patch.dict(os.environ, {"METRIC_NAMESPACE": "ns", "SIGN_IN_PARAMETER": "p", "SIGN_IN_ISSUER": self.ISSUER,
                                           "SIGN_IN_WITHIN_SECONDS": "10", "SIGN_IN_SERVICES": "api_edge.member_api"}), \
                 mock.patch.object(handler.boto3, "client", create=True, side_effect=lambda name: ssm if name == "ssm" else cloudwatch), \
                 mock.patch.object(handler, "enabled_services", return_value=services), \
@@ -464,6 +512,10 @@ class TheSignIn(unittest.TestCase):
                 mock.patch.object(handler, "probe_services",
                                   side_effect=lambda _probe, wanted, _samples: probed.update(wanted) or {"api_edge.member_api": []}):
             answer = handler.handler({"sign_in": True}, None)
+        said = json.loads(log.getvalue().splitlines()[0])
+        self.assertTrue(said["failed"])
+        for address in ("/login", "/"):
+            self.assertIn(f"gongzzang: GET {self.SITE}{address} answered 500, not 200", said["failures"])
         self.assertEqual(sorted(probed), ["api_edge.member_api"], "only the services the contract names")
         self.assertEqual(answer, {"failed": ["identity.sign_in"]})
         data = [call.kwargs["MetricData"] for call in cloudwatch.put_metric_data.call_args_list]
