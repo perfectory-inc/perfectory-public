@@ -47,6 +47,7 @@ pub(super) async fn run() -> anyhow::Result<()> {
             &ledgered(&pool).await?,
             Utc::now() - Duration::hours(ROW_WITHIN_HOURS),
         )?,
+        "ledger": ledger(&pool).await?,
     });
     // The run's log is what prod-check reads.
     println!("read-source-delivery-summary-json {summary}");
@@ -98,6 +99,36 @@ const DELIVERIES_SQL: &str = "WITH landed AS (
      SELECT source.slug, (SELECT count(*) FROM days WHERE days.day > newest.day), newest.at, newest.as_of
      FROM newest
      JOIN catalog.source_catalog source ON source.id = newest.source_catalog_id";
+
+/// How much the ledger holds, and by source how often a file came back as it had been before another took its place.
+async fn ledger(pool: &PgPool) -> anyhow::Result<serde_json::Value> {
+    sqlx::query_scalar(LEDGER_SQL)
+        .fetch_one(pool)
+        .await
+        .context("failed to count the ledger")
+}
+
+/// An item that only ever answered, and landed no file, is left out: its fingerprint is of the fields we compare.
+const LEDGER_SQL: &str = "WITH told AS (
+         SELECT source, item, fingerprint, seen_at, state = 'landed' AS landed FROM collect.seen
+         UNION
+         SELECT source, item, fingerprint, seen_at, true FROM collect.seen_in_bronze
+     ), turns AS (
+         SELECT source, item, fingerprint, landed, fingerprint IS DISTINCT FROM
+                lag(fingerprint) OVER (PARTITION BY source, item ORDER BY seen_at) AS turned
+         FROM told
+     ), items AS (
+         SELECT source, count(*) FILTER (WHERE turned) - count(DISTINCT fingerprint) AS returned
+         FROM turns GROUP BY source, item HAVING bool_or(landed)
+     ), sources AS (
+         SELECT source, sum(returned) AS returned FROM items WHERE returned > 0 GROUP BY source
+     )
+     SELECT json_build_object(
+         'objects', (SELECT count(*) FROM catalog.bronze_object),
+         'replaced', (SELECT count(*) FROM catalog.bronze_object_version),
+         'landed', (SELECT count(*) FROM collect.seen WHERE state = 'landed'),
+         'noted', (SELECT count(*) FROM collect.seen WHERE state = 'noted'),
+         'returned', (SELECT coalesce(json_object_agg(source, returned), '{}') FROM sources))";
 
 /// Every object the ledger names, now or before (a replaced row's object stays), with its size.
 async fn ledgered(pool: &PgPool) -> anyhow::Result<Vec<(String, i64)>> {
@@ -187,7 +218,7 @@ fn file_of(key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        deliveries, ledgered, unledgered, BTreeMap, DateTime, Delivery, NaiveDate,
+        deliveries, ledger, ledgered, unledgered, BTreeMap, DateTime, Delivery, NaiveDate,
         R2InventoryObject, Unledgered, Utc,
     };
 
@@ -301,6 +332,27 @@ mod tests {
                     silent,
                     ["2099-01-01", "2099-01-01-again"]
                         .map(|name| (format!("bronze/source=synthetic_silent/{name}"), 1))
+                );
+                // One file came back as it had been, one only ever changed, one item is an answer without a file.
+                sqlx::raw_sql(
+                    "INSERT INTO collect.seen (source, item, fingerprint, state, run_id, seen_at)
+                     SELECT 'synthetic_moving', item, fingerprint, state,
+                            CASE state WHEN 'landed' THEN gen_random_uuid() END, day::timestamptz
+                     FROM (VALUES ('back', 'a', 'landed', '2099-01-01'), ('back', 'b', 'landed', '2099-01-02'),
+                                  ('back', 'a', 'noted', '2099-01-03'), ('on', 'a', 'landed', '2099-01-01'),
+                                  ('on', 'b', 'landed', '2099-01-02'), ('on', 'c', 'noted', '2099-01-03'),
+                                  ('answer', 'a', 'noted', '2099-01-01'), ('answer', 'b', 'noted', '2099-01-02'),
+                                  ('answer', 'a', 'noted', '2099-01-03')
+                          ) AS told (item, fingerprint, state, day)",
+                )
+                .execute(&admin)
+                .await?;
+                assert_eq!(
+                    ledger(&pool).await?,
+                    serde_json::json!({
+                        "objects": 4, "replaced": 1, "landed": 4, "noted": 5,
+                        "returned": { "synthetic_moving": 1 }
+                    })
                 );
                 Ok(())
             },
