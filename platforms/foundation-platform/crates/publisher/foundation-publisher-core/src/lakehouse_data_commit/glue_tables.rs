@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::{
     over_inner::catalog_over_inner,
-    rebuild_view::{as_json, declared, landed},
+    rebuild_view::{as_json, declared, landed, table_name},
 };
 
 /// iceberg-catalog-rest's catalog at AWS Glue, its tables read from their own metadata files.
@@ -79,7 +79,7 @@ catalog_over_inner!(creating GlueTables {
     async fn load_table(&self, table: &TableIdent) -> iceberg::Result<Table> {
         let metadata_file = self
             .rest
-            .load_metadata_location(declared(table)?)
+            .load_metadata_location(&table_name(table))
             .await
             .map_err(|error| Error::new(ErrorKind::Unexpected, error.to_string()))?
             .ok_or_else(|| {

@@ -3,6 +3,7 @@ use std::{path::Path, sync::Arc};
 use iceberg::spec::{NestedField, PrimitiveType, Type};
 
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
+use lakehouse_infrastructure::iceberg_rest_catalog::IcebergSnapshotRef;
 use wiremock::{
     matchers::{body_json, method, path, query_param},
     Mock, MockServer, ResponseTemplate,
@@ -535,6 +536,58 @@ fn a_table_is_retired_by_its_name_and_never_from_bronze_or_a_filled_silver() -> 
     declared.retired.push("bronze.kept".to_owned());
     assert!(validate(&declared).is_err());
     assert!(!retires(&declared, "bronze.kept", Some(0)));
+    Ok(())
+}
+
+/// A retired tag comes off by how its name begins, no other and no branch, and none a reader keeps a snapshot by is
+/// retired.
+#[test]
+fn a_retired_tag_comes_off_and_no_readers_is_one() -> anyhow::Result<()> {
+    let at = |snapshot_id, kind: &str| IcebergSnapshotRef {
+        snapshot_id,
+        kind: kind.to_owned(),
+    };
+    let refs = |names: &[(&str, IcebergSnapshotRef)]| IcebergSnapshotRefs {
+        table_name: TABLE.to_string(),
+        refs: names
+            .iter()
+            .map(|(name, at)| ((*name).to_owned(), at.clone()))
+            .collect(),
+        snapshot_ids: std::iter::once(7).collect(),
+    };
+    let kept = [
+        ("main", at(7, "branch")),
+        ("retired-branch", at(7, "branch")),
+        ("served-synthetic", at(7, "tag")),
+    ];
+    let retired = ["retired-".to_owned()];
+    assert!(untagged(TABLE, &refs(&kept), &retired).is_none());
+    let tagged = [&kept[..], &[("retired-2099-01", at(7, "tag"))]].concat();
+    let (tags, change) =
+        untagged(TABLE, &refs(&tagged), &retired).context("the table holds a retired tag")?;
+    assert_eq!(tags, ["retired-2099-01"]);
+    assert_eq!(
+        (change.requirements, change.updates),
+        (
+            vec![
+                json!({"type": "assert-ref-snapshot-id", "ref": "retired-2099-01", "snapshot-id": 7})
+            ],
+            vec![json!({"action": "remove-snapshot-ref", "ref-name": "retired-2099-01"})]
+        )
+    );
+    let contract: Value = serde_json::from_str(MAINTENANCE_CONTRACT)?;
+    let readers = contract["snapshot_expiry"]["reader_pins"]["tags"]
+        .as_object()
+        .context("the contract names the readers' tags")?;
+    for begins in retired_tags()? {
+        assert!(
+            !begins.is_empty()
+                && !readers
+                    .keys()
+                    .any(|tag| tag.starts_with(begins.as_str()) || begins.starts_with(tag.as_str())),
+            "{begins:?} is a reader's"
+        );
+    }
     Ok(())
 }
 

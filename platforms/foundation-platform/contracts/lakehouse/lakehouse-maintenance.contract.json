@@ -58,7 +58,9 @@
           "released_by": "moved with the mark's edition before, dropped once it names none",
           "reader": "every reader, once a person takes them back to that edition (lakehouse-release before)"
         }
-      }
+      },
+      "retired": [],
+      "retired_reason": "How the names begin of the tags no rule makes any more. A deployment's reconcile takes them off every table (lakehouse_catalog_reconcile.rs), and what they kept then expires by the rule above."
     }
   },
   "aws": {
