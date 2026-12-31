@@ -321,6 +321,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         # An instance always has these settings: imported, the plan's log shows the values a first apply replaces. Not an
         # import block: OpenTofu's mocked tests do not support one.
         "tofu state list zitadel_default_oidc_settings.instance | grep -q . || tofu import -input=false -no-color zitadel_default_oidc_settings.instance default;",
+        "sh member-secret.sh;",
         # An organization or a project takes its accounts and grants with it, and no apply brings those back: a plan that
         # deletes one is not applied, and one that cannot be read is not either.
         "tofu plan -input=false -no-color -out=/tmp/plan -exclude=terraform_data.console_sign_in_proof;",
