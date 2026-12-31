@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, PageRegion, StaffDocument } from "../api/client";
+import { Turn } from "../components/Turn";
 import { documentRefusal, KIND_LABEL } from "../lib/documents";
 import { Paper, PaperToMask } from "../parts/Paper";
 
@@ -57,21 +58,7 @@ export function PaperPages({
       ) : (
         <Paper url={url} name={name} page={page} fields={document.fields} />
       )}
-      {count > 1 && (
-        <Stack row gap="8">
-          <Button size="s" color="neutral" variant="weak" disabled={page === 1} onPress={() => setPage(page - 1)}>
-            앞 쪽
-          </Button>
-          <div aria-live="polite">
-            <Text typography="body-small">
-              {page} / {count}쪽
-            </Text>
-          </div>
-          <Button size="s" color="neutral" variant="weak" disabled={page === count} onPress={() => setPage(page + 1)}>
-            다음 쪽
-          </Button>
-        </Stack>
-      )}
+      <Turn word="쪽" at={page} count={count} onTurn={setPage} />
       {boxes ? (
         <>
           <Text as="p" typography="body-small" color="secondary">
