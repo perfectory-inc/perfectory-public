@@ -64,6 +64,7 @@ steps:
     reads:
       outlines:
         table: silver.building_permit_basis_outline
+        source: 건축인허가
         columns:
           - pnu
           - mgmt_key

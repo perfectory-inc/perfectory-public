@@ -5,9 +5,11 @@ every_parcel: true
 reads:
   ledgers:
     table: silver.land_forest_ledger
+    source: 토지(임야)대장
     columns: [land_category, area_m2]
   characteristics:
     table: silver.land_characteristic
+    source: 토지특성
     columns: [land_category, area_m2]
 other_sources: [characteristics]
 functions:
