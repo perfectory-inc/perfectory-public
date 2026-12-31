@@ -11,8 +11,9 @@
 //! the vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's static key would set. Then
 //! what a lane that checks before it publishes does to two tables, one of them new: append to a branch the
 //! append itself makes, and publish both. Then several appends to one table at once: none is lost. Last, what a
-//! changed contract does to a table, three times over: the reconciler starts its rebuild and gives it its columns,
-//! partitioning and order, and the lane's rebuild of it is appended and published.
+//! changed contract does to a table, four times over, the last time back to what it was at first: the reconciler
+//! starts its rebuild and gives it its columns, partitioning and order, and the lane's rebuild of it is appended and
+//! published.
 //!
 //! With no client set the catalog is AWS Glue's and the writer is the task's role. It is no rig that goes with
 //! the run, so what the check made there it removes.
@@ -84,6 +85,7 @@ const ROWS: i64 = 3;
 /// How many appends are made at once: as many rounds end within iceberg-rust's own retries of a refused commit.
 const WRITERS: usize = 4;
 
+/// The columns of the check's table: [`SMOKE`] has the first three, and the contracts it changes to more of them.
 const COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "id",
@@ -100,6 +102,16 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
+    LakehouseColumn {
+        name: "kind",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
+        name: "note",
+        logical_type: "string",
+        required: false,
+    },
 ];
 
 /// The check's own table shape: synthetic rows only, created under the `_smoke` name it is given.
@@ -112,7 +124,7 @@ pub(crate) const SMOKE: LakehouseTableContract = LakehouseTableContract {
     row_versions: LakehouseRowVersions::Events {
         canonical_reader: None,
     },
-    columns: COLUMNS,
+    columns: COLUMNS.split_at(3).0,
     partition_spec: &[],
     sort_order: &[],
     write_distribution: LakehouseWriteDistribution::Hash,
@@ -120,18 +132,9 @@ pub(crate) const SMOKE: LakehouseTableContract = LakehouseTableContract {
     load: LakehouseLoadUnit::Derived,
 };
 
-/// The table's contract changed: one more column, its rows divided by batch and in another order.
+/// The table's contract changed: two more columns, its rows divided by batch and in another order.
 const DIVIDED: LakehouseTableContract = LakehouseTableContract {
-    columns: &[
-        COLUMNS[0],
-        COLUMNS[1],
-        COLUMNS[2],
-        LakehouseColumn {
-            name: "kind",
-            logical_type: "string",
-            required: false,
-        },
-    ],
+    columns: COLUMNS,
     partition_spec: &["batch"],
     sort_order: &["name"],
     ..SMOKE
@@ -140,13 +143,13 @@ const DIVIDED: LakehouseTableContract = LakehouseTableContract {
 /// Changed again: the same column divides the rows by another transform.
 const DIVIDED_OTHERWISE: LakehouseTableContract = LakehouseTableContract {
     partition_spec: &["truncate(2, batch)"],
-    sort_order: &["name", "kind"],
+    sort_order: &["name", "note"],
     ..DIVIDED
 };
 
-/// And again: a column its rows were in the order of is gone.
-const WITHOUT_KIND: LakehouseTableContract = LakehouseTableContract {
-    columns: COLUMNS,
+/// And again: a column its rows were in the order of is gone, the last one it was given.
+const WITHOUT_NOTE: LakehouseTableContract = LakehouseTableContract {
+    columns: COLUMNS.split_at(4).0,
     sort_order: &["name", "id"],
     ..DIVIDED_OTHERWISE
 };
@@ -398,7 +401,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         run_id,
     )
     .await?;
-    for (change, contract) in [DIVIDED, DIVIDED_OTHERWISE, WITHOUT_KIND]
+    for (change, contract) in [DIVIDED, DIVIDED_OTHERWISE, WITHOUT_NOTE, SMOKE]
         .iter()
         .enumerate()
     {

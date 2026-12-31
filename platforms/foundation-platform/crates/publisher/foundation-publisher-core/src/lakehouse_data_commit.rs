@@ -42,7 +42,7 @@ pub(crate) use glue_tables::GlueTables;
 use head_snapshot::snapshot_on_head;
 pub use head_snapshot::{forget_start, reshape_start};
 use landed::Written;
-pub use layout::{contract_layout, relaid};
+pub use layout::{contract_layout, recolumned, relaid};
 use over_inner::catalog_over_inner;
 pub use row_account::{Cells, Reason, RowAccount, Said, Unit, Unkept};
 

@@ -65,7 +65,9 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{contract_layout, relaid, reshape_start, LakehouseDataCommitter},
+    lakehouse_data_commit::{
+        contract_layout, recolumned, relaid, reshape_start, LakehouseDataCommitter,
+    },
     lakehouse_rest_catalog,
     table_release::{self, Settled},
 };
@@ -699,7 +701,7 @@ fn evolved_schema(
 /// One commit of those that bring a declared table to its contract.
 enum Step {
     /// The table's schema, with the columns it changes and the new names of those it renames.
-    Columns(Box<Schema>, Evolution, Vec<String>),
+    Columns(TableChange, Evolution, Vec<String>),
     /// The table's partitioning and order.
     Layout(TableChange),
     /// The rows of a branch's head under that schema.
@@ -744,7 +746,8 @@ async fn next_step(
     let evolved = evolved_schema(&named, &declared, metadata.last_column_id(), &pinned)?
         .or_else(|| (!renamed.is_empty()).then(|| (named, Evolution::default())));
     if let Some((schema, evolution)) = evolved {
-        return Ok(Some(Step::Columns(Box::new(schema), evolution, renamed)));
+        let change = recolumned(live, contract.table_name, schema)?;
+        return Ok(Some(Step::Columns(change, evolution, renamed)));
     }
     for branch in std::iter::once(MAIN_BRANCH).chain(rebuilding) {
         if let Some(reshape) = reshape_start(live, branch).await? {
@@ -769,12 +772,10 @@ pub(crate) async fn brought(
             break;
         };
         let made = match step {
-            Step::Columns(evolved, evolution, renamed) => {
-                commit_schema(rest, &live, *evolved)
-                    .await
-                    .with_context(|| {
-                        format!("failed to evolve {table} to its contract's columns")
-                    })?;
+            Step::Columns(change, evolution, renamed) => {
+                rest.commit_change(&change).await.with_context(|| {
+                    format!("failed to evolve {table} to its contract's columns")
+                })?;
                 json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed, "renamed": renamed})
             }
             Step::Layout(change) => {
@@ -795,25 +796,6 @@ pub(crate) async fn brought(
         live = catalog.load_table(live.identifier()).await?;
     }
     Ok(live)
-}
-
-/// Commits `schema` as `table`'s current schema through the one REST path for what iceberg-rust
-/// lacks (`IcebergRestCatalog::set_current_schema`), which Lakekeeper applies through Iceberg's
-/// metadata builder as it is (v0.15.1 `commit_tables::apply_commit`).
-async fn commit_schema(
-    rest: &IcebergRestCatalog,
-    table: &Table,
-    schema: Schema,
-) -> anyhow::Result<()> {
-    rest.set_current_schema(
-        foundation_publisher_core::lakehouse_catalog::contract_table(
-            &table.identifier().to_string(),
-        )?,
-        table.metadata().current_schema_id(),
-        serde_json::to_value(schema)?,
-    )
-    .await?;
-    Ok(())
 }
 
 /// A declared rebuild, started
