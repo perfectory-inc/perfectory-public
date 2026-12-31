@@ -12,3 +12,38 @@ export function dragged(page: number, a: Point, b: Point) {
 		? { page, left, top, width, height }
 		: null;
 }
+
+/** Where the box that the keyboard moves starts: about as big as the six digits. */
+export const AIM = { left: 0.4, top: 0.4, width: 0.12, height: 0.02 };
+
+const STEPS: Record<string, [number, number]> = {
+	ArrowLeft: [-0.01, 0],
+	ArrowRight: [0.01, 0],
+	ArrowUp: [0, -0.005],
+	ArrowDown: [0, 0.005],
+};
+
+const between = (least: number, value: number, most: number) =>
+	Math.min(most, Math.max(least, value));
+
+/** `box` one step on, or one step bigger or smaller, kept on the page; none when `key` is no arrow. */
+export function moved(
+	box: typeof AIM,
+	key: string,
+	resizes: boolean,
+): typeof AIM | null {
+	const step = STEPS[key];
+	if (!step) return null;
+	const [x, y] = step;
+	return resizes
+		? {
+				...box,
+				width: between(0.01, box.width + x, 1 - box.left),
+				height: between(0.005, box.height + y, 1 - box.top),
+			}
+		: {
+				...box,
+				left: between(0, box.left + x, 1 - box.width),
+				top: between(0, box.top + y, 1 - box.height),
+			};
+}
