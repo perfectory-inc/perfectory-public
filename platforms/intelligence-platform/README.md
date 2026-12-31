@@ -2,18 +2,18 @@
 status: current
 owner: intelligence-platform
 doc_type: README
-last_reviewed: 2026-12-23
+last_reviewed: 2026-12-31
 ---
 
 # Intelligence Platform
 
-문서에서 글자와 사실을 규칙으로 뽑는 작업과 AI 노드 설정이다.
+문서를 읽는 작업과 AI 노드 설정이다.
 
 ```text
 intelligence-platform/
-├── jobs/document_text   산단 고시 첨부에서 쪽 글자와 사실을 뽑는 작업(Python)
+├── jobs/document_text   산업단지 고시의 표와 쪽, 경매·공매 서류의 쪽을 읽는 작업(Python)
 ├── infra/ai-node        AI 노드 설정(Ansible)
-└── config/              위 둘이 읽는 계약
+└── config/              문서를 읽는 Foundation 의 레인과 AI 노드가 읽는 계약
 ```
 
 - 읽은 것을 표에 싣는 것은 Foundation 의 레인이다

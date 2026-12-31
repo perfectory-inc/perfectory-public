@@ -1,5 +1,5 @@
-"""Text with positions from the documents foundation hands over.
+"""What the documents foundation hands over say, and which of their pages may be shown.
 
-The contract is `config/document-extraction.contract.json`; this package reads it and writes
-only the `outputs` it names.
+`area_run` reads the industrial complexes' notices, `paper_check` the papers of a sale. Each takes a plan file
+and writes the lines its lane loads.
 """
