@@ -1,0 +1,25 @@
+# What one question costs the data API, by route, on synthetic files of the nation's size. This branch is not landed.
+name: data-api-ask
+on:
+  push:
+    branches: [w/t1-cpu-per-request]
+permissions:
+  contents: read
+concurrency:
+  group: data-api-ask
+  cancel-in-progress: true
+jobs:
+  ask:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 50
+      - run: df -h / /mnt; free -g; nproc; lscpu | grep -E 'Model name|MHz'
+      - run: bash measure/data-api/edge.sh "$RUNNER_TEMP/edge"
+      - run: python3 -m pip install --quiet --break-system-packages duckdb==2.0.0
+      - run: python3 measure/data-api/nation.py "$RUNNER_TEMP/nation"
+      - run: ls -l "$RUNNER_TEMP/nation"; df -h /
+      - run: python3 measure/data-api/ask.py "$RUNNER_TEMP/nation"
