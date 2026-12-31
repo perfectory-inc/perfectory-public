@@ -6,9 +6,11 @@ WITH owner AS (
     coalesce(regexp_matches(collective_building_serial_no, '^0*$'), true) AS of_land,
     ownership_kind_name(ownership_kind_code, ownership_kind_name) AS name,
     coalesce(source_row_count, 1)::BIGINT AS people,
+    ownership_changed_on,
+    day_of(ownership_changed_on) AS changed_on,
     -- 빈 까닭은 같은 날의 적힌 까닭에 진다. NULL 이면 이긴다.
-    CASE WHEN ownership_changed_on IS NOT NULL THEN
-      {'changed_on': ownership_changed_on, 'reason': coalesce(ownership_change_reason, '')}
+    CASE WHEN changed_on IS NOT NULL THEN
+      {'changed_on': changed_on, 'reason': coalesce(ownership_change_reason, '')}
     END AS change
   FROM owners
 ),
@@ -59,8 +61,15 @@ SELECT
   END AS latest_change,
   unit_owner_kinds,
   unit_owner_total,
-  false AS other_source
+  false AS other_source,
+  unread
 FROM owned
+LEFT JOIN (
+  SELECT place_id, list(if_unread('latest_change.changed_on', ownership_changed_on, changed_on)) AS unread
+  FROM owner
+  WHERE changed_on IS NULL
+  GROUP BY place_id
+) USING (place_id)
 UNION ALL BY NAME
 SELECT
   place_id,
