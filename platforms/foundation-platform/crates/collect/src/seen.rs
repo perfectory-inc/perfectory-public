@@ -128,10 +128,12 @@ impl Seen {
         .fetch_all(ledger)
         .await
         .with_context(|| format!("failed to read what Bronze holds of {source}"))?;
+        let (all, mut counted) = (held.len(), 0_usize);
         for (key, item, sha256, run, at, landed) in held {
             if landed && !anew {
                 continue;
             }
+            counted += 1;
             let object = storage
                 .read_object_bytes(&key)
                 .await
@@ -163,6 +165,7 @@ impl Seen {
             seen.give(&item, &sha256, at);
             seen.last_landed = Some((item, at));
         }
+        println!("collect.seen {source}: {counted} of {all} landed files read back");
         // Said once all of them are counted: a run killed before counts them again.
         if let (true, Some(at)) = (anew, seen.last_landed_at()) {
             seen.note(COUNTED_BY, &version, at).await?;

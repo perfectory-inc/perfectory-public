@@ -213,6 +213,43 @@ async fn an_object_closes_at_the_first_group_boundary_after_its_interval_and_nev
     assert_eq!(read(dir.path(), &objects[0]), old_text_helper(&search));
 }
 
+/// A case's 사건상세 says its other documents were asked: a run killed part way must not leave it without theirs.
+#[tokio::test]
+async fn objects_that_belong_together_close_together_in_their_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = FileObjectStorage::new(dir.path()).unwrap();
+    let uow = RecordingLedger::default();
+    let writer = |name: &'static str, close_after| {
+        JsonLinesWriter::closing_after(
+            lane(move |n| format!("{name}-{n}"), no_params, false),
+            Target::of(Some((&uow, &storage)), dir.path()),
+            close_after,
+        )
+    };
+    let day = Duration::from_secs(86_400);
+    let mut writers = [
+        writer("first", day),
+        writer("second", day),
+        writer("last", Duration::ZERO),
+    ];
+    let (some, none) = (vec!["{}"], Vec::new());
+    let early = [some.clone(), some.clone(), none.clone()];
+    JsonLinesWriter::push_together(&mut writers, &early)
+        .await
+        .unwrap();
+    assert!(uow.objects().unwrap().is_empty(), "none is due");
+    // The last is due as soon as it holds a line, and takes with it what the others hold.
+    JsonLinesWriter::push_together(&mut writers, &[none.clone(), none, some])
+        .await
+        .unwrap();
+    let objects = uow.objects().unwrap();
+    let names: Vec<_> = objects
+        .iter()
+        .filter_map(|object| object.object_key.as_str().rsplit('/').next())
+        .collect();
+    assert_eq!(names, ["first-0.gz", "second-0.gz", "last-0.gz"]);
+}
+
 #[tokio::test]
 async fn a_line_that_holds_a_newline_is_refused() {
     let dir = tempfile::tempdir().unwrap();
