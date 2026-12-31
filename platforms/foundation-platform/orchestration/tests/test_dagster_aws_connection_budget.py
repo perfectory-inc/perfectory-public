@@ -89,8 +89,9 @@ class EveryLoginInOneBudget(unittest.TestCase):
             self.assertIn(f'{{ name = "{variable}", value = tostring(local.contract.database.connection_budget.clients.'
                           f'{name}.per_task) }}', (PLATFORM / "infra" / "aws" / stack).read_text(encoding="utf-8"), name)
         # A service made of the module has the pool its folder says, which its budget reads.
-        self.assertEqual((PLATFORM / "infra" / "service" / "main.tf").read_text(encoding="utf-8")
-                         .count("= tostring(var.service.database.connections)"), 2, "a program of the shell's and a Next server")
+        self.assertIn('{ for database in lookup(var.service, "database", null)[*] : (var.next ? "DB_POOL_MAX" : '
+                      '"${local.prefix}DB_MAX_CONNECTIONS") => tostring(database.connections) }',
+                      (PLATFORM / "infra" / "service" / "main.tf").read_text(encoding="utf-8"))
         # A client counted at one task runs as one: no autoscaling entry gives it more.
         platform = load()[1].contract()
         for name in ("member_api", "staff"):

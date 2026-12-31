@@ -10,14 +10,15 @@ variable "name" {
 }
 
 variable "service" {
-  description = "Its service.json."
-  type = object({
-    command  = optional(list(string)) # none: the image's own
-    port     = number
-    size     = object({ cpu = number, memory = number })
-    scaling  = object({ min_tasks = number })
-    database = optional(object({ connections = number })) # none: it asks none
-  })
+  description = "Its service.json, whole: {port, size, scaling (the platform's autoscaling reads the rest of it), command: none is the image's own, database: none is a service that asks none, and *_reason}."
+  type        = any # an object type would drop a key it does not know without a word, and the plan would go on without it
+
+  validation {
+    condition = alltrue(flatten([for key, value in var.service : [
+      contains(local.known, key), [for inner in try(keys(value), []) : contains(local.known, "${key}.${inner}")]
+    ]]))
+    error_message = "This service.json has a key no one reads. The keys are ${join(", ", local.known)}."
+  }
 }
 
 variable "group_description" {
@@ -123,6 +124,8 @@ variable "platform" {
 }
 
 locals {
+  known = ["command", "port", "size", "size.cpu", "size.memory", "size_reason", "scaling", "scaling.min_tasks", "scaling.max_tasks",
+  "scaling.cpu_target_percent", "scaling.memory_target_percent", "scaling_reason", "database", "database.connections"]
   full_name = "${var.platform.project}-${var.name}"
   container = var.next ? "web" : "api"
   prefix    = var.next ? "FOUNDATION_PLATFORM_" : "FOUNDATION_PLATFORM_${upper(replace(var.name, "-", "_"))}_"
@@ -131,7 +134,7 @@ locals {
     { for called, url in var.calls : "${local.prefix}${upper(replace(called, "-", "_"))}_URL" => url },
     var.next ? tomap({ HOSTNAME = "127.0.0.1", PORT = tostring(var.service.port) }) : tomap({ "${local.prefix}LISTEN" = "0.0.0.0:${var.service.port}" }),
     { for database in var.database[*] : (var.next ? "DATABASE_URL" : "${local.prefix}DATABASE_URL") => database.url },
-    { for database in var.service.database[*] : (var.next ? "DB_POOL_MAX" : "${local.prefix}DB_MAX_CONNECTIONS") => tostring(database.connections) },
+    { for database in lookup(var.service, "database", null)[*] : (var.next ? "DB_POOL_MAX" : "${local.prefix}DB_MAX_CONNECTIONS") => tostring(database.connections) },
   )
   # The password reaches sqlx and pg as PGPASSWORD: the URL names none.
   secrets = merge(var.secrets, { for database in var.database[*] : "PGPASSWORD" => database.password })
@@ -241,7 +244,7 @@ resource "aws_ecs_task_definition" "this" {
       name             = local.container
       image            = var.image
       essential        = true
-      command          = var.service.command
+      command          = lookup(var.service, "command", null)
       environment      = [for name, value in local.environment : { name = name, value = value }]
       secrets          = [for name, from in local.secrets : { name = name, valueFrom = from }]
       healthCheck      = merge(var.platform.health_check, { command = var.health, startPeriod = var.next ? 30 : 15 })
