@@ -325,7 +325,7 @@ class Run(unittest.TestCase):
             self.collect(Store(), vendor=Vendor({"refused": "no write prefix"}))
 
 
-TABLE_LANE = "media_reconcile"
+TABLE_LANE = "court_auction_silver"
 DECLARATION = {"tables": ["silver.t"], "lanes": {TABLE_LANE: {"select": ["silver.t"]}}}
 CATALOG = {"name": "perfectory-lakekeeper-prod"}
 CLIENT = {"client_id": "c", "client_secret": "s", "token_uri": "https://issuer/oauth2/token",

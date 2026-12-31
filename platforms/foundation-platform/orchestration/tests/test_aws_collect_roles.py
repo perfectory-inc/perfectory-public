@@ -281,10 +281,8 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             self.assertNotIn("read_tables", lane, f"{name}: a lane's tables are its catalog grants")
             # Every reader of the parcel source contract lays the accepted editions over it (W121).
             for prefix in lane.get("read_prefixes", []):
-                # The media reconciler lists the shared media store it holds the indexes against; the customer photo
-                # copy reads the confirmed listing photos.
+                # The customer photo copy reads the confirmed listing photos.
                 self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned or prefix in reads
-                                or (prefix in MEDIA and name == "media_reconcile")
                                 # The notices' reader and the check of the sales' papers open the stored files.
                                 or (prefix == MEDIA_FORMS["received"].split("{sha256}")[0]
                                     and name in ("complex_document_facts", "media_paper_check"))
