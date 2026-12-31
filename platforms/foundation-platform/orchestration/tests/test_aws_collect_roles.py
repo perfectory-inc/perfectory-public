@@ -105,21 +105,30 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertEqual({sid: statement["actions"] for sid, statement in statements("data.aws_iam_policy_document.lane_tables").items()},
                          {"ReadWhatItSelects": ["glue:GetCatalog", "glue:GetDatabase", "glue:GetTable"], "ReadTheTablesFiles": ["s3:GetObject"]})
         # Those of a lane that writes a table.
-        own = {dynamic["content"][0]["sid"]: dynamic for dynamic in document["dynamic"]["statement"]}
-        self.assertEqual({sid: dynamic["content"][0]["actions"] for sid, dynamic in own.items()}, {
-            "MoveWhatItWrites": ["glue:GetTable", "glue:UpdateTable"], "AddFilesToItsOwn": ["s3:AbortMultipartUpload", "s3:PutObject"]})
-        for sid, dynamic in own.items():
-            self.assertIn("statement.value", references(dynamic["content"][0]["resources"]), sid)
-            self.assertIn("local.lane_changes", references(dynamic["for_each"]), sid)
-        # Every lane's are the declaration's word, as at the Lakekeeper catalog, and its role alone takes them.
+        [moves] = document["dynamic"]["statement"]
+        [content] = moves["content"]
+        self.assertEqual((content["sid"], content["actions"]), ("MoveWhatItWrites", ["glue:GetTable", "glue:UpdateTable"]))
+        self.assertIn("statement.value", references(content["resources"]))
+        self.assertIn("local.lane_changes_named", references(moves["for_each"]))
+        [files] = statements("data.aws_iam_policy_document.lane_files").values()
+        self.assertEqual((files["sid"], files["actions"]), ("AddFilesToItsOwn", ["s3:AbortMultipartUpload", "s3:PutObject"]))
+        self.assertIn("local.lane_folders", references(body("data.aws_iam_policy_document.lane_files")["for_each"]))
+        # Every lane's are the declaration's word, as at the Lakekeeper catalog.
         self.assertEqual(references(document["for_each"]), ["local.lakekeeper_lanes"])
         rights = {right for grants in collect_lane.lakekeeper_declaration()["lanes"].values() for right in grants}
         spoken = str(document) + str(body("local.lane_changes"))
         self.assertEqual({right for right in rights if f".{right}, []" not in spoken}, set(), "a right no role is given")
-        taken = body("data.aws_iam_policy_document.lane")["source_policy_documents"]
-        self.assertIn("data.aws_iam_policy_document.lane_work", references(taken))
-        self.assertIn("data.aws_iam_policy_document.lane_tables", references(taken))
-        self.assertIn("if id == each.key", taken)
+
+    def test_both_roles_a_lane_has_take_its_own_tables_rights(self) -> None:
+        self.assertEqual(body("aws_iam_policy.lane_tables")["for_each"], "${data.aws_iam_policy_document.lane_tables}")
+        for role, attachment in (("lane", "lane_tables"), ("task_lane", "task_lane_tables")):
+            taken = body(f"data.aws_iam_policy_document.{role}")["source_policy_documents"]
+            self.assertIn("data.aws_iam_policy_document.lane_work", references(taken))
+            self.assertIn("data.aws_iam_policy_document.lane_files", references(taken))
+            self.assertIn("if id == each.key", taken)
+            given = body(f"aws_iam_role_policy_attachment.{attachment}")
+            self.assertIn(f"aws_iam_role.{role}", str(given["role"]) + str(given["for_each"]))
+            self.assertIn(given["policy_arn"], ("${each.value.arn}", "${aws_iam_policy.lane_tables[each.key].arn}"))
 
     def test_a_folder_of_an_older_name_is_a_declared_table_s(self) -> None:
         declared = {table.removesuffix("__current") for table in collect_lane.lakekeeper_declaration()["tables"]}
