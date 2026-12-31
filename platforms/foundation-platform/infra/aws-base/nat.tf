@@ -30,14 +30,14 @@ module "nat" {
   source    = "./fck-nat"
   providers = { aws = aws.shared }
 
-  name                     = "${local.project}-nat"
-  vpc_id                   = aws_vpc.platform.id
-  subnet_id                = aws_subnet.public[local.egress.nat.zone].id
-  ha_mode                  = true
-  instance_type            = local.egress.nat.instance_type
-  ami_id                   = data.aws_ami.nat.id
-  eip_allocation_ids       = [aws_eip.nat.allocation_id]
-  update_route_tables      = true
+  name                = "${local.project}-nat"
+  vpc_id              = aws_vpc.platform.id
+  subnet_id           = aws_subnet.public[local.egress.nat.zone].id
+  ha_mode             = true
+  instance_type       = local.egress.nat.instance_type
+  ami_id              = data.aws_ami.nat.id
+  eip_allocation_ids  = [aws_eip.nat.allocation_id]
+  update_route_tables = true
   # A change of the launch template (the type, the AMI, the ENI a new zone makes) replaces the instance by the group's
   # instance refresh, the module's own rollout (min healthy 0: the ENI is freed before the new instance takes it), not
   # at the next failure (W147: c6gn.medium in 2a to c6g.medium in 2c).

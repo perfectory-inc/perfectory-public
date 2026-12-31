@@ -861,6 +861,10 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
         with mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "work_root", return_value=scratch(self)), \
                 redirect_stdout(io.StringIO()):
             self.assertTrue(module.validate_every_stack(edge_only=True))
+        with mock.patch.object(module, "tofu", side_effect=lambda _d, _e, command, *_a, **_k: int(command == "fmt")), \
+                mock.patch.object(module, "work_root", return_value=scratch(self)), redirect_stdout(io.StringIO()):
+            self.assertFalse(module.validate_every_stack(edge_only=True))
+        self.assertIn(("infra", "fmt"), calls)
         self.assertIn(("infra/identity-zitadel", "validate"), calls)
         self.assertIn(("infra/identity-zitadel", "test"), calls)
         self.assertNotIn(("infra/aws", "validate"), calls)
@@ -952,7 +956,7 @@ class TheSnapshotBeforeAnApply(unittest.TestCase):
             built.setdefault(command.value, set()).add(ast.unparse(inputs))
         self.assertEqual(built, {"init": {"inputs", "None"}, "plan": {"inputs"},
                                  "force-unlock": {"inputs"}, "show": {"inputs"}, "apply": {"inputs"},
-                                 "output": {"inputs"}, "validate": {"None"},
+                                 "output": {"inputs"}, "fmt": {"None"}, "validate": {"None"},
                                  "test": {"None"}})
         binary = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call)
                   and isinstance(node.func, ast.Name) and node.func.id == "tofu_binary"]

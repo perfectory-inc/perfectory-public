@@ -814,11 +814,11 @@ def tofu_args(command: str, *args: str, inputs: pathlib.Path | None) -> list[str
     (internal/backend/local/backend_local.go). Each command built without them failed once: `state list` on the
     Lakekeeper dev rig's backend key (2026-12-02 05:00Z), `show` (#1948) and `apply` (#1956, W123l) of the encrypted edge
     stacks. So no call names its own -var-file: `inputs` is the plan's variables file, and None only for the
-    no-backend validation and its mocked tests (validate_every_stack), which read no state. test_aws_stack_script
+    form check, the no-backend validation and its mocked tests (validate_every_stack), which read no state. test_aws_stack_script
     enumerates every call."""
     words = command.split()
     if inputs is None:
-        if not (words in (["validate"], ["test"]) or (words == ["init"] and "-backend=false" in args)):
+        if not (words in (["fmt"], ["validate"], ["test"]) or (words == ["init"] and "-backend=false" in args)):
             raise ValueError(f"tofu {command} reads the stack's state or plan: it needs the stack's variables")
         return [tofu_binary(), *words, *args]
     return [tofu_binary(), *words, f"-var-file={inputs}", *args]
@@ -1227,11 +1227,13 @@ def task_roots() -> list[str]:
 
 
 def validate_every_stack(edge_only: bool = False) -> bool:
-    """`tofu validate` of every stack directory (or only the edge stacks') and every task root, with no backend and no
-    credentials; then `tofu test` where a root has tests (tests/*.tftest.hcl, mocked providers): validate cannot
+    """`tofu fmt -check` of every file; `tofu validate` of every stack directory (or only the edge stacks') and every
+    task root, with no backend and no credentials; then `tofu test` where a root has tests (tests/*.tftest.hcl, mocked providers): validate cannot
     evaluate what depends on a provider's answer (aws-apply 48532733225, W130c: "string" + "string" in a local of
     infra/identity-zitadel passed validate and failed in the task)."""
-    ok = True
+    ok = tofu(PLATFORM / "infra", dict(os.environ), "fmt", "-check", "-diff", "-recursive", "-no-color", inputs=None) == 0
+    if not ok:
+        print("FAIL aws-stack: run `tofu fmt -recursive` in infra/ (the difference is above)", file=sys.stderr, flush=True)
     chosen = [stack["dir"] for stack in stacks(contract()).values() if stack.get("edge") or not edge_only]
     for directory in dict.fromkeys([*chosen, *task_roots()]):
         env = dict(os.environ, TF_DATA_DIR=str(work_root() / "validate" / directory.replace("/", "-")), TF_INPUT="0",
