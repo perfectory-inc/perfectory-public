@@ -390,6 +390,7 @@ describe("ending sessions", () => {
     expect((await leave({})).status).toBe(403);
     const out = await leave(csrf);
     expect(out.headers.getSetCookie()).toEqual([expect.stringMatching(/^__Host-session=; .*Max-Age=0/)]);
+    expect(out.headers.get("clear-site-data")).toBe('"cache"');
     expect(await out.json()).toEqual({ end_session_url: null });
     expect(issuer.ended).toEqual([PERSON]);
     expect((await whoami()).status).toBe(401);
