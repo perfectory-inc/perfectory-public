@@ -1001,12 +1001,13 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         for _, text in prod_check.TRAINING_MUTATIONS.values():
             self.assertEqual(len(re.findall(r"\bmutation\b", text)), 1)
 
-    def test_launch_run_asks_a_bake_to_verify_the_sido_it_names(self):
-        # The launch check (thread 6, 2026-12-19): the run's tag the bake lane reads as VERIFY_SIDO.
-        _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28"})
-        self.assertIn({"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": "28"},
-                      sent[-1]["variables"]["params"]["executionMetadata"]["tags"])
-        for verify in ("2", "28,11", 28):
+    def test_launch_run_asks_a_lane_to_verify_the_area_it_names(self):
+        # The launch check: the run's tag the lane reads as VERIFY_SIDO. One 시군구 is a smaller check of the same kind.
+        for verify in ("28", "28110"):
+            _, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": verify})
+            self.assertIn({"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": verify},
+                          sent[-1]["variables"]["params"]["executionMetadata"]["tags"])
+        for verify in ("2", "281", "2811", "281100", "28,11", 28):
             code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": verify})
             self.assertEqual(code, prod_check.REFUSED, verify)
             self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
@@ -1041,66 +1042,6 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual([tag in payload["variables"]["params"]["executionMetadata"]["tags"]
                               for payload in sent if payload["query"] == prod_check.LAUNCH_MUTATION], tagged)
 
-    def test_a_bake_is_launched_here_only_to_verify(self):
-        # A bake starts by its inputs: a launch of it here must name the 시도 it verifies.
-        platform = json.loads(json.dumps(CONTRACT))
-        platform["collect"]["lanes"]["lineage_stewardship"]["command"] = prod_check.collect_lane.BAKE_COMMAND
-        code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"}, platform=platform)
-        self.assertEqual(code, prod_check.REFUSED)
-        self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent])
-        code, _, _ = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28"},
-                                 platform=platform)
-        self.assertEqual(code, 0)
-        # One 시군구 is a smaller check of the same kind; anything else is no area.
-        code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": "28110"},
-                                    platform=platform)
-        self.assertEqual(code, 0)
-        self.assertIn({"key": prod_check.collect_lane.VERIFY_SIDO_TAG, "value": "28110"},
-                      sent[-1]["variables"]["params"]["executionMetadata"]["tags"])
-        for area in ("281", "2811", "281100"):
-            self.assertEqual(self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "verify_sido": area},
-                                         platform=platform)[0], prod_check.REFUSED, area)
-
-    def test_a_bake_whose_entry_says_so_is_started_whole(self):
-        lane, forced = "by_pnu_court_auction_bake", prod_check.collect_lane.FULL_BAKE_REASON_TAG
-        platform = json.loads(json.dumps(CONTRACT))
-        platform["checks"]["launch"]["lanes"][lane] = {"scope": "whole", "bakes": True, "max_cost_usd": 0.03, "approved": "x"}
-        for given, tag in (({}, "a new generation"), ({"verify_sido": "36"}, None)):
-            code, _, sent = self.launch({"lane": lane, "reason": "a new generation", **given}, platform=platform,
-                                        jobs=(f"{lane}_job",))
-            self.assertEqual(code, 0, given)
-            tags = {each["key"]: each["value"] for each in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
-            self.assertEqual(tags.get(forced), tag, given)
-        # One whose entry does not is verified alone, as before.
-        del platform["checks"]["launch"]["lanes"][lane]["bakes"]
-        code, _, sent = self.launch({"lane": lane, "reason": "x"}, platform=platform, jobs=(f"{lane}_job",))
-        self.assertEqual((code, sent), (prod_check.REFUSED, []))
-
-    def test_a_by_pnu_lane_is_rolled_back_only_to_a_state_its_dry_run_named(self):
-        # Any bake lane, listed or not; a dry run unless told otherwise.
-        lane, key = "by_pnu_parcel_energy_bake", "serving/parcels/energy/by-pnu/manifest-history/x.json"
-        back = prod_check.by_pnu_rollback
-        self.assertNotIn(lane, CHECKS["launch"]["lanes"])
-        args = {"lane": lane, "job": "rollback", "reason": "bad publish"}
-        spent = [{"runId": "r7", "jobName": f"{lane}_rollback", "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": []}]
-        for given, config in (({"to": "previous"}, {"to": "previous", "dry_run": True}),
-                              ({"to": key, "dry_run": False}, {"to": key, "dry_run": False}),
-                              ({"to": "release", "dry_run": False}, {"to": "release", "dry_run": False})):
-            code, _, sent = self.launch({**args, **given}, today=spent, jobs=(f"{lane}_rollback",))
-            self.assertEqual(code, 0, given)
-            params = sent[-1]["variables"]["params"]
-            self.assertEqual(params["selector"]["jobName"], f"{lane}_rollback")
-            self.assertEqual(params["runConfigData"], {"ops": {f"{lane}_roll_back": {"config": {**config, "reason": "bad publish"}}}})
-            tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
-            self.assertEqual((tags["dagster/max_retries"], tags["ecs/task_overrides"]), ("0", f"role of {lane}_rollback"))
-            self.assertIn("dagster/max_runtime", tags)
-        for refused in ({}, {"to": ""}, {"to": "previous", "dry_run": False}, {"to": key, "dry_run": "no"},
-                        {"to": key, "sido": "28"}, {"to": key, "verify_sido": "28"},
-                        {"to": key, "lane": "lineage_stewardship"}, {"to": key, "job": "job", "lane": "by_pnu_parcel_bake"}):
-            code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_rollback",))
-            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
-        self.assertEqual(back.launch_entry(lane, {"job": "job"}, CONTRACT), None)
-
     def test_a_lane_s_readers_are_taken_back_by_a_run_with_that_lane_s_role(self):
         lane, job = "gold_place_id_versions_build", prod_check.table_release.JOB
         args = {"lane": lane, "job": "release", "to": "before", "reason": "a wrong edition"}
@@ -1123,21 +1064,6 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, sent = self.launch({**args, **refused}, **jobs)
             self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
 
-    def test_the_edition_file_is_written_by_hand_only_by_its_lane_and_only_to_what_a_dry_run_named(self):
-        lane = CONTRACT["collect"]["serving_edition_lane"]
-        args = {"lane": lane, "job": "rollback", "reason": "the switch was wrong"}
-        for given in ({"to": "first_edition"}, {"to": "first_edition", "dry_run": False}, {"to": "previous_edition"},
-                      {"to": "209912-123", "dry_run": False}, {"to": "release_edition", "dry_run": False}):
-            code, _, sent = self.launch({**args, **given}, jobs=(f"{lane}_rollback",))
-            self.assertEqual(code, 0, given)
-            self.assertEqual(sent[-1]["variables"]["params"]["runConfigData"],
-                             {"ops": {f"{lane}_roll_back": {"config": {"dry_run": True, **given, "reason": "the switch was wrong"}}}})
-        for refused in ({"to": "previous_edition", "dry_run": False}, {"to": "first_edition", "lane": "by_pnu_building_bake"},
-                        {"to": "209912-123", "lane": "by_pnu_building_bake"},
-                        {"to": "release_edition", "lane": "by_pnu_building_bake"}):
-            code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_rollback", "by_pnu_building_bake_rollback"))
-            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
-
     def test_one_prefix_of_a_tile_lane_is_baked_twice_in_a_day(self):
         # Coordinator 2026-12-25: the second bake of the same rows must bake nothing, so the day's limit does not count it.
         for lane, prefix in (("parcel_tile_bake", "36"), ("zoning_tile_bake", "UQ99"), ("admin_tile_bake", "all")):
@@ -1155,21 +1081,6 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                             {"job": "address"}, {"lane": "lineage_stewardship"}):
                 code, _, sent = self.launch({**args, **refused}, jobs=(job, f"{lane}_address"))
                 self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
-
-    def test_one_sido_of_a_bake_is_baked_and_not_published(self):
-        lane = "by_pnu_unit_price_bake"
-        args = {"lane": lane, "prefix": "36", "reason": "its first bake here"}
-        code, _, sent = self.launch(args, jobs=(f"{lane}_job",))
-        self.assertEqual(code, 0)
-        tags = {tag["key"]: tag["value"] for tag in sent[-1]["variables"]["params"]["executionMetadata"]["tags"]}
-        self.assertEqual(prod_check.collect_lane.attended_environment({"env_prefix": "X"}, tags),
-                         {"X_FORCE_FULL_REASON": "its first bake here", "X_PREFIXES": "36"})
-        self.assertEqual(tags["dagster/max_runtime"], str(prod_check.collect_lane.run_seconds(CONTRACT, lane, 0.1)))
-        # Without a 시도, or with anything that would bake more, it is not launched here.
-        for refused in ({"prefix": ""}, {"prefix": "36,11"}, {"prefix": "36110"}, {"prefix": 36}, {"approved": True},
-                        {"verify_sido": "36"}, {"job": "job"}, {"lane": "gold_place_id_versions_build"}):
-            code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_job",))
-            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
 
     def test_a_lane_by_edition_is_launched_step_by_step(self):
         lane = "silver_refresh_real_estate_broker_office"
@@ -1265,7 +1176,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         # (checks.acceptance), the lanes checks.launch.lanes does not name only once the owner approved it.
         platform = json.loads(json.dumps(CONTRACT))
         verifying = next(entry for entry in platform["collect"]["lanes"].values()
-                         if entry.get("command") == prod_check.collect_lane.BAKE_COMMAND)
+                         if entry.get("command") in prod_check.collect_lane.VERIFYING_COMMANDS)
         platform["collect"]["lanes"]["other"] = verifying
         sido = platform["checks"]["acceptance"]["sido"]
         args = {"lane": "other", "reason": "launch check", "verify_sido": sido}
@@ -1418,14 +1329,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertNotIn(prod_check.LAUNCH_MUTATION, [payload["query"] for payload in sent], rows)
 
     def test_a_rehearsal_which_commits_nothing_has_three_runs_a_day(self):
-        job = "gold_building_profile_versions_build_rehearsal"
+        job = "gold_search_name_versions_build_rehearsal"
         platform = json.loads(json.dumps(CONTRACT))
-        platform["checks"]["launch"]["lanes"]["gold_building_profile_versions_build"] = {
+        platform["checks"]["launch"]["lanes"]["gold_search_name_versions_build"] = {
             "scope": "whole", "jobs": ["rehearsal"], "max_cost_usd": 0.1, "approved": "synthetic"}
         for before, launched in ((2, True), (3, False)):
             today = [{"runId": f"r{n}", "jobName": job, "status": "SUCCESS", "startTime": 1.0, "endTime": 2.0, "tags": []}
                      for n in range(before)]
-            code, _, sent = self.launch({"lane": "gold_building_profile_versions_build", "job": "rehearsal", "approved": True,
+            code, _, sent = self.launch({"lane": "gold_search_name_versions_build", "job": "rehearsal", "approved": True,
                                          "reason": "compare"}, today=today, jobs=[job], platform=platform)
             self.assertEqual(code == 0, launched, before)
             self.assertEqual(prod_check.LAUNCH_MUTATION in [payload["query"] for payload in sent], launched, before)
@@ -1531,10 +1442,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(entry["scope"] == "partition", cut, lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
-                self.assertLessEqual(set(entry), {"scope", "one_sido", "max_cost_usd", "approved", "jobs", "per_day", "tables",
-                                                  "bakes"}, lane)
-                if "bakes" in entry:
-                    self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], prod_check.collect_lane.BAKE_COMMAND, lane)
+                self.assertLessEqual(set(entry), {"scope", "one_sido", "max_cost_usd", "approved", "jobs", "per_day", "tables"}, lane)
                 if "tables" in entry:  # only a lane whose command reads the selection runs some of its tables
                     self.assertTrue(CONTRACT["collect"]["lanes"][lane]["selects_tables"], lane)
                     self.assertLessEqual(set(entry["tables"]), set(prod_check.collect_lane.judged_tables(

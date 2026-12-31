@@ -2,17 +2,13 @@
 //! connection contract is, from the bytes compiled in.
 //!
 //! A registered subject's document names its subject and major in `schema_version`
-//! (`<subject>.v<major>`) and its revision in `schema_revision`; the strings documents were served
-//! under before the registry stay readable as the revision's `aliases`. A subject keeps one revision,
-//! the one its producer writes. Every reader here (the bake's
-//! patch decision, the serving monitor, the manifest record, the gateway ask before a new major)
-//! takes the subject and the major from this file and nothing else, so a revision of the same major
-//! changes no reader. `scripts/schema_registry.py check` holds the file to its rules (a change is
+//! (`<subject>.v<major>`) and its revision in `schema_revision`. A subject keeps one revision, the
+//! one its producer writes, and a producer here takes them from this file and nothing else.
+//! `scripts/schema_registry.py check` holds the file to its rules (a change is
 //! the next revision, FULL compatible within the major); this module trusts what that check passed.
 
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::sync::OnceLock;
 
-use anyhow::Context;
 use serde::Deserialize;
 
 const REGISTRY: &str = include_str!("../../../../contracts/schema-registry/registry.json");
@@ -34,64 +30,29 @@ pub struct Subject {
     revision: Revision,
 }
 
-/// Who writes the subject's documents: a by-PNU lane, or a serving surface that is a top-level block
-/// of the connection contract (the industrial-complex documents).
+/// Who writes the subject's documents: here a serving surface, which is a top-level block of the
+/// connection contract (the industrial-complex documents).
 #[derive(Debug, Deserialize)]
 struct Owner {
-    lane: Option<String>,
     surface: Option<String>,
-    /// The part of the lane's documents the subject is the schema of (the building pages), when it
-    /// is not the documents themselves.
-    part: Option<String>,
 }
 
 /// The revision of a subject its producer writes.
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct Revision {
-    pub major: u32,
-    pub revision: u32,
-    /// What its documents carry in `schema_version`.
-    pub schema_version: String,
-    /// Served before the registry under its own string, which stays an alias of its major.
+#[derive(Debug, Deserialize)]
+struct Revision {
+    major: u32,
+    revision: u32,
+    /// Served before the registry under its own string.
     #[serde(default)]
-    pub legacy: bool,
-    /// The other strings of the major that stored documents were served under before the registry.
-    #[serde(default)]
-    pub aliases: Vec<String>,
+    legacy: bool,
 }
 
 impl Subject {
-    /// The revision the producer writes, the subject's only one.
-    #[must_use]
-    pub const fn current(&self) -> &Revision {
-        &self.revision
-    }
-
-    /// Every `schema_version` a document of the subject may carry: `<subject>.v<major>`, the string
-    /// the producer writes, then the aliases documents were served under before the registry.
-    #[must_use]
-    pub fn wire_versions(&self) -> Vec<String> {
-        let mut found = vec![format!("{}.v{}", self.subject, self.major)];
-        for string in std::iter::once(&self.revision.schema_version).chain(&self.revision.aliases) {
-            if !found.contains(string) {
-                found.push(string.clone());
-            }
-        }
-        found
-    }
-
-    /// Whether a `schema_version` is one of this subject's.
-    #[must_use]
-    pub fn reads(&self, schema_version: &str) -> bool {
-        self.wire_versions().iter().any(|v| v == schema_version)
-    }
-
     /// What the producer writes in `schema_revision`: the current revision, once it is one the
     /// registry made (a legacy revision's documents never carried the field).
     #[must_use]
     pub fn written_revision(&self) -> Option<u32> {
-        let current = self.current();
-        (!current.legacy).then_some(current.revision)
+        (!self.revision.legacy).then_some(self.revision.revision)
     }
 }
 
@@ -123,91 +84,6 @@ fn registry() -> anyhow::Result<&'static Registry> {
         .map_err(|error| anyhow::anyhow!("{error}"))
 }
 
-/// The subject of a by-PNU lane's documents, when the registry lists one.
-///
-/// # Errors
-/// Returns an error when the registry cannot be read.
-pub fn subject_of_lane(lane: &str) -> anyhow::Result<Option<&'static Subject>> {
-    Ok(registry()?.subjects.iter().find(|subject| {
-        subject.owner.lane.as_deref() == Some(lane) && subject.owner.part.is_none()
-    }))
-}
-
-/// The JSON Schema of `lane`'s documents at its subject's current revision, as the registry's file
-/// holds it (compiled in by `scripts/schema_registry.py generate`); `None` for a lane the registry
-/// does not list.
-#[must_use]
-pub fn lane_document_schema(lane: &str) -> Option<&'static str> {
-    crate::host_document_schemas::LANE_DOCUMENT_SCHEMAS
-        .iter()
-        .find(|(name, _)| *name == lane)
-        .map(|(_, schema)| *schema)
-}
-
-/// Whether `lane`'s document schema declares the top-level `field`; no for a lane the registry does
-/// not list.
-///
-/// # Errors
-/// Returns an error when the lane's schema is not JSON.
-pub fn lane_document_declares(lane: &str, field: &str) -> anyhow::Result<bool> {
-    let Some(schema) = lane_document_schema(lane) else {
-        return Ok(false);
-    };
-    let schema: serde_json::Value = serde_json::from_str(schema)
-        .with_context(|| format!("the {lane} lane's schema is not JSON"))?;
-    Ok(schema["properties"].get(field).is_some())
-}
-
-/// Holds one rendered document of `lane` to the JSON Schema of its subject's current revision: every
-/// document the bake renders passes here before it is written, so a document the registry does not
-/// promise fails the run with its key. A lane the registry lists no document schema for (the
-/// building lane) is not held.
-///
-/// # Errors
-/// Refuses a document that is not JSON or that the schema refuses, naming `key`, the first refusal
-/// and where it is; or a lane schema that does not compile.
-pub fn hold_lane_document(lane: &str, key: &str, document: &[u8]) -> anyhow::Result<()> {
-    let Some(validator) = lane_validators()?.get(lane) else {
-        return Ok(());
-    };
-    let value: serde_json::Value = serde_json::from_slice(document)
-        .with_context(|| format!("{lane} {key}: the document is not JSON"))?;
-    // The first refusal, as text, before `value` goes: a refusal borrows the value it is about.
-    let refused = validator
-        .iter_errors(&value)
-        .next()
-        .map(|error| format!("{error} at {}", error.instance_path()));
-    refused.map_or(Ok(()), |why| {
-        Err(anyhow::anyhow!(
-            "{lane} {key}: the document is not what its schema promises: {why}"
-        ))
-    })
-}
-
-/// Each listed lane's validator, compiled once from the schemas the release compiled in.
-fn lane_validators() -> anyhow::Result<&'static BTreeMap<&'static str, jsonschema::Validator>> {
-    static COMPILED: OnceLock<Result<BTreeMap<&'static str, jsonschema::Validator>, String>> =
-        OnceLock::new();
-    COMPILED
-        .get_or_init(|| {
-            crate::host_document_schemas::LANE_DOCUMENT_SCHEMAS
-                .iter()
-                .map(|(lane, text)| {
-                    let schema: serde_json::Value =
-                        serde_json::from_str(text).map_err(|error| {
-                            format!("the {lane} lane's schema is not JSON: {error}")
-                        })?;
-                    let validator = jsonschema::validator_for(&schema).map_err(|error| {
-                        format!("the {lane} lane's schema does not compile: {error}")
-                    })?;
-                    Ok((*lane, validator))
-                })
-                .collect()
-        })
-        .as_ref()
-        .map_err(|error| anyhow::anyhow!("{error}"))
-}
-
 /// The subject a serving surface (a top-level block of the connection contract) owns.
 ///
 /// # Errors
@@ -227,72 +103,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_public_auction_lane_owns_major_one_with_its_legacy_strings() -> anyhow::Result<()> {
-        let subject = subject_of_lane("parcel-public-auction")?
-            .ok_or_else(|| anyhow::anyhow!("the registry lists the public auction subject"))?;
-        let name = "foundation-platform.parcel_public_auction_by_pnu";
-        assert_eq!(subject.subject, name);
-        assert_eq!(subject.major, 1);
+    fn a_surface_s_subject_says_what_its_documents_carry() -> anyhow::Result<()> {
+        let subject = subject_of_surface("industrial_complex_documents")?;
         assert_eq!(
-            subject.wire_versions(),
-            [format!("{name}.v1"), format!("{name}.v2")]
+            subject.subject,
+            "foundation-platform.industrial_complex_index"
         );
-        // 2026-10-29: v2 was an optional field added to v1, so it is major 1, and its stored
-        // documents keep their string as an alias.
-        assert!(subject.reads(&format!("{name}.v2")));
-        assert!(subject.reads(&format!("{name}.v1")));
-        assert!(!subject.reads(&format!("{name}.v3")));
-        // 2026-10-29: revision 3 is the first the registry made, so it is written
-        // as `<subject>.v1` and its documents carry schema_revision 3; the later ones are
-        // written the same way.
-        assert!(subject.current().revision > 3);
-        assert_eq!(subject.current().schema_version, format!("{name}.v1"));
-        assert_eq!(subject.written_revision(), Some(subject.current().revision));
-        // A host lane keeps its own document schema until it moves.
-        assert!(subject_of_lane("building")?.is_none());
-        Ok(())
-    }
-
-    #[test]
-    fn every_listed_lane_has_its_current_schema_compiled_in() -> anyhow::Result<()> {
-        for subject in &registry()?.subjects {
-            let (Some(lane), None) = (&subject.owner.lane, &subject.owner.part) else {
-                continue;
-            };
-            let schema: serde_json::Value = serde_json::from_str(
-                lane_document_schema(lane)
-                    .ok_or_else(|| anyhow::anyhow!("no schema compiled in for {lane}"))?,
-            )?;
-            let title = schema["title"].as_str().unwrap_or_default();
-            assert!(
-                title.starts_with(subject.subject.as_str()),
-                "{lane}: {title}"
-            );
-        }
-        assert!(lane_document_schema("building").is_none());
-        Ok(())
-    }
-
-    #[test]
-    fn a_document_its_schema_refuses_fails_with_its_key() -> anyhow::Result<()> {
-        assert_eq!(
-            lane_validators()?.len(),
-            crate::host_document_schemas::LANE_DOCUMENT_SCHEMAS.len()
-        );
-        let refused = hold_lane_document(
-            "parcel-public-auction",
-            "9999900000000000001",
-            br#"{"schema_version":"other"}"#,
-        )
-        .err()
-        .ok_or_else(|| anyhow::anyhow!("a wrong schema_version is refused"))?;
         assert!(
-            refused.to_string().contains("9999900000000000001"),
-            "{refused}"
+            subject.written_revision().is_some(),
+            "a revision of the registry's own is written in its documents"
         );
-        assert!(hold_lane_document("parcel-public-auction", "k", b"not json").is_err());
-        // A lane the registry lists no schema for is not held.
-        hold_lane_document("building", "k", b"{}")?;
+        assert!(subject_of_surface("no_such_surface").is_err());
         Ok(())
     }
 }

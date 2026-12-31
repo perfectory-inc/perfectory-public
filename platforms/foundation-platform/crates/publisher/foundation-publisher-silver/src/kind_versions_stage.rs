@@ -209,14 +209,6 @@ pub trait KindVersionsStage: Sync {
     }
     /// The column that holds the document.
     fn section_column(&self) -> &'static str;
-    /// The fields of the document (a JSON object in [`Self::section_column`]) a renumbering
-    /// re-issues: the code-change fields it carries and its issuance fields. A changed place that shows
-    /// another number and whose document differs in these alone, and in no other content column,
-    /// does not count against the bound on changed keys; any other difference does. None by
-    /// default.
-    fn renumbering_reissues(&self) -> &[&'static str] {
-        &[]
-    }
     /// Every input, in the order the summary names them.
     fn inputs(&self) -> Vec<&'static str>;
     /// The inputs whose change may move any parcel's document. None by default: a place's changes are found by its rows.

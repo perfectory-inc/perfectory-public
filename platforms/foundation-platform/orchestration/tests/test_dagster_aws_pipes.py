@@ -116,15 +116,6 @@ print("foundation-job-outcome unchanged")
 """
 
 
-# The publisher told to roll a lane back: it says the command and the settings it was given.
-ROLLED_BACK = """
-import json, os, pathlib, sys
-
-given = {name: value for name, value in os.environ.items() if "_BY_PNU_SERVING_" in name or "_EDITION_" in name}
-pathlib.Path(os.environ["FAKE_SAID"]).write_text(json.dumps([sys.argv[1:], given]))
-"""
-
-
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
 class UnderPipes(unittest.TestCase):
     """W119c: the real collect_lane.collect, launched by definitions.pipes_launcher's PipesSubprocessClient."""
@@ -266,7 +257,7 @@ class UnderPipes(unittest.TestCase):
         self.assertEqual(checks["ready"].metadata["waits for"].value, "the other doors")
         self.assertEqual(self.versions(result)[f"collect/{self.JOB}"], result.run_id, "it wrote: a new version")
 
-    def rehearse(self, outcome, job_id="gold_building_profile_versions_build"):
+    def rehearse(self, outcome, job_id="gold_search_name_versions_build"):
         """A versions build's rehearsal job, whether or not the contract lets a person start that lane's, its command a fake
         that writes the build's summary."""
         import test_aws_collect_lane as plain
@@ -306,76 +297,6 @@ class UnderPipes(unittest.TestCase):
 
     def test_a_rehearsal_whose_build_was_held_fails(self):
         self.assertFalse(self.rehearse("held").success)
-
-    def roll_back(self, config, instance=None, job_id="by_pnu_parcel_energy_bake"):
-        """(the rollback run of a by-PNU lane, the parcel energy lane's by default, what its command was given or None)."""
-        import test_aws_collect_lane as plain
-
-        module, collect_lane = collectors().load()
-        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
-        client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
-                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
-                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
-        real = collect_lane.collect
-        with tempfile.TemporaryDirectory() as scratch:
-            fake, said = pathlib.Path(scratch) / "publisher.py", pathlib.Path(scratch) / "said.json"
-            fake.write_text(ROLLED_BACK, encoding="utf-8")
-
-            def collect(job, run_id, secrets, parameters, vendor, log, launch):
-                return real(job, run_id, plain.secrets_for(), plain.Parameters(client), plain.Vendor(), log, launch,
-                            program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}))
-
-            with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
-                    mock.patch.dict(os.environ, {"FAKE_SAID": str(said)}):
-                result = module.defs.resolve_job_def(f"{job_id}_rollback").execute_in_process(
-                    run_config={"ops": {f"{job_id}_roll_back": {"config": {**config, "reason": "a bad bake"}}}},
-                    raise_on_error=False, instance=instance)
-            return result, json.loads(said.read_text(encoding="utf-8")) if said.exists() else None
-
-    def test_a_rollback_runs_the_lane_s_command_and_records_nothing_as_built(self):
-        prefix = "FOUNDATION_PLATFORM_PARCEL_ENERGY_BY_PNU_SERVING"
-        given = {f"{prefix}_CONFIRM_PUBLISH": "true", f"{prefix}_OUTPUT_STORAGE_DRIVER": "s3",
-                 f"{prefix}_ROLLBACK_REASON": "a bad bake"}
-        # Its ready check failed is what its waiting tick asks for: a held lane then says it is held, a released one
-        # bakes, though no input changed. A dry run moved nothing and asks for nothing.
-        ready = dagster.AssetCheckKey(dagster.AssetKey(["collect", "by_pnu_parcel_energy_bake"]), "ready")
-        for config, expected in (
-                ({"to": "previous"}, {f"{prefix}_ROLLBACK_DRY_RUN": "true", f"{prefix}_ROLLBACK_TO_PREVIOUS_PACK_STATE": "true"}),
-                ({"to": "a/key.json", "dry_run": False}, {f"{prefix}_ROLLBACK_DRY_RUN": "false", f"{prefix}_ROLLBACK_TO_MANIFEST_KEY": "a/key.json"}),
-                ({"to": "release", "dry_run": False}, {f"{prefix}_ROLLBACK_DRY_RUN": "false", f"{prefix}_ROLLBACK_RELEASE": "true"})):
-            instance = dagster.DagsterInstance.ephemeral()
-            result, said = self.roll_back(config, instance)
-            self.assertTrue(result.success, config)
-            self.assertEqual(said, [["rollback-parcel-energy-by-pnu-section-packs"], {**given, **expected}])
-            self.assertEqual((self.materializations(result), self.checks(result)), ({}, {}))
-            asked = instance.event_log_storage.get_latest_asset_check_execution_by_key([ready]).get(ready)
-            self.assertEqual(asked is None, config.get("dry_run", True), config)
-            self.assertTrue(asked is None or not asked.event.dagster_event.event_specific_data.passed)
-        result, said = self.roll_back({"to": "previous", "dry_run": False})
-        self.assertEqual((result.success, said), (False, None), "a rollback that writes names its key")
-
-    def test_the_edition_file_is_written_by_hand_and_the_lane_then_says_it_is_held_or_let_go(self):
-        prefix, job_id = "FOUNDATION_PLATFORM_BY_PNU_BAKE", "by_pnu_parcel_bake"
-        ready = dagster.AssetCheckKey(dagster.AssetKey(["collect", job_id]), "ready")
-        for to, dry_run, asks in (("previous_edition", True, False), ("209912-123", False, True), ("release_edition", True, False),
-                                  ("release_edition", False, True), ("first_edition", False, False)):
-            instance = dagster.DagsterInstance.ephemeral()
-            result, said = self.roll_back({"to": to, "dry_run": dry_run}, instance, job_id)
-            self.assertTrue(result.success, to)
-            self.assertEqual(said, [["switch-parcel-edition"], {f"{prefix}_EDITION_TO": to, f"{prefix}_EDITION_DRY_RUN": str(dry_run).lower()}])
-            asked = instance.event_log_storage.get_latest_asset_check_execution_by_key([ready]).get(ready)
-            self.assertEqual(asked is not None, asks, to)
-
-    def test_every_by_pnu_bake_has_a_rollback_that_only_a_person_starts(self):
-        module, collect_lane = collectors().load()
-        repository = module.defs.get_repository_def()
-        lanes = collect_lane.contract()["collect"]["lanes"]
-        expected = {f"{job_id}_rollback" for job_id, lane in lanes.items() if lane["command"] == collect_lane.BAKE_COMMAND}
-        self.assertEqual({name for name in repository.job_names if name.endswith("_rollback")}, expected)
-        self.assertTrue(expected)
-        started = {name for sensor in repository.sensor_defs for name in ([target.job_name for target in sensor.targets])}
-        started |= {schedule.job_name for schedule in repository.schedule_defs}
-        self.assertEqual(started & expected, set())
 
     def test_a_command_that_exits_non_zero_fails_after_saving_its_state(self):
         result, store = self.run_lane("changed", exit_code=3)

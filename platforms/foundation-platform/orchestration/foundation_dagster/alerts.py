@@ -69,7 +69,6 @@ from dagster import (AssetCheckKey, AssetKey, DagsterEventType, DagsterRunStatus
                      DynamicPartitionsDefinition, RunsFilter, RunStatusChangeRecordsFilter, SensorEvaluationContext, SkipReason,
                      StaticPartitionsDefinition, sensor)
 
-from foundation_dagster import by_pnu_rollback
 from foundation_dagster import code_change
 from foundation_dagster import collect_lane
 from foundation_dagster import data_status
@@ -118,7 +117,6 @@ TICK_BUDGET = datetime.timedelta(seconds=30)
 CHECK_INCIDENT = "check:"
 # An open incident of a load behind its inputs, and of a sensor or schedule whose stored state is not its code's.
 BEHIND_INCIDENT = "behind:"
-ROLLBACK_HOLDS = "a rollback holds it until its release (its last run says why)"
 DRIFT_INCIDENT = "drift:"
 # How long the console's data status may go unwritten before it is an incident, and what the incident is called.
 UNWRITTEN_FOR = datetime.timedelta(minutes=15)
@@ -569,17 +567,12 @@ def data_facts(instance, asset_graph, freshness, state, now):
                   if collect_lane.started_by_inputs(each)}
     check = AssetCheckKey(AssetKey(source_delivery.ASSET), source_delivery.CHECK)
     newest = newest_evaluations(instance, [key for key in [check] if key in asset_graph.asset_check_keys]).get(check)
-    bakes = {AssetKey(["collect", name]): name for name, each in collect_lane.contract()["collect"]["lanes"].items()
-             if each["command"] == collect_lane.BAKE_COMMAND}
-    held, delivered, delivery = {}, {}, AssetKey(source_delivery.ASSET)
-    for record in instance.get_asset_records([key for key in [*bakes, delivery] if asset_graph.has(key)]):
+    delivered, delivery = {}, AssetKey(source_delivery.ASSET)
+    for record in instance.get_asset_records([delivery] if asset_graph.has(delivery) else []):
         latest = record.asset_entry.last_materialization
         metadata = (latest.asset_materialization.metadata or {}) if latest is not None else {}
-        if record.asset_entry.asset_key == delivery:
-            delivered = (source_delivery.reported_summary(metadata) or {}).get("newest", {})
-        elif by_pnu_rollback.ROLLED_BACK in metadata:
-            held[bakes[record.asset_entry.asset_key]] = str(metadata[by_pnu_rollback.ROLLED_BACK].value)
-    return {"failed": state["failed"], "held": held, "delivered": delivered, "check_failed": state["check_failed"], "named": state["named_by"],
+        delivered = (source_delivery.reported_summary(metadata) or {}).get("newest", {})
+    return {"failed": state["failed"], "delivered": delivered, "check_failed": state["check_failed"], "named": state["named_by"],
             "unowned": {asset for asset in {*state.get("behind", {}), *(key.to_user_string() for key in freshness)}
                         if lane(asset) not in lanes and op(asset) is None},
             "stale": {lane(key.to_user_string()): record.updated_at.timestamp() for key, record in freshness.items()
@@ -719,8 +712,7 @@ def behind_loads(instance, asset_graph):
                 for cause in resolver.get_stale_causes(key, partition))):
             continue
         record = None if lacks else latest if settles(latest, partition) else settled(instance, key, partition)
-        held = by_pnu_rollback.ROLLED_BACK in (latest.event_log_entry.asset_materialization.metadata or {})
-        behind[shown] = ((record or latest).run_id, record, ROLLBACK_HOLDS if held else lacks)
+        behind[shown] = ((record or latest).run_id, record, lacks)
     runs = {run.run_id: run for run in instance.get_runs(RunsFilter(run_ids=sorted({run_id for run_id, _, _ in behind.values()})))
             } if behind else {}
     for shown, (run_id, record, why) in behind.items():
@@ -775,8 +767,7 @@ def new_files(reads, asset_graph, key, entry):
 
 def waited(entry):
     """Whether the materialization `entry` is of a run that read nothing: it waited for an input (collect_lane.WAITING)
-    or was held (HELD), for a current table not built yet (the search names' runs were, five days unseen, 2026-12-23)
-    or for the release of a rollback (by_pnu_rollback.ROLLED_BACK)."""
+    or was held (HELD), for a current table not built yet (the search names' runs were, five days unseen, 2026-12-23)."""
     outcome = (entry.asset_materialization.metadata or {}).get("outcome")
     return outcome is not None and outcome.value in (collect_lane.WAITING, collect_lane.HELD)
 

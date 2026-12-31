@@ -27,9 +27,6 @@ pub mod parcel;
 /// Checking one person against the 부동산중개업 roster.
 pub mod real_estate_broker;
 
-/// Reference-date official prices for registered units.
-pub mod unit_official_price;
-
 /// Single-source v2 spatial serving publication model.
 pub mod serving_publication;
 

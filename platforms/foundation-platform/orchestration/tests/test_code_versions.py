@@ -204,11 +204,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                     self.assertEqual({path for path in others if not path.startswith("datasets/sources/")
                                       or path not in definition}, set())
                     self.assertIn(f"datasets/{folders[build]}/document.sql", found["entry"])
-                    # A contract file the folder names shapes its rows as its SQL does.
-                    self.assertEqual("contracts/lakehouse/building-unit-handoff.json" in found["entry"],
-                                     folders[build] in ("by-pnu/building-profile", "by-pnu/unit-price"))
-                    engine = "dataset_whole" if folders[build].startswith("national/") else "dataset_stage"
-                    self.assertIn(f"crates/publisher/foundation-publisher-silver/src/{engine}.rs", found["declared"])
+                    self.assertIn("crates/publisher/foundation-publisher-silver/src/dataset_whole.rs", found["declared"])
                 elif build in stages:
                     self.assertTrue(any(path.endswith("_stage.rs") for path in found["entry"]), found["entry"])
 
@@ -242,14 +238,14 @@ class EveryLaneHasItsVersion(unittest.TestCase):
             for path in functions:
                 self.assertIn(path, definition)
             named |= functions
-            if folder == "by-pnu/building-profile":
+            if folder == "parcel/buildings":
                 self.assertIn("contracts/lakehouse/building-unit-handoff.json", files)
         self.assertEqual(named, {path.relative_to(PLATFORM).as_posix()
                                  for path in (PLATFORM / "datasets" / "functions").iterdir()}, "a function no folder names")
 
     def test_two_builds_of_different_stages_have_different_versions(self):
         self.assertNotEqual(code_versions.rust_version(PLATFORM, LANES["gold_place_id_versions_build"]),
-                            code_versions.rust_version(PLATFORM, LANES["gold_court_auction_versions_build"]))
+                            code_versions.rust_version(PLATFORM, LANES["gold_parcel_marker_versions_build"]))
 
     def test_what_names_the_build_registry_counts_none_of_the_stages_it_lists(self):
         # A shared module names something of the crate root, the root its command list, and that list the registry of
@@ -280,10 +276,9 @@ class EveryLaneHasItsVersion(unittest.TestCase):
             "silver.legal_dong_code_change": {"legal_dong_code_change_stage"},
             "silver.legal_dong_code_current": {"legal_dong_code_change_stage"},
             "silver.parcel_lineage": {"parcel_lineage_stage"},
-            # A dataset folder's engine resolves its parcels itself.
-            "gold.place_id_bridge": {"place_id_join", "dataset_stage"},
-            # The search names' and the parcel document's folders read the road addresses by their own SQL, their entry.
-            "silver.juso_road_address": {"place_identity_stage", "search_name_index_sync", "dataset_whole", "dataset_stage"},
+            "gold.place_id_bridge": {"place_id_join"},
+            # The search names' folder reads the road addresses by its own SQL, its entry.
+            "silver.juso_road_address": {"place_identity_stage", "search_name_index_sync", "dataset_whole"},
         }
         granted = json.loads((PLATFORM / "config/lakekeeper-declaration.v1.json").read_text(encoding="utf-8"))["lanes"]
         seen = set()
@@ -296,12 +291,10 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                 with self.subTest(lane=name, table=table):
                     self.assertTrue(readers[table] & counted)
             # And no rule for a helper beside it, whose every raise would run the lane again: the address rule reads the
-            # codes in force (the file lanes share one command), and a bake makes no row.
+            # codes in force (the file lanes share one command).
             with self.subTest(lane=name):
                 if "place_identity_stage" in counted and LANES[name]["command"] != "run-data-go-kr-file-data-silver":
                     self.assertIn("silver.legal_dong_code_current", inputs)
-                if LANES[name]["command"] == "run-by-pnu-bake":
-                    self.assertEqual({each for each in counted if each.endswith("_stage")}, {"duckdb_parquet_stage"})
         self.assertEqual(seen, readers.keys())
 
     def test_a_shared_runner_that_declares_counts_by_its_declaration(self):
@@ -333,11 +326,11 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
             self.skipTest("no base commit to compare with")
         now = code_versions.fixture_record(PLATFORM)
         with tempfile.TemporaryDirectory() as directory:
-            then = code_versions.fixture_record(code_versions.tree_at(base, pathlib.Path(directory), PLATFORM))
+            then = code_versions.fixture_record(code_versions.tree_at(base, pathlib.Path(directory), PLATFORM), now)
         self.assertEqual(code_versions.fixture_verdicts(then, now, PLATFORM), [])
 
     def test_moved_fixtures_under_one_version_fail_and_name_the_module(self):
-        lane = "gold_court_auction_versions_build"
+        lane = "gold_parcel_marker_versions_build"
         was = {lane: {"fixtures": {"t.rs": "a"}, "version": "v"}}
         verdicts = code_versions.fixture_verdicts(was, {lane: {"fixtures": {"t.rs": "b"}, "version": "v"}}, PLATFORM)
         self.assertEqual(len(verdicts), 1)
@@ -376,7 +369,7 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
 
 class TheImageBakesTheVersions(unittest.TestCase):
     def test_a_lane_reads_its_baked_version_by_its_contract_entry(self):
-        lane = LANES["gold_court_auction_versions_build"]
+        lane = LANES["gold_parcel_marker_versions_build"]
         with tempfile.TemporaryDirectory() as directory:
             baked = pathlib.Path(directory) / "code-versions.json"
             baked.write_text(json.dumps({"by_spec": {code_versions.spec_key(lane): "baked"}}), encoding="utf-8")

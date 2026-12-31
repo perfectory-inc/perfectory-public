@@ -817,24 +817,34 @@
       "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다."
     },
     {
-      "from": "silver-court-auction-sale-specification-fetch-attempt",
-      "to": "gold-parcel-court-auction",
+      "from": "silver-court-auction-dividend-property",
+      "to": "parcel-daily-document",
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "platforms/foundation-platform/datasets/by-pnu/court-auction/document.sql"
+        "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
       ],
-      "description": "매각물건명세서 PDF 의 색인. 필지별 경매 자료는 아직 읽지 않는다."
+      "description": "배당요구종기공고 물건의 등기 고유번호. 땅 문서의 경매 갈래는 아직 읽지 않는다."
     },
     {
-      "from": "silver-court-auction-dividend-property",
-      "to": "gold-parcel-court-auction",
+      "from": "silver-court-auction-sale-notice",
+      "to": "parcel-daily-document",
       "relation": "feeds",
       "status": "planned",
       "via": [
-        "platforms/foundation-platform/datasets/by-pnu/court-auction/document.sql"
+        "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
       ],
-      "description": "배당요구종기공고 물건의 등기 고유번호. 필지별 경매 자료는 아직 읽지 않는다."
+      "description": "계획: 매각공고의 머리(장소·시각·담당계 전화)를 땅 문서의 경매 갈래에 싣는다. 지금은 어느 빌드도 이 표를 읽지 않는다."
+    },
+    {
+      "from": "silver-court-auction-sale-specification-fetch-attempt",
+      "to": "parcel-daily-document",
+      "relation": "feeds",
+      "status": "planned",
+      "via": [
+        "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
+      ],
+      "description": "매각물건명세서 PDF 의 색인. 땅 문서의 경매 갈래는 아직 읽지 않는다."
     }
   ],
   "aws_jobs": [

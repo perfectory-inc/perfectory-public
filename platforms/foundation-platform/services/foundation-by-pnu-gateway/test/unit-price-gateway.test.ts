@@ -24,7 +24,7 @@ function envelope(): string {
     base_generation: 1,
     base_object_count: 0,
     document_schema_version: DOCUMENT_SCHEMA,
-    gold_table: GATEWAY.gold_table,
+    gold_table: "gold.synthetic",
     gold_iceberg_snapshot_id: "999990000000000001",
     reflected_gold_iceberg_snapshot_id: "999990000000000001",
     pnu_prefix_length: connectionContract.by_pnu_serving_patches.pnu_prefix_length,

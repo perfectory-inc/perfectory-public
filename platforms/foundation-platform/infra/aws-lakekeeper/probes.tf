@@ -1,19 +1,19 @@
-# The probe programs of prod's one-off tasks (acceptance.tf, basin.tf): probes/acceptance.py and probes/basin.py with
-# the shared probes/common.py (and probes/measure.py for acceptance), read from the release's image. The dev rig's
+# The probe program of prod's one-off task (acceptance.tf): probes/acceptance.py with the shared probes/common.py and
+# probes/measure.py, read from the release's image. The dev rig's
 # per-principal probe tasks are retired: the upgrade canary runs probes/probe.py in CI's containers
 # (scripts/ci/lakekeeper-canary.py), with this file's probe_environment (orchestration/tests/test_lakekeeper_canary.py).
 
 locals {
   # A task's program: the shared part common.py, made the module `common`; prod's read-only measurements measure.py,
-  # made the module `measure`; and the task's steps (acceptance.py, or the Basin resolver basin.py), which import from
+  # made the module `measure`; and the task's steps (acceptance.py), which import from
   # them and run. They are read from the release image, which carries this directory
   # (orchestration/deploy/Dockerfile.aws): one ECS container definition holds at most 64 KiB, and acceptance.py with
   # measure.py inline grew past it (66,236 bytes refused, 2026-12-11, W121g). The loader is the entryPoint, which a
   # run's overrides cannot replace, and it pins each file's SHA-256: a file overridden at run time or an image of
   # another commit is refused, so the code a task runs is always its definition's. (The loader's text is part of each
-  # task definition, so it stays as it was: a changed line would make both definitions anew and run the Basin task.)
+  # task definition, so it stays as it was: a changed line would make the definition anew.)
   probe_tree = "/opt/foundation-platform/current/infra/aws-lakekeeper/probes"
-  probe_program = { for steps in ["acceptance.py", "basin.py"] : steps => join("\n", concat([
+  probe_program = { for steps in ["acceptance.py"] : steps => join("\n", concat([
     "import base64, gzip, hashlib, os, sys, types",
     "def source(name, pinned):",
     "    text = open(os.path.join('${local.probe_tree}', name), 'rb').read()",
@@ -40,7 +40,7 @@ locals {
   }
 }
 
-# The acceptance and Basin tasks' group: the one the catalog lets in besides the reconciler, the lanes and the checks.
+# The acceptance task's group: the one the catalog lets in besides the reconciler, the lanes and the checks.
 resource "aws_security_group" "probe" {
   name        = "${local.name}-probe"
   description = "${local.env.title} acceptance task: no inbound"

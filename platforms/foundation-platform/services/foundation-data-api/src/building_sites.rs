@@ -2,7 +2,7 @@
 //! 부속지번 together. A building register names the parcels its building stands on; each parcel's own record keeps
 //! its own area.
 //!
-//! The rule is one SQL file (`datasets/by-pnu/sub-parcels/building_site.sql`). This route reads what it needs of the
+//! The rule is one SQL file (`building_sites.sql`). This route reads what it needs of the
 //! served documents and the registry copy, and runs it. A document that could not be read is a 503, never a lot
 //! nobody knows of: whoever keeps the answer would keep a passing failure.
 
@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// The one definition of a building's land.
-const BUILDING_SITE: &str = include_str!("../../../datasets/by-pnu/sub-parcels/building_site.sql");
+const BUILDING_SITE: &str = include_str!("building_sites.sql");
 /// The register that tells the plot of a whole site.
 const RECAP: &str = "총괄표제부";
 /// The served documents read, by the lane's kind; the parcel's own has none.
@@ -298,7 +298,7 @@ struct Link {
     attached_pnu: Option<String>,
 }
 
-/// What `building_site.sql` reads.
+/// What `building_sites.sql` reads.
 #[derive(Debug, Default)]
 struct Facts {
     links: Vec<Link>,

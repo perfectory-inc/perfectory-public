@@ -254,13 +254,9 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
         with self.assertRaises(self.collect_lane.RunFailed):
             self.collect_lane.tile_environment(self.lane, {"account_id": "acct"}, refresh)
 
-    def test_a_lane_that_only_reads_the_map_s_lists_gets_the_reader_and_any_other_none(self):
+    def test_a_lane_that_bakes_no_tile_gets_none_of_their_pairs(self):
         refresh = {role: f"renew {role}" for role in self.collect_lane.TILE_ROLES}
         self.assertEqual(self.collect_lane.tile_environment({"env_prefix": "X"}, {"account_id": "acct"}, refresh), {})
-        reads = {**self.CREDENTIALS, "tile_derivatives": {**self.CREDENTIALS["tile_derivatives"], "writer": None}}
-        env = self.collect_lane.tile_environment({"env_prefix": "X"}, reads, refresh)
-        self.assertEqual(env["FOUNDATION_PLATFORM_TILE_DERIVATIVES_READER_CREDENTIAL_PROCESS"], "renew tile_reader")
-        self.assertEqual([name for name in env if "WRITER" in name or name.startswith("X_")], [])
 
     def test_the_renewal_answers_each_tile_pair(self):
         for role, pair in (("tile_writer", "writer"), ("tile_reader", "reader")):

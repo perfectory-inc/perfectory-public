@@ -57,20 +57,6 @@ def documents(marked=True):
             declared.R2: {}}
 
 
-def with_bake(**fields):
-    """documents() with a by-PNU lane `x-kind` whose bake serves silver.x_file (a Gold in production)."""
-    docs = documents()
-    docs[declared.R2] = {"by_pnu_lanes": {"x-kind": {"kind": "x", "section": "x"}}}
-    docs[declared.GRAPH]["nodes"].append({"id": "x-kind-by-pnu-section-packs", "type": "serving_surface"})
-    docs[declared.GRAPH]["edges"].append({"id": "silver-x-file-to-x-kind-by-pnu-section-packs", "from": "silver-x-file",
-                                          "to": "x-kind-by-pnu-section-packs", "relation": "feeds"})
-    job = {"id": "x_bake", "dagster_group": "gold", "description": "a bake", "started_by": "inputs",
-           "commits": "as_it_goes", "pipeline_graph_edges": ["silver-x-file-to-x-kind-by-pnu-section-packs"]}
-    job.update(fields)
-    docs[declared.JOBS]["aws_jobs"].append(job)
-    return docs
-
-
 AWS = {"collect": {"lanes": {
     "x_collect": {"handover": "none", "write_prefixes": ["bronze/source=xorkr__x_detail/", "media/display/"]},
     "x_silver": {"handover": "none", "write_prefixes": []},
@@ -79,26 +65,23 @@ AWS = {"collect": {"lanes": {
 
 class TheDeclaration(unittest.TestCase):
 
-    def test_a_by_pnu_bake_pins_what_it_serves_and_loads_nothing(self):
-        # 2026-12-10 (W129): six bakes holding select alone were refused 403 on the tag that pins the Gold they
-        # serve. The pin is its own grant, not `write`, which names the table's one load.
-        aws = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_bake": {"write_prefixes": ["serving/x/"]}}}}
-        made = declared.lakekeeper_declaration(with_bake(), aws)
-        self.assertEqual(made["lanes"]["x_bake"], {"select": ["silver.x_file"], "pin": ["silver.x_file"],
-                                                   "mark": ["silver.x_attempt"]})
-        self.assertEqual(made["lanes"]["x_silver"], {"write": ["silver.x_attempt", "silver.x_file"]})
-        self.assertNotIn("pin", declared.lakekeeper_declaration(with_bake(commits="nothing"), aws)["lanes"]["x_bake"])
-
     def test_the_tables_one_lane_writes_are_released_together_and_the_first_carries_the_mark(self):
         # A reader of x_file reads the mark of both on x_attempt: its own grant and on its job's list, never an input
         # (`select`), so a commit of x_attempt starts no reader of x_file.
-        docs = with_bake()
-        aws = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_bake": {"write_prefixes": ["serving/x/"]}}}}
+        docs = documents()
+        docs[declared.GRAPH]["nodes"].append({"id": "surface-x", "type": "served_surface"})
+        docs[declared.GRAPH]["edges"].append(
+            {"id": "silver-x-file-to-surface-x", "from": "silver-x-file", "to": "surface-x", "relation": "exports"})
+        docs[declared.JOBS]["aws_jobs"].append(
+            {"id": "x_reader", "dagster_group": "sync", "description": "a reader", "started_by": "inputs",
+             "expected_outcome": {"changes_within_hours": 24, "basis": "daily"},
+             "pipeline_graph_edges": ["silver-x-file-to-surface-x"]})
+        aws = {"collect": {"lanes": {**AWS["collect"]["lanes"], "x_reader": {"write_prefixes": ["serving/x/"]}}}}
         lanes = declared.lakekeeper_declaration(docs, aws)["lanes"]
         releases = declared.table_releases(lanes)
         self.assertEqual(releases, {"silver.x_attempt": ["silver.x_file"]})
-        self.assertNotIn("silver.x_attempt", lanes["x_bake"]["select"])
-        self.assertEqual(declared.job_tables(docs, releases)["jobs"]["x_bake"], ["silver.x_attempt", "silver.x_file"])
+        self.assertEqual(lanes["x_reader"], {"select": ["silver.x_file"], "mark": ["silver.x_attempt"]})
+        self.assertEqual(declared.job_tables(docs, releases)["jobs"]["x_reader"], ["silver.x_attempt", "silver.x_file"])
         # A reader of the first table holds it already, and a table its lane writes alone carries its own mark.
         self.assertNotIn("mark", lanes["x_collect"])
         self.assertEqual(declared.table_releases({"one": {"write": ["silver.x_file"]}, "reads": {"select": ["silver.x_file"]}}), {})

@@ -15,7 +15,7 @@ locals {
     gongzzang_app = aws_security_group.gongzzang.id
     listing_api   = aws_security_group.listing_api.id
     member_api    = aws_security_group.member_api.id
-    # A Dagster run's, which is no service: collect.serving_edition_lane asks every data API task for its next edition.
+    # A Dagster run's, which is no service: collect.serving_edition_switch asks every data API task for its next edition.
     runs = data.aws_security_group.tasks.id
   }
   internal_calls = merge([for service in concat(values(local.our_services), [{ key = "runs", calls = ["data-api"] }]) : {

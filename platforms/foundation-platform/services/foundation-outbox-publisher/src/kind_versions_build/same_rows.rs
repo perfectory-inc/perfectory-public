@@ -1,5 +1,6 @@
 //! Whether a table whose rows are another's holds the same ones, 시도 by 시도.
 use foundation_publisher_silver::place_door::NUMBERS_SOURCE;
+use lakehouse_infrastructure::IcebergRestCatalog;
 
 use super::{
     checks::{DeclaredCheck, SAME_ROWS_CHECK},

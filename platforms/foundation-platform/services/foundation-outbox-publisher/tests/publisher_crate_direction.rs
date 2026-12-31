@@ -102,7 +102,7 @@ fn a_lane_on_the_core_is_allowed() {
     let manifests = [
         manifest(CORE, "anyhow = { workspace = true }"),
         manifest(
-            "foundation-publisher-by-pnu",
+            "foundation-publisher-silver",
             "foundation-publisher-core = { workspace = true }",
         ),
     ];
@@ -112,12 +112,12 @@ fn a_lane_on_the_core_is_allowed() {
 #[test]
 fn a_lane_on_another_lane_is_refused() {
     let manifests = [manifest(
-        "foundation-publisher-by-pnu",
+        "foundation-publisher-silver",
         "foundation-publisher-core = { workspace = true }\nfoundation-publisher-hub = { workspace = true }",
     )];
     assert_eq!(
         violations(&manifests),
-        ["foundation-publisher-by-pnu -> foundation-publisher-hub"]
+        ["foundation-publisher-silver -> foundation-publisher-hub"]
     );
 }
 
@@ -125,18 +125,18 @@ fn a_lane_on_another_lane_is_refused() {
 fn the_core_on_a_lane_is_refused() {
     let manifests = [manifest(
         CORE,
-        "foundation-publisher-by-pnu = { workspace = true }",
+        "foundation-publisher-silver = { workspace = true }",
     )];
     assert_eq!(
         violations(&manifests),
-        ["foundation-publisher-core -> foundation-publisher-by-pnu"]
+        ["foundation-publisher-core -> foundation-publisher-silver"]
     );
 }
 
 #[test]
 fn a_lane_edge_in_a_dev_target_or_dotted_table_is_still_refused() {
     let manifests = [(
-        "foundation-publisher-by-pnu".to_owned(),
+        "foundation-publisher-silver".to_owned(),
         "[dev-dependencies]\nfoundation-publisher-hub = { workspace = true }\n\n\
          [target.'cfg(unix)'.dependencies]\n\"foundation-publisher-tiles\" = { workspace = true }\n\n\
          [dependencies.foundation-publisher-spatial]\nworkspace = true\n"
@@ -145,9 +145,9 @@ fn a_lane_edge_in_a_dev_target_or_dotted_table_is_still_refused() {
     assert_eq!(
         violations(&manifests),
         [
-            "foundation-publisher-by-pnu -> foundation-publisher-hub",
-            "foundation-publisher-by-pnu -> foundation-publisher-tiles",
-            "foundation-publisher-by-pnu -> foundation-publisher-spatial",
+            "foundation-publisher-silver -> foundation-publisher-hub",
+            "foundation-publisher-silver -> foundation-publisher-tiles",
+            "foundation-publisher-silver -> foundation-publisher-spatial",
         ]
     );
 }

@@ -272,68 +272,11 @@ impl CatalogSettings {
     }
 }
 
-/// A run's catalog token, handed down to the publisher processes it starts
-/// ([`crate::lakehouse_rest_catalog::HANDED_TOKENS_ENV`]): one token for the run instead of one a
-/// process. Renewed when it stops being attached; a process that outlives the one it was handed
-/// asks its own, as does every process of a run that holds no client or could not open its session.
-pub struct TokenHandover {
-    session: Option<CatalogSession>,
-    handed: tokio::sync::Mutex<Option<crate::lakehouse_rest_catalog::HandedTokens>>,
-}
-
-impl TokenHandover {
-    /// The handover of `settings`' client; one that hands nothing down on the current catalog,
-    /// whose token every process holds already, and at AWS Glue, whose role every process of the task has.
-    ///
-    /// # Errors
-    /// Returns the catalog's refusal of the configuration.
-    pub async fn open(settings: &CatalogSettings) -> anyhow::Result<Self> {
-        let session = if matches!(settings.access(), CatalogAccess::Client(_)) {
-            Some(settings.open(&[]).await?.1)
-        } else {
-            None
-        };
-        Ok(Self {
-            session,
-            handed: tokio::sync::Mutex::new(None),
-        })
-    }
-
-    /// One that hands nothing down: each process asks its own token.
-    #[must_use]
-    pub fn none() -> Self {
-        Self {
-            session: None,
-            handed: tokio::sync::Mutex::new(None),
-        }
-    }
-
-    /// The variable and value to start a process with; `None` when there is nothing to hand down
-    /// (no client, or the token endpoint refused: the process asks its own).
-    pub async fn env(&self) -> Option<(&'static str, String)> {
-        let session = self.session.as_ref()?;
-        let mut handed = self.handed.lock().await;
-        if !handed
-            .as_ref()
-            .is_some_and(crate::lakehouse_rest_catalog::HandedTokens::is_fresh)
-        {
-            *handed = session.handed_down().await.ok();
-        }
-        handed.as_ref().map(|tokens| {
-            (
-                crate::lakehouse_rest_catalog::HANDED_TOKENS_ENV,
-                tokens.value.clone(),
-            )
-        })
-    }
-}
-
 /// The run's catalog as its environment names it ([`CatalogSettings::from_env`]): in Lakekeeper mode
 /// opened with the lane's client, whose grants decide what it reads; at AWS Glue with the task's role; on the
 /// current catalog with its token. Every command opens its catalog here or through
 /// [`CatalogSettings::rest_catalog`], never with `IcebergRestCatalog::new` over the token configuration
-/// alone, which asks Lakekeeper with no identity (W129: the Gold builds and the by-PNU bake; #2256's
-/// unit price build, 2026-12-11). The workspace's `clippy.toml` refuses that call.
+/// alone, which asks Lakekeeper with no identity. The workspace's `clippy.toml` refuses that call.
 ///
 /// # Errors
 /// Returns a missing or refused setting, and the catalog's refusal of the configuration.

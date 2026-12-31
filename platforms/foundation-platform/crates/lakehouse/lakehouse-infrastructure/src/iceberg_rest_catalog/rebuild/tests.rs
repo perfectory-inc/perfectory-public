@@ -6,7 +6,9 @@ type Outcome = Result<(), Box<dyn std::error::Error>>;
 
 use lakehouse_domain::ChangedSource;
 
-use super::super::{data_head, lineage, main_history, summaries, IcebergTableMetadata};
+use super::super::{
+    data_head, lineage, main_history, summaries, IcebergRestCatalog, IcebergTableMetadata,
+};
 use super::{
     onto_branch, publication, stale_copies, start_body, started, view_branch, RebuildBranches,
     RebuildStart, REBUILD_BRANCH_KEEPS,
@@ -427,5 +429,55 @@ fn an_empty_branch_is_never_published_and_a_missing_one_is_nothing_to_do() -> Ou
         "rebuild-gone"
     )?
     .is_none());
+    Ok(())
+}
+
+/// The rows a publication counts are the ones a reader of the snapshot gets.
+#[test]
+fn a_snapshot_holds_the_rows_its_reader_gets() -> Outcome {
+    let metadata: IcebergTableMetadata = serde_json::from_value(json!({
+        "table-uuid": "4f7e0bd6-1d0e-4a51-9f39-0b8f5b6c2a10",
+        "snapshots": [
+            snapshot(1, None, json!({"operation": "overwrite", "total-records": "100", "total-position-deletes": "0"})),
+            // A merge replaces five rows: the old ones are deleted by position and still counted.
+            snapshot(2, Some(1), json!({"operation": "overwrite", "added-records": "5", "added-position-deletes": "5",
+                                        "total-records": "105", "total-position-deletes": "5"})),
+            // A compaction drops two of them with their file and keeps the deletes, which now point at no live file.
+            snapshot(3, Some(2), json!({"operation": "replace", "deleted-records": "5", "added-records": "3",
+                                        "total-records": "103", "total-position-deletes": "5"})),
+            snapshot(4, Some(3), json!({"operation": "append", "total-records": "103", "total-position-deletes": "5"})),
+            snapshot(5, Some(4), json!({"operation": "overwrite", "added-records": "1", "removed-position-deletes": "1",
+                                        "added-position-deletes": "2", "total-records": "104",
+                                        "total-position-deletes": "6"})),
+            // A table of row versions says its current rows itself, and a compaction after it changes none.
+            snapshot(6, None, json!({"operation": "append", "total-records": "107", "foundation.version-seq": "2",
+                                     "foundation.current-records": "99"})),
+            snapshot(7, Some(6), json!({"operation": "replace", "total-records": "107"})),
+            snapshot(8, None, json!({"operation": "overwrite", "total-records": "10", "total-equality-deletes": "2"})),
+            snapshot(9, None, json!({"operation": "overwrite"}))
+        ]
+    }))?;
+    let count = |id| {
+        IcebergRestCatalog::record_count_at(
+            lakehouse_domain::TableName::fixture("silver.t"),
+            &metadata,
+            id,
+        )
+    };
+    for (id, rows) in [(1, 100), (2, 100), (3, 100), (4, 100), (6, 99), (7, 99)] {
+        assert_eq!(count(id)?, rows, "snapshot {id}");
+    }
+    for (id, why) in [
+        (5, "dangle"),
+        (8, "equality deletes"),
+        (9, "no total-records"),
+        (10, "no longer holds"),
+    ] {
+        let refused = count(id).err().ok_or(why)?;
+        assert!(
+            refused.to_string().contains(why),
+            "snapshot {id}: {refused}"
+        );
+    }
     Ok(())
 }

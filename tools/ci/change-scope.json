@@ -47,7 +47,6 @@
       "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
       "platforms/foundation-platform/config/cdn-front-door.contract.json",
       "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
-      "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
       "platforms/foundation-platform/contracts/schema-registry/registry.json",
       "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
       "platforms/foundation-platform/contracts/schema-registry/**",

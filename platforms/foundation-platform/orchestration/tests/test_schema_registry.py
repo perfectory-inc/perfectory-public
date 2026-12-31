@@ -54,9 +54,6 @@ class Fixture:
         self.platform = self.tmp / "platforms/foundation-platform"
         for part in ("contracts/schema-registry", "contracts/by-pnu-documents"):
             shutil.copytree(PLATFORM / part, self.platform / part)
-        hosts = self.platform / registry_tool.HOST_SCHEMAS
-        hosts.parent.mkdir(parents=True)
-        shutil.copy(PLATFORM / registry_tool.HOST_SCHEMAS, hosts)
         (self.platform / "config").mkdir(parents=True)
         contract = json.loads((PLATFORM / "config/r2-connections.contract.json").read_text(encoding="utf-8"))
         # The lane lines, the host lanes' gateway blocks, and the serving blocks a subject not by PNU
@@ -90,8 +87,7 @@ class Fixture:
 
     def register(self, schema: dict, major: int = 1, step: int = 1, **revision) -> None:
         """Replaces the subject's revision with the next (`step` on): `schema` under the canonical
-        string of `major` unless told otherwise, keeping the aliases, and regenerates the compiled-in
-        schemas as the change's author does (`generate`)."""
+        string of `major` unless told otherwise, keeping the aliases."""
         registry = self.registry()
         entry = the_subject(registry)
         old = registry_tool.current(entry)
@@ -105,8 +101,6 @@ class Fixture:
             entry["revision"].pop("aliases")
         self.write("contracts/schema-registry/registry.json", registry)
         self.write(f"contracts/schema-registry/parcel_public_auction_by_pnu/{major}/{number}.schema.json", schema)
-        (self.platform / registry_tool.HOST_SCHEMAS).write_text(
-            registry_tool.host_schemas(registry_tool.load(self.platform)), encoding="utf-8", newline="\n")
 
     def head(self) -> str:
         return subprocess.run(["git", "-C", str(self.tmp), "rev-parse", "HEAD"],
@@ -259,27 +253,6 @@ class Compatibility(unittest.TestCase):
         failures = self.fixture.check(self.base)
         self.assertRefused(failures, "web.ts", "by hand")
         self.assertFalse(any("web.test.ts" in f for f in failures), failures)
-
-
-    def test_the_host_lanes_constants_are_what_the_registry_generates(self):
-        # The parcel and building documents are written by Rust types: their strings are compiled in
-        # from the registry (HOST_SCHEMAS), so a revision added without regenerating them fails.
-        hosts = self.fixture.platform / registry_tool.HOST_SCHEMAS
-        self.assertIn("pub const PARCEL_DOCUMENT_SCHEMA_VERSION", hosts.read_text(encoding="utf-8"))
-        hosts.write_text("// edited by hand\n", encoding="utf-8")
-        self.assertRefused(self.fixture.check(self.base), "is not what the registry generates")
-
-    def test_a_lane_s_new_revision_is_compiled_in_for_the_verdict(self):
-        # A takeover verdict validates every document against its lane's current revision, compiled
-        # in from the registry (LANE_DOCUMENT_SCHEMAS): a revision added without regenerating fails.
-        hosts = self.fixture.platform / registry_tool.HOST_SCHEMAS
-        before = hosts.read_text(encoding="utf-8")
-        self.assertIn('("parcel-public-auction", include_str!(', before)
-        self.fixture.register(revision_three(self.fixture.schema(self.fixture.current())))
-        after = hosts.read_text(encoding="utf-8")
-        self.assertIn(f"parcel_public_auction_by_pnu/1/{self.fixture.current()}.schema.json", after)
-        hosts.write_text(before, encoding="utf-8")
-        self.assertRefused(self.fixture.check(self.base), "is not what the registry generates")
 
     def test_only_a_host_lane_has_parts_and_one_subject_each(self):
         registry = self.fixture.registry()
