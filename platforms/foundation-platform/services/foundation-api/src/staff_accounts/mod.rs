@@ -594,6 +594,7 @@ mod tests {
 
     const KEY: &str = "synthetic-key-nobody-may-read";
 
+    #[expect(clippy::disallowed_methods, reason = "a record nobody answers for")]
     fn made(zitadel: &str, directory: String) -> anyhow::Result<StaffAccounts> {
         let settings = StaffAccountsSettings {
             zitadel: zitadel.to_owned(),

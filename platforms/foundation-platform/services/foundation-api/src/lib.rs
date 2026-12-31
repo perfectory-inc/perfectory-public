@@ -3,14 +3,13 @@
 
 use std::{sync::Arc, time::Duration};
 
-use anyhow::{anyhow, Context as _};
+use anyhow::anyhow;
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_shared_kernel::{
     panics::in_background,
     settings::{names, non_blank},
 };
 use service_shell::{audit::InTheLog, Identities};
-use sqlx::postgres::PgPoolOptions;
 
 mod map_edit_http_store;
 mod release;
@@ -92,11 +91,7 @@ pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
         Duration::from_secs(5),
     )
     .map_err(|error| anyhow!("the sign-in token issuer: {error}"))?;
-    let pool = PgPoolOptions::new()
-        .max_connections(settings.db_max_connections)
-        .connect(&settings.database_url)
-        .await
-        .context("the database does not connect")?;
+    let pool = service_shell::store(&settings.database_url, settings.db_max_connections).await?;
     let staff_accounts = Arc::new(staff_accounts::StaffAccounts::new(
         &settings.staff_accounts,
         &settings.oidc_issuer,

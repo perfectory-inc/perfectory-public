@@ -16,7 +16,6 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::Context as _;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool};
@@ -187,9 +186,7 @@ pub async fn preview(
 /// # Errors
 /// The store does not connect, or [`wind_up`] or [`validity::ask`] fails.
 pub async fn run(settings: &WindUpSettings) -> anyhow::Result<serde_json::Value> {
-    let pool = PgPool::connect(&settings.database_url)
-        .await
-        .context("the listing store does not connect")?;
+    let pool = service_shell::store(&settings.database_url, 2).await?;
     let contract = Contract::load()?;
     let days = settings.after_leave_days;
     if settings.preview {

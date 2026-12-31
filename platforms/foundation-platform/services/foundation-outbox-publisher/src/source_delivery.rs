@@ -12,6 +12,7 @@ use foundation_outbox::object_storage::{
     R2InventoryObject, R2InventoryRequest, R2ObjectStorageConfig,
 };
 use foundation_outbox::R2ObjectStorage;
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::settings;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -31,7 +32,7 @@ pub(super) async fn run() -> anyhow::Result<()> {
     .inventory_audit(R2InventoryRequest::new(Some(BRONZE), Some(1000))?)
     .await
     .context("failed to list Bronze")?;
-    let pool = PgPool::connect(&settings::required("DATABASE_URL")?)
+    let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?)
         .await
         .context("failed to connect to database")?;
     let delivered = deliveries(&pool).await?;
