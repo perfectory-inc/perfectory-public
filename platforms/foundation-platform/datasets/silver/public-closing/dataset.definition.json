@@ -109,24 +109,24 @@
       "description": "서류 대신 화면이 여는 파일을 찾는다."
     },
     {
-      "from": "gold-parcel-court-auction",
+      "from": "gold-place-number",
       "to": "silver-public-closing",
       "relation": "feeds",
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/public_closing_lane.rs"
       ],
-      "description": "그 사건이 실린 필지 문서의 자리를 찾는다."
+      "description": "그 사건의 물건이 적은 번호를 가졌던 장소를 모두 찾는다. 문서를 읽지 않으므로 어느 판의 문서에 실렸든 닫힌다."
     },
     {
-      "from": "gold-parcel-public-auction",
+      "from": "silver-legal-dong-code-current",
       "to": "silver-public-closing",
       "relation": "feeds",
       "status": "implemented",
       "via": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/public_closing_lane.rs"
       ],
-      "description": "그 물건이 실린 필지 문서의 자리를 찾는다."
+      "description": "동이 코드를 바꾼 뒤의 번호와 그 전의 번호를 같은 지번으로 찾는다."
     }
   ],
   "aws_jobs": [
@@ -145,8 +145,8 @@
         "silver-onbid-real-estate-item-detail-to-silver-public-closing",
         "silver-onbid-announcement-detail-to-silver-public-closing",
         "silver-media-paper-check-to-silver-public-closing",
-        "gold-parcel-court-auction-to-silver-public-closing",
-        "gold-parcel-public-auction-to-silver-public-closing"
+        "gold-place-number-to-silver-public-closing",
+        "silver-legal-dong-code-current-to-silver-public-closing"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
