@@ -298,7 +298,7 @@ pub enum Hidden {
     OrganizationPaused,
     /// 사무소나 사업자가 폐업했다.
     OrganizationClosed,
-    /// 그 사무소나 사업자에 지금 일할 수 있는 회원이 없다.
+    /// 그 사무소나 사업자에 지금 매물을 담당할 수 있는 회원이 없다. 사무소면 대표나 소속 공인중개사다.
     NobodyActing,
     /// 맡긴 계약이 끝났다. 곧 맡긴 분에게 돌아가 다시 보인다.
     ContractOver,

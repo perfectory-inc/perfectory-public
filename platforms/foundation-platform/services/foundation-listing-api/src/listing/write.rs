@@ -13,7 +13,7 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, Path, Query};
+use service_shell::{Caller, Duty, Json, Member, Path, Query};
 use sqlx::{Acquire, PgConnection, Postgres};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -54,20 +54,21 @@ pub fn named(headers: &HeaderMap) -> Result<i32, Reason> {
         .ok_or(Reason::VersionChanged)
 }
 
-/// The listing `listing_id` for `member` to write, and what they write it as.
+/// The listing `listing_id` for `member` to do to it what takes `duty`, and what they write it as.
 ///
 /// # Errors
-/// There is none, it is not theirs, or the store refuses a read.
+/// There is none, it is not theirs, they may not do that where they have it, or the store refuses a read.
 pub async fn theirs(
     tx: &mut PgConnection,
     listing_id: Uuid,
     member: Uuid,
+    duty: Duty,
 ) -> Answer<(Listing, String)> {
     let listing = store::load_to_write(tx, listing_id)
         .await?
         .ok_or(Reason::NoSuchListing)?;
     let written_as = match listing.organization_id() {
-        Some(organization) => Seat::of(tx, member, organization)
+        Some(organization) => Seat::of(tx, member, organization, duty)
             .await?
             .ok_or(Reason::NoSuchListing)?
             .written_as()
@@ -78,14 +79,14 @@ pub async fn theirs(
     Ok((listing, written_as))
 }
 
-/// [`theirs`], at the version `headers` name.
+/// [`theirs`] to change, at the version `headers` name.
 async fn held(
     tx: &mut PgConnection,
     listing_id: Uuid,
     member: Uuid,
     headers: &HeaderMap,
 ) -> Answer<(Listing, String)> {
-    let (listing, written_as) = theirs(tx, listing_id, member).await?;
+    let (listing, written_as) = theirs(tx, listing_id, member, Duty::WriteListings).await?;
     if named(headers)? != listing.version {
         return Err(Reason::VersionChanged.into());
     }
@@ -122,14 +123,10 @@ async fn lister(
     member: Uuid,
     organization: Uuid,
 ) -> Answer<(Seat, Option<Uuid>)> {
-    let seat = Seat::of(reads, member, organization)
+    let seat = Seat::of(reads, member, organization, Duty::WriteListings)
         .await?
         .ok_or(Reason::NotTheirOrganization)?;
-    let owner = if seat.role == "assistant" {
-        members::for_an_assistant(reads, organization).await?
-    } else {
-        Some(member)
-    };
+    let owner = members::in_charge(reads, organization, Some(member)).await?;
     Ok((seat, owner))
 }
 

@@ -23,7 +23,7 @@ pub enum By {
 /// What must be known of a listing's lister before it goes out. The lister's, whoever takes the step.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Facts {
-    /// Whether its office or business is open: trading, with a member who may act.
+    /// Whether its office or business is open: trading, with a member who may act and take charge of a listing.
     pub organization_open: bool,
     /// Whether its owner is suspended.
     pub lister_suspended: bool,
@@ -40,7 +40,7 @@ pub enum Refusal {
     TakenDown,
     /// The listing has no such step now.
     NoSuchStep(Publication, Revision),
-    /// The listing's office or business is not open.
+    /// The listing's office or business is not open, or has no one now who may take charge of a listing.
     OrganizationNotOpen,
     /// The listing's owner is suspended.
     ListerSuspended,
