@@ -16,12 +16,10 @@ TABLES = ["gold.parcel_marker", "gold.search_name"]
 
 
 class TheRunReadsAsTheReaderAndWritesNothing(unittest.TestCase):
-    def test_its_role_reads_the_readers_client_alone(self):
+    def test_its_role_enters_the_catalog_and_nothing_else(self):
         role = json.loads(contract_check.run_tags(CONTRACT)["ecs/task_overrides"])["taskRoleArn"]
         self.assertTrue(role.endswith(f"{CONTRACT['ecs']['run_role_path']}{CONTRACT['tags']['project']}-contract-check"), role)
-        policy = aws_stack.statements("data.aws_iam_policy_document.contract_check")
-        self.assertEqual({sid: each["actions"] for sid, each in policy.items()},
-                         {"ReadTheReadersCatalogClient": ["ssm:GetParameters"], "DecryptItsClientSecret": ["kms:Decrypt"]})
+        self.assertEqual(aws_stack.body("aws_iam_role_policy.contract_check")["policy"], "${data.aws_iam_policy_document.catalog_entry.json}")
         writes = {lane for lane, grants in collect_lane.lakekeeper_declaration()["lanes"].items() if grants.get("write")}
         self.assertNotIn(CONTRACT["checks"]["catalog_principal"], writes)
 

@@ -35,7 +35,7 @@ locals {
     TOKEN_URL   = local.token_url
     SCOPE       = local.catalog_scope
     OTHER_SCOPE = local.env.identity.other_scope == null ? "" : "${aws_cognito_resource_server.catalog.identifier}/${local.env.identity.other_scope}"
-    PRINCIPALS  = jsonencode({ for name, client in aws_cognito_user_pool_client.principal : name => client.id })
+    PRINCIPALS  = jsonencode(local.user_id)
     WAREHOUSE   = jsonencode(local.env.warehouse)
   }
 }

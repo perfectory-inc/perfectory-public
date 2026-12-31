@@ -919,15 +919,36 @@ def client_parameters(catalog_name, principal):
             **{field: f"/{catalog_name}/catalog/{field}" for field in CATALOG_FIELDS}}
 
 
+def catalog_address(parameters, catalog_name):
+    """{field: value} of where the catalog is, or NotReady: all a principal that is an AWS role reads."""
+    names = {field: f"/{catalog_name}/catalog/{field}" for field in ("catalog_uri", "warehouse")}
+    found = {parameter["Name"]: parameter["Value"] for parameter in parameters.get_parameters(Names=list(names.values()))["Parameters"]}
+    if missing := [field for field, name in names.items() if not found.get(name)]:
+        raise NotReady(f"the catalog lacks {missing} under /{catalog_name}/catalog/ (applied by infra/aws-lakekeeper)")
+    return {field: found[name] for field, name in names.items()}
+
+
 def catalog_client(parameters, job_id, declaration=None, catalog=None):
     """{env name: value} of the lane's Lakekeeper client, read by `parameters` (an SSM client) in one GetParameters,
     or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings).
     NotReady names the fields that are not there yet (an apply that has not written them). `job_id` may be the checks'
-    reader principal (contract checks.catalog_principal), which selects every declared table."""
+    reader principal (contract checks.catalog_principal), which selects every declared table and is the task's own role."""
     declaration = declaration or lakekeeper_declaration()
-    if job_id not in declaration["lanes"] and job_id != contract()["checks"]["catalog_principal"]:
-        return {}
     catalog = catalog or json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
+    if job_id == contract()["checks"]["catalog_principal"]:
+        address = catalog_address(parameters, catalog["name"])
+        return {
+            env_name("LAKEHOUSE_CATALOG_PROVIDER"): "iceberg_rest",
+            env_name("LAKEHOUSE_CATALOG_URI"): address["catalog_uri"],
+            env_name("LAKEHOUSE_WAREHOUSE"): address["warehouse"],
+            # The window answers the task whatever client it names; the engines ask for one.
+            env_name("LAKEHOUSE_CATALOG_CLIENT_ID"): job_id,
+            env_name("LAKEHOUSE_CATALOG_CLIENT_SECRET"): "role",
+            env_name("LAKEHOUSE_CATALOG_CLIENT_TOKEN_URI"): catalog_tokens.window(catalog["name"]),
+            env_name("LAKEHOUSE_CATALOG_CLIENT_SCOPE"): catalog["name"],
+        }
+    if job_id not in declaration["lanes"]:
+        return {}
     names = client_parameters(catalog["name"], job_id)
     answer = parameters.get_parameters(Names=list(names.values()), WithDecryption=True)
     found = {parameter["Name"]: parameter["Value"] for parameter in answer["Parameters"]}

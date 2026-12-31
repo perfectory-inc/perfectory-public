@@ -9,7 +9,7 @@ the run's rows.
 import json
 import unittest
 
-from test_aws_prod_check import Answer, CLIENT, CONTRACT, ENV, S3, Secrets, Ssm, prod_check, run
+from test_aws_prod_check import CLIENT, CONTRACT, ENV, S3, Secrets, Ssm, Sts, prod_check, run
 
 
 class SignInParameter:
@@ -122,16 +122,11 @@ class LoadTestRunsOneSegmentWithK6(unittest.TestCase):
         self.assertEqual(code, 0, lines)
         self.assertEqual(ran[0][-1], str(prod_check.LOAD_SCRIPTS / "services.js"))
         self.assertNotIn("CATALOG_TOKEN", self.k6_env)
-        seen = []
-
-        def urlopen(request, timeout):
-            seen.append(request.full_url)
-            return Answer(json.dumps({"access_token": "tok-123"}).encode())
-
+        sts = Sts()
         fake, ran = self.k6()
-        code, lines = run(["load-test", '{"scenario": "catalog_steps"}'], k6=fake, clients={"ssm": Ssm(CLIENT)}, urlopen=urlopen)
+        code, lines = run(["load-test", '{"scenario": "catalog_steps"}'], k6=fake, clients={"ssm": Ssm(CLIENT), "sts": sts})
         self.assertEqual(code, 0, lines)
-        self.assertEqual(seen, [CLIENT["token_uri"]])
+        self.assertEqual([asked["DurationSeconds"] for asked in sts.asked], [3600])
         self.assertEqual({key: self.k6_env[key] for key in ("CATALOG_URI", "CATALOG_WAREHOUSE", "CATALOG_TOKEN")},
                          {"CATALOG_URI": CLIENT["catalog_uri"], "CATALOG_WAREHOUSE": "wh", "CATALOG_TOKEN": "tok-123"})
         self.assertNotIn("tok-123", json.dumps(lines))

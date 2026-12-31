@@ -11,13 +11,21 @@ collect_lane.run_catalog_client, so the store here, one per process (a run's ste
 run's token is exchanged: once, and again only when it has less than HANDED_TOKEN_MIN_SECONDS left. When the exchange
 fails nothing is handed and each command exchanges its own, as before. Plain Python, no Dagster: a lane's task
 (task_lane.py) runs it too.
+
+A principal that is an AWS role has no client: STS gives the task's role a token (GetWebIdentityToken) and `window`
+answers with it on 127.0.0.1, in the shape of the token endpoint every engine already asks again when its token ends.
+DuckDB's iceberg extension has no other way to a new token in the middle of a step (2.0: a client or a refresh token).
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
+import functools
+import http.server
 import json
+import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -26,6 +34,46 @@ import urllib.request
 # lakekeeper-prod.contract.json lane_access_token_minutes): a command keeps a handed token until two minutes before it
 # expires (lakehouse_rest_catalog.rs RENEW_BEFORE_EXPIRY_SECONDS) and then exchanges its own.
 HANDED_TOKEN_MIN_SECONDS = 900
+# How long a role's token lives: it may not outlive the keys it was asked with, and botocore renews a task role's keys
+# once they have less than ten minutes left.
+ROLE_TOKEN_SECONDS = 540
+
+
+def role_token(sts, audience, seconds=ROLE_TOKEN_SECONDS):
+    """A token of the task's own role for the catalog named `audience`, by `sts` (a boto3 client)."""
+    return sts.get_web_identity_token(Audience=[audience], DurationSeconds=seconds, SigningAlgorithm="RS256")["WebIdentityToken"]
+
+
+@functools.cache
+def window(audience):
+    """The address of this process's token endpoint: open on 127.0.0.1 alone while the process lives, for one audience.
+    Asked, it answers with a new token of the task's role, or 503, on which the engine that asked fails."""
+    import boto3
+    sts = boto3.client("sts")
+
+    class Window(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            try:
+                status, answer = 200, {"access_token": role_token(sts, audience), "token_type": "bearer",
+                                       "expires_in": ROLE_TOKEN_SECONDS}
+            except Exception as error:  # noqa: BLE001 - whatever AWS refused with, the engine is told, not left waiting
+                code = getattr(error, "response", {}).get("Error", {}).get("Code", type(error).__name__)
+                print(f"the role got no token for {audience}: {code}", file=sys.stderr, flush=True)
+                status, answer = 503, {"error": "temporarily_unavailable"}
+            body = json.dumps(answer).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            """No access log."""
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Window)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}/token"
 
 
 def token_expiry(token, otherwise):

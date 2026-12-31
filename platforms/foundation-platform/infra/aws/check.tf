@@ -115,25 +115,36 @@ resource "aws_iam_role" "check" {
   permissions_boundary = local.workload_boundary
 }
 
-# The check task's own catalog identity: its reader principal's client and the catalog's
-# address. The key's policy lets this role decrypt that one client secret, through SSM only (infra/aws-lakekeeper
-# parameters.tf secret_readers), so no kms grant is here.
-locals {
-  check_catalog_client = concat([for field in ["client_id", "client_secret"] : "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/${field}"], local.lakekeeper_catalog)
-}
-
-data "aws_iam_policy_document" "check_catalog" {
+# What a role needs to enter the catalog as itself: a token of its own for that catalog alone (STS, no client and no
+# secret), and the catalog's address. What it may do there is the catalog's to say (infra/aws-lakekeeper reconciler.tf).
+data "aws_iam_policy_document" "catalog_entry" {
   statement {
-    sid       = "ReadItsCatalogClient"
+    sid       = "AskForItsOwnTokenForTheCatalog"
+    actions   = ["sts:GetWebIdentityToken"]
+    resources = ["*"]
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "sts:IdentityTokenAudience"
+      values   = [local.lakekeeper_name]
+    }
+    # ForAllValues holds of a request that names no audience, too.
+    condition {
+      test     = "Null"
+      variable = "sts:IdentityTokenAudience"
+      values   = ["false"]
+    }
+  }
+  statement {
+    sid       = "ReadTheCatalogsAddress"
     actions   = ["ssm:GetParameters"]
-    resources = local.check_catalog_client
+    resources = local.lakekeeper_catalog
   }
 }
 
 resource "aws_iam_role_policy" "check_catalog" {
   name   = "catalog-client"
   role   = aws_iam_role.check.id
-  policy = data.aws_iam_policy_document.check_catalog.json
+  policy = data.aws_iam_policy_document.catalog_entry.json
 }
 
 # r2-list (contract checks.r2_list): the vendor's one read-only alias for the checks, which mints object-read-only on
@@ -341,8 +352,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "load_results" {
 }
 
 # The load task's role: it puts its run's files under the results prefix, reads the Workers' load-test tokens
-# (checks.load.load_tokens, W139b) and, for round 2's catalog flow, the checks' reader client (as check_catalog; the
-# key's policy lets it decrypt that one secret through SSM, infra/aws-lakekeeper parameters.tf), for round 3's login
+# (checks.load.load_tokens, W139b) and, for round 2's catalog flow, enters the catalog as itself, for round 3's login
 # page the sign-in probe's plain parameter (app ids and redirects), and the run's CloudWatch minutes (load-test watch),
 # nothing else.
 resource "aws_iam_role" "load" {
@@ -352,6 +362,7 @@ resource "aws_iam_role" "load" {
 }
 
 data "aws_iam_policy_document" "load" {
+  source_policy_documents = [data.aws_iam_policy_document.catalog_entry.json]
   statement {
     sid       = "PutItsRunsFiles"
     actions   = ["s3:PutObject", "s3:AbortMultipartUpload"]
@@ -366,11 +377,6 @@ data "aws_iam_policy_document" "load" {
     sid       = "ReadTheLoadClients"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.identity_load_clients.arn]
-  }
-  statement {
-    sid       = "ReadTheChecksCatalogClient"
-    actions   = ["ssm:GetParameters"]
-    resources = local.check_catalog_client
   }
   # The Gongzzang site's Access service token (contract gongzzang_app.load_access_secret), which infra/identity-edge makes.
   statement {

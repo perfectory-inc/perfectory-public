@@ -49,6 +49,8 @@ PUBLISHER = "/opt/foundation-platform/release/foundation-outbox-publisher"
 R2_ENV = "LAKEKEEPER_CANARY_R2_CREDENTIAL"
 WORK_ENV = "LAKEKEEPER_CANARY_WORK"
 ISSUER_PORT = 8080
+# A role's ARN up to its name, under a path as the lanes' run roles are.
+ROLE = "arn:aws:iam::000000000000:role/run/"
 # Every image is in the engine before a container starts (scripts/ci/docker-pull.sh, which tries again): on 2026-12-28 the
 # first probe fetched its own, and one refused fetch failed the canary.
 NO_PULL = "--pull=never"
@@ -123,8 +125,25 @@ def run_secrets(c: dict) -> dict:
     }
 
 
-def issuer_url(c: dict) -> str:
-    return f"http://issuer:{ISSUER_PORT}/{c['identity']['issuer_id']}"
+def issuer_url(c: dict, name: str = "issuer_id") -> str:
+    """The mock's issuer that mints as Cognito does (`issuer_id`), or as AWS does for a role (`role_issuer_id`)."""
+    return f"http://issuer:{ISSUER_PORT}/{c['identity'][name]}"
+
+
+def is_role(c: dict, principal: str) -> bool:
+    return c["identity"]["principals"][principal].get("role", False)
+
+
+def user_id(c: dict, principal: str) -> str:
+    """The principal as Lakekeeper names it: `oidc~<client id>`, or `aws~<role ARN>` for a role."""
+    return f"aws~{ROLE}{client_id(principal)}" if is_role(c, principal) else f"oidc~{client_id(principal)}"
+
+
+def identity_environment(c: dict, principal: str) -> dict:
+    """Where the principal asks for its token and what for: a role's token is for one audience, a client's of one scope."""
+    identity, role = c["identity"], is_role(c, principal)
+    return {"TOKEN_URL": f"{issuer_url(c, 'role_issuer_id' if role else 'issuer_id')}/token",
+            "SCOPE": identity["audience"] if role else identity["scope"], "OTHER_SCOPE": identity["other_scope"]}
 
 
 def catalog_url(c: dict) -> str:
@@ -133,20 +152,22 @@ def catalog_url(c: dict) -> str:
 
 def issuer_config(c: dict) -> dict:
     """navikt/mock-oauth2-server JSON_CONFIG: a client-credentials token of Cognito's shape (sub and client_id the
-    client, token_use access, scope the scope asked for)."""
-    return {"interactiveLogin": False, "tokenCallbacks": [{
-        "issuerId": c["identity"]["issuer_id"],
-        "tokenExpiry": c["identity"]["token_minutes"] * 60,
-        "requestMappings": [{
-            "requestParam": "grant_type",
-            "match": "client_credentials",
-            "claims": {"sub": "${clientId}", "client_id": "${clientId}", "token_use": "access", "scope": "${scope}"},
-        }],
-    }]}
+    client, token_use access, scope the scope asked for), and one of the shape AWS gives a role (sts GetWebIdentityToken:
+    sub the role's ARN, aud the audience asked for)."""
+    def issuer(name: str, claims: dict) -> dict:
+        return {"issuerId": c["identity"][name], "tokenExpiry": c["identity"]["token_minutes"] * 60,
+                "requestMappings": [{"requestParam": "grant_type", "match": "client_credentials", "claims": claims}]}
+
+    return {"interactiveLogin": False, "tokenCallbacks": [
+        issuer("issuer_id", {"sub": "${clientId}", "client_id": "${clientId}", "token_use": "access", "scope": "${scope}"}),
+        issuer("role_issuer_id", {"sub": f"{ROLE}${{clientId}}", "aud": ["${scope}"]}),
+    ]}
 
 
-def declared(c: dict) -> list[str]:
-    return sorted(client_id(name) for name, principal in c["identity"]["principals"].items() if principal["declared"])
+def declared(c: dict, role: bool = False) -> list[str]:
+    """The client ids of the declared clients, or the ARNs of the declared roles."""
+    return sorted(f"{ROLE}{client_id(name)}" if role else client_id(name)
+                  for name, principal in c["identity"]["principals"].items() if principal["declared"] and is_role(c, name) == role)
 
 
 def catalog_settings(c: dict, s: dict) -> dict:
@@ -175,6 +196,12 @@ def catalog_settings(c: dict, s: dict) -> dict:
         "LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__CLAIM": "client_id",
         "LAKEKEEPER__OPENID_REQUIRED_CLAIMS__CLIENT__ANY_OF": f"[{', '.join(declared(c))}]",
         "LAKEKEEPER__OPENID_DISPLAY_NAME_TEMPLATE": "machine {client_id}",
+        "LAKEKEEPER__OPENID_PROVIDERS__AWS__URI": issuer_url(c, "role_issuer_id"),
+        "LAKEKEEPER__OPENID_PROVIDERS__AWS__AUDIENCE": c["identity"]["audience"],
+        "LAKEKEEPER__OPENID_PROVIDERS__AWS__SUBJECT_CLAIMS": "sub",
+        "LAKEKEEPER__OPENID_PROVIDERS__AWS__REQUIRED_CLAIMS__ROLE__CLAIM": "sub",
+        "LAKEKEEPER__OPENID_PROVIDERS__AWS__REQUIRED_CLAIMS__ROLE__ANY_OF": f"[{', '.join(declared(c, role=True))}]",
+        "LAKEKEEPER__OPENID_PROVIDERS__AWS__DISPLAY_NAME_TEMPLATE": "role {sub}",
         "LAKEKEEPER__SERVE_SWAGGER_UI": "false",
         "LAKEKEEPER__UI__ENABLE_SURVEYS": "false",
         "RUST_LOG": "info",
@@ -216,8 +243,8 @@ def declaration(c: dict, run: str) -> dict:
     return {
         "warehouse": warehouse(c, run),
         "tables": c["reconciler"]["tables"],
-        "lanes": {f"oidc~{client_id(lane)}": grants for lane, grants in c["reconciler"]["lanes"].items()},
-        "operator": f"oidc~{client_id(c['identity']['operator'])}",
+        "lanes": {user_id(c, lane): grants for lane, grants in c["reconciler"]["lanes"].items()},
+        "operator": user_id(c, c["identity"]["operator"]),
         "drift": c["reconciler"]["drift"],
     }
 
@@ -227,10 +254,8 @@ def probe_environment(c: dict, s: dict, run: str, principal: str) -> dict:
     identity = c["identity"]
     return {
         "CATALOG_URL": catalog_url(c),
-        "TOKEN_URL": f"{issuer_url(c)}/token",
-        "SCOPE": identity["scope"],
-        "OTHER_SCOPE": identity["other_scope"],
-        "PRINCIPALS": json.dumps({name: client_id(name) for name in identity["principals"]}),
+        **identity_environment(c, principal),
+        "PRINCIPALS": json.dumps({name: user_id(c, name) for name in identity["principals"]}),
         "WAREHOUSE": json.dumps(warehouse(c, run)),
         "PRINCIPAL": principal,
         "DECLARED": "true" if identity["principals"][principal]["declared"] else "false",

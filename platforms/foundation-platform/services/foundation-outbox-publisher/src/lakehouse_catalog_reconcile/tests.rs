@@ -209,6 +209,7 @@ fn an_undeclared_principals_grants_are_taken_back() -> anyhow::Result<()> {
         grant("ownership", OPERATOR),
         grant("select", LANE),
         grant("select", "oidc~gone"),
+        grant("select", "aws~gone"),
         grant("select", "role:\"by hand\""),
     ]
     .into();
@@ -224,11 +225,14 @@ fn an_undeclared_principals_grants_are_taken_back() -> anyhow::Result<()> {
         grants,
     };
     let (take, leave) = taken_back(DriftMode::Fail, vec![on(undeclared.clone())]);
-    assert_eq!(take[0].grants, vec![grant("select", "oidc~gone")]);
+    assert_eq!(
+        take[0].grants,
+        vec![grant("select", "aws~gone"), grant("select", "oidc~gone")]
+    );
     assert_eq!(leave[0].grants, vec![grant("select", "role:\"by hand\"")]);
     let (take, leave) = taken_back(DriftMode::Report, vec![on(undeclared)]);
     assert!(take.is_empty(), "a stack that only reports changes nothing");
-    assert_eq!(leave[0].grants.len(), 2);
+    assert_eq!(leave[0].grants.len(), 3);
     Ok(())
 }
 

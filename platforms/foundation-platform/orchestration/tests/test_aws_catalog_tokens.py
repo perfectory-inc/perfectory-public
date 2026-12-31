@@ -6,6 +6,8 @@ import io
 import json
 import pathlib
 import unittest
+import urllib.error
+import urllib.request
 from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
@@ -24,6 +26,51 @@ def store(now):
         return f"token-{len(asked)}", now[0] + 3600
 
     return catalog_tokens.RunTokens(exchange=exchange, clock=lambda: now[0]), asked
+
+
+class Refused(Exception):
+    response = {"Error": {"Code": "AccessDenied", "Message": "tok-1 may not be said"}}
+
+
+class TheWindowOfARole(unittest.TestCase):
+    """What failing this prevents: a token anyone but this task can ask for, one said in a log, or a step that goes on
+    without one."""
+
+    def setUp(self):
+        self.asked, self.refuses = [], False
+        sts = mock.Mock()
+        sts.get_web_identity_token.side_effect = self.token
+        catalog_tokens.window.cache_clear()
+        self.addCleanup(catalog_tokens.window.cache_clear)
+        with mock.patch("boto3.client", return_value=sts):
+            self.address = catalog_tokens.window("the-catalog")
+
+    def token(self, **asked):
+        if self.refuses:
+            raise Refused
+        self.asked.append(asked)
+        return {"WebIdentityToken": f"tok-{len(self.asked)}"}
+
+    def ask(self):
+        # What it is asked for is not read: the audience is the window's own.
+        request = urllib.request.Request(self.address, data=b"grant_type=client_credentials&scope=another", method="POST")
+        with urllib.request.urlopen(request, timeout=5) as answer:
+            return json.loads(answer.read())
+
+    def test_each_asking_gets_a_new_token_for_the_one_catalog(self):
+        self.assertTrue(self.address.startswith("http://127.0.0.1:"))
+        self.assertEqual([self.ask()["access_token"], self.ask()["access_token"]], ["tok-1", "tok-2"])
+        self.assertEqual(self.asked, [{"Audience": ["the-catalog"], "DurationSeconds": 540, "SigningAlgorithm": "RS256"}] * 2)
+        self.assertEqual(catalog_tokens.window("the-catalog"), self.address, "one a process")
+
+    def test_a_refusal_fails_the_engine_and_says_the_code_alone(self):
+        with mock.patch("sys.stderr", new=io.StringIO()) as said:
+            self.ask()
+            self.refuses = True
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                self.ask()
+        self.assertEqual(raised.exception.code, 503)
+        self.assertEqual(said.getvalue(), "the role got no token for the-catalog: AccessDenied\n")
 
 
 class RunTokensTest(unittest.TestCase):

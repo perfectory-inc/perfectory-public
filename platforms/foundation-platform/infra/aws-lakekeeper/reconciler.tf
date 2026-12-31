@@ -26,21 +26,27 @@ locals {
   ))
   # Lakekeeper names an OIDC principal oidc~<subject>, and a Cognito machine token's subject is its client id.
   user_id = { for name, client in aws_cognito_user_pool_client.principal : name => "oidc~${client.id}" }
+  # A role is the subject of its own token: its ARN (identity.tf roles).
+  role_ids = { for name, roles in local.roles : name => [for role in roles : "aws~${role}"] }
+  # What each principal may do, the same as its client and as each of its roles.
+  grants = merge(
+    local.declared.lanes,
+    # The maintenance principal writes every declared table: compaction, expiry and orphan removal are commits and
+    # deletes in the table's own location.
+    { for name in keys(local.maintenance_principals) : name => { write = local.declared.tables } },
+    # The masked-lot training reads every table its export pins and writes none.
+    { for name in keys(local.matching_principals) : name => { select = local.declared.tables } },
+    # A reader selects every declared table and writes none (identity.tf readers).
+    { for name in keys(local.readers) : name => { select = local.declared.tables } },
+  )
   reconciler_declaration = {
     warehouse = local.env.warehouse
     tables    = local.declared.tables
-    lanes = merge(
-      { for lane, grants in local.declared.lanes : local.user_id[lane] => grants },
-      # The maintenance principal writes every declared table: compaction, expiry and orphan removal are commits and
-      # deletes in the table's own location.
-      { for name in keys(local.maintenance_principals) : local.user_id[name] => { write = local.declared.tables } },
-      # The masked-lot training reads every table its export pins and writes none.
-      { for name in keys(local.matching_principals) : local.user_id[name] => { select = local.declared.tables } },
-      # A reader selects every declared table and writes none (identity.tf readers).
-      { for name in keys(local.readers) : local.user_id[name] => { select = local.declared.tables } },
-    )
-    operator = local.user_id[local.operator]
-    drift    = local.reconciler.drift
+    lanes     = merge([for name, grants in local.grants : { for id in concat([local.user_id[name]], local.role_ids[name]) : id => grants }]...)
+    operator  = local.user_id[local.operator]
+    # The role that takes the operator's place: made an operator beside it.
+    next_operator = one(local.role_ids[local.operator])
+    drift         = local.reconciler.drift
     # {table: id}: a declared table not made under its id is made again, empty, for its lane to load;
     # dev declares none.
     rebuild = try(local.reconciler.rebuild, {})
