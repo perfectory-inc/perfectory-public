@@ -180,9 +180,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 2,
+        "revision": 3,
         "schema_version": "foundation-platform.parcel_demolitions_by_pnu.v1",
-        "reason": "a record may be a 건축물대장 말소: register_closure_kind_name, register_closure_date and use_approval_date, beside or without a 철거·멸실 report, whose fields are then null"
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 2: a record may be a 건축물대장 말소: register_closure_kind_name, register_closure_date and use_approval_date, beside or without a 철거·멸실 report, whose fields are then null"
       },
       "consumers": [
         {
@@ -208,10 +208,6 @@
             },
             {
               "path": "demolition_total",
-              "required": false
-            },
-            {
-              "path": "attached_via",
               "required": false
             }
           ]

@@ -179,13 +179,6 @@
                   "null"
                 ]
               },
-              "attached_via": {
-                "description": "The lineage path when the deal's parcel was retired since and an official 1:1 link carries the deal to its successor; a split or merge carries nothing.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
               "place_tier": {
                 "description": "For a scored deal (inferred_score): linked when the measured precision (Wilson lower bound) of the probability band its best candidate falls in reaches the contract's precision_bar (this parcel, or a bundle's, is the deal's); sole when that band does not but the deal has one candidate, whose area is the deal's: an estimate, counted as this parcel's deal; candidate otherwise: the deal may be on this parcel, one of place_candidate_count, and is counted on none; null for a deal not scored.",
                 "type": [
@@ -286,12 +279,6 @@
     "transaction_total": {
       "type": [
         "integer",
-        "null"
-      ]
-    },
-    "attached_via": {
-      "type": [
-        "string",
         "null"
       ]
     }

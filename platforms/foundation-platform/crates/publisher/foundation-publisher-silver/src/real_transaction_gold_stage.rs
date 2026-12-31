@@ -68,8 +68,7 @@ const JSON_DOUBLE: &str = "CREATE OR REPLACE MACRO json_double(v) AS \
     CASE WHEN isnan(v) THEN '\"NaN\"' WHEN isinf(v) AND v > 0 THEN '\"Infinity\"' \
       WHEN isinf(v) THEN '\"-Infinity\"' ELSE CAST(v AS VARCHAR) END";
 
-/// The content columns of `gold.parcel_real_transaction`: every column but the digest, the two per-commit stamps and the
-/// two no row fills (`attached_via`, `place_code_until`).
+/// The content columns of `gold.parcel_real_transaction`: every column but the digest and the two per-commit stamps.
 pub const CONTENT_COLUMNS: [&str; 5] = [
     "pnu",
     "real_transaction_json",

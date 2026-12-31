@@ -1,6 +1,7 @@
 //! The closed list of `dataset.yaml`, and each folder's rules over its own made-up inputs.
 
 use anyhow::{bail, Context};
+use foundation_publisher_core::schema_registry::lane_document_schema;
 use serde_json::Value;
 
 use super::{contract, DatasetStage};
@@ -321,8 +322,21 @@ pub fn json_paths(value: &Value, at: &str, paths: &mut std::collections::BTreeSe
     }
 }
 
+/// Every field path `section` has in the registered schema of `lane`'s documents, at its subject's current revision.
+pub fn registered_paths(
+    lane: &str,
+    section: &str,
+) -> anyhow::Result<std::collections::BTreeSet<String>> {
+    let schema = lane_document_schema(lane)
+        .with_context(|| format!("the registry lists no document of the {lane} lane"))?;
+    let schema: Value = serde_json::from_str(schema)?;
+    let mut paths = std::collections::BTreeSet::new();
+    schema_paths(&schema["properties"][section], section, &mut paths);
+    Ok(paths)
+}
+
 /// Every property path a JSON Schema declares under `at`, in the same grammar.
-pub fn schema_paths(schema: &Value, at: &str, paths: &mut std::collections::BTreeSet<String>) {
+fn schema_paths(schema: &Value, at: &str, paths: &mut std::collections::BTreeSet<String>) {
     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
         for (name, inner) in properties {
             let path = format!("{at}.{name}");

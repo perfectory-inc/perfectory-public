@@ -193,18 +193,8 @@ fn a_document_is_its_place_s_factories_by_name_with_blanks_null() -> anyhow::Res
     assert_eq!(rows, expected);
     // The lane's `spark_held_test`: exactly the registered schema's fields, as
     // the deleted Spark job's test held it.
-    let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../contracts/schema-registry/parcel_factories_by_pnu/1/2.schema.json"
-    ))?;
-    let (mut recorded, mut written) = (
-        std::collections::BTreeSet::new(),
-        std::collections::BTreeSet::new(),
-    );
-    crate::dataset_stage::tests::schema_paths(
-        &schema["properties"]["factories"],
-        "factories",
-        &mut recorded,
-    );
+    let recorded = crate::dataset_stage::tests::registered_paths("parcel-factories", "factories")?;
+    let mut written = std::collections::BTreeSet::new();
     crate::dataset_stage::tests::json_paths(
         &serde_json::from_str(site)?,
         "factories",

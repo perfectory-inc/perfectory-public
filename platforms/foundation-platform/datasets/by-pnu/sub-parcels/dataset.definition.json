@@ -157,9 +157,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 1,
+        "revision": 2,
         "schema_version": "foundation-platform.parcel_sub_parcels_by_pnu.v1",
-        "reason": "the first document: a parcel's 부속지번 links from both ends, from silver.building_register_sub_parcel"
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 1: the first document: a parcel's 부속지번 links from both ends, from silver.building_register_sub_parcel"
       },
       "consumers": [
         {
@@ -182,10 +182,6 @@
             {
               "path": "sub_parcels",
               "required": true
-            },
-            {
-              "path": "attached_via",
-              "required": false
             }
           ]
         },

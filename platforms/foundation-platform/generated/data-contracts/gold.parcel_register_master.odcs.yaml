@@ -33,10 +33,6 @@ schema:
         physicalType: "long"
         logicalType: "integer"
         required: false
-      - name: "attached_via"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
       - name: "place_id"
         physicalType: "string"
         logicalType: "string"
@@ -44,10 +40,6 @@ schema:
         primaryKey: true
         primaryKeyPosition: 1
       - name: "place_unit"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "place_code_until"
         physicalType: "string"
         logicalType: "string"
         required: false

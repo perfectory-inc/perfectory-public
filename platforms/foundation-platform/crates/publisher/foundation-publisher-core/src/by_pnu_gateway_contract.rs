@@ -461,13 +461,9 @@ pub const PACK_LANE_NON_CONTENT_COLUMNS: [&str; 4] = [
 ];
 
 /// The Gold join columns a kind may carry and its document does not: the parcel's
-/// stable place id and what the resolver adds beside it, for the joins made by place
+/// stable place id and its pack unit, for the joins made by place
 /// id. The lakehouse contract's `by_pnu_kind::PLACE_IDENTITY_COLUMNS` names the id.
-pub const PACK_LANE_JOIN_COLUMNS: [&str; 3] = [
-    "place_id",
-    lakehouse_domain::PLACE_RESOLVER_COLUMNS[0],
-    lakehouse_domain::PLACE_RESOLVER_COLUMNS[1],
-];
+pub const PACK_LANE_JOIN_COLUMNS: [&str; 2] = ["place_id", lakehouse_domain::PLACE_UNIT_COLUMN];
 
 /// The columns a table of appended row versions adds to its shape's: its commit number and its
 /// removal marker. They order a key's versions and are no part of a document.

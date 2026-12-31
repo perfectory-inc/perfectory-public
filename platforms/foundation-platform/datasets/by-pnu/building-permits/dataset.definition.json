@@ -279,9 +279,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 4,
+        "revision": 5,
         "schema_version": "foundation-platform.parcel_building_permits_by_pnu.v1",
-        "reason": "the document gains one more optional list, housing_permits ({total, records}, null when the parcel has none): the parcel's 주택인허가 기본개요 rows in the provider's words (용도·구조명, 주건축물수, 연면적, 총세대수, 승인일, 착공예정일, 착공일, 사용검사예정일, 사용검사일), newest approval first, from silver.housing_permit_basis_outline"
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 4: the document gains one more optional list, housing_permits ({total, records}, null when the parcel has none): the parcel's 주택인허가 기본개요 rows in the provider's words (용도·구조명, 주건축물수, 연면적, 총세대수, 승인일, 착공예정일, 착공일, 사용검사예정일, 사용검사일), newest approval first, from silver.housing_permit_basis_outline"
       },
       "consumers": [
         {
@@ -307,10 +307,6 @@
             },
             {
               "path": "building_permit_total",
-              "required": false
-            },
-            {
-              "path": "attached_via",
               "required": false
             }
           ]

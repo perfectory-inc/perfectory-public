@@ -114,12 +114,6 @@
         "from_other_parcels",
         "from_other_total"
       ]
-    },
-    "attached_via": {
-      "type": [
-        "string",
-        "null"
-      ]
     }
   },
   "required": [

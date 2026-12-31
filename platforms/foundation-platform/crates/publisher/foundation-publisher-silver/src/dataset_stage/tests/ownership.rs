@@ -197,7 +197,7 @@ fn document(owners: &[String], unit_total: i64, kinds: &str, latest: &str) -> St
 }
 
 fn digest(place: &str, pnu: &str, document: &str, total: i64) -> anyhow::Result<String> {
-    // The digest is of the content columns, the null attached_via left out.
+    // The digest is of the content columns.
     let content = format!(
         "{{\"ownership_json\":{},\"owner_total\":{total},\"place_id\":\"{place}\",\"pnu\":\"{pnu}\",\
          \"place_unit\":\"9999910100\"}}",

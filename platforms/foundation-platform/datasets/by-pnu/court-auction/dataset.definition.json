@@ -431,9 +431,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 16,
+        "revision": 17,
         "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-        "reason": "a case names its 당사자, 임차인 and 감정평가사 as the site writes them"
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 16: a case names its 당사자, 임차인 and 감정평가사 as the site writes them"
       },
       "consumers": [
         {
@@ -1011,10 +1011,6 @@
             {
               "path": "court_auction",
               "required": true
-            },
-            {
-              "path": "attached_via",
-              "required": false
             }
           ]
         },

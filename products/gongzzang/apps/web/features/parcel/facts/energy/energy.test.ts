@@ -27,7 +27,6 @@ const document = () => ({
     latest_use_ym: "209908",
     unparsed_usage_rows: 0,
   },
-  attached_via: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

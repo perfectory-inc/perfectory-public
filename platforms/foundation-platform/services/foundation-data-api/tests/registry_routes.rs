@@ -88,12 +88,12 @@ fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
            ('parcel', '99', 'p3', 4, 'redirected', NULL, 'p1', 'r2', '2026-12-02T00:00:00Z', false)) \
            AS t(unit, scope, place_id, version_seq, status, current_code, redirect_to, release_id, published_at, removed); \
          CREATE TABLE place_of_code AS SELECT * FROM (VALUES \
-           ('9999910101100010000', 'p1', '99999', NULL), \
-           ('9999910101100020000', 'p2', '99999', NULL), \
-           ('9999910101100030000', 'p1', '99999', NULL), \
-           ('9999910101100050000', 'p4', '99999', '2025-06-01'), \
-           ('9999910101100090000', 'p2', '99999', '2024-01-01')) \
-           AS t(pnu, place_id, place_unit, place_code_until); \
+           ('9999910101100010000', 'p1', '99999'), \
+           ('9999910101100020000', 'p2', '99999'), \
+           ('9999910101100030000', 'p1', '99999'), \
+           ('9999910101100050000', 'p4', '99999'), \
+           ('9999910101100090000', 'p2', '99999')) \
+           AS t(pnu, place_id, place_unit); \
          CREATE TABLE other_codes AS SELECT * FROM (VALUES \
            ('9999920000', '9999910000'), ('9999950101', '9999910101'), ('9999960101', '9999910101')) \
            AS t(code, held); \
@@ -1053,8 +1053,8 @@ async fn a_pnu_leads_to_the_place_the_one_rule_names() -> Outcome {
 
 /// The registry knows the 동 of 9999950101 by 9999910201 too, where 0002 was p1's lot and 0009 p2's.
 const KNOWN_BY_TWO_CODES: &str = "INSERT INTO other_codes VALUES ('9999950101', '9999910201'); \
-     INSERT INTO place_of_code VALUES ('9999910201100020000', 'p1', '99999', NULL), \
-       ('9999910201100090000', 'p2', '99999', NULL);";
+     INSERT INTO place_of_code VALUES ('9999910201100020000', 'p1', '99999'), \
+       ('9999910201100090000', 'p2', '99999');";
 
 /// A number under a code its 동 had before the registry's first edition, or took after its last, is the lot's of the same
 /// other nine digits: the place that has the number today or had it. A lot the registry does not have is no place's, and

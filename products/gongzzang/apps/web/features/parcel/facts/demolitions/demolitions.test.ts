@@ -28,7 +28,6 @@ const document = () => ({
     records: [record({ demolition_kind_name: "멸실", demolition_loss_date: "20990505" }), record()],
   },
   demolition_total: 3,
-  attached_via: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

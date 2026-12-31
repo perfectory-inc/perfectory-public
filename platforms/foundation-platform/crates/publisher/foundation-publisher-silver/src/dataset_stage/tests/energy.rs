@@ -5,7 +5,7 @@
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
-use super::{json_paths, schema_paths};
+use super::{json_paths, registered_paths};
 use crate::{
     dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage, place_door::test_places,
 };
@@ -147,11 +147,6 @@ fn a_partial_run_names_the_places_whose_rows_changed() -> anyhow::Result<()> {
 /// the fields of the subject's registered schema, as the deleted Spark job's test held it.
 #[test]
 fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
-    let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../contracts/schema-registry/parcel_energy_by_pnu/1/1.schema.json"
-    ))?;
-    let mut recorded = std::collections::BTreeSet::new();
-    schema_paths(&schema["properties"]["energy"], "energy", &mut recorded);
     let connection = Connection::open_in_memory()?;
     // A month with both energies and one with an unreadable row: every field is written.
     load(
@@ -169,6 +164,6 @@ fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
     let (json, _) = document(&connection)?;
     let mut written = std::collections::BTreeSet::new();
     json_paths(&serde_json::from_str(&json)?, "energy", &mut written);
-    assert_eq!(written, recorded);
+    assert_eq!(written, registered_paths("parcel-energy", "energy")?);
     Ok(())
 }

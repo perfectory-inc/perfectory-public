@@ -869,8 +869,7 @@ fn write_place_of_code(
         part_digits,
     )?;
     connection.execute_batch(&format!(
-        "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
-           place_code_until VARCHAR);"
+        "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR);"
     ))?;
     for part in parts {
         let rule = foundation_publisher_silver::place_id_join::place_ids_sql(
@@ -879,8 +878,7 @@ fn write_place_of_code(
             &in_part("code", &part),
         )?;
         connection.execute_batch(&format!(
-            "INSERT INTO {target} SELECT pnu, place_id, place_unit, place_code_until \
-             FROM ({rule}) ORDER BY pnu;"
+            "INSERT INTO {target} SELECT pnu, place_id, place_unit FROM ({rule}) ORDER BY pnu;"
         ))?;
     }
     Ok(())

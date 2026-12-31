@@ -35,15 +35,8 @@ use crate::{
 /// The version of the rows this module shapes: raise it in the change that changes a row here.
 pub const CODE_VERSION: &str = "1";
 
-/// The columns of a content row this module writes, not the dataset's SQL: the place, with its number, and the two no
-/// table kept per place fills.
-const WRITTEN_HERE: [&str; 5] = [
-    "attached_via",
-    "place_code_until",
-    "place_id",
-    "place_unit",
-    "pnu",
-];
+/// The columns of a content row this module writes, not the dataset's SQL: the place, with its number.
+const WRITTEN_HERE: [&str; 3] = ["place_id", "place_unit", "pnu"];
 
 /// The tables the driver and this module leave beside the inputs: no input takes one's name.
 const TAKEN_NAMES: [&str; 6] = ["source", "document", "places", "built", "targets", ASKED];

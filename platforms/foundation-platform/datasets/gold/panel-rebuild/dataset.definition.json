@@ -346,12 +346,12 @@
       },
       "revision": {
         "major": 1,
-        "revision": 5,
+        "revision": 6,
         "schema_version": "foundation-platform.parcel_by_pnu_profile.v1",
         "aliases": [
           "foundation-platform.parcel_by_pnu_profile.v2"
         ],
-        "reason": "road_addresses, optional: the 도로명주소 that stand on the parcel, by its 대표지번 or a 관련지번. Revision 4 added price.history, optional: the official land price of each year held, newest first, those told under the parcel's number before a code change among them. Revision 3 added regulations, optional: every line the 토지이용계획 holds of the parcel beyond the 용도지역 of zonings, 접함 included, null when it holds none of the parcel. Revision 2 added legal_dong and the forest ledger's ownership_kind_name under its own string, v2, before the registry existed; its documents stay readable by that alias"
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 5: road_addresses, optional: the 도로명주소 that stand on the parcel, by its 대표지번 or a 관련지번. Revision 4 added price.history, optional: the official land price of each year held, newest first, those told under the parcel's number before a code change among them. Revision 3 added regulations, optional: every line the 토지이용계획 holds of the parcel beyond the 용도지역 of zonings, 접함 included, null when it holds none of the parcel. Revision 2 added legal_dong and the forest ledger's ownership_kind_name under its own string, v2, before the registry existed; its documents stay readable by that alias"
       },
       "consumers": []
     }

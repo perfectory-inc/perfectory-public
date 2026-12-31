@@ -31,7 +31,6 @@ const deal = (date: string, extra: Record<string, unknown> = {}) => ({
   cancelled: false,
   cancel_date: null,
   place_identity_grade: "code_exact",
-  attached_via: null,
   ...extra,
 });
 const document = () => ({
@@ -47,7 +46,6 @@ const document = () => ({
     transactions_omitted: 0,
   },
   transaction_total: 2,
-  attached_via: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

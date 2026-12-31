@@ -32,14 +32,9 @@ const COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: false,
     },
-    // `by_pnu_kind::PLACE_RESOLVER_COLUMNS`.
+    // `gold_versions_table::PLACE_UNIT_COLUMN`.
     LakehouseColumn {
         name: "place_unit",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "place_code_until",
         logical_type: "string",
         required: false,
     },

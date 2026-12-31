@@ -15840,22 +15840,12 @@
           "required": true
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -15937,22 +15927,12 @@
           "required": true
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16039,22 +16019,12 @@
           "required": false
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16136,22 +16106,12 @@
           "required": true
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16233,22 +16193,12 @@
           "required": true
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16335,22 +16285,12 @@
           "required": false
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16437,22 +16377,12 @@
           "required": false
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16539,22 +16469,12 @@
           "required": false
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16641,22 +16561,12 @@
           "required": false
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16743,22 +16653,12 @@
           "required": false
         },
         {
-          "name": "attached_via",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "place_id",
           "logical_type": "string",
           "required": false
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },
@@ -16915,11 +16815,6 @@
           "required": false
         },
         {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "row_digest",
           "logical_type": "string",
           "required": true
@@ -17018,11 +16913,6 @@
           "required": false
         },
         {
-          "name": "place_code_until",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "row_digest",
           "logical_type": "string",
           "required": true
@@ -17113,11 +17003,6 @@
         },
         {
           "name": "place_unit",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "place_code_until",
           "logical_type": "string",
           "required": false
         },

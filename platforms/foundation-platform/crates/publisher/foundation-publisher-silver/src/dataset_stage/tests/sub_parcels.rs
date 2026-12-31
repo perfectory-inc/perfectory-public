@@ -184,15 +184,8 @@ fn a_row_without_a_site_pnu_still_reaches_its_annex() -> anyhow::Result<()> {
 /// The lane's `spark_held_test`: the document carries exactly the fields of the subject's registered schema.
 #[test]
 fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
-    let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../contracts/schema-registry/parcel_sub_parcels_by_pnu/1/1.schema.json"
-    ))?;
-    let mut recorded = std::collections::BTreeSet::new();
-    crate::dataset_stage::tests::schema_paths(
-        &schema["properties"]["sub_parcels"],
-        "sub_parcels",
-        &mut recorded,
-    );
+    let recorded =
+        crate::dataset_stage::tests::registered_paths("parcel-sub-parcels", "sub_parcels")?;
     let connection = Connection::open_in_memory()?;
     let (site, annex) = (pnu(1), pnu(2));
     // A link in each direction on the 대지, so both lists carry an entry.
