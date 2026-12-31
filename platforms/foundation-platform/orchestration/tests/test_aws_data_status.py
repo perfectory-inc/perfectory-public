@@ -82,6 +82,11 @@ class WhatEachSourceSays(unittest.TestCase):
         [step] = self.judged(failed={"z_bake": "r1"})[1]["steps"]
         self.assertEqual((step["lane"], step["state"]), ("z_bake", "failed"))
 
+    def test_a_lane_that_writes_what_we_decide_ourselves_is_a_step(self):
+        answer = data_status.judge(facts(failed={"public_closing": "r1"}), collect_lane.contract())
+        self.assertEqual([(step["lane"], step["state"], step["why"]) for step in answer["steps"]],
+                         [("public_closing", "failed", data_status.STEP_FAILED)])
+
     def test_what_a_rule_holds_and_no_lane_makes_is_said_and_stops_nothing(self):
         states, answer = self.judged(unowned={"source_read/w_collect"}, stale={"w_collect": AFTER, "y_collect": AFTER})
         self.assertEqual(states["y__case"], "late")

@@ -305,11 +305,11 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # A lane that writes files of the edition writes them under their datasets, and the one file that names them.
             if EDITION in lane["write_prefixes"]:
                 owned |= {EDITION} | dataset_folders()
-            # The closing lane writes the one file every door reads what is closed from.
+            # The closing lane writes what was decided and the one file every door reads what is closed from.
             if lane["command"] == "close-public":
                 connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
                 owned |= {connections["public_closing"]["object_key"]}
-                self.assertEqual(set(lane["write_prefixes"]), owned)
+                self.assertEqual(set(lane["write_prefixes"]), owned | {"bronze/source=perfectory__public_closing/"})
             for prefix in lane["write_prefixes"]:
                 self.assertTrue(BRONZE.match(prefix) or prefix in MEDIA or prefix in accepts
                                 or prefix in owned, f"{name}: {prefix}")
