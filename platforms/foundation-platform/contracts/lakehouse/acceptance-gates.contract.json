@@ -499,6 +499,38 @@
       }
     },
     {
+      "id": "parcel_edition_unknown_dong",
+      "name": "Every 동 a cadastral edition is the first to draw has an origin",
+      "type": "custom",
+      "engine": "foundation",
+      "dimension": "completeness",
+      "severity": "warning",
+      "description": "The 동 of an edition about to be registered whose code the place registry has held no number under, and of whose parcels no more than half have an origin: a link of the parcel lineage from a number the registry holds, or a land movement line that says the parcel was made.",
+      "businessImpact": "The edition is not registered and the one before it stays served: registered so, every parcel of the 동 would take a new place id, and an id is issued for good. The Dagster asset check fails (WARN, not blocking) and its alarm names the edition's biggest such 동, its parcels and the day of the wait, so it is sent again each day the lane runs, until a record says where the 동 came from.",
+      "authoritativeDefinitions": [
+        {
+          "type": "implementation",
+          "url": "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
+        }
+      ],
+      "implementation": {
+        "evaluatedBy": [
+          "platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_registry_load.rs"
+        ],
+        "tables": [
+          "silver.parcel_registry"
+        ],
+        "thresholds": {
+          "unknown_dongs": {
+            "measure": "동 of one edition nothing says the origin of",
+            "mustBeLessOrEqualTo": 0,
+            "unit": "keys",
+            "reason": "None over the editions 202606 to 202612: of each of the 3,041 동 first drawn in them at least 80 percent of the parcels are linked. One is worth the wait, since the ids its parcels would take cannot be taken back."
+          }
+        }
+      }
+    },
+    {
       "id": "parcel_edition_sigungu_loss",
       "name": "A cadastral edition lacks no large part of one 시군구's parcels",
       "type": "custom",

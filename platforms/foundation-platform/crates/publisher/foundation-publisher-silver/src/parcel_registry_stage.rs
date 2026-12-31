@@ -23,7 +23,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::acceptance_gates;
-use lakehouse_domain::{LakehouseTableContract, SILVER_LAND_FOREST_LEDGER};
+use lakehouse_domain::{
+    LakehouseTableContract, SILVER_LAND_FOREST_LEDGER, SILVER_LAND_TRANSFER_HISTORY,
+};
+use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -433,6 +436,203 @@ fn current_lineage_at(lineage: i64, pins: Pins) -> anyhow::Result<String> {
         )?,
         runs.as_deref(),
     ))
+}
+
+/// `columns` of the rows `contract`'s table holds current at `pin` (its `current_row_latest`), among `filter`.
+fn current_rows(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    pin: i64,
+    columns: &[&str],
+    filter: &str,
+) -> anyhow::Result<String> {
+    let table = contract.table_name.as_str();
+    let source = with_contract_columns(
+        stage.connection(),
+        contract,
+        &crate::duckdb_parquet_stage::table_at(
+            table,
+            lakehouse_infrastructure::SnapshotPin::head(pin),
+        )?,
+    )?;
+    Ok(contract
+        .current_row_latest()
+        .with_context(|| format!("{table} keeps versions per key"))?
+        .current_rows_sql(&source, columns, filter))
+}
+
+// --- where a new 동 came from --------------------------------------------------------------------
+
+/// The land movement lines that say a parcel was made: 신규등록 (01), 매립준공 (02), 지적복구 (47), and the
+/// end of a 구획정리 (62), a 경지정리 (67), a 축척변경 (72) and a 도시개발 (76).
+const MADE: &str = "'01', '02', '47', '62', '67', '72', '76'";
+/// The ones that say it had another number: a 지번변경 (43) and the changes of its 행정구역 (50, 51, 52).
+const RENUMBERED: &str = "'43', '50', '51', '52'";
+
+/// A 동 of an edition nothing says the origin of ([`unknown_dongs`]).
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct UnknownDong {
+    /// Its 법정동 code.
+    pub code: String,
+    /// Its name, when the land movement history has a line of it.
+    pub name: Option<String>,
+    /// The parcels the edition draws in it.
+    pub lots: i64,
+}
+
+/// The 동 of `edition` nothing says the origin of, the one of most parcels first.
+///
+/// The registry has held no number under such a code, and of its parcels no more than half have an origin: a link
+/// from a number the registry holds, or a movement line (`history`, the head of `silver.land_transfer_history`) that
+/// says the parcel was made. Registered so, each of the others would take a new id, and an id is issued for good:
+/// the lane leaves the edition out until a record says where the 동 came from. Half, not the share that links a 동
+/// by its lots (`parcel-lineage.contract.json`): a 동 linked by just that share would wait for the few lots an
+/// official record takes elsewhere.
+///
+/// # Errors
+/// `DuckDB` fails a read.
+pub fn unknown_dongs(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    pins: Pins,
+    history: i64,
+    edition: &str,
+) -> anyhow::Result<Vec<UnknownDong>> {
+    let Some(lineage) = pins.lineage else {
+        return Ok(Vec::new());
+    };
+    unknown_among(
+        stage.connection(),
+        &boundaries(pins.boundaries, edition)?,
+        &registry_source(stage, contract, pins.registry, ID_RULES_VERSION)?,
+        &format!(
+            "(SELECT * FROM {} WHERE to_snapshot_id = {})",
+            current_lineage_at(lineage, pins)?,
+            literal(edition)
+        ),
+        |filter| {
+            current_rows(
+                stage,
+                &SILVER_LAND_TRANSFER_HISTORY,
+                history,
+                &[
+                    "pnu",
+                    "parcel_history_seq",
+                    "reason_code",
+                    "moved_at",
+                    "legal_dong_name",
+                ],
+                filter,
+            )
+        },
+    )
+}
+
+/// [`unknown_dongs`] over the relations it reads: the edition's `parcels`, the registry's rows, the lineage's
+/// `links` to the edition, and the movement history's current rows among a predicate on `pnu`.
+///
+/// What an edition with no such code costs is the first query, on the codes alone; the history is read for the 동
+/// the links do not tell.
+pub(crate) fn unknown_among(
+    connection: &duckdb::Connection,
+    parcels: &str,
+    registry: &str,
+    links: &str,
+    history: impl FnOnce(&str) -> anyhow::Result<String>,
+) -> anyhow::Result<Vec<UnknownDong>> {
+    // `column` under one of the 동 left; the range is what a scan skips files by.
+    let among = |column: &str| -> anyhow::Result<Option<String>> {
+        let ends: (Option<String>, Option<String>) = connection.query_row(
+            "SELECT min(code), max(code) FROM unknown_dongs",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok(ends.0.zip(ends.1).map(|(first, last)| {
+            format!(
+                "{column} >= {} AND {column} < {} AND substr({column}, 1, 10) IN (SELECT code FROM unknown_dongs)",
+                literal(&first),
+                literal(&format!("{last}:"))
+            )
+        }))
+    };
+    let forget_the_told = "DELETE FROM unknown_dongs WHERE code IN (\
+           SELECT substr(pnu, 1, 10) FROM unknown_lots LEFT JOIN told_lots t USING (pnu) \
+           GROUP BY 1 HAVING 2 * count(t.pnu) > count(*));";
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE unknown_dongs AS \
+             SELECT DISTINCT substr(pnu, 1, 10) AS code FROM {parcels} WHERE pnu IS NOT NULL \
+             EXCEPT SELECT DISTINCT substr(pnu, 1, 10) FROM {registry} WHERE pnu IS NOT NULL;"
+        ))
+        .context("DuckDB failed to read the 동 the registry has never held")?;
+    let (Some(drawn), Some(linked)) = (among("pnu")?, among("successor_pnu")?) else {
+        return Ok(Vec::new());
+    };
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE unknown_lots AS SELECT DISTINCT pnu FROM {parcels} WHERE {drawn}; \
+             CREATE OR REPLACE TEMP TABLE unknown_links AS \
+             SELECT predecessor_pnu, successor_pnu FROM {links} WHERE {linked}; \
+             CREATE OR REPLACE TEMP TABLE told_lots AS \
+             SELECT DISTINCT successor_pnu AS pnu FROM unknown_links WHERE predecessor_pnu IN (\
+               SELECT pnu FROM {registry} WHERE pnu IN (SELECT predecessor_pnu FROM unknown_links)); \
+             {forget_the_told}"
+        ))
+        .context("DuckDB failed to count the links to a new 동's parcels")?;
+    let Some(moved) = among("pnu")? else {
+        return Ok(Vec::new());
+    };
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE unknown_moves AS {moves}; \
+             INSERT INTO told_lots \
+             SELECT pnu FROM unknown_moves WHERE reason_code IN ({MADE}, {RENUMBERED}) GROUP BY pnu \
+             HAVING arg_max(reason_code, (coalesce(moved_at, ''), \
+                      coalesce(TRY_CAST(parcel_history_seq AS BIGINT), 0))) IN ({MADE}) \
+             EXCEPT SELECT pnu FROM told_lots; \
+             {forget_the_told}",
+            moves = history(&moved)?,
+        ))
+        .context("DuckDB failed to read what the land history says of a new 동's parcels")?;
+    connection
+        .prepare(
+            "SELECT code, max(legal_dong_name), lots FROM (\
+               SELECT substr(pnu, 1, 10) AS code, count(*) AS lots FROM unknown_lots GROUP BY 1) \
+             SEMI JOIN unknown_dongs USING (code) \
+             LEFT JOIN (SELECT DISTINCT substr(pnu, 1, 10) AS code, legal_dong_name FROM unknown_moves) USING (code) \
+             GROUP BY code, lots ORDER BY lots DESC, code",
+        )?
+        .query_map([], |row| {
+            Ok(UnknownDong {
+                code: row.get(0)?,
+                name: row.get(1)?,
+                lots: row.get(2)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()
+        .context("DuckDB failed to read the 동 of unknown origin")
+}
+
+/// When the first of `edition`'s parcels was loaded into `boundaries` ([`relations`]).
+///
+/// # Errors
+/// `DuckDB` fails the read, or the edition holds no parcel.
+pub fn loaded_at(
+    connection: &duckdb::Connection,
+    boundaries: &str,
+    edition: &str,
+) -> anyhow::Result<DateTime<Utc>> {
+    let second: Option<i64> = connection.query_row(
+        &format!(
+            "SELECT epoch_us(min(ingested_at_utc)) // 1000000 FROM {boundaries} WHERE source_snapshot_id = {}",
+            literal(edition)
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    second
+        .and_then(|second| DateTime::from_timestamp(second, 0))
+        .with_context(|| format!("{edition} holds no parcel"))
 }
 
 // --- which regions -------------------------------------------------------------------------------
@@ -1131,11 +1331,9 @@ pub fn ledger_unready(
 }
 
 /// `registry_on_ledger`: the PNUs the registry holds current and the edition lacks that the land and
-/// forest ledger still holds, among its current rows (its contract's `current_row_latest`). A parcel
+/// forest ledger still holds, among its current rows ([`current_rows`]). A parcel
 /// the ledger no longer holds is closed; an advance refuses a
 /// ledger [`ledger_unready`] names, which the lane waits on before it asks.
-// `{source}` is a placeholder of the SQL text, not a format argument.
-#[allow(clippy::literal_string_with_formatting_args)]
 fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> anyhow::Result<()> {
     if let Some(why) = ledger_unready(stage, pins, &request.to_date, &request.to_sido)? {
         bail!("an advance cannot tell a closed parcel from a missing one: {why}");
@@ -1143,25 +1341,15 @@ fn on_ledger(stage: &DuckDbParquetStage, pins: Pins, request: &StepRequest) -> a
     let Some(pin) = pins.ledger else {
         bail!("{} has no snapshot", SILVER_LAND_FOREST_LEDGER.table_name);
     };
-    let connection = stage.connection();
-    let source = with_contract_columns(
-        connection,
+    let current = current_rows(
+        stage,
         &SILVER_LAND_FOREST_LEDGER,
-        &crate::duckdb_parquet_stage::table_at(
-            SILVER_LAND_FOREST_LEDGER.table_name.as_str(),
-            lakehouse_infrastructure::SnapshotPin::head(pin),
-        )?,
+        pin,
+        &["pnu"],
+        "pnu IN (SELECT pnu FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after))",
     )?;
-    let current = SILVER_LAND_FOREST_LEDGER
-        .current_rows_sql_template()
-        .context("the land and forest ledger keeps versions per key")?
-        .replace("{columns}", "pnu")
-        .replace("{source}", &source)
-        .replace(
-            "{filter}",
-            "pnu IN (SELECT pnu FROM registry_current WHERE pnu NOT IN (SELECT pnu FROM registry_after))",
-        );
-    connection
+    stage
+        .connection()
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE registry_on_ledger AS SELECT DISTINCT pnu FROM ({current});"
         ))
