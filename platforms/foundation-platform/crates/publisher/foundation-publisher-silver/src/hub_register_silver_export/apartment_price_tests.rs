@@ -90,6 +90,16 @@ fn streams_zip64_counts_pnus_and_rotates() -> anyhow::Result<()> {
     assert_eq!(rows[0]["source_part_id"], rows[1]["source_part_id"]);
     assert_ne!(rows[1]["source_part_id"], rows[2]["source_part_id"]);
     assert_eq!(rows[3]["source_line_number"], 4);
+    for row in rows {
+        assert_eq!(row["source_record_id"], result["input_object_key"]);
+        assert_eq!(row["source_snapshot_id"], "SYNTHETIC-test");
+        // The one form the load takes (`release_compare_stage::typed`).
+        assert!(chrono::NaiveDateTime::parse_from_str(
+            row["ingested_at_utc"].as_str().context("timestamp")?,
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        .is_ok());
+    }
     let columns: std::collections::BTreeSet<_> = rows[0]
         .as_object()
         .context("expected JSON object")?
@@ -233,6 +243,18 @@ fn layout_refuses_duplicate_or_missing_positions() -> anyhow::Result<()> {
     let mut missing = original;
     missing.columns.remove("price_won");
     assert!(missing.validate().is_err());
+    Ok(())
+}
+
+#[test]
+fn the_hub_feed_placeholder_composes_no_pnu() -> anyhow::Result<()> {
+    // 허브 원천 계약은 99999 를 허브 자리표시자로 선언한다: 고아 PNU 대신 NULL, pnu_bad 로 센다.
+    let layout = crate::hub_register_lanes::APARTMENT_PRICE.layout()?;
+    let crosswalk = crate::sigungu_crosswalk::baseline_crosswalk()?;
+    let report = test_support::convert_fixture_via(fixture(&row("0"))?, layout, 2, &crosswalk)?;
+    assert_eq!(report["pnu_ok"], 0);
+    assert_eq!(report["pnu_bad"], 1);
+    assert!(report["decoded_rows"][0]["pnu"].is_null());
     Ok(())
 }
 

@@ -92,9 +92,6 @@ lanes! {
     /// apartment-price.
     APARTMENT_PRICE = SILVER_BUILDING_REGISTER_APARTMENT_PRICE,
         include_str!("../../../../datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json");
-    /// exclusive-unit.
-    EXCLUSIVE_UNIT = SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT,
-        include_str!("../../../../datasets/silver/building-register-exclusive-unit/hub-building-register-exclusive-unit-source-objects.json");
     /// 총괄표제부.
     REGISTER_MASTER = SILVER_BUILDING_REGISTER_MASTER,
         include_str!("../../../../datasets/silver/building-register-master/hub-building-register-master-source-objects.json");
