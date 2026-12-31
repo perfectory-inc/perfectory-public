@@ -77,7 +77,6 @@ use foundation_publisher_silver::land_use_silver_export;
 mod customer_photo_copy;
 #[cfg(test)]
 mod main_tests;
-mod media_reconcile;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
 mod by_pnu_bake_lane;
@@ -165,8 +164,6 @@ enum Command {
     CollectFiles,
     #[command(name = "plan-silver-load-objects")]
     PlanSilverLoadObjects,
-    #[command(name = "reconcile-media")]
-    ReconcileMedia,
     #[command(name = "copy-customer-photos")]
     CopyCustomerPhotos,
     /// Reads each complex's 용지별 면적 and 유치업종 from its newest notices.
@@ -552,7 +549,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectPlan => Box::pin(collect::lane::plan()),
         Command::CollectFiles => Box::pin(collect::lane::files(None)),
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
-        Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
         Command::CheckMediaPapers => Box::pin(media_paper_check_lane::run()),
