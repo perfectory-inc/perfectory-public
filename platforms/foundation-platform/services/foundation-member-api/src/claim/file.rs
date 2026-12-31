@@ -26,7 +26,7 @@ use crate::{
     document::{self, values::Values, Field},
     identity::{compact, name_is, NameIs},
     membership::store::{self as places, By},
-    nts::{Asked, BusinessRegistry, NotTaken, Registered, ANSWER_LATE_WITHIN, ANSWER_WITHIN},
+    nts::{Asked, BusinessRegistry, NotTaken, Registered, ANSWER_WITHIN},
     organization::{has_corporate_number, is_corporation, Kind},
     refusal::Reason,
     vault::Vault,
@@ -232,7 +232,7 @@ async fn ask(
     registry: &dyn BusinessRegistry,
     written: &Written<'_>,
     certificate: Option<&Values>,
-    within: Duration,
+    within: Option<Duration>,
 ) -> anyhow::Result<Result<(Compared, String), RefusalReason>> {
     let first = compare(registry, &written.asked(written.name), within).await?;
     if let Some(read) = certificate.filter(|_| unknown(&first)) {
@@ -338,7 +338,7 @@ impl Question<'_> {
     async fn put(
         &self,
         registry: &dyn BusinessRegistry,
-        within: Duration,
+        within: Option<Duration>,
     ) -> anyhow::Result<Result<(Said, String), (RefusalReason, Vec<Field>)>> {
         let read = self.certificate.as_ref();
         let theirs = read.filter(|_| !self.delegated);
@@ -456,7 +456,7 @@ async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -
         delegated: claim.delegated.is_some(),
         floor: state.queries.certificate_confidence_floor,
     };
-    let answer = question.put(registry, ANSWER_WITHIN).await;
+    let answer = question.put(registry, Some(ANSWER_WITHIN)).await;
     if let Some(error) = answer.as_ref().err().filter(|error| error.is::<NotTaken>()) {
         tracing::warn!(%error, "a business claim cannot be asked of");
         return Err(Reason::ValuesInvalid.into());
@@ -574,7 +574,7 @@ impl Decider {
             delegated: claim.power_of_attorney_id.is_some(),
             floor: self.queries.certificate_confidence_floor,
         };
-        let answer = match question.put(registry, ANSWER_LATE_WITHIN).await {
+        let answer = match question.put(registry, None).await {
             // Asked for ever it would say the same: a person looks at what its member wrote.
             Err(error) if error.is::<NotTaken>() => {
                 tracing::warn!(%claim_id, error = format!("{error:#}"), "a kept claim cannot be asked of");

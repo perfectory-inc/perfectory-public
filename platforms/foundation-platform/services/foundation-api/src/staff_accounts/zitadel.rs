@@ -96,8 +96,7 @@ impl Directory {
             .port()
             .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
         Ok(Self {
-            client: service_shell::outward(crate::SERVICE)?
-                .timeout(Duration::from_secs(5))
+            client: service_shell::outward(crate::SERVICE, "accounts.perfectory.io")?
                 // A Zitadel that stops ends the connections kept to it unannounced, under a request that is on its way.
                 .pool_max_idle_per_host(0)
                 .build()?,

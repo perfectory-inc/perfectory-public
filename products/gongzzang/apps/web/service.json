@@ -1,1 +1,8 @@
-{ "calls": ["member-api", "listing-api", "accounts.perfectory.io", "api.perfectory.io"] }
+{
+  "calls": {
+    "member-api": null,
+    "listing-api": null,
+    "accounts.perfectory.io": null,
+    "api.perfectory.io": null
+  }
+}

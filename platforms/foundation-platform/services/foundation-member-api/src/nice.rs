@@ -33,7 +33,7 @@ use crate::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 /// NICE's API host (the guide's 2.1).
 pub const NICE_URL: &str = "https://auth.niceid.co.kr";
 
-/// The longest a member waits for NICE: past it the verification is unavailable, never refused.
+/// The longest a member waits for a token of NICE: past it the verification is unavailable, never refused.
 const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 
 /// How long a started verification may be finished, in seconds: the TTA standard's ten minutes.
@@ -174,9 +174,7 @@ impl Nice {
         let handles = RandomizedNonceKey::new(&AES_256_GCM, &key)
             .map_err(|_| anyhow::anyhow!("the handle key is not 32 bytes"))?;
         Ok(Self {
-            http: service_shell::outward(crate::SERVICE)?
-                .timeout(ANSWER_WITHIN)
-                .build()?,
+            http: service_shell::outward(crate::SERVICE, "auth.niceid.co.kr")?.build()?,
             url: url.trim_end_matches('/').to_owned(),
             client,
             handles,
