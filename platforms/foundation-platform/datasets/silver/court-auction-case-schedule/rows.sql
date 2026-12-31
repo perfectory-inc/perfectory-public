@@ -8,7 +8,7 @@ WITH answers_read AS (
   QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no ORDER BY line_number DESC) = 1
 ), held AS (
   SELECT court_office_code, case_no, line_number,
-    court_whole(json_extract(item, '$.dspslGdsSeq')) AS property_seq,
+    court_whole(json_extract(item, '$.dspslGdsSeq')).value AS property_seq,
     onbid_ymd(json_extract(item, '$.dxdyYmd')) AS schedule_date,
     py_text(json_extract(item, '$.auctnDxdyKndCd')) AS schedule_kind_code,
     py_text(json_extract(item, '$.dxdyHm')) AS schedule_time_raw,
@@ -20,18 +20,18 @@ WITH answers_read AS (
 ), properties AS (
   -- 물건의 줄은 목적물마다 되풀이된다. 01 은 매각기일이다.
   SELECT court_office_code, case_no, line_number, '01' AS schedule_kind_code,
-    court_whole(json_extract(item, '$.dspslGdsSeq')) AS property_seq,
+    court_whole(json_extract(item, '$.dspslGdsSeq')).value AS property_seq,
     onbid_ymd(json_extract(item, '$.dspslDxdyYmd')) AS schedule_date,
     py_text(json_extract(item, '$.fstDspslHm')) AS schedule_time_raw,
-    nullif(court_whole(json_extract(item, '$.fstPbancLwsDspslPrc')), 0) AS minimum_bid_price_krw,
+    court_blank_zero(court_whole(json_extract(item, '$.fstPbancLwsDspslPrc'))) AS minimum_bid_price_krw,
     court_whole(json_extract(item, '$.prchDposRate')) AS deposit_rate_percent,
-    nullif(court_whole(json_extract(item, '$.dspslAmt')), 0) AS sale_amount_krw
+    court_blank_zero(court_whole(json_extract(item, '$.dspslAmt'))) AS sale_amount_krw
   FROM (SELECT court_office_code, case_no, line_number, unnest(court_items(json_extract(data, '$.dlt_dspslGdsDspslObjctLst')), max_depth := 2) FROM latest)
   QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, property_seq ORDER BY n) = 1
 )
 SELECT court_office_code, case_no, property_seq, 'held' AS list, schedule_date, schedule_kind_code,
   held.schedule_time_raw, schedule_place, result_code,
-  CAST(NULL AS BIGINT) AS minimum_bid_price_krw, CAST(NULL AS BIGINT) AS deposit_rate_percent, sale_amount_krw,
+  NULL AS minimum_bid_price_krw, NULL AS deposit_rate_percent, sale_amount_krw,
   held.line_number AS source_line_number
 FROM held LEFT JOIN properties USING (court_office_code, case_no, property_seq, schedule_date, schedule_kind_code)
 WHERE property_seq IS NOT NULL AND schedule_date IS NOT NULL
