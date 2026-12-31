@@ -1,0 +1,35 @@
+# A Gongzzang screen reads through @perfectory/ui/read: useRead, useReads, usePages and useWhole.
+#
+# Prevents: a read that failed and said nothing. `useQuery` gives `data: undefined` for a read that is on its way, one
+# that failed and one never asked, so a screen that forgets one of them shows a member without an office, a parcel
+# without an auction or a list that ends early. A `Read` gives its value only to who says what the other two show.
+rules:
+  - id: gongzzang-reads-say-when-they-fail
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      This read can fail without a word. Read with useRead, useReads, usePages or useWhole (@perfectory/ui/read), and
+      give null instead of `enabled` when there is nothing to ask.
+    paths:
+      include:
+        - /products/gongzzang/apps/web/**/*.ts
+        - /products/gongzzang/apps/web/**/*.tsx
+        - /tools/semgrep/rules/gongzzang-reads-say-when-they-fail.ts
+      exclude:
+        - /products/gongzzang/apps/web/tests/**
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - patterns:
+          - pattern: $HOOK(...)
+          - metavariable-regex:
+              metavariable: $HOOK
+              regex: ^(.*\.)?use(Suspense)?(Infinite)?Quer(y|ies)$
+      - patterns:
+          - pattern: "$READ({..., enabled: $WHEN, ...}, ...)"
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(useRead|usePages|useWhole|queryOptions|infiniteQueryOptions)$
+      - patterns:
+          - pattern: "({..., enabled: $WHEN, ...})"
+          - pattern-inside: useReads(...)

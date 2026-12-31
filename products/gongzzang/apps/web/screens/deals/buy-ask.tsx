@@ -270,6 +270,7 @@ function useQuestions(
   const said = (range: Range, say: (value: number) => string) =>
     between([range.min, range.max], say);
   const areas = useAside(useRead(areasQuery), "areas")?.narrow;
+  const named = regions.flatMap((code) => areas?.find((each) => each.code === code) ?? []);
   const sizes = [
     [land, "land"],
     ...(noBuilding(categories) ? [] : [[building, "building"] as const]),
@@ -301,10 +302,11 @@ function useQuestions(
       name: deals("row.regions"),
       title: t("where.title"),
       description: t("where.what"),
-      said: regions
-        .flatMap((code) => areas?.find((each) => each.code === code) ?? [])
-        .map(shortArea)
-        .join(", "),
+      // 이름을 아직 모르면 몇 곳인지만 말해요.
+      said:
+        areas || regions.length === 0
+          ? named.map(shortArea).join(", ")
+          : t("where.count", { count: regions.length }),
       body: (
         <Regions areas={areas} value={regions} onChange={(to) => set(() => ({ regions: to }))} />
       ),

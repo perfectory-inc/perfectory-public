@@ -101,6 +101,13 @@ export function CertificateStep({
     </Button>
   );
   if (busy) return <BeingRead footer={byHand(t("byHandNow"))} />;
+  if (lost) {
+    return (
+      <StepPanel at={2} question={t("reading.paper")} footer={byHand(t("write"))}>
+        <Failed lost={lost} />
+      </StepPanel>
+    );
+  }
   const paper = <CertificatePaper values={null} />;
   if (unread) {
     return (
@@ -133,7 +140,7 @@ export function CertificateStep({
         </>
       }
     >
-      {lost ? <Failed lost={lost} /> : pick(t("name"))}
+      {pick(t("name"))}
       {uploadError && (
         <div role="alert">
           <Alert color="red" icon="warning">

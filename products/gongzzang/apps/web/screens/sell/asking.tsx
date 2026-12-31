@@ -47,6 +47,9 @@ const FacilityStep = dynamic<Field>(
 
 /** 대장을 읽어야 물을 수 있는 물음. */
 export const needsRegister = (step: Step): boolean => step === "part" || step === "advertised";
+/** 못 읽은 대장을 말하는 물음: 거기 선 건물이 빠져 보여요. */
+const showsRegister = (step: Step): boolean =>
+  needsRegister(step) || step === "facility" || step === "check";
 
 /** 물음마다 적는 칸. 확인하는 물음에는 없어요. */
 const FIELDS: Readonly<Partial<Record<Step, ComponentType<Field>>>> = {
@@ -104,13 +107,7 @@ export function Asking({
     >
       <Panel
         {...panel}
-        note={
-          register.failed && (needsRegister(step) || step === "check") ? (
-            <Unread register={register} />
-          ) : (
-            note
-          )
-        }
+        note={register.failed && showsRegister(step) ? <Unread register={register} /> : note}
       >
         <PanelSection
           key={step}

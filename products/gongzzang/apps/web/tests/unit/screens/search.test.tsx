@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import "@/lib/api/parcels";
 import { Search } from "@/screens/frame/search";
 import { useMapStore } from "@/stores/map";
-import { show } from "../../show";
+import { show, words } from "../../show";
 
 const open = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
@@ -43,6 +43,16 @@ it("땅을 못 찾은 공장은 지도를 움직이지 않고 등록부에 적�
   expect(open).not.toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();
   expect(useMapStore.getState()).toBe(before);
+});
+
+it("찾지 못했으면 찾은 곳이 없다고 하지 않고 지금은 찾을 수 없다고 말해요", async () => {
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
+  show(<Search />);
+  const box = screen.getByRole("combobox");
+  act(() => box.focus());
+  fireEvent.change(box, { target: { value: "가상동" } });
+  expect(await screen.findByText(words.frame.search.failed)).toBeTruthy();
+  expect(screen.queryByText(words.frame.search.empty)).toBeNull();
 });
 
 it("적은 주소의 땅이 맨 위에 있고, 문서는 미리 받아 두고, 고르지 않고 Enter 를 치면 그 땅이 열려요", async () => {

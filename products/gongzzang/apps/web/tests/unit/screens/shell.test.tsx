@@ -1,6 +1,37 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { renderToString } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import { SignedInProvider } from "@/lib/session/signed-in";
 import { Shell } from "@/parts/shell";
+import { AppShell } from "@/screens/frame/app-shell";
+import { MemberProvider } from "@/screens/frame/member";
+import { framed, words } from "../../show";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/me",
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({}),
+}));
+
+it("draws the menu of an office from the first when the page came with whose it is", () => {
+  const office = { organization: { kind: "brokerage", standing: "open" }, role: "broker", can: [] };
+  const drawn = renderToString(
+    framed(
+      <SignedInProvider signedIn>
+        <MemberProvider
+          membership={null}
+          belongings={{ data: [office] as never, updatedAt: Date.now() }}
+        >
+          <AppShell name={null} phone={false}>
+            {null}
+          </AppShell>
+        </MemberProvider>
+      </SignedInProvider>,
+    ),
+  );
+  expect(drawn).toContain(words.frame.nav.leads);
+  expect(drawn).not.toContain(words.frame.nav.help);
+});
 
 it("skips the menu to the name of what is open", () => {
   render(

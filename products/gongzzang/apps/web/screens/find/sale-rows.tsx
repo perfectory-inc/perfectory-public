@@ -23,13 +23,13 @@ export function Sales({
   onbid,
 }: {
   readonly pnu: string;
-  readonly court: CourtAuction | null;
+  readonly court: CourtAuction | null | undefined;
   readonly onbid: PublicAuctions | undefined;
 }): React.ReactElement | null {
   const t = useTranslations("find.sale");
   const received = useReceivedWords();
   const { push } = usePanelStack();
-  const sales: Sale[] = [...courtSales(pnu, court), ...onbidSales(pnu, onbid)];
+  const sales: Sale[] = [...courtSales(pnu, court ?? null), ...onbidSales(pnu, onbid)];
   const { some, more } = useSome(sales);
   const results = court?.sale_results ?? [];
   if (sales.length + results.length === 0) return null;
@@ -37,9 +37,11 @@ export function Sales({
     court: court?.receivedOn,
     onbid: onbid?.receivedOn,
   };
+  // 둘 가운데 하나를 못 읽었으면 나머지만 세지 않아요.
+  const counted = court !== undefined && onbid !== undefined && sales.length > 0;
   const ways = (["court", "onbid"] as const).filter((way) => sales.some((one) => one.way === way));
   return (
-    <PanelSection title={sales.length > 0 ? t("count", { count: sales.length }) : t("name")}>
+    <PanelSection title={counted ? t("count", { count: sales.length }) : t("name")}>
       <Stack gap="12">
         {sales.length > 0 && (
           <Stack gap="24">

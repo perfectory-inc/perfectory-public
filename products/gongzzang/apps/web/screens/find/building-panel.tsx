@@ -208,7 +208,7 @@ function Units({
           rows={[
             [t("purpose"), unit.usage_name || t("unsaid")],
             [t("ownArea"), area == null ? t("unsaid") : formatArea(area)],
-            !latest && [t("prices"), t("unsaid")],
+            prices && !latest && [t("prices"), t("unsaid")],
             ...history.map((row): [string, string] => [
               t("priceOn", { day: dayLabel(row.base_date) }),
               formatPrice(row.price_won),

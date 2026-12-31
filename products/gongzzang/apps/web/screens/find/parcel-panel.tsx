@@ -59,7 +59,7 @@ export default function ParcelPanel({ id: pnu, place }: OfParcel): React.ReactEl
             <Head address={address} data={data} complex={place?.enclosing_complex_id} />
           </PanelSection>
           <Here read={here} />
-          <Sales pnu={pnu} court={court ?? null} onbid={onbid} />
+          <Sales pnu={pnu} court={court} onbid={onbid} />
           <Deals pnu={pnu} read={deals} land={data} />
           <PanelSection
             title={t("record")}

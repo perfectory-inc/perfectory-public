@@ -28,7 +28,7 @@ export const land: ParcelFact<Ownership | null, "land"> = {
           said == null ? [] : typeof said === "number" ? formatAreaM2(said) : said,
         )
         .join(" · "),
-      content: <LandSection data={data} ownership={answer ?? null} />,
+      content: <LandSection data={data} ownership={answer} />,
       open: true,
     }),
   },
@@ -97,7 +97,14 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
   );
 }
 
-function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Ownership | null }) {
+function LandSection({
+  data,
+  ownership,
+}: {
+  data: ParcelDocument;
+  /** `undefined` when the lane could not be read: another source does not stand in for it. */
+  ownership: Ownership | null | undefined;
+}) {
   const t = useTranslations("parcel.land");
   const source = useSource(data.through);
   const area = data.characteristics?.area_m2;
@@ -141,6 +148,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
       {ownership ? (
         <OwnershipGroup ownership={ownership} />
       ) : (
+        ownership === null &&
         data.forest_ledger && (
           <Group title={t("name")} note={source("land_forest_ledger", t("ownershipSource"))}>
             <Rows
