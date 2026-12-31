@@ -1,6 +1,6 @@
-# The document text job: pdfplumber for the PDF text layer, ocrmypdf with
-# Tesseract (kor) for the pages that are scans, drawn first at a fixed resolution by Ghostscript, LibreOffice with the H2Orestart filter to print
-# HWP 5 / HWPX to PDF. The tools run as child processes of `python -m document_text.run`.
+# The image that reads documents (python -m document_text.area_run, python -m document_text.paper_check): LibreOffice with
+# the H2Orestart filter prints HWP 5 / HWPX to PDF, Tesseract (kor) reads the pages that are scans, and Ghostscript (AGPL)
+# cuts out the pages that may be shown. Each runs as a process of its own.
 # Build from platforms/: docker build -f intelligence-platform/jobs/document_text/Dockerfile .
 # Dockerfile.dockerignore beside this file lets in only what the COPY lines below take.
 
@@ -33,7 +33,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl \
       libreoffice-writer-nogui libreoffice-java-common default-jre-headless \
-      ocrmypdf ghostscript tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng \
+      ghostscript tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng \
       fonts-nanum fonts-noto-cjk \
  && curl -fsSL -o /tmp/H2Orestart.oxt "$H2ORESTART_URL" \
  && echo "$H2ORESTART_SHA256  /tmp/H2Orestart.oxt" | sha256sum -c - \
@@ -52,11 +52,8 @@ COPY --from=second-look /model /opt/intelligence/models/korean-pii-e5
 COPY intelligence-platform/config/document-extraction.contract.json /opt/intelligence/config/document-extraction.contract.json
 COPY intelligence-platform/config/ksic-divisions.json /opt/intelligence/config/ksic-divisions.json
 COPY intelligence-platform/jobs/document_text/document_text /opt/intelligence/jobs/document_text/document_text
-# The 지목 table the fact rules read (SSOT 14), at the path it has beside this platform in the repo.
-COPY foundation-platform/config/land-categories.contract.json /opt/foundation-platform/config/land-categories.contract.json
 # How a person's number is told, which the auction documents and a member's papers are held to too.
 COPY foundation-platform/config/personal-data.contract.json /opt/foundation-platform/config/personal-data.contract.json
 
 USER intelligence
 WORKDIR /opt/intelligence/jobs/document_text
-ENTRYPOINT ["python", "-m", "document_text.run"]

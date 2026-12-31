@@ -7,5 +7,4 @@
 !intelligence-platform/jobs/document_text/export_model.py
 !intelligence-platform/jobs/document_text/document_text
 intelligence-platform/jobs/document_text/document_text/**/__pycache__
-!foundation-platform/config/land-categories.contract.json
 !foundation-platform/config/personal-data.contract.json

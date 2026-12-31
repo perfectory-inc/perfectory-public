@@ -508,7 +508,7 @@ fn said_otherwise(last: &JsonValue, now: &JsonValue) -> BTreeSet<String> {
 /// The hand checks that admit what the rules read, one of each kind whose check is of this version of
 /// its rule and passes.
 fn stated_kinds(extraction: &JsonValue) -> Vec<JsonValue> {
-    let gate = &extraction["outputs"]["document_fact"]["accuracy_gate"];
+    let gate = &extraction["accuracy_gate"];
     let number = |value: &JsonValue| value.as_f64().unwrap_or(f64::NAN);
     KINDS
         .into_iter()
@@ -1143,7 +1143,7 @@ mod tests {
         assert!(is_stated(&stated_kinds(&contract), "land_use_area"));
         for (name, value) in [("extractor_version", json!("v0")), ("correct", json!(29))] {
             let mut contract = contract.clone();
-            contract["outputs"]["document_fact"]["accuracy_gate"]["measured"][0][name] = value;
+            contract["accuracy_gate"]["measured"][0][name] = value;
             assert!(
                 !is_stated(&stated_kinds(&contract), "land_use_area"),
                 "{name}"
