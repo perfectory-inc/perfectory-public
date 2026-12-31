@@ -354,7 +354,7 @@ class UnderPipes(unittest.TestCase):
         prefix, job_id = "FOUNDATION_PLATFORM_BY_PNU_BAKE", "by_pnu_parcel_bake"
         ready = dagster.AssetCheckKey(dagster.AssetKey(["collect", job_id]), "ready")
         for to, dry_run, asks in (("previous_edition", True, False), ("209912-123", False, True), ("release_edition", True, False),
-                                  ("release_edition", False, True), ("first_edition", False, False)):
+                                  ("release_edition", False, True), ("first_edition", False, False), ("copy_served", False, False)):
             instance = dagster.DagsterInstance.ephemeral()
             result, said = self.roll_back({"to": to, "dry_run": dry_run}, instance, job_id)
             self.assertTrue(result.success, to)
