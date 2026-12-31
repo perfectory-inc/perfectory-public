@@ -1200,7 +1200,10 @@ pub async fn list(
              AND ($7::text IS NULL OR CASE r.side \
                  WHEN 'sell' THEN ((SELECT left(f.pnu, 5) FROM listing.offer f WHERE f.listing_id = r.listing_id) = $7) IS NOT FALSE \
                  ELSE r.conditions->'regions' = '[]' OR r.conditions->'regions' ? $7 END) \
-             AND ($8::text IS NULL OR r.side = $8) AND (NOT $6 OR r.assigned_to IS NOT DISTINCT FROM $2)) listed \
+             AND ($8::text IS NULL OR r.side = $8) AND (NOT $6 OR CASE \
+                 WHEN $2::text IS NULL AND r.status <> 'ended' \
+                 THEN r.request_id IN (SELECT w.item::uuid FROM member.staff_waiting w WHERE w.queue = 'deal_request') \
+                 ELSE r.assigned_to IS NOT DISTINCT FROM $2 END)) listed \
          WHERE $3::text IS NULL OR (place, request_id) > ($3, $4) ORDER BY place, request_id LIMIT $5"
     ))
     .bind(listed.status)

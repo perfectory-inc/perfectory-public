@@ -1,6 +1,11 @@
 //! Who may call a route: its door, and the caller it let in.
 
-use std::{collections::BTreeMap, future::Future, ops::Deref, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    ops::Deref,
+    sync::Arc,
+};
 
 use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
@@ -386,10 +391,11 @@ impl Door for GuestOrMember {
     }
 }
 
-/// Staff who hold one of the roles a contract names.
+/// Staff who hold one of the roles a contract names, or any of staff.
 #[derive(Clone, Debug)]
 pub struct Staff {
-    roles: Arc<[String]>,
+    /// None for any of staff.
+    roles: Option<Arc<[String]>>,
 }
 
 impl Staff {
@@ -397,8 +403,14 @@ impl Staff {
     #[must_use]
     pub fn any_of<R: Into<String>>(roles: impl IntoIterator<Item = R>) -> Self {
         Self {
-            roles: roles.into_iter().map(Into::into).collect(),
+            roles: Some(roles.into_iter().map(Into::into).collect()),
         }
+    }
+
+    /// Any of staff, whatever roles they hold: for an answer that holds what their roles open.
+    #[must_use]
+    pub const fn any() -> Self {
+        Self { roles: None }
     }
 }
 
@@ -409,6 +421,8 @@ pub struct StaffMember {
     pub staff_id: String,
     /// Their name as an administrator gave it, for what is told to somebody else; none until one did.
     pub staff_name: Option<String>,
+    /// The roles they hold.
+    pub roles: BTreeSet<String>,
 }
 
 impl sealed::Sealed for Staff {}
@@ -421,15 +435,13 @@ impl Door for Staff {
         request: &Parts,
         identities: &Identities,
     ) -> Result<StaffMember, Problem> {
-        let VerifiedMember {
-            subject,
-            roles,
-            staff_name,
-        } = verified(request, identities.staff_tokens.as_deref()).await?;
-        if self.roles.iter().any(|role| roles.contains(role)) {
+        let staff = verified(request, identities.staff_tokens.as_deref()).await?;
+        let holds = |roles: &Arc<[String]>| roles.iter().any(|role| staff.roles.contains(role));
+        if self.roles.as_ref().is_none_or(holds) {
             Ok(StaffMember {
-                staff_id: subject,
-                staff_name,
+                staff_id: staff.subject,
+                staff_name: staff.staff_name,
+                roles: staff.roles,
             })
         } else {
             Err(Problem::new(
@@ -441,7 +453,10 @@ impl Door for Staff {
     }
 
     fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
-        ensure!(!self.roles.is_empty(), "a staff door names a role");
+        ensure!(
+            self.roles.as_ref().is_none_or(|roles| !roles.is_empty()),
+            "a staff door names a role"
+        );
         ensure!(
             identities.staff_tokens.is_some(),
             "a staff door needs staff_tokens"
@@ -450,7 +465,8 @@ impl Door for Staff {
     }
 
     fn security(&self) -> Option<(&'static str, Vec<String>)> {
-        Some(("staffToken", self.roles.to_vec()))
+        let roles = self.roles.as_ref().map(|roles| roles.to_vec());
+        Some(("staffToken", roles.unwrap_or_default()))
     }
 
     fn name(who: &StaffMember) -> Option<String> {
