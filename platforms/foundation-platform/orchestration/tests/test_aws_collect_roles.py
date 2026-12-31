@@ -100,6 +100,23 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertNotIn("aws_lambda_function.r2_vend.arn", references(body("data.aws_iam_policy_document.lane")),
                          "the unqualified function would serve any lane")
 
+    def test_at_glue_a_lane_moves_the_tables_it_writes_and_makes_or_takes_away_none(self) -> None:
+        policy = statements("data.aws_iam_policy_document.lane_tables")
+        self.assertEqual({sid: statement["actions"] for sid, statement in policy.items()}, {
+            "ReadWhatItSelects": ["glue:GetCatalog", "glue:GetDatabase", "glue:GetTable"],
+            "MoveWhatItWrites": ["glue:GetTable", "glue:UpdateTable"],
+            "ReadTheTablesFiles": ["s3:GetObject"],
+            "AddFilesToItsOwn": ["s3:AbortMultipartUpload", "s3:PutObject"]})
+        for sid in ("MoveWhatItWrites", "AddFilesToItsOwn"):
+            self.assertIn("each.value.writes", references(policy[sid]["resources"]), sid)
+        # What it writes is the declaration's word, as at the Lakekeeper catalog, and its role alone takes it.
+        self.assertIn("local.contract.lakehouse.glue_lanes", references(body("data.aws_iam_policy_document.lane_tables")["for_each"]))
+        self.assertLessEqual(set(aws_stack.contract()["lakehouse"]["glue_lanes"]), set(collect_lane.lakekeeper_declaration()["lanes"]))
+        taken = body("data.aws_iam_policy_document.lane")["source_policy_documents"]
+        self.assertIn("data.aws_iam_policy_document.lane_work", references(taken))
+        self.assertIn("data.aws_iam_policy_document.lane_tables", references(taken))
+        self.assertIn("if id == each.key", taken)
+
     def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
         # W135: the tile lanes connect as the publisher, which alone may write the
         # publication revisions, and so do the map-edit folds, which read the publication ledger for the

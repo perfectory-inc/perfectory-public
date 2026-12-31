@@ -61,6 +61,40 @@ resource "aws_iam_role_policy" "maintenance_spark_execution" {
   policy = data.aws_iam_policy_document.maintenance_spark_execution.json
 }
 
+# The Spark task's own role, which is all it has at AWS Glue's catalog (lakehouse-tables.tf); at the Lakekeeper catalog
+# it writes with the client its execution role injects.
+resource "aws_iam_role" "maintenance_spark" {
+  name                 = "${local.project}-${local.contract.maintenance.spark_role}"
+  path                 = local.contract.ecs.run_role_path
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "maintenance_spark" {
+  statement {
+    sid       = "MoveTheTables"
+    actions   = ["glue:GetCatalog", "glue:GetDatabase", "glue:GetTable", "glue:UpdateTable"]
+    resources = concat(local.glue_over_tables, local.glue_tables)
+  }
+  statement {
+    sid       = "ListTheTablesFiles"
+    actions   = ["s3:ListBucket"]
+    resources = [local.tables_home]
+  }
+  # What no snapshot names any more is deleted here alone.
+  statement {
+    sid       = "WriteAndDeleteTheTablesFiles"
+    actions   = ["s3:AbortMultipartUpload", "s3:DeleteObject", "s3:GetObject", "s3:PutObject"]
+    resources = ["${local.tables_files}/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "maintenance_spark" {
+  name   = "tables"
+  role   = aws_iam_role.maintenance_spark.id
+  policy = data.aws_iam_policy_document.maintenance_spark.json
+}
+
 # Only once the applied release's record names the maintenance image (a release before it gives null). The parameters
 # are the Lakekeeper stack's, applied before this one.
 resource "aws_ecs_task_definition" "maintenance_spark" {
@@ -71,6 +105,7 @@ resource "aws_ecs_task_definition" "maintenance_spark" {
   cpu                      = local.maintenance_aws.run.cpu
   memory                   = local.maintenance_aws.run.memory
   execution_role_arn       = aws_iam_role.maintenance_spark_execution.arn
+  task_role_arn            = aws_iam_role.maintenance_spark.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -100,7 +135,7 @@ resource "aws_ecs_task_definition" "maintenance_spark" {
 }
 
 # The maintenance runs' role, under the contract's run path, the only path Dagster may pass (dagster.tf): start the
-# Spark task in this cluster and watch it, pass it its execution role, read its log (Pipes' messages ride on it), and
+# Spark task in this cluster and watch it, pass it its two roles, read its log (Pipes' messages ride on it), and
 # find its own task's network (dagster-aws's get_task_kwargs_from_current_task), as the run launcher does.
 resource "aws_iam_role" "maintenance" {
   name                 = "${local.project}-${local.contract.maintenance.role}"
@@ -143,9 +178,9 @@ data "aws_iam_policy_document" "maintenance" {
     }
   }
   statement {
-    sid       = "PassTheSparkTaskItsExecutionRole"
+    sid       = "PassTheSparkTaskItsRoles"
     actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.maintenance_spark_execution.arn]
+    resources = [aws_iam_role.maintenance_spark_execution.arn, aws_iam_role.maintenance_spark.arn]
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

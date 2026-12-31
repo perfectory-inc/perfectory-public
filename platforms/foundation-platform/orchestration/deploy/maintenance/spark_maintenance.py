@@ -4,7 +4,8 @@ task's program, started by the AWS code location's maintenance assets through Da
 
 The run's plan comes as the Pipes session's extras: the tables, the steps in the contract's order and each step's
 values. The catalog's client comes from the task's environment, which the task's execution role fills from the
-maintenance principal's slot; Spark reaches storage only with the credentials the catalog vends per table. Every step
+maintenance principal's slot; Spark reaches storage only with the credentials the catalog vends per table. A plan that
+names a Region under `glue` is for the tables at AWS Glue's catalog, where the task's own role is all it has. Every step
 is an upstream procedure or DDL of Iceberg 1.12 for Spark 4.1: rewrite_data_files, rewrite_manifests,
 CREATE TAG ... RETAIN, the input pins' CREATE OR REPLACE TAG and DROP TAG, expire_snapshots (with no age argument: the table's history.expire.* properties, which the
 catalog's reconciler writes) and remove_orphan_files with prefix listing.
@@ -38,17 +39,25 @@ def quoted(table):
     return f"{CATALOG}.{namespace}.{name}"
 
 
-def catalog_settings(environment):
+def catalog_settings(environment, glue=None):
     """Spark's settings for the catalog `lk`: T11b's REST settings with vended credentials only, no key of Spark's
-    own; s3.delete-enabled=true overrides the false a soft-deletion warehouse sends."""
-    missing = [name for name in CLIENT_ENVIRONMENT if not environment.get(name)]
-    if missing:
-        raise RuntimeError(f"the task's environment lacks {missing} (the maintenance principal's slot)")
-    return {
+    own; s3.delete-enabled=true overrides the false a soft-deletion warehouse sends. For AWS Glue's catalog in the Region
+    `glue`, Iceberg's own Glue catalog: it reads a table from the metadata file its entry names, where the REST catalog
+    would take Glue's answer for the table (duckdb-iceberg #1359 says what that lacks)."""
+    session = {
         "spark.sql.session.timeZone": "UTC",
         "spark.redaction.regex": "(?i)secret|password|token|access[.]?key|credential",
         "spark.sql.extensions": "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
         "spark.sql.catalog.lk": "org.apache.iceberg.spark.SparkCatalog",
+    }
+    if glue:
+        return {**session, "spark.sql.catalog.lk.type": "glue", "spark.sql.catalog.lk.client.region": glue,
+                "spark.sql.catalog.lk.io-impl": "org.apache.iceberg.aws.s3.S3FileIO"}
+    missing = [name for name in CLIENT_ENVIRONMENT if not environment.get(name)]
+    if missing:
+        raise RuntimeError(f"the task's environment lacks {missing} (the maintenance principal's slot)")
+    return {
+        **session,
         "spark.sql.catalog.lk.type": "rest",
         "spark.sql.catalog.lk.uri": environment["CATALOG_URI"],
         "spark.sql.catalog.lk.warehouse": environment["WAREHOUSE"],
@@ -193,6 +202,27 @@ def orphan_cleanup(spark, table, plan, now):
                        f"older_than => TIMESTAMP '{older:%Y-%m-%d %H:%M:%S}', prefix_listing => true)")
 
 
+def reshape(spark, table, plan, now):
+    """The columns the plan drops, taken out of the table and out of its files, each written again; refused when what the
+    other columns hold is not what it was. No step of the maintenance: the tables' move asks for it (table_move.py) and
+    takes it away."""
+    held = spark.table(quoted(table)).columns
+    kept = ", ".join(f"`{name}`" for name in held if name not in plan["drops"])
+
+    def summed():
+        return rows(spark, "SELECT count(*) AS held, CAST(sum(CAST(xxhash64("
+                           f"{kept}) AS DECIMAL(38, 0))) AS STRING) AS hashed FROM {quoted(table)}")
+
+    before, dropped = summed(), [name for name in held if name in plan["drops"]]
+    for name in dropped:
+        spark.sql(f"ALTER TABLE {quoted(table)} DROP COLUMN `{name}`")
+    made = rows(spark, f"CALL {CATALOG}.system.rewrite_data_files(table => '{table}', options => map('rewrite-all', 'true', "
+                       f"'target-file-size-bytes', '{plan['compaction']['target-file-size-bytes']}'))")
+    if summed() != before:
+        raise RuntimeError(f"the columns left held {before} before {dropped} were dropped, and do not now")
+    return [{"dropped": dropped, **before[0]}, *made]
+
+
 STEPS = {
     "compaction": compaction,
     "manifests": manifests,
@@ -201,6 +231,7 @@ STEPS = {
     "rows_tag": rows_tag,
     "snapshot_expiry": snapshot_expiry,
     "orphan_cleanup": orphan_cleanup,
+    "reshape": reshape,
 }
 
 
@@ -245,7 +276,7 @@ def main():
         builder = SparkSession.builder.appName("lakehouse-maintenance")
         # The plan's R2 read settings first, so the client and its vended credentials stay the environment's.
         reads = {f"spark.sql.catalog.{CATALOG}.{key}": value for key, value in plan["catalog"].items()}
-        for key, value in {**reads, **catalog_settings(os.environ)}.items():
+        for key, value in {**reads, **catalog_settings(os.environ, plan.get("glue"))}.items():
             builder = builder.config(key, value)
         spark = builder.getOrCreate()
         spark.sparkContext.setLogLevel("WARN")

@@ -162,8 +162,9 @@ resource "aws_iam_role" "task_lane" {
 }
 
 data "aws_iam_policy_document" "task_lane" {
-  for_each                = local.task_lanes
-  source_policy_documents = [data.aws_iam_policy_document.lane_work[each.key].json]
+  for_each = local.task_lanes
+  source_policy_documents = concat([data.aws_iam_policy_document.lane_work[each.key].json],
+  [for id, tables in data.aws_iam_policy_document.lane_tables : tables.json if id == each.key])
   statement {
     sid       = "AskTheVendorForThisLane"
     actions   = ["lambda:InvokeFunction"]
