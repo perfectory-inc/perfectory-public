@@ -66,6 +66,20 @@ class TheVerdictsAreTheTablesOwnChecks(unittest.TestCase):
         self.assertEqual(len(asked), 2)
         self.assertTrue(self.newest(instance, TABLES[1])[0])
 
+    def ask(self, answers):
+        """(whether the run succeeded, what its log holds) of a question the publisher gave `answers` to."""
+        asked = {"tables": TABLES, "questions": ["SELECT 1"] * len(answers)}
+        instance = dagster.DagsterInstance.ephemeral()
+        with fake_boto3(), mock.patch.object(contract_check, "ask", return_value=answers):
+            result = contract_check.contract_check_job(CONTRACT, lambda _: {}).execute_in_process(
+                run_config=contract_check.run_config("contract_check", asked), instance=instance, raise_on_error=False)
+        said = [entry.user_message for entry in instance.all_logs(result.run_id)]
+        return result.success, [line.removeprefix("contract_check: ") for line in said if line.startswith("contract_check: {")]
+
+    def test_an_answer_is_lines_of_the_log_and_a_refused_question_fails_the_run_after_the_others(self):
+        self.assertEqual(self.ask([{"rows": [{"n": 3}]}]), (True, ['{"question": 1, "n": 3}']))
+        self.assertEqual(self.ask([{"rows": [], "error": "no such column"}, {"rows": [{"n": 3}]}]), (False, ['{"question": 2, "n": 3}']))
+
 
 if __name__ == "__main__":
     unittest.main()

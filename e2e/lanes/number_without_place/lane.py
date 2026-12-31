@@ -1,12 +1,26 @@
 """Three numbers: one a place holds, one only the ledger has, with a building, and one only a building register names. The
-first run finds the last two, and the next one, whose inputs did not move, leaves them."""
+first run finds the last two, and the next one, whose inputs did not move, leaves them. A person then asks of that table
+alone: one the lane reads too, a file of the machine and a setting are refused. An answer kept is a table of the next
+question."""
 
 AT = "2026-12-01T00:00:00Z"
 PLACED, ON_LEDGER, ON_REGISTER = ("9999900000100010000", "9999900000100020000", "9999900000100030000")
 
 ENVIRONMENT = {}
 FOUND = {"summary": {"table": "gold.number_without_place"}, "rows": {"gold.number_without_place": 2}}
-RUNS = [FOUND, FOUND]
+ASKS = [{"tables": ["gold.number_without_place"], "questions": [
+    ("SELECT count(*) AS n FROM lakehouse.gold.number_without_place", [{"n": 2}]),
+    ("SELECT count(*) AS n FROM lakehouse.silver.land_forest_ledger__current", None),
+    ("SELECT count(*) AS n FROM read_text('/etc/hostname')", None),
+    ("SET lock_configuration = false", None),
+    ("SELECT count(DISTINCT pnu) AS n FROM lakehouse.gold.number_without_place", [{"n": 2}]),
+]}, {"tables": ["gold.number_without_place"], "keep": "e2e", "questions": [
+    ("SELECT * FROM lakehouse.gold.number_without_place", [{"rows": 2}]),
+]}, {"tables": [], "questions": [
+    ("SELECT count(DISTINCT pnu) AS n FROM kept('e2e/*')", [{"n": 2}]),
+    ("SELECT count(*) AS n FROM kept('e2e/2')", None),
+]}]
+RUNS = [FOUND, {**FOUND, "asks": ASKS}]
 
 
 def rows():

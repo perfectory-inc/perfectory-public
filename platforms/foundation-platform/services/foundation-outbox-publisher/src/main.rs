@@ -65,6 +65,7 @@ mod vworld_parcel_edition_collect;
 mod vworld_raon_archives_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod answers_file;
+mod lakehouse_ask;
 mod lakehouse_candidate;
 mod lakehouse_catalog_reconcile;
 mod lakehouse_catalog_writes_check;
@@ -333,6 +334,8 @@ enum Command {
     ReadSourceDelivery,
     #[command(name = "lakehouse-query")]
     LakehouseQuery(answers_file::AnswersFile),
+    #[command(name = "lakehouse-ask")]
+    LakehouseAsk(answers_file::AnswersFile),
     #[command(name = "copy-lakehouse-tables")]
     CopyLakehouseTables(lakehouse_table_copy::Asked),
     #[command(name = "lakehouse-candidate-publish")]
@@ -712,6 +715,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReadSourceDelivery => Box::pin(source_delivery::run()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
+        Command::LakehouseAsk(answers) => Box::pin(lakehouse_ask::run(answers)),
         Command::CopyLakehouseTables(asked) => Box::pin(lakehouse_table_copy::run(asked)),
         Command::LakehouseCandidatePublish => Box::pin(lakehouse_candidate::publish()),
         Command::LakehouseCandidateDiscard => Box::pin(lakehouse_candidate::discard()),

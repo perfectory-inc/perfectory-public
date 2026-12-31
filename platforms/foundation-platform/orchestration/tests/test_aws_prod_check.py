@@ -1493,6 +1493,10 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _, sent = self.launch({"lane": "contract_check", "reason": "as they stand", "tables": ["gold.search_name"]})
         self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),
                          (0, {"ops": {"contract_check_judge": {"config": {"tables": ["gold.search_name"]}}}}))
+        asked = {"tables": ["gold.search_name"], "questions": ["SELECT count(*) AS n FROM lakehouse.gold.search_name"]}
+        code, _, sent = self.launch({"lane": "contract_check", "reason": "how many", **asked})
+        self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),
+                         (0, {"ops": {"contract_check_judge": {"config": asked}}}))
         words = ["silver.legal_dong_code", "silver.legal_dong_code=silver.legal_dong_code_smoke"]
         code, _, sent = self.launch({"lane": "table_move", "job": "reshape", "reason": "one trial", "tables": words})
         params = sent[-1]["variables"]["params"]
