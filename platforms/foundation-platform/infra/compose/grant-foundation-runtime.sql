@@ -2,10 +2,6 @@
 
 REVOKE ALL ON SCHEMA public FROM foundation_api;
 
--- What the release before this one asks before it says it is ready: which migrations the database has had.
-GRANT USAGE ON SCHEMA public TO foundation_api;
-GRANT SELECT ON TABLE public._sqlx_migrations TO foundation_api;
-
 GRANT USAGE ON SCHEMA catalog, serving_postgis TO foundation_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA catalog, serving_postgis
     TO foundation_api;
