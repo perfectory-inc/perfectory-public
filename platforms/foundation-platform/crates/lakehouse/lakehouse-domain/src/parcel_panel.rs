@@ -16,19 +16,6 @@ const GOLD_PARCEL_PROFILE_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "string",
         required: true,
     },
-    // Postgres-curated parcel kind. The lakehouse has no producer for it, so
-    // the projection carries null until a merge path is decided; the column stays so that
-    // decision changes data, not schema.
-    LakehouseColumn {
-        name: "kind",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "area_m2",
-        logical_type: "long",
-        required: false,
-    },
     LakehouseColumn {
         name: "zonings_json",
         logical_type: "string",

@@ -5,11 +5,8 @@
 //! packs at the same key, so a create-only collision is an idempotent re-run rather than a
 //! conflict.
 //!
-//! The section payloads reuse the `foundation-contracts` response DTOs the Catalog API serves
-//! from Postgres today (`ParcelResponse` minus its Postgres-runtime fields `id`, `version`, and
-//! `updated_at`). The baked object and the API response are then the same shape by construction,
-//! which is what makes the "same JSON as postgres" proof a field-for-field diff
-//! instead of a judgement call.
+//! The section payloads are the `foundation-contracts` response DTOs: a section that is not in its
+//! contract's shape is refused, never baked.
 
 use anyhow::Context;
 use foundation_contracts::catalog::{
@@ -69,11 +66,6 @@ pub(crate) struct ParcelByPnuDocument<'a> {
     /// from a document built before they were read.
     #[serde(skip_serializing_if = "Option::is_none")]
     road_addresses: Option<Vec<ParcelRoadAddress>>,
-    /// Postgres-curated parcel kind. The lakehouse carries no producer for it,
-    /// so the Gold projection leaves it null until a merge path is decided; the field stays in
-    /// the schema so that decision changes data, not shape.
-    kind: Option<String>,
-    area_m2: Option<u64>,
     zonings: Vec<ParcelZoningResponse>,
     /// The other lines the 토지이용계획 holds of the parcel, 접함 included, none of `zonings` said
     /// again. Null when that data holds nothing of the parcel: not yet received, never "none apply".
@@ -145,8 +137,6 @@ pub fn build(
         source: provenance,
         legal_dong: optional_section(row, "legal_dong_json")?,
         road_addresses: optional_section(row, "road_addresses_json")?,
-        kind: optional_string(row, "kind")?,
-        area_m2: optional_u64(row, "area_m2")?,
         zonings: required_section(row, "zonings_json")?,
         regulations: optional_section(row, "regulations_json")?,
         price: optional_section(row, "price_json")?,
@@ -197,30 +187,6 @@ fn optional_section<T: DeserializeOwned>(
     }
 }
 
-fn optional_string(
-    row: &JsonMap<String, JsonValue>,
-    column: &str,
-) -> anyhow::Result<Option<String>> {
-    match row.get(column) {
-        None | Some(JsonValue::Null) => Ok(None),
-        Some(JsonValue::String(value)) => Ok(Some(value.clone())),
-        Some(other) => {
-            anyhow::bail!(
-                "gold.parcel_profile column {column} must be a string or null, got {other}"
-            )
-        }
-    }
-}
-
-fn optional_u64(row: &JsonMap<String, JsonValue>, column: &str) -> anyhow::Result<Option<u64>> {
-    match row.get(column) {
-        None | Some(JsonValue::Null) => Ok(None),
-        Some(value) => value.as_u64().map(Some).with_context(|| {
-            format!("gold.parcel_profile column {column} must be a non-negative integer")
-        }),
-    }
-}
-
 fn required_u64(row: &JsonMap<String, JsonValue>, column: &str) -> anyhow::Result<u64> {
     row.get(column)
         .with_context(|| format!("gold.parcel_profile row is missing {column}"))?
@@ -251,7 +217,6 @@ mod tests {
     fn row() -> JsonMap<String, JsonValue> {
         let JsonValue::Object(map) = json!({
             "pnu": "9999900000100000000",
-            "area_m2": 331,
             "zonings_json": "[{\"zone_code\":\"UQA320\",\"zone_name\":\"synthetic zone\",\"anchor_code\":\"UQA320\",\"inclusion_code\":\"1\"}]",
             "price_json": "{\"price_per_m2\":123000,\"base_year\":2026,\"base_month\":1,\"announced_date\":\"2026-01-01\"}",
             "characteristics_json": null,
@@ -291,8 +256,6 @@ mod tests {
         assert_eq!(document["schema_version"], PARCEL_DOCUMENT_SCHEMA_VERSION);
         assert_eq!(document["pnu"], "9999900000100000000");
         assert_eq!(document["source"]["table"], "gold.parcel_profile");
-        assert_eq!(document["kind"], JsonValue::Null);
-        assert_eq!(document["area_m2"], 331);
         assert_eq!(document["zonings"][0]["zone_code"], "UQA320");
         assert_eq!(document["price"]["price_per_m2"], 123_000);
         assert!(

@@ -610,10 +610,10 @@ impl Parcel {
         })
     }
 
-    fn row(pnu: &str, area: u64) -> Row {
+    fn row(pnu: &str, rights: u64) -> Row {
         let mut row = super::sections::tests::parcel_row();
         row.insert("pnu".to_owned(), json!(pnu));
-        row.insert("area_m2".to_owned(), json!(area));
+        row.insert("land_right_total".to_owned(), json!(rights));
         super::placed(row)
     }
 
@@ -750,8 +750,8 @@ impl Parcel {
 async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> anyhow::Result<()> {
     let lane = Parcel::LANE;
     let parcel = Parcel::open().await?;
-    for (generation, snapshot, area) in [(1, SNAPSHOT, 512), (2, NEXT_SNAPSHOT, 640)] {
-        let documents = [Parcel::row(PNU_A, area), Parcel::row(PNU_B, 300)];
+    for (generation, snapshot, rights) in [(1, SNAPSHOT, 512), (2, NEXT_SNAPSHOT, 640)] {
+        let documents = [Parcel::row(PNU_A, rights), Parcel::row(PNU_B, 300)];
         let mut numbers = documents.to_vec();
         numbers.push(Parcel::row(OLD_NUMBER, 0));
         parcel
@@ -759,15 +759,15 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
             .await?;
     }
     let store = &parcel.store;
-    let area = || async {
+    let rights = || async {
         let answer = inspect::inspect(store, &key_of(PNU_A), None).await?;
-        anyhow::Ok(answer["document"]["area_m2"].clone())
+        anyhow::Ok(answer["document"]["land_right_total"].clone())
     };
     let served = || async {
         let live = ServedManifest::parse(lane, &store.read_manifest().await?.0)?;
         anyhow::Ok(generations(live.section_packs.as_ref()))
     };
-    assert_eq!((served().await?, area().await?), (vec![2, 2], json!(640)));
+    assert_eq!((served().await?, rights().await?), (vec![2, 2], json!(640)));
 
     let config = |dry_run| RollbackConfig {
         output: parcel.output.clone(),
@@ -780,7 +780,7 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
     assert_eq!(generations(named.section_packs.as_ref()), vec![1, 1]);
     assert_eq!(served().await?, vec![2, 2], "a dry run moved the manifest");
     roll_back(&config(false), store).await?;
-    assert_eq!((served().await?, area().await?), (vec![1, 1], json!(512)));
+    assert_eq!((served().await?, rights().await?), (vec![1, 1], json!(512)));
     Ok(())
 }
 
@@ -858,7 +858,7 @@ async fn a_patch_holds_the_documents_and_the_numbers_that_changed_each_on_its_ow
     assert_eq!(state.patches[0].units, [UNIT]);
     assert!(state.patches[0].units_of(index).is_empty());
     let answer = inspect::inspect(&parcel.store, &key_of(PNU_A), None).await?;
-    assert_eq!(answer["document"]["area_m2"], json!(640));
+    assert_eq!(answer["document"]["land_right_total"], json!(640));
     Ok(())
 }
 

@@ -209,8 +209,6 @@ addressed AS (
 )
 SELECT
   place_id,
-  NULL AS kind,
-  NULL AS area_m2,
   coalesce(zonings_json, '[]') AS zonings_json,
   regulations_json,
   price_json,

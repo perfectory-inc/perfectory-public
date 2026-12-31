@@ -16735,16 +16735,6 @@
           "required": true
         },
         {
-          "name": "kind",
-          "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "area_m2",
-          "logical_type": "long",
-          "required": false
-        },
-        {
           "name": "zonings_json",
           "logical_type": "string",
           "required": true

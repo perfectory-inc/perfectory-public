@@ -37,7 +37,6 @@ pub fn parcel_row() -> JsonMap<String, JsonValue> {
         "pnu": "9999900000100000000",
         "place_id": "99999999-9999-5999-9999-000000000001",
         "place_unit": "9999900001",
-        "area_m2": 512,
         "zonings_json": "[{\"zone_code\":\"UQA320\",\"zone_name\":\"synthetic zone\",\"anchor_code\":\"UQA320\",\"inclusion_code\":\"1\"}]",
         "price_json": "{\"price_per_m2\":123000,\"base_year\":2026,\"base_month\":1,\"announced_date\":\"2026-01-01\"}",
         "characteristics_json": null,

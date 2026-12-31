@@ -25,14 +25,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: true
-      - name: "kind"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
-      - name: "area_m2"
-        physicalType: "long"
-        logicalType: "integer"
-        required: false
       - name: "zonings_json"
         physicalType: "string"
         logicalType: "string"
