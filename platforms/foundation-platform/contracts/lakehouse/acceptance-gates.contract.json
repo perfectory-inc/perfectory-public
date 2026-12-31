@@ -439,13 +439,13 @@
     },
     {
       "id": "served_parcel_current_name",
-      "name": "A served parcel shows a current name",
+      "name": "A served parcel shows the name of its 동",
       "type": "custom",
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "warning",
-      "description": "Per 시도 a parcel profile build loads, the served parcels whose PNU (the one code their place stands under now in the place registry) has a 법정동 code the newest silver.legal_dong_code does not list as existing (존재): their documents carry no legal_dong, and the screen shows a raw code. Counted over every served parcel of the 시도, not only the keys a partial run rebuilds; reported with how many show another 동 than the one their place was born under (relabelled).",
-      "businessImpact": "The Dagster asset check fails (WARN, not blocking: the documents serve as built) and is the lane's incident, so a code change the registry does not carry yet (a 분구, an 개편) is said where the profile is built, not found by a person whose screen showed a raw code.",
+      "description": "Per 시도 a parcel profile build loads, the served parcels whose PNU (the one code their place stands under now in the place registry) has a 법정동 code the newest silver.legal_dong_code does not hold: their documents carry no legal_dong, and the screen shows a raw code. Counted over every served parcel of the 시도, not only the keys a partial run rebuilds; reported with how many show another 동 than the one their place was born under (relabelled).",
+      "businessImpact": "The Dagster asset check fails (WARN, not blocking: the documents serve as built) and is the lane's incident, so a number of no known 동 is said where the profile is built, not found by a person whose screen showed a raw code.",
       "authoritativeDefinitions": [
         {
           "type": "decision",

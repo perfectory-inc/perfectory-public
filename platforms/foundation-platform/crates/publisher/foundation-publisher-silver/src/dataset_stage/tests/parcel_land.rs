@@ -444,12 +444,13 @@ fn a_partial_run_names_the_parcels_whose_inputs_moved() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A place has the name of the 동 its current number lies in, not of the one it was born under. Under a code no longer in
-/// force it has none, and the gate counts it.
+/// A place has the name of the 동 its current number lies in, not of the one it was born under: under a code no longer in
+/// force the name that code had. One whose code the table does not hold has none, and the gate counts it.
 #[test]
 fn a_place_has_the_name_of_the_dong_its_current_number_lies_in() -> anyhow::Result<()> {
     const RENUMBERED: &str = "9999910500100050000";
     const LEFT_BEHIND: &str = "9999910400100060000";
+    const UNKNOWN: &str = "9999910600100070000";
     let connection = Connection::open_in_memory()?;
     load(
         &connection,
@@ -462,10 +463,11 @@ fn a_place_has_the_name_of_the_dong_its_current_number_lies_in() -> anyhow::Resu
         &[
             ("P-5", "9999910400", &[RENUMBERED, "9999910400100050000"]),
             ("P-6", "9999910400", &[LEFT_BEHIND]),
+            ("P-7", "9999910600", &[UNKNOWN]),
         ],
     ))?;
     let read = read_for_test(folder()?, &connection, EDITION, "")?;
-    assert_eq!(read.served_parcels, 6);
+    assert_eq!(read.served_parcels, 7);
     folder()?.build(
         &connection,
         true,
@@ -474,7 +476,7 @@ fn a_place_has_the_name_of_the_dong_its_current_number_lies_in() -> anyhow::Resu
     )?;
     assert_eq!(
         current_names(&connection, "legal_dongs")?,
-        [("99".to_owned(), 6, 2, 1)]
+        [("99".to_owned(), 7, 2, 1)]
     );
     ensure_no_commit_tables(&connection)?;
     let rows = built(&connection)?;
@@ -482,7 +484,11 @@ fn a_place_has_the_name_of_the_dong_its_current_number_lies_in() -> anyhow::Resu
         rows[RENUMBERED]["legal_dong_json"],
         json!({"name": "합성구 이어진동", "lowest_name": "이어진동"})
     );
-    assert_eq!(rows[LEFT_BEHIND]["legal_dong_json"], Value::Null);
+    assert_eq!(
+        rows[LEFT_BEHIND]["legal_dong_json"],
+        json!({"name": "합성시 사라진동", "lowest_name": "사라진동"})
+    );
+    assert_eq!(rows[UNKNOWN]["legal_dong_json"], Value::Null);
     assert_eq!(rows[P3]["legal_dong_json"]["name"], "합성시 새동");
     Ok(())
 }
