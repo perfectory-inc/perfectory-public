@@ -367,36 +367,6 @@ export interface components {
             sido_name?: string | null;
         };
         /**
-         * @description Manufacturer read response that deliberately omits sensitive business identifiers.
-         *
-         *     No route returns this today: the complex-scoped manufacturer list was deleted rather than
-         *     migrated to the membership table, because nothing called it. The shape is kept
-         *     because its field list *is* a decision — `business_registration_number` is on the domain type
-         *     and deliberately absent here — and that decision would be silently lost if the type went with
-         *     the route. A future manufacturer read starts from this shape rather than re-deciding it.
-         */
-        ManufacturerResponse: {
-            /**
-             * Format: uuid
-             * @description Stable foundation-platform identifier for the manufacturer.
-             */
-            id: string;
-            /** @description Korean Standard Industrial Classification code. */
-            ksic_code: string;
-            /** @description Manufacturer display name. */
-            name: string;
-            /**
-             * Format: uuid
-             * @description Primary parcel occupied by the manufacturer.
-             */
-            primary_parcel_id: string;
-            /**
-             * Format: date-time
-             * @description UTC timestamp of the last canonical Catalog update.
-             */
-            updated_at: string;
-        };
-        /**
          * @description An administrator's polygon edit, shown to customers before the next bake folds it into the
          *     tiles.
          */
@@ -677,15 +647,6 @@ export interface components {
             /** @description 주용도명, reconciled from 전유공용면적. Empty when unmatched. */
             usage_name: string;
         };
-        /** @description Dynamic `PostGIS` source response. */
-        VectorTileDynamicPostgisResponse: {
-            /** @description Must be `no_store` for the dynamic source. */
-            cache_policy: string;
-            /** @description Stable configured Martin source name. */
-            martin_source_id: string;
-            /** @description Complete Martin tile URL template. */
-            tiles_url_template: string;
-        };
         /** @description One v2 publication unit response. */
         VectorTilePublicationUnitResponse: {
             /**
@@ -782,14 +743,11 @@ export interface components {
              */
             schema_version: number;
         };
-        /** @description Closed v2 source union. */
-        VectorTileRuntimeSourceResponse: (components["schemas"]["VectorTileDynamicPostgisResponse"] & {
-            /** @enum {string} */
-            kind: "dynamic_postgis";
-        }) | (components["schemas"]["VectorTileStaticPmtilesResponse"] & {
+        /** @description The complete source a unit serves, spelled with its `kind`. */
+        VectorTileRuntimeSourceResponse: components["schemas"]["VectorTileStaticPmtilesResponse"] & {
             /** @enum {string} */
             kind: "static_pmtiles";
-        });
+        };
         /** @description Immutable `PMTiles` source response. */
         VectorTileStaticPmtilesResponse: {
             /** @description Release-addressed Martin source name. */

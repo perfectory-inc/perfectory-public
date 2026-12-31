@@ -1,59 +1,32 @@
 //! A lakehouse bake replaces the active static release with an archive baked from a new lakehouse
-//! snapshot, under a new revision tied to the same collected source, and leaves no fallback.
+//! snapshot, under a new revision tied to the same collected source.
 
 use super::readdress::{
     assert_database_error, ledger_counts, promotion_command, release_json, seed_static_release,
     validated_result,
 };
 use super::*;
-use catalog_application::ports::{LakehouseBakeSilverSource, StartLakehouseBakeCommand};
-use foundation_shared_kernel::ids::VectorTileBuildJobId;
 
 /// A lakehouse snapshot other than the one the seeded static release serves.
 const GOLD_SNAPSHOT: &str = "841361364657368625";
 
-fn bake_command(
-    input_release_id: VectorTileReleaseId,
-    snapshot: &str,
-    key: &str,
-) -> TestResult<StartLakehouseBakeCommand> {
-    Ok(StartLakehouseBakeCommand {
-        unit_key: "complex".to_owned(),
-        input_release_id,
-        canonical_iceberg_snapshot_id: CanonicalIcebergSnapshotId::new(snapshot.to_owned())?,
-        idempotency_key: key.to_owned(),
-        operator_staff_id: StaffId::new(OPERATOR_STAFF_ID),
-        silver_source: None,
-        bake_inputs_sha256: None,
-        tile_max_zoom: None,
-    })
-}
-
-async fn fallback(pool: &PgPool) -> TestResult<(Option<Uuid>, Option<Uuid>)> {
-    Ok(sqlx::query_as(
-        "SELECT fallback_release_id, fallback_data_revision
-         FROM catalog.vector_tile_publication_unit WHERE unit_key = 'complex'",
-    )
-    .fetch_one(pool)
-    .await?)
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_lakehouse_bake_serves_a_new_revision_and_leaves_no_fallback() -> TestResult {
+async fn a_lakehouse_bake_serves_a_new_revision() -> TestResult {
     run_in_production_database("tile_lakehouse_bake", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
-        assert!(
-            fallback(&pool).await?.0.is_some(),
-            "the seeded bake keeps a dynamic fallback"
-        );
         let input_row = release_json(&pool, input.active_release_id).await?;
 
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
-        let command = bake_command(input.active_release_id, GOLD_SNAPSHOT, "lakehouse-bake-1")?;
+        let command = bake_command(
+            "complex",
+            input.active_release_id,
+            GOLD_SNAPSHOT,
+            "lakehouse-bake-1",
+        )?;
         let build_job_id = lifecycle.start_lakehouse_bake(command.clone()).await?;
         assert_eq!(
             lifecycle.start_lakehouse_bake(command.clone()).await?,
@@ -110,11 +83,6 @@ async fn a_lakehouse_bake_serves_a_new_revision_and_leaves_no_fallback() -> Test
             serde_json::to_value(&selected.layers)?,
             serde_json::to_value(&input.layers)?
         );
-        assert_eq!(
-            fallback(&pool).await?,
-            (None, None),
-            "no fallback after a lakehouse bake"
-        );
 
         let row = release_json(&pool, selected.active_release_id).await?;
         for field in ["source_record_id", "source_file_asset_ids"] {
@@ -136,17 +104,17 @@ async fn a_lakehouse_bake_serves_a_new_revision_and_leaves_no_fallback() -> Test
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_lakehouse_bake_refuses_the_same_snapshot_a_stale_input_and_a_dynamic_input() -> TestResult
-{
+async fn a_lakehouse_bake_refuses_the_same_snapshot_and_a_replaced_input() -> TestResult {
     run_in_production_database("tile_lakehouse_bake_refusals", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (first, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
         let counts = ledger_counts(&pool).await?;
 
         let same = bake_command(
+            "complex",
             input.active_release_id,
             input.canonical_iceberg_snapshot_id.as_str(),
             "same",
@@ -155,11 +123,11 @@ async fn a_lakehouse_bake_refuses_the_same_snapshot_a_stale_input_and_a_dynamic_
             lifecycle.start_lakehouse_bake(same).await.is_err(),
             "the same snapshot is not a new bake"
         );
-        let dynamic_input = published_unit(&dynamic, "complex")?.active_release_id;
-        let stale = bake_command(dynamic_input, GOLD_SNAPSHOT, "stale")?;
+        let replaced = published_unit(&first, "complex")?.active_release_id;
+        let stale = bake_command("complex", replaced, GOLD_SNAPSHOT, "stale")?;
         assert!(
             lifecycle.start_lakehouse_bake(stale).await.is_err(),
-            "only the active static release"
+            "only the active release"
         );
         assert_eq!(
             ledger_counts(&pool).await?,
@@ -179,13 +147,18 @@ async fn a_lakehouse_bake_refuses_the_same_snapshot_a_stale_input_and_a_dynamic_
 async fn a_lakehouse_bake_rebakes_the_served_snapshot_only_under_a_new_recipe() -> TestResult {
     run_in_production_database("tile_lakehouse_bake_recipe", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
         let first = StartLakehouseBakeCommand {
             bake_inputs_sha256: Some("a".repeat(64)),
-            ..bake_command(input.active_release_id, GOLD_SNAPSHOT, "recipe-1")?
+            ..bake_command(
+                "complex",
+                input.active_release_id,
+                GOLD_SNAPSHOT,
+                "recipe-1",
+            )?
         };
         let build_job_id = lifecycle.start_lakehouse_bake(first).await?;
         lifecycle
@@ -204,13 +177,23 @@ async fn a_lakehouse_bake_rebakes_the_served_snapshot_only_under_a_new_recipe() 
         let counts = ledger_counts(&pool).await?;
         let same_recipe = StartLakehouseBakeCommand {
             bake_inputs_sha256: Some("a".repeat(64)),
-            ..bake_command(baked.active_release_id, GOLD_SNAPSHOT, "recipe-same")?
+            ..bake_command(
+                "complex",
+                baked.active_release_id,
+                GOLD_SNAPSHOT,
+                "recipe-same",
+            )?
         };
         assert!(
             lifecycle.start_lakehouse_bake(same_recipe).await.is_err(),
             "the served snapshot under its own recipe is not a new bake"
         );
-        let unrecorded = bake_command(baked.active_release_id, GOLD_SNAPSHOT, "recipe-none")?;
+        let unrecorded = bake_command(
+            "complex",
+            baked.active_release_id,
+            GOLD_SNAPSHOT,
+            "recipe-none",
+        )?;
         assert!(
             lifecycle.start_lakehouse_bake(unrecorded).await.is_err(),
             "an unrecorded recipe cannot claim the served snapshot changed"
@@ -225,7 +208,12 @@ async fn a_lakehouse_bake_rebakes_the_served_snapshot_only_under_a_new_recipe() 
         let rebake = StartLakehouseBakeCommand {
             bake_inputs_sha256: Some("b".repeat(64)),
             tile_max_zoom: Some(17),
-            ..bake_command(baked.active_release_id, GOLD_SNAPSHOT, "recipe-2")?
+            ..bake_command(
+                "complex",
+                baked.active_release_id,
+                GOLD_SNAPSHOT,
+                "recipe-2",
+            )?
         };
         let rebake_job = lifecycle.start_lakehouse_bake(rebake).await?;
         lifecycle
@@ -278,11 +266,11 @@ async fn direct_sql_cannot_rebind_a_lakehouse_bake_to_another_source_or_change_i
 ) -> TestResult {
     run_in_production_database("tile_lakehouse_bake_schema", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle = VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
         let build_job_id: VectorTileBuildJobId = lifecycle
-            .start_lakehouse_bake(bake_command(input.active_release_id, GOLD_SNAPSHOT, "schema")?)
+            .start_lakehouse_bake(bake_command("complex", input.active_release_id, GOLD_SNAPSHOT, "schema")?)
             .await?;
 
         // A revision over another snapshot anchored to a different collected source.
@@ -343,9 +331,6 @@ async fn direct_sql_cannot_rebind_a_lakehouse_bake_to_another_source_or_change_i
     .await
 }
 
-/// The Silver snapshot a v2 served summary names (synthetic).
-const SILVER_SNAPSHOT: &str = "synthetic-silver-2";
-
 fn silver_bake_command(
     input_release_id: VectorTileReleaseId,
     key: &str,
@@ -354,7 +339,7 @@ fn silver_bake_command(
         silver_source: Some(LakehouseBakeSilverSource {
             source_snapshot_id: SILVER_SNAPSHOT.to_owned(),
         }),
-        ..bake_command(input_release_id, GOLD_SNAPSHOT, key)?
+        ..bake_command("complex", input_release_id, GOLD_SNAPSHOT, key)?
     })
 }
 
@@ -363,7 +348,7 @@ fn silver_bake_command(
 async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> TestResult {
     run_in_production_database("tile_lakehouse_bake_silver", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let input_row = release_json(&pool, input.active_release_id).await?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
@@ -445,12 +430,12 @@ async fn a_bake_of_a_silver_snapshot_anchors_its_revision_to_that_snapshot() -> 
 async fn a_silver_bake_without_its_record_or_over_the_inputs_source_is_refused() -> TestResult {
     run_in_production_database("tile_lakehouse_bake_silver_refusals", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
         let v1 = lifecycle
-            .start_lakehouse_bake(bake_command(input.active_release_id, GOLD_SNAPSHOT, "v1")?)
+            .start_lakehouse_bake(bake_command("complex", input.active_release_id, GOLD_SNAPSHOT, "v1")?)
             .await?;
 
         // Direct SQL: a v2 row without the record of its snapshot.
@@ -553,7 +538,7 @@ async fn a_parcels_bake_without_a_silver_snapshot_does_not_start() -> TestResult
         "tile_lakehouse_bake_parcels_needs_silver",
         |admin| async move {
             let pool = login(&admin, PUBLISHER).await?;
-            let (_dynamic, original) = seed_static_release(&admin, &pool).await?;
+            let (_, original) = seed_static_release(&pool).await?;
             let input = published_unit(&original, "complex")?;
             // Nothing references unit_key, so the seeded unit can stand in for parcels.
             sqlx::query(
@@ -565,7 +550,12 @@ async fn a_parcels_bake_without_a_silver_snapshot_does_not_start() -> TestResult
             let lifecycle =
                 VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
             let counts = ledger_counts(&pool).await?;
-            let mut command = bake_command(input.active_release_id, GOLD_SNAPSHOT, "parcels-v1")?;
+            let mut command = bake_command(
+                "complex",
+                input.active_release_id,
+                GOLD_SNAPSHOT,
+                "parcels-v1",
+            )?;
             command.unit_key = "parcels".to_owned();
             let error = lifecycle
                 .start_lakehouse_bake(command)

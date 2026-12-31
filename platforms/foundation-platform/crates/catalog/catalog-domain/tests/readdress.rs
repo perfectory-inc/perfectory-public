@@ -1,6 +1,6 @@
 //! Readdress mutation ledger contract.
 
-use catalog_domain::{CatalogMutationKind, ServingSourceKind, VectorTileBuildKind};
+use catalog_domain::{CatalogMutationKind, VectorTileBuildKind};
 
 #[test]
 fn readdress_has_a_distinct_idempotent_build_start_without_a_manifest_outcome() -> Result<(), String>
@@ -8,21 +8,13 @@ fn readdress_has_a_distinct_idempotent_build_start_without_a_manifest_outcome() 
     let kind = CatalogMutationKind::parse("start_static_release_readdress")
         .map_err(|error| format!("readdress must have its own mutation ledger kind: {error}"))?;
     assert!(!kind.answers_with_manifest());
-    assert_ne!(kind, CatalogMutationKind::StartVectorTileBuild);
+    assert_ne!(kind, CatalogMutationKind::StartLakehouseBake);
     assert!(CatalogMutationKind::ALL.contains(&kind));
     Ok(())
 }
 
 #[test]
-fn baking_keeps_dynamic_inputs_and_only_readdress_accepts_static_inputs() {
-    assert_eq!(
-        VectorTileBuildKind::Bake.input_source_kind(),
-        ServingSourceKind::DynamicPostgis
-    );
-    assert_eq!(
-        VectorTileBuildKind::Readdress.input_source_kind(),
-        ServingSourceKind::StaticPmtiles
-    );
+fn a_build_kind_reads_back_as_it_is_spelled_and_no_other_word_is_one() {
     for kind in VectorTileBuildKind::ALL {
         assert_eq!(VectorTileBuildKind::parse(kind.as_str()), Ok(kind));
     }

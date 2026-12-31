@@ -2,25 +2,23 @@
 
 use async_trait::async_trait;
 use catalog_application::ports::{
-    CatalogUnitOfWork, MarkTileLayerDynamicCommand, PromoteTileLayerStaticCommand,
-    PublishedRuntimeManifest, RecordVectorTileBuildResultCommand, RegisterLakehouseTileUnitCommand,
-    StartLakehouseBakeCommand, StartStaticReleaseReaddressCommand, StartVectorTileBuildCommand,
-    UpsertIndustrialComplexCommand, UpsertIndustrialComplexEffect, UpsertIndustrialComplexOutcome,
+    CatalogUnitOfWork, PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand,
+    RegisterLakehouseTileUnitCommand, StartLakehouseBakeCommand,
+    StartStaticReleaseReaddressCommand, UpsertIndustrialComplexCommand,
+    UpsertIndustrialComplexEffect, UpsertIndustrialComplexOutcome,
 };
 use catalog_domain::{
     static_file_asset_id_for_build, static_release_id_for_build, static_release_martin_source_id,
     static_release_pmtiles_object_key, validate_build_promotion, validate_build_result_report,
-    validate_build_snapshot_binding, BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError,
-    CatalogMutationKind, IndustrialComplex, IndustrialComplexDevelopmentStage,
-    IndustrialComplexLotSalesStatus, IndustrialComplexStatus, RequestFingerprint, RuntimeTileLayer,
-    ServingGeneration, VectorTileBuildKind, VectorTileBuildOutcome, VectorTileBuildPromotionInput,
-    VectorTileBuildPromotionVerdict, VectorTileBuildStatus, VectorTileRuntimeManifest,
-    CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
+    BuildEvidenceDigest, CatalogError, CatalogMutationKind, IndustrialComplex,
+    IndustrialComplexDevelopmentStage, IndustrialComplexLotSalesStatus, IndustrialComplexStatus,
+    RequestFingerprint, RuntimeTileLayer, VectorTileBuildKind, VectorTileBuildOutcome,
+    VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict, VectorTileBuildStatus,
+    VectorTileRuntimeManifest, CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 use chrono::Utc;
 use foundation_shared_kernel::ids::{
-    ComplexId, FileAssetId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
-    VectorTileRuntimeManifestId,
+    ComplexId, StaffId, VectorTileBuildJobId, VectorTileReleaseId, VectorTileRuntimeManifestId,
 };
 use foundation_shared_kernel::vector_tile_manifest::vector_tile_runtime_manifest_object_key;
 use sqlx::{PgPool, Postgres, Row, Transaction};
@@ -32,27 +30,26 @@ use crate::row_map::{
 };
 use crate::sqlx_repository::load_vector_tile_runtime_manifest_by_id;
 
-mod dynamic_release;
 mod industrial_complex_upsert;
 mod lakehouse_bake;
 mod lakehouse_unit_birth;
 pub use lakehouse_unit_birth::RELEASE_IS_LAKEHOUSE_MADE_SQL;
 mod mutation_claim;
 mod readdress;
+mod runtime_manifest;
 mod static_release;
 
-use dynamic_release::{
-    advance_serving_generation, carried_release_ids, current_manifest_selections_tx,
-    find_publication_unit, insert_dynamic_release_tx, insert_manifest_units_tx,
-    insert_release_layers_tx, insert_runtime_manifest_tx, lock_publication_units_tx,
-    lock_release_rows_tx, lock_runtime_manifest_pointer_tx, map_runtime_manifest_gate_error,
-    observed_serving_generation, plan_dynamic_activation, serving_state_conflict, CarriedSelection,
-    LockedPublicationUnit, ManifestUnitSelection,
-};
 use industrial_complex_upsert::upsert_industrial_complexes_by_official_code;
 use mutation_claim::{
-    claim_build_key_tx, claim_build_start_key_tx, claim_manifest_mutation_key_tx,
-    claim_mutation_key_tx, ensure_recorded_artifact_matches, validate_build_artifact_identity,
+    claim_build_key_tx, claim_manifest_mutation_key_tx, ensure_recorded_artifact_matches,
+    validate_build_artifact_identity,
+};
+use runtime_manifest::{
+    advance_serving_generation, carried_release_ids, current_manifest_selections_tx,
+    find_publication_unit, insert_manifest_units_tx, insert_release_layers_tx,
+    lock_publication_units_tx, lock_release_rows_tx, lock_runtime_manifest_pointer_tx,
+    map_runtime_manifest_gate_error, observed_serving_generation, serving_state_conflict,
+    CarriedSelection, LockedPublicationUnit, ManifestUnitSelection,
 };
 use static_release::{
     invalid_runtime, lock_validated_build_tx, mark_superseded_build_tx, publish_static_release_tx,
@@ -112,195 +109,6 @@ impl CatalogUnitOfWork for PgCatalogUnitOfWork {
                 "promoted runtime manifest generation is invalid: {error}"
             ))
         })
-    }
-
-    async fn mark_tile_layer_dynamic(
-        &self,
-        command: MarkTileLayerDynamicCommand,
-    ) -> Result<PublishedRuntimeManifest, CatalogError> {
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-        set_lock_timeout_tx(&mut tx).await?;
-
-        // The manifest identity is minted before anything is written, because the ledger claim below
-        // records it and the claim has to come first. The deferred foreign key is what makes that
-        // ordering legal — see 20260730000004.
-        let manifest_id = Uuid::now_v7();
-
-        // The fixed order is ledger -> pointer -> publication unit -> release, and it is fixed *here*
-        // rather than left to whichever statement happens to touch a row first.
-        //
-        // The ledger leads for a reason that is not aesthetic: the pointer lock is table-level, so it
-        // serializes activations of *every* unit. A replay that had to take it first would queue
-        // behind an unrelated in-flight activation only to discover it has nothing to do, and every
-        // pooled connection carries a 2500ms statement timeout. Claiming the key first means a replay
-        // answers immediately. Deadlock is impossible in this order: a transaction holding the pointer
-        // lock already owns its ledger row, so it can never be waited on for one.
-        match claim_mutation_key_tx(&mut tx, &command, manifest_id).await? {
-            MutationClaim::Replay(recorded_manifest_id) => {
-                let manifest =
-                    load_vector_tile_runtime_manifest_by_id(&mut tx, recorded_manifest_id)
-                        .await?
-                        .ok_or_else(|| {
-                            CatalogError::Infrastructure(format!(
-                        "ledger key {} records manifest {recorded_manifest_id}, which is absent",
-                        command.idempotency_key
-                    ))
-                        })?;
-                // Committing rather than rolling back: nothing was written, and the commit is what
-                // releases the locks the claim took while it waited.
-                tx.commit().await.map_err(map_sqlx)?;
-                return Ok(PublishedRuntimeManifest::Replayed(manifest));
-            }
-            MutationClaim::Claimed => {}
-        }
-
-        let current_manifest_id = lock_runtime_manifest_pointer_tx(&mut tx).await?;
-        let units = lock_publication_units_tx(&mut tx).await?;
-        let carried = current_manifest_selections_tx(&mut tx, current_manifest_id).await?;
-
-        let target = find_publication_unit(&units, &command.unit_key)?;
-        let activated_release_id = Uuid::now_v7();
-        let selections =
-            plan_dynamic_activation(&units, target, &carried, &command, activated_release_id)?;
-        lock_release_rows_tx(
-            &mut tx,
-            &carried_release_ids(&selections, activated_release_id),
-        )
-        .await?;
-
-        insert_dynamic_release_tx(&mut tx, activated_release_id, target.id, &command).await?;
-        insert_release_layers_tx(&mut tx, activated_release_id, &command.layers).await?;
-
-        insert_runtime_manifest_tx(&mut tx, manifest_id, &command).await?;
-        insert_manifest_units_tx(&mut tx, manifest_id, &selections).await?;
-
-        // The gate owns the compare-and-swap, the completeness check, and every unit pointer
-        // update; it also re-takes the pointer lock this transaction already holds, which is a
-        // no-op rather than an upgrade precisely because we took the stronger mode first.
-        sqlx::query_scalar::<_, i64>("SELECT catalog.promote_vector_tile_runtime_manifest($1, $2)")
-            .bind(current_manifest_id)
-            .bind(manifest_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(map_runtime_manifest_gate_error)?;
-
-        // Read back by identity inside the transaction, so this reply and a later replay of it come
-        // from one definition. Reading the pointer would work here and not there.
-        let manifest = load_vector_tile_runtime_manifest_by_id(
-            &mut tx,
-            VectorTileRuntimeManifestId::new(manifest_id),
-        )
-        .await?
-        .ok_or_else(|| {
-            CatalogError::InvalidVectorTileRuntimeManifest(
-                "the promotion gate left no runtime manifest under the promoted id".to_owned(),
-            )
-        })?;
-
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(PublishedRuntimeManifest::Published(manifest))
-    }
-
-    async fn start_vector_tile_build(
-        &self,
-        command: StartVectorTileBuildCommand,
-    ) -> Result<VectorTileBuildJobId, CatalogError> {
-        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
-        set_lock_timeout_tx(&mut tx).await?;
-        let build_job_id = VectorTileBuildJobId::new(Uuid::now_v7());
-
-        if !claim_build_start_key_tx(&mut tx, &command).await? {
-            let existing: Option<Uuid> = sqlx::query_scalar(
-                "SELECT build.id
-                 FROM catalog.vector_tile_build_job AS build
-                 JOIN catalog.vector_tile_publication_unit AS unit
-                   ON unit.id = build.publication_unit_id
-                 WHERE unit.unit_key = $1 AND build.idempotency_key = $2",
-            )
-            .bind(&command.unit_key)
-            .bind(&command.idempotency_key)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_sqlx)?;
-            let existing = existing.ok_or_else(|| {
-                CatalogError::Infrastructure(format!(
-                    "build-start ledger key {} has no vector_tile_build_job outcome",
-                    command.idempotency_key
-                ))
-            })?;
-            tx.commit().await.map_err(map_sqlx)?;
-            return Ok(VectorTileBuildJobId::new(existing));
-        }
-
-        let row = sqlx::query(
-            "SELECT unit.id AS publication_unit_id, unit.active_release_id,
-                    release.data_revision, release.canonical_iceberg_snapshot_id,
-                    release.source_kind
-             FROM catalog.vector_tile_publication_unit AS unit
-             JOIN catalog.vector_tile_release AS release
-               ON release.id = $2 AND release.publication_unit_id = unit.id
-             WHERE unit.unit_key = $1
-             FOR UPDATE OF unit FOR SHARE OF release",
-        )
-        .bind(&command.unit_key)
-        .bind(command.input_release_id.as_uuid())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_sqlx)?
-        .ok_or_else(|| {
-            invalid_runtime(format!(
-                "publication unit {} has no input release {}",
-                command.unit_key, command.input_release_id
-            ))
-        })?;
-
-        let publication_unit_id: Uuid = row.try_get("publication_unit_id").map_err(map_sqlx)?;
-        let active_release_id: Option<Uuid> = row.try_get("active_release_id").map_err(map_sqlx)?;
-        if active_release_id != Some(command.input_release_id.as_uuid()) {
-            return Err(invalid_runtime(format!(
-                "static build input release {} is not active for publication unit {}",
-                command.input_release_id, command.unit_key
-            )));
-        }
-        let source_kind: String = row.try_get("source_kind").map_err(map_sqlx)?;
-        if source_kind != "dynamic_postgis" {
-            return Err(invalid_runtime(format!(
-                "static build input release must be dynamic_postgis, got {source_kind}"
-            )));
-        }
-        let data_revision: Uuid = row.try_get("data_revision").map_err(map_sqlx)?;
-        if data_revision != command.input_data_revision.as_uuid() {
-            return Err(invalid_runtime(format!(
-                "static build input data revision does not match release {}",
-                command.input_release_id
-            )));
-        }
-        let release_snapshot = CanonicalIcebergSnapshotId::new(
-            row.try_get::<String, _>("canonical_iceberg_snapshot_id")
-                .map_err(map_sqlx)?,
-        )
-        .map_err(invalid_runtime)?;
-        validate_build_snapshot_binding(&command.frozen_source_snapshot_id, &release_snapshot)
-            .map_err(invalid_runtime)?;
-
-        sqlx::query(
-            "INSERT INTO catalog.vector_tile_build_job
-             (id, publication_unit_id, input_release_id, input_data_revision,
-              frozen_source_snapshot_id, status, idempotency_key)
-             VALUES ($1, $2, $3, $4, $5, 'running', $6)",
-        )
-        .bind(build_job_id.as_uuid())
-        .bind(publication_unit_id)
-        .bind(command.input_release_id.as_uuid())
-        .bind(command.input_data_revision.as_uuid())
-        .bind(command.frozen_source_snapshot_id.as_str())
-        .bind(&command.idempotency_key)
-        .execute(&mut *tx)
-        .await
-        .map_err(map_sqlx)?;
-
-        tx.commit().await.map_err(map_sqlx)?;
-        Ok(build_job_id)
     }
 
     async fn start_static_release_readdress(
@@ -424,6 +232,10 @@ impl CatalogUnitOfWork for PgCatalogUnitOfWork {
     ) -> Result<VectorTileRuntimeManifest, CatalogError> {
         let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
         set_lock_timeout_tx(&mut tx).await?;
+        // The manifest's id is made first because the ledger claim records it; the deferred foreign key
+        // makes that order legal. The fixed order is ledger -> pointer -> publication unit -> release:
+        // the pointer lock is table-level, so a replay that took it first would queue behind an
+        // unrelated publication only to find it has nothing to do.
         let manifest_id = Uuid::now_v7();
         match claim_manifest_mutation_key_tx(
             &mut tx,
@@ -457,14 +269,11 @@ impl CatalogUnitOfWork for PgCatalogUnitOfWork {
         let target = find_publication_unit(&units, &command.unit_key)?;
         let build = lock_validated_build_tx(&mut tx, command.build_job_id, target.id).await?;
 
-        if matches!(
-            build.kind,
-            VectorTileBuildKind::Readdress | VectorTileBuildKind::LakehouseBake
-        ) && build.input_serving_generation
+        if build.input_serving_generation
             != Some(u64_to_i64(command.expected_serving_generation.value())?)
         {
             return Err(invalid_runtime(
-                "readdress and lakehouse bake promotions must use the serving generation captured at start",
+                "a promotion must use the serving generation its build captured at start",
             ));
         }
 

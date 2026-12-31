@@ -13,8 +13,8 @@ type RefreshMapboxBridge = {
 };
 
 /**
- * Retargets only units whose serving generation or tile URL changed. The source id remains stable for
- * dynamic PostGIS; static sources are immutable URLs, and a new patch over the same static release
+ * Retargets only units whose serving generation or tile URL changed. A URL is immutable: a new release has
+ * its own, and a new patch over the same release
  * keeps its serving generation and moves its URL to the patch (`/p<N>/`). Unfolded admin edits are not a tile source: they
  * arrive through the separate map edit overlay (`map-edit-overlay.ts`).
  */
