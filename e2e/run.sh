@@ -159,7 +159,7 @@ TF_VAR_admin_token="$ADMIN_TOKEN"
   # The machine users' tokens of a period far ahead, as setup's own above.
   TF_VAR_tokens='{"period":12594,"months":2}'
   TF_VAR_administrators="$(contract '.identity.zitadel | {org: .admin_org, configuration: .configuration_username, login_pages: .login_pages_username} | tojson')"
-  TF_VAR_member_import="$(contract '.member_import.active | tostring')"
+  TF_VAR_member_import="$(contract '{active: .member_import.active, ends: .secrets.declared[.identity.secrets.member_import].ends} | tojson')"
   TF_VAR_access="$(contract '.staff.access | tojson')"
   TF_VAR_smtp="$(contract '.identity.smtp | tojson')"
   TF_VAR_load_test="$(contract '.identity.load_test | tojson')"

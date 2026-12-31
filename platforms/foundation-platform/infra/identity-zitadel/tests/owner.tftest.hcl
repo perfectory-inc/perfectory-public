@@ -31,7 +31,7 @@ variables {
   access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
   smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
   load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
-  member_import         = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active
+  member_import         = { active = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active, ends = jsondecode(file("../../config/aws-platform.contract.json")).secrets.declared["perfectory-platform/identity-member-import"].ends }
   member_link           = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username }
   tokens                = { period = 12162, months = 2 }
   administrators        = { org = "Administrators", configuration = "configuration", login_pages = "login-pages" }
