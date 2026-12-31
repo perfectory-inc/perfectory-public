@@ -82,6 +82,10 @@ pub trait Vault: Send + Sync {
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>>;
     /// The word that this service said `said`: its HMAC, letter for letter.
     async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>>;
+    /// Whether it would seal a new member's values and make a CI's HMAC now: an error when it would not.
+    async fn ready(&self) -> anyhow::Result<()> {
+        self.proof("ready").await.map(drop)
+    }
 }
 
 /// How `contact` is compared: an e-mail (it holds an `@`) in lower case, a phone by its digits. Empty when it is neither.
@@ -540,6 +544,17 @@ impl Vault for KmsVault {
 
     async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>> {
         self.mac(format!("proof:{said}")).await
+    }
+
+    // Both keys and the place of the members' own, each as the first value of a new member asks it.
+    async fn ready(&self) -> anyhow::Result<()> {
+        let nobody = Uuid::nil();
+        tokio::try_join!(
+            self.proof("ready"),
+            self.generate(nobody),
+            self.keys.get(nobody)
+        )
+        .map(drop)
     }
 }
 
