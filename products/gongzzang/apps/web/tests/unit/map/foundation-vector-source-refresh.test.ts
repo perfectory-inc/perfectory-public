@@ -68,7 +68,9 @@ describe("Foundation vector source refresh", () => {
     expect(tiles).toEqual([
       "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/p2/{z}/{x}/{y}",
     ]);
-    expect(refreshFoundationVectorSources(mapbox, patched, patchedManifest(3))).toEqual(["parcels"]);
+    expect(refreshFoundationVectorSources(mapbox, patched, patchedManifest(3))).toEqual([
+      "parcels",
+    ]);
     expect(tiles[0]).toContain("/p3/");
   });
 

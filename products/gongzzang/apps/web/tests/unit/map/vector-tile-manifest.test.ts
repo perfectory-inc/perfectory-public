@@ -113,7 +113,8 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
           canonical_iceberg_snapshot_id: "70000000000000001",
           source: {
             ...staticSource,
-            tiles_url_template: "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+            tiles_url_template:
+              "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
           },
           layers: {
             parcels: {
@@ -250,7 +251,8 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
           canonical_iceberg_snapshot_id: "1",
           source: {
             ...staticSource,
-            tiles_url_template: "http://127.0.0.1:3101/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+            tiles_url_template:
+              "http://127.0.0.1:3101/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
           },
           layers: {
             parcels: {
