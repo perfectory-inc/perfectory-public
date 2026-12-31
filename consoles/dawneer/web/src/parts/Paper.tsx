@@ -1,6 +1,6 @@
-import { type PointerEvent, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useState } from "react";
 import type { FieldRead, PageRegion } from "../api/client";
-import { dragged, type Point } from "../lib/paperBox";
+import { AIM, dragged, moved, type Point } from "../lib/paperBox";
 import "./paper.css";
 
 /** 쪽 위의 자리. */
@@ -10,6 +10,9 @@ const placed = (box: Omit<PageRegion, "page">) => ({
   width: `${box.width * 100}%`,
   height: `${box.height * 100}%`,
 });
+
+/** 화살표로 옮기는 상자가 화면 밖으로 가면 따라간다. */
+const follow = (box: HTMLElement | null) => box?.scrollIntoView({ block: "nearest" });
 
 const unsure = (part: string, field: FieldRead) => (field.unsure ? `${part} ${part}--unsure` : part);
 
@@ -44,7 +47,7 @@ export function Paper({ url, name, page, fields }: { url: string; name: string; 
   );
 }
 
-/** 끌어서 가릴 상자를 그리는 한 쪽. */
+/** 가릴 상자를 끌어서 그리거나, 화살표로 옮기고(Shift 와 함께면 크기) Enter 로 놓는 한 쪽. */
 export function PaperToMask({
   url,
   name,
@@ -59,14 +62,30 @@ export function PaperToMask({
   onDraw: (box: PageRegion) => void;
 }) {
   const [drag, setDrag] = useState<{ from: Point; to: Point } | null>(null);
+  const [aim, setAim] = useState<typeof AIM | null>(null);
   const at = (event: PointerEvent<HTMLDivElement>): Point => {
     const frame = event.currentTarget.getBoundingClientRect();
     return { x: (event.clientX - frame.left) / frame.width, y: (event.clientY - frame.top) / frame.height };
+  };
+  const press = (event: KeyboardEvent) => {
+    if (!aim) return;
+    const next = moved(aim, event.key, event.shiftKey);
+    if (!next && event.key !== "Enter") return;
+    event.preventDefault();
+    if (next) setAim(next);
+    else onDraw({ page, ...aim });
   };
   const drawing = drag && dragged(page, drag.from, drag.to);
   return (
     <div
       className="paper paper--drawing"
+      role="application"
+      aria-label={`${name}에서 가릴 곳`}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: 자판으로 상자를 놓는 자리다.
+      tabIndex={0}
+      onFocus={(event) => event.currentTarget.matches(":focus-visible") && setAim(AIM)}
+      onBlur={() => setAim(null)}
+      onKeyDown={press}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
         setDrag({ from: at(event), to: at(event) });
@@ -82,6 +101,7 @@ export function PaperToMask({
       {[...boxes, ...(drawing ? [drawing] : [])].map((box, index) => (
         <span key={index} aria-hidden="true" className="paper__ink" style={placed(box)} />
       ))}
+      {aim && <span key={JSON.stringify(aim)} ref={follow} aria-hidden="true" className="paper__aim" style={placed(aim)} />}
     </div>
   );
 }

@@ -26,6 +26,7 @@
 .one__title {
   min-width: 0;
   flex: 1;
+  outline: none;
   overflow-wrap: anywhere;
 }
 
