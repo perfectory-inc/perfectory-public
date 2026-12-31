@@ -16,7 +16,7 @@ use super::{
     http::one, key, sent, shut, store, theirs_to_answer, words, Attached, Conversation,
     ConversationMessage, Reader, Side,
 };
-use crate::{deal, refusal::Reason, Answer, AppState};
+use crate::{deal, refusal::Reason, tell::News, Answer, AppState};
 
 /// The most characters of where to meet.
 const MOST_PLACE: usize = 200;
@@ -24,11 +24,11 @@ const MOST_PLACE: usize = 200;
 const FARTHEST: TimeDelta = TimeDelta::days(365);
 /// How often the service looks for whom to remind.
 const LOOKS_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
-/// What both sides are told before they meet: the kind of notification, the column that says they were, and how long before.
+/// What both sides are told before they meet: the news, the column that says they were, and how long before.
 /// One agreed to later than that is not told of.
-const REMINDERS: [(&str, &str, &str); 2] = [
-    ("visit_in_a_day", "told_day_at", "24 hours"),
-    ("visit_in_an_hour", "told_hour_at", "1 hour"),
+const REMINDERS: [(News, &str, &str); 2] = [
+    (News::VisitInADay, "told_day_at", "24 hours"),
+    (News::VisitInAnHour, "told_hour_at", "1 hour"),
 ];
 
 /// 약속에 관한 글이 한 일.
@@ -468,19 +468,19 @@ pub(crate) async fn staff_cancel(
 /// The store cannot be written.
 pub async fn remind(pool: &PgPool) -> sqlx::Result<u64> {
     let mut told = 0;
-    for (kind, column, before) in REMINDERS {
-        let across = store::across("s.side");
+    for (news, column, before) in REMINDERS {
+        let tell = news.sql(&format!(
+            "SELECT NULL, whom.member_id, c.conversation_id, NULL \
+             FROM due JOIN member.conversation c USING (conversation_id) \
+             CROSS JOIN (VALUES ('seeker'), ('holder')) AS s (side) {}",
+            store::across("s.side")
+        ));
         told += sqlx::query(&format!(
             "WITH due AS (UPDATE member.conversation_visit v SET {column} = now() FROM member.conversation_state t \
                  WHERE t.conversation_id = v.conversation_id AND t.state = 'open' AND v.state = 'agreed' AND v.{column} IS NULL \
                    AND v.starts_at > now() + interval '{before}' / 2 AND v.starts_at <= now() + interval '{before}' \
-                   AND v.agreed_at <= v.starts_at - interval '{before}' RETURNING v.conversation_id) \
-             INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-             SELECT gen_random_uuid(), whom.member_id, $1, 'conversation', c.conversation_id::text \
-             FROM due JOIN member.conversation c USING (conversation_id) \
-             CROSS JOIN (VALUES ('seeker'), ('holder')) AS s (side) {across}"
+                   AND v.agreed_at <= v.starts_at - interval '{before}' RETURNING v.conversation_id) {tell}"
         ))
-        .bind(kind)
         .execute(pool)
         .await?
         .rows_affected();

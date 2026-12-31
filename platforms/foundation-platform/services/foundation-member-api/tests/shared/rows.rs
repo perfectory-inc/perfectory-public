@@ -6,8 +6,9 @@ use foundation_disposable_database::TestResult;
 use foundation_member_api::{
     me,
     membership::Role,
+    openapi_document,
     organization::{store, Kind},
-    schema, tell_listing_news,
+    tell_listing_news,
 };
 use service_shell::Standing;
 use sqlx::{PgExecutor, PgPool};
@@ -64,11 +65,12 @@ pub async fn forget(pool: &PgPool, member_id: Uuid) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// The notifications whose kind or target kind is no word of the member contract: the table takes any.
+/// The notifications whose kind or target kind is no word of the published document: the table takes any.
 pub async fn told_in_other_words(pool: &PgPool) -> TestResult<Vec<(String, String)>> {
-    let schema = schema()?;
+    let document = openapi_document()?;
     let words = |property: &str| -> TestResult<Vec<String>> {
-        let words = &schema["$defs"]["Notification"]["properties"][property]["enum"];
+        let words =
+            &document["components"]["schemas"]["Notification"]["properties"][property]["enum"];
         Ok(serde_json::from_value(words.clone())?)
     };
     Ok(sqlx::query_as(

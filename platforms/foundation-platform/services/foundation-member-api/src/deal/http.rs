@@ -20,8 +20,8 @@ use super::{
     ACTION, WORDS,
 };
 use crate::{
-    consent::unconsented, conversation, refusal::Reason, staff::is_member, vault::Vault, Answer,
-    AppState,
+    consent::unconsented, conversation, refusal::Reason, staff::is_member, tell::News,
+    vault::Vault, Answer, AppState,
 };
 
 /// 새 의뢰.
@@ -383,7 +383,7 @@ async fn made(
 ) -> Answer<Uuid> {
     let agreed = (notice.version, notice.terms_id.as_str());
     let request_id = store::ask(tx, member_id, asked, agreed).await?;
-    store::tell_member(tx, "deal_request_received", request_id).await?;
+    store::tell_member(tx, News::DealRequestReceived, request_id).await?;
     Ok(request_id)
 }
 
@@ -419,13 +419,13 @@ async fn begun(
         None
     };
     let (status, news, row) = if let Some(row) = open {
-        (StatusCode::OK, "deal_answered", row)
+        (StatusCode::OK, News::DealAnswered, row)
     } else {
         let request_id = made(tx, member_id, asked, notice).await?;
         let row = store::one(tx, request_id)
             .await?
             .context("a request just made is gone")?;
-        (StatusCode::CREATED, "deal_request_new", row)
+        (StatusCode::CREATED, News::DealRequestNew, row)
     };
     if let Some(listing_id) = listing_id {
         store::find(tx, row.request_id, listing_id).await?;
@@ -629,7 +629,7 @@ pub(crate) async fn agree(
     {
         let notice = agreed(&state, &mut tx, member_id, notice_version).await?;
         store::agree(&mut tx, request_id, (notice.version, &notice.terms_id)).await?;
-        store::tell_brokerage(&mut tx, "deal_request_new", request_id).await?;
+        store::tell_brokerage(&mut tx, News::DealRequestNew, request_id).await?;
     }
     commit(tx).await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))
@@ -725,7 +725,7 @@ pub(crate) async fn answer(
         may_leave(&mut tx, member_id, listing_id).await?;
         let notice = agreed(&state, &mut tx, member_id, named).await?;
         if leave(&mut tx, &row, listing_id, &notice).await? {
-            store::tell_brokerage(&mut tx, "deal_answered", request_id).await?;
+            store::tell_brokerage(&mut tx, News::DealAnswered, request_id).await?;
         }
     } else if store::answer(&mut tx, request_id, listing_id, new.answer).await? {
         let step = Step {
@@ -734,7 +734,7 @@ pub(crate) async fn answer(
             ..Step::of("answered", Actor::Member)
         };
         store::record(&mut tx, request_id, &step).await?;
-        store::tell_brokerage(&mut tx, "deal_answered", request_id).await?;
+        store::tell_brokerage(&mut tx, News::DealAnswered, request_id).await?;
     }
     commit(tx).await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))

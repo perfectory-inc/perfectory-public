@@ -65,6 +65,7 @@ pub mod staff_waiting;
 pub mod standing;
 pub mod suspension;
 pub mod synthetic;
+mod tell;
 pub mod vault;
 pub mod zitadel;
 
@@ -107,8 +108,6 @@ pub struct Queries {
     me: String,
     /// The contract's target kinds (`Interest.target_kind`), what an interest or a notification is about.
     target_kinds: Vec<String>,
-    /// The contract's notification kinds (`Notification.kind`).
-    notification_kinds: Vec<String>,
     /// The kinds each action asks (`x-member.consents`).
     consent_actions: std::collections::BTreeMap<String, consent::Action>,
     /// The refused claims and joins a member may have in a day (`x-member.claims.failures_per_day`).
@@ -233,7 +232,6 @@ impl Queries {
                 .context("config/member.contract.json has no x-member.broker_office.open_status_name")?
                 .to_owned(),
             target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
-            notification_kinds: enumerated(schema, "/$defs/Notification/properties/kind/enum")?,
             consent_actions: consent::actions(schema)?,
             staff_queues: staff_waiting::queues(schema)?,
         })
