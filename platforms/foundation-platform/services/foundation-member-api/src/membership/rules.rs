@@ -1,6 +1,6 @@
 //! Who may be in an organization, in which role, and who may take whom out. No store and no request is known here.
 
-use super::{Duty, Role};
+use super::Role;
 use crate::organization::{Kind, Standing};
 
 /// What a member joins on.
@@ -54,52 +54,24 @@ pub const fn has_role(kind: Kind, role: Role) -> bool {
     )
 }
 
-/// What a member of `role` may do in an organization of `kind`. A 중개보조원 answers for nothing: by law they only help.
+/// Whether one who manages the people of an organization may give another, now `from`, the role `to`: never a
+/// representative's, their own or another's.
 #[must_use]
-pub const fn duties(kind: Kind, role: Role) -> &'static [Duty] {
-    match (kind, role) {
-        (Kind::Brokerage, Role::Representative) => &[
-            Duty::ManagePeople,
-            Duty::WriteListings,
-            Duty::TakeCharge,
-            Duty::Answer,
-            Duty::Offer,
-        ],
-        (Kind::Brokerage, Role::Broker) => &[
-            Duty::WriteListings,
-            Duty::TakeCharge,
-            Duty::Answer,
-            Duty::Offer,
-        ],
-        (Kind::Brokerage, Role::Assistant) => &[Duty::WriteListings],
-        // A business sells what is its own, and has no one but its 대표.
-        (Kind::Business, _) => &[Duty::WriteListings, Duty::TakeCharge, Duty::Answer],
-    }
-}
-
-/// Whether a member of role `by` may give another, now `from`, the role `to`: a representative's to give, and never a
-/// representative's own or another's.
-#[must_use]
-pub const fn may_set_role(by: Role, from: Role, to: Role) -> bool {
+pub const fn may_set_role(from: Role, to: Role) -> bool {
     matches!(
-        (by, from, to),
+        (from, to),
         (
-            Role::Representative,
             Role::Broker | Role::Assistant,
             Role::Broker | Role::Assistant
         )
     )
 }
 
-/// Whether a member of role `by` may take out the member of role `whose`: themself always, another only as a
-/// representative, and no other representative.
+/// Whether the member of role `whose` may be taken out: by themself always, by one who manages the people unless they are
+/// a representative.
 #[must_use]
-pub const fn may_end(by: Role, whose: Role, themself: bool) -> bool {
-    themself
-        || matches!(
-            (by, whose),
-            (Role::Representative, Role::Broker | Role::Assistant)
-        )
+pub const fn may_end(whose: Role, themself: bool) -> bool {
+    themself || !matches!(whose, Role::Representative)
 }
 
 #[cfg(test)]
@@ -164,40 +136,24 @@ mod tests {
     }
 
     #[test]
-    fn whoever_manages_people_is_who_gives_roles_and_takes_others_out() {
-        for by in ROLES {
-            let manages = duties(Kind::Brokerage, by).contains(&Duty::ManagePeople);
-            assert_eq!(manages, may_set_role(by, Role::Assistant, Role::Broker));
-            assert_eq!(manages, may_end(by, Role::Broker, false));
-        }
-    }
-
-    #[test]
-    fn only_a_representative_gives_a_role_and_never_their_own() {
-        for by in ROLES {
-            for from in ROLES {
-                for to in ROLES {
-                    let expected = by == Role::Representative
-                        && from != Role::Representative
-                        && to != Role::Representative;
-                    assert_eq!(
-                        may_set_role(by, from, to),
-                        expected,
-                        "{by:?} {from:?} {to:?}"
-                    );
-                }
+    fn a_representatives_role_is_no_ones_to_give_or_to_change() {
+        for from in ROLES {
+            for to in ROLES {
+                let expected = from != Role::Representative && to != Role::Representative;
+                assert_eq!(may_set_role(from, to), expected, "{from:?} {to:?}");
             }
         }
     }
 
     #[test]
-    fn anyone_leaves_and_a_representative_takes_out_all_but_another_representative() {
-        for by in ROLES {
-            for whose in ROLES {
-                assert!(may_end(by, whose, true));
-                let expected = by == Role::Representative && whose != Role::Representative;
-                assert_eq!(may_end(by, whose, false), expected, "{by:?} {whose:?}");
-            }
+    fn anyone_leaves_and_no_one_takes_out_a_representative() {
+        for whose in ROLES {
+            assert!(may_end(whose, true));
+            assert_eq!(
+                may_end(whose, false),
+                whose != Role::Representative,
+                "{whose:?}"
+            );
         }
     }
 }

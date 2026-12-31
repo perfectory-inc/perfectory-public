@@ -12,7 +12,7 @@ use foundation_member_api::{
     conversation::visit,
     erasure,
     live::follow_the_store,
-    membership::{rules::duties, Duty, Role},
+    membership::Role,
     organization::Kind,
     papers::{Area, PaperStore as _},
 };
@@ -441,14 +441,8 @@ async fn an_offices_assistant_reads_and_leaves_it_to_a_broker_to_answer() -> Tes
         let messages = format!("{one}/messages");
 
         for (who, read_only) in [
-            (
-                &assistant,
-                !duties(Kind::Brokerage, Role::Assistant).contains(&Duty::Answer),
-            ),
-            (
-                &talk.colleague,
-                !duties(Kind::Brokerage, Role::Broker).contains(&Duty::Answer),
-            ),
+            (&assistant, true),
+            (&talk.colleague, false),
             (&talk.buyer, false),
         ] {
             assert_eq!(talk.rig.get(who, &one).await?.1["read_only"], read_only);

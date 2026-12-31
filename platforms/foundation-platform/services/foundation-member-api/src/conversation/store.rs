@@ -104,7 +104,7 @@ const fn sides(reader: Reader<'_>) -> &'static str {
 /// representative who is of it longest. For an office that is never an assistant.
 const ANSWERERS: &str = "SELECT m.member_id FROM member.membership_current m JOIN member.acting_member USING (member_id) \
      WHERE m.organization_id = o.organization_id \
-     ORDER BY coalesce(m.member_id = o.answers AND (m.kind = 'business' OR m.role <> 'assistant'), false) DESC, \
+     ORDER BY coalesce(m.member_id = o.answers AND 'answer' = ANY (member.duties(m.kind, m.role)), false) DESC, \
               m.role <> 'representative', m.role <> 'broker', m.joined_at, m.member_id";
 
 /// `member` of the office `organization` as the one the roster proved them by, as it says now, or said last; their licence
@@ -173,7 +173,7 @@ fn row(reader: Reader<'_>) -> String {
                   FROM member.membership_version v JOIN member.member w USING (member_id) \
                  WHERE v.organization_id = o.organization_id AND v.member_id = o.answers \
                  ORDER BY v.version DESC LIMIT 1) p \
-              WHERE p.left_at > c.created_at AND (g.kind = 'business' OR p.role <> 'assistant')), \
+              WHERE p.left_at > c.created_at AND 'answer' = ANY (member.duties(g.kind, p.role))), \
                 CASE s.side WHEN 'seeker' THEN (SELECT a.given_at FROM listing.put_in_charge a \
                     WHERE a.listing_id = c.listing_id AND a.organization_id = o.organization_id AND a.given_at > c.created_at) END) AS changed_at) h \
          LEFT JOIN LATERAL (SELECT * FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id \
