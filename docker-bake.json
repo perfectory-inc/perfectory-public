@@ -37,14 +37,6 @@
       "context": "platforms",
       "dockerfile": "intelligence-platform/jobs/document_text/Dockerfile"
     },
-    "raon-batch": {
-      "context": "platforms/foundation-platform",
-      "dockerfile": "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
-      "args": {
-        "RAON_DEB_URL": "${RAON_DEB_URL}",
-        "RAON_DEB_SHA256": "${RAON_DEB_SHA256}"
-      }
-    },
     "code-location": {
       "context": "platforms/foundation-platform",
       "dockerfile": "orchestration/deploy/Dockerfile.aws",
@@ -116,10 +108,10 @@
     },
     "raon": {
       "context": "platforms/foundation-platform",
-      "dockerfile": "orchestration/deploy/Dockerfile.aws-raon",
-      "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher",
-        "foundation-raon-batch:local": "target:raon-batch"
+      "dockerfile": "services/foundation-provider-acquisition-worker/Dockerfile",
+      "args": {
+        "RAON_DEB_URL": "${RAON_DEB_URL}",
+        "RAON_DEB_SHA256": "${RAON_DEB_SHA256}"
       }
     },
     "runtime": {

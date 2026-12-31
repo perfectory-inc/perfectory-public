@@ -6,7 +6,7 @@
     clippy::result_large_err,
     clippy::too_many_arguments,
     clippy::type_complexity,
-    // The posture of foundation-publisher-collection, whose Bronze landing moved here.
+    // These modules lived inside the publisher executable, where nothing was public API.
     missing_docs
 )]
 #![cfg_attr(

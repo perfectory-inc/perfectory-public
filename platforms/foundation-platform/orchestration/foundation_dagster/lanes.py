@@ -49,8 +49,8 @@ Component (components.ContractLanes, definitions.py its entry) calls; collect_la
   file as its partition with its Bronze object, and at each later plan of each one still lacking, whatever ended its
   run (2026-12-03 W101e note: the JobBus's lease and attempts are Dagster's partitions and retries);
 - a lane whose files have a `task` (the V-World sweep's RAON archives) has its
-  plan add those files (`task_files`) as partitions with the task's key prefix, and its files step runs them in that
-  ECS task, started through Pipes (task_lane.py): the one step off Graviton the contract names. An attended plan run's
+  plan add those files (`task_files`) as partitions with the task's key prefix, and its files step has that ECS task bring
+  them before it lands them (task_lane.bring): the one step off Graviton the contract names. An attended plan run's
   tag task_lane.MAX_TASK_FILES_TAG limits the files that plan gives the task;
 - a lane whose `files` state `unfetched_within_hours` (the V-World sweep) is held to what Bronze lacks of what it
   lists (the host's "listed but not in Bronze" page, gone with the host's sweep in #1949): its plan
@@ -1405,38 +1405,41 @@ def files_definitions(job_id, lane, platform, job_list):
         secrets = boto3.client("secretsmanager", region_name=platform["region"])
         parameters = boto3.client("ssm", region_name=platform["region"])
         vendor = boto3.client("lambda", region_name=platform["region"])
-        wanted = list(context.partition_keys)
-        # The partitions the lane's files' task takes (its key prefix) run there; the rest run here (task_lane.py).
-        here, tasked = task_lane.split(lane, wanted)
+        wanted = {file: task_lane.release(lane, file) for file in context.partition_keys}
         # Only the endpoints their plan named are listed (W123n), or all when a plan named none.
-        endpoints = endpoints_of(context.instance, job_id, wanted)
-        listing = task_lane.listing_environment(lane, endpoints)
-        answers = []
+        listing = task_lane.listing_environment(lane, endpoints_of(context.instance, job_id, wanted))
+        launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
+
+        def land(releases):
+            answer = collect_lane.collect(job_id, context.run.run_id, secrets, parameters, vendor, context.log.info,
+                                          lambda argv, env: launch(argv, {**env, **listing}), files=releases)
+            summary = answer["report"].summary or {}
+            return answer["outcome"], summary.get("files", {}), (summary.get("measured") or {}).get("failed", 0)
+
+        missed = {}
         try:
-            if here:
-                launch = pipes_launcher(context, platform, key, COLLECTED, checks=False)
-                answers.append(collect_lane.collect(job_id, context.run.run_id, secrets, parameters, vendor, context.log.info,
-                                                    lambda argv, env: launch(argv, {**env, **listing}), files=here))
-            if tasked:
-                answers.append(task_lane.collect(context, job_id, lane, platform, tasked, endpoints))
+            outcome, reported, unmeasured = land(list(wanted.values()))
+            if owed := [release for release, entry in reported.items() if entry.get("status") == "for_the_agent"]:
+                # Only the provider's own agent gives these: its task brings them to the work store, and the same command
+                # lands them from there. A retry finds what was brought before.
+                missed = task_lane.bring(context, lane, platform, owed)
+                again, brought, more = land(owed)
+                outcome = again if outcome in collect_lane.QUIET else outcome
+                reported, unmeasured = {**reported, **brought}, unmeasured + more
         except (collect_lane.NotReady, collect_lane.RunFailed) as error:
             raise collect_lane.step_failure(context, job_id, "files", error, load=False) from None
-        result = answers[0] if len(answers) == 1 else task_lane.merged(answers, "")
-        summary = result["report"].summary or {}
-        reported = summary.get("files", {})
         landed, failed, gone = {}, {}, []
-        for file in wanted:
-            entry = reported.get(file) or {"status": "failed", "error": "the command reported nothing of the file"}
+        for file, release in wanted.items():
+            entry = reported.get(release) or {"error": "the command reported nothing of the file"}
             if entry.get("status") == "unlisted":
                 gone.append(file)
             elif entry.get("status") == "failed" or not entry.get("checksum_sha256"):
-                failed[file] = entry.get("error") or "no checksum"
+                failed[file] = entry.get("error") or missed.get(release) or "no checksum"
             else:
                 landed[file] = entry
         version = files_version(landed)
         for each in bronze_landed(landed):
             context.log_event(each)
-        unmeasured = (summary.get("measured") or {}).get("failed", 0)
         if failed or unmeasured or gone:
             # The files that landed are recorded before the run fails, so only a failed file shows failed (its
             # partition was planned and not materialized) and Dagster's retry runs the range again.
@@ -1457,7 +1460,7 @@ def files_definitions(job_id, lane, platform, job_list):
             context.add_asset_metadata(file_metadata(entry), asset_key=key, partition_key=file)
         # A step that ran a Pipes session yields its output (dagster 1.13.27 requires_typed_event_stream).
         yield MaterializeResult(asset_key=key, data_version=version,
-                                metadata={"outcome": result["outcome"], "files": len(landed)})
+                                metadata={"outcome": outcome, "files": len(landed)})
 
     tags = collect_lane.files_run_tags(platform, job_id, lane, job_list)
     sensor = AutomationConditionSensorDefinition(

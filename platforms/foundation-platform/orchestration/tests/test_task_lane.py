@@ -1,11 +1,11 @@
-"""The files of a lane that run in an ECS task of their own (orchestration/foundation_dagster/task_lane.py), and the one architecture exception they carry.
+"""The ECS tasks a lane has of its own (orchestration/foundation_dagster/task_lane.py), and the one architecture exception they carry.
 
 Every AWS task and run is Graviton: the release builds the AWS images for linux/arm64 only,
 so a task definition on another architecture runs an image built for it or fails at its first start with
-"exec format error". The V-World sweep's RAON archives' task is the one exception (the vendor's agent is amd64 only), a
-step of that lane and not a lane (coordinator 2026-12-03 option B), named in the contract with its reason; a second one
-needs its own entry and its own image, and this test refuses it until then. A lane's whole run goes to a task of its
-own (`task`) only on the tiles image (W135, coordinator 2026-12-09: the map tile bakes' GDAL and tippecanoe).
+"exec format error". The task that brings the V-World sweep's RAON archives is the one exception (the vendor's agent is
+amd64 only), named in the contract with its reason; a second one needs its own entry and its own image, and this test
+refuses it until then. A lane's whole run goes to a task of its own (`task`) only on a tool's image: the map tile bakes'
+GDAL and tippecanoe, the notices' PDF and HWP readers.
 """
 from __future__ import annotations
 
@@ -27,10 +27,11 @@ from foundation_dagster import task_lane  # noqa: E402
 import aws_stack  # noqa: E402
 
 CONTRACT = collect_lane.contract()
-# The one step off Graviton (coordinator 2026-12-03): the RAON K agent ships for amd64 alone.
+# The one step off Graviton: the RAON K agent ships for amd64 alone.
 EXCEPTIONS = {"vworld_dataset_sweep": "X86_64"}
 SWEEP = CONTRACT["collect"]["lanes"]["vworld_dataset_sweep"]
 DAGSTER = PLATFORM / "orchestration" / "deploy"
+WORKER = PLATFORM / "services" / "foundation-provider-acquisition-worker"
 
 
 def pins(path):
@@ -99,7 +100,7 @@ class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
     def statements(self):
         policy = aws_stack.body(self.POLICY)
         dynamic = [content for block in policy.get("dynamic", {}).get("statement", []) for content in block["content"]]
-        return [*policy["statement"], *dynamic]
+        return [*policy.get("statement", []), *dynamic]
 
     def test_the_task_definition_names_the_task_role(self) -> None:
         task = aws_stack.body("aws_ecs_task_definition.task_lane")
@@ -128,9 +129,12 @@ class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
         self.assertEqual(resources["ReadTheDatabaseRole"], ["${local.lane_database_secret[each.key]}"])
         self.assertEqual(resources["ReadItsSourceKeys"],
                          "${[for name in statement.value : aws_secretsmanager_secret.source[name].arn]}")
+        # A task that only brings files holds neither the lane's R2 keys nor its database role: its files are landed by the run.
+        self.assertRegex(aws_stack.body("local.task_lanes"), r"whole_run\s*=\s*can\(local\.collect\.lanes\[id\]\.task\)")
         dynamic = aws_stack.body(self.POLICY)["dynamic"]["statement"]
         self.assertEqual([block["for_each"] for block in dynamic],
-                         ["${length(local.collect.lanes[each.key].secrets) > 0 ? "
+                         ["${each.value.whole_run ? [each.key] : []}", "${each.value.whole_run ? [each.key] : []}",
+                          "${length(local.collect.lanes[each.key].secrets) > 0 ? "
                           "[local.collect.lanes[each.key].secrets] : []}",
                           "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}",
                           "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}"])
@@ -181,22 +185,26 @@ class TheTaskRunnersPythonIsTheLocations(unittest.TestCase):
         self.assertIn("dagster-pipes", lane)
         self.assertEqual({name: version for name, version in lane.items() if aws.get(name) != version}, {})
 
+    def test_the_program_that_brings_files_reports_in_the_release_of_pipes_its_run_reads(self):
+        self.assertEqual(pins(WORKER / "requirements.txt")["dagster-pipes"], pins(DAGSTER / "requirements-aws.txt")["dagster-pipes"])
+
 
 def message(method, **params):
     return {"__dagster_pipes_version": "0.1", "method": method, "params": params}
 
 
-class OneLaneOnePlanItsTaskTakesTheRest(unittest.TestCase):
-    """Coordinator 2026-12-03 option B: one writer per source, so the plan adds the task's files as the lane's own
-    partitions and only their step runs elsewhere."""
+class OneLaneOnePlanItsTaskBringsTheRest(unittest.TestCase):
+    """One writer per source: the plan adds the files its task brings as the lane's own partitions, and the lane's own
+    command lands them."""
 
-    def test_the_plan_s_task_files_are_partitions_with_the_task_s_prefix_and_split_back(self):
+    def test_the_plan_s_task_files_are_partitions_with_the_task_s_prefix_of_the_same_releases(self):
         prefix = SWEEP["files"]["task"]["key_prefix"]
-        keys = ["20991231DS99999-1-20261101", *task_lane.task_keys(SWEEP, ["20991231DS99999-9-20261101"])]
-        self.assertEqual(keys[1], prefix + "20991231DS99999-9-20261101")
-        self.assertEqual(task_lane.split(SWEEP, keys), (["20991231DS99999-1-20261101"], ["20991231DS99999-9-20261101"]))
+        [key] = task_lane.task_keys(SWEEP, ["20991231DS99999-9-20261101"])
+        self.assertEqual(key, prefix + "20991231DS99999-9-20261101")
+        self.assertEqual([task_lane.release(SWEEP, each) for each in ("20991231DS99999-1-20261101", key)],
+                         ["20991231DS99999-1-20261101", "20991231DS99999-9-20261101"])
         hub = CONTRACT["collect"]["lanes"]["building_register_titles_collect"]
-        self.assertEqual(task_lane.split(hub, ["a", prefix + "b"]), (["a", prefix + "b"], []))
+        self.assertEqual(task_lane.release(hub, prefix + "b"), prefix + "b")
 
     def test_a_daily_plan_gives_its_task_the_contract_s_count_and_an_attended_run_its_own(self):
         # W123o: the backlog is running, so the daily plans take the new RAON files (the contract keeps no
@@ -210,57 +218,35 @@ class OneLaneOnePlanItsTaskTakesTheRest(unittest.TestCase):
         hub = CONTRACT["collect"]["lanes"]["building_register_titles_collect"]
         self.assertEqual(task_lane.plan_environment(hub, {task_lane.MAX_TASK_FILES_TAG: "1"}), {})
 
-    def test_the_task_s_command_and_environment_are_its_own(self):
-        task = SWEEP["files"]["task"]
-        self.assertEqual(collect_lane.command(SWEEP, "publisher", ["r"], task=True), ["publisher", task["command"]])
-        self.assertEqual(collect_lane.command(SWEEP, "publisher", ["r"]), ["publisher", SWEEP["files"]["command"]])
-
 
 class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
-    def test_the_task_starts_the_lane_s_family_with_the_runner_and_its_releases(self):
+    def test_the_files_task_is_told_what_to_bring_where_to_and_whose_login_to_read(self):
         task = SWEEP["files"]["task"]
-        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "run-1", {"cluster": "c"},
-                                       ["20991231DS99999-9-20261101", "20991231DS99999-8-20261101"])
-        self.assertEqual(params["cluster"], "c")
-        self.assertEqual(params["taskDefinition"], task["family"])
+        params = task_lane.bring_params(CONTRACT, SWEEP, {"cluster": "c"},
+                                        ["20991231DS99999-9-20261101", "20991231DS99999-8-20261101"])
+        self.assertEqual((params["cluster"], params["taskDefinition"]), ("c", task["family"]))
         [override] = params["overrides"]["containerOverrides"]
         self.assertEqual(override["name"], task["container"])
-        self.assertEqual(override["command"][0], task["python"])
-        self.assertEqual(override["command"][2:],
-                         ["vworld_dataset_sweep", "run-1", "20991231DS99999-9-20261101,20991231DS99999-8-20261101"])
-        self.assertTrue(override["command"][1].endswith("task_lane.py"))
-        # Its image holds no baked versions: the run gives it the lane's.
-        self.assertEqual(override["environment"], task_lane.version_environment(SWEEP))
-        self.assertEqual(override["environment"],
-                         [{"name": collect_lane.CODE_VERSION_ENV, "value": collect_lane.code_version(SWEEP)}])
+        place, slot, releases = override["command"]
+        # A place of the lane's own in the work store, where its files command looks for them, and the login's slot by its
+        # name: the task reads the value itself.
+        self.assertTrue(place.startswith(CONTRACT["collect"]["work_store"]["expiring_prefix"]) and place in SWEEP["write_prefixes"])
+        self.assertEqual(slot, collect_lane.source_slot(CONTRACT, "VWORLD_LOGIN"))
+        self.assertEqual(releases, "20991231DS99999-9-20261101,20991231DS99999-8-20261101")
+        self.assertEqual({each["name"] for each in override["environment"]},
+                         {"FOUNDATION_PLATFORM_WORK_BUCKET", "FOUNDATION_PLATFORM_WORK_REGION"})
 
-    def test_the_task_lists_only_the_endpoints_its_plan_named(self):
-        # W123n: every RAON file's run listed every V-World endpoint (108 s of its 270 s, 2026-12-03).
-        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "run-1", {},
-                                       ["20991231DS99999-9-20261101"], ["vworld-dataset-synthetic"])
-        [override] = params["overrides"]["containerOverrides"]
-        self.assertEqual(override["command"][-1], "vworld-dataset-synthetic")
+    def test_the_files_command_lists_only_the_endpoints_their_plan_named(self):
         self.assertEqual(task_lane.listing_environment(SWEEP, ["a", "b"]),
                          {f"{SWEEP['env_prefix']}_FILE_ENDPOINTS": "a,b"})
         self.assertEqual(task_lane.listing_environment(SWEEP, None), {}, "a plan that named none: every endpoint")
 
     def test_a_task_s_overrides_stay_inside_run_task_s_limit(self):
-        releases = [f"20991231DS99999-{number}-20261101" for number in range(10000, 10000 + task_lane.TASK_RELEASES)]
-        params = task_lane.task_params(CONTRACT, SWEEP, "vworld_dataset_sweep", "0" * 36, {}, releases)
+        releases = [f"20991231DS99999-{number}-20261101" for number in range(10000, 10000 + SWEEP["files"]["task"]["files_per_run"])]
+        params = task_lane.bring_params(CONTRACT, SWEEP, {}, releases)
         # RunTask's overrides are at most 8,192 characters; the Pipes bootstrap variables take the rest, once in each of
-        # the task's two containers (files.task.agent; measured 2026-12-04: 492 characters a container).
+        # the task's two containers (files.task.agent; 492 characters a container).
         self.assertLess(len(json.dumps(params["overrides"])), 4096)
-
-    def test_the_tasks_answers_merge_under_their_partition_keys(self):
-        def done(word, files, seconds):
-            return {"outcome": word, "seconds": seconds,
-                    "report": collect_lane.Report(outcome=word, summary={"files": files, "measured": {"zip": 1}})}
-        merged = task_lane.merged([done("unchanged", {"a": {"status": "skipped_existing"}}, 1.0),
-                                   done("changed", {"b": {"status": "succeeded"}}, 2.0)], "raon-")
-        self.assertEqual(merged["outcome"], "changed")
-        self.assertEqual(merged["seconds"], 3.0)
-        self.assertEqual(set(merged["report"].summary["files"]), {"raon-a", "raon-b"})
-        self.assertEqual(merged["report"].summary["measured"], {"zip": 2})
 
     def test_the_command_s_materialization_makes_its_report(self):
         ran = [message("opened", extras={}),
@@ -343,7 +329,6 @@ class TheAgentRunsApart(unittest.TestCase):
     writer pair, the task role's credential URI). It runs in a container of its own now."""
 
     AGENT = SWEEP["files"]["task"]["agent"]
-    WORKER = PLATFORM / "services" / "foundation-provider-acquisition-worker" / "scripts"
 
     def test_the_agent_has_its_own_container_and_user(self):
         self.assertNotEqual(self.AGENT["container"], SWEEP["files"]["task"]["container"])
@@ -372,18 +357,18 @@ class TheAgentRunsApart(unittest.TestCase):
 
     def test_the_one_shared_directory_is_the_ready_file_s(self):
         ready = pathlib.PurePosixPath(self.AGENT["ready_file"])
-        image = (DAGSTER / "Dockerfile.aws-raon").read_text(encoding="utf-8")
+        image = (WORKER / "Dockerfile").read_text(encoding="utf-8")
+        user = self.AGENT["user"]
         self.assertIn(f'VOLUME ["{ready.parent}"]', image)
-        self.assertIn(f"chown {self.AGENT['user']}:{self.AGENT['user']} {ready.parent}", image)
-        self.assertIn(f"raon-agent-entrypoint.sh {self.AGENT['entry_point'][-1]}", image)
-        for script in ("raon-agent-entrypoint.sh", "raon-batch-entrypoint.sh"):
-            self.assertIn(f'"${{RAON_AGENT_READY_FILE:-{ready}}}"', (self.WORKER / script).read_text(encoding="utf-8"))
+        self.assertIn(f"install --directory --owner={user} --group={user} --mode=0755 {ready.parent}\n", image)
+        entry = self.AGENT["entry_point"][-1]
+        self.assertIn(f"COPY --chmod=0755 {WORKER.relative_to(PLATFORM).as_posix()}/scripts/{pathlib.PurePosixPath(entry).name} {entry}\n", image)
+        self.assertIn(f'"${{RAON_AGENT_READY_FILE:-{ready}}}"', (WORKER / "scripts" / "raon-agent-entrypoint.sh").read_text(encoding="utf-8"))
+        self.assertIn(f'AGENT_READY_FILE = Path("{ready}")',
+                      (WORKER / "src" / "foundation_provider_acquisition" / "raon_batch.py").read_text(encoding="utf-8"))
 
-    def test_the_batch_no_longer_starts_the_agent_and_the_agent_ends_cleanly_on_a_stop(self):
-        batch = (self.WORKER / "raon-batch-entrypoint.sh").read_text(encoding="utf-8")
-        self.assertNotIn("raonk-2018 ", batch)
-        self.assertNotIn("Xvfb ", batch)
-        agent = (self.WORKER / "raon-agent-entrypoint.sh").read_text(encoding="utf-8")
+    def test_the_agent_ends_cleanly_on_a_stop(self):
+        agent = (WORKER / "scripts" / "raon-agent-entrypoint.sh").read_text(encoding="utf-8")
         # Dagster Pipes fails a run whose task has any container ending with a nonzero status (dagster-aws 0.29.27).
         self.assertIn("trap stop TERM INT", agent)
         self.assertIn("  exit 0\n}", agent)
@@ -397,16 +382,14 @@ class TheAgentRunsApart(unittest.TestCase):
 
             def run(self, **kwargs):
                 ran.update(kwargs)
-                return mock.Mock(get_custom_messages=lambda: [{"outcome": "changed", "seconds": 1.0, "ran": True,
-                                                              "summary": None, "state_read": None,
-                                                              "state_written": None}])
+                return mock.Mock(get_custom_messages=lambda: [{"missed": {"20991231DS99999-1-20261101": "the page has no such file"}}])
 
         pipes = mock.Mock(PipesECSClient=Client, PipesCloudWatchMessageReader=mock.Mock())
         with mock.patch.dict(sys.modules, {"boto3": mock.Mock(), "dagster_aws.pipes": pipes}), \
                 mock.patch.object(collect_lane, "child_task_kwargs", return_value={}):
-            task_lane.collect(mock.Mock(run=mock.Mock(run_id="r")), "vworld_dataset_sweep", SWEEP, CONTRACT,
-                              ["20991231DS99999-1-20261101"])
+            missed = task_lane.bring(mock.Mock(), SWEEP, CONTRACT, ["20991231DS99999-1-20261101"])
         self.assertEqual(ran["pipes_container_name"], SWEEP["files"]["task"]["container"])
+        self.assertEqual(missed, {"20991231DS99999-1-20261101": "the page has no such file"})
 
 if __name__ == "__main__":
     unittest.main()
@@ -416,12 +399,12 @@ if __name__ == "__main__":
 TILES_LANE = {"command": "run-synthetic-tile-bake", "env_prefix": "FOUNDATION_PLATFORM_SYNTHETIC_TILES",
               "task": {"family": "perfectory-platform-synthetic-tiles", "container": "tiles", "image": "tiles",
                        "python": "/usr/bin/python3", "cpu_architecture": "ARM64", "cpu": 4096, "memory": 16384,
-                       "ephemeral_storage_gib": 60, "environment": {"UNIT": "synthetic"}}}
+                       "ephemeral_storage_gib": 60}}
 
 
 class ALanesWholeRunInItsTask(unittest.TestCase):
-    """W135: a tile bake lane's command runs in the tiles task, started by its run through Pipes as the RAON files'
-    task is; the task runs collect_lane.collect on the lane's own command with the task's environment."""
+    """A tile bake lane's command runs in the tiles task, started by its run through Pipes: the task runs
+    collect_lane.collect on the lane's own command."""
 
     def test_the_run_starts_the_lane_s_family_with_the_runner_and_no_releases(self):
         params = task_lane.lane_task_params(TILES_LANE, "synthetic_tile_bake", "run-1", {"cluster": "c"},
@@ -438,11 +421,10 @@ class ALanesWholeRunInItsTask(unittest.TestCase):
         [plain] = task_lane.lane_task_params(TILES_LANE, "j", "r", {}, {})["overrides"]["containerOverrides"]
         self.assertEqual(plain["environment"], version, "the tiles image holds no baked versions: the run gives it")
 
-    def test_the_task_runs_the_lane_s_own_command_with_the_task_s_environment(self):
+    def test_the_task_runs_the_lane_s_own_command(self):
         self.assertIs(collect_lane.task_of(TILES_LANE), TILES_LANE["task"])
         self.assertIs(collect_lane.task_of(SWEEP), SWEEP["files"]["task"])
         self.assertIsNone(collect_lane.task_of(CONTRACT["collect"]["lanes"]["building_register_titles_collect"]))
-        self.assertEqual(collect_lane.command(TILES_LANE, "publisher", None, task=True),
-                         ["publisher", "run-synthetic-tile-bake"])
+        self.assertEqual(collect_lane.command(TILES_LANE, "publisher"), ["publisher", "run-synthetic-tile-bake"])
         self.assertEqual(task_lane.task_lanes({"collect": {"lanes": {"t": TILES_LANE, "s": SWEEP, "h": {}}}}),
                          {"t": TILES_LANE, "s": SWEEP})
