@@ -131,7 +131,7 @@ pub fn lots_sql<S: std::hash::BuildHasher>(
     lane: &str,
     at: &HashMap<&str, String, S>,
 ) -> anyhow::Result<String> {
-    let rows = |table| rows_of(at, table);
+    let rows = |table: &LakehouseTableContract| rows_of(at, table);
     match lane {
         COURT => Ok(format!(
             "SELECT auction_lot(pnu, source_code_pnu_raw) AS pnu, {CASE} AS sale FROM {items} WHERE auction_lot(pnu, source_code_pnu_raw) IS NOT NULL
@@ -165,7 +165,7 @@ pub fn closes_sql<S: std::hash::BuildHasher>(
     sales: &[Sale],
     at: &HashMap<&str, String, S>,
 ) -> anyhow::Result<String> {
-    let rows = |table| rows_of(at, table);
+    let rows = |table: &LakehouseTableContract| rows_of(at, table);
     let current = |table: &LakehouseTableContract, columns: &[&str]| -> anyhow::Result<String> {
         Ok(table
             .current_row_latest()

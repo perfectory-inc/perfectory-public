@@ -3,18 +3,22 @@
 //! The SQL returns a row for each place that has a value. This module packs the row's columns into the value's one text,
 //! here and in no SQL file, holds each value to the folder's JSON Schema, and leaves a 시도's rows in a file for the writer
 //! of the document's files. What it shapes counts by the engine's one version ([`super::CODE_VERSION`]).
+//!
+//! A field the sources say two things of, or give a text that is no number or date, stays empty, and the row names it in
+//! its column `disagrees` or `unread`. The names are counted here ([`SectionRows::empty`]) and written nowhere: a customer
+//! reads "not known" either way.
 
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
 use foundation_shared_kernel::pnu::sido_range;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::{DatasetStage, Definition, Output, Split};
+use super::{parsed, DatasetStage, Definition, Output, Split};
 use crate::{
-    duckdb_parquet_stage::each_json_row,
+    duckdb_parquet_stage::{each_json_row, open_engine},
     kind_versions_parts::build_in_parts,
     kind_versions_stage::{fill, sql_dir, KindVersionsStage},
 };
@@ -23,16 +27,86 @@ use crate::{
 pub(super) const VALUE: &str = "value";
 
 /// The columns of `built`, by the key of the document's files.
-pub(super) const BUILT_COLUMNS: &str =
-    "place_unit VARCHAR, place_id VARCHAR, value VARCHAR, other_source BOOLEAN";
+pub(super) const BUILT_COLUMNS: &str = "place_unit VARCHAR, place_id VARCHAR, value VARCHAR, \
+     other_source BOOLEAN, disagrees VARCHAR[], unread VARCHAR[]";
+
+/// The columns a row may have beside its value, each the names of the value's fields it leaves empty: its sources say
+/// two things of them, or a text that is no number or date. The name of a field within another is `outer.inner`.
+const EMPTY_FOR: [&str; 2] = ["disagrees", "unread"];
+
+/// Whether a row's value says nothing.
+const NOTHING: &str =
+    r#"regexp_full_match(coalesce(value, 'null'), 'null|\[\]|\{("\w+":null,?)*\}')"#;
+
+/// The most rows in a group of the file. The engine writes a group's column as one page, and who merges the sections
+/// holds a page of each.
+const ROWS_A_GROUP: usize = 10_240;
 
 /// A value is its place's, whichever number the source wrote it under.
 const BUILD_SQL: &str = "\
 INSERT INTO built BY NAME \
-WITH @parcels@document AS (\n@sql@\n) \
-SELECT place_unit, place_id, CAST(to_json(value) AS VARCHAR) AS value, other_source \
-FROM (SELECT place_id, @value@ AS value, @other_source@ AS other_source FROM document) \
+WITH @parcels@document AS (\n@sql@\n), \
+said AS (SELECT NULL::VARCHAR[] AS disagrees, NULL::VARCHAR[] AS unread WHERE false UNION ALL BY NAME FROM document) \
+SELECT place_unit, place_id, CAST(to_json(value) AS VARCHAR) AS value, other_source, disagrees, unread \
+FROM (SELECT place_id, @value@ AS value, @other_source@ AS other_source, disagrees, unread FROM said) \
 JOIN (SELECT place_id, place_unit FROM served) USING (place_id) WHERE @targets@";
+
+/// The aggregates that take the value of one of several rows, or lay the rows beside each other.
+const TAKERS: [&str; 14] = [
+    "any_value",
+    "arbitrary",
+    "arg_max",
+    "arg_min",
+    "array_agg",
+    "first",
+    "group_concat",
+    "last",
+    "list",
+    "listagg",
+    "max_by",
+    "min_by",
+    "mode",
+    "string_agg",
+];
+
+/// `sql` with the order of each aggregate ended in the value it takes.
+///
+/// Rows of one rank lie as the engine meets them, which differs from run to run: a value none of whose rows changed would
+/// come out as another text. An order that ends in the value itself has no two of one rank but equal ones, and no SQL
+/// file has to remember it.
+pub(super) fn wholly_ordered(sql: &str) -> anyhow::Result<String> {
+    let engine = open_engine(None, None)?;
+    let mut statement = parsed(&engine, sql)?;
+    end_orders(&mut statement);
+    Ok(engine.query_row(
+        "SELECT json_deserialize_sql(CAST(? AS JSON))",
+        [statement.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
+/// [`wholly_ordered`] of a parsed statement's `node`.
+fn end_orders(node: &mut Value) {
+    match node {
+        Value::Array(nodes) => nodes.iter_mut().for_each(end_orders),
+        Value::Object(fields) => {
+            fields.values_mut().for_each(end_orders);
+            let takes = node["function_name"]
+                .as_str()
+                .is_some_and(|name| TAKERS.contains(&name));
+            let taken = node["arguments"][0]["expression"].clone();
+            let orders = node
+                .pointer_mut("/order_bys/orders")
+                .and_then(Value::as_array_mut);
+            if let Some(orders) = orders.filter(|orders| takes || !orders.is_empty()) {
+                orders.push(json!({
+                    "type": "ORDER_DEFAULT", "null_order": "ORDER_DEFAULT", "expression": taken
+                }));
+            }
+        }
+        _ => {}
+    }
+}
 
 /// The file of a document a section goes to: what a day changes lies apart from what seldom does.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -55,9 +129,28 @@ pub struct Section {
     pub other_sources: Vec<String>,
     /// Whether the source has a row of every lot.
     pub every_parcel: bool,
-    /// Whether the value is an object, its fields the SQL's columns.
-    object: bool,
+    /// The JSON Schema of the value.
+    value: Value,
     schema: jsonschema::Validator,
+}
+
+/// What a 시도 of a section came to.
+#[derive(Debug, Eq, PartialEq)]
+pub struct SectionRows {
+    /// How many rows its file has.
+    pub rows: u64,
+    /// How many places leave each field empty, by why: `disagrees` when the sources say two things of it, `unread` when
+    /// they say what is no number or date.
+    pub empty: BTreeMap<&'static str, BTreeMap<String, u64>>,
+}
+
+/// Whether the value `schema` tells of has the field `name`.
+fn has_field(schema: &Value, name: &str) -> bool {
+    name.split('.')
+        .try_fold(schema, |held, field| {
+            held.get("items").unwrap_or(held)["properties"].get(field)
+        })
+        .is_some()
 }
 
 impl Section {
@@ -88,7 +181,7 @@ impl Section {
             file,
             other_sources: definition.other_sources.clone(),
             every_parcel: definition.every_parcel,
-            object: value["type"] == "object",
+            value: value.clone(),
             schema,
         })
     }
@@ -96,12 +189,16 @@ impl Section {
     /// The statement of [`KindVersionsStage::build`], but for what the run fills in.
     pub(super) fn build_sql(&self) -> String {
         let (own, other_source) = if self.other_sources.is_empty() {
-            ("place_id", "false")
+            ("place_id, disagrees, unread", "false")
         } else {
-            ("place_id, other_source", "other_source")
+            ("place_id, disagrees, unread, other_source", "other_source")
         };
         let fields = format!("struct_pack(*COLUMNS(* EXCLUDE ({own})))");
-        let value = if self.object { fields.as_str() } else { VALUE };
+        let value = if self.value["type"] == "object" {
+            fields.as_str()
+        } else {
+            VALUE
+        };
         fill(
             BUILD_SQL,
             &[("value", value), ("other_source", other_source)],
@@ -134,6 +231,28 @@ impl Section {
         );
         Ok(())
     }
+
+    /// How many places of `built` leave each field empty for `why`.
+    fn empty_for(
+        &self,
+        connection: &Connection,
+        why: &str,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        let mut statement = connection.prepare(&format!(
+            "SELECT field, count(*)::UBIGINT FROM (SELECT unnest(list_distinct({why})) AS field FROM built) \
+             GROUP BY field"
+        ))?;
+        let fields = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<BTreeMap<String, u64>, _>>()?;
+        if let Some(other) = fields.keys().find(|field| !has_field(&self.value, field)) {
+            bail!(
+                "{}: its {why} names {other}, no field of its value",
+                self.title
+            );
+        }
+        Ok(fields)
+    }
 }
 
 impl DatasetStage {
@@ -147,7 +266,8 @@ impl DatasetStage {
     }
 
     /// Builds the section of the places born in `sido`, as `load_region` left them, and writes its rows to the Parquet
-    /// file `file` in the order of the document's key; returns how many.
+    /// file `file`: `key` (the 동 the place was born in, then the place), in whose order they lie, `value` and
+    /// `other_source`.
     ///
     /// Of a 시도 built `whole` they are the places that have a value, and one without a row has none. Else they are the
     /// places `targets` names, and one whose value went has a row of no value.
@@ -161,7 +281,7 @@ impl DatasetStage {
         sido: &str,
         whole: bool,
         file: &Path,
-    ) -> anyhow::Result<u64> {
+    ) -> anyhow::Result<SectionRows> {
         let Output::Section(section) = &self.output else {
             bail!("{} is a table, not a section", self.output.name());
         };
@@ -169,8 +289,10 @@ impl DatasetStage {
         // The stamps are a table's: a document's files say what they were built from once, for every row.
         build_in_parts(self, connection, whole, "0", "0")?;
         let (twice, nothing): (i64, i64) = connection.query_row(
-            "SELECT count(*) - count(DISTINCT place_id), \
-               count(*) FILTER (WHERE coalesce(value, 'null') IN ('null', '[]', '{}')) FROM built",
+            &format!(
+                "SELECT count(*) - count(DISTINCT place_id), \
+                   count(*) FILTER (WHERE {NOTHING} AND list_distinct(list_concat([], disagrees, unread)) = []) FROM built"
+            ),
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
@@ -178,6 +300,11 @@ impl DatasetStage {
             twice == 0 && nothing == 0,
             "{title}: 시도 {sido} has {twice} values more than places, and {nothing} that say nothing"
         );
+        let empty = EMPTY_FOR
+            .into_iter()
+            .map(|why| Ok((why, section.empty_for(connection, why)?)))
+            .collect::<anyhow::Result<_>>()?;
+        connection.execute_batch(&format!("DELETE FROM built WHERE {NOTHING};"))?;
         section.hold(connection)?;
         for check in self.result_checks() {
             let breaches: i64 = connection.query_row(&check.sql, [], |row| row.get(0))?;
@@ -188,23 +315,24 @@ impl DatasetStage {
             );
         }
         let rows = if whole {
-            "SELECT place_unit, place_id, value, other_source FROM built".to_owned()
+            "SELECT place_unit || place_id AS key, value, other_source FROM built".to_owned()
         } else {
             let of_sido =
                 sido_range("t.place_unit", sido).with_context(|| format!("{sido:?} is no 시도"))?;
             format!(
-                "SELECT t.place_unit, t.place_id, b.value, coalesce(b.other_source, false) AS other_source \
+                "SELECT t.place_unit || t.place_id AS key, b.value, coalesce(b.other_source, false) AS other_source \
                  FROM targets t LEFT JOIN built b USING (place_id) WHERE {of_sido}"
             )
         };
         let file = sql_dir(file)?;
         connection.execute_batch(&format!(
-            "COPY ({rows} ORDER BY place_unit, place_id) TO '{file}' (FORMAT parquet, COMPRESSION zstd);"
+            "COPY ({rows} ORDER BY key) TO '{file}' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE {ROWS_A_GROUP});"
         ))?;
-        Ok(connection.query_row(
+        let rows = connection.query_row(
             &format!("SELECT count(*)::UBIGINT FROM read_parquet('{file}')"),
             [],
             |row| row.get(0),
-        )?)
+        )?;
+        Ok(SectionRows { rows, empty })
     }
 }
