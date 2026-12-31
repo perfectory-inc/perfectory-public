@@ -842,6 +842,11 @@ impl CurrentRule {
         }
     }
 
+    /// Whether each row says whose place it is.
+    fn by_place(&self) -> bool {
+        !self.editions && self.carried == ["place_id"]
+    }
+
     /// The current rows of `contract`'s table at `source`, projecting `columns`.
     fn query(
         &self,
@@ -955,12 +960,20 @@ fn spool_row_set(
         .collect::<Vec<_>>()
         .join(", ");
     let name = format!("{}{suffix}", set.name);
+    // Of a table by place the number is the one the place shows now: the one beside the row is of when the row was built,
+    // and may be another place's since.
+    let (number, places) = if rule.as_ref().is_some_and(CurrentRule::by_place) {
+        let served = place_door::spooled(&dir_text, &format!("{}{suffix}", place_door::SERVED));
+        ("s.pnu", format!(" JOIN {served} s USING (place_id)"))
+    } else {
+        ("m.pnu", String::new())
+    };
     // The number its source wrote: the door is where it becomes the place. The rows a rule of the table's or a step
     // chose are chosen before one is left out by its number.
     spool_by_sido(
         connection,
         &format!(
-            "SELECT m.pnu, {kept} FROM ({rows}) m WHERE m.pnu IS NOT NULL AND {}",
+            "SELECT {number}, {kept} FROM ({rows}) m{places} WHERE m.pnu IS NOT NULL AND {}",
             side.numbers
         ),
         &dir_text,
