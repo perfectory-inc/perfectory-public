@@ -1,0 +1,4 @@
+mgmt_key,plot_area_m2,building_area_m2,total_floor_area_m2,main_purpose_name,main_building_count,annex_building_count,parking_count,permit_date,start_date,use_approval_date,pnu,row_state
+a1,1200.50,600,2400.75, 공장 ,3,0,13,20980301,20980401,20990115,9999910100100010000,active
+a2,1200.50,600,2400.75, 공장 ,3,0,12,20980301,20980401,20990115,9999910100100010000,removed
+b1,1200.50,넓음,2400.75, 공장 ,3,0,12,20980301,20980401,20990115,9999910100100020000,active

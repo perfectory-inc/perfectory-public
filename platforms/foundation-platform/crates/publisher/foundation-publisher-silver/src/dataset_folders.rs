@@ -100,7 +100,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 49] = [
+static FOLDERS: [Folder; 53] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -460,6 +460,60 @@ static FOLDERS: [Folder; 49] = [
         ],
     ),
     Folder::new(
+        "parcel/demolitions",
+        include_str!("../../../../datasets/parcel/demolitions/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/demolitions/document.sql"),
+            ),
+            (
+                "datasets/functions/day_of.sql",
+                include_str!("../../../../datasets/functions/day_of.sql"),
+            ),
+            (
+                "datasets/functions/if_unread.sql",
+                include_str!("../../../../datasets/functions/if_unread.sql"),
+            ),
+            (
+                "datasets/functions/number_of.sql",
+                include_str!("../../../../datasets/functions/number_of.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/energy",
+        include_str!("../../../../datasets/parcel/energy/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/energy/document.sql"),
+            ),
+            (
+                "datasets/functions/day_of.sql",
+                include_str!("../../../../datasets/functions/day_of.sql"),
+            ),
+            (
+                "datasets/functions/if_unread.sql",
+                include_str!("../../../../datasets/functions/if_unread.sql"),
+            ),
+            (
+                "datasets/functions/number_of.sql",
+                include_str!("../../../../datasets/functions/number_of.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/factories",
+        include_str!("../../../../datasets/parcel/factories/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/factories/document.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
         "parcel/ownership",
         include_str!("../../../../datasets/parcel/ownership/dataset.yaml"),
         &[
@@ -524,6 +578,28 @@ static FOLDERS: [Folder; 49] = [
             (
                 "services/foundation-by-pnu-gateway/src/originals.json",
                 include_str!("../../../../services/foundation-by-pnu-gateway/src/originals.json"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/register_masters",
+        include_str!("../../../../datasets/parcel/register_masters/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/register_masters/document.sql"),
+            ),
+            (
+                "datasets/functions/day_of.sql",
+                include_str!("../../../../datasets/functions/day_of.sql"),
+            ),
+            (
+                "datasets/functions/if_unread.sql",
+                include_str!("../../../../datasets/functions/if_unread.sql"),
+            ),
+            (
+                "datasets/functions/number_of.sql",
+                include_str!("../../../../datasets/functions/number_of.sql"),
             ),
         ],
     ),
