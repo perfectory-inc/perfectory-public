@@ -425,6 +425,7 @@ resource "aws_vpc_security_group_egress_rule" "member_api_tunnel" {
 
 resource "aws_ecs_task_definition" "member_api" {
   family                   = local.member_api.task.family
+  skip_destroy             = true # scripts/deploy/service_back.py runs it again
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.member_api_service.size.cpu

@@ -139,42 +139,5 @@ class PreDeploy(unittest.TestCase):
         self.assertIn("did not start: MISSING", stderr)
 
 
-ROLLBACK = aws_stack.STACK / "service-rollback.sh"
-# A fake `aws` for the rollback: two completed deployments, the newer (listed first or not) replaced revision r5.
-FAKE_ROLLBACK_AWS = """#!/usr/bin/env bash
-echo "$*" >> "$CALLS"
-case "$2" in
-  list-service-deployments) printf 'arn:d1\\tarn:d2\\n' ;;
-  describe-service-deployments) cat <<'JSON'
-{"serviceDeployments": [
-  {"serviceDeploymentArn": "arn:d1", "createdAt": "2026-12-20T01:00:00+00:00", "sourceServiceRevisions": [{"arn": "arn:r4"}]},
-  {"serviceDeploymentArn": "arn:d2", "createdAt": "2026-12-21T01:00:00+09:00", "sourceServiceRevisions": [{"arn": "arn:r5"}]}]}
-JSON
-  ;;
-  describe-service-revisions) echo "arn:aws:ecs:ap-northeast-2:000000000000:task-definition/synthetic-identity:5" ;;
-esac
-"""
-
-
-class ServiceRollback(unittest.TestCase):
-    def test_the_service_goes_back_to_the_definition_its_newest_deployment_replaced(self) -> None:
-        bash = shutil.which("bash")
-        if bash is None or shutil.which("python3") is None:
-            self.skipTest("no bash and python3 here")
-        with tempfile.TemporaryDirectory() as directory:
-            work = pathlib.Path(directory)
-            (work / "aws").write_text(FAKE_ROLLBACK_AWS, encoding="utf-8", newline="\n")
-            (work / "aws").chmod(0o755)
-            env = {**os.environ, "PATH": f"{work}{os.pathsep}{os.environ['PATH']}", "CALLS": str(work / "calls"),
-                   "REGION": "ap-northeast-2", "CLUSTER": "synthetic", "SERVICE": "synthetic-identity"}
-            done = subprocess.run([bash, str(ROLLBACK)], env=env, capture_output=True, text=True, check=False)
-            calls = (work / "calls").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("--service-deployment-arns arn:d1 arn:d2", calls[1])
-        self.assertIn("--service-revision-arns arn:r5", calls[2])
-        self.assertIn("--task-definition arn:aws:ecs:ap-northeast-2:000000000000:task-definition/synthetic-identity:5", calls[3])
-        self.assertTrue(calls[4].startswith("ecs wait services-stable"))
-
-
 if __name__ == "__main__":
     unittest.main()

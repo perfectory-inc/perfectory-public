@@ -104,6 +104,7 @@ resource "aws_vpc_security_group_egress_rule" "data_api_tunnel" {
 
 resource "aws_ecs_task_definition" "data_api" {
   family                   = local.data_api.task.family
+  skip_destroy             = true # scripts/deploy/service_back.py runs it again
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.data_api_service.size.cpu
