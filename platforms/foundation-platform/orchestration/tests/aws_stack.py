@@ -42,8 +42,8 @@ def stack(directory: pathlib.Path | None = None) -> dict:
     one: what the second finds by name (`data.<type>.<name>`) is the base's resource of that address, so who names a
     resource is seen across the two."""
     if directory:
-        return files_of(sorted(directory.glob("*.tf")))
-    base, own = files_of(sorted(BASE.glob("*.tf"))), files_of(sorted(STACK.glob("*.tf")))
+        return whole(directory)
+    base, own = whole(BASE), whole(STACK)
     looked_up = [f"{type_}.{name}" for type_, named in own["data"].items() for name in named if name in base["resource"].get(type_, {})]
     text = json.dumps(own)
     for address in looked_up:
@@ -60,6 +60,66 @@ def stack(directory: pathlib.Path | None = None) -> dict:
         for kind in ("variable", "output", "module", "locals", "provider"):
             merged[kind].update(part[kind])
     return merged
+
+
+def whole(directory: pathlib.Path) -> dict:
+    """A stack's files (`files_of`) with what its calls of our service module make."""
+    own = files_of(sorted(directory.glob("*.tf")))
+    for name, call in own["module"].items():
+        if call["source"] == "../service":
+            own = with_module(own, name, call, files_of(sorted((directory.parent / "service").glob("*.tf"))))
+    return own
+
+
+def with_module(own: dict, name: str, call: dict, module: dict) -> dict:
+    """A stack with what its call `name` of a local module makes, as if it stood in the stack's own files: the module's
+    `<type>.<it>` is `<type>.<name>_<it>` (`this` is `<type>.<name>`), its `local.<it>` is `local.<name>_<it>` (one that a
+    function makes is written out where it is used), a variable is what the call passes, and an output is what it names. So a rule over every role, group or service holds of these too."""
+    def place(it: str) -> str:
+        return name if it == "this" else f"{name}_{it}"
+
+    def passed(match: re.Match) -> str:
+        path, value = match[1].split("."), None
+        for index, key in enumerate(path):
+            if index == 0:
+                value = call.get(key, module["variable"][key].get("default"))
+            elif isinstance(value, dict):
+                value = value[key]
+            else:
+                return ".".join([value[2:-1], *path[index:]])
+            held = re.fullmatch(r"\$\{local\.(\w+)\}", value) if index == 0 and len(path) > 1 and isinstance(value, str) else None
+            if held and isinstance(own["locals"].get(held[1]), dict):
+                value = own["locals"][held[1]]
+        whole = isinstance(value, str) and value.startswith("${") and value.endswith("}") and value.count("${") == 1
+        return value[2:-1] if whole else json.dumps(value, ensure_ascii=False)
+
+    def made(it: str) -> str:
+        value = module["locals"][it]
+        return said(value)[2:-1] if isinstance(value, str) and value.startswith("${") and value.endswith(")}") else f"local.{place(it)}"
+
+    def said(value):
+        if isinstance(value, dict):
+            return {key: said(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [said(item) for item in value]
+        if not isinstance(value, str) or "${" not in value:
+            return value
+        value = re.sub(r"(?<![\w.])var((?:\.\w+)+)", lambda match: passed(re.match(r"\.(.+)", match[1])), value)
+        for kind, prefix in (("resource", ""), ("data", "data.")):
+            for type_, named in module[kind].items():
+                for it in named:
+                    value = re.sub(rf"(?<![\w.]){re.escape(prefix)}{type_}\.{it}\b", f"{prefix}{type_}.{place(it)}", value)
+        value = re.sub(r"(?<![\w.])local\.(\w+)", lambda match: made(match[1]) if match[1] in module["locals"] else match[0], value)
+        return re.sub(r'\$\{"([^"$\\]*)"\}', r"\1", value)  # a word the call passes
+
+    outputs = {it: said(output["value"])[2:-1] for it, output in module["output"].items()}
+    text = re.sub(rf"(?<![\w.])module\.{name}\.(\w+)", lambda match: outputs[match[1]], json.dumps(own))
+    own = json.loads(text)
+    for kind in ("resource", "data"):
+        for type_, named in module[kind].items():
+            own[kind].setdefault(type_, {}).update({place(it): said(block) for it, block in named.items()})
+    own["locals"].update({place(it): said(value) for it, value in module["locals"].items()})
+    return own
 
 
 def files_of(paths: list[pathlib.Path]) -> dict:

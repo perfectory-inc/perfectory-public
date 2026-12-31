@@ -55,7 +55,7 @@ class TheTokenStack(unittest.TestCase):
         # The purge token's secret: people and the listing API's execution role, which injects it, and no other.
         (purge_read,) = made["data"]["aws_iam_policy_document"]["photo_purge_read"]["statement"]
         self.assertEqual((purge_read["effect"], purge_read["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
-        self.assertEqual(purge_read["condition"][0]["values"], '${concat(local.people, ["arn:aws:iam::${local.account}:role/${local.contract.listing_api.task.execution_role}"])}')
+        self.assertEqual(purge_read["condition"][0]["values"], '${concat(local.people, ["arn:aws:iam::${local.account}:role/${local.contract.tags.project}-listing-api-execution"])}')
         (purge,) = resources["cloudflare_account_token"]["photo_purge"]["policies"]
         self.assertEqual(purge["permission_groups"], [{"id": '${one(local.groups.zone["Cache Purge"])}'}])
         self.assertEqual(purge["resources"], '${jsonencode({ (local.zone["perfectory.io"]) = "*" })}')

@@ -57,6 +57,8 @@ NAMING = "platforms/foundation-platform/config/naming.contract.json"
 LAKEKEEPER = "platforms/foundation-platform/config/lakekeeper-declaration.v1.json"
 LAKEKEEPER_SCHEMA = "foundation-platform.lakekeeper_declaration.v1"
 AWS = "platforms/foundation-platform/config/aws-platform.contract.json"
+# What a service of ours is, in its own folder, once infra/aws makes it with its module (infra/service).
+SERVICE_FOLDERS = "platforms/foundation-platform/services/*/service.json"
 # The Seoul front door's doors: the origin hostname a gateway is asked on behind CloudFront.
 CDN = "platforms/foundation-platform/config/cdn-front-door.contract.json"
 # The platform's public hostnames as the Gongzzang app and its tests read them (SSOT item 7): each
@@ -1007,10 +1009,15 @@ def silver_refresh_sources(root):
 
 def aws_contract(root):
     """config/aws-platform.contract.json with each Silver refresh lane's prefixes, which the lane does not state
-    (COLLECT_PREFIXES); {} where the tree has none (a test's)."""
+    (COLLECT_PREFIXES), and the service and the log group of each service whose folder says what it is (SERVICE_FOLDERS);
+    {} where the tree has none (a test's)."""
     if not (root / AWS).is_file():
         return {}
     aws = read_json(root / AWS)
+    for path in sorted(root.glob(SERVICE_FOLDERS)):
+        name, service = path.parent.name.removeprefix("foundation-"), read_json(path)
+        if "port" in service:  # else it only says whom it calls
+            aws[name.replace("-", "_")] |= {"service": service, "task": {"log_group": f"/{aws['tags']['project']}/{name}"}}
     sources = None
     for lane_id, lane in aws["collect"]["lanes"].items():
         if lane["command"] != SILVER_REFRESH:
@@ -1186,6 +1193,10 @@ def show(root, rev, path):
         (tree / config).mkdir(parents=True, exist_ok=True)
         for name, data in _files(root, rev, config, "*.json").items():
             (tree / config / name).write_bytes(data)
+        services = pathlib.PurePosixPath(SERVICE_FOLDERS).parents[1].as_posix()
+        for name, data in _files(root, rev, services, pathlib.PurePosixPath(SERVICE_FOLDERS).name, recursive=True).items():
+            (tree / services / name).parent.mkdir(parents=True, exist_ok=True)
+            (tree / services / name).write_bytes(data)
         return derived(tree, documents, renderers_root=root)[path]
 
 
