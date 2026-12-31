@@ -236,6 +236,8 @@ GRANT EXECUTE ON FUNCTION
 -- later run appends what changed or a leaving. It only adds rows, but that a leaving ends the member's requests for help
 -- buying, and a trigger holds it to the members it made (member.import_writes_only_its_members); one audit event of source member_import a member it made or changed.
 GRANT USAGE ON SCHEMA member TO foundation_member_import;
+GRANT SELECT ON TABLE member.contact TO foundation_member_import;
+-- What the release before this one asks.
 GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import;
 GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version,
     member.identity_verification, member.identity_record, member.gongzzang_import TO foundation_member_import;

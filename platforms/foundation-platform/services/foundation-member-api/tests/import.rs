@@ -44,7 +44,7 @@ use foundation_member_api::{
 use serde_json::json;
 use shared::{
     claims, papers,
-    rows::{load, organization, publish, roster_office, tax_office_says, third_party},
+    rows::{self, load, organization, publish, roster_office, tax_office_says, third_party},
     service::{person as verified_person, NoLogins, Rig, TaxOffice},
     MemoryLedger, MemoryPapers, Reads, Sheet,
 };
@@ -388,7 +388,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         assert_eq!(report, Report { merged: 0, ..counted(0, 0, 3, 1, 3) });
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, Report { merged: 0, ..counted(0, 0, 3, 0, 3) }, "a leaving is recorded once");
-        let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member_current WHERE left_at IS NOT NULL")
+        let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member WHERE left_at IS NOT NULL")
             .fetch_one(&admin)
             .await?;
         assert_eq!(ledger.steps(member_id), [Step::Left], "the ledger first, once");
@@ -422,6 +422,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         assert!(come_back(&login(&admin, "foundation_member").await?, &ledger, member_id).await?);
         assert_eq!(import::import(&importer, &vault, &directory, &ledger, &members).await?.left, 0);
         assert_eq!(ledger.steps(member_id), [Step::Left, Step::Returned]);
+        assert_eq!(rows::not_the_newest(&admin).await?, 0);
         Ok(())
     })
     .await

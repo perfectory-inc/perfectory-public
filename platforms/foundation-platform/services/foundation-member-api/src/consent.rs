@@ -419,7 +419,7 @@ impl Queries {
     pub async fn terms_drafts(&self, pool: &PgPool) -> sqlx::Result<Value> {
         sqlx::query_scalar(&format!(
             "SELECT COALESCE(jsonb_agg({DRAFT} || jsonb_build_object('version', {}, 'members', \
-                 (SELECT count(*) FROM member.member_current m WHERE m.left_at IS NULL \
+                 (SELECT count(*) FROM member.member m WHERE m.version IS NOT NULL AND m.left_at IS NULL \
                   AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id)), \
                  'deal_requests', \
                  (SELECT count(*) FROM member.deal_request q CROSS JOIN member.deal_brokerage b \
