@@ -6,7 +6,8 @@
 //!
 //! A field the sources say two things of, or give a text that is no number or date, stays empty, and the row names it in
 //! its column `disagrees` or `unread`. The names are counted here ([`SectionRows::empty`]) and written nowhere: a customer
-//! reads "not known" either way.
+//! reads "not known" either way. A value all of whose fields are empty is no value: its row is dropped here, so no SQL
+//! has to remember that either.
 
 use std::{collections::BTreeMap, path::Path};
 
@@ -91,16 +92,16 @@ fn end_orders(node: &mut Value) {
         Value::Array(nodes) => nodes.iter_mut().for_each(end_orders),
         Value::Object(fields) => {
             fields.values_mut().for_each(end_orders);
-            let takes = node["function_name"]
+            let takes_one = node["function_name"]
                 .as_str()
                 .is_some_and(|name| TAKERS.contains(&name));
-            let taken = node["arguments"][0]["expression"].clone();
+            let value = node["arguments"][0]["expression"].clone();
             let orders = node
                 .pointer_mut("/order_bys/orders")
                 .and_then(Value::as_array_mut);
-            if let Some(orders) = orders.filter(|orders| takes || !orders.is_empty()) {
+            if let Some(orders) = orders.filter(|orders| takes_one || !orders.is_empty()) {
                 orders.push(json!({
-                    "type": "ORDER_DEFAULT", "null_order": "ORDER_DEFAULT", "expression": taken
+                    "type": "ORDER_DEFAULT", "null_order": "ORDER_DEFAULT", "expression": value
                 }));
             }
         }
@@ -273,8 +274,8 @@ impl DatasetStage {
     /// places `targets` names, and one whose value went has a row of no value.
     ///
     /// # Errors
-    /// Refuses, writing nothing, a folder that writes a table, a place with two values, a value that says nothing, one
-    /// its schema refuses and what the folder's own checks do.
+    /// Refuses, writing nothing, a folder that writes a table, a place with two values, one the schema refuses and what
+    /// the folder's own checks do.
     pub fn section_rows(
         &self,
         connection: &Connection,
@@ -288,17 +289,14 @@ impl DatasetStage {
         let title = &section.title;
         // The stamps are a table's: a document's files say what they were built from once, for every row.
         build_in_parts(self, connection, whole, "0", "0")?;
-        let (twice, nothing): (i64, i64) = connection.query_row(
-            &format!(
-                "SELECT count(*) - count(DISTINCT place_id), \
-                   count(*) FILTER (WHERE {NOTHING} AND list_distinct(list_concat([], disagrees, unread)) = []) FROM built"
-            ),
+        let twice: i64 = connection.query_row(
+            "SELECT count(*) - count(DISTINCT place_id) FROM built",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )?;
         ensure!(
-            twice == 0 && nothing == 0,
-            "{title}: 시도 {sido} has {twice} values more than places, and {nothing} that say nothing"
+            twice == 0,
+            "{title}: 시도 {sido} has {twice} values more than places"
         );
         let empty = EMPTY_FOR
             .into_iter()
