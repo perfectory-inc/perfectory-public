@@ -1,24 +1,106 @@
-//! Catalog HTTP handler.
-/// `GET /catalog/v1/complexes` — the paged, filtered industrial-complex collection.
-pub mod complex_search;
-pub mod map_edits;
-use std::{collections::HashMap, sync::Arc};
+//! The industrial complexes and the map edits, and the catalog's document.
+//!
+//! The document carries more than these routes: the edge serves parcels, buildings and tiles as files this platform
+//! writes, and their shapes are published here for whoever reads them.
 
-use axum::extract::{Path, State};
-use axum::Json;
+use std::{collections::HashMap, time::Duration};
+
+use anyhow::Error;
+use axum::{extract::State, http::StatusCode};
 use catalog_application::ports::CatalogRepository;
-use catalog_domain::{CatalogError, IndustrialComplex};
+use catalog_domain::IndustrialComplex;
 use foundation_contracts::catalog::{
-    IndustrialComplexGoldPointerResponse, IndustrialComplexResponse,
+    BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexGoldPointerResponse,
+    IndustrialComplexKindValue, IndustrialComplexLotSalesStatusValue, IndustrialComplexResponse,
+    ManufacturerResponse, ParcelCharacteristicResponse, ParcelForestLedgerResponse,
+    ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse,
+    ParcelYearPriceResponse, ParcelZoningResponse, UnitOfficialPriceResponse, UnitResponse,
+    VectorTileDynamicPostgisResponse, VectorTilePublicationUnitResponse,
+    VectorTileRuntimeLayerResponse, VectorTileRuntimeLineageResponse,
+    VectorTileRuntimeManifestResponse, VectorTileRuntimeSourceResponse,
+    VectorTileStaticPmtilesResponse,
 };
 use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_domain::IndustrialComplexGoldPointer;
-use lakehouse_domain::LakehouseError;
+use service_shell::{routes, Api, Json, Path, Problem};
+use utoipa::OpenApi;
 use uuid::Uuid;
 
-use super::ApiError;
-
+use super::{door, Answer};
 use crate::state::AppState;
+
+pub mod complex_search;
+mod map_edits;
+
+/// A map edit waits on the edit store, which is given ten seconds and two to be reached.
+const ASKS_THE_EDIT_STORE: Duration = Duration::from_secs(15);
+
+pub(super) fn api() -> Api<AppState> {
+    Api::new()
+        .route(door::any_staff(), routes!(complex_search::list_complexes))
+        .route(door::any_staff(), routes!(get_complex))
+        .route(door::any_staff(), routes!(pipeline_graph))
+        .route_within(
+            ASKS_THE_EDIT_STORE,
+            door::map_edit(),
+            routes!(map_edits::append_map_edit),
+        )
+}
+
+/// What no route names, so that a consumer generates it from this document.
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Foundation Platform Catalog API",
+        version = "1.0.0",
+        description = "Versioned canonical Catalog, parcel, building, and spatial artifact API.",
+        contact(name = "Perfectory", email = "engineering@perfectory.invalid"),
+        license(name = "LicenseRef-Proprietary", identifier = "LicenseRef-Proprietary")
+    ),
+    components(schemas(
+        IndustrialComplexKindValue,
+        IndustrialComplexDevelopmentStageValue,
+        IndustrialComplexLotSalesStatusValue,
+        BuildingResponse,
+        IndustrialComplexGoldPointerResponse,
+        ManufacturerResponse,
+        ParcelCharacteristicResponse,
+        ParcelForestLedgerResponse,
+        ParcelLandRightResponse,
+        ParcelTransferEventResponse,
+        ParcelResponse,
+        ParcelZoningResponse,
+        ParcelPriceResponse,
+        ParcelYearPriceResponse,
+        UnitOfficialPriceResponse,
+        UnitResponse,
+        VectorTileDynamicPostgisResponse,
+        VectorTilePublicationUnitResponse,
+        VectorTileRuntimeLayerResponse,
+        VectorTileRuntimeLineageResponse,
+        VectorTileRuntimeManifestResponse,
+        VectorTileRuntimeSourceResponse,
+        VectorTileStaticPmtilesResponse
+    ))
+)]
+struct Document;
+
+/// The deterministic Catalog v1 `OpenAPI` document.
+#[must_use]
+pub fn catalog_openapi_document() -> utoipa::openapi::OpenApi {
+    Document::openapi().merge_from(api().openapi())
+}
+
+/// The pipeline graph the release ships (`docs/catalog/pipeline-graph.v1.json`).
+#[utoipa::path(
+    get,
+    path = "/catalog/v1/pipeline-graph",
+    operation_id = "pipelineGraph",
+    responses((status = 200, body = Object))
+)]
+async fn pipeline_graph(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(state.release.graph.clone())
+}
 
 #[utoipa::path(
     get,
@@ -28,18 +110,26 @@ use crate::state::AppState;
     responses((status = 200, body = IndustrialComplexResponse))
 )]
 pub async fn get_complex(
-    State(state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Path(id): Path<Uuid>,
-) -> Result<Json<IndustrialComplexResponse>, ApiError> {
+) -> Answer<Json<IndustrialComplexResponse>> {
     let complex = state
         .catalog_repo
         .find_complex(ComplexId::new(id))
-        .await?
-        .ok_or_else(|| ApiError::NotFound(id.to_string()))?;
+        .await
+        .map_err(Error::new)?
+        .ok_or_else(|| {
+            Problem::new(
+                StatusCode::NOT_FOUND,
+                "no_such_complex",
+                "그런 산업단지가 없습니다.",
+            )
+        })?;
     let gold_pointer = state
         .industrial_complex_gold_pointer_reader
         .find_industrial_complex_gold_pointer(complex.id)
-        .await?;
+        .await
+        .map_err(Error::new)?;
 
     Ok(Json(industrial_complex_response(complex, gold_pointer)))
 }
@@ -118,77 +208,6 @@ fn industrial_complex_gold_pointer_response(
         profile_row_count: pointer.profile_row_count,
         profile_checksum_sha256: pointer.profile_checksum_sha256,
         published_at: pointer.published_at,
-    }
-}
-
-impl From<CatalogError> for ApiError {
-    fn from(err: CatalogError) -> Self {
-        match err {
-            CatalogError::ComplexNotFound(id)
-            | CatalogError::ParcelNotFound(id) => Self::NotFound(id),
-            CatalogError::ComplexOfficialCodeConflict(p) | CatalogError::ParcelPnuConflict(p) => {
-                Self::Conflict(p)
-            }
-            CatalogError::ComplexAlreadyArchived(id) | CatalogError::ComplexStateConflict(id) => {
-                Self::Conflict(id)
-            }
-            CatalogError::FileAssetObjectKeyConflict(object_key) => Self::Conflict(object_key),
-            CatalogError::ComplexVersionConflict { .. } => {
-                Self::Conflict("version mismatch".into())
-            }
-            CatalogError::VectorTileServingStateConflict {
-                unit_key,
-                expected,
-                current,
-            } => Self::Conflict(format!(
-                "vector tile serving state mismatch for {unit_key}: expected {expected}, current {current}"
-            )),
-            // 409 for both, following the status Stripe serves `idempotency_key_in_use` and the IETF
-            // Idempotency-Key draft serves a concurrent retry on. 422 would arguably fit the reuse
-            // case, but `ApiError` has no 422 and inventing one for a route that does not exist yet
-            // would be shaping transport for an unwritten caller.
-            CatalogError::MutationIdempotencyKeyReused {
-                idempotency_key,
-                command_kind,
-            } => Self::Conflict(format!(
-                "idempotency key {idempotency_key} was already used by {command_kind} for a different request; use a new key"
-            )),
-            CatalogError::MutationContended { idempotency_key } => Self::Conflict(format!(
-                "idempotency key {idempotency_key} is in use by another request; retry with the same key"
-            )),
-            CatalogError::MutationFingerprintVersionChanged {
-                idempotency_key,
-                recorded,
-                current,
-            } => Self::Conflict(format!(
-                "idempotency key {idempotency_key} was recorded under request fingerprint {recorded}; this deployment computes {current}, so the two cannot be compared. Use a new key."
-            )),
-            CatalogError::InvalidPnu(e) => Self::BadRequest(e.to_string()),
-            CatalogError::InvalidVectorTileRuntimeManifest(msg)
-            | CatalogError::InvalidIndustrialComplexInput(msg) => Self::BadRequest(msg),
-            CatalogError::Infrastructure(msg) => Self::Internal(msg),
-        }
-    }
-}
-
-impl From<LakehouseError> for ApiError {
-    fn from(error: LakehouseError) -> Self {
-        match error {
-            LakehouseError::InvalidContract(message) => Self::BadRequest(message),
-            LakehouseError::IndustrialComplexGoldPointerVersionConflict { expected, current } => {
-                Self::Conflict(format!(
-                    "industrial complex gold pointer version mismatch: expected_current_version={expected:?}, current={current:?}"
-                ))
-            }
-            LakehouseError::IndustrialComplexNotFound(id) => Self::NotFound(id),
-            LakehouseError::ObjectKeyConflict(object_key) => Self::Conflict(object_key),
-            LakehouseError::Persistence(message) | LakehouseError::Upstream(message) => {
-                Self::Internal(message)
-            }
-            rebuilding @ LakehouseError::InputRebuilding { .. } => {
-                Self::Internal(rebuilding.to_string())
-            }
-        }
     }
 }
 

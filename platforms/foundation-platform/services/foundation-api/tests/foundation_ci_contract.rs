@@ -28,10 +28,8 @@ fn require_all(haystack: &str, needles: &[&str], context: &str) {
     }
 }
 
-/// One embedded migrator for the whole package. The library defines it and both readers use it:
-/// the runner applies it, and `/readyz` compares the running database against it. A second
-/// embedding in the runner would let the two disagree about what "complete" means — the probe
-/// would pass a database the runner considers unfinished, or refuse one it built.
+/// One embedded migrator for the whole package. The library defines it, and the runner and the tests
+/// on a migrated database use it: a second embedding would let them disagree about what "complete" means.
 fn assert_one_embedded_migrator(migrator: &str) {
     let library = read("platforms/foundation-platform/services/foundation-api/src/lib.rs");
     require_all(

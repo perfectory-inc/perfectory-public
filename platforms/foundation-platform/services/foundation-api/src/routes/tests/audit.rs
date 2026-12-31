@@ -7,54 +7,8 @@ use catalog_application::ports::{
     AuditImportStatus, AuditStoreError,
 };
 
-const STAFF: &str = "00000000-0000-4000-8000-0000000000aa";
-
-/// Grants exactly the audit-reading capability, to the synthetic staff account `STAFF`.
-struct AuditReader;
-
-#[async_trait]
-impl IdentityAuthorization for AuditReader {
-    async fn authorize(
-        &self,
-        _bearer: &str,
-        resource: &str,
-        action: &str,
-        _resource_id: Option<&str>,
-        trace_id: &str,
-    ) -> Result<AuthorizedPrincipal, IdentityAuthorizationError> {
-        if (resource, action) == ("foundation.operations", "audit_read") {
-            return Ok(AuthorizedPrincipal {
-                principal_id: uuid::Uuid::parse_str(STAFF)
-                    .map_err(|_| IdentityAuthorizationError::Forbidden)?,
-                trace_id: trace_id.to_owned(),
-            });
-        }
-        Err(IdentityAuthorizationError::Forbidden)
-    }
-}
-
-/// A staff member who may operate jobs but not read the audit chain.
-struct OperatorOnly;
-
-#[async_trait]
-impl IdentityAuthorization for OperatorOnly {
-    async fn authorize(
-        &self,
-        _bearer: &str,
-        resource: &str,
-        action: &str,
-        _resource_id: Option<&str>,
-        trace_id: &str,
-    ) -> Result<AuthorizedPrincipal, IdentityAuthorizationError> {
-        if (resource, action) == ("foundation.operations", "operate") {
-            return Ok(AuthorizedPrincipal {
-                principal_id: uuid::Uuid::nil(),
-                trace_id: trace_id.to_owned(),
-            });
-        }
-        Err(IdentityAuthorizationError::Forbidden)
-    }
-}
+/// The number the reader signs in by.
+const READER: &str = "900000000000000001";
 
 fn event(seq: i64) -> AuditEvent {
     AuditEvent {
@@ -67,8 +21,8 @@ fn event(seq: i64) -> AuditEvent {
         action: "operator_action.pause".to_owned(),
         operation: "execute".to_owned(),
         actor_kind: "staff".to_owned(),
-        actor_staff_id: uuid::Uuid::parse_str(STAFF).ok(),
-        actor_subject: None,
+        actor_staff_id: None,
+        actor_subject: Some(READER.to_owned()),
         actor_external: None,
         actor_verified: true,
         on_behalf_of: None,
@@ -82,6 +36,7 @@ fn event(seq: i64) -> AuditEvent {
         result: "requested".to_owned(),
         error: None,
         change_id: None,
+        request_id: Some(format!("request-{seq}")),
         txid: (1_000 + seq).to_string(),
     }
 }
@@ -163,18 +118,17 @@ impl AuditEventStore for Chain {
 }
 
 async fn get_with(
-    authorization: Arc<dyn IdentityAuthorization>,
+    role: &str,
     chain: Arc<Chain>,
     uri: &str,
 ) -> Result<(StatusCode, axum::http::HeaderMap, Vec<u8>), Box<dyn Error>> {
-    let state = AppState::bootstrap_for_test_with_identity_authorization(authorization)?
-        .with_audit_event_store(chain);
+    let state = AppState::for_test()?.with_audit_event_store(chain);
     let request = Request::builder()
         .method(Method::GET)
         .uri(uri)
-        .header(header::AUTHORIZATION, "Bearer synthetic-staff-token")
+        .header(header::AUTHORIZATION, format!("Bearer {READER}:{role}"))
         .body(Body::empty())?;
-    let response = router(Arc::new(state)).oneshot(request).await?;
+    let response = app(&state)?.oneshot(request).await?;
     let status = response.status();
     let headers = response.headers().clone();
     let bytes = to_bytes(response.into_body(), usize::MAX).await?;
@@ -182,7 +136,7 @@ async fn get_with(
 }
 
 #[tokio::test]
-async fn only_the_audit_reading_capability_reads_the_chain() -> Result<(), Box<dyn Error>> {
+async fn only_the_audit_readers_role_reads_the_chain() -> Result<(), Box<dyn Error>> {
     for uri in [
         "/data-catalog/v1/audit/events",
         "/data-catalog/v1/audit/events/export",
@@ -192,7 +146,7 @@ async fn only_the_audit_reading_capability_reads_the_chain() -> Result<(), Box<d
             rows: 3,
             ..Chain::default()
         });
-        let (status, _, _) = get_with(Arc::new(OperatorOnly), chain.clone(), uri).await?;
+        let (status, _, _) = get_with("LaneOperator", chain.clone(), uri).await?;
         assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
         assert!(chain.asked.lock().await.is_empty(), "{uri} read the chain");
         assert!(
@@ -204,13 +158,13 @@ async fn only_the_audit_reading_capability_reads_the_chain() -> Result<(), Box<d
 }
 
 #[tokio::test]
-async fn pages_go_back_by_seq_and_me_is_the_signed_in_account() -> Result<(), Box<dyn Error>> {
+async fn pages_go_back_by_seq_and_me_is_who_signed_in() -> Result<(), Box<dyn Error>> {
     let chain = Arc::new(Chain {
         rows: 5,
         ..Chain::default()
     });
     let (status, _, body) = get_with(
-        Arc::new(AuditReader),
+        "AuditReader",
         chain.clone(),
         "/data-catalog/v1/audit/events?actor=me&limit=2&object_type=job&object_id=shape",
     )
@@ -224,15 +178,12 @@ async fn pages_go_back_by_seq_and_me_is_the_signed_in_account() -> Result<(), Bo
     assert_eq!(seqs, vec![5, 4]);
     assert_eq!(page["next_before_seq"], 4);
     let asked = chain.asked.lock().await.clone();
-    assert_eq!(
-        asked[0].actor_staff_id.map(|id| id.to_string()).as_deref(),
-        Some(STAFF)
-    );
+    assert_eq!(asked[0].actor.as_deref(), Some(READER));
     assert_eq!(asked[0].object_type.as_deref(), Some("job"));
     assert_eq!(asked[0].object_id_prefix.as_deref(), Some("shape"));
 
     let (_, _, body) = get_with(
-        Arc::new(AuditReader),
+        "AuditReader",
         chain,
         "/data-catalog/v1/audit/events?before_seq=2&limit=2",
     )
@@ -243,6 +194,19 @@ async fn pages_go_back_by_seq_and_me_is_the_signed_in_account() -> Result<(), Bo
         page["next_before_seq"].is_null(),
         "the last page names a next one"
     );
+    Ok(())
+}
+
+/// The staff screen asks for a colleague by the number they sign in as, and for an event of before by its account id.
+#[tokio::test]
+async fn a_colleague_is_asked_for_by_number_or_by_account_id() -> Result<(), Box<dyn Error>> {
+    for who in ["900000000000000002", "00000000-0000-4000-8000-0000000000aa"] {
+        let chain = Arc::new(Chain::default());
+        let uri = format!("/data-catalog/v1/audit/events?actor={who}");
+        let (status, _, _) = get_with("AuditReader", chain.clone(), &uri).await?;
+        assert_eq!(status, StatusCode::OK, "{who}");
+        assert_eq!(chain.asked.lock().await[0].actor.as_deref(), Some(who));
+    }
     Ok(())
 }
 
@@ -260,7 +224,7 @@ async fn a_bad_filter_is_refused_before_the_chain_is_read() -> Result<(), Box<dy
             ..Chain::default()
         });
         let (status, _, _) = get_with(
-            Arc::new(AuditReader),
+            "AuditReader",
             chain.clone(),
             &format!("/data-catalog/v1/audit/events?{query}"),
         )
@@ -279,7 +243,7 @@ async fn an_export_is_oldest_first_ends_with_its_digests_and_cursor_and_is_recor
         ..Chain::default()
     });
     let (status, headers, body) = get_with(
-        Arc::new(AuditReader),
+        "AuditReader",
         chain.clone(),
         "/data-catalog/v1/audit/events/export?source=dawneer&after=1000:1000:",
     )
@@ -303,6 +267,7 @@ async fn an_export_is_oldest_first_ends_with_its_digests_and_cursor_and_is_recor
     );
     assert_eq!(lines[0]["seq"], 1);
     assert_eq!(lines[0]["txid"], "1001");
+    assert_eq!(lines[0]["request_id"], "request-1");
     assert_eq!(lines[1_199]["seq"], 1_200);
     assert_eq!(lines[1_200]["digest"]["row_count"], 1_200);
     assert_eq!(lines[1_200]["digest"]["rekor_log_index"], 42);
@@ -316,13 +281,8 @@ async fn an_export_is_oldest_first_ends_with_its_digests_and_cursor_and_is_recor
     assert_eq!(appended.len(), 1);
     assert_eq!(appended[0].action, "audit.exported");
     assert_eq!(appended[0].source, "audit");
-    assert_eq!(
-        appended[0]
-            .actor_staff_id
-            .map(|id| id.to_string())
-            .as_deref(),
-        Some(STAFF)
-    );
+    assert_eq!(appended[0].actor_subject.as_deref(), Some(READER));
+    assert!(appended[0].request_id.is_some());
     let after = appended[0].after.clone().unwrap_or_default();
     assert_eq!(after["rows"], 1_200);
     assert_eq!(after["source"], "dawneer");
@@ -339,7 +299,7 @@ async fn an_export_cursor_that_is_not_a_snapshot_is_refused() -> Result<(), Box<
             ..Chain::default()
         });
         let (status, _, _) = get_with(
-            Arc::new(AuditReader),
+            "AuditReader",
             chain.clone(),
             &format!("/data-catalog/v1/audit/events/export?after={after}"),
         )
@@ -357,7 +317,7 @@ async fn an_export_wider_than_its_limit_is_refused_not_cut() -> Result<(), Box<d
         ..Chain::default()
     });
     let (status, _, _) = get_with(
-        Arc::new(AuditReader),
+        "AuditReader",
         chain.clone(),
         "/data-catalog/v1/audit/events/export",
     )
@@ -377,7 +337,7 @@ async fn a_csv_export_has_one_header_line_and_quotes_what_it_must() -> Result<()
         ..Chain::default()
     });
     let (status, headers, body) = get_with(
-        Arc::new(AuditReader),
+        "AuditReader",
         chain,
         "/data-catalog/v1/audit/events/export?format=csv",
     )
@@ -408,12 +368,7 @@ async fn an_unreadable_chain_is_a_503() -> Result<(), Box<dyn Error>> {
         down: true,
         ..Chain::default()
     });
-    let (status, _, _) = get_with(
-        Arc::new(AuditReader),
-        chain,
-        "/data-catalog/v1/audit/events",
-    )
-    .await?;
+    let (status, _, _) = get_with("AuditReader", chain, "/data-catalog/v1/audit/events").await?;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     Ok(())
 }

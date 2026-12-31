@@ -61,7 +61,7 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
         ),
         (
             "orchestration/jobs.v1.json",
-            "FOUNDATION_PLATFORM_SCHEDULED_JOBS_PATH",
+            foundation_shared_kernel::settings::names::SCHEDULED_JOBS_PATH,
         ),
     ] {
         let copy = runtime

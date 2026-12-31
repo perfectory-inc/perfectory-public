@@ -5,17 +5,15 @@
 //! only whether the row is recent. An old one says nothing of now, so it is not shown as if it did.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use axum::extract::State;
-use axum::Json;
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use foundation_contracts::data_catalog::{DataState, DataStatus, DataStatusSource, DataStatusStep};
-use foundation_contracts::error::InternalApiErrorResponse;
 use serde::Deserialize;
+use service_shell::{Json, Problem};
 
-use super::{ApiError, AppState};
-use crate::state::{DATA_STATUS_SQL, NEWEST_DELIVERY_SQL};
+use super::super::Answer;
+use crate::state::{AppState, DATA_STATUS_SQL, NEWEST_DELIVERY_SQL};
 
 /// The sensor judges once a minute; ten minutes without a judgement is a judge that stopped.
 const CURRENT_FOR: TimeDelta = TimeDelta::minutes(10);
@@ -55,42 +53,26 @@ fn answer(
     }
 }
 
-fn unavailable(error: &sqlx::Error) -> ApiError {
-    tracing::error!(%error, "data status unavailable");
-    ApiError::Unavailable("the data status could not be read".to_owned())
-}
-
 #[utoipa::path(
     get,
     path = "/data-catalog/v1/data-status",
     operation_id = "dataStatus",
     responses(
         (status = 200, body = DataStatus, description = "Every source's state as last judged, and whether that is recent"),
-        (status = 401, description = "Staff identity credential is missing or invalid"),
-        (status = 403, description = "Principal may not read metadata"),
-        (status = 500, description = "The judged row is not one this release reads", body = InternalApiErrorResponse),
-        (status = 503, description = "The database could not be read", body = InternalApiErrorResponse),
     )
 )]
-pub(super) async fn data_status(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<DataStatus>, ApiError> {
-    let pool = state.database_pool();
+pub(super) async fn data_status(State(state): State<AppState>) -> Answer<Json<DataStatus>> {
     let row: Option<(DateTime<Utc>, serde_json::Value)> = sqlx::query_as(DATA_STATUS_SQL)
-        .fetch_optional(&pool)
-        .await
-        .map_err(|error| unavailable(&error))?;
+        .fetch_optional(&state.pool)
+        .await?;
     let newest = sqlx::query_as(NEWEST_DELIVERY_SQL)
-        .fetch_all(&pool)
-        .await
-        .map_err(|error| unavailable(&error))?;
+        .fetch_all(&state.pool)
+        .await?;
     let row = row
         .map(|(judged_at, document)| {
             serde_json::from_value(document)
                 .map(|judged| (judged_at, judged))
-                .map_err(|error| {
-                    ApiError::Internal(format!("cannot read the data status: {error}"))
-                })
+                .map_err(|error| Problem::internal(format!("cannot read the data status: {error}")))
         })
         .transpose()?;
     Ok(Json(answer(row, newest, Utc::now())))

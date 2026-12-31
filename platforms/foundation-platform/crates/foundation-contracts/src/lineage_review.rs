@@ -147,7 +147,7 @@ pub struct LineageReviewCandidate {
 /// Who holds an item.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
 pub struct LineageReviewClaim {
-    /// The steward's principal id.
+    /// The steward, by the number they sign in as.
     pub claimed_by: String,
     /// When the claim lapses.
     pub expires_at: DateTime<Utc>,
@@ -166,7 +166,7 @@ pub struct LineageStewardDecision {
     pub reason_code: Option<LineageReasonCode>,
     /// Why, in words.
     pub note: String,
-    /// The steward's principal id.
+    /// The steward, by the number they sign in as.
     pub decided_by: String,
     /// When.
     pub decided_at: DateTime<Utc>,

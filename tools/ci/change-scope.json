@@ -9,7 +9,6 @@
     },
     "identity": [
       "platforms/identity-platform/**",
-      "platforms/foundation-platform/config/identity-route-policies.contract.json",
       "tools/xtask/**",
       "scripts/ci/docker-pull.sh",
       ".cargo/config.toml",
