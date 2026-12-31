@@ -45,6 +45,10 @@ const SETTING: &str = "FOUNDATION_PLATFORM_FRONT";
 const AT_MOST: u32 = 1200;
 const WINDOW: Duration = Duration::from_secs(10);
 
+/// How much of an IPv6 address is one visitor, by the rule the edge counts by (`visitor_rate_limit.ipv6_prefix_bits`; the
+/// same test holds it).
+const IPV6_PREFIX_BITS: u32 = 64;
+
 /// The setting, as the stack writes it.
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -186,13 +190,13 @@ impl Front {
         .again_in(again))
     }
 
-    /// The address to count a request of the front's by, none for one our own servers made. An IPv6 visitor holds a /64
-    /// whole.
+    /// The address to count a request of the front's by, none for one our own servers made. An IPv6 visitor holds
+    /// [`IPV6_PREFIX_BITS`] whole.
     fn visitor(&self, headers: &HeaderMap) -> Option<IpAddr> {
         let address = match viewer(headers)? {
-            IpAddr::V6(address) => {
-                IpAddr::V6(Ipv6Addr::from_bits(address.to_bits() & (u128::MAX << 64)))
-            }
+            IpAddr::V6(address) => IpAddr::V6(Ipv6Addr::from_bits(
+                address.to_bits() & (u128::MAX << (Ipv6Addr::BITS - IPV6_PREFIX_BITS)),
+            )),
             address @ IpAddr::V4(_) => address,
         };
         (!self.settings.our_addresses.contains(&address)).then_some(address)

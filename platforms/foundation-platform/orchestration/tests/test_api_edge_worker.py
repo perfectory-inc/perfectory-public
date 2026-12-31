@@ -77,6 +77,8 @@ class TheApiEdge(unittest.TestCase):
         limit = CONTRACT["api_edge"]["rate_limit"]
         self.assertIn(f"const AT_MOST: u32 = {limit['limit']};", front)
         self.assertIn(f"const WINDOW: Duration = Duration::from_secs({limit['period']});", front)
+        connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+        self.assertIn(f"const IPV6_PREFIX_BITS: u32 = {connections['visitor_rate_limit']['ipv6_prefix_bits']};", front)
 
     def test_each_published_document_says_where_its_routes_are_called(self) -> None:
         public = {PLATFORM / document for document in CONTRACT["api_edge"]["apis"].values()}
