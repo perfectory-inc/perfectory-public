@@ -72,6 +72,7 @@ pub use consent::{invalid, Consented, Decided, Decision, Drafted, NewConsent, Te
 use identity::{SealedRecord, VerifiedPerson};
 pub use inbox::{tell_listing_news, UNREAD_COUNT_CAP};
 pub use routes::{openapi_document, router, StoredMembers, GONGZZANG, LISTING};
+use staff::StaffLooks;
 use vault::Vault;
 
 pub use refusal::Reason;
@@ -1076,6 +1077,7 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
             ]
             .into(),
         })),
+        looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
     })
 }
 

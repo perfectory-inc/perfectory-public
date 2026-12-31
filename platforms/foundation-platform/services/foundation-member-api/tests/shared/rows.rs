@@ -454,3 +454,14 @@ pub async fn told_now(pool: &PgPool) -> TestResult<u64> {
     }
     Err("a write on this server did not end within a minute".into())
 }
+
+/// What is on record of staff's looks through `route`, the first first, and not whence they asked.
+pub async fn looks(pool: &PgPool, route: &str) -> sqlx::Result<Vec<serde_json::Value>> {
+    sqlx::query_scalar(
+        "SELECT after - 'address' FROM audit.event WHERE source = 'member' AND actor_kind = 'staff' AND after->>'route' = $1 \
+         ORDER BY event_id",
+    )
+    .bind(route)
+    .fetch_all(pool)
+    .await
+}

@@ -563,14 +563,16 @@ async fn the_number_of_who_lists_it_is_given_while_they_agree_and_the_buyer_leav
                 (200, &json!(SELLER), &json!("010-0000-0000"))
             );
         }
-        let looks = direct.recorded("staff.seller_contact").await?;
+        let route = format!("POST {STAFF}/{{request_id}}/seller-contact");
+        let looks = rows::looks(store, &route).await?;
         assert_eq!(looks.len(), 2);
-        assert!(looks
-            .iter()
-            .all(|look| look.contains(&listing_id.to_string())
-                && look.contains(&request_id.to_string())
-                && !look.contains(SELLER)
-                && !look.contains("010-0000-0000")));
+        assert!(looks.iter().all(|look| {
+            let said = look.to_string();
+            look["member_ids"] == json!([direct.seller_id])
+                && said.contains(&request_id.to_string())
+                && !said.contains(SELLER)
+                && !said.contains("010-0000-0000")
+        }));
         for who in [&direct.buyer, &direct.seller, ""] {
             assert!(matches!(
                 direct.number(who, request_id, listing_id).await?.0,
@@ -824,18 +826,20 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
             ),
             (&json!(id), &json!(request_id), &json!("합성 답"))
         );
-        // Whom a look shows is on record: the buyer it is written for and the owner.
+        // Whose words a look shows is on record: the owner's, who wrote last, and what was written for the buyer.
         let read = format!("/v1/staff/conversations/{id}");
         assert_eq!(direct.rig.get(agent, &read).await?.0, 200);
         assert_eq!(direct.rig.get(agent, &format!("{read}/messages")).await?.0, 200);
-        for (action, looks) in [("staff.conversation_list", 2), ("staff.conversation_read", 1)] {
-            let on_record = direct.recorded(action).await?;
-            assert_eq!(on_record.len(), looks, "{action}");
-            for look in on_record {
-                let look: Value = serde_json::from_str(&look)?;
-                let seen: BTreeSet<Uuid> = serde_json::from_value(look["after"]["member_ids"].clone())?;
-                assert_eq!(seen, [direct.buyer_id, direct.seller_id].into(), "{action}");
-            }
+        let both = BTreeSet::from([direct.buyer_id, direct.seller_id]);
+        for (route, whose) in [
+            ("", BTreeSet::from([direct.seller_id])),
+            ("/{conversation_id}", BTreeSet::from([direct.seller_id])),
+            ("/{conversation_id}/messages", both),
+        ] {
+            let looks = rows::looks(store, &format!("GET /v1/staff/conversations{route}")).await?;
+            assert_eq!(looks.len(), 1, "{route}");
+            let seen: BTreeSet<Uuid> = serde_json::from_value(looks[0]["member_ids"].clone())?;
+            assert_eq!(seen, whose, "{route}");
         }
         // The office's members, who do not read it, are told of it all the same.
         let broker = direct.rig.member("sub-broker")?;

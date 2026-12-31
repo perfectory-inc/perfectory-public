@@ -938,17 +938,15 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
         assert_eq!(case["messages"][1]["photos"], json!([sent]));
         let large = format!("{one}/photos/{photo_id}?size=large");
         assert_eq!(rig.get(&staff, &large).await?.0, 200);
-        let looks: Vec<Value> = sqlx::query_scalar(
-            "SELECT after FROM audit.event WHERE action = 'staff.conversation_report_read' ORDER BY event_id",
-        )
-        .fetch_all(&rig.admin)
-        .await?;
-        let [case, photo] = looks.as_slice() else {
-            return Err("a look is not on record".into());
-        };
-        let seen: BTreeSet<Uuid> = serde_json::from_value(case["member_ids"].clone())?;
+        let read = "GET /v1/staff/conversation-reports/{report_id}";
+        let (case, photo) = (
+            rows::looks(&rig.admin, read).await?,
+            rows::looks(&rig.admin, &format!("{read}/photos/{{photo_id}}")).await?,
+        );
+        assert_eq!((case.len(), photo.len()), (1, 1));
+        let seen: BTreeSet<Uuid> = serde_json::from_value(case[0]["member_ids"].clone())?;
         assert!(seen.len() == 2 && seen.contains(&talk.buyer_id), "whose words it shows: {seen:?}");
-        assert!(seen.iter().any(|one| photo["member_id"] == json!(one)), "{photo}");
+        assert!(seen.iter().any(|one| photo[0]["member_ids"] == json!([one])), "{photo:?}");
 
         // Thirty days after it was taken back it goes with its photos, but not while its report waits.
         let eraser = login(&rig.admin, "foundation_member_erase").await?;

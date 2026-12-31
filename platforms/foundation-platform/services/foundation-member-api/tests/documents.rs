@@ -266,12 +266,12 @@ async fn staff_find_every_paper_one_no_claim_uses_and_one_that_was_never_read() 
         assert_eq!(refused(&rig.get(&mine, &format!("{DOCUMENTS}/{seal}")).await?), (404, "no_such_document"));
 
         let looks: Vec<(String, String)> = sqlx::query_as(
-            "SELECT action, object_id FROM audit.event WHERE action LIKE 'staff.document%' ORDER BY event_id",
+            "SELECT action, object_id FROM audit.event WHERE action IN ('staff.list', 'staff.read') ORDER BY event_id",
         )
         .fetch_all(&rig.admin)
         .await?;
-        let list = ("staff.documents_read".to_owned(), "documents".to_owned());
-        let view = ("staff.document_view".to_owned(), member_id.to_string());
+        let list = ("staff.list".to_owned(), STAFF_DOCUMENTS.to_owned());
+        let view = ("staff.read".to_owned(), certificate.to_string());
         assert_eq!(looks, [list.clone(), list.clone(), list, view]);
         Ok(())
     })
@@ -417,7 +417,7 @@ impl Vault for Beyond {
         self.asked().await?;
         TestVault.seal(member, column, id, value).await
     }
-    async fn open(
+    async fn unseal(
         &self,
         member: Uuid,
         column: &str,
@@ -425,7 +425,7 @@ impl Vault for Beyond {
         sealed: &[u8],
     ) -> anyhow::Result<String> {
         self.asked().await?;
-        TestVault.open(member, column, id, sealed).await
+        TestVault.unseal(member, column, id, sealed).await
     }
     async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
         self.asked().await?;
@@ -1077,9 +1077,9 @@ async fn a_staff_member_who_sees_more_members_than_work_shows_is_told_of_once_an
             papers.push(rows::paper(&rig.admin, whose, "business_certificate", None).await?);
         }
         // 59 opened this hour and 299 seen this day, the names of a list and those of hours ago among them.
-        saw(&rig.state.pool, "staff.claim_view", "1 minute", 59).await?;
+        saw(&rig.state.pool, "staff.read", "1 minute", 59).await?;
         saw(&rig.state.pool, "staff.document_view", "2 hours", 120).await?;
-        saw(&rig.state.pool, "staff.documents_read", "1 minute", 120).await?;
+        saw(&rig.state.pool, "staff.list", "1 minute", 120).await?;
         saw(&rig.state.pool, "staff.document_view", "25 hours", 120).await?;
         let none: [Value; 0] = [];
         let told = [
