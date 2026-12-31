@@ -5,6 +5,7 @@ import { Link } from "react-aria-components/Link";
 import { cls } from "../cls";
 import { Count } from "./Count";
 import { Icon, type IconName } from "./Icon";
+import { LostNote } from "./lost";
 import { Scroll } from "./Scroll";
 
 export type SideNavItem = {
@@ -54,6 +55,7 @@ export function SideNav({ label, groups }: SideNavProps) {
           )}
         </div>
       </Scroll>
+      <LostNote />
     </nav>
   );
 }

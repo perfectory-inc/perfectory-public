@@ -13,6 +13,7 @@
     "./news": "./news.ts",
     "./photo": "./photo.ts",
     "./photo-src": "./photo-src.ts",
+    "./read": "./read.tsx",
     "./talk": "./talk.ts",
     "./typing": "./typing.ts",
     "./styles.css": "./styles.css",

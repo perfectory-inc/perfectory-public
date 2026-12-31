@@ -8,6 +8,7 @@ import { useEscape } from "./escape";
 import { useNextQuestion, useReturnFocus } from "./focus";
 import { IconButton } from "./IconButton";
 import { watchKeyboard } from "./keyboard";
+import { LostNote } from "./lost";
 import { PanelAsk, type PanelQuestion } from "./PanelAsk";
 import { type PanelAside, PanelBody, type PanelCards } from "./PanelBody";
 import { passedName } from "./PanelName";
@@ -87,6 +88,7 @@ export function Panel<Sort extends string>(props: PanelProps<Sort>) {
       <div className="panel__main" inert={Boolean(ask)}>
         <Head {...last.current} scrolled={scrolled} passed={passed} />
         {progress ? <Progress {...progress} /> : null}
+        <LostNote />
         <PanelBody
           {...{ cards, aside, children }}
           onScrolled={(away) => {

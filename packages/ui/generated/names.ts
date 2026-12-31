@@ -312,6 +312,7 @@ export type ClassName =
   | "list-row__name"
   | "list-row__title"
   | "list-row__words"
+  | "lost"
   | "map-buttons"
   | "map-buttons__button"
   | "map-buttons__button--words"

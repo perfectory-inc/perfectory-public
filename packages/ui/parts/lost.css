@@ -1,0 +1,10 @@
+.lost {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 20px;
+  background-color: var(--bg-danger-weak);
+}
