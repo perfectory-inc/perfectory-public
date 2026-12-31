@@ -3,7 +3,10 @@
 
 mod shared;
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -34,8 +37,10 @@ const SET: &str = "/v1/sign-in/password/new";
 const MINE: &str = "a synthetic browser's value, mine";
 const ANOTHER: &str = "a synthetic browser's value, another's";
 
-/// An agency whose handle is who started the verification, and whose window's id is the CI of the person it names.
-struct Agency;
+/// An agency whose handle is who started the verification, and whose window's id is the CI of the person it names. It
+/// counts the tokens it was given.
+#[derive(Default)]
+struct Agency(AtomicUsize);
 
 #[async_trait]
 impl IdentityVerifier for Agency {
@@ -46,6 +51,7 @@ impl IdentityVerifier for Agency {
         })
     }
     async fn verify(&self, subject: &str, token: &str) -> Result<VerifiedPerson, IdentityError> {
+        self.0.fetch_add(1, Ordering::Relaxed);
         match token.split_once('.') {
             Some((handle, ci)) if handle == subject => Ok(person(ci, "합성 본인")),
             _ => Err(IdentityError::Refused),
@@ -144,7 +150,7 @@ fn sign_in(state: &AppState, zitadel: &MockServer) -> TestResult<SignIn> {
 /// The service with an agency and `zitadel`.
 async fn rig(admin: sqlx::PgPool, zitadel: &MockServer) -> TestResult<Rig> {
     Rig::new(admin, |state| {
-        state.identity = Some(Arc::new(Agency));
+        state.identity = Some(Arc::new(Agency::default()));
         state.ledger = Arc::new(MemoryLedger::default());
         state.sign_in = sign_in(state, zitadel).ok().map(Arc::new);
     })
@@ -212,6 +218,24 @@ async fn a_provider_makes_no_one_new_before_the_sign_up_is_open() -> TestResult 
             let made = asked.iter().filter(|one| one.url.path() == "/v2/users/human").count();
             assert_eq!(made, usize::from(wanted.0 == 200));
         }
+        Ok(())
+    })
+    .await
+}
+
+/// A token is good once, so it is not given to the agency while its answer could not be kept.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_verification_is_not_used_up_while_the_store_does_not_answer() -> TestResult {
+    run_in_production_database("member_verify_kept", |admin| async move {
+        let agency = Arc::new(Agency::default());
+        let rig = Rig::new(admin, |state| state.identity = Some(agency.clone())).await?;
+        let asked = || rig.post(GONGZZANG_SECRET, FINISH, finish("ci-new", None));
+        assert_eq!(told(&asked().await?), (404, "not_a_member"));
+        assert_eq!(agency.0.load(Ordering::Relaxed), 1);
+        rig.state.pool.close().await;
+        assert!(asked().await?.0 >= 500);
+        assert_eq!(agency.0.load(Ordering::Relaxed), 1);
         Ok(())
     })
     .await

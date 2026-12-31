@@ -206,7 +206,12 @@ pub(crate) struct Proven {
 /// # Errors
 /// The agency refused the token, or it or the vault could not be asked.
 pub(crate) async fn prove(state: &AppState, subject: &str, token: &str) -> Result<Proven, Problem> {
-    let person = agency(state)?
+    let agency = agency(state)?;
+    // The agency says who a token names once. What keeps its answer is asked first: found out after, the person would
+    // have to verify again.
+    drop(state.pool.acquire().await?);
+    state.vault.ready().await.map_err(Problem::unavailable)?;
+    let person = agency
         .verify(subject, token)
         .await
         .map_err(|error| match error {
