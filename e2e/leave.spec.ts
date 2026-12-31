@@ -43,7 +43,7 @@ test("옛 회원도 묻는 화면에서 탈퇴한다", async ({ page }) => {
 test("탈퇴한 회원이 다시 로그인하면 돌아올지 묻는다", async ({ page }) => {
   await signInOwing(page, setting("OLD_UNCONFIRMED"), setting("OLD_PASSWORD"));
   const seal = { png: [...(await page.screenshot())] };
-  expect((await call(page, "POST", "/me/documents?kind=seal_certificate", seal)).status).toBe(200);
+  expect((await call(page, "POST", "/me/documents?kind=seal_certificate&statement=2026-12-24", seal)).status).toBe(200);
   await leave(page);
   await (await signInForm(page, "/me", setting("OLD_UNCONFIRMED"), setting("OLD_PASSWORD"))).click();
   await page.waitForURL((url) => url.pathname === "/come-back");
