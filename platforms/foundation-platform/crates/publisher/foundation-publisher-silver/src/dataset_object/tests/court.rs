@@ -6,10 +6,10 @@ use anyhow::Context;
 use chrono::DateTime;
 use serde_json::{json, Value};
 
-use super::{landed, load_reference, read};
+use super::{landed, load_reference, read, texts};
 use crate::{
     dataset_folders::object,
-    dataset_object::{LandedObject, ObjectDataset, CHANGES, ROWS},
+    dataset_object::{LandedObject, ObjectDataset, CHANGES},
     dataset_stage::contract,
     duckdb_parquet_stage::DuckDbParquetStage,
     silver_changes::is_load_column,
@@ -22,7 +22,7 @@ const OBJECT_KEY: &str =
 const RUN: &str = "20990102T030405Z";
 
 /// Each folder with the synthetic object it reads.
-const FOLDERS: [(&str, &str); 22] = [
+const FOLDERS: [(&str, &str); 23] = [
     ("code", "common_codes"),
     ("dividend-notice", "dividend_notices"),
     ("dividend-property", "dividend_notices"),
@@ -37,6 +37,7 @@ const FOLDERS: [(&str, &str); 22] = [
     ("survey-property", "case_survey"),
     ("survey-tenant", "case_survey_report"),
     ("appraisal", "case_appraisal"),
+    ("appraisal-report", "appraisal_reports"),
     ("case-filing", "case_filings"),
     ("case-delivery", "case_filings"),
     ("item-photo", "item_detail"),
@@ -72,24 +73,6 @@ fn staged(
             ingested_at: DateTime::UNIX_EPOCH,
         },
     )
-}
-
-/// `columns` of [`ROWS`] as the expected rows are written: joined by `|`, sorted.
-fn texts<'a>(
-    stage: &DuckDbParquetStage,
-    columns: impl Iterator<Item = &'a str>,
-) -> anyhow::Result<Vec<String>> {
-    let columns = columns
-        .map(|name| format!("coalesce(replace(CAST({name} AS VARCHAR), chr(10), '\\n'), 'NULL')"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut found = stage
-        .connection()
-        .prepare(&format!("SELECT concat_ws('|', {columns}) FROM {ROWS}"))?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    found.sort();
-    Ok(found)
 }
 
 #[test]
@@ -153,7 +136,7 @@ fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<
             "legal_dong_code",
         ];
         assert_eq!(
-            texts(&stage, parcel.into_iter())?,
+            texts(&stage, parcel)?,
             [
                 format!("20990130000001|9999910100100070000|{first}|1|9999910100"),
                 "20990130000002|parcel_absent|NULL|NULL|9999910100".to_owned(),
