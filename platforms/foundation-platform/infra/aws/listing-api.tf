@@ -8,9 +8,10 @@
 locals {
   listing_api         = local.contract.listing_api
   listing_api_service = local.listing_api.service
-  # The prefixes of the naming contract's upload, photo and marker key forms (the part before their first {…}).
+  # The prefixes of the naming contract's upload, photo and marker key forms (the part before their first {…}), and the key
+  # the service signs its passes with.
   listing_photo_heads         = { for name, form in jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.media.forms : name => regex("^[^{]*", form) }
-  listing_photo_prefixes      = [for form in ["listing_photo_upload", "listing_photo", "listing_photo_public"] : local.listing_photo_heads[form]]
+  listing_photo_prefixes      = [for form in ["listing_photo_upload", "listing_photo", "listing_photo_public", "listing_photo_pass_key"] : local.listing_photo_heads[form]]
   listing_photo_marker_prefix = local.listing_photo_heads.listing_photo_public
   listing_photo_purge         = local.listing_api.photo_purge
   # What a photo's key is purged at, on each photo host as the front door names them (infra/cdn photos.tf photo_hosts):

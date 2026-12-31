@@ -1,4 +1,4 @@
-//! A listing photo's upload, one presigned PUT and its confirm.
+//! A listing photo's upload, one presigned PUT and its confirm, and how who sees the listing sees it.
 //!
 //! A member asks for a presigned PUT at an upload key (the naming contract's
 //! `listing_photo_upload`), puts the file there, and confirms it; the confirm copies it to the key of its bytes
@@ -8,6 +8,10 @@
 //! which photo the upload became. Nothing is deleted here: the bucket's lifecycle expires the upload key after a day, and only the
 //! erasure run deletes a photo. The service's keys are the R2 credential vendor's, on the photo prefixes alone
 //! (`listing_api.photos` of the AWS contract), minted for an hour and asked again before they expire.
+//!
+//! A photo is seen at the parcel edge's display sizes, never as the file it was put as: of a listing everyone sees while
+//! its marker is there ([`mark`]), of another with a short pass its answer carries ([`signed`]). Staff who check a listing
+//! have the file too ([`with_files`]).
 
 // The key forms are the naming contract's words, not formatting arguments.
 #![allow(clippy::literal_string_with_formatting_args)]
@@ -27,13 +31,20 @@ use aws_sdk_s3::{
     presigning::{PresignedRequest, PresigningConfig},
 };
 use axum::{extract::State as Shared, http::StatusCode};
-use chrono::{DateTime, Utc};
-use foundation_outbox::R2ObjectStorage;
+use chrono::{DateTime, TimeDelta, Utc};
+use foundation_outbox::{
+    object_storage::{ObjectWriteMode, PutObjectRequest},
+    ObjectStorageService as _, PublishError, R2ObjectStorage,
+};
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
+use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use hmac::{Hmac, Mac as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, Member, Path, Problem};
+use sha2::Sha256;
 use sqlx::{PgConnection, PgPool};
+use tokio::sync::OnceCell;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -46,13 +57,20 @@ use crate::{
 const NAMING: &str = include_str!("../../../config/naming.contract.json");
 /// The user metadata the PUT signs the hash in, which the confirm reads back.
 const SHA256_METADATA: &str = "sha256";
+/// The markers put or deleted at once.
+const AT_ONCE: usize = 8;
+/// How often [`mark`] looks at a listing that keeps changing while it is marked.
+const LOOKS: usize = 5;
+/// How long who marks a listing does it alone after each look, and the most of it they ask the photo store.
+const TURN: Duration = Duration::from_secs(60);
+const ASKING: Duration = Duration::from_secs(30);
 
 /// What an upload may be (`x-listing.photo_upload` of the contract).
 #[derive(Debug, Deserialize)]
 struct Rules {
     media_types: Vec<String>,
     max_bytes: i64,
-    url_seconds: u64,
+    url_seconds: u32,
     /// How many uploads one member asks for in 24 hours.
     per_member_per_day: i64,
 }
@@ -64,6 +82,8 @@ pub struct Photos {
     upload_form: String,
     photo_form: String,
     marker_form: String,
+    pass_key_at: String,
+    pass_key: OnceCell<String>,
     /// Where a photo whose marker is deleted is sent to be purged from the edge cache; `None` sends nowhere.
     pub(crate) purge: Option<Arc<crate::purge::Purge>>,
 }
@@ -96,7 +116,11 @@ impl Photos {
         )
     }
 
-    fn new(
+    /// The photo store `bucket` at `endpoint`, its keys `credentials`'s.
+    ///
+    /// # Errors
+    /// The contract or the naming contract lacks the rules or a key form.
+    pub fn new(
         bucket: &str,
         endpoint: &str,
         credentials: impl ProvideCredentials + 'static,
@@ -112,7 +136,7 @@ impl Photos {
                 .ok_or_else(|| anyhow!("config/naming.contract.json names no media form {name}"))
         };
         // Keys are renewed a URL's life before they expire, so no URL is signed with keys that end before it does.
-        let renew = Duration::from_secs(rules.url_seconds + 60);
+        let renew = Duration::from_secs(u64::from(rules.url_seconds) + 60);
         Ok(Self {
             storage: R2ObjectStorage::from_provider(
                 bucket.to_owned(),
@@ -124,6 +148,8 @@ impl Photos {
             upload_form: form("listing_photo_upload")?,
             photo_form: form("listing_photo")?,
             marker_form: form("listing_photo_public")?,
+            pass_key_at: form("listing_photo_pass_key")?,
+            pass_key: OnceCell::new(),
             purge: None,
         })
     }
@@ -151,6 +177,30 @@ impl Photos {
             .map_err(|error| anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error)))
     }
 
+    /// What passes are signed with: one private object, which the parcel edge reads too. Every task that signs asks the store
+    /// to make it, and the store keeps the first alone.
+    async fn pass_key(&self) -> anyhow::Result<&String> {
+        self.pass_key
+            .get_or_try_init(|| async {
+                let made = PutObjectRequest {
+                    key: self.pass_key_at.clone(),
+                    body: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+                        .into_bytes(),
+                    content_type: "text/plain".to_owned(),
+                    cache_control: "no-store".to_owned(),
+                    write_mode: ObjectWriteMode::CreateOnly,
+                    sha256: None,
+                };
+                match self.storage.put_object(made).await {
+                    Ok(()) | Err(PublishError::ObjectAlreadyExists { .. }) => {}
+                    Err(error) => return Err(error.into()),
+                }
+                let kept = self.storage.get_object_bytes(&self.pass_key_at).await?;
+                Ok(String::from_utf8(kept)?)
+            })
+            .await
+    }
+
     /// Sends `photos` to be purged before their markers are deleted: a send that fails leaves the markers, which the
     /// next pass deletes and sends again.
     async fn purge(&self, photos: &[String]) -> anyhow::Result<()> {
@@ -158,6 +208,27 @@ impl Photos {
             Some(purge) if !photos.is_empty() => purge.send(photos).await,
             _ => Ok(()),
         }
+    }
+
+    /// Puts the markers of `show` and deletes those of `hide`.
+    async fn set_markers(&self, show: &[String], hide: &[String]) -> anyhow::Result<()> {
+        self.purge(hide).await?;
+        let (bucket, client) = (self.storage.bucket_name(), self.storage.client());
+        let shown = show.iter().map(|key| (key, true));
+        stream::iter(shown.chain(hide.iter().map(|key| (key, false))))
+            .map(Ok)
+            .try_for_each_concurrent(AT_ONCE, |(key, shown)| async move {
+                let marker = self.marker_key(key);
+                if shown {
+                    let put = client.put_object().bucket(bucket).set_key(marker);
+                    put.send().await?;
+                } else {
+                    let delete = client.delete_object().bucket(bucket).set_key(marker);
+                    delete.send().await?;
+                }
+                Ok(())
+            })
+            .await
     }
 
     fn upload_key(&self, upload_id: Uuid) -> String {
@@ -304,22 +375,27 @@ pub struct Photo {
     key: String,
 }
 
-/// 부른 사람만 쓰는 사진 주소.
+/// 부른 사람이 사진을 보는 표.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct SignedPhotos {
     /// 매물의 `photos` 차례대로.
     pub items: Vec<SignedPhoto>,
-    /// 주소가 끝나는 때.
+    /// 이때까지는 쓸 수 있다.
     pub expires_at: DateTime<Utc>,
 }
 
-/// 사진 하나의 주소.
+/// 사진 하나를 보는 표.
 #[derive(Clone, Debug, Serialize, ToSchema)]
 pub struct SignedPhoto {
     /// 사진의 키.
     pub key: String,
-    /// 받을 주소.
-    pub url: String,
+    /// 줄인 사진을 여는 표. 누구나 보는 사진의 주소에서 크기와 키 사이에 끼운다:
+    /// `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{pass}/{key}`.
+    pub pass: String,
+    /// 올린 파일 그대로의 주소. 직원이 매물을 확인할 때만 있다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub url: Option<String>,
 }
 
 /// Counts `upload_id` as one of `member`'s uploads of the day; `false`, counting nothing, once they asked for `most`.
@@ -406,8 +482,10 @@ fn failed(what: &str, error: impl std::error::Error) -> Problem {
     Problem::unavailable(anyhow!("{what}: {}", DisplayErrorContext(error)))
 }
 
-/// The photos among `keys` (all when `None`) that the parcel edge may serve: those a listing anyone sees names
-/// ([`visible::PUBLIC`]). A listing seen by fewer has its photos signed for each who sees it ([`signed`]).
+/// The photos among `keys` (all when `None`) that the parcel edge serves to anyone: those a listing anyone sees names
+/// ([`visible::PUBLIC`]).
+///
+/// A listing seen by fewer has passes to its photos signed for each who sees it ([`signed`]).
 ///
 /// # Errors
 /// The store refuses the read.
@@ -415,15 +493,23 @@ pub async fn shown_photos(
     reads: &mut PgConnection,
     keys: Option<&[String]>,
 ) -> sqlx::Result<BTreeSet<String>> {
-    let shown: Vec<String> = sqlx::query_scalar(&format!(
+    let every = format!(
         "SELECT DISTINCT photo FROM listing.listing l, \
-         jsonb_array_elements_text(coalesce(l.body->'photos', '[]')) AS photo \
-         WHERE {} AND ($1::text[] IS NULL OR photo = ANY($1))",
+         jsonb_array_elements_text(coalesce(l.body->'photos', '[]')) AS photo WHERE {}",
         visible::PUBLIC
-    ))
-    .bind(keys)
-    .fetch_all(reads)
-    .await?;
+    );
+    let shown: Vec<String> = match keys {
+        None => sqlx::query_scalar(&every).fetch_all(reads).await?,
+        // The listings that name one are found by the index `listing_photo`.
+        Some(keys) => {
+            sqlx::query_scalar(&format!(
+                "{every} AND l.body->'photos' ?| $1 AND photo = ANY($1)"
+            ))
+            .bind(keys)
+            .fetch_all(reads)
+            .await?
+        }
+    };
     Ok(shown.into_iter().collect())
 }
 
@@ -450,93 +536,102 @@ async fn named(
     Ok(named.into_iter().collect())
 }
 
-/// Makes the markers of `listing_id`'s photos what the edge should serve, when they are not.
+/// Makes the markers of `listing_id`'s photos what the edge should serve, when they are not, and writes down for which
+/// version they are.
 ///
-/// It writes down for which version they are. The listing is kept while it does, so of two that mark it the later one marks the later state.
+/// The listing is not held while the photo store is asked: it is looked at again after, until what was done is what
+/// should be. What its markers are is not known meanwhile (0), and nobody else sets them for a [`TURN`]: what one who
+/// stopped halfway asked may land late, over what another set since. [`keep`] marks it anew after that.
 ///
 /// # Errors
-/// The store refuses a read or the write, the purge queue a send, or the photo store a put or a delete.
+/// The store refuses a read or a write, the purge queue a send, or the photo store a put or a delete, or it takes too
+/// long; or the listing changed each time it was looked at.
 pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
-    let mut tx = pool.begin().await?;
-    let versions: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(&format!(
-        "SELECT {}, l.photos_marked_version FROM listing.listing l WHERE l.listing_id = $1 \
-         FOR UPDATE OF l SKIP LOCKED",
-        served_version()
-    ))
-    .bind(listing_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((served, marked)) = versions.filter(|(served, marked)| served != marked) else {
-        return Ok(());
-    };
-    let every = named(&mut tx, listing_id, None).await?;
-    // Those there are markers of already; 0 is a listing moved here, whose markers are not known.
-    let had = match marked {
-        None => BTreeSet::new(),
-        Some(0) => every.clone(),
-        Some(version) => named(&mut tx, listing_id, Some(version)).await?,
-    };
-    let keys: Vec<String> = every.iter().cloned().collect();
-    let shown = shown_photos(&mut tx, Some(&keys)).await?;
-    let hidden: Vec<String> = had
-        .difference(&shown)
-        .filter(|key| photos.marker_key(key).is_some())
-        .cloned()
-        .collect();
-    photos.purge(&hidden).await?;
-    let bucket = photos.storage.bucket_name();
-    let client = photos.storage.client();
-    for key in &shown {
-        if marked != Some(0) && had.contains(key) {
-            continue;
-        }
-        if let Some(marker) = photos.marker_key(key) {
-            client
-                .put_object()
-                .bucket(bucket)
-                .key(marker)
-                .send()
-                .await?;
-        }
-    }
-    for key in &hidden {
-        if let Some(marker) = photos.marker_key(key) {
-            client
-                .delete_object()
-                .bucket(bucket)
-                .key(marker)
-                .send()
-                .await?;
-        }
-    }
-    sqlx::query("UPDATE listing.listing SET photos_marked_version = $2 WHERE listing_id = $1")
+    // The photos that have a marker since what was done here last.
+    let mut done: Option<BTreeSet<String>> = None;
+    for _ in 0..LOOKS {
+        let mut tx = pool.begin().await?;
+        let look: Option<(Option<i32>, Option<i32>, bool)> = sqlx::query_as(&format!(
+            "SELECT {}, l.photos_marked_version, coalesce(l.photos_marking_until > now(), false) \
+             FROM listing.listing l WHERE l.listing_id = $1 FOR UPDATE OF l",
+            served_version()
+        ))
         .bind(listing_id)
-        .bind(served)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((served, marked, taken)) = look else {
+            return Ok(());
+        };
+        // Whose turn it is looks again after this change.
+        if done.is_none() && (taken || served == marked) {
+            return Ok(());
+        }
+        let there = match marked {
+            Some(0) => done,
+            // Another marked it meanwhile: which of the two did a photo last is not known.
+            _ if done.is_some() => None,
+            None => Some(BTreeSet::new()),
+            Some(version) => Some(named(&mut tx, listing_id, Some(version)).await?),
+        };
+        let mut every: Vec<String> = named(&mut tx, listing_id, None)
+            .await?
+            .into_iter()
+            .collect();
+        every.retain(|key| photos.marker_key(key).is_some());
+        let shown = shown_photos(&mut tx, Some(&every)).await?;
+        let (show, hide): (Vec<String>, Vec<String>) = every
+            .into_iter()
+            .filter(|key| {
+                let has = there.as_ref().map(|there| there.contains(key));
+                has != Some(shown.contains(key))
+            })
+            .partition(|key| shown.contains(key));
+        let settled = show.is_empty() && hide.is_empty();
+        sqlx::query(
+            "UPDATE listing.listing SET photos_marked_version = $2, \
+             photos_marking_until = now() + make_interval(secs => $3) WHERE listing_id = $1",
+        )
+        .bind(listing_id)
+        .bind(if settled { served } else { Some(0) })
+        .bind((!settled).then_some(TURN.as_secs_f64()))
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
-    Ok(())
+        tx.commit().await?;
+        if settled {
+            return Ok(());
+        }
+        tokio::time::timeout(ASKING, photos.set_markers(&show, &hide))
+            .await
+            .context("the photo store took too long")??;
+        done = Some(shown);
+    }
+    bail!("the listing changed each time its photos were marked")
 }
 
 /// [`mark`] right after a write of `listing_id`. A failure is logged, not answered: the write stands, and [`keep`]
-/// marks it again within a minute.
+/// marks it again.
 pub async fn mark_one(state: &AppState, listing_id: Uuid) {
-    let Some(photos) = state.photos.as_deref() else {
+    let (Some(photos), pool) = (state.photos.clone(), state.pool.clone()) else {
         return;
     };
-    if let Err(error) = mark(photos, &state.pool, listing_id).await {
+    // Apart from the request: it ends what it began though who asked goes away.
+    let marks = tokio::spawn(async move { mark(&photos, &pool, listing_id).await });
+    if let Err(error) = marks.await.unwrap_or_else(|gone| Err(gone.into())) {
         tracing::error!(%listing_id, error = format!("{error:#}"), "the photos were not marked");
     }
 }
 
-/// Every minute, [`mark`]s the listings whose photos are not marked as they are seen now: what a write failed to mark,
-/// and those of an office that stopped or opened again, which no write tells.
+/// Every minute, [`mark`]s the listings whose photos are not marked as they are seen now.
+///
+/// They are what a write failed to mark, and those of an office that stopped or opened again, which no write tells. In no
+/// order, so each task of the service takes others.
 pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
     let mut every = tokio::time::interval(Duration::from_secs(60));
     loop {
         every.tick().await;
         let waiting: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
-            "SELECT l.listing_id FROM listing.listing l WHERE l.photos_marked_version IS DISTINCT FROM ({}) LIMIT 500",
+            "SELECT l.listing_id FROM listing.listing l WHERE l.photos_marked_version IS DISTINCT FROM ({}) \
+             ORDER BY random() LIMIT 500",
             served_version()
         ))
         .fetch_all(&pool)
@@ -554,11 +649,19 @@ pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
     }
 }
 
-/// Presigned GETs of the first `most` photos of `fields`, none when it has none: how one who sees a listing the edge
-/// serves to no one sees its photos.
+/// What opens the display sizes of `photo` at the parcel edge until `ends`, in Unix seconds, signed with `key` (the R2
+/// connections contract's `parcel_media.marked`).
+fn pass(key: &str, ends: i64, photo: &str) -> anyhow::Result<String> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes())?;
+    mac.update(format!("{ends}/{photo}").as_bytes());
+    Ok(format!("{ends}.{:x}", mac.finalize().into_bytes()))
+}
+
+/// Passes to the first `most` photos of `fields`, none when it has none: how one who sees a listing the edge serves to
+/// no one sees its photos.
 ///
 /// # Errors
-/// The photo store's keys cannot be had.
+/// What they are signed with cannot be had.
 pub async fn signed(
     state: &AppState,
     fields: &Fields,
@@ -575,27 +678,40 @@ pub async fn signed(
     let (false, Some(photos)) = (keys.is_empty(), state.photos.as_deref()) else {
         return Ok(None);
     };
-    let expires = Duration::from_secs(photos.rules.url_seconds);
-    let mut items = Vec::with_capacity(keys.len());
-    for key in keys {
-        let presigned = photos
-            .storage
-            .client()
-            .get_object()
-            .bucket(photos.storage.bucket_name())
-            .key(key)
-            .presigned(PresigningConfig::expires_in(expires).map_err(anyhow::Error::from)?)
-            .await
-            .map_err(|error| failed("signing a photo", error))?;
-        items.push(SignedPhoto {
-            key: key.to_owned(),
-            url: presigned.uri().to_owned(),
-        });
-    }
+    let signed_with = photos.pass_key().await.map_err(Problem::unavailable)?;
+    let (now, life) = (Utc::now(), i64::from(photos.rules.url_seconds));
+    // One end for a whole `life`, so a screen opened again asks for the address its browser still holds.
+    let ends = (now.timestamp() / life + 2) * life;
+    let items = keys
+        .into_iter()
+        .map(|key| {
+            Ok(SignedPhoto {
+                key: key.to_owned(),
+                pass: pass(signed_with, ends, key)?,
+                url: None,
+            })
+        })
+        .collect::<anyhow::Result<_>>()?;
     Ok(Some(SignedPhotos {
         items,
-        expires_at: Utc::now() + expires,
+        expires_at: now + TimeDelta::seconds(life),
     }))
+}
+
+/// Says too where each of `photos` opens as it was put, for staff who check the listing.
+///
+/// # Errors
+/// The photo store's keys cannot be had.
+pub async fn with_files(state: &AppState, photos: &mut SignedPhotos) -> Answer<()> {
+    let store = store(state)?;
+    for photo in &mut photos.items {
+        let url = store
+            .storage
+            .signed_get_address(&photo.key, store.rules.url_seconds.into())
+            .await;
+        photo.url = Some(url.map_err(|error| failed("signing a photo", error))?);
+    }
+    Ok(())
 }
 
 /// 사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 크기, 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다.
@@ -638,7 +754,7 @@ pub(crate) async fn upload(
     if !counted(&state.pool, caller.member_id, upload_id, most).await? {
         return Err(Reason::TooManyPhotos(most).into());
     }
-    let expires = Duration::from_secs(photos.rules.url_seconds);
+    let expires = Duration::from_secs(photos.rules.url_seconds.into());
     let put = photos
         .put_url(upload_id, &new, &hash, expires)
         .await
@@ -773,6 +889,17 @@ mod tests {
         assert_eq!(
             checksum(&hash),
             "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_pass_is_the_one_the_parcel_edge_opens() -> anyhow::Result<()> {
+        // The gateway's tests open the photo with this one (services/foundation-by-pnu-gateway/test/media.test.ts).
+        let photo = format!("media/listing-photo/sha256/{}.jpg", "a".repeat(64));
+        assert_eq!(
+            pass(&"a1".repeat(32), 4_102_444_800, &photo)?,
+            "4102444800.6529e2b2f78e2254016c1f8f3de679d0b8ea85a0331cf7af183f72349eb8da8c"
         );
         Ok(())
     }

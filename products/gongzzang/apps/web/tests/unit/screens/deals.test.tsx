@@ -248,11 +248,13 @@ describe("의뢰 하나", () => {
   });
 
   it("모두에게 보이지 않는 매물도 받은 손님에게는 사진이 보여요", async () => {
-    photos = { items: [{ key: "k", url: "https://photo.example.invalid/one" }], expires_at: "" };
+    const key = `media/listing-photo/sha256/${"a".repeat(64)}.jpg`;
+    const pass = `4102444800.${"b".repeat(64)}`;
+    photos = { items: [{ key, pass }], expires_at: "" };
     const card = { ...sentListing("one").card, not_public: true } as never;
     got([sentListing("one", { card })]);
     await waitFor(() =>
-      expect(document.querySelector("img")?.src).toBe("https://photo.example.invalid/one"),
+      expect(document.querySelector("img")?.src).toContain(`,metadata=none/${pass}/${key}`),
     );
   });
 

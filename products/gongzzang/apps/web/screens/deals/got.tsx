@@ -21,7 +21,6 @@ import { wordOf } from "@/lib/i18n/word-of";
 import { formatAreaRound } from "@/lib/listings/format";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Split } from "@/parts/card";
-import { OwnThumb } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
 import { shortTownOf } from "../find/listing-card";
 import { listingQuery, Photo } from "../talks/about";
@@ -109,10 +108,10 @@ export function Got({
   );
 }
 
-/** 모두에게 보이지 않는 매물의 첫 사진: 이 매물을 받은 손님에게만 잠깐 열리는 주소가 매물과 함께 와요. */
+/** 모두에게 보이지 않는 매물의 첫 사진: 이 매물을 받은 손님에게만 잠깐 열리는 표가 매물과 함께 와요. */
 function Shown({ id }: { readonly id: string }) {
-  const [photo] = useQuery(listingQuery(id)).data?.photos?.items ?? [];
-  return photo ? <OwnThumb src={photo.url} /> : null;
+  const [first] = useQuery(listingQuery(id)).data?.photos?.items ?? [];
+  return first ? <Photo of={{ photo: first.key }} pass={first.pass} /> : null;
 }
 
 /** 무엇·어디 → 값 → 면적 → 호이스트, 옆에 사진. */

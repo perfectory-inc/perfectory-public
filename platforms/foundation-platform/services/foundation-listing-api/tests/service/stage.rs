@@ -20,13 +20,15 @@ use foundation_listing_api::{
     fields::{schema, Contract},
     list::filter::Properties,
     members::{MemberService, StoredMembers},
+    photo::Photos,
     place::Places,
     router, AppState,
 };
 use foundation_shared_kernel::industry_codes::industry_codes;
+use futures_util::future::try_join_all;
 use serde_json::{json, Value};
 use service_shell::Identities;
-use sqlx::PgPool;
+use sqlx::{pool::PoolConnection, PgPool, Postgres};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
@@ -119,6 +121,17 @@ pub struct Stage {
 
 impl Stage {
     pub async fn new(admin: PgPool) -> TestResult<Self> {
+        Self::storing(admin, None).await
+    }
+
+    /// The service's connections but one, for the test to hold.
+    pub async fn all_but_one(&self) -> TestResult<Vec<PoolConnection<Postgres>>> {
+        let others = 1..self.pool.options().get_max_connections();
+        Ok(try_join_all(others.map(|_| self.pool.acquire())).await?)
+    }
+
+    /// With `photos` for its photo store.
+    pub async fn storing(admin: PgPool, photos: Option<Photos>) -> TestResult<Self> {
         let pool = login(&admin, LISTING).await?;
         let (issuer, others) = (issuer().await, MockServer::start().await);
         let roster = roster_load(&admin).await?;
@@ -130,7 +143,7 @@ impl Stage {
                 properties: Arc::new(Properties::declared(&schema()?)?),
                 members: Arc::new(MemberService::new(&others.uri(), SECRET.to_owned())?),
                 places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),
-                photos: None,
+                photos: photos.map(Arc::new),
             },
             identities(&issuer.uri(), &pool)?,
         )?;
