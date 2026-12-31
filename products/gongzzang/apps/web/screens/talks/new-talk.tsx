@@ -12,6 +12,7 @@ import {
   PressCard,
   Stack,
 } from "@perfectory/ui";
+import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -30,7 +31,6 @@ import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Inquiry } from "../inquiry";
 import { useWayOut } from "../me/way-out";
 import { Lines, listingQuery, Photo } from "./about";
-import { TEXT_MAX } from "./write";
 
 const nothing = () => {};
 
@@ -126,7 +126,8 @@ function First({
                   size="s"
                   variant="weak"
                   onPress={() =>
-                    text.includes(words) || setText(`${text} ${words}`.trim().slice(0, TEXT_MAX))
+                    text.includes(words) ||
+                    setText(`${text} ${words}`.trim().slice(0, TALK_LIMITS.text))
                   }
                 >
                   {words}
@@ -141,7 +142,7 @@ function First({
           label={t("talk.write")}
           value={text}
           onChange={setText}
-          maxLength={TEXT_MAX}
+          maxLength={TALK_LIMITS.text}
           onSend={() => send.isPending || send.mutate(text.trim())}
         />
       }

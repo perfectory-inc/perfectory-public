@@ -1,11 +1,12 @@
 /** @jsxImportSource @perfectory/ui */
 import { Alert, ChatBubbles, MultilineTextField, Result, SearchField, Text, toast } from "@perfectory/ui";
 import { usePicked } from "@perfectory/ui/photo";
+import { mayUnsend, TALK_LIMITS } from "@perfectory/ui/talk";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
 import { ActDialog } from "../components/ConfirmAction";
-import { bubbles, mayTakeBack, type Quoted, quoted, SHUT, talkRefusal, talkUnread, talkRefused } from "../lib/talk";
+import { bubbles, type Quoted, quoted, SHUT, talkRefusal, talkUnread, talkRefused } from "../lib/talk";
 import { useTalk } from "../lib/useTalk";
 import { Failed } from "../parts/Failed";
 import { TalkBox } from "../parts/TalkBox";
@@ -13,9 +14,6 @@ import { Section } from "./Section";
 import { TalkFound } from "./TalkFound";
 import { useSaved } from "./TalkSaved";
 import { useVisits } from "./TalkVisits";
-
-/** The most photos the member service takes with a message. */
-const PHOTOS_MAX = 30;
 
 /** A conversation and, for who `acts`, the field that writes in it. */
 export function Talk({
@@ -44,9 +42,9 @@ export function Talk({
   const writes = acts && state === "open";
   const visits = useVisits(client, id, talk.data?.visits ?? [], messages, writes, talk.refetch);
   const { send: sendPicked, ...photos } = usePicked({
-    most: PHOTOS_MAX,
+    most: TALK_LIMITS.photos,
     onNotPhoto: (name) => toast(`${name} 파일은 사진으로 열리지 않습니다`, { done: false }),
-    onTooMany: () => toast(`한 번에 ${PHOTOS_MAX}장까지 보낼 수 있습니다`, { done: false }),
+    onTooMany: () => toast(`한 번에 ${TALK_LIMITS.photos}장까지 보낼 수 있습니다`, { done: false }),
     onSend: (ready) => {
       if (!text.trim() && ready.length === 0) return;
       say(text.trim(), ready, { quote: answers });
@@ -80,7 +78,7 @@ export function Talk({
                       ...(writes && !message.unsent
                         ? [{ label: "답장", icon: "reply" as const, onPress: () => setAnswers(quoted(message, who)) }]
                         : []),
-                      ...(acts && mayTakeBack(message)
+                      ...(acts && mayUnsend(message)
                         ? [{ label: "지우기", icon: "trash" as const, danger: true, onPress: () => setAsked(message.number) }]
                         : []),
                     ],
@@ -106,7 +104,7 @@ export function Talk({
             danger
             effects={[
               "상대에게도 보이지 않습니다. 되돌릴 수 없습니다.",
-              "지운 글도 30일 동안은 상대가 신고하면 직원이 볼 수 있습니다.",
+              `지운 글도 ${TALK_LIMITS.unsentKeptDays}일 동안은 상대가 신고하면 직원이 볼 수 있습니다.`,
               messages.find(({ number }) => number === asked)?.visit && "이 글로 제안한 방문 약속도 취소됩니다.",
             ].filter(Boolean)}
             onConfirm={async () => asked !== undefined && takeBack(asked)}
@@ -128,7 +126,7 @@ export function Talk({
                   setText(now);
                   onTyping(now);
                 }}
-                maxLength={5000}
+                maxLength={TALK_LIMITS.text}
                 more={[...visits.more, ...saved.more]}
                 quote={answers && { ...answers, onRemove: () => setAnswers(undefined) }}
                 photos={{ ...photos, note: "신분증, 통장, 계약서는 여기에 올리지 마세요." }}
