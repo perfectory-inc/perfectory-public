@@ -5,6 +5,7 @@ CREATE OR REPLACE TEMP MACRO court_search(http_status, body) AS list_transform(
   lambda answer: CASE WHEN json_valid(answer) THEN json_transform(answer, '{
     "data": {"dlt_srchResult": [{"boCd": "JSON", "saNo": "JSON", "maemulSer": "JSON", "mokmulSer": "JSON", "srnSaNo": "JSON",
       "jiwonNm": "JSON", "jpDeptNm": "JSON", "gamevalAmt": "JSON", "minmaePrice": "JSON", "maeGiil": "JSON",
+      "notifyMinmaePrice1": "JSON", "maemulUtilCd": "JSON", "ipchalGbncd": "JSON", "ipgiganFday": "JSON", "ipgiganTday": "JSON", "mulBigo": "JSON",
       "maeHh1": "JSON", "maegyuljGiil": "JSON", "maePlace": "JSON", "yuchalCnt": "JSON", "maeAmt": "JSON",
       "jinstatCd": "JSON", "mulStatcd": "JSON", "mulJinYn": "JSON", "lclsUtilCd": "JSON", "mclsUtilCd": "JSON",
       "sclsUtilCd": "JSON", "hjguSido": "JSON", "hjguSigu": "JSON", "hjguDong": "JSON", "hjguRd": "JSON",
