@@ -609,6 +609,19 @@ pub async fn unanswered_for_a_day(reads: &mut PgConnection) -> sqlx::Result<Vec<
     .await
 }
 
+/// Those of `claims` that are not decided and that the lane has not placed.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn not_placed(reads: &mut PgConnection, claims: &[Uuid]) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT claim_id FROM member.claim WHERE claim_id = ANY ($1) AND state = 'checking' AND placed_at IS NULL",
+    )
+    .bind(claims)
+    .fetch_all(&mut *reads)
+    .await
+}
+
 /// The claims to a business the tax office answered for that nobody decided yet, those whose address the lane placed first
 /// and then the oldest, without `for_the_lane`: the ones that wait for it.
 ///

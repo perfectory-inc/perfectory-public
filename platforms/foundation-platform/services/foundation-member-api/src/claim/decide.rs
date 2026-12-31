@@ -56,7 +56,8 @@ pub struct Decider {
     /// Says which 시군구 an address is in; none without the data API's URL, and a claim with a broker's sign waits for the
     /// lane.
     pub addresses: Option<Arc<AddressBook>>,
-    /// The claims found to wait for the lane: they are not looked at again before it placed them.
+    /// The claims found to wait for the lane: they are not looked at again before it placed them, and each pass forgets
+    /// those that wait no more.
     pub for_the_lane: Arc<Mutex<BTreeSet<Uuid>>>,
 }
 
@@ -195,7 +196,7 @@ impl Decider {
         let mut decided = refused + self.leave_the_silent_to_staff().await?;
         let ready = {
             let mut tx = self.pool.acquire().await?;
-            let for_the_lane: Vec<Uuid> = {
+            let known: Vec<Uuid> = {
                 let known = self.for_the_lane.lock();
                 known
                     .unwrap_or_else(PoisonError::into_inner)
@@ -203,6 +204,11 @@ impl Decider {
                     .copied()
                     .collect()
             };
+            let for_the_lane = store::not_placed(&mut tx, &known).await?;
+            self.for_the_lane
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|claim_id| for_the_lane.contains(claim_id));
             let mut ready = store::undecided(&mut tx, &for_the_lane).await?;
             ready.extend(store::listed(&mut tx, self.queries.claim_roster_days).await?);
             ready
