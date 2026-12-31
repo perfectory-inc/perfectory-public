@@ -146,6 +146,12 @@ describe("a call that is let by", () => {
     expect(answer.headers.get("content-type")).toBe("image/png");
     expect(answer.headers.get("set-cookie")).toBeNull();
     expect(answer.headers.get("content-security-policy")).toContain("default-src 'none'");
+    // Kept by no browser, unless its service says for how long.
+    expect(answer.headers.get("cache-control")).toBe("private, no-store");
+    const kept = { "cache-control": "private, max-age=60" };
+    upstream.mockResolvedValue(new Response(null, { headers: kept }));
+    const small = await ask("GET", "/v1/me/documents/x");
+    expect(small.headers.get("cache-control")).toBe("private, max-age=60");
   });
 
   it("gives back an answer without a body and a refusal as the service said it", async () => {
