@@ -19,12 +19,53 @@ use std::{sync::Arc, time::Duration};
 
 use anyhow::Context as _;
 use async_trait::async_trait;
+use serde::Deserialize;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::document::{MaskingWait, UnreadReason};
 use open::{Opener, Page};
 use reader::TextReader;
 use rows::Row;
+
+/// What a file someone uploads may be (`x-member.paper_upload` and `x-member.photo_upload` of the contract).
+#[derive(Debug, Deserialize)]
+pub struct Takes {
+    media_types: Vec<String>,
+    /// The most bytes it may have.
+    pub max_bytes: usize,
+}
+
+impl Takes {
+    /// What `contract` says of `upload`.
+    ///
+    /// # Errors
+    /// It says nothing of it.
+    pub fn of(contract: &Value, upload: &str) -> anyhow::Result<Self> {
+        Self::deserialize(&contract["x-member"][upload])
+            .with_context(|| format!("config/member.contract.json has no x-member.{upload}"))
+    }
+
+    /// The media type `file` is by its first bytes, when it is one of these.
+    #[must_use]
+    pub fn media_type(&self, file: &[u8]) -> Option<&'static str> {
+        let known = if file.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            "image/jpeg"
+        } else if file.starts_with(b"\x89PNG\r\n\x1a\n") {
+            "image/png"
+        } else if file.starts_with(b"%PDF-") {
+            "application/pdf"
+        } else if file.starts_with(b"RIFF") && file.get(8..12) == Some(&b"WEBP"[..]) {
+            "image/webp"
+        } else {
+            return None;
+        };
+        self.media_types
+            .iter()
+            .any(|taken| taken == known)
+            .then_some(known)
+    }
+}
 
 /// Where in the bucket a paper is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
