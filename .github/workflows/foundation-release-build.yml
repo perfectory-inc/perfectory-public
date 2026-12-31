@@ -222,7 +222,8 @@ jobs:
           mode: save
 
   # The images as AWS will run them, by the digests just pushed: what a member cannot do on them is not recorded, so not
-  # deployed. A job of its own: the packages it installs never meet the token that writes the images.
+  # deployed. A job of its own: the packages it installs never meet the token that writes the images. A commit whose
+  # branch passed the same flow on the same images (ci.yml aws-images-check) is not walked twice.
   release-flow:
     needs: [plan, aws-images]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'release-flow') }}
@@ -233,15 +234,26 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2 (SHA pin)
         with:
           persist-credentials: false
+      # No answer is not a pass: the images are walked here.
+      - name: Whether this commit's images went through it on the branch
+        id: branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(python3 scripts/ci/ci_wait.py --passed aws-images-check --sha "$GITHUB_SHA")" || passed=false
+          echo "passed=$passed" >>"$GITHUB_OUTPUT"
       - name: Generate the declared artifacts
+        if: steps.branch.outputs.passed != 'true'
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: The images by digest
+        if: steps.branch.outputs.passed != 'true'
         env:
           BUILT: ${{ needs.aws-images.outputs.built }}
         run: |
           jq --arg repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release" \
             '.images | map_values($repository + "@" + .["linux/arm64"])' <<<"$BUILT" >"$RUNNER_TEMP/images.json"
       - uses: ./.github/actions/release-flow
+        if: steps.branch.outputs.passed != 'true'
         with:
           images: ${{ runner.temp }}/images.json
 

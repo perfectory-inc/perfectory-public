@@ -2,6 +2,7 @@
 """Wait for a worker branch's CI, then (optionally) land it on main: the one way every thread waits.
 
   ci_wait.py [--push] [--land] [--branch w/<topic>] [--sha SHA]
+  ci_wait.py --passed <job> [--sha SHA]   true when that job already passed on that very commit, else false
 
 Owner 2026-12-17 (option B): main takes a rebased commit only after the same change passed its CI on the worker
 branch. Each thread wrote its own wait loop, and they failed the same ways: one polled every few seconds and
@@ -96,6 +97,15 @@ def verdict(runs: list[dict]) -> list[str]:
     return [f"{r['name']}: {r.get('conclusion') or r.get('status')}" for r in runs if r.get("conclusion") not in PASSING]
 
 
+def passed(job: str, sha: str) -> bool:
+    """Whether `job` succeeded the last time it ran on exactly `sha`. A skipped run says nothing either way (main's own push
+    leaves one after the branch's pass); no run, one that has not ended and any other conclusion are not a pass."""
+    answer = run("gh", "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs?check_name={job}&filter=all&per_page=100")
+    ran = [each for each in json.loads(answer.stdout)["check_runs"]
+           if each["status"] == "completed" and each["conclusion"] != "skipped"]
+    return bool(ran) and max(ran, key=lambda each: each["completed_at"])["conclusion"] == "success"
+
+
 def wait(branch: str, sha: str) -> list[dict]:
     # A workflow can start after the first list (sqlx-prepare, 2026-12-18), so read again until none is pending.
     while True:
@@ -185,11 +195,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--push", action="store_true", help="push HEAD to the branch first")
     parser.add_argument("--urgent", action="store_true", help="push at once, however long the CI queue is")
     parser.add_argument("--land", action="store_true", help="rebase onto origin/main and push to main after a pass")
+    parser.add_argument("--passed", metavar="JOB", help="print whether JOB already passed on the commit, and wait for nothing")
     parser.add_argument("--pre-push", action="store_true", help="the pre-push hook: refuse a push to main not from --land")
     args = parser.parse_args(argv)
     if args.pre_push:
         return pre_push(sys.stdin.read())
     try:
+        if args.passed:
+            sha = args.sha or run("git", "rev-parse", "HEAD").stdout.strip()
+            print("true" if passed(args.passed, sha) else "false")
+            return 0
         branch = args.branch or run("git", "branch", "--show-current").stdout.strip()
         if not branch.startswith("w/"):
             raise NoAnswer(f"{branch or 'a detached HEAD'} is not a worker branch (w/<topic>)")
