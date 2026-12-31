@@ -8,12 +8,20 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
+import limits from "./generated/talk-limits.json";
 import { forgetUploads, type ReadyPhoto, uploadOnce } from "./photo";
 import { type Typed, useSaysTyping, useTyping } from "./typing";
 
 /** How often an open conversation is asked for what is new, and how often while its news is heard: a stream may be cut unseen. */
 const ASK_MS = 5_000;
 export const HEARD_MS = 60_000;
+
+/** What the member service takes and keeps of a conversation: never written on a screen by hand. */
+export const TALK_LIMITS = limits;
+
+/** Whether who reads a message may take it back now. */
+export const mayUnsend = ({ unsend_until }: { readonly unsend_until: string | null }): boolean =>
+  unsend_until !== null && Date.now() < Date.parse(unsend_until);
 
 /** What is looked at here of a message as the member service writes it. */
 export interface Said {

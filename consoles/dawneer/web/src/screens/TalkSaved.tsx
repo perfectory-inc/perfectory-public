@@ -1,15 +1,12 @@
 /** @jsxImportSource @perfectory/ui */
 import { Button, Dialog, List, ListRow, type MenuProps, MultilineTextField, Result, Stack, Text, TextButton } from "@perfectory/ui";
+import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
 import type { DawneerClient } from "../api/client";
 import { talkRefusal, talkUnread } from "../lib/talk";
 import { Failed } from "../parts/Failed";
-
-/** The most the member service keeps for one person, and the longest of them. */
-const MOST = 20;
-const LONGEST = 1000;
 
 /** What the asker often writes: the menu item that opens the list, and the window to pick from it or change it whole. */
 export function useSaved(
@@ -57,7 +54,7 @@ export function useSaved(
                 <MultilineTextField
                   label={`${at + 1}번째 말`}
                   value={text}
-                  maxLength={LONGEST}
+                  maxLength={TALK_LIMITS.reply}
                   onChange={(to) => setDraft(draft.with(at, to))}
                 />
                 <Text typography="body-small">
@@ -68,7 +65,7 @@ export function useSaved(
               </Stack>
             ))}
             <Stack row wrap gap="8">
-              {draft.length < MOST && (
+              {draft.length < TALK_LIMITS.replies && (
                 <Button size="s" color="neutral" variant="weak" onPress={() => setDraft([...draft, ""])}>
                   하나 더 적기
                 </Button>
