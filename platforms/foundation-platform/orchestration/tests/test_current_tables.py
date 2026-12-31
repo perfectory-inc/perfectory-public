@@ -53,7 +53,7 @@ class WhoIsHeld(unittest.TestCase):
         self.assertEqual(self.held({**behind, "at_head": True}, planned=("build",)), [])
 
     def test_a_writer_two_lanes_before_it_fills_it_too(self):
-        # by_pnu_unit_price_bake reads gold.building_profile, whose build runs before the build it bakes (2026-12-22).
+        # A bake may read a table whose build runs before the build it bakes.
         never = {"empty": False, "built": False, "at_head": False}
         self.assertEqual(current_tables.held_reads({"bake": ["gold.t"]}, {"gold.t": never}, {"gold.t": {"first"}},
                                                    {"first", "build", "bake"}, {"bake": {"build"}, "build": {"first"}}), [])
@@ -64,12 +64,11 @@ class WhoIsHeld(unittest.TestCase):
         self.assertNotIn("gold.administrative_boundary", {each["table"] for each in found["held"]})
 
     def test_the_declared_inputs_of_a_lane_are_read_from_the_catalog(self):
-        # The building profile's rehearsal of 2026-12-22 was held: none of its inputs' current tables was built.
-        lane = "gold_building_profile_versions_build"
+        lane = "gold_parcel_real_transaction_versions_build"
         found = current_tables.check(lambda table: None if table.endswith("__current") else history(), {lane}, {})
         self.assertGreater(found["read"], 5)
         self.assertEqual((found["built"], {each["lane"] for each in found["held"]}), (0, {lane}))
-        self.assertIn("silver.building_register_unit", {each["table"] for each in found["held"]})
+        self.assertIn("silver.building_register_title", {each["table"] for each in found["held"]})
         self.assertIn(lane, collect_lane.lakekeeper_declaration()["lanes"])
 
 

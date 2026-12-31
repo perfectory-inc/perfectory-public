@@ -559,7 +559,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "parcel_boundaries_silver", "parcel_registry", "search_name_index_sync", "silver_unit_official_price_versions_build"],
+      "ledgerless_lanes": ["complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_real_transaction_versions_build", "gold_place_id_versions_build", "gold_search_name_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "parcel_boundaries_silver", "parcel_registry", "search_name_index_sync", "silver_unit_official_price_versions_build"],
       "reason": "What every lane's run at once holds of the database: each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run holds maintenance_connections (its Spark task talks to the catalog, not to this database). max_concurrent_runs in orchestration/deploy/dagster.yaml stays where the worst case of that many runs (the costliest lanes' runs, the maintenance among them) fits within database.max_connections beside database.reserved_connections and every other client at its most (database.connection_budget; orchestration/tests/test_dagster_aws_connection_budget.py holds it). It is 8, below the 12 that fit: 8 lanes at the same moment is what the catalog's authorizer was measured to answer at its size (lakekeeper-prod contract authz.reason), and the most runs seen at once in production were 6 (2026-12-10, 12-16), when this database's CPU averaged 25-31 % of a 20 % baseline. A further run waits in the queue."
     },
     "reason": "Owner approval 2026-11-25: Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest, given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -1011,24 +1011,18 @@
       "abort_incomplete_multipart_days": 1,
       "prefixes": [
         "work/",
-        "serving/parcels/",
-        "serving/buildings/",
-        "serving/unit-prices/",
-        "serving/parcel-edition.json",
-        "serving/closed.json",
-        "control/by-pnu-gate-sample/"
-      ],
-      "prefixes_reason": "What a lane's write_prefixes and read_prefixes name here and not on R2; a tile lane's own is its tiles.work_prefix. Its run role reaches them (infra/aws collect.tf), the credential vendor's pair does not, and collect_lane names the store to it. The by-PNU documents and the tile pieces came here because an upload to R2 is internet egress and every national bake writes them whole, while the doors that read them are in this Region.",
-      "copied_to_r2": [
-        "serving/parcel-edition.json",
         "serving/closed.json"
       ],
-      "copied_to_r2_reason": "The two files every door reads whole. The tiles and the public files are served at Cloudflare, whose Workers read R2: the lane that writes one keeps a copy there (edge_copy.rs), so its pair still reaches it.",
+      "prefixes_reason": "What a lane's write_prefixes and read_prefixes name here and not on R2; a tile lane's own is its tiles.work_prefix. Its run role reaches them (infra/aws collect.tf), the credential vendor's pair does not, and collect_lane names the store to it. The tile pieces came here because an upload to R2 is internet egress and a national bake writes them whole.",
+      "copied_to_r2": [
+        "serving/closed.json"
+      ],
+      "copied_to_r2_reason": "The file every door reads whole. The tiles and the public files are served at Cloudflare, whose Workers read R2: the lane that writes one keeps a copy there (edge_copy.rs), so its pair still reaches it.",
       "expiring_prefix": "work/",
       "expiring_prefix_reason": "The lifecycle expires the handoffs alone (infra/aws work.tf): an object outside work/ is kept until its writer deletes it, as the data API's copy a lane leaves for the task's every start (data_api.copy_prefix). An upload a killed task never completed is aborted everywhere in the bucket.",
       "reason": "W140 (coordinator 2026-12-11, option B, owner approval for the bucket): the handoffs a run passes from one step to the next (a Silver export's parts to its commit) live in this S3 bucket in the account's Region, not in R2. Every byte an AWS task writes to R2 is internet egress (0.126 USD/GB in Seoul): Cloudflare R2 analytics 2026-12-01..11 measured 373 GB of work/ handoffs written to the lakehouse bucket and read back by the same runs. Here they reach S3 through the VPC's gateway endpoint (free, no NAT) and cost only storage while they wait. A lane names a work/<source>/ prefix in its write_prefixes or read_prefixes (a Silver refresh lane's are generated from its source contract's silver_refresh handoff and roles, collect-lane-prefixes.v1.json, SSOT 35); its run role gets that prefix of this bucket (infra/aws collect.tf) and collect_lane gives it FOUNDATION_PLATFORM_WORK_BUCKET and FOUNDATION_PLATFORM_WORK_REGION. expire_days: a handoff matters until its commit and its run's retries end (Dagster's run retries and the next day's run), a week covers both and bounds what a lost run leaves; abort_incomplete_multipart_days: S3's standard clean-up of uploads a killed task never completed. One handoff place for every lane (W138's silver_refresh DuckDB refactor uses it too)."
     },
-    "state_reason": "A by-PNU bake keeps the state it left off at in its state dir, and a task's disk ends with its run. So the state is one R2 object per lane per run: <state_prefix><lane>/aws/<UTC time>-<run id>.tar.gz, written after every run that started its command and never overwritten (append-only); a run reads the newest. A lane with none of its own starts from the newest <state_prefix><lane>/host/ object, which a host copy of the collector wrote after each of its runs until the host retired (W136); with neither, a handoff lane asks its source nothing, and a lane whose handover is none (no host copy ever to wait for) starts from nothing. A handoff collector never starts from empty state: that would ask its whole history again and, for a quota source, spend the day's budget twice. The vendor grants each lane <state_prefix><lane>/ beside its write prefixes, generated from the lane's id, never declared per lane.",
+    "state_reason": "A collector keeps the state it left off at in its state dir, and a task's disk ends with its run. So the state is one R2 object per lane per run: <state_prefix><lane>/aws/<UTC time>-<run id>.tar.gz, written after every run that started its command and never overwritten (append-only); a run reads the newest. A lane with none of its own starts from the newest <state_prefix><lane>/host/ object, which a host copy of the collector wrote after each of its runs until the host retired (W136); with neither, a handoff lane asks its source nothing, and a lane whose handover is none (no host copy ever to wait for) starts from nothing. A handoff collector never starts from empty state: that would ask its whole history again and, for a quota source, spend the day's budget twice. The vendor grants each lane <state_prefix><lane>/ beside its write prefixes, generated from the lane's id, never declared per lane.",
     "step_retry": {"max_retries": 4, "delay_seconds": 60, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"},
     "step_retry_reason": "Every lane's step, a collector's or a load's, is retried by the one Dagster RetryPolicy the lane factory gives every lane asset (lanes.py), its waits growing exponentially with jitter (Dagster's Backoff and Jitter names): about 1, 3, 7 and 15 minutes ((2^n - 1) x delay_seconds), some 26 minutes in all, in the same run, whose task waits meanwhile. That spans the transient failures seen: on 2026-12-09 the catalog's authorization backend answered 503 for 14 minutes, then a table the reconciler had not made yet and a grant not yet in force refused the lineage derive, whose three immediate run retries were spent within four minutes and left the lane stopped until its inputs changed. A step that would only meet the same stop again is not retried: a rule ended it (the outcome stopped: a provider's block or account refusal, every planned API parked until its quota's reset; Failure(allow_retries=False)), or a blocking check failed (the files lacking past their bound; Dagster retries no check failure). Which other failures run again is one classification, by the command's exit code (collect_lane.retried_in_run): the platform's (no command ran, or a signal other than SIGKILL ended it) do; an OOM kill (SIGKILL, collect_lane.OOM_KILLED) never does, since the same size meets the same limit (every step's Failure goes through collect_lane.step_failure or deterministic_failure); a refusal of the inputs (exit 65, the publisher's REFUSED_EXIT_CODE) never does; any other exit of a load does not, since failed_again asks for it at the waiting cron's next tick within the budget, and a collector's does. Dagster's run retries (dagster.yaml run_retries, SSOT item 23) start a failed run again from its failure: a run whose worker died (a Spot reclaim, a lost task), or whose step failed past these attempts in a way a later run may pass; a step that failed deterministically tags its run so they pass over it (collect_lane.deterministic_failure, no_run_retry). A collector's retry resumes from the state the failed attempt saved; a load's step is idempotent (its plan reads the ledger and the table's commits), so a retry adds nothing twice. A load that is not ready does not fail: it waits (waiting_load_cron).",
     "waiting_load": {"every": "15 minutes"},
@@ -1055,8 +1049,6 @@
     "handover_reason": "overlap: the host copy keeps running beside the AWS lane until the AWS lane has passed its own checks (ready and collected) on a run, with no time window (owner 2026-12-02); then the host copy goes off and the job becomes AWS-only, as `none`. Both write Bronze meanwhile and the objects dedupe by content key (a create-only write that meets the same bytes records its ledger row). handoff (a provider quota, so never two copies at once): the AWS lane runs only while its job is off on the host in the same release (orchestration/jobs.v1.json, job_specs.runs_on_host false), so the one switch that turns the host copy off turns the AWS lane on, and its first run starts from the host's last state object. none (no host copy): the lane's job is AWS-only (a definition's `aws_jobs`, no host unit); it starts from its own newest state object, else the host's last one, else (a new source such as the data.go.kr RTMS lane, owner 2026-11-28) from empty state, which is the whole history it is to ask.",
     "tile_lane_actor_id": "e2b75bfe-fc4c-473b-a4c8-3adb2ada579f",
     "tile_lane_actor_id_reason": "The actor every tile lane's build and promotion records (the publisher's OPERATOR_STAFF_ID; a lane is not a person). A fixed id of the AWS tile lanes, declared here once; the host's runs recorded a person's.",
-    "serving_edition_lane": "by_pnu_parcel_bake",
-    "serving_edition_lane_reason": "The lane whose run ends in the switch of the edition every door answers from (config/r2-connections.contract.json serving_edition, the publisher's by_pnu_bake_lane/switch.rs): beside its own folders it writes the edition file, reads the other by-PNU lanes' lists, looks for the data API lanes' records (infra/aws data-api.tf) and reads the map's lists of tiles (collect.tf). Its rollback job alone writes the edition file by hand (by_pnu_rollback.py).",
     "source_secrets": {
       "DATA_GO_KR_SERVICE_KEY": "data-go-kr-service-key",
       "FOUNDATION_PLATFORM_JUSO_APP_KEY": "juso-app-key",
@@ -1160,7 +1152,6 @@
       "load-industrial-complex-canonical": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_CANONICAL_LOAD",
       "load-real-estate-broker-lookup": "FOUNDATION_PLATFORM_REAL_ESTATE_BROKER_LOOKUP",
       "run-administrative-boundary": "FOUNDATION_PLATFORM_ADMIN_BOUNDARY_RELEASE",
-      "run-by-pnu-bake": "FOUNDATION_PLATFORM_BY_PNU_BAKE",
       "run-complex-boundary-release": "FOUNDATION_PLATFORM_COMPLEX_BOUNDARY_RELEASE",
       "run-computed-current-table": "FOUNDATION_PLATFORM_COMPUTED_CURRENT",
       "run-court-auction-silver": "FOUNDATION_PLATFORM_COURT_AUCTION_SILVER",
@@ -1200,135 +1191,6 @@
           "serving/industrial_complex/index/",
           "serving/industrial_complex/profile/"
         ],
-        "read_prefixes": []
-      },
-      "by_pnu_court_auction_bake": {
-        "role": "by-pnu-court-auction-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-court-auction"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/court-auction/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_public_auction_bake": {
-        "role": "by-pnu-public-auction-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-public-auction"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/public-auction/"
-        ],
-        "read_prefixes": []
-      },
-      "gold_court_auction_versions_build": {
-        "role": "gold-parcel-court-auction",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-court-auction-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_public_auction_versions_build": {
-        "role": "gold-parcel-public-auction",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-public-auction-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_panel_versions_build": {
-        "role": "gold-parcel-profile",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-panel-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_building_profile_versions_build": {
-        "role": "gold-building-profile",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-building-profile-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_unit_price_versions_build": {
-        "role": "gold-unit-official-price",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-unit-price-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_ownership_bake": {
-        "role": "by-pnu-parcel-ownership-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-ownership"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/ownership/"
-        ],
-        "read_prefixes": []
-      },
-      "gold_parcel_ownership_versions_build": {
-        "role": "gold-parcel-ownership",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-ownership-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
         "read_prefixes": []
       },
       "gold_parcel_real_transaction_versions_build": {
@@ -1894,174 +1756,6 @@
           }
         }
       },
-      "by_pnu_parcel_building_permits_bake": {
-        "role": "by-pnu-parcel-building-permits-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-building-permits"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/building-permits/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_demolitions_bake": {
-        "role": "by-pnu-parcel-demolitions-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-demolitions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/demolitions/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_real_transaction_bake": {
-        "role": "by-pnu-parcel-real-transaction-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-real-transaction"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/real-transaction/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_factories_bake": {
-        "role": "by-pnu-parcel-factories-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-factories"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/factories/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_energy_bake": {
-        "role": "by-pnu-parcel-energy-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-energy"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/energy/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_register_masters_bake": {
-        "role": "by-pnu-parcel-register-masters-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-register-masters"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/register-masters/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_sub_parcels_bake": {
-        "role": "by-pnu-parcel-sub-parcels-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel-sub-parcels"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/sub-parcels/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_parcel_bake": {
-        "role": "by-pnu-parcel-bake",
-        "command": "run-by-pnu-bake",
-        "size": "xlarge",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "parcel",
-          "COPY_PREFIX": "@config/aws-platform.contract.json#/data_api/copy_prefix",
-          "DATA_API": "@config/aws-platform.contract.json#/data_api/internal/name",
-          "DATA_API_DOMAIN": "@config/aws-platform.contract.json#/dagster/namespace",
-          "DATA_API_PORT": "@config/aws-platform.contract.json#/data_api/service/api_port",
-          "DATA_API_PATH": "@config/aws-platform.contract.json#/data_api/health/path"
-        },
-        "pinned_reads": {
-          "gold.place_number": "Read at the snapshot the parcel Gold's commit records, never at its head: a new place release rebuilds that Gold, and the rebuilt Gold starts the bake."
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/parcels/by-pnu/",
-          "serving/parcels/packs/",
-          "serving/parcel-edition.json"
-        ],
-        "read_prefixes": [
-          "serving/parcels/",
-          "serving/buildings/by-pnu/",
-          "serving/unit-prices/by-pnu/"
-        ]
-      },
-      "by_pnu_building_bake": {
-        "role": "by-pnu-building-bake",
-        "command": "run-by-pnu-bake",
-        "size": "xlarge",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "building"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/buildings/by-pnu/",
-          "serving/buildings/packs/"
-        ],
-        "read_prefixes": []
-      },
-      "by_pnu_unit_price_bake": {
-        "role": "by-pnu-unit-price-bake",
-        "command": "run-by-pnu-bake",
-        "size": "large",
-        "handover": "none",
-        "secrets": [],
-        "environment": {
-          "LANE": "unit-price"
-        },
-        "work_dirs": [],
-        "write_prefixes": [
-          "serving/unit-prices/by-pnu/",
-          "serving/unit-prices/packs/"
-        ],
-        "read_prefixes": [
-          "serving/buildings/by-pnu/"
-        ]
-      },
       "gold_complex_catalog_versions_build": {
         "role": "gold-complex-catalog-versions",
         "command": "run-gold-versions",
@@ -2164,90 +1858,6 @@
           "held": "The run counts alone: the old members' password forms, their social links and whose login is whose are read first, and the members are imported once, right after the login server's database is made anew before launch. Taking this out hands the copies on.",
           "reason": "Once the command has reported the copies (names and counts only), the run hands both databases to the member import task (contract member_import, restored_database.hand_off): their addresses in that task's source secret as one JSON object, the import's state machine started and followed, the secret emptied however it ends, all before the copies are deleted. Only while member_import.active: the import's one switch turns this off with its token and key permissions."
         }
-      },
-      "gold_parcel_building_permits_versions_build": {
-        "role": "gold-parcel-building-permits-versions",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-building-permits-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_demolitions_versions_build": {
-        "role": "gold-parcel-demolitions-versions",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-demolitions-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_factories_versions_build": {
-        "role": "gold-parcel-factories-versions",
-        "command": "run-gold-versions",
-        "size": "large",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-factories-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_energy_versions_build": {
-        "role": "gold-parcel-energy-versions",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-energy-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_register_masters_versions_build": {
-        "role": "gold-parcel-register-masters-versions",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-register-masters-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
-      "gold_parcel_sub_parcels_versions_build": {
-        "role": "gold-parcel-sub-parcels-versions",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-parcel-sub-parcels-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
       },
       "silver_refresh_building_register_units": {
         "role": "silver-building-register-units",
@@ -3654,7 +3264,7 @@
     "acceptance": {
       "sido": "28",
       "max_cost_usd": 0.1,
-      "reason": "Coordinator 2026-12-19: the launch check, once, after every build and bake of the January run: each lane whose command verifies (collect_lane.VERIFYING_COMMANDS: every by-PNU bake, the industrial-complex profile export, and the search sync once the data API serves) run for this one 시도 (launch-run verify_sido), baking and writing nothing, each run failed at the time max_cost_usd allows. code-changed-lanes prices it and january_preview.py shows it after the plan. A lane checks.launch.lanes does not name is launched for it only once approved names the owner's approval, the January approval commit."
+      "reason": "Coordinator 2026-12-19: the launch check, once, after every build and bake of the January run: each lane whose command verifies (collect_lane.VERIFYING_COMMANDS: the industrial-complex profile export) run for this one 시도 (launch-run verify_sido), baking and writing nothing, each run failed at the time max_cost_usd allows. code-changed-lanes prices it and january_preview.py shows it after the plan. A lane checks.launch.lanes does not name is launched for it only once approved names the owner's approval, the January approval commit."
     },
     "launch": {
       "jobs": {
@@ -3676,8 +3286,7 @@
       "jobs_reason": "Jobs no collect lane runs, launched as a whole lane is (launch-run's `lane` is its name; `block` is the block of this contract that holds its size).",
       "whole_per_day": { "succeeded": 1, "rehearsed": 3, "failed": 3, "counted": 3, "reason": "A lane whose whole is several runs says its own number (`per_day`). A run that only counts (`count_only`) receives nothing and has its own number. A rehearsal commits nothing, so `rehearsed` of them may succeed in a day, each within its lane's max_cost_usd. Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
       "files": { "lanes": ["vworld_dataset_sweep", "building_hub_bulk_sweep", "building_register_titles_collect"], "max_cost_usd": 0.05, "range": { "max_cost_usd": 0.15, "reason": "The files a plan added, from the first to the last named, in one run while the lane's sensors stay stopped (coordinator 2026-12-26). Refused until `approved` names the owner's approval of the national run whose total holds it. The names bound what is received, and the ceiling is on the run's time." }, "reason": "One provider file of a collect lane (job files_job, lanes.files_definitions), named by its release, while the lane's sensors are stopped: one file of a dataset whose past was just opened is read before the rest of it is received (coordinator 2026-12-26). No plan runs before it, so nothing else the lane lacks is asked for. The ceiling is on one run, most of it reading the lane's lists." },
-      "prefixes": { "max_cost_usd": 0.1, "reason": "One prefix of any tile bake lane (job prefixes, tile_lane.py), while its sensors are stopped before a national run: the same prefix twice, and the second must answer baked false under the same archive name, else unchanged rows would bake the whole map again (coordinator 2026-12-25). It is no whole lane, so whole_per_day does not count it; it publishes nothing, and the ceiling is on one run (about 26 minutes; the largest 시도 takes 45, so a small one is named). And one 시도 of a by-PNU bake (`prefix`, no job): it bakes that 시도 of a new generation from the Gold served now and publishes nothing, so a lane that never finished here is proven before the national run (coordinator 2026-12-27); the lane's next full bake goes on with the rest under the same program." },
-      "rollback": { "max_cost_usd": 0.1, "reason": "Every by-PNU bake lane's way back (job rollback, orchestration/foundation_dagster/by_pnu_rollback.py): no lane is listed, because an incident may need any of them. It moves the lane's manifest to a state its history holds and bakes nothing, so its time is that of reading manifests; the edition every door answers from goes back the same way, once the data API has the one before open (at most 25 minutes). The ceiling is on one run. A dry run and the rollback after it are the same day's, so whole_per_day does not count them." },
+      "prefixes": { "max_cost_usd": 0.1, "reason": "One prefix of any tile bake lane (job prefixes, tile_lane.py), while its sensors are stopped before a national run: the same prefix twice, and the second must answer baked false under the same archive name, else unchanged rows would bake the whole map again (coordinator 2026-12-25). It is no whole lane, so whole_per_day does not count it; it publishes nothing, and the ceiling is on one run (about 26 minutes; the largest 시도 takes 45, so a small one is named)." },
       "lanes": {
         "admin_tile_bake": {"scope": "whole", "jobs": ["address", "manifest"], "max_cost_usd": 0.02,
           "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.02 USD, 0.1 GB copied; about 0.14 USD a month more storage for the four, approved"},
@@ -3688,9 +3297,7 @@
         "parcel_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.12,
           "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.12 USD (908 s that day, 0.06 at the task's own price), 8.7 GB copied; about 0.14 USD a month more storage for the four, approved"},
         "lineage_stewardship": { "scope": "sido" },
-        "by_pnu_parcel_bake": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-19: one verification of 인천 (verify_sido 28, thread 6), which bakes nothing: a Gold sample held to the served packs and the live hostname, at most 0.10 USD (xlarge, about 28 minutes)" },
         "gold_parcel_marker_versions_build": { "scope": "partition", "max_cost_usd": 0.25, "approved": "owner 2026-12-22 (coordinator): the marker table's first fill, every 시도, at most 1.5 USD in all with what failed runs spent; 인천 (28) first, measured, then the other 시도 one at a time while the national estimate stays within it (thread 1). This table alone: no new version of gold.parcel_boundary, no fill of its current table, nothing downstream" },
-        "gold_parcel_panel_versions_build": { "scope": "partition", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-29: 세종 and 인천, whose lots were renumbered this year, built in one run under the place key once the national run's loads made the current tables they read, and their documents held to those read today before the others are approved; a table with one difference nobody can explain stops (thread 3)" },
         "deals_sync": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-26: the first fill of the deals' files by kind and year (thread 4), under 0.02 USD" },
         "factory_points_sync": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-26: the first fill of the industry map's points (thread 3), under 0.05 USD with the two tables before it" },
         "nearby_facilities_sync": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-18 standing (a small whole lane at most 0.10 USD): the first fill of the facilities' file (thread 4), about 0.01 USD" },
@@ -3708,10 +3315,6 @@
         "industrial_land_sale_notice_silver": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-26: the first load whose tables are published together after their checks (thread 9), and its reads' rows, held three times since 12-16, become one: `rows` with both counts; about 4 minutes" },
         "onbid_public_auction_silver": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-25: one run (thread 9) once the lanes that read the place numbers may run again (thread 3): the eight stored files of 2026-12-16 are read again, the provider is not asked" },
         "court_auction_silver": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-25: one run (thread 9) after a clean onbid run: the documents stored on 2026-12-16 are read again, the provider is not asked" },
-        "gold_court_auction_versions_build": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-28: listed for one run, started only on the coordinator's word: the auction documents built again ahead of the national run (thread 9)" },
-        "gold_public_auction_versions_build": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-28: listed for one run, started only on the coordinator's word: the auction documents built again ahead of the national run (thread 9)" },
-        "by_pnu_court_auction_bake": { "scope": "whole", "bakes": true, "max_cost_usd": 0.03, "approved": "coordinator 2026-12-28: listed for one run, started only on the coordinator's word: the auction documents built again ahead of the national run (thread 9), once their tables are" },
-        "by_pnu_public_auction_bake": { "scope": "whole", "bakes": true, "max_cost_usd": 0.03, "approved": "coordinator 2026-12-28: listed for one run, started only on the coordinator's word: the auction documents built again ahead of the national run (thread 9), once their tables are" },
         "silver_refresh_real_estate_broker_office": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-18 standing (a small whole lane at most 0.10 USD), started only on the coordinator's word: the offices the source gives twice become one row before the national run judges them (thread 9); under a minute" },
         "parcel_number_change_history": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-22: one run with refetch through the one streamed landing of the merged collectors (land_stream, thread 7) before January starts every sensor at once: 20 files, about 10 MB, under 0.001 USD (small)" },
         "registered_factory": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16, 11 times); the file loads lost their fixed row floors since" },
@@ -3743,13 +3346,6 @@
         "gold_administrative_boundary_versions_build": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-23: listed for one run, started only on the coordinator's word: the chain that brings road addresses and former names back to the search (thread 3), at most 0.15 USD for its five runs together: the served boundaries (10,134 rows) and the first fill of their current table" },
         "gold_industrial_complex_boundary_versions_build": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-23: listed for one run, started only on the coordinator's word: the chain that brings road addresses and former names back to the search (thread 3), at most 0.15 USD for its five runs together: the served complex boundaries (1,343 rows) and the first fill of their current table" },
         "gold_parcel_real_transaction_versions_build": { "scope": "partition", "max_cost_usd": 0.8, "approved": "coordinator 2026-12-26 and 12-27: 세종, then 인천, each built to the end and its counts read before the other 시도 are approved; at most 0.80 USD a run, and none before the owner approved the national run (thread 4)" },
-        "gold_parcel_factories_versions_build": { "scope": "partition", "max_cost_usd": 0.06, "approved": "coordinator 2026-12-28: the registered factories built whole once under their place key, every 시도 in one run of at most 0.06 USD, which the tables read from them wait for (thread 3)" },
-        "gold_parcel_building_permits_versions_build": { "scope": "partition", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-28: 세종, then 인천, built to the end under the place key and their documents held to those read today, once the national run's loads made the current tables they read and before its documents are approved (coordinator 2026-12-29); at most 0.10 USD in all, and a table with one difference nobody can explain stops (thread 3)" },
-        "gold_parcel_demolitions_versions_build": { "scope": "partition", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-28: 세종, then 인천, built to the end under the place key and their documents held to those read today, once the national run's loads made the current tables they read and before its documents are approved (coordinator 2026-12-29); at most 0.10 USD in all, and a table with one difference nobody can explain stops (thread 3)" },
-        "gold_parcel_energy_versions_build": { "scope": "partition", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-28: 세종, then 인천, built to the end under the place key and their documents held to those read today, before the parcel editions are registered; at most 0.10 USD in all, and a table with one difference nobody can explain stops (thread 3)" },
-        "gold_parcel_ownership_versions_build": { "scope": "partition", "max_cost_usd": 0.04, "approved": "coordinator 2026-12-28: 세종, then 인천, built to the end under the place key and their documents held to those read today, once the national run's loads made the current tables they read and before its documents are approved (coordinator 2026-12-29); at most 0.10 USD in all, and a table with one difference nobody can explain stops (thread 3)" },
-        "gold_parcel_register_masters_versions_build": { "scope": "partition", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-28: 세종, then 인천, built to the end under the place key and their documents held to those read today, once the national run's loads made the current tables they read and before its documents are approved (coordinator 2026-12-29); at most 0.10 USD in all, and a table with one difference nobody can explain stops (thread 3)" },
-        "gold_parcel_sub_parcels_versions_build": { "scope": "partition", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-28: 세종, then 인천, built to the end under the place key and their documents held to those read today, before the parcel editions are registered; at most 0.10 USD in all, and a table with one difference nobody can explain stops (thread 3)" },
         "gold_factory_industry_versions_build": { "scope": "whole", "jobs": ["job", "rehearsal"], "max_cost_usd": 0.03, "approved": "coordinator 2026-12-26: the data of the industry map (thread 3), at most 0.05 USD in all" },
         "gold_search_name_versions_build": { "scope": "whole", "jobs": ["job", "rehearsal"], "max_cost_usd": 0.04, "approved": "coordinator 2026-12-23: listed for one run, started only on the coordinator's word: the chain that brings road addresses and former names back to the search (thread 3), at most 0.15 USD for its five runs together: the names with the roads, never built nationwide; a run that dies at its size is not started again at a larger one" },
         "silver_refresh_land_individual_price": { "scope": "whole", "max_cost_usd": 0.3, "approved": "coordinator 2026-12-26: the price table with every year, filled some days before the national run and alone: the editions held first, then the older years, as many a run as end within the ceiling" },
@@ -3757,7 +3353,7 @@
         "silver_refresh_juso_road_address": { "scope": "whole", "max_cost_usd": 0.4, "approved": "owner 2026-12-21 (사장 12-21, 12월 500 초과 인지 후 승인): the first fill of the road addresses (silver.juso_road_address) from the 주소 전자지도 editions, which the text search index copies road addresses from; about 0.25 USD at xlarge, then gold_search_name_versions_build and search_name_index_sync for 인천 bring the address search back" },
         "real_estate_broker_lookup_load": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-21: one load filling the broker roster copy's new columns (representative, address, place) before the freeze (thread 4): the old members' import and broker verification read it" }
       },
-      "reason": "Coordinator 2026-12-18: a run the owner or the coordinator approved starts without the owner's SSO, from perfectory-ops' prod-check (check launch-run) through the check task, which reaches the Dagster webserver already; the role the private repository assumes gains nothing (it starts the launcher as before). Every lane a person may launch is here, with its scope. `sido`: until January an AWS run a person starts covers one 시도 (owner 2026-12-17), so a lane is one only when its command narrows to the 시도 its run config names (sido_partitions.RunScope, as <env_prefix>_SIDO): the 법정동 pairing's parcels phase (lineage_stewardship_lane.rs), the place link build (place_link_versions_build.rs) and the text search index (search_name_index_sync.rs); any other lane ignores the setting and would run the whole country, and test_aws_prod_check reads each sido lane's command for the setting. `partition`: a lane partitioned by 시도 (collect_lane.cut_into_sido) runs the one partition its run names (dagster/partition), or with `last_sido` every one from `sido` to it in one run, which reads the nation once, at the entry's approved cost. `whole`: a small lane whose whole run the coordinator or the owner approved at a cost (`max_cost_usd`, on-demand Fargate at its size class, checks.code_changed; `approved`: who, when, why). Its run is failed when that cost is spent (dagster/max_runtime), never retried, and launched from here once a day at most. `bakes`: a by-PNU bake a person may start whole, which publishes a new generation; any other starts by its inputs, or here to verify."
+      "reason": "Coordinator 2026-12-18: a run the owner or the coordinator approved starts without the owner's SSO, from perfectory-ops' prod-check (check launch-run) through the check task, which reaches the Dagster webserver already; the role the private repository assumes gains nothing (it starts the launcher as before). Every lane a person may launch is here, with its scope. `sido`: until January an AWS run a person starts covers one 시도 (owner 2026-12-17), so a lane is one only when its command narrows to the 시도 its run config names (sido_partitions.RunScope, as <env_prefix>_SIDO): the 법정동 pairing's parcels phase (lineage_stewardship_lane.rs), the place link build (place_link_versions_build.rs) and the text search index (search_name_index_sync.rs); any other lane ignores the setting and would run the whole country, and test_aws_prod_check reads each sido lane's command for the setting. `partition`: a lane partitioned by 시도 (collect_lane.cut_into_sido) runs the one partition its run names (dagster/partition), or with `last_sido` every one from `sido` to it in one run, which reads the nation once, at the entry's approved cost. `whole`: a small lane whose whole run the coordinator or the owner approved at a cost (`max_cost_usd`, on-demand Fargate at its size class, checks.code_changed; `approved`: who, when, why). Its run is failed when that cost is spent (dagster/max_runtime), never retried, and launched from here once a day at most."
     },
     "catalog_principal": "checker",
     "r2_list": {
@@ -3810,8 +3406,8 @@
     "engine_key_source": "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY",
     "tunnel": "perfectory-data-api",
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
-    "internal": {"name": "data-api", "callers": ["listing_api", "member_api", "runs"]},
-    "internal_reason": "As listing_api.internal: the listing API asks which place each parcel of a listing is, and the run of collect.serving_edition_lane asks every task whether it has the next edition open (`runs`, the group a Dagster run carries).",
+    "internal": {"name": "data-api", "callers": ["listing_api", "member_api"]},
+    "internal_reason": "As listing_api.internal: the listing API asks which place each parcel of a listing is.",
     "hostname": "data-api.perfectory.io",
     "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain, behind Cloudflare Access: staff (the console's policy) and the API edge Worker (api_edge, its Access service token) alone reach it. The public reaches the data API through the edge (api.perfectory.io) only, as the listing API, and partners' keys are checked there (config/api-keys.contract.json).",
     "reason": "The domain-1 data API is one always-on task of four containers: its init (the code location's foundation-outbox-publisher init-search-serving, once: it takes the copy and the names' snapshot index_lane left under copy_prefix), Meilisearch (engine_image, pinned and mirrored like every image AWS runs, on engine_port of the loopback, started from that snapshot; an engine release the lane has not run yet starts from the release before's, which it moves to its own as it imports it), foundation-data-api on api_port and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret). Meilisearch's master key is the source slot engine_key_source (collect.source_secrets), made by infra/aws data-api.tf (no one puts it) and read by the task's execution role (the init) and the Dagster lane's role alone; the service gets the search-only key from the init. The task reads no catalog. Nothing comes in to the task but by the tunnel."

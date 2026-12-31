@@ -146,7 +146,6 @@ mod tests {
             pins: BTreeMap::new(),
             code_version: "c".to_owned(),
             served_edition: "e".to_owned(),
-            editions: BTreeMap::new(),
         };
         let mut states = PartitionStates::default();
         for (sido, rows) in sidos {

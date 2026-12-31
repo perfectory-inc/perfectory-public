@@ -1,13 +1,10 @@
-"""A serving run that left the service behind its Gold is judged by one check every lane carries
-(orchestration/foundation_dagster/findings.py, W134, coordinator 2026-12-10).
+"""What a lane's command found out about its own run is judged by one check every lane of that command carries
+(orchestration/foundation_dagster/findings.py).
 
 In process with Dagster 1.13 (skipped where Dagster is not installed): an asset carrying the check reports, run after
 run, the `findings` its command would put in its outcome's summary; what the check judged is read back.
-- a run that reports no Gold head judges it not;
-- served_current warns when a serving run ended with the served packs reflecting another snapshot than the Gold head it
-  read, none included (a lane not cut over);
-- heads_warm warns when a bake that published packs left some of their heads unread by the live hostname, and judges
-  nothing of a run that published none;
+- a run that reports none judges it not;
+- served_matches_gold warns when a verified 시도's served sample differs from its Gold;
 - base_pins_held warns when a versions build's inputs no longer held a pin its base recorded, and passes when it lost none.
 Snapshots here are made up.
 """
@@ -26,7 +23,7 @@ except ImportError:  # pragma: no cover - the default runner has no Dagster
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
-class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
+class ACheckJudgesWhatARunFound(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location("aws_findings", AWS / "findings.py")
@@ -36,74 +33,21 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
     def setUp(self):
         self.instance = dagster.DagsterInstance.ephemeral()
         self.addCleanup(self.instance.dispose)
-        self.key = dagster.AssetKey(["collect", "x_bake"])
+        self.key = dagster.AssetKey(["collect", "x_export"])
         self.reported = {}
-        findings, key, reported = self.findings, self.key, self.reported
 
-        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.specs(key, findings.COMMAND))
-        def lane():
-            yield dagster.MaterializeResult(asset_key=key)
-            yield from findings.results(key, reported.get("summary"))
-
-        self.lane = lane
-
-    def judged(self, found, lane=None, check=None):
-        """(passed, severity) of the check (the one judged, or `check`) of one run whose summary reports `found`."""
+    def judged(self, found, lane):
+        """(passed, severity) of the check of one run of `lane` whose summary reports `found`."""
         self.reported["summary"] = {self.findings.SUMMARY_KEY: found}
-        result = dagster.materialize([lane or self.lane], instance=self.instance, raise_on_error=False)
+        result = dagster.materialize([lane], instance=self.instance, raise_on_error=False)
         [verdict] = [event.asset_check_evaluation_data for event in result.all_events
-                     if event.event_type_value == "ASSET_CHECK_EVALUATION"
-                     and check in (None, event.asset_check_evaluation_data.check_name)]
+                     if event.event_type_value == "ASSET_CHECK_EVALUATION"]
         return verdict.passed, verdict.severity.value
 
-    def test_a_run_that_reports_no_gold_head_judges_it_not(self):
+    def test_a_run_that_reports_no_finding_judges_none(self):
         self.assertEqual(self.findings.results(self.key, None), [])
         self.assertEqual(self.findings.results(self.key, {"rows": 3}), [])
         self.assertEqual(self.findings.results(self.key, {self.findings.SUMMARY_KEY: {}}), [], "a run that serves nothing")
-
-    def test_a_serving_run_that_left_the_served_packs_behind_its_gold_head_warns(self):
-        self.assertEqual(self.judged({"gold_snapshot": "900", "served_snapshot": "900"}), (True, "WARN"))
-        self.assertEqual(self.judged({"gold_snapshot": "901", "served_snapshot": "900"}), (False, "WARN"))
-        self.assertEqual(self.judged({"gold_snapshot": "901"}), (False, "WARN"), "not cut over: none served")
-
-    def test_a_bake_that_left_published_pack_heads_cold_warns(self):
-        warm = self.findings.HEADS_WARM
-        self.assertEqual(self.judged({"heads_warmed": 19000, "heads_unwarmed": 0}), (True, "WARN"))
-        self.assertEqual(self.judged({"gold_snapshot": "900", "served_snapshot": "900", "heads_warmed": 18990,
-                                      "heads_unwarmed": 10}, check=warm), (False, "WARN"))
-        [result] = self.findings.results(self.key, {self.findings.SUMMARY_KEY: {"heads_warmed": 3, "heads_unwarmed": 1}})
-        self.assertEqual((result.metadata["warmed"].value, result.metadata["not warmed"].value), (3, 1))
-
-    def test_a_takeover_s_first_sido_blocks_unless_it_baked_documents_and_withheld_none(self):
-        # W129, owner 2026-12-16: the lane bakes one 시도 alone first, and nothing is served yet.
-        findings, key = self.findings, self.key
-        [spec] = [spec for spec in findings.specs(key, findings.COMMAND) if spec.name == findings.FIRST_SIDO_HELD]
-        self.assertTrue(spec.blocking)
-        first = {"prefixes": ["99"], "shards": 1, "documents": 120, "withheld": 0, "held": True}
-        [result] = findings.results(key, {findings.SUMMARY_KEY: {"first_sido": first}})
-        self.assertEqual((result.check_name, result.passed, result.severity.value), (findings.FIRST_SIDO_HELD, True, "ERROR"))
-        self.assertEqual((result.metadata["prefixes"].value, result.metadata["documents"].value), ("99", 120))
-        [refused] = findings.results(key, {findings.SUMMARY_KEY: {"first_sido": {**first, "withheld": 2, "held": False}}})
-        self.assertFalse(refused.passed)
-        self.assertEqual(findings.results(key, {findings.SUMMARY_KEY: {"heads_warmed": 0, "heads_unwarmed": 0}})[0].check_name,
-                         findings.HEADS_WARM, "a run that is no first 시도 judges it not")
-
-    def test_a_takeover_whose_first_sido_fails_ends_its_run_failed_and_one_that_holds_ends_it_done(self):
-        # An approved plan asks a lane once: a run that published nothing must not count as done.
-        findings, key, reported = self.findings, self.key, self.reported
-        judged = [spec for spec in findings.specs(key, findings.COMMAND) if spec.name == findings.FIRST_SIDO_HELD]
-
-        @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=judged)
-        def takeover():
-            yield dagster.MaterializeResult(asset_key=key)
-            yield from findings.results(key, reported["summary"])
-
-        first = {"prefixes": ["99"], "shards": 1, "documents": 120, "withheld": 0, "held": True}
-        for found, ended in ((first, True), ({**first, "withheld": 2, "held": False}, False),
-                             ({**first, "documents": 0, "held": False}, False)):
-            reported["summary"] = {findings.SUMMARY_KEY: {"first_sido": found}}
-            result = dagster.materialize([takeover], instance=self.instance, raise_on_error=False)
-            self.assertIs(result.success, ended, found)
 
     def test_a_load_that_left_a_file_out_ends_failed_with_its_tables_materialized(self):
         # Coordinator 2026-12-22: one bad file stopped every file of its lane.
@@ -209,10 +153,8 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
             **verified, "live_drifted": 1, "differing": ["9999900000100000000"], "held": False}}})
         self.assertFalse(refused.passed)
         self.assertEqual(refused.metadata["differing"].value, "9999900000100000000")
-        self.assertEqual(self.judged({"heads_warmed": 0, "heads_unwarmed": 0}), (True, "WARN"),
-                         "a run that names no 시도 judges it not")
-        self.assertEqual([spec.name for spec in self.findings.specs(dagster.AssetKey(["x"]), self.findings.PROFILE_COMMAND)],
-                         [self.findings.SERVED_MATCHES_GOLD], "the profile export verifies a 시도 too, and reports no other")
+        for command in findings.VERIFYING_COMMANDS:
+            self.assertEqual([spec.name for spec in findings.specs(key, command)], [findings.SERVED_MATCHES_GOLD])
 
     def test_a_versions_build_whose_inputs_lost_its_base_pins_warns(self):
         findings, key, reported = self.findings, dagster.AssetKey(["iceberg", "gold", "x"]), self.reported

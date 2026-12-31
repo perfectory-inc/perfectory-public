@@ -288,19 +288,6 @@ type Grant = (String, String);
 /// of `select` or `write` (the canary's `lake-describe-only`).
 const WAREHOUSE_GRANT: &str = "describe";
 
-/// The Lakekeeper grant a declared privilege is: `select` and `write` are Lakekeeper's own; `pin`, a
-/// table a lane tags but does not load (a by-PNU bake pins the Gold snapshot it serves), is `write`,
-/// because a tag is a table commit and Lakekeeper has no narrower grant that commits (select < write
-/// < modify). The declaration keeps `pin` apart so that what reads its `write` as "the lane that
-/// loads the table" (the AWS Dagster code) does not take a bake for a load.
-fn lakekeeper_grant(privilege: &str) -> &str {
-    if privilege == "pin" {
-        "write"
-    } else {
-        privilege
-    }
-}
-
 /// The table properties every declared table holds.
 ///
 /// `lakehouse-maintenance.contract.json` `aws.table_properties`: the retention Iceberg's
@@ -432,8 +419,8 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
     for (lane, grants) in &declaration.lanes {
         for (privilege, tables) in grants {
             ensure!(
-                matches!(privilege.as_str(), "select" | "write" | "pin"),
-                "{lane}: a lane holds select, write or pin, not {privilege}"
+                matches!(privilege.as_str(), "select" | "write"),
+                "{lane}: a lane holds select or write, not {privilege}"
             );
             for table in tables {
                 ensure!(
@@ -455,7 +442,7 @@ fn declared_grants(declaration: &Declaration, table: &str) -> BTreeSet<Grant> {
             grants
                 .iter()
                 .filter(|(_, tables)| tables.iter().any(|name| name == table))
-                .map(move |(privilege, _)| (lakekeeper_grant(privilege).to_owned(), lane.clone()))
+                .map(move |(privilege, _)| (privilege.clone(), lane.clone()))
         })
         .collect()
 }

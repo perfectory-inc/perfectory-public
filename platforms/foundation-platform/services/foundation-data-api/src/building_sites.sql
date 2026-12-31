@@ -1,6 +1,6 @@
 -- The land of each building register: its 대지 and the 부속지번 the register names, each parcel once, and their area.
--- The one definition: the data API runs it for one parcel over the served documents, and the lane that writes the
--- value into a document runs it over the tables. It reads, all with today's PNUs (areas as DECIMAL, so a sum is exact):
+-- The rule of the land document's section (`datasets/parcel/building_sites`), for one parcel over the documents served
+-- before it. It reads, all with today's PNUs (areas as DECIMAL, so a sum is exact):
 --   site_links(mgmt_key, register_kind_name, site_pnu, attached_pnu)  one row a 부속지번; no PNU where none is written
 --   site_cut(site_pnu)                    parcels whose links were not all read
 --   site_lots(pnu, live, registry_gone, area_m2)

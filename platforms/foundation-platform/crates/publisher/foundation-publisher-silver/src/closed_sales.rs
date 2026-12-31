@@ -15,11 +15,13 @@ use lakehouse_domain::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    duckdb_parquet_stage::literal,
-    held_sales::{CASE, COURT, ONBID},
-    legal_dong_code_change_stage::former_codes_sql,
-};
+use crate::{duckdb_parquet_stage::literal, legal_dong_code_change_stage::former_codes_sql};
+
+/// The lanes whose documents hold sales.
+pub(crate) const COURT: &str = "parcel-court-auction";
+pub(crate) const ONBID: &str = "parcel-public-auction";
+/// A case as one value: two courts may number a case alike.
+const CASE: &str = "court_office_code || '/' || case_no";
 
 /// A sale, as a person or a table names it.
 #[derive(Clone, Debug, Serialize)]

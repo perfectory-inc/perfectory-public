@@ -10,8 +10,7 @@ so a sensor that stopped shows by its age: the screen then says it could not che
 Of a source, the first that holds: failed (its collector or a load of its files failed past its retries, or a check of
 them did), late (nothing new for longer than its release allows; its daily check did not run; its files wait unread for
 a day), paused, unjudged (a sensor that started over and has not read this yet), ok. A lateness that began under the
-pause is the pause's. A pause hides no failure. A lane a person rolled back is paused, with that person's reason: the
-screen's alone, never an alarm's. A source nothing collects is not_collected, with the catalog's reason.
+pause is the pause's. A pause hides no failure. A source nothing collects is not_collected, with the catalog's reason.
 """
 
 import datetime
@@ -39,18 +38,18 @@ UNOWNED, NO_LANE = "맡은 작업이 없는 자료", "늦었는지 보는 규칙
 NOT_YET = "아직 확인하지 않았습니다."
 RELEASES = {"continuous": "수시", "daily": "매일", "monthly": "매달", "bimonthly": "두 달마다", "quarterly": "석 달마다",
             "yearly": "해마다", "irregular": "정해지지 않음"}
-# Where a person sees what the pipeline graph's last nodes serve; a pack of a parcel's section is named by its own title.
+# Where a person sees what the pipeline graph's last nodes serve; a section of the land document says it by its own title.
 SCREENS = {"profile-gateway": "산업단지 화면", "tile-runtime-manifest": "지도", "search-name-index": "검색",
-           "serving-real-estate-broker-lookup": "중개사 가입 확인", "serving-unit-official-price": "세대 공시가격"}
+           "serving-real-estate-broker-lookup": "중개사 가입 확인"}
+SECTION = "parcel-section-"
 # The tables every other one matches its places, parcels and codes with: what they feed is not what a source shows.
 MATCHED = ("gold-place-link", "gold-place-id-bridge", "serving-lineage-stewardship", "silver-parcel-lineage",
            "silver-legal-dong-code-change", "silver-legal-dong-code-current", "silver-sigungu-crosswalk")
 MATCHING = "주소·지번 맞추기"
-PACK = " by-PNU 묶음 파일"
 # What the pipeline graph's titles add for its own readers (which table, file or program), no word of an owner's.
-GRAPH_WORDS = re.compile(r"\s*(by-PNU 묶음 파일|by-PNU 표|\((판을 쌓는 표|Meilisearch|데이터 API|패널용)\)|서빙본|스냅숏)")
+GRAPH_WORDS = re.compile(r"\s*(\((판을 쌓는 표|Meilisearch|데이터 API|패널용)\)|서빙본|스냅숏)")
 # One lane gathers a thing and another puts it on the screen: the name says which.
-DOES = {"run-by-pnu-bake": " 화면에 싣기", "run-gold-versions": " 모으기"}
+DOES = {"run-gold-versions": " 모으기"}
 # The lanes that write no node of the graph, or whose nodes it names in its own words alone.
 NAMES = {"gongzzang_member_import": "옛 공짱 회원 옮기기", "gongzzang_listing_import": "옛 공짱 매물 옮기기",
          "industrial_complex_edge_export": "산업단지 화면에 싣기", "map_edit_ledger": "지도에서 고친 기록 모으기",
@@ -113,8 +112,7 @@ def screens():
             if node not in reached:
                 reached.add(node)
                 ahead += [edge["to"] for edge in following.get(node, []) if node not in MATCHED]
-        shown = {SCREENS.get(node) or nodes[node]["title"].removesuffix(PACK) for node in reached
-                 if node in SCREENS or nodes[node]["title"].endswith(PACK)}
+        shown = {SCREENS.get(node) or nodes[node]["title"] for node in reached if node in SCREENS or node.startswith(SECTION)}
         found[slug] = sorted(shown) or ([MATCHING] if reached & {*MATCHED[3:]} else [])
     return found
 
@@ -158,7 +156,7 @@ def of_the_pause(lane, since, paused):
 
 def lane_states(facts, lanes, paused):
     """{lane: (state, why)}. `facts`: `failed` {lane: run id}, `check_failed` {check: lane}, `stale` {lane: since},
-    `behind` {lane: since, of those a day behind}, `held` {lane: why a rollback holds it, a person's words}, `unread` the loads not judged yet."""
+    `behind` {lane: since, of those a day behind}, `unread` the loads not judged yet."""
     states = {}
     for name, lane in lanes.items():
         load = bool(slugs(lane, "read_prefixes")) and collect_lane.started_by_inputs(lane)
@@ -167,8 +165,6 @@ def lane_states(facts, lanes, paused):
         late = [text for since, text in late if since is not None and not of_the_pause(lane, since, paused)]
         if name in facts["failed"] or name in facts["check_failed"].values():
             states[name] = FAILED, why
-        elif name in facts["held"]:
-            states[name] = PAUSED, facts["held"][name]
         elif late:
             states[name] = LATE, late[0]
         elif paused is not None and not lane.get("management"):
@@ -191,7 +187,7 @@ def refused(facts, name):
 
 def judge(facts, platform, catalog=None):
     """{"paused": the pause's sentence or None, "sources": {slug: name, cadence, screens, newest_at, as_of, state, why, lane}, "steps": the lanes past the sources'
-    own that failed, are late or that a rollback holds, and what a rule holds and no lane makes, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
+    own that failed or are late, and what a rule holds and no lane makes, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
     {check: (run id, names)}, `unowned` the assets of a rule and no lane, `silent`, the sources past their release, and `delivered` {slug: newest_at, as_of},
     as the last read of the Bronze ledger found them, source_delivery.py)."""
     lanes, paused = platform["collect"]["lanes"], pause(platform)
@@ -226,7 +222,7 @@ def judge(facts, platform, catalog=None):
         sources[slug] = {**about, "state": state, "why": why, "lane": name}
     shown = set(writers.values()) | {name for names in readers.values() for name in names}
     steps = [{"name": title(name), "state": state, "why": why, "lane": name}
-             for name, (state, why) in sorted(states.items()) if name not in shown and (state in (FAILED, LATE) or name in facts["held"])]
+             for name, (state, why) in sorted(states.items()) if name not in shown and state in (FAILED, LATE)]
     steps += [{"name": UNOWNED, "state": UNJUDGED, "why": NO_LANE, "lane": asset} for asset in sorted(facts["unowned"])]
     datasets = {}
     for name, nodes in made_by()[1].items():

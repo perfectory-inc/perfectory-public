@@ -99,6 +99,7 @@ pub use factory_industry::GOLD_FACTORY_INDUSTRY;
 pub use gold_versions_table::{
     gold_versions_table, GOLD_VERSIONS_DIGEST_COLUMN, GOLD_VERSIONS_PNU_PARTITION,
     GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN, PLACE_ID_COLUMN, PLACE_UNIT_COLUMN,
+    PLACE_UNIT_DIGITS,
 };
 pub use housing_permit_basis_outline::SILVER_HOUSING_PERMIT_BASIS_OUTLINE;
 pub use hub_lane_family::{

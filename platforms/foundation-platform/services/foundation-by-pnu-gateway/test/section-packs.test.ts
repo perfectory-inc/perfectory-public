@@ -7,10 +7,8 @@ import { findEntry, parseHead, parseSectionPacks, placeKey } from "../src/packs"
 import { startGateway } from "./miniflare";
 import { putPlaces } from "./places";
 
-// The golden packs and documents are written by the publisher's own tests
-// (`foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/tests.rs`), so
-// this reader and that writer are held to one set of bytes. PNUs and snapshot ids sit in the
-// repository-reserved synthetic namespaces (`tools/semgrep/rules/public-repository-safety.yml`).
+// The golden packs and documents are the bytes the served packs were written in; their writer is gone. PNUs and
+// snapshot ids sit in the repository-reserved synthetic namespaces (`tools/semgrep/rules/public-repository-safety.yml`).
 const PNU_A = "9999900000100000000";
 const PNU_B = "9999900000100010000";
 const UNKNOWN_IN_DONG = "9999900000100020000";

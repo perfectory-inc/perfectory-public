@@ -123,7 +123,7 @@ fn a_request_holds_at_most_a_hundred_grants() {
     assert!(grant_requests("deletes", &[]).is_empty());
 }
 
-/// Gold, which the serving bakes pin, is protected (W142b, coordinator 2026-12-16); Silver is not, and
+/// Gold, which the product serves, is protected (W142b, coordinator 2026-12-16); Silver is not, and
 /// a protected namespace the warehouse does not declare is refused before anything is made.
 #[test]
 fn only_the_tables_of_a_protected_namespace_are_protected() -> anyhow::Result<()> {
@@ -244,27 +244,6 @@ fn many_principals_grants_are_taken_back_at_once() {
     let (take, leave) = taken_back(DriftMode::Fail, (0..9).map(on).collect());
     assert_eq!(take.iter().map(|on| on.grants.len()).sum::<usize>(), 9);
     assert!(leave.iter().all(|on| on.grants.is_empty()));
-}
-
-/// A pin is granted as Lakekeeper's `write` (2026-12-10: six by-PNU bakes holding select alone were
-/// refused 403 on the tag that pins the Gold they serve), so a live write is no drift.
-#[test]
-fn a_pin_is_a_lakekeeper_write() -> anyhow::Result<()> {
-    let declared = declaration(
-        &[TABLE.as_str()],
-        json!({LANE: {"select": [TABLE], "pin": [TABLE]}}),
-    )?;
-    assert!(validate(&declared).is_ok());
-    let grants = declared_grants(&declared, TABLE.as_str());
-    let expected: BTreeSet<Grant> = [
-        ("select".to_owned(), LANE.to_owned()),
-        ("write".to_owned(), LANE.to_owned()),
-    ]
-    .into();
-    assert_eq!(grants, expected);
-    let (missing, revoke, extra) = grant_changes(&expected, &grants, &declared);
-    assert!(missing.is_empty() && revoke.is_empty() && extra.is_empty());
-    Ok(())
 }
 
 #[test]

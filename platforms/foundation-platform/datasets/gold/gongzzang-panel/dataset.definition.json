@@ -53,33 +53,6 @@
       ]
     },
     {
-      "from": "building-by-pnu-section-packs",
-      "to": "gongzzang-panel",
-      "relation": "serves",
-      "status": "implemented",
-      "via": [
-        "products/gongzzang/apps/web/lib/api/building-edge.ts"
-      ]
-    },
-    {
-      "from": "unit-price-by-pnu-section-packs",
-      "to": "gongzzang-panel",
-      "relation": "serves",
-      "status": "implemented",
-      "via": [
-        "products/gongzzang/apps/web/features/parcel/facts/buildings/unit-price.ts"
-      ]
-    },
-    {
-      "from": "parcel-by-pnu-section-packs",
-      "to": "gongzzang-panel",
-      "relation": "serves",
-      "status": "implemented",
-      "via": [
-        "products/gongzzang/apps/web/lib/api/parcels.ts"
-      ]
-    },
-    {
       "from": "gold-place-id-registry",
       "to": "gongzzang-panel",
       "relation": "feeds",

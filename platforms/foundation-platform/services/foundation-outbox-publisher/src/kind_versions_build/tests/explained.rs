@@ -119,13 +119,11 @@ async fn a_rule_that_moved_explains_one_build_and_not_the_next() -> anyhow::Resu
         let explanations = Explanations::read(&catalog, ("code", &now), built_before).await?;
         let verdict = |built_under: &str| {
             judge(
-                "gold.parcel_factory",
+                "gold.parcel_real_transaction",
                 Some("99"),
                 (100, 100, 90),
                 0.01,
-                None,
-                || Ok(explanations.since(built_under, &before)),
-                || Ok(0),
+                explanations.since(built_under, &before),
             )
         };
         let found = verdict("code")?;

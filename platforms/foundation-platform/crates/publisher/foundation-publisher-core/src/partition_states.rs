@@ -1,13 +1,11 @@
 //! The 시도 states a Gold table of appended row versions that commits a 시도 at a time records on
-//! every commit, and the head a reader of the whole table may pin (decision
-//! 2-7). One part for the table's writer (the publisher's kind driver) and its readers (the by-PNU
-//! bake), so the two read one property one way.
+//! every commit. One part for the table's writer (the publisher's kind driver) and what follows it
+//! (its current table, the publication of a rebuild), so they read one property one way.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Context;
-use chrono::NaiveDate;
-use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
+use lakehouse_infrastructure::IcebergSnapshotSummary;
 
 /// The table's commit number.
 pub const VERSION_SEQ_PROPERTY: &str = "foundation.version-seq";
@@ -25,10 +23,6 @@ pub struct BuiltFrom {
     pub pins: BTreeMap<String, i64>,
     pub code_version: String,
     pub served_edition: String,
-    /// The day of the edition each input held at its pin, where its loads record one
-    /// (`source_editions`), or the day a table that follows a list was last collected.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub editions: BTreeMap<String, NaiveDate>,
 }
 
 /// One 시도 at the head: the version it was built at and its current rows.
@@ -74,19 +68,6 @@ pub struct PartitionStates {
 }
 
 impl PartitionStates {
-    /// Whether every 시도 the recording run set out to build stands at `version`, so a run at
-    /// `version` has nothing to do without reading its inputs. Not when the states name no 시도
-    /// owed: what a run that died left behind is found only by reading the inputs.
-    #[must_use]
-    pub fn finished_at(&self, version: &str) -> bool {
-        !self.owed.is_empty()
-            && self.owed.iter().all(|sido| {
-                self.sidos
-                    .get(sido)
-                    .is_some_and(|state| state.version == version)
-            })
-    }
-
     /// The states the base commit of `history` (`main`'s lineage, newest first) records; none for a
     /// table with no commit, or one whose commits were all of the whole table.
     ///
@@ -170,35 +151,6 @@ impl PartitionStates {
             .collect()
     }
 
-    /// The day the whole table reflects each `silver` dataset it was built from through: the oldest
-    /// edition over the 시도, `None` when one of them was built from an edition nobody recorded.
-    ///
-    /// A 시도 none of whose rows changed is recorded at its new inputs as any other, so it holds no
-    /// dataset at an old day.
-    #[must_use]
-    pub fn reflected_editions(&self) -> BTreeMap<String, Option<NaiveDate>> {
-        let inputs: BTreeSet<&String> = self
-            .versions
-            .values()
-            .flat_map(|from| from.pins.keys())
-            .collect();
-        inputs
-            .into_iter()
-            .filter_map(|input| {
-                let dataset = input.strip_prefix("silver.")?;
-                let days: Option<Vec<NaiveDate>> = self
-                    .versions
-                    .values()
-                    .map(|from| from.editions.get(input).copied())
-                    .collect();
-                Some((
-                    dataset.to_owned(),
-                    days.and_then(|days| days.into_iter().min()),
-                ))
-            })
-            .collect()
-    }
-
     /// The property's text.
     ///
     /// # Errors
@@ -206,70 +158,6 @@ impl PartitionStates {
     pub fn property(&self) -> anyhow::Result<String> {
         Ok(serde_json::to_string(self)?)
     }
-}
-
-/// The newest snapshot of `history` (`main`'s lineage, newest first) a reader of the whole table
-/// may pin: one whose newest commit of the table records no 시도 states
-/// (a commit of the whole table) or states that are [settled](PartitionStates::settled). The
-/// snapshots after a commit that is not settled are skipped with it: they hold its rows. `None` when
-/// the history holds none: no snapshot, or every one a run left part way.
-///
-/// A compaction is never the one pinned (`lakehouse_infrastructure::data_head`): it changes no row,
-/// so pinning it would move the reader's pin and rebuild what it built.
-///
-/// # Errors
-/// Returns an error when a commit's states are not the states' JSON.
-pub fn settled_snapshot(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Option<i64>> {
-    if history.iter().all(|snapshot| !snapshot.changes_rows()) {
-        return Ok(
-            lakehouse_infrastructure::data_head(history).map(|snapshot| snapshot.snapshot_id)
-        );
-    }
-    let mut candidate = None;
-    for snapshot in history.iter().filter(|snapshot| snapshot.changes_rows()) {
-        let first = *candidate.get_or_insert(snapshot.snapshot_id);
-        if !snapshot.summary.contains_key(VERSION_SEQ_PROPERTY) {
-            continue;
-        }
-        let settled = match snapshot.summary.get(PARTITION_STATE_PROPERTY) {
-            None => true,
-            Some(text) => serde_json::from_str::<PartitionStates>(text)
-                .with_context(|| format!("{PARTITION_STATE_PROPERTY} is not the 시도 states"))?
-                .settled(),
-        };
-        if settled {
-            return Ok(Some(first));
-        }
-        candidate = None;
-    }
-    Ok(candidate)
-}
-
-/// [`settled_snapshot`] of `table` as the catalog holds it: `None` for a missing table or one with
-/// no snapshot.
-///
-/// # Errors
-/// Returns an error when the catalog cannot be read, a commit's states are not their JSON, a rebuild
-/// of the table is not published ([`IcebergRestCatalog::load_input_pin`]), or the table has snapshots
-/// and none of them is settled: a reader then waits for the run that commits the rest, rather than
-/// pin a head of two code versions or editions.
-pub async fn settled_head(
-    catalog: &IcebergRestCatalog,
-    table: lakehouse_domain::TableName,
-) -> anyhow::Result<Option<i64>> {
-    catalog.load_input_pin(table).await?;
-    let history = catalog
-        .load_main_snapshot_history(table)
-        .await
-        .with_context(|| format!("failed to read the {table} snapshot history"))?
-        .unwrap_or_default();
-    let settled = settled_snapshot(&history)?;
-    anyhow::ensure!(
-        settled.is_some() || history.is_empty(),
-        "no snapshot {table} holds has every 시도 at one code version and served parcel edition: \
-        a run committed some 시도 and the rest wait for the next"
-    );
-    Ok(settled)
 }
 
 #[cfg(test)]
@@ -283,68 +171,10 @@ mod tests {
                 pins: BTreeMap::new(),
                 code_version: (*code).to_owned(),
                 served_edition: (*edition).to_owned(),
-                editions: BTreeMap::new(),
             };
             states.record(sido, &format!("{code}-{edition}-{sido}"), &from, 1, None);
         }
         states
-    }
-
-    #[test]
-    fn a_sido_with_no_changed_row_advances_with_the_edition_it_was_built_from() {
-        let from = |snapshot: i64, day: Option<NaiveDate>| BuiltFrom {
-            pins: BTreeMap::from([("silver.land_use_plan".to_owned(), snapshot)]),
-            code_version: "code".to_owned(),
-            served_edition: String::new(),
-            editions: day
-                .map(|day| ("silver.land_use_plan".to_owned(), day))
-                .into_iter()
-                .collect(),
-        };
-        let through = |states: &PartitionStates| states.reflected_editions()["land_use_plan"];
-        let november = NaiveDate::from_ymd_opt(2026, 11, 9);
-        let december = NaiveDate::from_ymd_opt(2026, 12, 9);
-        let mut states = PartitionStates::default();
-        states.record("36", "november", &from(1, november), 3, Some(7));
-        states.record("28", "november", &from(1, november), 5, Some(8));
-        states.record("36", "december", &from(2, december), 4, Some(9));
-        assert_eq!(through(&states), november, "28 is not built from it yet");
-        // The same rows and digest: the new edition changed nothing of the 시도.
-        states.record("28", "december", &from(2, december), 5, Some(8));
-        assert_eq!(through(&states), december);
-        states.record("28", "unrecorded", &from(3, None), 5, Some(8));
-        assert_eq!(through(&states), None);
-    }
-
-    fn commit(id: i64, states: Option<&PartitionStates>) -> anyhow::Result<IcebergSnapshotSummary> {
-        let mut summary = BTreeMap::from([(VERSION_SEQ_PROPERTY.to_owned(), id.to_string())]);
-        if let Some(states) = states {
-            summary.insert(PARTITION_STATE_PROPERTY.to_owned(), states.property()?);
-        }
-        Ok(IcebergSnapshotSummary {
-            snapshot_id: id,
-            timestamp_ms: None,
-            summary,
-        })
-    }
-
-    fn other(id: i64) -> IcebergSnapshotSummary {
-        IcebergSnapshotSummary {
-            snapshot_id: id,
-            timestamp_ms: None,
-            summary: BTreeMap::new(),
-        }
-    }
-
-    fn compaction(id: i64) -> IcebergSnapshotSummary {
-        IcebergSnapshotSummary {
-            snapshot_id: id,
-            timestamp_ms: None,
-            summary: BTreeMap::from([(
-                "operation".to_owned(),
-                lakehouse_infrastructure::COMPACTION_OPERATION.to_owned(),
-            )]),
-        }
     }
 
     #[test]
@@ -360,42 +190,5 @@ mod tests {
         assert!(!first.settled());
         first.owed.remove("11");
         assert!(first.settled());
-    }
-
-    #[test]
-    fn a_reader_pins_the_newest_settled_snapshot_and_what_follows_it() -> anyhow::Result<()> {
-        let whole = states(&[("11", "c1", "e1"), ("26", "c1", "e1")]);
-        let part = states(&[("11", "c2", "e1"), ("26", "c1", "e1")]);
-        // Newest first: a maintenance snapshot over a run's first 시도, over a settled commit.
-        let history = vec![
-            other(5),
-            commit(4, Some(&part))?,
-            other(3),
-            commit(2, Some(&whole))?,
-        ];
-        assert_eq!(settled_snapshot(&history)?, Some(3));
-        // A maintenance snapshot over a settled commit is pinned itself.
-        let history = vec![other(6), commit(2, Some(&whole))?];
-        assert_eq!(settled_snapshot(&history)?, Some(6));
-        // A whole-table commit, and history from before the table's first versions commit.
-        assert_eq!(settled_snapshot(&[commit(7, None)?])?, Some(7));
-        assert_eq!(settled_snapshot(&[other(8), other(1)])?, Some(8));
-        // A compaction changes no row: the commit under it stays pinned, so the reader rebuilds
-        // nothing; with only compactions held, the oldest of them.
-        let history = vec![compaction(7), compaction(6), commit(2, Some(&whole))?];
-        assert_eq!(settled_snapshot(&history)?, Some(2));
-        assert_eq!(settled_snapshot(&[compaction(8), compaction(1)])?, Some(1));
-        // Nothing settled, nothing at all.
-        assert_eq!(settled_snapshot(&[commit(4, Some(&part))?])?, None);
-        assert_eq!(settled_snapshot(&[])?, None);
-        let broken = IcebergSnapshotSummary {
-            summary: BTreeMap::from([
-                (VERSION_SEQ_PROPERTY.to_owned(), "1".to_owned()),
-                (PARTITION_STATE_PROPERTY.to_owned(), "[]".to_owned()),
-            ]),
-            ..other(9)
-        };
-        assert!(settled_snapshot(&[broken]).is_err());
-        Ok(())
     }
 }

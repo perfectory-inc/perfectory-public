@@ -164,36 +164,6 @@ impl CatalogSession {
         request.headers_mut().clone_from(asked.headers());
         Ok(())
     }
-
-    /// The process's fresh tokens, this session's among them, as a process it starts takes them
-    /// ([`HANDED_TOKENS_ENV`]).
-    ///
-    /// # Errors
-    /// Returns the session's failure to authenticate (its token endpoint's refusal).
-    pub async fn handed_down(&self) -> anyhow::Result<HandedTokens> {
-        // Any call makes the session exchange the token it lacks.
-        let catalog = self.uri.parse().context("the catalog's uri")?;
-        self.authorize(&mut reqwest::Request::new(reqwest::Method::GET, catalog))
-            .await?;
-        let tokens = TOKENS.lock().await;
-        let now = chrono::Utc::now().timestamp();
-        let mut value = serde_json::Map::new();
-        let mut until: Option<i64> = None;
-        for (key, (authorization, exp)) in tokens.iter().filter(|(_, (_, exp))| fresh(*exp, now)) {
-            value.insert(
-                key.clone(),
-                serde_json::json!({ "authorization": authorization.to_str()?, "exp": exp }),
-            );
-            if let Some(exp) = exp {
-                let stale = exp - RENEW_BEFORE_EXPIRY_SECONDS;
-                until = Some(until.map_or(stale, |until| until.min(stale)));
-            }
-        }
-        Ok(HandedTokens {
-            value: serde_json::Value::Object(value).to_string(),
-            until,
-        })
-    }
 }
 
 /// iceberg-catalog-rest's sessions of a catalog, both the `signing` one or else [`SharedSession`]s, keeping the
@@ -260,12 +230,10 @@ static TOKENS: std::sync::LazyLock<
     ))
 });
 
-/// The variable a process hands its tokens down in to the publisher processes it starts: a JSON
-/// object of each client's key in [`TOKENS`] and its `authorization` header and `exp`. A child
-/// asks its token endpoint for none while a handed token is fresh. `run-by-pnu-bake` starts every
-/// step and every shard as a process of its own, and each asked Cognito for a token: 20 to 35 a run.
-/// Of the 190 tokens of 2026-12-10 12-13Z, 164 were publisher processes' and 26 `DuckDB` stages'
-/// (`CloudTrail` `Token_POST` by user agent, W136).
+/// The variable a run hands its tokens down in to the publisher processes it starts
+/// (`orchestration/foundation_dagster/catalog_tokens.py`): a JSON object of each client's key in [`TOKENS`] and its
+/// `authorization` header and `exp`. A process asks its token endpoint for none while a handed token is fresh, as the
+/// endpoint bills every token it gives.
 pub const HANDED_TOKENS_ENV: &str =
     foundation_shared_kernel::settings::names::LAKEHOUSE_CATALOG_HANDED_TOKENS;
 
@@ -345,32 +313,6 @@ fn kept(
     let attached = (*exp)? - RENEW_BEFORE_EXPIRY_SECONDS - now;
     let bearer = authorization.to_str().ok()?.strip_prefix("Bearer ")?;
     (attached > 0).then(|| (bearer.to_owned(), attached))
-}
-
-/// The tokens a process hands down to one it starts ([`HANDED_TOKENS_ENV`]).
-#[derive(Clone)]
-pub struct HandedTokens {
-    /// [`HANDED_TOKENS_ENV`]'s value.
-    pub value: String,
-    /// When (Unix seconds) the soonest of them stops being attached, so the parent hands down
-    /// anew; `None` when none expires.
-    pub until: Option<i64>,
-}
-
-impl HandedTokens {
-    /// Whether every token in it is still attached now.
-    #[must_use]
-    pub fn is_fresh(&self) -> bool {
-        self.until
-            .is_none_or(|until| chrono::Utc::now().timestamp() < until)
-    }
-}
-
-impl std::fmt::Debug for HandedTokens {
-    // The value is the tokens themselves: never printed.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("HandedTokens")
-    }
 }
 
 /// A catalog session attaching its client's token from [`TOKENS`].

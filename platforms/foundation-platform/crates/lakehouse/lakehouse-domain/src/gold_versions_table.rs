@@ -33,6 +33,8 @@ pub const PLACE_ID_COLUMN: &str = "place_id";
 /// The 법정동 a parcel table's place was born in, which nothing moves: its leading digits say in which 시도 and part a row is
 /// built and packed.
 pub const PLACE_UNIT_COLUMN: &str = "place_unit";
+/// How many leading digits of the number a place was born under its [`PLACE_UNIT_COLUMN`] is: a 법정동's code.
+pub const PLACE_UNIT_DIGITS: usize = 10;
 /// The partition column a shape may name per commit, which its table drops.
 const PER_COMMIT_PARTITION: &str = "source_snapshot_id";
 /// The Golds with no partition: not keyed by PNU, partitioned per
