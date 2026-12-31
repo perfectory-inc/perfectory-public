@@ -28,7 +28,7 @@ mod routes;
 mod search;
 mod serving;
 
-use std::{collections::BTreeMap, net::SocketAddr, path::Path, sync::Arc};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use anyhow::Context;
 use axum::{
@@ -699,19 +699,10 @@ async fn serving_routes(work_store: &WorkStoreSettings) -> anyhow::Result<Router
 /// The address does not parse or bind, or the server fails.
 pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
     let state = AppState::open(settings)?;
-    let address: SocketAddr = settings
-        .listen
-        .parse()
-        .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
-    let listener = tokio::net::TcpListener::bind(address).await?;
-    tracing::info!(%address, "the data API listens");
     let store = settings.store();
     let mut app = editions::follow(state, store.clone())?;
     if let Some(store) = store {
         app = serving_routes(&store.settings).await?.fallback_service(app);
     }
-    axum::serve(listener, app)
-        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
-        .await?;
-    Ok(())
+    service_shell::serve(&settings.listen, app).await
 }

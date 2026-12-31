@@ -41,8 +41,8 @@ foundation-publisher-core = { workspace = true }
 foundation-publisher-silver = { workspace = true }
 foundation-serving-files = { workspace = true }
 foundation-shared-kernel = { workspace = true }
-foundation-workspace-hack.workspace = true
 service-shell = { workspace = true }
+foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
 tempfile = { workspace = true }
