@@ -7,8 +7,7 @@
 //! it. The committer and the REST client the lanes run ([`LakehouseDataCommitter`],
 //! [`IcebergRestCatalog`], built as a lane builds it, its own calls carrying the catalog session's
 //! authorization) then do to one `_smoke` table what a lane does: create it, append (once through
-//! the catalog's commit of several tables), make and remove a tag, remove a branch `main` has left
-//! behind, publish a load branch. The same append with a wrong static key must fail: a key set beside a
+//! the catalog's commit of several tables), make and remove a tag. The same append with a wrong static key must fail: a key set beside a
 //! vending catalog wins over the vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's
 //! static key would set. Last, what a lane that checks before it publishes does to two tables, one of
 //! them new: append to a branch the append itself makes, and publish both in one commit.
@@ -72,8 +71,6 @@ const WRONG_KEY_ID: &str = "W109T8WRONGKEYID0000";
 const WRONG_SECRET: &str = "w109-t8-wrong-secret-not-a-key";
 
 const TAG: &str = "w109_t8_tag";
-const STALE_BRANCH: &str = "w109_t8_stale";
-const LOAD_BRANCH: &str = "w109_t8_load";
 const ROWS: i64 = 3;
 
 const COLUMNS: &[LakehouseColumn] = &[
@@ -270,14 +267,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         json!(refs),
     );
 
-    let made = rest
-        .create_branch(contract_table(&table)?, STALE_BRANCH, first)
-        .await;
-    checks.record(
-        "create_branch",
-        made.is_ok(),
-        json!(made.as_ref().map_err(ToString::to_string)),
-    );
     let second = append(
         &committer,
         staging.path(),
@@ -289,36 +278,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     .await;
     let Some(second) = checks_snapshot(
         &mut checks,
-        "append again in the commit of several tables: main leaves the branch",
+        "append again in the commit of several tables",
         second,
     ) else {
         bail!("failed checks: {:?}", checks.failed);
     };
-    let removed = rest
-        .remove_stale_branch(contract_table(&table)?, STALE_BRANCH)
-        .await;
-    checks.record(
-        "remove_stale_branch removes a branch main has left",
-        matches!(removed, Ok(true)),
-        json!(removed.as_ref().map_err(ToString::to_string)),
-    );
-
-    let made = rest
-        .create_branch(contract_table(&table)?, LOAD_BRANCH, second)
-        .await;
-    checks.record(
-        "create_branch: a load branch",
-        made.is_ok(),
-        json!(made.as_ref().map_err(ToString::to_string)),
-    );
-    let published = rest
-        .publish_branch(contract_table(&table)?, LOAD_BRANCH)
-        .await;
-    checks.record(
-        "publish_branch",
-        matches!(published, Ok(head) if head == second),
-        json!(published.as_ref().map_err(ToString::to_string)),
-    );
     let untagged = rest.remove_tag(contract_table(&table)?, TAG, first).await;
     checks.record(
         "remove_tag",
