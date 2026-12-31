@@ -219,7 +219,6 @@ SELECT
   coalesce(transfer_history_json, '[]') AS transfer_history_json,
   coalesce(land_rights_json, '[]') AS land_rights_json,
   coalesce(land_right_total, 0) AS land_right_total,
-  NULL AS lineage_json,
   legal_dong_json,
   coalesce(road_addresses_json, '[]') AS road_addresses_json
 FROM parcels

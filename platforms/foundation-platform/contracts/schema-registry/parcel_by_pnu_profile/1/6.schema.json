@@ -409,47 +409,6 @@
     },
     "land_right_total": {
       "type": "integer"
-    },
-    "lineage": {
-      "description": "The parcel's lineage edges, both directions; absent when it has none.",
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "predecessor_pnu": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "successor_pnu": {
-            "type": "string"
-          },
-          "relation": {
-            "type": "string"
-          },
-          "cardinality": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "effective_date": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "grade": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "successor_pnu",
-          "relation",
-          "grade"
-        ]
-      }
     }
   },
   "required": [

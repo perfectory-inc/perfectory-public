@@ -16785,11 +16785,6 @@
           "required": true
         },
         {
-          "name": "lineage_json",
-          "logical_type": "string",
-          "required": false
-        },
-        {
           "name": "legal_dong_json",
           "logical_type": "string",
           "required": false

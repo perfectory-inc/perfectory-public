@@ -71,14 +71,6 @@ const GOLD_PARCEL_PROFILE_COLUMNS: &[LakehouseColumn] = &[
         logical_type: "long",
         required: true,
     },
-    // The parcel's lineage edges, both directions, as a sorted JSON array of
-    // {predecessor_pnu, successor_pnu, relation, cardinality, effective_date, grade}; null when the
-    // parcel has none or the run does not carry the lineage.
-    LakehouseColumn {
-        name: "lineage_json",
-        logical_type: "string",
-        required: false,
-    },
     // The 법정동 the PNU's first ten digits are, as the newest snapshot of
     // `silver.legal_dong_code` names it: {name, lowest_name}; null when that snapshot
     // does not hold the code as existing. Nullable so the column reaches the production table

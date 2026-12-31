@@ -65,10 +65,6 @@ schema:
         physicalType: "long"
         logicalType: "integer"
         required: true
-      - name: "lineage_json"
-        physicalType: "string"
-        logicalType: "string"
-        required: false
       - name: "legal_dong_json"
         physicalType: "string"
         logicalType: "string"

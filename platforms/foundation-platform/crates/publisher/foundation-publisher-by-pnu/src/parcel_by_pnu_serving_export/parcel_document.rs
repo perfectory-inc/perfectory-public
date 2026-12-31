@@ -84,11 +84,6 @@ pub(crate) struct ParcelByPnuDocument<'a> {
     transfer_history: Vec<ParcelTransferEventResponse>,
     land_rights: Vec<ParcelLandRightResponse>,
     land_right_total: u64,
-    /// The parcel's lineage edges, both directions: values only, codes as the
-    /// lineage table holds them. Absent when it has none, so documents without lineage stay
-    /// byte-identical to before.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    lineage: Option<Vec<ParcelLineageEdge>>,
 }
 
 /// One line of `gold.parcel_profile.regulations_json`, in the provider's own words.
@@ -101,22 +96,6 @@ struct ParcelRegulation {
     /// 1 포함, 2 저촉, 3 접함.
     inclusion_code: String,
     remark: Option<String>,
-}
-
-/// One `silver.parcel_lineage` edge as `gold.parcel_profile.lineage_json` carries it.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(test, derive(utoipa::ToSchema))]
-struct ParcelLineageEdge {
-    /// Null for a `pending` edge: a parcel whose predecessor is not known.
-    predecessor_pnu: Option<String>,
-    successor_pnu: String,
-    /// `code_change`, `jurisdiction_transfer`, `registration_conversion`, `merge`, `split`,
-    /// `resurvey` or `other`.
-    relation: String,
-    cardinality: Option<String>,
-    effective_date: Option<String>,
-    grade: String,
 }
 
 /// `gold.parcel_profile.legal_dong_json`: names only, never the code they stand for.
@@ -176,7 +155,6 @@ pub fn build(
         transfer_history: required_section(row, "transfer_history_json")?,
         land_rights: required_section(row, "land_rights_json")?,
         land_right_total: required_u64(row, "land_right_total")?,
-        lineage: optional_section(row, "lineage_json")?,
     };
 
     let mut body = serde_json::to_vec_pretty(&document)
@@ -362,48 +340,6 @@ mod tests {
                            "building_sub_no": 0, "representative_lot": true}]);
         assert_eq!(said(json!(line.to_string()))?, Some(line));
         assert!(said(json!("[{\"road_name\": \"가상로\"}]")).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn lineage_edges_are_values_and_absent_without_lineage() -> anyhow::Result<()> {
-        let mut linked = row();
-        linked.insert(
-            "lineage_json".to_owned(),
-            JsonValue::String(
-                "[{\"predecessor_pnu\":\"9999900000100000000\",\"successor_pnu\":\"9999900000100010000\",\"relation\":\"split\",\"cardinality\":\"1:N\",\"effective_date\":\"2099-08-02\",\"grade\":\"official\"},{\"successor_pnu\":\"9999900000100000000\",\"relation\":\"other\",\"grade\":\"pending\"}]"
-                    .to_owned(),
-            ),
-        );
-        let document: JsonValue = serde_json::from_slice(&build(&provenance(), &linked)?.body)?;
-        assert_eq!(document["lineage"][0]["relation"], "split");
-        assert_eq!(
-            document["lineage"][0]["successor_pnu"],
-            "9999900000100010000"
-        );
-        assert_eq!(document["lineage"][1]["predecessor_pnu"], JsonValue::Null);
-        assert_eq!(document["lineage"][1]["grade"], "pending");
-
-        let document: JsonValue = serde_json::from_slice(&build(&provenance(), &row())?.body)?;
-        assert!(
-            document.get("lineage").is_none(),
-            "a row without lineage must not grow a field"
-        );
-        let mut null = row();
-        null.insert("lineage_json".to_owned(), JsonValue::Null);
-        assert_eq!(build(&provenance(), &null)?, build(&provenance(), &row())?);
-
-        // Display text or evidence beyond the edge's values is refused, not passed through.
-        let mut extra = row();
-        extra.insert(
-            "lineage_json".to_owned(),
-            JsonValue::String(
-                "[{\"successor_pnu\":\"9999900000100000000\",\"relation\":\"split\",\"grade\":\"official\",\"label\":\"x\"}]"
-                    .to_owned(),
-            ),
-        );
-        let error = build(&provenance(), &extra).expect_err("an unknown edge field must refuse");
-        assert!(error.to_string().contains("lineage_json"), "{error}");
         Ok(())
     }
 

@@ -247,7 +247,7 @@ fn every_section_is_folded_as_the_spark_job_folds_it() -> anyhow::Result<()> {
         p1["legal_dong_json"],
         json!({"name": "합성시 합성동", "lowest_name": "합성동"})
     );
-    for absent in ["kind", "area_m2", "lineage_json"] {
+    for absent in ["kind", "area_m2"] {
         assert_eq!(p1[absent], Value::Null, "{absent}");
     }
 
