@@ -76,7 +76,7 @@ apps/* → packages/*
 
 | 정보 | 진짜 SSOT | 사본 |
 |------|---------|------|
-| 회원·매물 데이터 | 플랫폼의 회원·매물 서비스 | 없음 |
+| 회원·매물 데이터 | 루트 `AGENTS.md` 의 「경계」가 가리키는 곳 | 없음 |
 | 로그인 세션 | 웹 DB `open_session` | 없음 |
 | API 계약 | 플랫폼 `generated/openapi/*.json` | TS 타입 (자동) |
 | 웹 DB 스키마 | 루트 `packages/web-session/session.sql`, `apps/web/db/limits.sql` | 없음 |

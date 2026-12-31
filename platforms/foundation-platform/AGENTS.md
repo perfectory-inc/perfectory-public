@@ -10,7 +10,7 @@
 
 ## 규칙
 
-- 필지 도형·마커 앵커·공공 공간 레이어를 가진다. 매물(가격·상태·노출·필터)과 회원의 정본도 여기다(`services/foundation-listing-api`, `services/foundation-member-api`).
+- 이 영역이 가진 것은 루트 [AGENTS.md](../../AGENTS.md) 의 「경계」에 있다. 매물은 `services/foundation-listing-api`, 회원은 `services/foundation-member-api` 다.
 - 수집기는 Dagster 자산이다. 상태·재시도·파티션·백필은 Dagster 몫이고 우리 코드에 만들지 않는다.
 - 계산은 발행기 안의 DuckDB 가 한다. Airflow·Trino 는 없고 Spark 는 Iceberg 표 유지보수에만 남았으니 새로 붙이지 않는다.
 - PNU 가 들어오는 원천은 모두 장소 해석기를 지나고 법정동 코드 변경을 따라간다. 해석기를 건너뛰는 길을 만들지 않는다.

@@ -39,7 +39,7 @@ docker compose -f infra/docker/docker-compose.yml --env-file infra/docker/.env u
 pnpm dev                      # apps/web `next dev`
 ```
 
-매물·회원·카탈로그는 플랫폼 서비스에서 읽고 쓴다. 주소는 `apps/web/.env.local.example` 에 있다.
+플랫폼 서비스의 주소는 `apps/web/.env.local.example` 에 있다.
 
 ## 워크스페이스 구조
 
