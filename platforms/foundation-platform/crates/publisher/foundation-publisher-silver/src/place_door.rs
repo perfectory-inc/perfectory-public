@@ -194,7 +194,7 @@ pub(crate) fn door_sql(
 }
 
 /// Every file of the spool `name` under `dir_text`.
-fn spooled(dir_text: &str, name: &str) -> String {
+pub(crate) fn spooled(dir_text: &str, name: &str) -> String {
     format!("read_parquet('{dir_text}/{name}/*/*.parquet', hive_partitioning = false)")
 }
 
