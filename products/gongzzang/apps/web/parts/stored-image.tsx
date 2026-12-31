@@ -1,12 +1,12 @@
 "use client";
-import { useState } from "react";
 import {
   type MediaStore,
   mediaFileSrc,
   photoSrc,
   photoSrcSet,
   type StoredFile,
-} from "@/lib/media/photo-src";
+} from "@perfectory/ui/photo-src";
+import { useState } from "react";
 
 /**
  * One stored photo at a display size the edge makes from it: AVIF, else WebP, the browser taking the smallest width

@@ -3,6 +3,7 @@
 
 import type { Conversation } from "@perfectory/platform/member";
 import { PressCard, Stack, Text } from "@perfectory/ui";
+import { storedPhoto } from "@perfectory/ui/photo-src";
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
@@ -12,7 +13,6 @@ import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
-import { storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { Thumb } from "@/parts/photos";

@@ -12,6 +12,7 @@
     "./cls": "./cls.ts",
     "./news": "./news.ts",
     "./photo": "./photo.ts",
+    "./photo-src": "./photo-src.ts",
     "./talk": "./talk.ts",
     "./typing": "./typing.ts",
     "./styles.css": "./styles.css",

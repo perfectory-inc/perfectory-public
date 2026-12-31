@@ -1,4 +1,4 @@
-// The one way the web names a stored photo and its display sizes: every photo the screens show — 공매, 경매
+// The one way the webs name a stored photo and its display sizes: every photo the screens show — 공매, 경매
 // and 매물 — is stored once under its content hash in a media store
 // (`<prefix>/<folder>/sha256/<hex>.<ext>`: display, or listing-photo for a customer's listing photo, which the edge
 // serves only while a published listing names it or to a pass, and at its display sizes alone). Its display sizes are made at the edge when it is viewed:

@@ -1,6 +1,7 @@
 "use client";
 
 import { toast } from "@perfectory/ui";
+import { photoSrc, storedPhoto } from "@perfectory/ui/photo-src";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback } from "react";
@@ -14,7 +15,6 @@ import {
 } from "@/lib/listings/mutations";
 import { answersOf, type Photo, type SaidAnswers } from "@/lib/listings/schema";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
-import { photoSrc, storedPhoto } from "@/lib/media/photo-src";
 import { isMoved } from "./not-saved";
 import { undoOf } from "./standing";
 
