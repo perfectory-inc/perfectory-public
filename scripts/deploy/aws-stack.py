@@ -62,10 +62,8 @@ AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothin
 Credentials are the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE. `tofu` is the
 version contract's (on PATH, or TOFU). `target` asks `gh` for main's release runs (GH_TOKEN, or its login).
 
-An edge stack (the cloudflare-apply workflow) is the same with three differences. Its state is in the
-R2 bucket `ci.cloudflare.state_bucket` under the stack's `state_key`: the bucket's S3 key pair (the R2 token's id, and
-the SHA-256 of its value) goes in a backend config file in the work directory (0600, removed at the end), never in the
-AWS_ environment, which is the role's and which OpenTofu's aws_kms key provider encrypts the state with. The Cloudflare
+An edge stack (the cloudflare-apply workflow) is the same with two differences. Its state is in the same bucket, encrypted
+by OpenTofu's aws_kms key provider with the edge stacks' own key (ci.cloudflare.state_key_alias). The Cloudflare
 half takes CLOUDFLARE_API_TOKEN. And W119's rules hold (2026-11-23..12-02 a killed front-door apply left its lock and
 the host skipped quietly for nine days): a state lock whose holder is a GitHub runner is released, and logged, only
 while this run holds the workflow's concurrency group and no other run of the workflow is in progress, which makes its
@@ -373,20 +371,12 @@ def inputs_digest(c: dict, name: str, stack: dict, values: dict | None) -> dict[
     return digest
 
 
-def record_place(c: dict, name: str, stack: dict) -> tuple[str, str, dict] | None:
-    """(bucket, key, the AWS CLI's extra arguments and environment) of the stack's inputs record: beside its state, in
-    the directory of its state key, which the role that applies the stack already writes. None for a stack only SSO
-    applies: no CI run skips it."""
-    if stack.get("edge"):
-        account, key_id = edge_secret("CLOUDFLARE_ACCOUNT_ID"), edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN_ID")
-        secret = hashlib.sha256(edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN").encode()).hexdigest()
-        mask([account, key_id, secret])
-        return (c["ci"]["cloudflare"]["state_bucket"], f"{state_directory(stack['state_key'])}/{INPUTS_RECORD}",
-                {"args": ["--endpoint-url", f"https://{account}.r2.cloudflarestorage.com"],
-                 "env": {"AWS_ACCESS_KEY_ID": key_id, "AWS_SECRET_ACCESS_KEY": secret, "AWS_REGION": "auto"}})
-    if name not in c["ci"]["stacks"]:
+def record_place(c: dict, name: str, stack: dict) -> tuple[str, str] | None:
+    """(bucket, key) of the stack's inputs record: beside its state, in the directory of its state key, which the role that
+    applies the stack already writes. None for a stack only SSO applies: no CI run skips it."""
+    if not stack.get("edge") and name not in c["ci"]["stacks"]:
         return None
-    return c["state"]["bucket"], f"{state_directory(state_key(c, name, stack))}/{INPUTS_RECORD}", {"args": [], "env": {}}
+    return c["state"]["bucket"], f"{state_directory(state_key(c, name, stack))}/{INPUTS_RECORD}"
 
 
 def state_key(c: dict, name: str, stack: dict) -> str:
@@ -425,17 +415,15 @@ def inputs_record(c: dict, name: str, stack: dict, body: str | None = None) -> s
     place = record_place(c, name, stack) if os.environ.get(INPUTS_RECORD_ENV) == "1" else None
     if place is None:
         return None
-    bucket, key, extra = place
-    # The edge record is R2's: its key pair alone, never the role's session.
-    env = {k: v for k, v in os.environ.items() if not (extra["env"] and k.startswith("AWS_"))} | extra["env"]
+    bucket, key = place
     target = work_root() / f"{name}.{INPUTS_RECORD}"
     target.parent.mkdir(parents=True, exist_ok=True)
     if body is None:
-        command = ["aws", "s3api", "get-object", "--bucket", bucket, "--key", key, str(target), *extra["args"]]
+        command = ["aws", "s3api", "get-object", "--bucket", bucket, "--key", key, str(target)]
     else:
         target.write_text(body, encoding="utf-8")
-        command = ["aws", "s3api", "put-object", "--bucket", bucket, "--key", key, "--body", str(target), *extra["args"]]
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False, env=env)
+        command = ["aws", "s3api", "put-object", "--bucket", bucket, "--key", key, "--body", str(target)]
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
     try:
         if result.returncode != 0:
             if body is not None:
@@ -837,7 +825,7 @@ def run(arguments: argparse.Namespace) -> int:
     pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
     # A rollback applies the stack as an earlier commit had it (`--tree`, the files `rollback` took from that commit).
     stack_dir = (pathlib.Path(arguments.tree) if arguments.tree else ROOT) / PLATFORM.relative_to(ROOT) / stack["dir"]
-    inputs, plan_file, backend = work / "inputs.tfvars.json", work / "plan", work / "backend.hcl"
+    inputs, plan_file = work / "inputs.tfvars.json", work / "plan"
     override = stack_dir / "state_copy_override.tf.json"
     try:
         values = variables(c, stack, commit)
@@ -860,8 +848,9 @@ def run(arguments: argparse.Namespace) -> int:
             override.write_text(json.dumps({"terraform": {"backend": {"local": local}}}), encoding="utf-8")
         backend_config = []
         if stack.get("edge"):
-            edge_backend(c, stack, backend)
-            backend_config = [f"-backend-config={backend}"]
+            take_edge_state(c, arguments.stack, stack, work)
+            backend_config = [f"-backend-config={key}={value}" for key, value in
+                              {"bucket": c["state"]["bucket"], "key": stack["state_key"], "region": c["region"]}.items()]
         with (work / "init.log").open("w", encoding="utf-8") as log:
             if tofu(stack_dir, env, "init", "-no-color", "-input=false", "-lockfile=readonly", "-reconfigure",
                     *backend_config, inputs=inputs, stdout=log) != 0:
@@ -964,7 +953,7 @@ def run(arguments: argparse.Namespace) -> int:
             print(after_apply(arguments.stack), flush=True)
         return code
     finally:
-        for path in (inputs, plan_file, backend, override, work / "release.tfvars.json"):
+        for path in (inputs, plan_file, override, work / "release.tfvars.json"):
             path.unlink(missing_ok=True)
         shutil.rmtree(work / "state", ignore_errors=True)
 
@@ -989,21 +978,35 @@ def tofu_plan(stack_dir: pathlib.Path, env: dict, work: pathlib.Path, command: l
     return result.returncode, result.stderr
 
 
-def edge_backend(c: dict, stack: dict, path: pathlib.Path) -> None:
-    """The edge stack's backend config: the R2 state bucket, the stack's key, the account's endpoint and the bucket's
-    S3 key pair (R2: the token's id, and the SHA-256 of its value), in a file only this user reads. OpenTofu's S3
-    backend takes the session token only from its own `token` setting, so the role's AWS_SESSION_TOKEN never joins
-    this key pair (opentofu v1.13.10 internal/backend/remote-state/s3/backend.go, aws-sdk-go-base v2.0.0-beta.74
-    aws_config.go)."""
-    account = edge_secret("CLOUDFLARE_ACCOUNT_ID")
-    key_id = edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN_ID")
+def take_edge_state(c: dict, name: str, stack: dict, work: pathlib.Path) -> None:
+    """Bring the edge stack's state from the R2 bucket to the stacks' state bucket once, byte for byte (it is OpenTofu's
+    ciphertext, which the stack's KMS key opens in either place). One already there stays. Whatever else S3 or R2 answers
+    ends the run, a missing old state too, so no plan is made from an empty one. The old object is only read: until a later
+    apply changes something, a revert of the move finds the same state there.
+    Removed with ci.cloudflare.state_bucket and the two PERFECTORY_CI_TOFU_STATE_* secrets a week after the move."""
+    account, key_id = edge_secret("CLOUDFLARE_ACCOUNT_ID"), edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN_ID")
     secret = hashlib.sha256(edge_secret("PERFECTORY_CI_TOFU_STATE_TOKEN").encode()).hexdigest()
     mask([account, key_id, secret])
-    path.touch(mode=0o600)
-    path.chmod(0o600)
-    path.write_text(f'bucket = "{c["ci"]["cloudflare"]["state_bucket"]}"\nkey = "{stack["state_key"]}"\n'
-                    f'endpoints = {{ s3 = "https://{account}.r2.cloudflarestorage.com" }}\n'
-                    f'access_key = "{key_id}"\nsecret_key = "{secret}"\n', encoding="utf-8")
+    # R2's key pair alone, never the role's session.
+    r2 = {k: v for k, v in os.environ.items() if not k.startswith("AWS_")} | {
+        "AWS_ACCESS_KEY_ID": key_id, "AWS_SECRET_ACCESS_KEY": secret, "AWS_REGION": "auto"}
+    copy = work / "edge-state"
+    try:
+        read = subprocess.run(["aws", "s3api", "get-object", "--bucket", c["ci"]["cloudflare"]["state_bucket"], "--key", stack["state_key"],
+                               str(copy), "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com"],
+                              capture_output=True, text=True, encoding="utf-8", check=False, env=r2)
+        if read.returncode != 0:
+            raise fail(f"could not read {name}'s state in its old place, so nothing is planned: {redact(read.stderr).strip()[-300:]}")
+        put = subprocess.run(["aws", "s3api", "put-object", "--bucket", c["state"]["bucket"], "--key", stack["state_key"],
+                              "--body", str(copy), "--if-none-match", "*"],
+                             capture_output=True, text=True, encoding="utf-8", check=False)
+        if put.returncode == 0:
+            print(f"aws-stack: {name}: its state came to the stacks' state bucket", flush=True)
+        elif "PreconditionFailed" not in put.stderr:
+            raise fail(f"could not bring {name}'s state to the stacks' state bucket, so nothing is planned: "
+                       f"{redact(put.stderr).strip()[-300:]}")
+    finally:
+        copy.unlink(missing_ok=True)
 
 
 def stale_lock(errors: str) -> str | None:

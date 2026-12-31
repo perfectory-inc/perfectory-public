@@ -23,17 +23,11 @@ terraform {
       version = "3.9.1"
     }
   }
-  # The edge stacks' state bucket under its own key; aws-stack.py passes bucket, key, endpoint and the
-  # bucket's R2 key pair (config/aws-platform.contract.json ci.cloudflare).
+  # The stacks' state bucket under this stack's own key; aws-stack.py names both and the region
+  # (config/aws-platform.contract.json state, ci.cloudflare.stacks).
   backend "s3" {
-    region                      = "auto"
-    use_lockfile                = true
-    use_path_style              = true
-    skip_credentials_validation = true
-    skip_region_validation      = true
-    skip_requesting_account_id  = true
-    skip_metadata_api_check     = true
-    skip_s3_checksum            = true
+    use_lockfile = true
+    encrypt      = true
   }
   # Encrypted with the edge state key in the platform account's KMS (alias/perfectory-edge-state): the
   # role perfectory-ci-cloudflare and the SSO admin read it, and no passphrase exists. The host's apply

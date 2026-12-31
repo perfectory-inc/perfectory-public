@@ -21,17 +21,11 @@ terraform {
       version = "5.30.0"
     }
   }
-  # The edge stacks' state bucket under this stack's key; aws-stack.py passes bucket, key and endpoint
-  # (config/aws-platform.contract.json ci.cloudflare.stacks).
+  # The stacks' state bucket under this stack's own key; aws-stack.py names both and the region
+  # (config/aws-platform.contract.json state, ci.cloudflare.stacks).
   backend "s3" {
-    region                      = "auto"
-    use_lockfile                = true
-    use_path_style              = true
-    skip_credentials_validation = true
-    skip_region_validation      = true
-    skip_requesting_account_id  = true
-    skip_metadata_api_check     = true
-    skip_s3_checksum            = true
+    use_lockfile = true
+    encrypt      = true
   }
   # A new state: written with the edge state key from its first apply, no passphrase to fall back to.
   encryption {

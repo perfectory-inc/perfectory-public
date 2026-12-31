@@ -1085,7 +1085,7 @@ class TheSnapshotBeforeAnApply(unittest.TestCase):
 # What OpenTofu prints when a state's lock is held (a value-free copy of the 2026-11-23 front-door message).
 EDGE_LOCK = ("Error: Error acquiring the state lock\n\nError message: operation error S3: PutObject, StatusCode: 412\n"
              "Lock Info:\n  ID:        1021d4b4-e9d3-8ad0-e1c2-e2eb3576801a\n"
-             "  Path:      foundation-platform-edge-settings-state-prod/cdn/terraform.tfstate\n"
+             "  Path:      perfectory-platform-tofu-state/cdn/terraform.tfstate\n"
              "  Operation: OperationTypeApply\n  Who:       {who}\n  Version:   1.13.10\n")
 EDGE_SECRETS = {"CLOUDFLARE_API_TOKEN": "edge-token-value", "CLOUDFLARE_ACCOUNT_ID": "0123456789abcdef",
                 "PERFECTORY_CI_TOFU_STATE_TOKEN_ID": "state-token-id", "PERFECTORY_CI_TOFU_STATE_TOKEN": "state-token-value"}
@@ -1094,8 +1094,8 @@ IN_THE_WORKFLOW = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "o/r", "GITHUB
 
 
 class TheEdgeStacks(unittest.TestCase):
-    """the edge stacks run through the same script in the cloudflare-apply workflow, their state in R2
-    with the bucket's key pair in a backend file, and W119's lock, memory and loud-failure rules."""
+    """the edge stacks run through the same script in the cloudflare-apply workflow, their state in the stacks' one
+    bucket, and W119's lock, memory and loud-failure rules."""
 
     def setUp(self) -> None:
         self.module = load()
@@ -1127,19 +1127,37 @@ class TheEdgeStacks(unittest.TestCase):
         self.assertIn("CLOUDFLARE_ACCOUNT_ID", str(raised.exception))
         self.assertIn("cloudflare-prod", str(raised.exception))
 
-    def test_the_backend_file_holds_the_bucket_s_key_pair_and_only_its_owner_reads_it(self) -> None:
-        path = self.work / "backend.hcl"
+    def take(self, read: tuple[int, str], put: tuple[int, str]) -> list[tuple[list, dict | None]]:
+        calls = []
+
+        def run(command, env=None, **_):
+            calls.append((command, env))
+            code, errors = read if "get-object" in command else put
+            return mock.Mock(returncode=code, stderr=errors)
+
         out = io.StringIO()
-        with mock.patch.dict(os.environ, {**EDGE_SECRETS, "GITHUB_ACTIONS": "true"}), redirect_stdout(out):
-            self.module.edge_backend(self.contract, self.module.stacks(self.contract)["cdn"], path)
-        secret = hashlib.sha256(b"state-token-value").hexdigest()
-        text = path.read_text(encoding="utf-8")
-        self.assertIn(f'bucket = "{self.contract["ci"]["cloudflare"]["state_bucket"]}"\nkey = "cdn/terraform.tfstate"\n', text)
-        self.assertIn('endpoints = { s3 = "https://0123456789abcdef.r2.cloudflarestorage.com" }', text)
-        self.assertIn(f'access_key = "state-token-id"\nsecret_key = "{secret}"\n', text)
-        self.assertIn(f"::add-mask::{secret}", out.getvalue(), "the derived secret is masked before anything prints it")
-        if os.name == "posix":
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        role = {"AWS_ACCESS_KEY_ID": "role-key", "AWS_SESSION_TOKEN": "role-session"}
+        with mock.patch.dict(os.environ, {**EDGE_SECRETS, **role, "GITHUB_ACTIONS": "true"}), redirect_stdout(out), \
+                mock.patch.object(self.module.subprocess, "run", side_effect=run):
+            self.module.take_edge_state(self.contract, "cdn", self.module.stacks(self.contract)["cdn"], self.work)
+        self.assertIn(f"::add-mask::{hashlib.sha256(b'state-token-value').hexdigest()}", out.getvalue())
+        return calls
+
+    def test_a_state_comes_to_the_stacks_bucket_once_and_the_old_one_is_only_read(self) -> None:
+        for answer in ((0, ""), (254, "An error occurred (PreconditionFailed) when calling the PutObject operation")):
+            (read, r2), (put, role) = self.take((0, ""), answer)
+            self.assertEqual(read[2:7], ["get-object", "--bucket", self.contract["ci"]["cloudflare"]["state_bucket"], "--key", "cdn/terraform.tfstate"])
+            self.assertEqual((r2["AWS_ACCESS_KEY_ID"], r2.get("AWS_SESSION_TOKEN")), ("state-token-id", None), "never the role's session")
+            self.assertEqual(put[2:7], ["put-object", "--bucket", self.contract["state"]["bucket"], "--key", "cdn/terraform.tfstate"])
+            self.assertEqual(put[-2:], ["--if-none-match", "*"], "a state already there is never written over")
+            self.assertIsNone(role, "the role's own sign-in")
+
+    def test_no_plan_is_made_without_a_state(self) -> None:
+        """A state that is in neither place, or that could not be brought, ends the run before OpenTofu starts."""
+        for read, put in (((254, "An error occurred (NoSuchKey)"), (0, "")), ((0, ""), (254, "An error occurred (AccessDenied)"))):
+            with self.subTest(read=read, put=put), self.assertRaises(SystemExit) as raised:
+                self.take(read, put)
+            self.assertIn("nothing is planned", str(raised.exception))
 
     def run_edge(self, arguments: list[str], plans: list[tuple[int, str]], running: str = "77\n") -> tuple[list, str, int]:
         calls = []
@@ -1155,6 +1173,7 @@ class TheEdgeStacks(unittest.TestCase):
         shown = mock.Mock(returncode=0, stdout=json.dumps({"resource_changes": [], "output_changes": {}}))
         out = io.StringIO()
         with mock.patch.object(self.module, "account_is_the_contract_s"), mock.patch.object(self.module, "variables", return_value={}), \
+                mock.patch.object(self.module, "take_edge_state"), \
                 mock.patch.object(self.module, "tofu", side_effect=tofu), mock.patch.object(self.module, "tofu_plan", side_effect=tofu_plan), \
                 mock.patch.object(self.module, "apply", side_effect=lambda *a: calls.append(("apply",)) or 0), \
                 mock.patch.object(self.module, "gh", return_value=running), \
@@ -1164,15 +1183,17 @@ class TheEdgeStacks(unittest.TestCase):
             status = self.module.main(arguments)
         return calls, out.getvalue(), status
 
-    def test_an_edge_apply_inits_with_the_backend_file_and_removes_it(self) -> None:
+    def test_an_edge_apply_inits_in_the_stacks_bucket_under_its_own_key(self) -> None:
         calls, _, status = self.run_edge(["apply", "cdn", "--commit", "1" * 40], [(2, "")])
         self.assertEqual(status, 0)
-        backend = self.work / "cdn" / "backend.hcl"
-        self.assertIn(f"-backend-config={backend}", calls[0])
+        self.assertEqual([each for each in calls[0] if each.startswith("-backend-config=")],
+                         [f"-backend-config=bucket={self.contract['state']['bucket']}", "-backend-config=key=cdn/terraform.tfstate",
+                          f"-backend-config=region={self.contract['region']}"])
         self.assertEqual([call[1] if call[0] == "tofu" else call[0] for call in calls], ["init", "plan", "apply"])
-        self.assertFalse(backend.exists(), "the key pair does not outlive the run")
-        for call in calls:
-            self.assertNotIn("state-token-value", " ".join(call), "a value never reaches a command line")
+        keys = [stack["state_key"] for stack in self.contract["ci"]["cloudflare"]["stacks"].values()]
+        held = [self.module.state_key(self.contract, name, stack) for name, stack in self.module.stacks(self.contract).items() if not stack.get("edge")]
+        self.assertFalse({self.module.state_directory(key) for key in keys} & {self.module.state_directory(key) for key in held},
+                         "one bucket holds every stack's state, each in a directory of its own")
 
     def test_a_lock_a_finished_run_of_the_workflow_left_is_released_and_logged(self) -> None:
         calls, out, status = self.run_edge(["apply", "cdn", "--commit", "1" * 40],
