@@ -1315,7 +1315,8 @@ class TheImagesPusher(unittest.TestCase):
         self.assertNotIn(images["environment"], deploying)
 
     def test_every_image_an_apply_runs_has_a_repository_and_every_execution_role_may_pull(self) -> None:
-        self.assertEqual(ci()["images"]["repositories"], sorted(images.VARIABLES.values()))
+        first = {"data-api", "listing-api", "member-api"}  # made one deploy before their images
+        self.assertEqual(ci()["images"]["repositories"], sorted({*images.VARIABLES.values()} | first))
         for name in ("aws-base", "aws", "aws-lakekeeper"):
             blocks = dict(aws_stack.blocks(PLATFORM / "infra" / name))
             attached = [block for address, block in blocks.items() if address.startswith("aws_iam_role_policy_attachment.")]
