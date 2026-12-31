@@ -136,7 +136,7 @@ async fn a_unit_no_lakehouse_bake_registered_cannot_be_published_first() {
         .await
         .expect_err("an unborn unit must not publish");
     assert!(
-        matches!(&refused, CatalogError::InvalidVectorTileRuntimeManifest(message) if message.contains("first")),
+        refused.to_string().contains("registers it"),
         "got: {refused}"
     );
     assert_eq!(current_pointer(&pool).await, None);

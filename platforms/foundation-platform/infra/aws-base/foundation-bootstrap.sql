@@ -185,9 +185,7 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 COMMENT ON EXTENSION postgis IS 'PostGIS geometry and geography spatial types and functions';
 CREATE SCHEMA IF NOT EXISTS catalog AUTHORIZATION foundation_migrator;
 ALTER SCHEMA catalog OWNER TO foundation_migrator;
-CREATE SCHEMA IF NOT EXISTS serving_postgis AUTHORIZATION foundation_migrator;
-ALTER SCHEMA serving_postgis OWNER TO foundation_migrator;
-GRANT USAGE, CREATE ON SCHEMA catalog, serving_postgis TO foundation_migrator;
+GRANT USAGE, CREATE ON SCHEMA catalog TO foundation_migrator;
 -- The console's sign-ins and sessions. The tables are the package's own file (packages/web-session/session.sql), which the
 -- caller sends after this one: they are made here, as the login that owns the schema of its name.
 CREATE SCHEMA IF NOT EXISTS dawneer_session AUTHORIZATION dawneer_session;

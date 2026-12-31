@@ -12,7 +12,6 @@
       "owner": "foundation-platform",
       "evidence_refs": [],
       "tables": [
-        "catalog.catalog_edit",
         "catalog.catalog_mutation_idempotency"
       ]
     }

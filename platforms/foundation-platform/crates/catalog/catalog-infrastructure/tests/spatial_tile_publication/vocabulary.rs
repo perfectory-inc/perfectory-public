@@ -92,8 +92,7 @@ fn admitted_values(constraint: &str, definition: &str) -> Vec<String> {
     values
 }
 
-/// Every word an enum spells is one its constraint admits. The constraint still admits the words of the commands this code
-/// no longer has, until the deploy after this one drops them.
+/// Every enum that spells a database vocabulary admits exactly what its constraint admits.
 ///
 /// Several enums in `catalog_domain` write out values the database also constrains, and the first
 /// three of them said so in a doc comment — "mirrors ... exactly" — with nothing checking it. That
@@ -149,13 +148,18 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
             let definition = definition
                 .ok_or_else(|| format!("{constraint} is not installed in the migrated schema"))?;
 
-            let admitted = admitted_values(constraint, &definition);
-            for spelling in rust_spellings {
-                assert!(
-                    admitted.iter().any(|value| value == spelling),
-                    "{constraint} refuses {spelling}, which the Rust enum spells"
-                );
-            }
+            let mut admitted = admitted_values(constraint, &definition);
+            admitted.sort_unstable();
+            let mut expected: Vec<String> = rust_spellings
+                .into_iter()
+                .map(ToOwned::to_owned)
+                .collect::<Vec<String>>();
+            expected.sort_unstable();
+
+            assert_eq!(
+                admitted, expected,
+                "{constraint} and the Rust enum that spells it disagree"
+            );
         }
         Ok(())
     })
