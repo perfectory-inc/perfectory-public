@@ -1,0 +1,24 @@
+# What a new server spends on the names' index, for a quick look. This branch is not landed.
+name: try
+on:
+  push:
+    branches: [w/t1-names-start]
+permissions:
+  contents: read
+concurrency:
+  group: try-names
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  names:
+    name: names-start
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: docker pull --quiet getmeili/meilisearch:v1.60.1
+      - run: python3 measure/names/start.py getmeili/meilisearch:v1.60.1 platforms/foundation-platform/config/search-index.contract.json
