@@ -97,6 +97,28 @@ class BucketLock(unittest.TestCase):
         self.assertIn('resource "cloudflare_r2_bucket_lock" "lakehouse"', stack)
         self.assertIn("${local.bucket}.bucket-lock.json", stack)
 
+    def test_what_a_source_gave_is_locked_and_what_must_go_or_is_made_again_is_not(self):
+        # The names are the naming contract's: a lock on a folder nothing writes to would guard nothing.
+        locked = {rule["prefix"]: rule for rule in LOCK["rules"] if rule["enabled"]}
+        folder = {name: form.split("{", 1)[0].removesuffix("sha256/") for name, form in NAMING["areas"]["media"]["forms"].items()}
+        for name in ("display", "received"):
+            self.assertEqual(locked[folder[name]]["condition"], {"type": "Indefinite"}, name)
+        for name in ("listing_photo", "listing_photo_upload", "listing_photo_public", "document"):
+            for prefix in locked:
+                self.assertFalse(prefix.startswith(folder[name]) or folder[name].startswith(prefix), f"{name}: {prefix}")
+        kept = [area["prefix"] for area in NAMING["areas"].values()
+                if area["bucket"] == BUCKET and area["class"] == "canonical" and area["status"] == "live"]
+        for prefix in locked:
+            self.assertTrue(prefix.startswith(tuple(kept)), prefix)
+
+    def test_no_rule_deletes_what_is_locked(self):
+        # The lock would win and the rule would say something that never happens.
+        for lock in LOCK["rules"]:
+            for rule in RULES:
+                if "delete_after_seconds" in rule:
+                    self.assertFalse(rule["prefix"].startswith(lock["prefix"]) or lock["prefix"].startswith(rule["prefix"]),
+                                     f"{rule['id']} deletes under {lock['prefix']}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,22 @@
       "condition": {
         "type": "Indefinite"
       }
+    },
+    {
+      "id": "display-media-forever",
+      "enabled": true,
+      "prefix": "media/display/",
+      "condition": {
+        "type": "Indefinite"
+      }
+    },
+    {
+      "id": "received-media-forever",
+      "enabled": true,
+      "prefix": "media/received/",
+      "condition": {
+        "type": "Indefinite"
+      }
     }
   ]
 }
