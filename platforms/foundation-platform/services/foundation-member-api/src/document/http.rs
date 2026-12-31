@@ -10,6 +10,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use service_shell::{Bytes, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
+use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -606,23 +607,37 @@ pub(crate) async fn staff_read_again(
     caller: Caller<Staff>,
     Path(document_id): Path<Uuid>,
 ) -> Answer<(StatusCode, Json<StaffDocumentRow>)> {
-    let staff_id = caller.staff_id.as_str();
     let mut tx = state.pool.begin().await?;
-    if !store::hold(&mut tx, document_id).await? {
+    let asked = ask_again(&mut tx, &state, document_id, &caller.staff_id).await;
+    store::let_go(tx, asked).await?;
+    let row = store::row(&state.pool, &*state.vault, document_id)
+        .await?
+        .ok_or(Reason::NoSuchDocument)?;
+    Ok((StatusCode::ACCEPTED, Json(row)))
+}
+
+/// Has the machine read `document_id` again for `staff_id`, in `tx`.
+async fn ask_again(
+    tx: &mut PgConnection,
+    state: &AppState,
+    document_id: Uuid,
+    staff_id: &str,
+) -> Answer<()> {
+    if !store::hold(tx, document_id).await? {
         return Err(Reason::PaperBusy.into());
     }
-    let member_id = store::member_of(&mut tx, document_id)
+    let member_id = store::member_of(tx, document_id)
         .await?
         .ok_or(Reason::NoSuchDocument)?;
     for (of, most) in [
         (Some(document_id), state.queries.read_again_per_paper),
         (None, state.queries.read_again_per_day),
     ] {
-        if store::read_again(&mut tx, of).await? >= most {
+        if store::read_again(tx, of).await? >= most {
             return Err(Reason::TooManyReadings.into());
         }
     }
-    if !store::ask_to_read(&mut tx, document_id, Some(staff_id)).await? {
+    if !store::ask_to_read(tx, document_id, Some(staff_id)).await? {
         return Err(Reason::BeingRead.into());
     }
     let (actor, what) = (
@@ -630,12 +645,8 @@ pub(crate) async fn staff_read_again(
         json!({ "document_id": document_id }),
     );
     let object = member_id.to_string();
-    audit(&mut tx, "staff.document_read_again", &actor, &object, &what).await?;
-    tx.commit().await?;
-    let row = store::row(&state.pool, &*state.vault, document_id)
-        .await?
-        .ok_or(Reason::NoSuchDocument)?;
-    Ok((StatusCode::ACCEPTED, Json(row)))
+    audit(tx, "staff.document_read_again", &actor, &object, &what).await?;
+    Ok(())
 }
 
 /// 직원이 주민등록번호 뒤 여섯 자리를 칠한다. 칠한 그림만 남고 앞의 그림은 지워진다.
