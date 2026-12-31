@@ -237,10 +237,10 @@ fn title() -> anyhow::Result<String> {
 }
 
 fn floor() -> anyhow::Result<String> {
-    let (records, mut out) = parsed(
-        33,
-        parse_building_register_floor_source_row_from_hub_bulk_text_line,
-    );
+    let crosswalk = SigunguCrosswalk::identity();
+    let (records, mut out) = parsed(33, |line, key, n| {
+        parse_building_register_floor_source_row_from_hub_bulk_text_line(&crosswalk, line, key, n)
+    });
     let (valid_from_utc, ingested_at_utc) = stamps()?;
     let mut rows = Vec::new();
     for row in normalized(&records, |records| {

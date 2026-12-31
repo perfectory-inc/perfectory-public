@@ -21,6 +21,7 @@ impl HubBuildingRegisterFloorBulkDecoder {
             max_rows,
             |line, one_based_line_number| {
                 let source_row = parse_building_register_floor_source_row_from_hub_bulk_text_line(
+                    &crate::sigungu_crosswalk::hub_placeholders()?,
                     line,
                     bronze_object_key,
                     one_based_line_number,
