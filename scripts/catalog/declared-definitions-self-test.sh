@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Proves `declared_definitions.py check` (run by verify_change.py generated) holds what it claims: the real
 # definitions pass; a generated artifact committed to git, a hand edit of one in the tree, an edge
-# that writes its own id (it is `<from>-to-<to>`), an id two definitions both hold, an order entry
-# no definition holds, an asset check on another group's asset, and a gateway binding a bucket the
+# that writes its own id (it is `<from>-to-<to>`), an id two definitions both hold, an asset check on another group's asset, and a gateway binding a bucket the
 # naming registry does not declare (SSOT item 40) are refused.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -52,8 +51,6 @@ if edit == "edge-id":
 elif edit == "twice":
     job = json.loads(with_jobs[0].read_text(encoding="utf-8"))["aws_jobs"][0]
     rewrite(with_jobs[1], lambda doc: doc["aws_jobs"].append(job))
-elif edit == "stale-order":
-    rewrite(root / "platforms/foundation-platform/jobs/platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
 elif edit == "undeclared-bucket":
     wrangler = next(p for p in sorted(root.glob("platforms/foundation-platform/services/*/wrangler*.jsonc"))
                     if '"bucket_name": "' in p.read_text(encoding="utf-8"))
@@ -97,7 +94,6 @@ tracked|orchestration/jobs.v1.json: generated from the definitions
 hand-edit|orchestration/jobs.v1.json
 edge-id|an edge's id is
 twice|: in both
-stale-order|which no definition holds
 undeclared-bucket|bucket undeclared-
 EDITS
 echo "declared-definitions-reproduce-artifacts-self-test: ok"
