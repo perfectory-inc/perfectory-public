@@ -114,7 +114,7 @@ impl Purge {
             endpoint: format!("https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache"),
             token: token.to_owned(),
             prefixes,
-            http: service_shell::outward(crate::SERVICE)?
+            http: service_shell::outward(crate::CALLS)?
                 .timeout(Duration::from_secs(30))
                 .build()?,
         })
@@ -282,7 +282,7 @@ mod tests {
             .expect(1)
             .mount(&edge)
             .await;
-        let http = service_shell::outward(crate::SERVICE)?.build()?;
+        let http = service_shell::outward(crate::CALLS)?.build()?;
         let files = ["https://a.example.test/photo".to_owned()];
         purge(&http, &format!("{}/limited", edge.uri()), "token", &files).await?;
         let refused = purge(&http, &format!("{}/refused", edge.uri()), "token", &files).await;

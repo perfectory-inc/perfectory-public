@@ -201,7 +201,7 @@ impl MemberService {
     /// `origin` is not a URL, or the client cannot be built.
     pub fn new(origin: &str, role: RoleToken, secret: String) -> anyhow::Result<Self> {
         Ok(Self {
-            client: service_shell::outward(crate::SERVICE)?
+            client: service_shell::outward(crate::CALLS)?
                 .connect_timeout(std::time::Duration::from_secs(2))
                 .timeout(std::time::Duration::from_secs(5))
                 .build()?,

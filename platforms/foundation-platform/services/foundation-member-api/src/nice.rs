@@ -174,7 +174,7 @@ impl Nice {
         let handles = RandomizedNonceKey::new(&AES_256_GCM, &key)
             .map_err(|_| anyhow::anyhow!("the handle key is not 32 bytes"))?;
         Ok(Self {
-            http: service_shell::outward(crate::SERVICE)?
+            http: service_shell::outward(crate::CALLS)?
                 .timeout(ANSWER_WITHIN)
                 .build()?,
             url: url.trim_end_matches('/').to_owned(),

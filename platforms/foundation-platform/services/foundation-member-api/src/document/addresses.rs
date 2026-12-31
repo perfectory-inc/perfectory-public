@@ -82,7 +82,7 @@ impl AddressBook {
     /// The HTTP client cannot be built.
     pub fn new(base: &str) -> anyhow::Result<Self> {
         Ok(Self {
-            client: service_shell::outward(crate::SERVICE)?
+            client: service_shell::outward(crate::CALLS)?
                 .timeout(WITHIN)
                 .build()?,
             base: base.trim_end_matches('/').to_owned(),

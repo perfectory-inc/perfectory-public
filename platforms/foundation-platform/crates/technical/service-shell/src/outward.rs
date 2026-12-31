@@ -1,4 +1,4 @@
-//! What a service asks over HTTP: the hosts its own `service.json` names, and no other.
+//! What a service asks over HTTP: the hosts its own `calls.json` names, and no other.
 
 use std::sync::Arc;
 
@@ -8,24 +8,17 @@ use reqwest::{
     redirect::Policy,
     ClientBuilder,
 };
-use serde::Deserialize;
 
-/// What a service says of itself (`service.json`): a call with a dot is a host outside the VPC.
-#[derive(Deserialize)]
-struct Service {
-    calls: Vec<String>,
-}
-
-/// The way to every host the service of `service_json` says it calls, and to those inside the VPC.
+/// The way to every host a service's `calls` (its `calls.json`) names, and to those inside the VPC. A call with a dot is
+/// a host outside it.
 ///
 /// A name it does not say is not looked up, and an answer that sends it elsewhere is not followed: an address is only
 /// ever the settings'. What it asks through an AWS SDK does not come this way.
 ///
 /// # Errors
-/// `service_json` names no calls.
-pub fn outward(service_json: &str) -> anyhow::Result<ClientBuilder> {
-    let Service { calls } =
-        serde_json::from_str(service_json).context("service.json names no calls")?;
+/// `calls` is no list of names.
+pub fn outward(calls: &str) -> anyhow::Result<ClientBuilder> {
+    let calls = serde_json::from_str(calls).context("calls.json is no list of names")?;
     Ok(reqwest::Client::builder()
         .redirect(Policy::none())
         .dns_resolver(Arc::new(Named(calls))))
@@ -47,7 +40,7 @@ impl Resolve for Named {
         let asks = self.asks(&host);
         Box::pin(async move {
             if !asks {
-                return Err(format!("{host} is not in this service's service.json").into());
+                return Err(format!("{host} is not in this service's calls.json").into());
             }
             let found = tokio::net::lookup_host((host, 0)).await?;
             Ok::<Addrs, Box<dyn std::error::Error + Send + Sync>>(Box::new(found))
@@ -88,7 +81,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(302).insert_header("location", "/elsewhere"))
             .mount(&there)
             .await;
-        let client = outward(r#"{ "calls": ["data-api"] }"#)?.build()?;
+        let client = outward(r#"["data-api"]"#)?.build()?;
         let port = there.address().port();
         let moved = client
             .get(format!("http://localhost:{port}/moved"))
@@ -101,7 +94,7 @@ mod tests {
             anyhow::bail!("a host nobody named answered");
         };
         assert!(refused.is_connect());
-        assert!(format!("{:#}", anyhow::Error::from(refused)).contains("service.json"));
+        assert!(format!("{:#}", anyhow::Error::from(refused)).contains("calls.json"));
         Ok(())
     }
 }

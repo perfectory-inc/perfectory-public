@@ -19,6 +19,7 @@ packages/platform/generated
 **/.env.local
 # What the service says of itself to the stacks: their plans read it, no image does.
 **/service.json
+**/calls.json
 # Tests and their runners stay out: `next build` type-checks every .ts it sees, and a test may reach past this context.
 products/gongzzang/apps/web/tests
 packages/web-session/fake-issuer.ts

@@ -273,20 +273,20 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", api)
 
     def test_each_api_inside_the_vpc_answers_the_services_that_say_they_call_it_alone(self) -> None:
-        # Each service says whom it calls once, in its own service.json; the ports, the roles that may ask for a token
+        # Each service says whom it calls once, in its own calls.json; the ports, the roles that may ask for a token
         # and the member API's list of them come from there.
         root = aws_stack.STACK.parents[3]
         services = {"gongzzang-web": ("gongzzang_app", "products/gongzzang/apps/web"),
                     "listing-api": ("listing_api", "platforms/foundation-platform/services/foundation-listing-api"),
                     "member-api": ("member_api", "platforms/foundation-platform/services/foundation-member-api")}
-        said = {key: json.loads((root / path / "service.json").read_text(encoding="utf-8"))["calls"] for key, path in services.values()}
+        said = {key: json.loads((root / path / "calls.json").read_text(encoding="utf-8")) for key, path in services.values()}
         calls = {key: {called.replace("-", "_") for called in names if "." not in called} for key, names in said.items()}
         self.assertEqual(calls, {"gongzzang_app": {"member_api", "listing_api"}, "listing_api": {"member_api", "data_api"}, "member_api": {"data_api"}})
         ours = body("local.our_services")
         self.assertEqual({name: service["key"] for name, service in ours.items()}, {name: key for name, (key, _) in services.items()})
         for name, (_, path) in services.items():
-            its = re.fullmatch(r"\$\{(local\.\w+_service)\.calls\}", ours[name]["calls"])
-            self.assertIn(f"{path.removeprefix('platforms/foundation-platform/')}/service.json", body(its[1]) if its else ours[name]["calls"])
+            its = re.fullmatch(r"\$\{(local\.\w+_calls)\}", ours[name]["calls"])
+            self.assertIn(f"{path.removeprefix('platforms/foundation-platform/')}/calls.json", body(its[1]) if its else ours[name]["calls"])
         rule = body("aws_vpc_security_group_ingress_rule.internal")
         self.assertEqual((rule["for_each"], rule["security_group_id"], rule["referenced_security_group_id"]),
                          ("${local.internal_calls}", "${local.internal_groups[each.value.api]}", "${local.internal_groups[each.value.caller]}"))
@@ -306,7 +306,7 @@ class IdentityOnAws(unittest.TestCase):
         for caller, task in (("gongzzang_app", "gongzzang"), ("listing_api", "listing_api")):
             definitions = body(f"aws_ecs_task_definition.{task}")["container_definitions"]
             asked = {api for api in ("data_api", "listing_api", "member_api") if re.search(rf'local\.internal_urls\[\\*"{api}', definitions)}
-            if f"local.{task}_service.calls" in definitions:  # all its folder says
+            if f"local.{task}_calls" in definitions:  # all its folder says
                 self.assertIn('local.internal_urls[replace(called, "-", "_")]', definitions.replace('\\"', '"'))
                 asked = calls[caller]
             self.assertEqual(asked, calls[caller])
@@ -327,7 +327,7 @@ class IdentityOnAws(unittest.TestCase):
                             (f"{services}/foundation-listing-api", {login, edge} | named("foundation-listing-api")),
                             (f"{services}/foundation-api", {login, edge}),
                             ("products/gongzzang/apps/web", {login, edge})):
-            outside = [called for called in json.loads(read(f"{path}/service.json"))["calls"] if "." in called]
+            outside = [called for called in json.loads(read(f"{path}/calls.json")) if "." in called]
             self.assertEqual(sorted(outside), sorted(hosts), path)
         # The staff service's edits go where the public edge is (staff.tf staff_map_edit_url).
         gateway = json.loads(read("platforms/foundation-platform/config/r2-connections.contract.json"))["map_edit_gateway"]

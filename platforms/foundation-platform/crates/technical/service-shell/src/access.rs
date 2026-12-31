@@ -606,7 +606,7 @@ impl Door for Service {
             .context("a service's door needs services")?;
         ensure!(
             services.roles.contains_key(self.0),
-            "a route is for the service {}, which does not say it calls this one (its service.json)",
+            "a route is for the service {}, which does not say it calls this one (its calls.json)",
             self.0
         );
         ensure!(

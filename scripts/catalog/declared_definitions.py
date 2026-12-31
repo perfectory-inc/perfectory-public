@@ -1014,7 +1014,7 @@ def aws_contract(root):
     folders |= {"gongzzang": root / WEB_FOLDER} if (root / WEB_FOLDER).is_file() else {}
     for name, path in folders.items():
         service = read_json(path)
-        if "port" in service:  # else it only says whom it calls
+        if "port" in service:  # an older commit's may say only whom it calls
             block = aws[{"gongzzang": "gongzzang_app"}.get(name, name.replace("-", "_"))]
             block |= {"service": service, "task": {**block.get("task", {}), "log_group": f"/{aws['tags']['project']}/{name}"}}
     sources = None

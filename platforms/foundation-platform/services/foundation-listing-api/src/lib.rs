@@ -50,8 +50,8 @@ use members::{MemberService, StoredMembers};
 use photo::Photos;
 use place::Places;
 
-/// What this service says of itself: whom it calls.
-pub(crate) const SERVICE: &str = include_str!("../service.json");
+/// Whom this service calls.
+pub(crate) const CALLS: &str = include_str!("../calls.json");
 
 /// What a handler answers, or the refusal.
 type Answer<T> = Result<T, Problem>;

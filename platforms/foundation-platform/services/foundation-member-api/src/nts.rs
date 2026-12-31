@@ -113,7 +113,7 @@ impl NtsRegistry {
     /// The HTTP client cannot be built.
     pub fn new(url: &str, service_key: String) -> anyhow::Result<Self> {
         Ok(Self {
-            client: service_shell::outward(crate::SERVICE)?
+            client: service_shell::outward(crate::CALLS)?
                 .timeout(ANSWER_WITHIN)
                 .build()?,
             url: url.to_owned(),

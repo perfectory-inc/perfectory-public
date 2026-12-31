@@ -10,6 +10,7 @@
 locals {
   gongzzang          = local.contract.gongzzang_app
   gongzzang_service  = jsondecode(file("${path.module}/../../../../products/gongzzang/apps/web/service.json"))
+  gongzzang_calls    = jsondecode(file("${path.module}/../../../../products/gongzzang/apps/web/calls.json"))
   gongzzang_database = local.database.gongzzang_app
   # The member application the web signs in through: its results key is <name>_client_id (infra/identity-zitadel
   # results), and its first redirect URI the web's callback, on the product's public hostname.
@@ -92,7 +93,7 @@ module "gongzzang" {
   beside = { volume = module.database_trust.volume, containers = [module.database_trust.container], mount = module.database_trust.mount, after = module.database_trust.after }
   # Each by its private name (internal-apis.tf), for the sign-in steps and what the pages read and write
   # (lib/platform/server.ts); one with a dot is a host outside.
-  calls = { for called in local.gongzzang_service.calls : called => local.internal_urls[replace(called, "-", "_")] if !strcontains(called, ".") }
+  calls = { for called in local.gongzzang_calls : called => local.internal_urls[replace(called, "-", "_")] if !strcontains(called, ".") }
   environment = {
     AWS_REGION           = local.contract.region
     ZITADEL_ISSUER       = local.gongzzang_issuer

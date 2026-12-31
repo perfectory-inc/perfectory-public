@@ -74,8 +74,8 @@ use vault::Vault;
 
 pub use refusal::Reason;
 
-/// What this service says of itself: whom it calls.
-pub(crate) const SERVICE: &str = include_str!("../service.json");
+/// Whom this service calls.
+pub(crate) const CALLS: &str = include_str!("../calls.json");
 
 /// What a handler answers: JSON, or the refusal.
 type Answer<T = Json<Value>> = Result<T, Problem>;
@@ -869,7 +869,7 @@ pub struct MemberApiSettings {
     #[arg(long = "sign-in-clients", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS", value_parser = non_blank, requires = "sign_in_token")]
     pub sign_in_clients: Option<String>,
     /// Our services that call this one and the role each runs as (`{"<service>": "<role ARN>"}`): those whose
-    /// `service.json` says so (`infra/aws/service-callers.tf`).
+    /// `calls.json` says so (`infra/aws/service-callers.tf`).
     #[arg(long = "callers", env = "FOUNDATION_PLATFORM_MEMBER_API_CALLERS", value_parser = non_blank)]
     pub callers: String,
     /// The issuer of the tokens AWS signs for this account's roles.

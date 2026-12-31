@@ -9,6 +9,5 @@
     "memory_target_percent": 70
   },
   "scaling_reason": "Several tasks are safe: its database is its only state. Open listening screens fill its memory before its CPU, so it grows on both.",
-  "calls": ["member-api", "listing-api", "accounts.perfectory.io", "api.perfectory.io"],
   "database": { "connections": 2 }
 }

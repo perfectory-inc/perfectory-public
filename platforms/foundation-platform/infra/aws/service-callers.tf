@@ -1,4 +1,4 @@
-# Which of our services calls which: each says so once, in its own service.json `calls`. From it come the ports open to
+# Which of our services calls which: each says so once, in its own calls.json. From it come the ports open to
 # it inside the VPC (internal-apis.tf) and, for a service that knows its callers by their role, the token the caller's
 # role may ask AWS for and the list the called service checks it against (service-shell access.rs Service). A line with a
 # dot is a host outside the VPC, by its name; none of these is made from it.
@@ -6,9 +6,9 @@
 locals {
   # Each service's name, its key in the contract, and the role its task runs as.
   our_services = {
-    gongzzang-web = { key = "gongzzang_app", calls = local.gongzzang_service.calls, role = module.gongzzang.role }
-    listing-api   = { key = "listing_api", calls = local.listing_api_service.calls, role = module.listing_api.role }
-    member-api    = { key = "member_api", calls = jsondecode(file("${path.module}/../../services/foundation-member-api/service.json")).calls, role = aws_iam_role.member_api }
+    gongzzang-web = { key = "gongzzang_app", calls = local.gongzzang_calls, role = module.gongzzang.role }
+    listing-api   = { key = "listing_api", calls = local.listing_api_calls, role = module.listing_api.role }
+    member-api    = { key = "member_api", calls = jsondecode(file("${path.module}/../../services/foundation-member-api/calls.json")), role = aws_iam_role.member_api }
   }
   # The member API's routes for one service alone (services/foundation-member-api src/routes.rs).
   member_callers = { for name, service in local.our_services : name => service.role if contains(service.calls, "member-api") }

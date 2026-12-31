@@ -137,7 +137,7 @@ impl Places {
         };
         Ok(Self {
             // The lookup answers 303 with the place in Location: read, not followed.
-            client: service_shell::outward(crate::SERVICE)?
+            client: service_shell::outward(crate::CALLS)?
                 .timeout(IN_BACKGROUND)
                 .user_agent("perfectory-listing-api")
                 .build()

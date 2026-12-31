@@ -8,6 +8,7 @@
 locals {
   listing_api         = local.contract.listing_api
   listing_api_service = jsondecode(file("${path.module}/../../services/foundation-listing-api/service.json"))
+  listing_api_calls   = jsondecode(file("${path.module}/../../services/foundation-listing-api/calls.json"))
   # The prefixes of the naming contract's upload, photo and marker key forms (the part before their first {…}).
   listing_photo_heads         = { for name, form in jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.media.forms : name => regex("^[^{]*", form) }
   listing_photo_prefixes      = [for form in ["listing_photo_upload", "listing_photo", "listing_photo_public"] : local.listing_photo_heads[form]]
@@ -129,7 +130,7 @@ module "listing_api" {
     password = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::"
   }
   # Each by its private name (internal-apis.tf); one with a dot is a host outside.
-  calls = { for called in local.listing_api_service.calls : called => local.internal_urls[replace(called, "-", "_")] if !strcontains(called, ".") }
+  calls = { for called in local.listing_api_calls : called => local.internal_urls[replace(called, "-", "_")] if !strcontains(called, ".") }
   environment = {
     # Writes: a member's token is verified against the public issuer, and the member API answers who they are and which
     # offices they hold, as the member task verifies (member-api.tf).

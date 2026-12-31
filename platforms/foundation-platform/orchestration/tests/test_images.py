@@ -94,20 +94,21 @@ class ATagIsWhatTheImageIsMadeOf(unittest.TestCase):
                 self.assertEqual(self.after() != before, moves)
                 (self.root / name).write_text(kept, encoding="utf-8")
 
-    def test_what_the_web_says_of_itself_moves_the_stack_that_reads_it_and_no_image(self) -> None:
-        # Our Rust services are built with theirs: they ask the hosts it names alone.
-        ignored = (aws_stack.ROOT / "products/gongzzang/apps/web/Dockerfile.dockerignore").read_text(encoding="utf-8")
-        self.assertIn("**/service.json", ignored.splitlines())
-        (self.root / "base/.dockerignore").write_text("**/service.json\n", encoding="utf-8")
-        said = self.root / "base/src/service.json"
-        said.write_text('{"calls": []}', encoding="utf-8")
-        image, stack = self.committed(), inputs.files_digest({"base/src/service.json"})
-        said.write_text('{"calls": ["another"]}', encoding="utf-8")
-        self.assertEqual(self.after(), image)
-        self.assertNotEqual(inputs.files_digest({"base/src/service.json"}), stack)
-
 
 class EveryImageIsBuiltAndChecked(unittest.TestCase):
+    def test_a_service_s_size_and_count_start_that_service_alone_again(self) -> None:
+        # No image is made of its service.json, and one task definition reads it. Whom it calls is beside it, in
+        # calls.json: our Rust services are built with theirs.
+        self.assertGreater(len([name for name in inputs.files(images.ROOT) if name.endswith("/service.json")]), 2)
+        for target in images.BAKE["target"]:
+            copied, _ = images.sources(target)
+            left_out = images.left_out(target)
+            taken = [name for path in copied for name in inputs.files_under(path, images.ROOT) if name.endswith("/service.json")]
+            self.assertEqual([name for name in taken if not left_out(name)], [], target)
+        for service in ("data_api", "gongzzang", "listing_api"):
+            read = [address for address in aws_stack.naming(f"local.{service}_service") if address.startswith("aws_ecs_task_definition.")]
+            self.assertEqual(read, [f"aws_ecs_task_definition.{service}"])
+
     def test_every_dockerignore_says_what_the_name_reads(self) -> None:
         # images.left_out was compared with Docker on these forms: a word, `*`, `**/` and a leading `!`.
         for build in images.BAKE["target"].values():
