@@ -3265,6 +3265,7 @@ dependencies = [
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "iceberg",
+ "jsonschema",
  "lakehouse-application",
  "lakehouse-domain",
  "lakehouse-infrastructure",

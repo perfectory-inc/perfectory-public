@@ -29,6 +29,8 @@ pub enum Dataset {
     Whole(WholeDataset),
     /// `split: object`.
     Object(ObjectDataset),
+    /// `value`: a section of a document.
+    Section(DatasetStage),
 }
 
 impl Dataset {
@@ -46,6 +48,7 @@ impl Dataset {
              empty there, and no other reads them"
         );
         Ok(match read.split {
+            _ if read.value.is_some() => Self::Section(DatasetStage::of(definition, files)?),
             Split::Sido => Self::Sido(DatasetStage::of(definition, files)?),
             Split::Whole => Self::Whole(WholeDataset::of(definition, files)?),
             Split::Object => Self::Object(ObjectDataset::of(definition, files)?),
@@ -56,7 +59,7 @@ impl Dataset {
     #[must_use]
     pub fn inputs(&self) -> Vec<&'static str> {
         match self {
-            Self::Sido(stage) => stage.inputs(),
+            Self::Sido(stage) | Self::Section(stage) => stage.inputs(),
             Self::Whole(stage) => stage.inputs(),
             Self::Object(_) => Vec::new(),
         }
@@ -66,7 +69,7 @@ impl Dataset {
     #[must_use]
     pub fn result_checks(&self) -> Vec<ResultCheck> {
         match self {
-            Self::Sido(stage) => stage.result_checks(),
+            Self::Sido(stage) | Self::Section(stage) => stage.result_checks(),
             Self::Whole(stage) => stage.result_checks(),
             Self::Object(_) => Vec::new(),
         }
@@ -97,7 +100,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 46] = [
+static FOLDERS: [Folder; 47] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -403,6 +406,20 @@ static FOLDERS: [Folder; 46] = [
             (
                 "contracts/lakehouse/building-unit-handoff.json",
                 include_str!("../../../../contracts/lakehouse/building-unit-handoff.json"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/ownership",
+        include_str!("../../../../datasets/parcel/ownership/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/ownership/document.sql"),
+            ),
+            (
+                "datasets/functions/ownership_kind_name.sql",
+                include_str!("../../../../datasets/functions/ownership_kind_name.sql"),
             ),
         ],
     ),
@@ -1253,6 +1270,24 @@ pub fn stage(path: &str) -> anyhow::Result<&'static DatasetStage> {
         Dataset::Sido(stage) => Ok(stage),
         _ => bail!("datasets/{path} is not cut by 시도"),
     }
+}
+
+/// The sections of the document `document`, each by its name: the last part of its folder's path.
+///
+/// # Errors
+/// As [`dataset`].
+pub fn sections(document: &str) -> anyhow::Result<Vec<(&'static str, &'static DatasetStage)>> {
+    FOLDERS
+        .iter()
+        .filter_map(|folder| {
+            let name = folder.path.strip_prefix(document)?.strip_prefix('/')?;
+            Some((name, folder.path))
+        })
+        .map(|(name, path)| match dataset(path)? {
+            Dataset::Section(stage) => Ok((name, stage)),
+            _ => bail!("datasets/{path} is not a section"),
+        })
+        .collect()
 }
 
 /// The tables that follow a list their source shows whole ([`ObjectDataset::follows_a_list`]).
