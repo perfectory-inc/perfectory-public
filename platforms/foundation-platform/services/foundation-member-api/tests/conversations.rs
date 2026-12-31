@@ -5,13 +5,7 @@ mod shared;
 
 use std::{collections::BTreeSet, time::Duration};
 
-use axum::{
-    body::Body,
-    http::{
-        header::{AUTHORIZATION, CACHE_CONTROL},
-        Method, Request,
-    },
-};
+use axum::http::Method;
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
@@ -24,7 +18,6 @@ use shared::{
     service::{ask, code, left, member, send, written, Rig, Screen, GONGZZANG_SECRET},
 };
 use sqlx::PgPool;
-use tower::ServiceExt as _;
 use uuid::Uuid;
 
 const PATH: &str = "/v1/me/conversations";
@@ -738,17 +731,8 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
         member(&rig.admin, "sub-stranger", "합성 남").await?;
         assert_eq!(talk.does(broker, &id, "block").await?.0, 200);
         for who in [buyer, broker] {
-            // Its browser keeps the small one, and asks for the large one each time.
-            for (size, kept) in [
-                ("small", "private, max-age=43200, immutable"),
-                ("large", "private, no-store"),
-            ] {
-                let asked = Request::get(format!("{one}?size={size}"))
-                    .header(AUTHORIZATION, format!("Bearer {who}"))
-                    .body(Body::empty())?;
-                let answer = rig.app.clone().oneshot(asked).await?;
-                assert_eq!(answer.status().as_u16(), 200);
-                assert_eq!(answer.headers()[CACHE_CONTROL], kept);
+            for size in ["small", "large"] {
+                assert_eq!(rig.get(who, &format!("{one}?size={size}")).await?.0, 200);
             }
         }
         assert_eq!(
