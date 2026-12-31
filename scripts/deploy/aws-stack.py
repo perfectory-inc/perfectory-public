@@ -24,7 +24,8 @@ end. In GitHub Actions each value read back is masked before anything else runs.
 Every plan is validated before anything is printed or applied, the same in a pull request's plan and an apply's (W131):
 each document and setting it carries is held under its size limit (oversized, contract ci.size_limits) and checked by IAM's own validator, Access
 Analyzer ValidatePolicy, which stops the plan on an ERROR finding (invalid); and no delete may take what a resource the plan
-keeps still holds while it runs (still_held), which no plan can order and the API refuses.
+keeps still holds while it runs (still_held), which no plan can order and the API refuses; and none may take a service
+that runs, a database under its deletion protection, or a role made again under its name at another address (taken_down).
 A plan that would create a resource another AWS stack's state already holds is refused (held_elsewhere): the resource
 exists, and its declaration moved without its state (`tofu state mv` between the two states comes first).
 `--no-lock` (a pull request's plan): the plan role reads the state and writes nothing, not even the lock.
@@ -771,6 +772,29 @@ def still_held(plan: dict) -> list[str]:
     return found
 
 
+def taken_down(plan: dict) -> list[str]:
+    """Each delete (or replace) of what production stands on, by address: an ECS service with tasks, a resource under its
+    own deletion protection, and a role the same plan makes again at another address, which is a declaration moved
+    without its `moved` block (the revert of a move is one). `prevent_destroy` cannot say this: it leaves with the
+    block that carries it. A service retires in two changes: scaled to none, then deleted. A count or a protection the
+    plan does not say counts as there."""
+    every = plan.get("resource_changes", [])
+    made = {(change["change"].get("after") or {}).get("name"): change["address"] for change in every
+            if change.get("type") == "aws_iam_role" and "create" in change["change"]["actions"]}
+    found = []
+    for change in every:
+        before, address = change["change"].get("before") or {}, change["address"]
+        if "delete" not in change["change"]["actions"]:
+            continue
+        if change.get("type") == "aws_ecs_service" and before.get("desired_count") != 0:
+            found.append(f"{address} runs {before.get('desired_count')} task(s)")
+        elif "deletion_protection" in before and before["deletion_protection"] not in (False, "INACTIVE"):
+            found.append(f"{address} is protected from deletion")
+        elif change.get("type") == "aws_iam_role" and made.get(before.get("name"), address) != address:
+            found.append(f"{address} is made again as {made[before['name']]}")
+    return found
+
+
 def outputs_changing(plan: dict) -> list[str]:
     return sorted(name for name, change in plan.get("output_changes", {}).items() if change["actions"] != ["no-op"])
 
@@ -960,6 +984,11 @@ def run(arguments: argparse.Namespace) -> int:
         if holds:
             raise fail(f"{arguments.stack}: the apply would delete what running tasks still hold, which the API refuses: "
                        f"{'; '.join(holds)}. Take the hold off in one change and delete in the next, once its apply has run")
+        down = taken_down(plan)
+        if down:
+            raise fail(f"{arguments.stack}: the apply would delete what production stands on: {'; '.join(down)}. A "
+                       "declaration that moved takes a `moved` block (its revert, one the other way); a service that goes is "
+                       "scaled to none first, a protected resource has its protection lifted first, each in a change of its own")
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
         print(summary, flush=True)
