@@ -10,6 +10,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The bucket in memory, for the tests of who writes to it or reads from it.
+test-fixtures = []
+
 # What customers read lies on S3 as Parquet files in key order. Their shape, the one way to read them and the one way to
 # write them are here, with no database, no engine and no S3 client: the lanes and every service that answers from them
 # share this crate.

@@ -12,8 +12,8 @@ use tokio::time::Instant;
 
 use super::{Files, Keys, Served};
 use crate::shape::{file_key, file_of, list_key, FileLine, Name, EDITION_KEY};
-use crate::shelf::{Shelf, Trouble};
-use crate::synthetic::{document, lands, rows, RUN};
+use crate::shelf::{Shelf, Trouble, RUN};
+use crate::synthetic::{document, lands, rows};
 
 const LAND: &str = "land";
 const UNIT: &str = "unit";

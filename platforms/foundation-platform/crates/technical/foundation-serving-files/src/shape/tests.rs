@@ -13,7 +13,8 @@ use super::{
     file_key, file_of, files_of, list_key, Document, Edition, FileLine, List, Name, Pointer,
     EDITION_KEY, KEYS_A_FILE,
 };
-use crate::synthetic::{lands, rows, RUN};
+use crate::shelf::RUN;
+use crate::synthetic::{lands, rows};
 
 /// What a reader knows after its first read of a file, and where that read began.
 fn first_read(bytes: &Bytes, line: &FileLine) -> anyhow::Result<(ParquetMetaData, u64)> {

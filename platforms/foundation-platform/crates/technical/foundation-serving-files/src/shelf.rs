@@ -1,4 +1,4 @@
-//! The bucket of this crate's tests: what lies there, and what was asked of it.
+//! The bucket for tests, of this crate and of who reads or writes through it: what lies there, and what was asked of it.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
@@ -15,8 +15,10 @@ use serde_json::{json, Map};
 use tokio::sync::Mutex;
 
 use crate::shape::{file_key, file_of, list_key, FileLine, List, Name, Pointer, EDITION_KEY};
-use crate::synthetic::RUN;
 use crate::{read, write};
+
+/// The run that puts there what no writer does.
+pub const RUN: &str = "0a1b2c3d";
 
 /// What another run does.
 type Rival = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
@@ -24,7 +26,9 @@ type Rival = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// The bucket, in memory: what lies there, and everything it was asked for.
 #[derive(Default)]
 pub struct Shelf {
+    /// What lies there.
     pub objects: Mutex<BTreeMap<String, Bytes>>,
+    /// Every read, first to last.
     pub reads: Mutex<Vec<(String, Option<Range<u64>>)>>,
     /// How the next reads go wrong, first to last.
     pub trouble: Mutex<VecDeque<Trouble>>,
@@ -35,8 +39,11 @@ pub struct Shelf {
     pub answer_lost: AtomicBool,
 }
 
+/// How a read goes wrong.
 pub enum Trouble {
+    /// It is never answered.
     NoAnswer,
+    /// It fails at once.
     Refusal,
 }
 
@@ -111,11 +118,16 @@ impl write::Store for Arc<Shelf> {
 }
 
 impl Shelf {
+    /// Puts an object there.
     pub async fn put(&self, key: String, bytes: impl Into<Bytes>) {
         self.objects.lock().await.insert(key, bytes.into());
     }
 
     /// Writes a dataset's files, one for each batch, and their list. Its name in an edition.
+    ///
+    /// # Errors
+    ///
+    /// The rows are not in the order of their keys.
     pub async fn dataset(&self, dataset: &str, files: &[RecordBatch]) -> anyhow::Result<Name> {
         let mut lines = Vec::new();
         for rows in files {
@@ -126,6 +138,11 @@ impl Shelf {
         self.list(dataset, lines).await
     }
 
+    /// Writes the list of a dataset's files, which says nothing of what they were built from. Its name in an edition.
+    ///
+    /// # Errors
+    ///
+    /// The files are not in the order of their keys.
     pub async fn list(&self, dataset: &str, lines: Vec<FileLine>) -> anyhow::Result<Name> {
         let list = serde_json::to_vec(&List::new(lines, BTreeMap::new())?)?;
         let name = Name::of(&list, RUN);
@@ -158,6 +175,11 @@ impl Shelf {
         self.puts.lock().await.drain(..).collect()
     }
 
+    /// The pointer; one that names nothing when there is none.
+    ///
+    /// # Errors
+    ///
+    /// What lies there is no pointer.
     pub async fn pointer(&self) -> anyhow::Result<Pointer> {
         let objects = self.objects.lock().await;
         Ok(match objects.get(EDITION_KEY) {
@@ -167,6 +189,10 @@ impl Shelf {
     }
 
     /// Takes away what no list of the pointer names, as the clearing does with what is old enough.
+    ///
+    /// # Errors
+    ///
+    /// The pointer or a list of it is not there.
     pub async fn clear(&self) -> anyhow::Result<()> {
         let pointer = self.pointer().await?;
         let mut objects = self.objects.lock().await;
