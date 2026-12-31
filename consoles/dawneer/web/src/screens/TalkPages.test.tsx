@@ -95,11 +95,11 @@ it("asks for what came before its own message too, when the two crossed", async 
     .fn()
     .mockResolvedValueOnce(page([message(1, "안녕하세요")]))
     .mockResolvedValueOnce(page([message(2, "토요일도 되나요"), message(3, "언제 볼까요", true)], { other_read: 3 }));
-  const { user, again } = talk({ conversationMessages, sendMessage: async () => message(3, "언제 볼까요", true) });
+  const { user } = talk({ conversationMessages, sendMessage: async () => message(3, "언제 볼까요", true) });
   await send(user, "언제 볼까요");
   await waitFor(() => expect(log()).toContain("언제 볼까요"));
-  await again();
-  expect(conversationMessages).toHaveBeenLastCalledWith(id(70), { after: 1 });
+  // Asked at once, since no news is heard here, and from the last one that was read, not from its own.
+  await waitFor(() => expect(conversationMessages).toHaveBeenNthCalledWith(2, id(70), { after: 1 }));
   await waitFor(() => expect(log()).toMatch(/안녕하세요.*토요일도 되나요.*언제 볼까요.*읽음/s));
   expect(log().match(/언제 볼까요/g)).toHaveLength(1);
 });
@@ -331,7 +331,7 @@ it("answers a message, and forgets what it said when it is taken back meanwhile"
   const conversationMessages = vi
     .fn()
     .mockResolvedValueOnce(page([message(1, "합성: 언제가 좋으세요?")]))
-    .mockResolvedValue(page([], { unsent: [1] }));
+    .mockResolvedValue(page([]));
   const sendMessage = vi.fn().mockRejectedValue(new ApiError(404, "x", "no_such_message"));
   const { user, again } = talk({ conversationMessages, sendMessage });
   const answer = async () => {
@@ -344,6 +344,7 @@ it("answers a message, and forgets what it said when it is taken back meanwhile"
   expect(await screen.findByText("답하려던 글이 지워져 보낼 수 없습니다.")).toBeTruthy();
   await answer();
   expect(screen.getByRole("button", { name: "답장 그만두기" })).toBeTruthy();
+  conversationMessages.mockResolvedValue(page([], { unsent: [1] }));
   await again();
   await waitFor(() => expect(screen.queryByRole("button", { name: "답장 그만두기" })).toBeNull());
   expect(document.body.textContent).not.toContain("언제가 좋으세요");
