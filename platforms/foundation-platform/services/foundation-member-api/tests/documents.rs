@@ -212,6 +212,11 @@ async fn staff_find_every_paper_one_no_claim_uses_and_one_that_was_never_read() 
         }] });
         rows::read(&rig.admin, (certificate, member_id), &read).await?;
         let late = rows::asked(&rig.admin, member_id, "title_deed", 2).await?;
+        let listing_id = Uuid::now_v7();
+        rows::listing(&rig.admin, listing_id, (1, "unpublished", "in_review"), (member_id, None), 0).await?;
+        rows::attach(&rig.admin, late, listing_id).await?;
+        // One no reading came to either, which nothing that waits for staff was sent with.
+        rows::asked(&rig.admin, gone, "title_deed", 2).await?;
         let sent = rows::asked(&rig.admin, member_id, "title_deed", 0).await?;
 
         let (status, seen) = rig.get(&staff, &format!("{STAFF_DOCUMENTS}?show=all")).await?;

@@ -117,7 +117,7 @@ impl CertificateReading {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct StaffDocumentFilter {
-    /// `attention` 은 볼 것만: 읽지 못함, 일부 못 읽음, 직원이 번호를 가려야 함. 없으면 `attention`, 신청이나 매물을 주면 `all`.
+    /// `attention` 은 볼 것만: 직원이 번호를 가려야 하는 서류와, 기다리는 신청이나 심사 중인 매물에 붙었는데 읽지 못했거나 일부 못 읽은 서류. 없으면 `attention`, 신청이나 매물을 주면 `all`.
     #[param(inline)]
     pub show: Option<Show>,
     /// 갈래.
