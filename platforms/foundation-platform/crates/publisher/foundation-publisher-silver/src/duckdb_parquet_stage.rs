@@ -75,8 +75,7 @@ pub const MEMORY_PER_THREAD: u64 = 1_000_000_000;
 /// default, 0.9 GB held at this).
 const PARTITION_FLUSH_ROWS: &str = "61440";
 
-/// About how many bytes one staged file holds: a load's rows past it go to more files (the commit
-/// reads a file whole into memory to upload it).
+/// About how many bytes one staged file holds: a load's rows past it go to more files.
 pub const STAGED_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Opens a `DuckDB` — the file `database`, or in memory — spilling into `spill` when given.
