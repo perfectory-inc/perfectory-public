@@ -111,7 +111,7 @@ test("상대가 치고 있다는 표시는 두 사람이 함께 쳐도 서로에
     Math.random = () => moment;
   }, HALF_WAY);
   const before = opened;
-  execFileSync("docker", ["restart", "--time", "1", "e2e-member-api-1"]);
+  docker("restart", "--time", "1", ...copies("member-api"));
   await expect(typing(buyer)).toHaveCount(0, gone);
   expect(opened, "it went by itself, before the news came back").toBe(before);
   const back = buyer.waitForResponse((answer) => new URL(answer.url()).pathname.endsWith("/v1/stream"));
@@ -129,16 +129,17 @@ test("상대가 치고 있다는 표시는 두 사람이 함께 쳐도 서로에
 // One conversation of both webs, which share how it is read and written (packages/ui/talk.ts).
 test("공짱 두 사람과 더니어 직원이 함께 연 대화에서, 두 번 누르고 끊기고 서비스가 꺼져도 글은 세 화면에 한 번씩 같은 차례로 나온다", async ({ browser }) => {
   const database = (words: string) =>
-    execFileSync("docker", ["exec", "e2e-db-1", "psql", "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1", "-U", setting("DB_ADMIN"), "-d", "foundation", "-c", words]);
+    docker("exec", "e2e-db-1", "psql", "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1", "-U", setting("DB_ADMIN"), "-d", "foundation", "-c", words);
   const [seller, buyer, staff] = await Promise.all([1, 2, 3].map(async () => (await browser.newContext()).newPage()));
   await signIn(seller, "/me");
   await signIn(buyer, "/me", setting("MEMBER_LOGIN").replace(/1$/, "3"));
   await staff.goto(`${consoleUrl}/auth/login`);
   await enterConsole(staff, setting("STAFF_LOGIN"), setting("PASSWORD"));
   const [talk] = (await call(buyer, "GET", "/me/conversations")).json.items;
-  // Staff answer in what the brokerage holds: here it is whoever holds this one.
+  const servers = copies("member-api");
+  // Staff answer in what the brokerage of the newest notice holds: here it is whoever holds this one.
   database(`INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent)
-    SELECT 1, holder_organization_id, 'e2e', 0.5 FROM member.conversation WHERE conversation_id = '${talk.conversation_id}'`);
+    SELECT (SELECT max(version) + 1 FROM member.deal_notice), holder_organization_id, 'e2e', 0.5 FROM member.conversation WHERE conversation_id = '${talk.conversation_id}'`);
   const everyone = new Map([[seller, "매도자"], [buyer, "손님"], [staff, "직원"]]);
   const heard = new Map<Page, number>();
   const said: string[] = [];
@@ -200,10 +201,10 @@ test("공짱 두 사람과 더니어 직원이 함께 연 대화에서, 두 번 
     await same("끊긴 글");
 
     const before = new Map(heard);
-    execFileSync("docker", ["stop", "--time", "1", "e2e-member-api-1"]);
+    docker("stop", "--time", "1", ...servers);
     for (const who of everyone.keys()) await write(who, "꺼진 동안");
     for (const who of everyone.keys()) await expect(again(who)).toHaveCount(1);
-    execFileSync("docker", ["start", "e2e-member-api-1"]);
+    docker("start", ...servers);
     await expect.poll(async () => (await call(buyer, "GET", "/me/conversations").catch(() => null))?.status).toBe(200);
     for (const who of everyone.keys()) await write(who, "다시 뜬 직후");
     await same("서비스가 꺼졌다 뜸");
@@ -212,7 +213,7 @@ test("공짱 두 사람과 더니어 직원이 함께 연 대화에서, 두 번 
     for (const who of everyone.keys()) await write(who, "신호가 돌아온 뒤");
     await same("신호가 돌아온 뒤");
   } finally {
-    execFileSync("docker", ["start", "e2e-member-api-1"]);
+    docker("start", ...servers);
     database("DELETE FROM member.deal_notice WHERE recipient_id = 'e2e'");
   }
 });
