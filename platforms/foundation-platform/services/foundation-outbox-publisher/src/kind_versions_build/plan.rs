@@ -91,7 +91,7 @@ pub(super) struct Plan {
 pub(super) struct Opened {
     pub(super) history: Vec<IcebergSnapshotSummary>,
     pub(super) base: Option<versions::Base>,
-    pub(super) head: Option<i64>,
+    pub(super) head: Option<versions::Head>,
     pub(super) pins: BTreeMap<String, i64>,
     /// The parcel edition the run builds against; empty for a table built whole, which reads no
     /// parcels.
@@ -198,7 +198,7 @@ pub(super) async fn open(
     );
     let history = history.unwrap_or_default();
     let base = versions::base(&history)?;
-    let head = history.first().map(|snapshot| snapshot.snapshot_id);
+    let head = versions::Head::of(catalog, contract(table.as_str())?, &history).await?;
     let mut pins = versions::input_pins(catalog, &kind.inputs()?).await?;
     let edition = if kind.sido_stage()?.is_some() {
         // The inputs its rebuild contract entry names in `pins_from` are

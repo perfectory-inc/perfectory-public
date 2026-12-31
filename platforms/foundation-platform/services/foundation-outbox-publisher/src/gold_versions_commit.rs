@@ -15,9 +15,7 @@ use foundation_publisher_core::lakehouse_data_commit::{
 };
 use foundation_publisher_core::{acceptance_gates, pipes};
 use foundation_publisher_silver::duckdb::Connection;
-use foundation_publisher_silver::duckdb_parquet_stage::{
-    with_contract_columns, DuckDbParquetStage, STAGED_FILE_BYTES,
-};
+use foundation_publisher_silver::duckdb_parquet_stage::{DuckDbParquetStage, STAGED_FILE_BYTES};
 use foundation_publisher_silver::row_account_count::rows_by_group;
 use foundation_publisher_silver::silver_changes::AppendedColumns;
 use lakehouse_domain::{
@@ -30,6 +28,8 @@ use sha2::{Digest, Sha256};
 
 mod appended;
 pub(crate) use appended::appended_sql;
+mod head;
+pub(crate) use head::Head;
 mod together;
 /// The table's commit number and its 시도 states: one part with their readers.
 pub(crate) use foundation_publisher_core::partition_states::{
@@ -508,7 +508,7 @@ pub(crate) struct Commit<'a> {
     /// The table's columns but the two a commit adds: what `built` holds, in the table's order.
     pub content_columns: Vec<&'static str>,
     /// `main`'s head the diff reads (`None`: the table has no snapshot).
-    pub head: Option<i64>,
+    pub head: Option<Head>,
     pub base: Option<Base>,
     pub version_seq: i64,
     /// The stamps a removal marker carries (this commit's).
@@ -551,22 +551,9 @@ pub(crate) fn diff(
     let key = commit.key()?.join(", ");
     let content = commit.content_columns.join(", ");
     let current = match commit.head {
-        Some(head) => commit
-            .versions
-            .current_row_latest()
-            .context("the versions table has no current-row rule")?
-            .current_rows_sql(
-                &with_contract_columns(
-                    connection,
-                    commit.versions,
-                    &foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                        commit.table.as_str(),
-                        lakehouse_infrastructure::SnapshotPin::head(head),
-                    )?,
-                )?,
-                &commit.content_columns,
-                range,
-            ),
+        Some(head) => {
+            head.current_rows_sql(connection, commit.versions, &commit.content_columns, range)?
+        }
         None => format!("SELECT {content} FROM built WHERE FALSE"),
     };
     connection.execute_batch(&format!(
@@ -1136,7 +1123,7 @@ pub(crate) async fn append(
                 summary,
                 account: &account,
             },
-            commit.head,
+            commit.head.map(|head| head.snapshot),
         )
         .await;
     match outcome {

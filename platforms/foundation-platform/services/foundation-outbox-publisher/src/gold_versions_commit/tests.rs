@@ -85,6 +85,61 @@ fn digest(n: u32) -> String {
     format!("{n:015x}{}", "0".repeat(49))
 }
 
+/// The current table and the history give one answer: the newest version of each key, none of a key that left, and the
+/// one that came back, whatever keys are asked for. Neither holds a column the contract gained after them (`last_lon`).
+#[test]
+fn the_current_table_and_the_history_give_the_same_current_rows() -> anyhow::Result<()> {
+    let versions = crate::gold_versions_support::contract("gold.place_id_registry")?;
+    let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
+    let row = |place: &str, seq: u32, state: &str, digest: &str| {
+        format!("('parcel', '99999', '{place}', {seq}, {state}, '{digest}')")
+    };
+    let table = |name: &str, rows: &[String]| {
+        connection.execute_batch(&format!(
+            "CREATE TABLE {name} AS FROM (VALUES {}) \
+             t(unit, scope, place_id, version_seq, row_state, row_digest);",
+            rows.join(", ")
+        ))
+    };
+    table(
+        "history",
+        &[
+            row("changed", 1, "NULL", "a1"),
+            row("changed", 2, "NULL", "a2"),
+            row("kept", 1, "NULL", "b1"),
+            row("left", 1, "NULL", "c1"),
+            row("left", 2, "'removed'", "c1"),
+            row("returned", 1, "NULL", "d1"),
+            row("returned", 2, "'removed'", "d1"),
+            row("returned", 3, "NULL", "d3"),
+        ],
+    )?;
+    table(
+        "current",
+        &[
+            row("changed", 2, "NULL", "a2"),
+            row("kept", 1, "NULL", "b1"),
+            row("returned", 3, "NULL", "d3"),
+        ],
+    )?;
+    for (range, expected) in [
+        ("TRUE", ["a2", "b1", "d3"].as_slice()),
+        ("place_id < 'kept'", ["a2"].as_slice()),
+        ("place_id = 'left'", [].as_slice()),
+    ] {
+        for (rows, kept) in [("history", false), ("current", true)] {
+            let asked = (["row_digest", "last_lon"].as_slice(), range);
+            let current = head::current_rows_of(&connection, versions, rows, kept, asked)?;
+            let found: Vec<String> = connection
+                .prepare(&format!("SELECT row_digest FROM ({current}) ORDER BY 1"))?
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            assert_eq!(found, expected, "{rows} {range}");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow::Result<()> {
     // Its content is every column but the two a commit adds.
@@ -389,7 +444,7 @@ fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow
         table: lakehouse_domain::GOLD_LINEAGE_REVIEW_QUEUE.table_name,
         versions,
         content_columns: content,
-        head: Some(1),
+        head: None,
         base: None,
         version_seq: 2,
         source_snapshot_id: "s2".to_owned(),
@@ -528,7 +583,7 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
         table: lakehouse_domain::TableName::fixture("gold.parcel_real_transaction"),
         versions,
         content_columns: content.clone(),
-        head: Some(1),
+        head: None,
         base: Some(Base {
             snapshot_id: 1,
             version_seq: 1,
@@ -1128,7 +1183,7 @@ fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Resul
         table: versions.table_name,
         versions,
         content_columns: vec!["place_id", "marker_lon", "marker_rule", "row_digest"],
-        head: Some(1),
+        head: None,
         base: None,
         version_seq: 2,
         source_snapshot_id: "s2".to_owned(),

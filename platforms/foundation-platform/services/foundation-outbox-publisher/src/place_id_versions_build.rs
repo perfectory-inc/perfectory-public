@@ -121,7 +121,7 @@ const GATES_SQL: &str = "SELECT count(*) FROM built_registry \
 struct Table {
     versions: &'static LakehouseTableContract,
     built_sql: &'static str,
-    head: Option<i64>,
+    head: Option<versions::Head>,
     base: Option<Base>,
     /// Its releases `main` still names, newest first: each one's version and served edition.
     releases: Vec<(i64, String)>,
@@ -314,7 +314,7 @@ fn ensure_numbers_kept(
         bridge.versions,
         &foundation_publisher_silver::duckdb_parquet_stage::table_at(
             bridge.versions.table_name.as_str(),
-            lakehouse_infrastructure::SnapshotPin::head(head),
+            lakehouse_infrastructure::SnapshotPin::head(head.snapshot),
         )?,
         version_seq,
         &releases_past(&bridge.releases, served),
@@ -417,7 +417,7 @@ async fn build() -> anyhow::Result<()> {
         tables.push(Table {
             versions: versions_contract,
             built_sql,
-            head: history.first().map(|snapshot| snapshot.snapshot_id),
+            head: versions::Head::of(&catalog, versions_contract, &history).await?,
             base,
             releases: releases(&history),
             content_columns: versions_contract
@@ -520,10 +520,7 @@ async fn build() -> anyhow::Result<()> {
             release::load_located(
                 connection,
                 tables[0].versions,
-                &foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                    REGISTRY.as_str(),
-                    lakehouse_infrastructure::SnapshotPin::head(head),
-                )?,
+                &head.rows(tables[0].versions)?,
                 base.served_edition.as_deref() == Some(served.as_str())
                     && !code_change::moved(Some(&base.code_version), &code),
             )?;
@@ -545,10 +542,7 @@ async fn build() -> anyhow::Result<()> {
             let Some(head) = table.head else { continue };
             held.extend(release::regions_held(
                 connection,
-                &foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                    table.versions.table_name.as_str(),
-                    lakehouse_infrastructure::SnapshotPin::head(head),
-                )?,
+                &head.rows(table.versions)?,
             )?);
         }
         steps.extend(
@@ -712,7 +706,8 @@ async fn build() -> anyhow::Result<()> {
             table.diff.removed
         );
         committed.push(json!({
-            "table": commit.table, "snapshot_id": snapshot, "parent_snapshot_id": table.head,
+            "table": commit.table, "snapshot_id": snapshot,
+            "parent_snapshot_id": table.head.map(|head| head.snapshot),
             "version_seq": commit.version_seq, "run": run, "diff": table.diff,
             "current_records": current_records,
             "content_fingerprint": versions::fingerprint_text(*fingerprint),

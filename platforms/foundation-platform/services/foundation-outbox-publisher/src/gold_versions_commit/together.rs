@@ -57,7 +57,7 @@ pub(crate) async fn append_together(
                     summary: append.summary.clone(),
                     account,
                 },
-                append.commit.head,
+                append.commit.head.map(|head| head.snapshot),
             )
         })
         .collect();
