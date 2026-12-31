@@ -58,7 +58,9 @@ export function Money({ of }: { readonly of: DealTerms }) {
       <Alert color="blue" title={of.fee}>
         {of.what}
       </Alert>
-      <Points items={of.points.map(({ code, text }) => ({ icon: POINT_ICON[code], title: text }))} />
+      <Points
+        items={of.points.map(({ code, text }) => ({ icon: POINT_ICON[code], title: text }))}
+      />
     </Named>
   );
 }
