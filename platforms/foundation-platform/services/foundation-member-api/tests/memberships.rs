@@ -231,7 +231,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
             ]
         );
         let audited: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT action, count(*) FROM member.audit_event \
+            "SELECT action, count(*) FROM audit.event \
              WHERE action LIKE 'membership.%' OR action LIKE 'organization.%' GROUP BY action ORDER BY action",
         )
         .fetch_all(&rig.admin)
@@ -483,7 +483,7 @@ async fn staff_put_a_member_in_an_organization_and_end_it_on_the_papers_they_che
         );
         // The audit names who did what where, never their note.
         let audited: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT action, actor_subject, coalesce(after::text, '') FROM member.audit_event \
+            "SELECT action, actor_subject, coalesce(after::text, '') FROM audit.event \
              WHERE action LIKE 'membership.%' ORDER BY event_id",
         )
         .fetch_all(&rig.admin)

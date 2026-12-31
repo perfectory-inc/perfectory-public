@@ -23,6 +23,17 @@ const READ_FROM: [HeaderName; 3] = [
     HEADER,
 ];
 
+tokio::task_local! {
+    static ANSWERING: RequestId;
+}
+
+/// The number of the request being answered, for its audit events; none in a run of a program.
+pub(crate) fn answering() -> Option<String> {
+    ANSWERING
+        .try_with(|id| id.0.to_str().unwrap_or_default().to_owned())
+        .ok()
+}
+
 /// The request's number: a handler passes it on, in [`HEADER`], to the services it asks.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RequestId(HeaderValue);
@@ -77,7 +88,7 @@ pub(crate) async fn logged(mut request: Request, next: Next) -> Response {
     let route = route.as_ref().map_or("-", MatchedPath::as_str);
     request.extensions_mut().insert(id.clone());
 
-    let mut response = next.run(request).await;
+    let mut response = ANSWERING.scope(id.clone(), next.run(request)).await;
 
     let status = response.status();
     let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);

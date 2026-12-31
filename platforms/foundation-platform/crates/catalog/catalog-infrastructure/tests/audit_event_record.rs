@@ -52,7 +52,8 @@ async fn recorded(pool: &PgPool, id: Uuid) -> Result<i64, sqlx::Error> {
     .await
 }
 
-/// Two fixed rows, in the table's column order: `seq`, the event's columns, then `txid`.
+/// Two fixed rows, in the table's column order: `seq`, the event's columns, `txid`, then the request's number, which the rows
+/// before it had none of.
 const FIXED_ROWS: &str = "
     SELECT (ROW(
         1, '00000000-0000-4000-8000-000000000001'::uuid, '2026-11-19T01:02:03.456789Z'::timestamptz,
@@ -60,14 +61,14 @@ const FIXED_ROWS: &str = "
         'operator_action.run_now', 'execute', 'staff', '00000000-0000-4000-8000-0000000000aa'::uuid,
         NULL, NULL, true, NULL, 'job', 'shape_ledger_check', NULL,
         '{\"generation\": 3, \"lanes\": \"a,b\"}'::jsonb, '한 줄 이유', 'api', 'x', 'requested', NULL,
-        '00000000-0000-4000-8000-000000000002'::uuid, '1000'::xid8)::audit.event) AS first,
+        '00000000-0000-4000-8000-000000000002'::uuid, '1000'::xid8, NULL)::audit.event) AS first,
            (ROW(
         2, '00000000-0000-4000-8000-000000000003'::uuid, '2026-11-19T01:02:03.456789Z'::timestamptz,
         '2026-11-19T01:02:04Z'::timestamptz, 'dawneer', 'operator_action:y:requested',
         'operator_action.run_now', 'execute', 'staff', '00000000-0000-4000-8000-0000000000aa'::uuid,
         NULL, NULL, true, NULL, 'job', 'shape_ledger_check', NULL,
         '{\"generation\": 3, \"lanes\": \"a,b\"}'::jsonb, '한 줄 이유', 'api', 'x', 'requested', NULL,
-        '00000000-0000-4000-8000-000000000002'::uuid, '1001'::xid8)::audit.event) AS second";
+        '00000000-0000-4000-8000-000000000002'::uuid, '1001'::xid8, NULL)::audit.event) AS second";
 
 /// The bytes a digest covers are fixed: these vectors were computed once, outside Postgres, by a
 /// separate program that prints jsonb text by Postgres's rules and hashes it (the same program also
@@ -82,7 +83,8 @@ async fn the_hash_of_fixed_rows_is_fixed() -> Result<(), sqlx::Error> {
         "SELECT audit.canon(t.first) AS canon,
                 encode(sha256(convert_to(audit.canon(t.first), 'UTF8')), 'hex') AS one,
                 encode(audit.rows_sha256(ARRAY[t.second, t.first]), 'hex') AS two,
-                encode(audit.rows_sha256('{{}}'), 'hex') AS none
+                encode(audit.rows_sha256('{{}}'), 'hex') AS none,
+                audit.canon(jsonb_populate_record(t.first, '{{\"request_id\": \"r-1\"}}'))::jsonb ->> 'request_id' AS request
          FROM ({FIXED_ROWS}) AS t"
     ))
     .fetch_one(&pool)
@@ -107,6 +109,11 @@ async fn the_hash_of_fixed_rows_is_fixed() -> Result<(), sqlx::Error> {
     assert_eq!(
         row.get::<String, _>("none"),
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        row.get::<String, _>("request"),
+        "r-1",
+        "a request's number is covered"
     );
     Ok(())
 }

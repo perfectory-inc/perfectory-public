@@ -257,7 +257,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         expected.sort();
         assert_eq!(held, expected);
         assert_eq!(
-            count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'membership.end'").await?,
+            count(&admin, "SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'membership.end'").await?,
             4
         );
 
@@ -326,7 +326,7 @@ async fn kept(pool: &PgPool) -> sqlx::Result<String> {
              (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.membership t), \
              (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.membership_version t), \
              (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.notification t), \
-             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM member.audit_event t))",
+             (SELECT string_agg(t::text, ',' ORDER BY t::text) FROM audit.event t))",
     )
     .fetch_one(pool)
     .await
