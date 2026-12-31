@@ -36,6 +36,7 @@ async fn imported(stage: &Stage) -> TestResult<Uuid> {
     ] {
         sqlx::query(sql).bind(member).execute(&stage.admin).await?;
     }
+    stage.verifies(member).await?;
     Ok(member)
 }
 

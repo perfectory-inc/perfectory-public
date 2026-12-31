@@ -511,8 +511,15 @@ pub async fn send(
     Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
 }
 
-/// A synthetic member who signs in as `sub`, their contact sealed as [`TestVault`] seals it: `name` theirs.
+/// A synthetic member who may act and signs in as `sub`, their contact sealed as [`TestVault`] seals it: `name` theirs.
 pub async fn member(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
+    let member_id = unverified(pool, sub, name).await?;
+    verified(pool, member_id, None).await?;
+    Ok(member_id)
+}
+
+/// [`member`], but for the verification: one brought from the old service without it.
+pub async fn unverified(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
@@ -586,7 +593,8 @@ pub async fn verified_as(
     name: Option<&str>,
 ) -> TestResult {
     sqlx::query(
-        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now()) \
+         ON CONFLICT (member_id) DO UPDATE SET ci_hmac = excluded.ci_hmac",
     )
     .bind(member_id)
     .bind(TestVault.identity(ci).await?)

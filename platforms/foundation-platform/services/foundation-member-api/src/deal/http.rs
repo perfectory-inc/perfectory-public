@@ -18,7 +18,10 @@ use super::{
     Actor, Again, Card, Conditions, DealContract, EndReason, Purpose, Said, Side, Status, Words,
     ACTION, WORDS,
 };
-use crate::{conversation, refusal::Reason, staff::is_member, vault::Vault, Answer, AppState};
+use crate::{
+    consent::unconsented, conversation, refusal::Reason, staff::is_member, vault::Vault, Answer,
+    AppState,
+};
 
 /// 새 의뢰.
 // No `Debug`: the note is the member's own words.
@@ -304,34 +307,15 @@ pub(crate) async fn notice(
     Query(NoticeQuery { listing_id }): Query<NoticeQuery>,
 ) -> Answer<Json<DealNoticeNow>> {
     let mut reads = state.pool.acquire().await?;
-    let notice = if unconsented(&state, &mut reads, None).await?.is_some() {
+    let notice = if unconsented(&state, &mut reads, ACTION, None)
+        .await?
+        .is_some()
+    {
         store::notice(&mut reads, listing_id).await?
     } else {
         None
     };
     Ok(Json(DealNoticeNow { notice }))
-}
-
-/// Whether `member_id` (with none, anyone) has some of the terms a request asks left to consent to; none while those are
-/// not published.
-async fn unconsented(
-    state: &AppState,
-    reads: &mut sqlx::PgConnection,
-    member_id: Option<Uuid>,
-) -> Answer<Option<bool>> {
-    let terms = state
-        .queries
-        .action_terms(reads, ACTION, member_id)
-        .await?
-        .context("x-member.consents has no deal_request")?;
-    if terms["published"] != true {
-        return Ok(None);
-    }
-    Ok(Some(
-        terms["required"]
-            .as_array()
-            .is_none_or(|required| !required.is_empty()),
-    ))
 }
 
 /// The notice in force, whose version `member_id` names and whose terms they agreed to: refused while anything is left.
@@ -342,7 +326,7 @@ async fn agreed(
     notice_version: i32,
 ) -> Answer<DealNotice> {
     let notice = store::notice(tx, None).await?.ok_or(Reason::DealsUnready)?;
-    let left = unconsented(state, tx, Some(member_id))
+    let left = unconsented(state, tx, ACTION, Some(member_id))
         .await?
         .ok_or(Reason::DealsUnready)?;
     if !store::callable(tx, member_id).await? {

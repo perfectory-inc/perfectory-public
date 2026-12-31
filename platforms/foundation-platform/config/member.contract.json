@@ -134,16 +134,6 @@
         "handle": { "description": "이 로그인과 본인인증 창에 봉인된 값(10분, 암호문이라 읽을 수 있는 개인 값이 없다). 창이 돌려준 web_transaction_id 와 \".\" 로 이어 identity_token 으로 보낸다.", "type": "string", "x-member": { "pii": "none" } }
       }
     },
-    "MemberRef": {
-      "description": "회원 id 하나. 개인 값이 없다.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["member_id", "identity_verified"],
-      "properties": {
-        "member_id": { "description": "회원 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "identity_verified": { "description": "본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/me/identity)을 한 번 받는다.", "type": "boolean", "x-member": { "pii": "none" } }
-      }
-    },
     "NewMember": {
       "description": "가입: 로그인 토큰의 사람을 회원으로 만든다.",
       "type": "object",

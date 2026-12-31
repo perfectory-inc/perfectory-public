@@ -33,21 +33,12 @@ pub struct StoredMembers(pub PgPool);
 #[async_trait]
 impl Members for StoredMembers {
     async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
-        let found: Option<(Uuid, bool, bool)> = sqlx::query_as(
-            "SELECT member_id, left_at IS NOT NULL, coalesce(suspended_until > now(), false) \
-             FROM member.member WHERE zitadel_sub = $1 AND version IS NOT NULL",
+        Ok(sqlx::query_as(
+            "SELECT member_id, standing FROM member.signed_in WHERE zitadel_sub = $1",
         )
         .bind(subject)
         .fetch_optional(&self.0)
-        .await?;
-        Ok(found.map(|(member_id, left, suspended)| {
-            let standing = match (left, suspended) {
-                (true, _) => Standing::Left,
-                (false, true) => Standing::Suspended,
-                (false, false) => Standing::Acting,
-            };
-            (member_id, standing)
-        }))
+        .await?)
     }
 }
 

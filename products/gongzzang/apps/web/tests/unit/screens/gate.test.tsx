@@ -215,12 +215,12 @@ it.each([
 });
 
 it("「내 정보」의 탈퇴도 돌아올 수 있는 날수를 서버가 준 대로 말하고, 본인인증이 없으면 그렇다고 말해요", () => {
-  const member = { identity_verified: true, return_within_days: 20 };
+  const member = { ask_first: null, return_within_days: 20 };
   show(<LeavePanel />, { member });
   expect(screen.getByText("20일 안에 돌아오면 다시 보이고, 그 뒤에는 내려가요")).toBeTruthy();
   expect(screen.getByText(/^20일 안에 다시 로그인해 .* 20일이 지나면/)).toBeTruthy();
   cleanup();
-  show(<LeavePanel />, { member: { ...member, identity_verified: false } });
+  show(<LeavePanel />, { member: { ...member, ask_first: "identity" } });
   expect(screen.getByText(/탈퇴하면 이 계정으로 돌아올 수 없어요/)).toBeTruthy();
   expect(screen.queryByText(/20일/)).toBeNull();
 });

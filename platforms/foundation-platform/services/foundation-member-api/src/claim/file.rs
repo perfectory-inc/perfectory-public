@@ -444,7 +444,7 @@ async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -
         NameIs::Another => {
             return refused(state, member_id, to, RefusalReason::NameDiffers, &[]).await
         }
-        NameIs::Unknown | NameIs::Unverified => return Err(Reason::NotVerified.into()),
+        NameIs::Unknown => return Err(Reason::NotVerified.into()),
     }
     let registry = state
         .registry
