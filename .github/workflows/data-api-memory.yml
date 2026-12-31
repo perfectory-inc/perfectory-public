@@ -17,8 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The small files say in minutes whether the whole of it runs.
-          - { size: 1024, share: "0.02" }
+          - { size: 4096, share: "1.0" }
+          - { size: 3072, share: "1.0" }
+          - { size: 2048, share: "1.0" }
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:

@@ -12,11 +12,10 @@ jobs:
   ask:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
-    # The small files say in minutes whether the whole of it runs.
     strategy:
       fail-fast: false
       matrix:
-        share: ["0.02", "1.0"]
+        share: ["1.0"]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:

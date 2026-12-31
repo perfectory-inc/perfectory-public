@@ -143,6 +143,8 @@ def deals(engine):
     zone = "[1, 0, 2, 3, 4, 5, 6, 7]"
     parts = {}
     spot = {}
+    # Written out: a count inside the join's own condition makes it compare every pair.
+    lots = engine.execute("SELECT count(*) FROM standing").fetchone()[0]
     for kind, rows in DEALS.items():
         rows = max(5000, round(rows * SHARE))
         unit = "random() < 0.6" if kind == "commercial" else "random() < 0.15" if kind == "factory" else "false"
@@ -165,7 +167,7 @@ def deals(engine):
             mapped = f"""SELECT '{kind}' AS kind, s.pnu, s.place_id, left(s.pnu, 10) AS legal_dong_code, d.deal_date, d.deal_amount_10k_krw, d.land_area_m2, d.building_area_m2, d.building_type,
                                 d.share_dealing_type, s.lat, s.lon, CAST(floor((s.lon + 180) / 360 * 16384) AS INTEGER) AS x,
                                 CAST(floor((1 - asinh(tan(radians(s.lat))) / pi()) / 2 * 16384) AS INTEGER) AS y, d.zone, d.price_basis, d.sold, d.price_10k_krw_per_m2
-                         FROM deal d JOIN standing s ON s.nth = d.nth % (SELECT count(*) FROM standing) WHERE NOT masked AND year(deal_date) {years}"""
+                         FROM deal d JOIN standing s ON s.nth = d.nth % {lots} WHERE NOT masked AND year(deal_date) {years}"""
             parts[f"mapped-{kind}-{name}"] = part(engine, f"mapped-{kind}-{name}", "mapped", mapped, "x, y, pnu, deal_date DESC, deal_amount_10k_krw")
         spot[kind] = f"""SELECT '{kind}' AS kind, d.deal_date, d.deal_amount_10k_krw, d.land_area_m2, d.building_area_m2, d.building_type, d.building_use, d.land_use, d.jimok, d.build_year, d.floor, d.jibun_raw,
                                 d.share_dealing_type, d.legal_dong_code, (CASE WHEN masked THEN 3 ELSE 1 END)::INTEGER AS candidates,
