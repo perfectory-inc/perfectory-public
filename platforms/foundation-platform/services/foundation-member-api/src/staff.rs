@@ -166,27 +166,11 @@ pub async fn tell_of_many(pool: &PgPool, staff: &str) {
 
 async fn count_seen(pool: &PgPool, staff: &str) -> anyhow::Result<()> {
     let actor = format!("staff:{staff}");
-    let (opened, seen, told_hour, told_day): (i64, i64, bool, bool) = sqlx::query_as(
-        "WITH look AS MATERIALIZED ( \
-             SELECT occurred_at, action, after FROM member.audit_event \
-             WHERE actor_subject = $1 AND occurred_at > now() - interval '1 day' AND action LIKE 'staff.%' \
-         ), saw AS ( \
-             SELECT look.occurred_at, look.action, whom.member_id FROM look CROSS JOIN LATERAL ( \
-                 SELECT look.after->>'member_id' AS member_id \
-                 UNION ALL SELECT jsonb_array_elements_text(look.after->'member_ids') \
-             ) whom WHERE whom.member_id IS NOT NULL \
-         ) \
-         SELECT count(DISTINCT member_id) FILTER (WHERE occurred_at > now() - interval '1 hour' \
-                    AND action NOT IN ('staff.documents_read', 'staff.conversation_list')), \
-                count(DISTINCT member_id), \
-                EXISTS (SELECT FROM look WHERE action = 'staff.saw_many' AND after->>'within' = 'hour' \
-                        AND occurred_at > now() - interval '1 hour'), \
-                EXISTS (SELECT FROM look WHERE action = 'staff.saw_many' AND after->>'within' = 'day') \
-         FROM saw",
-    )
-    .bind(&actor)
-    .fetch_one(pool)
-    .await?;
+    let (opened, seen, told_hour, told_day): (i64, i64, bool, bool) =
+        sqlx::query_as("SELECT opened, seen, told_hour, told_day FROM member.seen_by_staff($1)")
+            .bind(&actor)
+            .fetch_one(pool)
+            .await?;
     for (within, members, most, told) in [
         ("hour", opened, OPENED_AN_HOUR, told_hour),
         ("day", seen, SEEN_A_DAY, told_day),

@@ -2,8 +2,8 @@
 //!
 //! A service writes its routes, each with the [`Door`] its callers come through, and its handlers; the rest is here
 //! once: who the caller is ([`access`]), the one error every refusal is ([`problem`]), one log line a request
-//! ([`request`]), the limits and the start ([`run`]). A route without a door, and a handler that takes a caller its door
-//! does not let in, do not compile.
+//! ([`request`]), the one door to the audit log ([`audit`]), the limits and the start ([`run`]). A route without a door,
+//! and a handler that takes a caller its door does not let in, do not compile.
 //!
 //! ```compile_fail
 //! # use service_shell::{routes, Api};
@@ -31,6 +31,7 @@
 
 pub mod access;
 pub mod api;
+pub mod audit;
 pub mod duty;
 pub mod page;
 pub mod problem;

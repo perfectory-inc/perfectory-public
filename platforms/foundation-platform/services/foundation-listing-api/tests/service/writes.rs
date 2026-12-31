@@ -36,6 +36,12 @@ async fn a_direct_listing_is_out_once_reviewed_and_stays_out_while_a_move_is_rev
             .await?;
         assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
         assert_eq!(made.headers[header::ETAG], "\"1\"");
+        let written_in: String = sqlx::query_scalar(
+            "SELECT request_id FROM audit.event WHERE action = 'listing.create'",
+        )
+        .fetch_one(&stage.admin)
+        .await?;
+        assert_eq!(made.headers["x-request-id"], written_in.as_str());
         assert_eq!(made.body["state"]["revision"], "draft");
         assert_eq!(made.body["listing"]["transaction_method"], "direct");
         let listing: Uuid = made.body["listing"]["listing_id"]
@@ -561,7 +567,7 @@ async fn a_representative_hands_listings_over_and_nothing_else_of_them_changes()
             [first[0], first[1], draft].map(|listing| (listing, Some(staying), Some(boss)))
         );
         let told: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM listing.audit_event WHERE action = 'listing.reassign'",
+            "SELECT count(*) FROM audit.event WHERE action = 'listing.reassign'",
         )
         .fetch_one(&stage.admin)
         .await?;
@@ -635,7 +641,7 @@ async fn without_its_audit_event_no_version_is_kept() -> TestResult {
         let stage = Stage::new(admin).await?;
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
-        sqlx::query("ALTER TABLE listing.audit_event ADD CONSTRAINT takes_none CHECK (false) NOT VALID").execute(&stage.admin).await?;
+        sqlx::query("ALTER TABLE audit.event ADD CONSTRAINT takes_none CHECK (false) NOT VALID").execute(&stage.admin).await?;
         let answer = stage
             .post(As::Member(broker), &format!("/v1/listings?organization_id={office}"), &land())
             .await?;

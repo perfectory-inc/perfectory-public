@@ -24,6 +24,7 @@ use catalog_domain::real_estate_broker::{name_key, name_keys, BrokerVerifyQuery}
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde_json::{json, Value};
+use service_shell::audit::{record, By, Event};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -587,19 +588,16 @@ pub(crate) async fn audit(
     operation: &str,
     after: &Value,
 ) -> sqlx::Result<()> {
-    let event_id = Uuid::now_v7();
-    sqlx::query(
-        "SELECT member.audit($1, now(), 'member_import', $2, 'member.import', $3, 'system', NULL, 'import', \
-         NULL, false, NULL, 'member', $4, NULL, $5, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
-    )
-    .bind(event_id)
-    .bind(event_id.to_string())
-    .bind(operation)
-    .bind(member_id.to_string())
-    .bind(after)
-    .execute(&mut *tx)
-    .await?;
-    Ok(())
+    let event = Event {
+        source: "member_import",
+        action: "member.import",
+        operation,
+        by: By::Program("import"),
+        to: ("member", &member_id.to_string()),
+        before: None,
+        after: Some(after),
+    };
+    record(tx, &event).await
 }
 
 /// Makes `member` with `email`: the member with the number they sign in as, its import marker, its first contact and

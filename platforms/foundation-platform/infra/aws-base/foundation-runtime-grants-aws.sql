@@ -45,8 +45,7 @@ GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests;
 
 -- The listing service connects as its own role: it appends a version and never rewrites one, and keeps the one row that
 -- says what the listing is now. Each write is one audit event of source listing in the write's own transaction (§7),
--- written to the listing service's own listing.audit_event through its door listing.audit (listing.audit_writer names
--- this role that source's writer); the audit importer chains it.
+-- written to the platform's one log through audit.append (below).
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing;
 GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_listing;
@@ -92,6 +91,7 @@ GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
 GRANT UPDATE (photo) ON TABLE listing.photo_upload TO foundation_listing;
 -- What it held in the catalog goes.
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
+-- The door of the release before this one.
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
@@ -185,9 +185,11 @@ GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_ne
     listing.proposed, listing.validity_news, listing.removal_news, listing.lifted_news TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
--- Its read audit: one event per answer that returns a person's values, written to its own
--- member.audit_event through member.audit as source member (member.audit_writer names this role its writer), in the
--- read's own transaction; the audit importer chains it.
+-- Its read audit: one event per answer that returns a person's values, written to the platform's one log through
+-- audit.append (below) as source member, in the read's own transaction. It reads no row there: it asks how many members
+-- a staff member saw, and when it set a member's password.
+GRANT EXECUTE ON FUNCTION member.seen_by_staff(text), member.passwords_set(timestamptz) TO foundation_member;
+-- The door of the release before this one.
 GRANT EXECUTE ON FUNCTION
     member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
@@ -316,16 +318,17 @@ GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_i
 GRANT USAGE ON SCHEMA member TO platform_admin;
 GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin;
 
--- The services write their audit events to their own schema (listing.audit_event, member.audit_event) and hold no door
--- to the chain: what they held there goes. The audit importer, the chain's consumer, takes their rows into the chain
--- through audit.chain_service_events alone (import-audit-events), and holds no right on the tables themselves.
-REVOKE EXECUTE ON FUNCTION
+-- The services write their audit events in the platform's one log, each as the source audit.source names its role the
+-- writer of, and hold nothing else there: they read, change and remove no row.
+GRANT USAGE ON SCHEMA audit TO foundation_listing, foundation_listing_eraser, foundation_listing_holder,
+    foundation_member, foundation_member_erase, foundation_member_import;
+GRANT EXECUTE ON FUNCTION
     audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
-    FROM foundation_listing, foundation_listing_eraser, foundation_member, foundation_member_erase,
-         foundation_member_import;
-REVOKE USAGE ON SCHEMA audit FROM foundation_listing, foundation_listing_eraser, foundation_member,
-    foundation_member_erase, foundation_member_import;
+                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid, text)
+    TO foundation_listing, foundation_listing_eraser, foundation_listing_holder, foundation_member,
+       foundation_member_erase, foundation_member_import;
+-- The importer takes in what the release before this one wrote to its own tables (listing.audit_event,
+-- member.audit_event), and holds no right on them.
 GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
 COMMIT;
 
