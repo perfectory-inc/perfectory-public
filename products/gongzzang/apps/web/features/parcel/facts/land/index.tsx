@@ -3,13 +3,15 @@
 
 import { formatArea, formatAreaM2, formatPrice, UNITS } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { Group, type ParcelFact, Quiet, Records, Rows, UNSAID, useSource } from "../../fact";
 import { dayLabel } from "../../provider-values";
 import text from "./ko.json";
 import { fetchOwnership, latestChange, type Ownership, ownerKinds } from "./ownership";
+
+const useTranslations = translationsFrom({ parcel: { land: text } });
 
 export const land: ParcelFact<Ownership | null, "land"> = {
   id: "land",

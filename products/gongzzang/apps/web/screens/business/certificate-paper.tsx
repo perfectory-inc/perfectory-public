@@ -1,10 +1,13 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { useTranslations } from "next-intl";
 import { type BusinessField, type BusinessValues, formatDay } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { PaperDoc } from "@/parts/paper-doc";
 import { FIELDS } from "./fields";
+
+const useTranslations = translationsFrom(businessWords);
 
 /** 화면에 보일 칸의 값. */
 export const shownValue = (values: BusinessValues, field: BusinessField): string =>

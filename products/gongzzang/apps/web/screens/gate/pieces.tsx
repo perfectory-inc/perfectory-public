@@ -1,57 +1,15 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Alert, Asset, type AssetProps, Button, Stack, Text, TextButton } from "@perfectory/ui";
-import type { Route } from "next";
-import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { Alert, Button, TextButton } from "@perfectory/ui";
 import { useLogOut } from "@/lib/auth/log-out";
+import gateIdentityWords from "@/lib/i18n/messages/gate-identity.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { identityRefusal } from "@/lib/members/identity";
 import { useRefusal } from "@/lib/members/use-refusal";
-import { ROUTES } from "@/lib/routes";
+import { Head } from "./head";
 
-/** 화면의 제목과 그 아래 한마디. */
-export function Head({
-  title,
-  description,
-  asset,
-}: {
-  readonly title: string;
-  readonly description?: string | undefined;
-  readonly asset?: AssetProps;
-}): React.ReactElement {
-  return (
-    <>
-      {asset && <Asset {...asset} />}
-      <Stack gap="4">
-        <Text as="h1" typography="title">
-          {title}
-        </Text>
-        {description && (
-          <Text as="p" typography="body-small" color="tertiary">
-            {description}
-          </Text>
-        )}
-      </Stack>
-    </>
-  );
-}
-
-/** 지도로 가는 단추. */
-export function LookAround({ soft }: { readonly soft?: boolean }): React.ReactElement {
-  const t = useTranslations("gate");
-  const router = useRouter();
-  return (
-    <Button
-      block
-      size="l"
-      {...(soft && { color: "neutral", variant: "weak" })}
-      onPress={() => router.push(ROUTES.listings.index as Route)}
-    >
-      {t("lookAround")}
-    </Button>
-  );
-}
+const useTranslations = translationsFrom(gateIdentityWords);
 
 /** 답하지 않고 나가는 길. 로그아웃하면 지도가 열려요. */
 export function LogOut({ children }: { readonly children?: string }): React.ReactElement {

@@ -3,7 +3,8 @@
 
 import { formatPriceKrw } from "@perfectory/korean";
 import { AmountField, Checkbox, MultilineTextField, RadioCards, Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { lacksOf } from "@/lib/listings/answers";
 import { withOption } from "@/lib/listings/facilities";
@@ -19,8 +20,11 @@ import {
   VISIBILITIES,
 } from "@/lib/listings/schema";
 import { type Terms, termsAsked } from "@/lib/listings/terms";
+import { listingWords } from "@/lib/listings/words";
 import { Named } from "./named";
 import type { Change } from "./writing";
+
+const useTranslations = translationsFrom(listingWords, sellWords);
 
 export type Asked = { readonly answers: Answers; readonly change: Change };
 

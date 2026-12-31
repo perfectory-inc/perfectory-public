@@ -6,14 +6,18 @@ import { Button, Form } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { chosenOf, signUp, verifyMe } from "@/lib/data/membership";
+import gateLoginWords from "@/lib/i18n/messages/gate-login.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { identityToken } from "@/lib/members/identity";
 import { Agree } from "./agree";
+import { Head } from "./head";
 import { NotReady, Unpublished } from "./not-ready";
-import { Failure, Head, Linked, LogOut } from "./pieces";
+import { Failure, Linked, LogOut } from "./pieces";
+
+const useTranslations = translationsFrom(gateLoginWords);
 
 /** 다른 회사의 계정으로 처음 들어온 사람의 가입: 약관에 동의하고 본인인증하면 끝나요. */
 export function SignUp({

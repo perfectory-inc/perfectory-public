@@ -2,8 +2,9 @@
 "use client";
 
 import { MapButton, MapButtons, toast } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useEffect } from "react";
+import findMapWords from "@/lib/i18n/messages/find-map.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import {
   foundationVectorFillLayerId,
   foundationVectorUnitLayerIds,
@@ -13,6 +14,8 @@ import { zoningLayerFilter } from "@/lib/map/zoning-families";
 import { Tools, WideOnly } from "@/parts/ground";
 import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
 import { Layers } from "./layers";
+
+const useTranslations = translationsFrom(findMapWords);
 
 /** 지도 오른쪽의 단추: 레이어, 평과 ㎡, 내 위치, 가까이와 멀리. */
 export function MapTools({ map, mapbox }: DrawnMap): React.ReactElement {

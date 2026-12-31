@@ -4,9 +4,12 @@
 import { Icon, type PanelCard, Stack, Text } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { useTold } from "@/stores/told";
+
+const useTranslations = translationsFrom(dealsWords);
 
 /** 방금 맡긴 찾기 의뢰: 지도의 목록 맨 위에 한 장. */
 export function useToldCard(): readonly PanelCard[] {

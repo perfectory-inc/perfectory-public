@@ -1,6 +1,9 @@
 import { formatPrice } from "@perfectory/korean";
-import { useTranslations } from "next-intl";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { Listing } from "@/lib/listings/platform";
+import { listingWords } from "@/lib/listings/words";
+
+const useTranslations = translationsFrom(listingWords);
 
 /** The deal in a word: a lease without a rent is 「전세」. */
 export function useDealWord(): (deal: {

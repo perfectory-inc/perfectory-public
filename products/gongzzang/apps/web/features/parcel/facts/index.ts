@@ -13,6 +13,7 @@ import { realTransaction } from "./real-transaction";
 import { registerMasters } from "./register-masters";
 import { rules } from "./rules";
 import { subParcels } from "./sub-parcels";
+import type { ParcelWords } from "./words";
 
 /**
  * What the panel says of a parcel, in its order. A fact is added here and nowhere else: the panel, its words and its
@@ -34,3 +35,8 @@ export const FACTS: readonly ParcelFact[] = [
   demolitions,
   rules,
 ];
+
+/** Every fact's own words, read as `parcel.<fact>`. */
+export const factWords = {
+  parcel: Object.fromEntries(FACTS.map(({ id, text }) => [id, text])) as ParcelWords,
+};

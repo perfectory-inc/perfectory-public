@@ -17,10 +17,12 @@ import {
 } from "@perfectory/ui";
 import type { Route } from "next";
 import { useParams, useRouter, useSearchParams, useSelectedLayoutSegments } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { useDeals } from "@/lib/data/deals";
 import { TalksHeard, useTalkNews, useTalks } from "@/lib/data/talks";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import talksWords from "@/lib/i18n/messages/talks.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Seen } from "@/parts/card";
@@ -30,6 +32,8 @@ import { MapBoard } from "../frame/map-board";
 import { useOffice } from "../me/use-business";
 import { Photo } from "./about";
 import { useAhead, useLastWhen, useOther, useShortName, useVisitWhen } from "./who";
+
+const useTranslations = translationsFrom(dealsWords, talksWords);
 
 const SEES = ["talk", "deal"] as const;
 type See = (typeof SEES)[number];

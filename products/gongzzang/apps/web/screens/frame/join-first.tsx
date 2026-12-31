@@ -5,11 +5,14 @@ import { Button, ConfirmDialog, Result } from "@perfectory/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
+import frameWords from "@/lib/i18n/messages/frame.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { toAnswer } from "@/lib/url";
+
+const useTranslations = translationsFrom(frameWords);
 
 const AskToJoin = createContext<() => void>(() => {});
 

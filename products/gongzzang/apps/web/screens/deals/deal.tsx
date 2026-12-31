@@ -27,10 +27,13 @@ import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatDay } from "@/lib/data/business";
 import { dealNoticeQuery, dealQuery, useDealAct, useSeeDeal } from "@/lib/data/deals";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import dealsDealWords from "@/lib/i18n/messages/deals-deal.ko.json";
+import dealsTermsWords from "@/lib/i18n/messages/deals-terms.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { MyListing } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { ROUTES } from "@/lib/routes";
@@ -45,6 +48,8 @@ import { HowToContact } from "./how";
 import { Refused } from "./refused";
 import { useDealNames, useDealRows, useSold } from "./said";
 import { Firm, Who } from "./terms";
+
+const useTranslations = translationsFrom(dealsWords, dealsDealWords, dealsTermsWords);
 
 /** 드물게 묻는 것이라 물을 때 받아요. */
 const Again = dynamic(() => import("./agree-again").then((loaded) => loaded.Again), {

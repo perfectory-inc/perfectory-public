@@ -5,7 +5,11 @@ import { Alert, Button, toast, useNarrow } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import sellManageWords from "@/lib/i18n/messages/sell-manage.ko.json";
+import sellSavedWords from "@/lib/i18n/messages/sell-saved.ko.json";
+import sellStepsWords from "@/lib/i18n/messages/sell-steps.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { firstLacking, isSaid, type Step, stepAfter } from "@/lib/listings/answers";
 import { editListing, type MyListing } from "@/lib/listings/mutations";
 import { type Answers, answersOf } from "@/lib/listings/schema";
@@ -18,6 +22,13 @@ import { isAsked } from "./standing";
 import { useUploads } from "./uploads";
 import { photosOf, useReread } from "./use-act";
 import { useWriting } from "./writing";
+
+const useTranslations = translationsFrom(
+  sellWords,
+  sellManageWords,
+  sellSavedWords,
+  sellStepsWords,
+);
 
 /**
  * 고칠 답. 중개 매물이 꼭 말할 것은 그것을 채우러 왔을 때와, 있던 것이 이 고침 때문에 빠질 때 물어요: 전부터 빠진 매물의

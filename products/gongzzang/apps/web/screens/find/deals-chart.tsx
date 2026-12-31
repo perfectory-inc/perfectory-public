@@ -11,7 +11,6 @@ import {
   Text,
   TextButton,
 } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet, UNSAID } from "@/features/parcel/fact";
 import {
@@ -33,8 +32,12 @@ import {
   type YearPrice,
   yearOf,
 } from "@/lib/deals/per-area";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import type { DealKind, TownDeals, ZoneGroup } from "@/lib/search/data-api";
+
+const useTranslations = translationsFrom(findDealsWords);
 
 /** 해가 이보다 적으면 선이 말해 주는 것이 없다. */
 const YEARS = 3;

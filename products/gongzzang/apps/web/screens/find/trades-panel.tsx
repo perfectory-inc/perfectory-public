@@ -3,7 +3,6 @@
 
 import { Panel, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { Quiet } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { MaybeDeals, OwnDeals } from "@/features/parcel/facts/real-transaction/deals";
@@ -12,11 +11,16 @@ import {
   splitDeals,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import findLandWords from "@/lib/i18n/messages/find-land.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { firstKind, landUseOf, ownPrices } from "./land-facts";
 import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
+
+const useTranslations = translationsFrom(findDealsWords, findLandWords);
 
 /** 이 땅의 실거래와, 같은 동의 실거래 모두. */
 export default function TradesPanel({ id: pnu, place }: OfParcel): React.ReactElement {

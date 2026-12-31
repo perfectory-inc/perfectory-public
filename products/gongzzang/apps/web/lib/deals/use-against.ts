@@ -1,7 +1,10 @@
-import { useTranslations } from "next-intl";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import type { DealKind, TownDeals } from "@/lib/search/data-api";
 import { against, placeOf, type Sold } from "./per-area";
+
+const useTranslations = translationsFrom(findDealsWords);
 
 /** 가운데 값에서 이 안쪽(%)이면 높지도 낮지도 않다. */
 const NEAR = 3;

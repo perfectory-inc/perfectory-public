@@ -1,6 +1,5 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FactWords } from "@/features/parcel/fact-words";
 import ListingPanel from "@/screens/find/listing-panel";
 import { useRecentListings } from "@/stores/recent";
 import { press, show } from "@/tests/show";
@@ -78,11 +77,7 @@ function open(
       characteristics: { area_m2: pnu.endsWith(LOT.slice(10)) ? 1000 : 330.5 },
     });
   });
-  const shown = show(
-    <FactWords>
-      <ListingPanel id={ID} />
-    </FactWords>,
-  );
+  const shown = show(<ListingPanel id={ID} />);
   return { ...shown, asked };
 }
 const beside = (name: string) => screen.queryByText(name)?.nextElementSibling?.textContent;

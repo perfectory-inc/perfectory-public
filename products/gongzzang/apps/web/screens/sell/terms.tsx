@@ -3,12 +3,16 @@
 
 import { formatPriceKrw, koreaToday } from "@perfectory/korean";
 import { AmountField, Checkbox, DatePicker, Select, Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { isAdvertised } from "@/lib/listings/answers";
 import { withOption } from "@/lib/listings/facilities";
 import { type Terms, termsAsked } from "@/lib/listings/terms";
+import { listingWords } from "@/lib/listings/words";
 import { NumberField } from "./number-field";
 import { type Asked, useLacks } from "./steps";
+
+const useTranslations = translationsFrom(listingWords, sellWords);
 
 const USERS = ["owner_occupied", "tenant_occupied", "partly_occupied", "vacant"] as const;
 const MOVES = ["immediate", "date_specified"] as const;

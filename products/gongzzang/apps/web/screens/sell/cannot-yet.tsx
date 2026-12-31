@@ -5,14 +5,18 @@ import type { Membership } from "@perfectory/platform/member";
 import { Button, Panel, PanelSection } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import sellStepsWords from "@/lib/i18n/messages/sell-steps.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { heldFor } from "@/lib/listings/report";
 import { ROUTES } from "@/lib/routes";
 import { Inquiry } from "../inquiry";
 import { useSellOut } from "../me/way-out";
 import { useDay } from "../notifications/when";
 import { Ready, ToAgent } from "./home";
+
+const useTranslations = translationsFrom(sellWords, sellStepsWords);
 
 type Why = "none" | "assistant" | "paused" | "closed" | "restricted";
 

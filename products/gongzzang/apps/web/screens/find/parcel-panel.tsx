@@ -14,7 +14,6 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import type { Parcel } from "@/features/parcel/fact";
 import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { listings } from "@/features/parcel/facts/listings";
@@ -24,6 +23,9 @@ import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
 import { mainZoning, type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
+import findWords from "@/lib/i18n/messages/find.ko.json";
+import findLandWords from "@/lib/i18n/messages/find-land.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
@@ -32,6 +34,8 @@ import { Deals, Folds, Lost, useFolded } from "./land-facts";
 import { lotOf } from "./listing-card";
 import { Sales } from "./sale-rows";
 import { ShareButton } from "./share";
+
+const useTranslations = translationsFrom(findWords, findLandWords);
 
 const won = new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 });
 

@@ -5,11 +5,14 @@ import { formatClock, koreaToday } from "@perfectory/korean";
 import type { Conversation } from "@perfectory/platform/member";
 import { Alert, Button, DatePicker, Form, Select, Stack, TextField } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { useVisiting } from "@/lib/data/visits";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { isMine, listingQuery } from "./about";
 import { useVisitRefusal } from "./who";
+
+const useTranslations = translationsFrom(talksTalkWords);
 
 /** 회원 서비스가 받는 가장 긴 만날 곳과, 가장 먼 날. */
 const PLACE_MAX = 200;

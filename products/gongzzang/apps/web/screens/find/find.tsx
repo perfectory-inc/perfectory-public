@@ -4,8 +4,10 @@
 import { Panel, PanelSection, PressCard, SegmentedControl, useNarrow } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import findListWords from "@/lib/i18n/messages/find-list.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 import { changeFind, useFind } from "@/lib/listings/use-find";
 import { countText, useListings } from "@/lib/listings/use-listings";
@@ -21,6 +23,8 @@ import { useComplexCards, useComplexesInSight } from "./complex-list";
 import { townOf, useListingCard } from "./listing-card";
 import { useListingCards } from "./listing-list";
 import { Opened } from "./opened";
+
+const useTranslations = translationsFrom(findCardWords, findListWords);
 
 const Filters = dynamic(() => import("./filters").then((loaded) => loaded.Filters), {
   loading: () => null,

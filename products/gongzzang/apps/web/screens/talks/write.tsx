@@ -3,10 +3,14 @@
 
 import { type MenuProps, MultilineTextField, toast } from "@perfectory/ui";
 import { type ReadyPhoto, usePicked } from "@perfectory/ui/photo";
-import { useTranslations } from "next-intl";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { PHOTOS_MAX } from "@/lib/data/talk-photos";
+import commonWords from "@/lib/i18n/ko.json";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useKeptText } from "@/lib/kept-text";
+
+const useTranslations = translationsFrom(commonWords, talksTalkWords);
 
 /** 회원 서비스가 받는 가장 긴 글. */
 export const TEXT_MAX = 5000;

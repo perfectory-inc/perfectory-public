@@ -3,9 +3,12 @@
 
 import type { ConsentAction, ConsentTerms } from "@perfectory/platform/member";
 import { Button, Checkbox, Dialog, Divider, Stack, Text, TextButton } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatDay } from "@/lib/data/business";
+import gateLoginWords from "@/lib/i18n/messages/gate-login.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
+
+const useTranslations = translationsFrom(gateLoginWords);
 
 /** 약관의 전문. 글이 길면 창 안에서 움직여요. */
 export function TermsText({

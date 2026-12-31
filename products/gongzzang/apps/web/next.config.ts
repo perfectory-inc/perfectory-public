@@ -5,7 +5,18 @@ import createNextIntlPlugin from "next-intl/plugin";
 import { CHECK_HOST } from "./lib/check-host";
 import { ROUTES } from "./lib/routes";
 
-const withNextIntl = createNextIntlPlugin("./i18n.ts");
+const withNextIntl = createNextIntlPlugin({
+  requestConfig: "./i18n.ts",
+  // 글의 `{count, plural, …}` 를 지을 때 미리 풀어요. 푸는 코드(압축 9KB)가 모든 화면에서 빠져요.
+  experimental: {
+    messages: {
+      path: ["./lib/i18n", "./features/parcel/facts"],
+      format: "json",
+      locales: ["ko"],
+      precompile: true,
+    },
+  },
+});
 
 const baseHeaders = [
   { key: "X-Frame-Options", value: "DENY" },

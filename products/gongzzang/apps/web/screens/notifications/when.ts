@@ -1,4 +1,8 @@
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter } from "next-intl";
+import notificationsWords from "@/lib/i18n/messages/notifications.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
+
+const useTranslations = translationsFrom(notificationsWords);
 
 const HOUR = 3_600_000;
 /** 1970년 1월 1일부터 센 서울의 날. 서울에는 여름 시간이 없어요. */

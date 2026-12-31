@@ -21,13 +21,15 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { Group, Records, Rows } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
 import { complexQuery } from "@/lib/api/complexes";
 import { parcelQuery } from "@/lib/api/parcels";
 import { formatDay } from "@/lib/data/business";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import findListingWords from "@/lib/i18n/messages/find-listing.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { formatAreaRound } from "@/lib/listings/format";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import {
@@ -41,6 +43,7 @@ import {
   violatesOn,
 } from "@/lib/listings/platform";
 import { useDealPrice, useDealWord } from "@/lib/listings/price";
+import { listingWords } from "@/lib/listings/words";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { type MediaStore, type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -64,6 +67,8 @@ import {
   useTopFacilities,
 } from "./listing-offer";
 import { ShareButton } from "./share";
+
+const useTranslations = translationsFrom(findCardWords, findListingWords, listingWords);
 
 /** 매물 하나: 사진과 값, 거래 조건과 시설, 그 땅의 공공 기록, 그리고 올린 사무소. */
 export default function ListingPanel({ id }: { readonly id: string }): React.ReactElement {

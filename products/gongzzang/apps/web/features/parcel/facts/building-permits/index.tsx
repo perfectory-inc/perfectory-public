@@ -2,7 +2,7 @@
 "use client";
 
 import { Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { Group, type ParcelFact, Records, UNSAID } from "../../fact";
 import { day, dayLabel, figure, labelled, squareMetres } from "../../provider-values";
 import {
@@ -16,6 +16,8 @@ import {
   permitDetail,
 } from "./building-permits";
 import text from "./ko.json";
+
+const useTranslations = translationsFrom({ parcel: { buildingPermits: text } });
 
 export const buildingPermits: ParcelFact<BuildingPermits | null, "buildingPermits"> = {
   id: "buildingPermits",

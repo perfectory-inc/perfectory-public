@@ -1,0 +1,94 @@
+{
+  "sell": {
+    "address": {
+      "find": "주소 찾기",
+      "more": "주소 더 고르기",
+      "help": "지번이나 도로명주소로 찾아요",
+      "pick": "아래에서 주소를 골라 주세요",
+      "unavailable": "그 자리의 땅을 찾지 못했어요. 지번으로 찾아 주세요",
+      "failed": "주소를 찾지 못했어요. 잠시 뒤에 다시 적어 주세요.",
+      "none": "찾은 주소가 없어요. 동과 번지, 또는 도로명과 건물번호까지 적어 주세요.",
+      "loading": "면적을 불러오는 중이에요",
+      "unread": "면적을 불러오지 못했어요",
+      "missing": "면적 정보가 아직 없어요",
+      "main": "대표 주소",
+      "makeMain": "대표 주소로",
+      "remove": "{address} 빼기",
+      "within": "앞 주소의 땅에 이미 들어 있어요",
+      "othersUnread": "건물이 다른 필지에도 걸쳐 있는지 확인하지 못했어요",
+      "lots": "건물이 함께 서 있는 필지 {count, number}개",
+      "total": "합계 {area}",
+      "alone": "이 주소만 {area}",
+      "kept": "{count, number}개 뺐어요",
+      "takeOut": "빼기",
+      "putBack": "다시 넣기",
+      "putBackOf": "{address} 다시 넣기"
+    },
+    "part": {
+      "find": "호 번호로 찾기",
+      "none": "그 번호의 호를 찾지 못했어요",
+      "rest": "{count, number}개가 더 있어요. 번호를 더 적으면 찾아 드려요.",
+      "gone": "건축물대장에서 없어진 호 {n}",
+      "removeGone": "건축물대장에서 없어진 호 {n} 빼기",
+      "remove": "빼기",
+      "noBuilding": "동을 모르는 호",
+      "noFloor": "층을 모르는 호",
+      "notYet": "아직 안 골랐어요",
+      "state": {
+        "some": "일부를 골랐어요",
+        "all": "모두 골랐어요"
+      },
+      "whole": "{name} 전부",
+      "units": "{count, number}개",
+      "someOf": "{count, number}개 가운데 {on, number}개 골랐어요",
+      "either": "층, 넓이, 호 번호 가운데 하나는 알려 주세요.",
+      "some": "이 건물의 일부만 내놓으면 층을 고르거나 넓이와 호 번호를 적어 주세요.",
+      "area": "넓이 (㎡)",
+      "unitName": "호 번호",
+      "unitNameHelp": "있으면 적어 주세요. 예: 203호",
+      "floorKind": "지상인지 지하인지",
+      "aboveGround": "지상",
+      "basement": "지하",
+      "floorNumber": "층수",
+      "floorUnit": "층"
+    },
+    "advertised": {
+      "pick": "안 골랐음",
+      "violation": "위반건축물",
+      "violationWhich": "위반건축물인 건물",
+      "violationWhat": "건축물대장에 위반건축물로 적혀 있으면 골라 주세요. 손님에게도 보여요."
+    },
+    "facility": {
+      "land": "토지",
+      "building": "건물 {n}",
+      "written": "{count, number}가지 적었어요",
+      "notYet": "아직 안 적었어요",
+      "sameAsBefore": "앞 건물과 같게",
+      "more": "더 적기",
+      "moreOf": "{names} 등 {count, number}가지",
+      "unsaid": "안 적음",
+      "cranes": {
+        "add": "하나 더하기",
+        "nth": "{n}번째",
+        "kindOf": "{n}번째의 종류",
+        "capacity": "정격 하중 (톤)",
+        "remove": "{n}번째 빼기"
+      }
+    },
+    "why": {
+      "none": "사업자 인증을 하면 직접 올릴 수 있어요",
+      "noneWhat": "사업자등록증 사진 한 장이면 돼요. 중개사무소에 속해 있어도 올릴 수 있어요.",
+      "assistant": "매물은 대표와 소속공인중개사가 올려요",
+      "assistantWhat": "올릴 매물이 있으면 사무소의 대표에게 말씀해 주세요.",
+      "paused": "휴업이나 업무정지 중에는 올릴 수 없어요",
+      "pausedWhat": "다시 문을 열면 올릴 수 있어요. 소속은 그대로예요.",
+      "closed": "폐업한 곳으로 나와서 올릴 수 없어요",
+      "closedWhat": "다른 사무소나 사업자가 있으면 그곳으로 인증해 주세요. 영업 중이면 문의해 주세요.",
+      "restricted": "{day}까지 올릴 수 없어요",
+      "restrictedWhat": "신고를 확인해서 막았어요. 그날 저절로 풀리고, 지금 보이는 매물은 그대로예요.",
+      "restrictedFor": "신고를 확인해서 막았어요. 그날 저절로 풀리고, 지금 보이는 매물은 그대로예요. 막은 이유: {reasons}",
+      "verify": "사업자 인증하기"
+    },
+    "shownAgain": "저장하면 매물이 손님에게 다시 보여요."
+  }
+}

@@ -8,7 +8,7 @@ const PRAGMA = "/** @jsxImportSource @perfectory/ui */\n";
 
 it("화면은 모두 공통 부품으로만 그려요", () => {
   const drawn = ["screens", "features"].flatMap((folder) =>
-    globSync(`${folder}/**/*.tsx`, { exclude: ["**/*.test.tsx", "**/fact-words.tsx"] }),
+    globSync(`${folder}/**/*.tsx`, { exclude: ["**/*.test.tsx"] }),
   );
   expect(drawn.length).toBeGreaterThan(20);
   expect(drawn.filter((path) => !readFileSync(path, "utf8").startsWith(PRAGMA))).toEqual([]);

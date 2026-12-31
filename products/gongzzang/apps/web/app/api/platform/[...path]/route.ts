@@ -2,7 +2,7 @@ import { RELAY_BASE } from "@perfectory/platform";
 import { RELAYED } from "@perfectory/platform/relay";
 import type { NextRequest } from "next/server";
 import { clientAddress } from "@/lib/http/client-address";
-import { tStatic } from "@/lib/i18n/static";
+import words from "@/lib/i18n/messages/server.ko.json";
 import { BodyRefused, inPlace, readWhole } from "@/lib/platform/body";
 import { isNews, SERVICE_ORIGIN, sendAs, sendAsNobody, whileSignedIn } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
@@ -71,9 +71,9 @@ function refuse(code: Refusal, requestId: string): Response {
     "x-request-id": requestId,
   });
   if (status === 401) headers.set("set-cookie", members.signedOutCookie);
-  const text = (key: string) => tStatic(`server.proxy.${key}`);
+  const text = words.server.proxy;
   return Response.json(
-    { status, code, title: text(title), detail: text(detail) },
+    { status, code, title: text[title], detail: text[detail] },
     { status, headers },
   );
 }

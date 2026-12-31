@@ -3,14 +3,16 @@
 
 import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { Accordion, Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
 import { pricedOf } from "@/lib/deals/per-area";
 import { useAgainst } from "@/lib/deals/use-against";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import type { TownDeals } from "@/lib/search/data-api";
 import { Dated, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
+import text from "./ko.json";
 import {
   type Deal,
   isInferred,
@@ -20,6 +22,8 @@ import {
   type RealTransaction,
   splitDeals,
 } from "./real-transaction";
+
+const useTranslations = translationsFrom(findDealsWords, { parcel: { realTransaction: text } });
 
 type T = ReturnType<typeof useTranslations<"parcel.realTransaction">>;
 type Row = ComponentProps<typeof Dated>["of"][number];

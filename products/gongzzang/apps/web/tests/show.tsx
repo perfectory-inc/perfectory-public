@@ -4,21 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { vi } from "vitest";
-import { words } from "@/lib/i18n/words";
 import { InquiryAddress } from "@/lib/inquiry";
+import { words } from "./words";
 
 export { words };
 
 export function show(ui: React.ReactNode, { inquiry }: { inquiry?: string } = {}) {
   return render(
-    <NextIntlClientProvider
-      locale="ko"
-      timeZone="Asia/Seoul"
-      messages={words}
-      onError={(error) => {
-        throw error;
-      }}
-    >
+    <NextIntlClientProvider locale="ko" timeZone="Asia/Seoul" messages={null}>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >

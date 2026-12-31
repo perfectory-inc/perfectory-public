@@ -11,14 +11,17 @@ import {
   Text,
 } from "@perfectory/ui";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import findComplexListWords from "@/lib/i18n/messages/find-complex-list.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { ListingFilters } from "@/lib/listings/filters";
 import { fetchListingCount, fetchListingPage } from "@/lib/listings/platform";
 import { countText } from "@/lib/listings/use-listings";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useListingCard } from "./listing-card";
 import { Failed } from "./listing-list";
+
+const useTranslations = translationsFrom(findComplexListWords);
 
 /** 처음에 보이는 매물. */
 const FIRST = 4;

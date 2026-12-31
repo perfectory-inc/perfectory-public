@@ -1,13 +1,17 @@
 /** @jsxImportSource @perfectory/ui */
 import { Badge, InfoList, List, ListRow, Stack, Text } from "@perfectory/ui";
 import type { QueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import type { MessageKeys, NestedKeyOf } from "next-intl";
 import type { ReactNode } from "react";
 import type { DataThrough } from "@/lib/api/edge-document";
 import type { ParcelDocument } from "@/lib/api/parcels";
+import panelsWords from "@/lib/i18n/messages/panels.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { Place } from "@/lib/search/data-api";
 import type { ParcelWords } from "./facts/words";
 import { dayLabel } from "./provider-values";
+
+const useTranslations = translationsFrom(panelsWords);
 
 /** The folded rows of 「땅과 건물」, in their order. */
 export const FOLDS = [
@@ -35,9 +39,10 @@ export type Parcel = { pnu: string; data: ParcelDocument; place: Place | null | 
 export type ReadParcel = Parcel & { floorArea: number | undefined };
 
 /** The names of a fact's words. */
-type WordOf<Id extends keyof ParcelWords> = Parameters<
-  ReturnType<typeof useTranslations<`parcel.${Id}`>>["has"]
->[0];
+type WordOf<Id extends keyof ParcelWords> = MessageKeys<
+  ParcelWords[Id],
+  NestedKeyOf<ParcelWords[Id]>
+>;
 type Words<Id extends keyof ParcelWords> = (
   key: WordOf<Id>,
   values?: Record<string, string | number>,

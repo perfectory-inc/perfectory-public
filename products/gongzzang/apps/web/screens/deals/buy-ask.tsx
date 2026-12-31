@@ -22,15 +22,19 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import * as z from "zod/mini";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
 import { type Area, areasQuery, isNamed, shortArea } from "@/lib/data/regions";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import dealsAskWords from "@/lib/i18n/messages/deals-ask.ko.json";
+import dealsTermsWords from "@/lib/i18n/messages/deals-terms.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { leftIn } from "@/lib/kept";
 import { stopsOf } from "@/lib/listings/filters";
 import { formatAreaRound } from "@/lib/listings/format";
 import { CATEGORIES } from "@/lib/listings/schema";
+import { listingWords } from "@/lib/listings/words";
 import { ROUTES } from "@/lib/routes";
 import { useMapStore } from "@/stores/map";
 import { useTold } from "@/stores/told";
@@ -43,6 +47,8 @@ import { useDealing } from "./dealing";
 import { type DealDraft, readDeal, useDealDraft } from "./draft";
 import { Dropped, Flow, NOTE_MAX, type Question, SaidSoFar, useLeftWords } from "./flow";
 import { Firm, Money, MoneyLine, Who } from "./terms";
+
+const useTranslations = translationsFrom(dealsWords, dealsAskWords, dealsTermsWords, listingWords);
 
 const PURPOSES = ["own_use", "rental_income", "development", "undecided"] as const;
 type Category = (typeof CATEGORIES)[number];

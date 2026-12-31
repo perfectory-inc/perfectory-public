@@ -2,13 +2,15 @@
 "use client";
 
 import { Stack, Text } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { placeOf } from "@/lib/parcels/place";
 import { fetchNearby, type Nearby } from "@/lib/search/data-api";
 import { Group, type ParcelFact, Quiet, Rows } from "../../fact";
 import text from "./ko.json";
 import { Stores } from "./stores";
+
+const useTranslations = translationsFrom({ parcel: { nearby: text } });
 
 /** The kinds of facility the panel has a word for. */
 const KINDS = ["airport", "railway_station", "subway_station", "school", "university"] as const;

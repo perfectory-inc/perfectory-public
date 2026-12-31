@@ -16,12 +16,16 @@ import {
 } from "@perfectory/ui";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { organizationName } from "@/lib/data/business";
+import businessRoleWords from "@/lib/i18n/messages/business-role.ko.json";
+import meWords from "@/lib/i18n/messages/me.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { useMembership } from "../frame/member";
 import { useBusiness } from "./use-business";
+
+const useTranslations = translationsFrom(businessRoleWords, meWords);
 
 const STANDING: Record<Organization["standing"], BadgeColor> = {
   open: "blue",

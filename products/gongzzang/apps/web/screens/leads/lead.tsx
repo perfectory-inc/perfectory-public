@@ -17,9 +17,12 @@ import {
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { useLeads, useSeeLead } from "@/lib/data/leads";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import leadsWords from "@/lib/i18n/messages/leads.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
+import { listingWords } from "@/lib/listings/words";
 import { ROUTES } from "@/lib/routes";
 import { useSaidConditions } from "../deals/said";
 import { Points, useFirmName } from "../deals/terms";
@@ -28,6 +31,8 @@ import { useBusiness, useOffice } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { useShortName } from "../talks/who";
 import { useCame } from "./labels";
+
+const useTranslations = translationsFrom(dealsWords, leadsWords, listingWords);
 
 const Propose = dynamic(() => import("./propose").then((loaded) => loaded.Propose), {
   loading: () => null,

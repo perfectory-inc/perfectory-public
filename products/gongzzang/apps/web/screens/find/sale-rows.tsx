@@ -3,7 +3,6 @@
 
 import { formatPrice } from "@perfectory/korean";
 import { Accordion, PanelSection, PressCard, Stack, Text } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { Dated, UNSAID } from "@/features/parcel/fact";
 import type {
   CourtAuction,
@@ -14,7 +13,11 @@ import { dayLabel } from "@/features/parcel/provider-values";
 import { useReceivedWords, useWaitWords } from "@/features/parcel/sale-words";
 import { courtSales, ofAppraisal, onbidSales, type Sale } from "@/features/parcel/sales";
 import { useSome } from "@/features/parcel/use-some";
+import findSaleWords from "@/lib/i18n/messages/find-sale.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+
+const useTranslations = translationsFrom(findSaleWords);
 
 /** 이 땅의 경매와 공매, 그리고 지난 경매의 결과. 아무것도 없으면 이 묶음도 없어요. */
 export function Sales({

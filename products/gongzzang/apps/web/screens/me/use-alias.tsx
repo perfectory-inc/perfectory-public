@@ -18,10 +18,13 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import meWords from "@/lib/i18n/messages/me.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { useMembership } from "../frame/member";
+
+const useTranslations = translationsFrom(meWords);
 
 /** 회원 서비스가 받는 가장 긴 별명. */
 const ALIAS_MAX = 20;

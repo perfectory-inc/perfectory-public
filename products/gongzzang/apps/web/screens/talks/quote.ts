@@ -1,7 +1,11 @@
 "use client";
 
 import type { ConversationMessage, RepliedMessage } from "@perfectory/platform/member";
-import { useTranslations } from "next-intl";
+import talksWords from "@/lib/i18n/messages/talks.ko.json";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
+
+const useTranslations = translationsFrom(talksWords, talksTalkWords);
 
 /** 답하는 글: 받은 글의 `reply_to` 와 같은 모양이에요. */
 export type Replied = RepliedMessage;

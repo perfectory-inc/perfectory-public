@@ -14,10 +14,12 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useNow, useTranslations } from "next-intl";
+import { useNow } from "next-intl";
 import { Children, type ReactNode, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { type BusinessValues, businessChanged, formatBusinessNo } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { ROUTES } from "@/lib/routes";
@@ -28,6 +30,8 @@ import type { Certificate } from "./certificate-step";
 import { Differs } from "./differs";
 import { type AgentFiles, businessClaim, type ClaimCall } from "./person-step";
 import { ReplacePaper } from "./replace-paper";
+
+const useTranslations = translationsFrom(businessWords);
 
 type Asset = Extract<PanelSectionProps, { look: "question" }>["asset"];
 type Refused = Exclude<

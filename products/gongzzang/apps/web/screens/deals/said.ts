@@ -3,14 +3,18 @@
 import { formatPriceKrw, formatPriceShort } from "@perfectory/korean";
 import type { DealConditions, DealRequest } from "@perfectory/platform/member";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { formatDay } from "@/lib/data/business";
 import { areaNamesQuery, shortArea } from "@/lib/data/regions";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { formatAreaRound } from "@/lib/listings/format";
 import { fetchNewestListing, type MyListing, newestListingKey } from "@/lib/listings/mutations";
+import { listingWords } from "@/lib/listings/words";
 import { useMapStore } from "@/stores/map";
 import { useBetween } from "../find/between";
 import { useShortName } from "../talks/who";
+
+const useTranslations = translationsFrom(dealsWords, listingWords);
 
 /** 이름에 적는 지역의 수. 나머지는 「외 3곳」. */
 const NAMED = 2;

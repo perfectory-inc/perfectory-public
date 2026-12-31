@@ -14,12 +14,15 @@ import {
 } from "@perfectory/ui";
 import type { Route } from "next";
 import { useParams, useRouter, useSearchParams, useSelectedLayoutSegment } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useState } from "react";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import sellMineWords from "@/lib/i18n/messages/sell-mine.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
+import { listingWords } from "@/lib/listings/words";
 import { dotsOf } from "@/lib/map/dots-of";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
@@ -37,6 +40,8 @@ import { lacksAdvertised, useMissing } from "./missing";
 import { isAsked, nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
 import { photosOf } from "./use-act";
 import { useMyListings } from "./use-my-listings";
+
+const useTranslations = translationsFrom(findCardWords, listingWords, sellMineWords);
 
 /**
  * 내 매물과, 그 옆에 열리는 매물 하나(`/me/listings/<번호>`)나 여럿의 담당자 바꾸기. 서류를 내는 넓은 판은 혼자

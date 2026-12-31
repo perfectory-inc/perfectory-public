@@ -5,20 +5,24 @@ import type { Account, ConsentAction } from "@perfectory/platform/member";
 import { Alert, Button, Form, Stack, TextButton, TextField } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { findAccount, setSignIn, startAccountIdentity } from "@/lib/auth/account";
 import { chosenOf } from "@/lib/data/membership";
 import { usePostPage } from "@/lib/http/post-page";
+import gateLoginWords from "@/lib/i18n/messages/gate-login.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { identityToken, verifyIdentity } from "@/lib/members/identity";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { API, ROUTES } from "@/lib/routes";
 import { Inquiry } from "../inquiry";
 import { Agree } from "./agree";
+import { Head } from "./head";
 import { withReturn } from "./login";
 import { NotReady, Unpublished } from "./not-ready";
-import { Failure, Head } from "./pieces";
+import { Failure } from "./pieces";
+
+const useTranslations = translationsFrom(gateLoginWords);
 
 const codeOf = (error: unknown) => String(refusalOf(error).code);
 

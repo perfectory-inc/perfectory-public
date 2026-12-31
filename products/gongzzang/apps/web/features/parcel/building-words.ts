@@ -1,7 +1,10 @@
 import { formatArea } from "@perfectory/korean";
-import { useTranslations } from "next-intl";
 import type { Building } from "@/lib/api/buildings";
+import panelsWords from "@/lib/i18n/messages/panels.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { dayLabel } from "./provider-values";
+
+const useTranslations = translationsFrom(panelsWords);
 
 /**
  * A building in the register's words, to be told from its neighbours: its name, or its purpose where it has none, and

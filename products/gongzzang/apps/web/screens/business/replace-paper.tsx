@@ -4,13 +4,17 @@
 import { replaceClaimPapers } from "@perfectory/platform/member";
 import { Button, Form, Panel, PanelSection } from "@perfectory/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { PaperRefused } from "@/lib/api/refusal";
 import { businessChanged } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import organizationWords from "@/lib/i18n/messages/organization.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useWayOut } from "../me/way-out";
 import { type AgentPaper, AgentPaperField } from "./agent-paper";
 import { NotSent, paperIdOf, Statement } from "./person-step";
+
+const useTranslations = translationsFrom(businessWords, organizationWords);
 
 /** 맞지 않았던 서류 하나만 다시: 보내면 바로 직원에게 돌아가요. */
 export function ReplacePaper({

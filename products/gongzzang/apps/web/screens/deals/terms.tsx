@@ -17,10 +17,14 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { dealNoticeQuery } from "@/lib/data/deals";
+import dealsTermsWords from "@/lib/i18n/messages/deals-terms.ko.json";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { Named } from "../sell/named";
+
+const useTranslations = translationsFrom(dealsTermsWords, findCardWords);
 
 /** 무엇을 맡기나: 찾기, 팔기, 그리고 찾은 직거래 매물 하나. */
 export type Entrusting = DealSide | "one";

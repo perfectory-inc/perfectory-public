@@ -2,15 +2,18 @@
 "use client";
 
 import { Alert, Button, Divider, Form, Stack, TextButton, TextField } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePostPage } from "@/lib/http/post-page";
+import gateLoginWords from "@/lib/i18n/messages/gate-login.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { API, ROUTES } from "@/lib/routes";
 import { SOCIAL_LOGOS, SocialButton } from "@/parts/social-button";
 import { Inquiry } from "../inquiry";
+import { Head } from "./head";
 import type { LoginFailure } from "./login-failures";
-import { Head } from "./pieces";
+
+const useTranslations = translationsFrom(gateLoginWords);
 
 /** 끝났거나 우리 것이 아닌 로그인: 처음부터 다시 하는 것만 도움이 돼요. */
 const OVER: readonly (LoginFailure | null)[] = ["gone", "refused", "unavailable", "internal"];

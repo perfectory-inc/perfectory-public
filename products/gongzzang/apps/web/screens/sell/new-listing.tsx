@@ -8,10 +8,12 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { answerTerms, chosenOf } from "@/lib/data/membership";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import sellSavedWords from "@/lib/i18n/messages/sell-saved.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import {
   BLANK,
   firstLacking,
@@ -44,6 +46,8 @@ import { NotSaved } from "./not-saved";
 import { Resume } from "./resume";
 import { useUploads } from "./uploads";
 import { useWriting, type Writing } from "./writing";
+
+const useTranslations = translationsFrom(sellWords, sellSavedWords);
 
 /** 물음 옆과 적던 것을 이어 쓸 때만 보여요. */
 const Answered = dynamic(() => import("./answered").then((loaded) => loaded.Answered), {

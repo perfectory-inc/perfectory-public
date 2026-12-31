@@ -4,11 +4,14 @@
 import { Button, Panel, Result } from "@perfectory/ui";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { usePostPage } from "@/lib/http/post-page";
+import frameWords from "@/lib/i18n/messages/frame.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { API, ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { MapBoard } from "./map-board";
+
+const useTranslations = translationsFrom(frameWords);
 
 const PLACES = [
   { under: ROUTES.listings.new, name: "newListing" },

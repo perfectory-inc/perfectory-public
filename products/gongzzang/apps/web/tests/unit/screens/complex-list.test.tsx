@@ -1,10 +1,7 @@
 import { Panel } from "@perfectory/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, expect, it, vi } from "vitest";
-import ko from "@/lib/i18n/ko.json";
-import find from "@/lib/i18n/messages/find.ko.json";
 import { useComplexCards } from "@/screens/find/complex-list";
 import { useMapStore } from "@/stores/map";
 
@@ -51,11 +48,9 @@ function List() {
 const names = () => screen.queryAllByRole("button").map((it) => it.getAttribute("aria-label"));
 const show = () =>
   render(
-    <NextIntlClientProvider locale="ko" messages={{ ...ko, ...find }}>
-      <QueryClientProvider client={new QueryClient()}>
-        <List />
-      </QueryClientProvider>
-    </NextIntlClientProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <List />
+    </QueryClientProvider>,
   );
 
 beforeEach(() => useMapStore.setState({ box: "1,1,2,2", complexes: undefined }));

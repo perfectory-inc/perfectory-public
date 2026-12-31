@@ -3,17 +3,21 @@
 
 import { Panel, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet } from "@/features/parcel/fact";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { priceOfRegion } from "@/lib/deals/on-map";
 import { townsOf } from "@/lib/deals/per-area";
 import { regionsQuery } from "@/lib/deals/use-deals-on-map";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import findTownWords from "@/lib/i18n/messages/find-town.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { DealRegions } from "@/lib/search/data-api";
 import { useMapStore } from "@/stores/map";
 import { TownChart, TownDealsOf, TownPicks, useTown } from "./town-deals";
+
+const useTranslations = translationsFrom(findDealsWords, findTownWords);
 
 /** 지도에서 누른 동 하나의 실거래 모두: 땅마다 찍지 못한 거래까지. */
 export default function TownPanel({ id }: { readonly id: string }): React.ReactElement {

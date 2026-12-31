@@ -1,13 +1,9 @@
-import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
-import koMessages from "@/lib/i18n/ko.json";
+import panelsWords from "@/lib/i18n/messages/panels.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { compareHoName, unitFloorRank, unitFloorText } from "./unit-floor";
 
-const t = createTranslator({
-  locale: "ko",
-  messages: koMessages,
-  namespace: "panels.parcel.floors",
-});
+const t = translationsFrom(panelsWords)("panels.parcel.floors");
 const floor = (floor_kind: string | null, floor_number: number | null) => ({
   floor_kind,
   floor_number,

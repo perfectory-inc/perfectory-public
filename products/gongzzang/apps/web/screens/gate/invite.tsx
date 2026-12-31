@@ -6,14 +6,19 @@ import { Button, InfoList, Skeleton, Stack } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { refusalOf } from "@/lib/api/refusal";
 import { businessChanged } from "@/lib/data/business";
 import { usePostPage } from "@/lib/http/post-page";
+import businessRoleWords from "@/lib/i18n/messages/business-role.ko.json";
+import gateLoginWords from "@/lib/i18n/messages/gate-login.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { API, ROUTES } from "@/lib/routes";
 import { Inquiry } from "../inquiry";
+import { Head, LookAround } from "./head";
 import { withReturn } from "./login";
-import { Failure, Head, LookAround } from "./pieces";
+import { Failure } from "./pieces";
+
+const useTranslations = translationsFrom(businessRoleWords, gateLoginWords);
 
 /** 초대 링크를 열었지만 로그인하지 않았어요. 로그인하거나 가입하면 이 링크로 돌아와요. */
 export function InviteOut({ code }: { readonly code: string }): React.ReactElement {

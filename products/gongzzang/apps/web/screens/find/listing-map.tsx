@@ -4,9 +4,10 @@
 import { Alert, Button, Result, useNarrow } from "@perfectory/ui";
 import { ErrorBoundary } from "@suspensive/react";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { reportFault } from "@/lib/faults";
+import findMapWords from "@/lib/i18n/messages/find-map.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useFind } from "@/lib/listings/use-find";
 import { inSight } from "@/lib/map/bring-to-sight";
 import { useListingMap } from "@/lib/map/use-listing-map";
@@ -15,6 +16,8 @@ import { Ground, OnGround, UnderChips } from "@/parts/ground";
 import { useMapStore } from "@/stores/map";
 import { LayerBroken, LayersOn } from "./layers";
 import { MapTools } from "./map-tools";
+
+const useTranslations = translationsFrom(findMapWords);
 
 /** 켤 때만 받아요. */
 const DealLayer = dynamic(() => import("./deal-layer"), { loading: () => null });

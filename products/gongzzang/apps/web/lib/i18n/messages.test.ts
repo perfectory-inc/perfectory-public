@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import koMessages from "./ko.json";
+import { words } from "@/tests/words";
 
 function collectDottedMessageKeys(value: unknown, path: string[] = []): string[] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
@@ -13,6 +13,6 @@ function collectDottedMessageKeys(value: unknown, path: string[] = []): string[]
 
 describe("next-intl message contract", () => {
   it("does not use dot characters inside message keys", () => {
-    expect(collectDottedMessageKeys(koMessages)).toEqual([]);
+    expect(collectDottedMessageKeys(words)).toEqual([]);
   });
 });

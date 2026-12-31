@@ -5,9 +5,10 @@ import { Alert, Button, List, ListRow, PanelSection, Stack, Switch, toast } from
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { refusalDetail } from "@/lib/api/refusal";
 import { useDeals } from "@/lib/data/deals";
+import sellManageWords from "@/lib/i18n/messages/sell-manage.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { agreeToShare, type MyListing, sayStillOffered } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { isEntrustable } from "../deals/entrustable";
@@ -15,6 +16,8 @@ import { useFirmName } from "../deals/terms";
 import { lacksAdvertised, useMissing } from "./missing";
 import { isAsked, standingOf } from "./standing";
 import { useReread } from "./use-act";
+
+const useTranslations = translationsFrom(sellManageWords);
 
 /** 이 매물을 맡긴, 아직 끝나지 않은 내 의뢰. */
 export const useDealOf = (listing: string, enabled: boolean) =>

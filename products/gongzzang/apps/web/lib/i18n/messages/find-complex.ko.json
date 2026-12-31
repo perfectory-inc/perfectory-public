@@ -1,0 +1,76 @@
+{
+  "find": {
+    "complex": {
+      "title": "산업단지",
+      "none": "산업단지 정보가 없어요",
+      "noneWhat": "지정이 풀렸거나 이름이 바뀐 단지일 수 있어요.",
+      "unsaid": "정보 없음",
+      "tab": {
+        "listings": "매물",
+        "about": "단지 정보",
+        "trades": "실거래",
+        "plan": "토지이용계획",
+        "zones": "용도별 구역",
+        "industries": "업종"
+      },
+      "area": "지정면적",
+      "progress": "조성률",
+      "percent": "{value}%",
+      "designated": "지정일",
+      "started": "착공일",
+      "completed": "준공일",
+      "period": "사업기간",
+      "agency": "관리기관",
+      "developer": "시행자",
+      "code": "단지번호",
+      "law": "지정 근거 법률",
+      "method": "개발 방식",
+      "purpose": "조성 목적",
+      "industriesInNotice": "고시에 적힌 유치업종",
+      "industriesAtNotice": "업종이나 입주제한 내용이 일부 빠져 있을 수 있어요. 계약 전에 고시 전체를 확인하세요.",
+      "industriesNotFound": "고시에서 업종을 찾지 못했어요.",
+      "atPublisher": "산업입지정보시스템에서 이 단지 보기",
+      "askAgency": "이 단지에서 공장을 하려면 업종과 계약을 관리기관에 먼저 확인해야 해요.",
+      "notice": {
+        "extracted": "고시문에서 자동으로 읽음",
+        "unread": "못 읽음",
+        "unreadWhat": "고시문의 표를 읽지 못했어요. 원문에서 확인해 주세요.",
+        "notice": "고시",
+        "undated": "고시 날짜를 알 수 없어요",
+        "newer": "더 새 고시가 있어요",
+        "newerWhy": {
+          "industries": "저희가 읽지 못해서 아래에는 그 전 고시를 보여 드려요. 업종이 바뀌었는지 새 고시에서 확인해 주세요.",
+          "plan": "저희가 읽지 못해서 아래에는 그 전 고시를 보여 드려요. 면적이 바뀌었는지 새 고시에서 확인해 주세요.",
+          "otherArea": "새 고시에 적힌 면적이 이 단지의 면적과 달라서, 아래에는 그 전 고시를 보여 드려요. 바뀐 것이 있는지 새 고시에서 확인해 주세요.",
+          "unsaid": "아래에는 그 전 고시를 보여 드려요. 바뀐 것이 있는지 새 고시에서 확인해 주세요."
+        },
+        "newerAtPublisher": "산업입지정보시스템에서 새 고시 보기",
+        "ahead": "{notice}({date}) 기준이에요. 공식 장부에는 아직 반영되지 않았어요.",
+        "noticeTotal": "고시의 전체 면적 ({date})",
+        "registerTotal": "공식 장부의 전체 면적 ({date})",
+        "plan": "토지이용계획",
+        "zones": "용도별 구역",
+        "use": "용지",
+        "zone": "구역",
+        "zonesWhat": "관리기본계획의 구역이에요. 토지이용계획의 용지와는 나누는 기준이 달라서 면적이 서로 다를 수 있어요.",
+        "area": "면적",
+        "ratio": "비율",
+        "percent": "{value}%",
+        "excerpt": {
+          "industries": "고시 원문 가운데 업종이 적힌 쪽 · {pages}쪽",
+          "plan": "고시 원문 가운데 토지이용계획이 적힌 쪽 · {pages}쪽",
+          "zones": "고시 원문 가운데 용도별 구역이 적힌 쪽 · {pages}쪽"
+        },
+        "gathered": "떨어져 있는 쪽을 한 파일로 모았어요.",
+        "whole": "앞뒤 조건이 다른 쪽에 있을 수 있어요. 전체는 원문에서 확인하세요.",
+        "atPublisher": "산업입지정보시스템에서 고시 전체 보기"
+      },
+      "landPrice": "근처 공장 실거래",
+      "landPriceOf": "{town} 공장 실거래",
+      "landPriceInside": "단지 안 공장 실거래",
+      "perPyeong": "땅 3.3㎡당 {price}",
+      "waiting": "읽고 있어요",
+      "lost": "불러오지 못함"
+    }
+  }
+}

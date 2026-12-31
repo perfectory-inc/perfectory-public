@@ -14,7 +14,6 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Dated, Quiet } from "@/features/parcel/fact";
 import { isInferred } from "@/features/parcel/facts/real-transaction/real-transaction";
@@ -29,6 +28,8 @@ import {
   wholeOf,
 } from "@/lib/deals/per-area";
 import { useAgainst } from "@/lib/deals/use-against";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import {
   type DealKind,
@@ -40,6 +41,8 @@ import {
 } from "@/lib/search/data-api";
 import { DealsByZone } from "./deals-by-zone";
 import { DealsChart, type OwnPrices } from "./deals-chart";
+
+const useTranslations = translationsFrom(findDealsWords);
 
 /** 처음에 보이는 거래. */
 const DEALS = 3;

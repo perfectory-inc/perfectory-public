@@ -13,8 +13,10 @@ import {
 } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import findListWords from "@/lib/i18n/messages/find-list.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { LISTING_SORTS, type ListingSort } from "@/lib/listings/address";
 import { DEFAULT_LISTING_FILTERS } from "@/lib/listings/filters";
 import { changeFind, useFind } from "@/lib/listings/use-find";
@@ -25,6 +27,8 @@ import { Seen } from "@/parts/card";
 import { useToldCard } from "../deals/told-card";
 import { isNotMember, JoinInstead } from "../frame/join-first";
 import { useListingCard } from "./listing-card";
+
+const useTranslations = translationsFrom(dealsWords, findListWords);
 
 type Cards = NonNullable<PanelProps<ListingSort>["cards"]>;
 

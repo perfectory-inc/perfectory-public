@@ -1,12 +1,14 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { Fault } from "@/lib/fault-line";
 import { reportFault } from "@/lib/faults";
+import findMapWords from "@/lib/i18n/messages/find-map.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
 import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
 import { changeFind } from "@/lib/listings/use-find";
+import { listingWords } from "@/lib/listings/words";
 import { bringToSight, fitToSight, inSight } from "@/lib/map/bring-to-sight";
 import { PARCEL_ZOOM } from "@/lib/map/deal-prices";
 import { dotsOf } from "@/lib/map/dots-of";
@@ -32,6 +34,8 @@ import { loadNaverMaps } from "@/lib/naver-maps";
 import { landOf } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
+
+const useTranslations = translationsFrom(findMapWords, listingWords);
 
 /** Where a first visit starts: the capital region, whole. */
 const START: Spot = { lat: 37.5665, lon: 126.978, zoom: 8 }; // public-repository-safety: reviewed-runtime-coordinate

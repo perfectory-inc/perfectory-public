@@ -18,9 +18,11 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useParams, useRouter, useSelectedLayoutSegments } from "next/navigation";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { activityAreasQuery, useLeads } from "@/lib/data/leads";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import leadsWords from "@/lib/i18n/messages/leads.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Split } from "@/parts/card";
@@ -31,6 +33,8 @@ import { useOffice } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
 import { pagedCards } from "../talks/contact";
 import { useAreaLabels, useCame } from "./labels";
+
+const useTranslations = translationsFrom(dealsWords, leadsWords);
 
 /** `/me/leads`: 사무소가 받은 매수 의뢰의 목록과, 그 옆에 열리는 하나나 활동지역. */
 export function Leads({ children }: { readonly children: ReactNode }): React.ReactElement {

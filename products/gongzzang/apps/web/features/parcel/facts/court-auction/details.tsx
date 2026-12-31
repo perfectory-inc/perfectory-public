@@ -1,12 +1,15 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatPrice } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { Dated, Group, Quiet, Records, UNSAID } from "../../fact";
 import { dayLabel, day as dayOf } from "../../provider-values";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
 import type { CourtSale } from "../../sales";
 import type { CourtAuctionRound } from "./court-auction";
+import text from "./ko.json";
+
+const useTranslations = translationsFrom({ parcel: { courtAuction: text } });
 
 type Translate = ReturnType<typeof useTranslations<"parcel.courtAuction">>;
 type Detail = CourtAuctionRound["detail"];

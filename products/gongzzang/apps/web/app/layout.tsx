@@ -1,11 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
 import { NextIntlClientProvider } from "next-intl";
-import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { getLocale } from "next-intl/server";
 import "./globals.css";
 import { preconnectDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
-import { KnownWords } from "@/lib/i18n/known-words";
+import words from "@/lib/i18n/ko.json";
 import { InquiryAddress } from "@/lib/inquiry";
 import { QueryProvider } from "@/lib/query";
 import { siteOrigin } from "@/lib/site-origin";
@@ -19,12 +19,11 @@ import { Providers } from "@/screens/frame/providers";
 export async function generateMetadata(): Promise<Metadata> {
   // Per request, as the page: the build has no real origin for the shared picture's address.
   await connection();
-  const t = await getTranslations();
-  const shown = { title: t("meta.title"), description: t("meta.description") };
+  const shown = words.meta;
   return {
     ...shown,
     metadataBase: new URL(siteOrigin()),
-    openGraph: { ...shown, type: "website", siteName: t("common.brandName"), locale: "ko_KR" },
+    openGraph: { ...shown, type: "website", siteName: words.common.brandName, locale: "ko_KR" },
   };
 }
 
@@ -35,7 +34,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Per request: the data origins are run-time settings, never ones a build bakes into a page.
   await connection();
   const locale = await getLocale();
-  const messages = await getMessages();
 
   return (
     <html lang={locale} data-release={env.WEB_RELEASE}>
@@ -48,14 +46,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.css" />
       </head>
       <body>
-        <NextIntlClientProvider messages={messages}>
-          <KnownWords>
-            <InquiryAddress value={env.INQUIRY_ADDRESS}>
-              <QueryProvider>
-                <Providers>{children}</Providers>
-              </QueryProvider>
-            </InquiryAddress>
-          </KnownWords>
+        {/* 날짜와 시각의 말만. 화면의 글은 그 글을 쓰는 코드와 함께 와요(`translationsFrom`). */}
+        <NextIntlClientProvider messages={null}>
+          <InquiryAddress value={env.INQUIRY_ADDRESS}>
+            <QueryProvider>
+              <Providers>{children}</Providers>
+            </QueryProvider>
+          </InquiryAddress>
         </NextIntlClientProvider>
       </body>
     </html>

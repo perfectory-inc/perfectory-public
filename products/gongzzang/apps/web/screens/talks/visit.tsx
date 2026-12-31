@@ -23,12 +23,15 @@ import {
   toast,
 } from "@perfectory/ui";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { Line } from "@/lib/data/talks";
 import { useVisiting } from "@/lib/data/visits";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { Draft } from "./meet";
 import { useAhead, useVisitRefusal, useVisitWhen } from "./who";
+
+const useTranslations = translationsFrom(talksTalkWords);
 
 // 약속을 잡지 않는 동안에는 달력이 없어도 돼요.
 const Meet = dynamic(() => import("./meet").then((loaded) => loaded.Meet), {

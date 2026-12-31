@@ -5,11 +5,14 @@ import { Alert, Button, List, ListRow, Panel, PanelSection, Stack, Text } from "
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { leave } from "@/lib/auth/account";
+import meWords from "@/lib/i18n/messages/me.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { useWayOut } from "./way-out";
+
+const useTranslations = translationsFrom(meWords);
 
 /** 탈퇴: 무엇이 없어지는지 먼저 보이고, 한 번 더 물어요. 접수되면 어디서나 로그아웃돼요. */
 export function LeavePanel(): React.ReactElement {

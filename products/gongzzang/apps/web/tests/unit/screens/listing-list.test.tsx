@@ -2,7 +2,6 @@ import { formatPriceShort } from "@perfectory/korean";
 import { Panel } from "@perfectory/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatAreaRound } from "@/lib/listings/format";
 import { fetchListingCount, fetchListingPage, type ListingView } from "@/lib/listings/platform";
@@ -11,7 +10,6 @@ import { Filters } from "@/screens/find/filters";
 import { shortTownOf } from "@/screens/find/listing-card";
 import { useListingCards } from "@/screens/find/listing-list";
 import { useMapStore } from "@/stores/map";
-import { words } from "@/tests/show";
 
 const params = vi.hoisted(() => new URLSearchParams());
 vi.mock("next/navigation", () => ({
@@ -73,13 +71,11 @@ function List() {
 }
 const show = (children = <List />) =>
   render(
-    <NextIntlClientProvider locale="ko" messages={words}>
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        {children}
-      </QueryClientProvider>
-    </NextIntlClientProvider>,
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      {children}
+    </QueryClientProvider>,
   );
 
 beforeEach(() => {

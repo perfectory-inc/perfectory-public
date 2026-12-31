@@ -2,7 +2,6 @@
 "use client";
 
 import { Button } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useEffect, useMemo } from "react";
 import {
   DEAL_KINDS,
@@ -13,6 +12,9 @@ import {
   unplacedKinds,
 } from "@/lib/deals/on-map";
 import { useDealsOnMap } from "@/lib/deals/use-deals-on-map";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import findLayersWords from "@/lib/i18n/messages/find-layers.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { coversOf } from "@/lib/map/bring-to-sight";
 import { dealLetters } from "@/lib/map/deal-images";
 import {
@@ -32,6 +34,8 @@ import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 import type { DrawnMap } from "@/lib/map/use-listing-map";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useMapStore } from "@/stores/map";
+
+const useTranslations = translationsFrom(findDealsWords, findLayersWords);
 
 type Bridge = MapboxGLLike & {
   readonly getZoom: () => number;

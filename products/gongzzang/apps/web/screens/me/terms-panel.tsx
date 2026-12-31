@@ -17,13 +17,16 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatDay } from "@/lib/data/business";
 import { answerTerms, type MyTerms, myTermsOptions } from "@/lib/data/membership";
+import meWords from "@/lib/i18n/messages/me.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { TermsText } from "../gate/agree";
 import { useWayOut } from "./way-out";
+
+const useTranslations = translationsFrom(meWords);
 
 /** 약관마다 지금의 답. 가입의 필수 약관은 탈퇴로만 끝나고, 나머지는 언제든 켜고 꺼요. */
 export function TermsPanel(): React.ReactElement {

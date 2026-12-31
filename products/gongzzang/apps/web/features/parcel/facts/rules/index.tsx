@@ -2,12 +2,14 @@
 "use client";
 
 import { List, ListRow, Stack, TextButton } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { ParcelDocument, Regulation } from "@/lib/api/parcels";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { regulationsInOrder } from "@/lib/parcels/regulations";
 import { Group, type ParcelFact, Quiet, useSource } from "../../fact";
 import text from "./ko.json";
+
+const useTranslations = translationsFrom({ parcel: { rules: text } });
 
 export const rules: ParcelFact<null, "rules"> = {
   id: "rules",

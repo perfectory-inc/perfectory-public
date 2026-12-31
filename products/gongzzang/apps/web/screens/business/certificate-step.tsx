@@ -4,15 +4,18 @@
 import type { CertificateReading } from "@perfectory/platform/member";
 import { Alert, Button, List, ListRow } from "@perfectory/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { isBeingRead, paperOptions, uploadPaper } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { Inquiry } from "../inquiry";
 import { CertificatePaper } from "./certificate-paper";
 import { PaperUpload } from "./paper-upload";
 import { StepPanel } from "./step-panel";
+
+const useTranslations = translationsFrom(businessWords);
 
 /** 이보다 오래 걸리면 직접 적으라고 권해요. */
 const SLOW_AFTER_MS = 20_000;

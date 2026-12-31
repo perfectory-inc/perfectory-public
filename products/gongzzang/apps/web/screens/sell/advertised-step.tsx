@@ -2,17 +2,21 @@
 "use client";
 
 import { Checkbox, Select, Skeleton, Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useAddresses } from "@/lib/api/use-addresses";
+import sellStepsWords from "@/lib/i18n/messages/sell-steps.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { isUnread } from "@/lib/listings/answers";
 import { facilitiesOf, type Options, withOption } from "@/lib/listings/facilities";
 import type { Place, Space } from "@/lib/listings/schema";
 import { type Terms, withMoveIn } from "@/lib/listings/terms";
+import { listingWords } from "@/lib/listings/words";
 import { useSpaceLines } from "./facility-step";
 import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
 import { type Asked, useLacks } from "./steps";
 import { MoveIn, User } from "./terms";
+
+const useTranslations = translationsFrom(listingWords, sellStepsWords);
 
 const DIRECTIONS = [
   "north",

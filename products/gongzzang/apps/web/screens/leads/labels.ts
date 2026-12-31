@@ -1,9 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { type Area, areaNamesQuery, shortArea } from "@/lib/data/regions";
+import leadsWords from "@/lib/i18n/messages/leads.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { groupOf, useDay } from "../notifications/when";
+
+const useTranslations = translationsFrom(leadsWords);
 
 /** 시·도 번호의 길이: 그 안 전부예요. */
 const WIDE = 2;

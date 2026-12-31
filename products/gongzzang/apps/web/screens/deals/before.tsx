@@ -3,11 +3,15 @@
 
 import type { DealNotice } from "@perfectory/platform/member";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import dealsAgentWords from "@/lib/i18n/messages/deals-agent.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useSellOut } from "../me/way-out";
 import { AskingBoard } from "../sell/asking-board";
 import { Closed } from "./terms";
+
+const useTranslations = translationsFrom(dealsWords, dealsAgentWords);
 
 type Read = {
   readonly data: unknown;

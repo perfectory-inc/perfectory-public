@@ -1,0 +1,38 @@
+{
+  "find": {
+    "parcel": {
+      "title": "필지",
+      "unsaid": "정보 없음",
+      "area": "토지",
+      "zone": "용도지역",
+      "price": "공시지가",
+      "pricePerM2": "㎡당 {price}",
+      "listings": "이 땅의 매물 {count}개",
+      "listingsMore": "이 땅의 매물 {count}개 이상",
+      "listingsHere": "이 땅의 매물",
+      "noListings": "지금은 나온 매물이 없어요.",
+      "deals": "실거래",
+      "dealsHere": "이 땅의 거래 {count, number}건{omitted, plural, =0 {} other { 이상}}{inferred, plural, =0 {} other { (위치 추정 #건)}}{cancelled, plural, =0 {} other { · 해제 #건}}",
+      "allDeals": "이 땅과 같은 동의 실거래 모두 보기",
+      "record": "땅과 건물",
+      "recordSide": "공공 기록",
+      "reading": "읽고 있어요",
+      "look": "펼쳐서 보기",
+      "fold": {
+        "land": "땅",
+        "building": "건물",
+        "rules": "규제",
+        "power": "전기 · 가스",
+        "factories": "등록공장",
+        "permits": "인허가 · 멸실",
+        "nearby": "주변"
+      },
+      "lost": "불러오지 못한 것이 있어요",
+      "again": "다시 불러오기",
+      "number": "필지 고유번호 {number} 복사",
+      "copied": "필지 고유번호를 복사했어요",
+      "copyFailed": "복사하지 못했어요",
+      "notice": "참고로 보는 공공 기록이라 법적 효력은 없어요. 계약하기 전에 등기부와 현장을 꼭 확인하세요."
+    }
+  }
+}

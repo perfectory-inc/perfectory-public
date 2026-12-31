@@ -11,9 +11,13 @@ import {
   type PanelProps,
   PanelSection,
 } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import dealsAskWords from "@/lib/i18n/messages/deals-ask.ko.json";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { AskingBoard } from "../sell/asking-board";
+
+const useTranslations = translationsFrom(dealsAskWords, sellWords);
 
 /** 의뢰에 적는 말의 길이. */
 export const NOTE_MAX = 500;

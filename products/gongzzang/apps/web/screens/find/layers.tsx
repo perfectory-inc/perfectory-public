@@ -12,10 +12,13 @@ import {
   Switch,
   Text,
 } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { DEAL_KINDS, type DealsOnMap, PER, SINCE } from "@/lib/deals/on-map";
 import { useDealsOnMap } from "@/lib/deals/use-deals-on-map";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import findLayersWords from "@/lib/i18n/messages/find-layers.ko.json";
+import zoningWords from "@/lib/i18n/messages/zoning.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { MAP_LAYER_COLORS } from "@/lib/map/colors";
 import {
   ZONING_FAMILIES,
@@ -25,6 +28,8 @@ import {
 import { DATA_API_SERVING } from "@/lib/search/data-api";
 import { OnChip, OnRow, Swatch } from "@/parts/ground";
 import { look, type MapLayers, useMapStore } from "@/stores/map";
+
+const useTranslations = translationsFrom(findDealsWords, findLayersWords, zoningWords);
 
 /** 지도가 그릴 것이 있는 구역들. */
 const DRAWN = ZONING_FAMILIES.filter(({ key }) => zoningFamilyPending(key) !== "all");

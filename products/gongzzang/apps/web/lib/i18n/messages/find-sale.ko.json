@@ -1,0 +1,71 @@
+{
+  "find": {
+    "sale": {
+      "name": "경매 · 공매",
+      "more": "{count, number}개 더 보기",
+      "count": "경매 · 공매 {count}건",
+      "way": {
+        "court": "경매",
+        "onbid": "공매"
+      },
+      "photos": {
+        "court": "경매 사진",
+        "onbid": "공매 사진"
+      },
+      "minimum": "최저 {price}",
+      "least": "최저 {price}",
+      "minimumUnsaid": "최저가 정보 없음",
+      "appraisal": "감정가 {price}",
+      "ofAppraisal": "감정가의 {percent}%",
+      "failed": "유찰 {count}회",
+      "day": {
+        "sale": "매각기일 {day}",
+        "begins": "입찰 시작 {day}",
+        "ends": "입찰 마감 {day}"
+      },
+      "wait": {
+        "sale": "{days}일 남음",
+        "saleToday": "오늘",
+        "begins": "입찰까지 {days}일",
+        "beginsToday": "오늘 입찰 시작",
+        "ends": "마감까지 {days}일",
+        "endsToday": "오늘 마감",
+        "unknown": "결과를 아직 받지 못했어요"
+      },
+      "received": {
+        "court": "{month}월 {day}일에 받은 법원 자료예요. 입찰 전에 법원경매정보에서 꼭 확인하세요.",
+        "onbid": "{month}월 {day}일에 받은 온비드 자료예요. 입찰 전에 온비드에서 꼭 확인하세요.",
+        "unknown": "받은 날을 알 수 없는 자료예요. 입찰 전에 꼭 확인하세요."
+      },
+      "ended": {
+        "title": "지난 경매 결과",
+        "count": "{count}건",
+        "sold": "{price}에 팔림"
+      },
+      "tab": {
+        "days": "날짜와 값",
+        "rights": "권리",
+        "items": "물건",
+        "record": "기록"
+      },
+      "title": {
+        "days": "날짜와 값",
+        "rights": "권리",
+        "items": "물건",
+        "record": "기록"
+      },
+      "papers": "서류",
+      "appraisalSoon": "감정평가서는 준비 중이에요",
+      "copy": "번호 복사",
+      "copied": {
+        "court": "법원과 사건번호를 복사했어요",
+        "onbid": "물건관리번호를 복사했어요"
+      },
+      "copyFailed": "복사하지 못했어요",
+      "site": {
+        "court": "법원경매정보에서 찾기",
+        "onbid": "온비드에서 찾기"
+      }
+    }
+  }
+}

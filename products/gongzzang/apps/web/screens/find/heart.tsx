@@ -2,12 +2,15 @@
 "use client";
 
 import { IconButton, toast } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useInterest } from "@/lib/data/interests";
 import { usePostPage } from "@/lib/http/post-page";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { API } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
 import { isNotMember, useAskToJoin } from "../frame/join-first";
+
+const useTranslations = translationsFrom(findCardWords);
 
 export const TARGETS = { listing: "listing", complex: "industrial_complex" } as const;
 

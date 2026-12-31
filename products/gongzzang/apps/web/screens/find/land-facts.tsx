@@ -3,9 +3,8 @@
 
 import { Accordion, Alert, Button, PanelSection, Skeleton, Stack, Text } from "@perfectory/ui";
 import { useQueries } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { FOLDS, type Parcel, type ParcelFact } from "@/features/parcel/fact";
-import { FACTS } from "@/features/parcel/facts";
+import { FACTS, factWords } from "@/features/parcel/facts";
 import { MaybeDeals, OwnDeals } from "@/features/parcel/facts/real-transaction/deals";
 import {
   INDUSTRIAL_LAND,
@@ -15,11 +14,15 @@ import {
 } from "@/features/parcel/facts/real-transaction/real-transaction";
 import { useFloorArea } from "@/features/parcel/site";
 import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
+import findLandWords from "@/lib/i18n/messages/find-land.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import type { DealKind } from "@/lib/search/data-api";
 import type { OwnPrices } from "./deals-chart";
 import { TownChart, TownDealsOf, useTown } from "./town-deals";
+
+const useTranslations = translationsFrom(factWords, findLandWords);
 
 /** 공공 기록이 땅 하나를 두고 말하는 것. 필지 판과, 그 땅에 나온 매물의 판이 같이 보여요. */
 

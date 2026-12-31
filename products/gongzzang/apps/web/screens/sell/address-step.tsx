@@ -15,11 +15,12 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useCallback, useEffect } from "react";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
+import sellStepsWords from "@/lib/i18n/messages/sell-steps.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { countedIn, type Land, type Lot, landOf, parcelKey } from "@/lib/listings/land";
 import { keepsLand, newPlace, type Place } from "@/lib/listings/schema";
@@ -36,6 +37,8 @@ import { useSearch } from "@/lib/search/use-search";
 import { Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
 import { type Asked, useLacks } from "./steps";
+
+const useTranslations = translationsFrom(sellStepsWords);
 
 /** 찾은 것 가운데 땅을 가리키는 것: 주소와, 그 자리에 선 공장의 이름. */
 const hitsOf = (found: SearchResponse) =>

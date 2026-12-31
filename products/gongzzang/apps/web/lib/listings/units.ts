@@ -1,10 +1,14 @@
 import { formatArea } from "@perfectory/korean";
-import { useTranslations } from "next-intl";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
+import panelsWords from "@/lib/i18n/messages/panels.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { Space } from "@/lib/listings/platform";
 import type { FloorText, UnitGroup } from "@/lib/listings/where";
+import { listingWords } from "@/lib/listings/words";
+
+const useTranslations = translationsFrom(listingWords, panelsWords);
 
 /** A floor of a building offered in part, in the building document's words. */
 export type OfferedFloor = NonNullable<Space["floors"]>[number];

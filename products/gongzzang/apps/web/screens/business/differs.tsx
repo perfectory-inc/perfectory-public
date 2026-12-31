@@ -3,7 +3,6 @@
 
 import type { CertificateReading, Claim } from "@perfectory/platform/member";
 import { Button, List, ListRow, Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import {
   type BusinessField,
@@ -13,12 +12,16 @@ import {
   isUnsure,
   valuesOf,
 } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { CertificatePaper, shownValue } from "./certificate-paper";
 import { type ClaimCall, NotSent } from "./person-step";
 import { StepPanel } from "./step-panel";
 import { ValueField } from "./value-field";
+
+const useTranslations = translationsFrom(businessWords);
 
 const plain = (value: string) => value.replace(/[\s-]/g, "");
 

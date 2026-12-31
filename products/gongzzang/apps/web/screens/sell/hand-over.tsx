@@ -21,10 +21,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { colleaguesQuery, organizationName } from "@/lib/data/business";
+import sellHandOverWords from "@/lib/i18n/messages/sell-hand-over.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { MY_LISTINGS_KEY, type MyListing, newestListingKey } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
@@ -35,6 +36,8 @@ import { useWayOut } from "../me/way-out";
 import { type InCharge, usePeople, useRepresented } from "./in-charge";
 import { isOf, Pick, useEveryListing, useLine } from "./pick";
 import { photosOf } from "./use-act";
+
+const useTranslations = translationsFrom(sellHandOverWords);
 
 /**
  * 담당자 바꾸기. 대표가 매물 하나(`held`)나 여럿을 같은 사무소나 사업자의 다른 사람에게 맡겨요. 새 소식은 그때부터 그

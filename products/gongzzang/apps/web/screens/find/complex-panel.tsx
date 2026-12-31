@@ -16,16 +16,17 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { type ComplexDocumentFacts, type ComplexInfo, complexQuery } from "@/lib/api/complexes";
 import {
-  COMPLEX_VALUES_NAMESPACE,
   complexKindLabel,
   developmentStageLabel,
   lotSalesStatusLabel,
   stated,
 } from "@/lib/complexes/wire-values";
+import findComplexWords from "@/lib/i18n/messages/find-complex.ko.json";
+import findComplexListWords from "@/lib/i18n/messages/find-complex-list.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { formatAreaWide } from "@/lib/listings/format";
 import { countText } from "@/lib/listings/use-listings";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
@@ -38,10 +39,11 @@ import { Heart } from "./heart";
 import { ShareButton } from "./share";
 import { landPriceOf, TownDealsOf, useTown, useTownDeals } from "./town-deals";
 
+const useTranslations = translationsFrom(findComplexWords, findComplexListWords);
+
 /** 산업단지 하나. 원천이 말하지 않은 칸은 줄도 없어요. 조성률 0% 는 아직 시작하지 않았다는 답이에요. */
 export default function ComplexPanel({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("find.complex");
-  const tValues = useTranslations(COMPLEX_VALUES_NAMESPACE);
   const way = usePanelWay();
   const read = useQuery(complexQuery(id));
   const of = read.data;
@@ -55,8 +57,8 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
       />
     );
   }
-  const stage = developmentStageLabel(tValues, of.development_stage);
-  const lotSales = lotSalesStatusLabel(tValues, of.lot_sales_status);
+  const stage = developmentStageLabel(of.development_stage);
+  const lotSales = lotSalesStatusLabel(of.lot_sales_status);
   const { land_use, management_zones, industries } = of.document_facts?.kinds ?? {};
   // 세는 것이 다른 두 표라 저마다 제 고시와 날짜를 달아요. 더하거나 한 표로 섞지 않아요.
   const areas = [land_use, management_zones].flatMap((area) =>
@@ -74,7 +76,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
   ];
   return (
     <Panel
-      title={complexKindLabel(tValues, of.kind) ?? t("title")}
+      title={complexKindLabel(of.kind) ?? t("title")}
       actions={
         <>
           <Heart head of="complex" id={id} />

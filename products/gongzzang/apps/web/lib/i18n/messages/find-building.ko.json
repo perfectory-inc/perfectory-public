@@ -1,0 +1,43 @@
+{
+  "find": {
+    "building": {
+      "title": "건물",
+      "looseTitle": "동을 모르는 호실",
+      "looseWhy": "건축물대장에 이 호실이 어느 동인지 적혀 있지 않아요.",
+      "unsaid": "정보 없음",
+      "floorArea": "연면적",
+      "floors": "층",
+      "above": "지상 {count}층",
+      "below": "지하 {count}층",
+      "rooftop": "옥탑",
+      "approved": "사용승인",
+      "year": "{year}년",
+      "kind": "구분",
+      "annex": "부속건축물",
+      "height": "높이",
+      "meters": "{height, number}m",
+      "elevators": "승강기",
+      "passenger": "승용 {count, number}대",
+      "emergency": "비상용 {count, number}대",
+      "sewage": "오수 처리",
+      "sewagePersons": "{count, number}명분",
+      "sewageVolume": "용량 {volume, number}㎥",
+      "register": "건축물대장",
+      "purpose": "용도",
+      "structure": "구조",
+      "units": "호실",
+      "unitCount": "호실 {count}개",
+      "noUnits": "등록된 호실이 없어요.",
+      "floor": "층",
+      "allFloors": "모두",
+      "own": "전용 {area}",
+      "ownArea": "전용면적",
+      "price": "공시 {price}",
+      "prices": "공시가격",
+      "priceOn": "공시가격 {day}",
+      "pricesFailed": "공시가격을 불러오지 못했어요",
+      "pricesFailedWhat": "호실은 그대로 볼 수 있어요. 잠시 뒤에 다시 열어 주세요.",
+      "moreUnits": "{count}개 더 보기"
+    }
+  }
+}

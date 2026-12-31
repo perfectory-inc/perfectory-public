@@ -2,10 +2,13 @@
 "use client";
 
 import { Form, Panel, type PanelProps, PanelSection, type PanelSectionProps } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { useWayOut } from "../me/way-out";
+
+const useTranslations = translationsFrom(businessWords);
 
 /** 어느 쪽 → 등록증 → 확인 → 누가. */
 const STEPS = 4;

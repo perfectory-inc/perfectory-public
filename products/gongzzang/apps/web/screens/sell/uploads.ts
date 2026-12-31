@@ -2,11 +2,15 @@
 
 import { toast } from "@perfectory/ui";
 import { shrink, withoutHeic } from "@perfectory/ui/photo";
-import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
+import commonWords from "@/lib/i18n/ko.json";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { uploadPhoto } from "@/lib/listings/photos";
 import type { Writing } from "./writing";
+
+const useTranslations = translationsFrom(commonWords, sellWords);
 
 /** 이 창에 남기는 작은 그림의 긴 변. 새로 고쳐도 어떤 사진인지 알아봐요. */
 const PREVIEW_PX = 320;

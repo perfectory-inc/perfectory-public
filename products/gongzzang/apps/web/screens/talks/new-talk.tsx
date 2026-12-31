@@ -15,14 +15,17 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { TALKS_KEY, talkOfQuery } from "@/lib/data/talks";
+import talksWords from "@/lib/i18n/messages/talks.ko.json";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useKeptText } from "@/lib/kept-text";
 import { kindOf, type ListingView } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
+import { listingWords } from "@/lib/listings/words";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { lotOf } from "../find/listing-card";
@@ -31,6 +34,8 @@ import { Inquiry } from "../inquiry";
 import { useWayOut } from "../me/way-out";
 import { Lines, listingQuery, Photo } from "./about";
 import { TEXT_MAX } from "./write";
+
+const useTranslations = translationsFrom(listingWords, talksWords, talksTalkWords);
 
 const nothing = () => {};
 

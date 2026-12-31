@@ -6,11 +6,14 @@ import { Alert, Button, Form, Panel, PanelSection, PressCard } from "@perfectory
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { dealNoticeQuery, useDeals, useNewDeal } from "@/lib/data/deals";
 import { usePostPage } from "@/lib/http/post-page";
+import dealsAskWords from "@/lib/i18n/messages/deals-ask.ko.json";
+import dealsTermsWords from "@/lib/i18n/messages/deals-terms.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { kindOf, type ListingView } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
+import { listingWords } from "@/lib/listings/words";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { API, ROUTES } from "@/lib/routes";
@@ -23,6 +26,8 @@ import { isOpenBuy } from "./conditions";
 import { useDealing } from "./dealing";
 import { useDealNames } from "./said";
 import { Closed, Firm, Money, MoneyLine, Who } from "./terms";
+
+const useTranslations = translationsFrom(dealsAskWords, dealsTermsWords, listingWords);
 
 /** 지역 번호는 필지 번호의 앞 다섯 자리예요. */
 const REGION_LENGTH = 5;

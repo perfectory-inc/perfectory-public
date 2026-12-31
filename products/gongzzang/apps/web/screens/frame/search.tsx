@@ -5,8 +5,9 @@ import { Dialog, type IconName, InfoList, SearchSuggest, Stack, Text, toast } fr
 import { useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import frameWords from "@/lib/i18n/messages/frame.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { g1Codec } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -24,6 +25,8 @@ import {
 } from "@/lib/search/data-api";
 import { useSearch } from "@/lib/search/use-search";
 import { focusMap } from "@/stores/map";
+
+const useTranslations = translationsFrom(frameWords);
 
 type Found = { id: string; icon: IconName; label: string; target: HitTarget };
 

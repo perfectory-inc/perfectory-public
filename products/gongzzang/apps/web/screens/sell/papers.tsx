@@ -16,10 +16,12 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { PaperRefused, refusalDetail, refusalOf } from "@/lib/api/refusal";
 import { uploadPaper } from "@/lib/data/business";
+import organizationWords from "@/lib/i18n/messages/organization.ko.json";
+import sellManageWords from "@/lib/i18n/messages/sell-manage.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { firstLacking, isSaid } from "@/lib/listings/answers";
 import { actOnListing, editListing, type MyListing } from "@/lib/listings/mutations";
 import { answersOf } from "@/lib/listings/schema";
@@ -31,6 +33,8 @@ import { Named } from "./named";
 import { isMoved } from "./not-saved";
 import { Seen } from "./seen";
 import { photosOf, useReread } from "./use-act";
+
+const useTranslations = translationsFrom(organizationWords, sellManageWords);
 
 type Kind = "title_deed" | "power_of_attorney" | "seal_certificate";
 type Owner = Partial<Record<Exclude<Kind, "title_deed">, File | undefined>>;

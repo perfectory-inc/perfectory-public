@@ -15,7 +15,6 @@ import {
   Text,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { parcelBuildingsQuery } from "@/features/parcel";
 import { NO_BUILDING, unitPricesQuery } from "@/features/parcel/facts/buildings/price-query";
@@ -24,10 +23,15 @@ import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building } from "@/lib/api/buildings";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
 import { useAddresses } from "@/lib/api/use-addresses";
+import findBuildingWords from "@/lib/i18n/messages/find-building.ko.json";
+import panelsWords from "@/lib/i18n/messages/panels.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useUnitWords } from "@/lib/listings/units";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+
+const useTranslations = translationsFrom(findBuildingWords, panelsWords);
 
 const PNU_LENGTH = 19;
 /** 한 번에 보여 주는 호실. */

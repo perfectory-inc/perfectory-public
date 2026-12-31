@@ -2,14 +2,17 @@
 "use client";
 
 import { Alert, Button, List, ListRow, Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { type BusinessField, type BusinessValues, isUnsure, lacks } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { CertificatePaper, shownValue } from "./certificate-paper";
 import type { Certificate } from "./certificate-step";
 import { FIELDS } from "./fields";
 import { StepPanel } from "./step-panel";
 import { ValueField } from "./value-field";
+
+const useTranslations = translationsFrom(businessWords);
 
 /**
  * 등록증에서 읽은 값을 확인해요. 잘 읽힌 칸은 줄로 보이고 누르면 고쳐요. 꼭 있어야 하는데 못 읽은 칸은 처음부터 열려

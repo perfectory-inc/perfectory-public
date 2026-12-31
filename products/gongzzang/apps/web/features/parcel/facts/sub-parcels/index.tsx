@@ -2,11 +2,13 @@
 "use client";
 
 import { List, ListRow, Stack } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Group, type ParcelFact, Quiet } from "../../fact";
 import text from "./ko.json";
 import { fetchSubParcels, jibunLabel, type SubParcelLink, type SubParcels } from "./sub-parcels";
+
+const useTranslations = translationsFrom({ parcel: { subParcels: text } });
 
 export const subParcels: ParcelFact<SubParcels | null, "subParcels"> = {
   id: "subParcels",

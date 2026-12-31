@@ -15,10 +15,12 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import dealsDealWords from "@/lib/i18n/messages/deals-deal.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { formatAreaRound } from "@/lib/listings/format";
+import { listingWords } from "@/lib/listings/words";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
@@ -26,6 +28,8 @@ import { useMapStore } from "@/stores/map";
 import { shortTownOf } from "../find/listing-card";
 import { listingQuery, Photo } from "../talks/about";
 import { useShortName } from "../talks/who";
+
+const useTranslations = translationsFrom(dealsDealWords, listingWords);
 
 /** 의뢰로 받은 매물 하나와 그 답. 답은 거래하기 전까지 바꿀 수 있어요. */
 export function Got({

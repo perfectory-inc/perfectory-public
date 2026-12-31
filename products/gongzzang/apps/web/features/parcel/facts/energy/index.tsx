@@ -2,11 +2,13 @@
 "use client";
 
 import { Stack, Table } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { Group, type ParcelFact, Quiet, Rows, UNSAID } from "../../fact";
 import { chronological, type Energy, fetchEnergy, gasConnection, monthLabel } from "./energy";
 import text from "./ko.json";
+
+const useTranslations = translationsFrom({ parcel: { energy: text } });
 
 /**
  * The parcel's monthly 전기·가스, and 인입 가능성: the public signals that city gas and a road reach it. A signal is

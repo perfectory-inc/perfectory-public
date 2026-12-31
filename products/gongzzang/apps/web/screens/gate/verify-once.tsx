@@ -5,11 +5,15 @@ import { Button, List, ListRow } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { refusalOf } from "@/lib/api/refusal";
 import { comeBack, recordIdentity, verifyMe } from "@/lib/data/membership";
+import gateLoginWords from "@/lib/i18n/messages/gate-login.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { identityToken } from "@/lib/members/identity";
-import { Failure, Head, Linked, LogOut, LookAround } from "./pieces";
+import { Head, LookAround } from "./head";
+import { Failure, Linked, LogOut } from "./pieces";
+
+const useTranslations = translationsFrom(gateLoginWords);
 
 /** 한 번 본인인증하고 `next` 로. 다른 회원의 로그인이었으면 그 회원에 이어졌다고 말해요. */
 function useVerified(record: (token: string) => ReturnType<typeof recordIdentity>, next: string) {

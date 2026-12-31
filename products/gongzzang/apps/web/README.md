@@ -13,7 +13,7 @@ Gongzzang 웹 클라이언트다.
 
 - 프레임워크: Next.js App Router(버전은 `package.json`)
 - 역할: 브라우저 화면과 같은 출처의 BFF 프록시
-- 사용자 문구: 타입이 있는 다국어 사전(`lib/i18n/`)만 쓴다
+- 사용자 문구: 타입이 있는 다국어 사전(`lib/i18n/`)만 쓴다. 글을 쓰는 파일이 제 글의 파일을 `translationsFrom` 으로 불러, 글은 그 코드와 함께 온다
 - 플랫폼의 자료: 생성된 함수(`@perfectory/platform`)로 읽고 쓰고, 화면이 같이 쓰는 셈과 이어진 부름만 `lib/data/` 에 둔다
 - 언어 모델·MCP 의존: 실행 경로에서 금지
 

@@ -2,9 +2,12 @@
 "use client";
 
 import { DatePicker, RadioCards, Stack, Text, TextField } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { type BusinessField, type BusinessValues, lacks } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { FIELDS } from "./fields";
+
+const useTranslations = translationsFrom(businessWords);
 
 /** 등록증의 칸 하나를 적는 자리. 개업일은 달력이고, 대표가 여럿이면 그 가운데 골라요. */
 export function ValueField({

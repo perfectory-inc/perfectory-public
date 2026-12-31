@@ -11,14 +11,19 @@ import {
   Text,
   TextButton,
 } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useEffect } from "react";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import sellHandOverWords from "@/lib/i18n/messages/sell-hand-over.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
+import { listingWords } from "@/lib/listings/words";
 import { lotOf } from "../find/listing-card";
 import type { InCharge } from "./in-charge";
 import { useMyListings } from "./use-my-listings";
+
+const useTranslations = translationsFrom(findCardWords, listingWords, sellHandOverWords);
 
 export const isOf = (member: string) => (each: MyListing) => each.state.owner_member_id === member;
 

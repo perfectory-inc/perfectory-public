@@ -4,7 +4,6 @@
 import { formatArea, formatPrice } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useQueries } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import {
   parcelBuildingsQuery,
@@ -15,6 +14,9 @@ import {
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { formatDay } from "@/lib/data/business";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import findListingWords from "@/lib/i18n/messages/find-listing.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { facilitiesOf } from "@/lib/listings/facilities";
 import { type Lot, useListingLand } from "@/lib/listings/land";
@@ -23,6 +25,9 @@ import { optionRows } from "@/lib/listings/options";
 import { type Listing, type ListingView, lacksBuilding, violatesOn } from "@/lib/listings/platform";
 import { isPart, isUnit } from "@/lib/listings/schema";
 import { movesOn } from "@/lib/listings/terms";
+import { listingWords } from "@/lib/listings/words";
+
+const useTranslations = translationsFrom(findCardWords, findListingWords, listingWords);
 
 /** 올린 분이 적은 것: 거래 조건과, 내놓은 건물·호실·땅마다의 시설. */
 

@@ -2,7 +2,10 @@
 "use client";
 
 import { Alert, Icon, type IconName, PressCard, Stack, Text } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import dealsTermsWords from "@/lib/i18n/messages/deals-terms.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
+
+const useTranslations = translationsFrom(dealsTermsWords);
 
 /** 직거래 매물에 연락하는 두 길. 누가 얼마를 내는지 누르기 전에 보여요. */
 export function HowToContact({

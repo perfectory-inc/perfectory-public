@@ -14,16 +14,16 @@ process.env.DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://gongzzang:changeme_local_only@localhost:15432/gongzzang";
 process.env.NAVER_MAPS_CLIENT_ID = "test-naver-client";
 
-// next-intl only logs a word its provider does not have, and shows the key: a panel whose page does not load the word
-// would pass here and show the key to people.
-const missing: string[] = [];
+// next-intl only logs a word it does not have or cannot fill, and shows something else: a screen that lacks the word would
+// pass here. Its errors begin with their code, as `MISSING_MESSAGE` and `FORMATTING_ERROR`.
+const wrong: string[] = [];
 const log = console.error;
 console.error = (...said: unknown[]) => {
-  if (String(said[0]).includes("MISSING_MESSAGE")) missing.push(String(said[0]));
+  if (/^Error: [A-Z]+_[A-Z]+\b/.test(String(said[0]))) wrong.push(String(said[0]));
   log(...said);
 };
 afterEach(() => {
-  const words = missing.splice(0);
+  const words = wrong.splice(0);
   if (words.length > 0) throw new Error(words.join("\n"));
 });
 

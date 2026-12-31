@@ -1,8 +1,7 @@
 import { PlatformError } from "@perfectory/platform";
 import { renderHook } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
 import { expect, it } from "vitest";
-import messages from "@/lib/i18n/ko.json";
+import messages from "@/lib/i18n/messages/organization.ko.json";
 import { useRefusal } from "@/lib/members/use-refusal";
 
 it.each([
@@ -12,12 +11,6 @@ it.each([
   [503, { code: "unavailable", detail: "x" }, "다시 해 주세요"],
   [502, undefined, "다시 해 주세요"],
 ])("words a platform refusal %i for the member", (status, body, words) => {
-  const { result } = renderHook(() => useRefusal(), {
-    wrapper: ({ children }) => (
-      <NextIntlClientProvider locale="ko" messages={messages}>
-        {children}
-      </NextIntlClientProvider>
-    ),
-  });
+  const { result } = renderHook(() => useRefusal());
   expect(result.current(new PlatformError(status, body?.code, body), "다시 해 주세요")).toBe(words);
 });

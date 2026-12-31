@@ -2,7 +2,10 @@
 "use client";
 
 import { IconButton, toast } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import findListingWords from "@/lib/i18n/messages/find-listing.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
+
+const useTranslations = translationsFrom(findListingWords);
 
 /** 지금 주소를 남에게 줘요: 휴대폰은 폰의 공유 창으로, 없으면 복사해요. */
 export function ShareButton(): React.ReactElement {

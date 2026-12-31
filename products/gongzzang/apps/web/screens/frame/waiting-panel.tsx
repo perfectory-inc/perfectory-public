@@ -2,8 +2,11 @@
 "use client";
 
 import { Button, Panel, PanelSection, Result, Skeleton } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import frameWords from "@/lib/i18n/messages/frame.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { isNotMember, JoinInstead } from "./join-first";
+
+const useTranslations = translationsFrom(frameWords);
 
 type Wait = {
   readonly loading: boolean;

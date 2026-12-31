@@ -19,13 +19,16 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatDay, inviteLink } from "@/lib/data/business";
+import businessPeopleWords from "@/lib/i18n/messages/business-people.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel } from "./waiting-panel";
 import { useWayOut } from "./way-out";
+
+const useTranslations = translationsFrom(businessPeopleWords);
 
 /** 사무소로 부르는 링크. 복사해 건네고, 새었다 싶으면 새로 만들어요(앞의 링크는 바로 끝나요). */
 export function InvitePanel({ id }: { readonly id: string }): React.ReactElement {

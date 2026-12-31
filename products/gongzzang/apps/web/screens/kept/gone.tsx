@@ -2,9 +2,13 @@
 "use client";
 
 import { List, ListRow, toast } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useInterest } from "@/lib/data/interests";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import keptWords from "@/lib/i18n/messages/kept.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { TARGETS } from "../find/heart";
+
+const useTranslations = translationsFrom(findCardWords, keptWords);
 
 /** 담았는데 이제는 볼 수 없는 것. 누르면 목록에서 빠져요. */
 export function Gone({

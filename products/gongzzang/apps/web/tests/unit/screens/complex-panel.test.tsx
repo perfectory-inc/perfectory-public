@@ -1,10 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ComplexInfo, ComplexInfoSchema, complexQuery } from "@/lib/api/complexes";
 import ComplexPanel from "@/screens/find/complex-panel";
-import { words } from "@/tests/show";
 
 vi.mock("@/lib/public-env", () => ({
   env: {
@@ -42,11 +40,9 @@ function show(data: ComplexInfo): HTMLElement {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(complexQuery(COMPLEX_ID).queryKey, data);
   render(
-    <NextIntlClientProvider locale="ko" messages={words}>
-      <QueryClientProvider client={client}>
-        <ComplexPanel id={COMPLEX_ID} />
-      </QueryClientProvider>
-    </NextIntlClientProvider>,
+    <QueryClientProvider client={client}>
+      <ComplexPanel id={COMPLEX_ID} />
+    </QueryClientProvider>,
   );
   return screen.getAllByRole("region")[0] as HTMLElement;
 }

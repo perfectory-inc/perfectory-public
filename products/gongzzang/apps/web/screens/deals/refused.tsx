@@ -2,10 +2,13 @@
 "use client";
 
 import { Alert } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { refusalOf } from "@/lib/api/refusal";
+import dealsDealWords from "@/lib/i18n/messages/deals-deal.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { Failure } from "../gate/pieces";
+
+const useTranslations = translationsFrom(dealsDealWords);
 
 /** 의뢰하지 못한 이유. 요율이 바뀐 것은 다시 보면 돼요. */
 export function Refused({ of: error }: { readonly of: unknown }): React.ReactElement | null {

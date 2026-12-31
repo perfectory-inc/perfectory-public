@@ -2,10 +2,13 @@
 "use client";
 
 import { Button, List, ListRow, Stack, TextField } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { type ClaimCall, NotSent } from "./person-step";
 import { StepPanel } from "./step-panel";
+
+const useTranslations = translationsFrom(businessWords);
 
 /** 중개사무소: 대표가 등록번호와 자기 이름으로 인증해요. 직원은 초대 링크로 들어와요. */
 export function OfficeStep({

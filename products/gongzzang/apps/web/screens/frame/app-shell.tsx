@@ -6,10 +6,12 @@ import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { unreadOptions } from "@/lib/data/notifications";
 import { usePostPage } from "@/lib/http/post-page";
+import commonWords from "@/lib/i18n/ko.json";
+import frameWords from "@/lib/i18n/messages/frame.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useLeavesMap } from "@/lib/panel/use-panel-way";
 import { API, ROUTES } from "@/lib/routes";
@@ -21,6 +23,8 @@ import { useOffice } from "../me/use-business";
 import { HeldInstead } from "./held";
 import { useMembership } from "./member";
 import { Search } from "./search";
+
+const useTranslations = translationsFrom(commonWords, frameWords);
 
 /** 휴대폰의 아래 메뉴가 바로 여는 화면. 그다음 화면에는 메뉴 대신 「뒤로」가 있어요. */
 const NEXT_SCREENS = [

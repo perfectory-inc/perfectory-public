@@ -4,15 +4,18 @@
 import { Alert, Button, InfoList, Panel, PanelSection, Result, Stack } from "@perfectory/ui";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { formatDay } from "@/lib/data/business";
+import frameWords from "@/lib/i18n/messages/frame.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Inquiry } from "../inquiry";
 import { MapBoard } from "./map-board";
 import { useMembership } from "./member";
+
+const useTranslations = translationsFrom(frameWords);
 
 /** 정지된 회원이 하려던 일의 자리와 그 이름. 여기 없는 곳(지도, 매물, 내 정보)은 그대로 봐요. */
 const DOING = [

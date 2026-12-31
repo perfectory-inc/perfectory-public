@@ -4,7 +4,7 @@ import { readDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
 import { clientAddress } from "@/lib/http/client-address";
 import { problem } from "@/lib/http/problem";
-import { tStatic } from "@/lib/i18n/static";
+import words from "@/lib/i18n/messages/server.ko.json";
 import { checkRate } from "@/lib/ratelimit";
 import { API, AUTH_PATH_PREFIX, INVITE_PATH_PREFIX, ROUTES } from "@/lib/routes";
 import { members } from "@/lib/session/members";
@@ -110,9 +110,9 @@ function rateLimited(req: NextRequest, type: string): NextResponse {
   }
   return problem({
     type,
-    title: tStatic("server.proxy.rateLimitedTitle"),
+    title: words.server.proxy.rateLimitedTitle,
     status: 429,
-    detail: tStatic("server.proxy.retryLaterDetail"),
+    detail: words.server.proxy.retryLaterDetail,
     instance: req.nextUrl.pathname,
   }).toResponse() as unknown as NextResponse;
 }

@@ -4,8 +4,11 @@
 import type { Conversation, ConversationListing } from "@perfectory/platform/member";
 import { type MenuProps, type PanelQuestion, Skeleton } from "@perfectory/ui";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
+
+const useTranslations = translationsFrom(talksTalkWords);
 
 const loading = () => <Skeleton size="block" />;
 // 누르기 전에는 없어도 되는 창들이에요.

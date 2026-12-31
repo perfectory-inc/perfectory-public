@@ -1,0 +1,37 @@
+{
+  "sell": {
+    "handOver": {
+      "title": "담당자 바꾸기",
+      "which": "어느 매물을 넘길까요?",
+      "whichLack": "넘길 매물을 골라 주세요",
+      "noListings": "넘길 수 있는 매물이 없어요",
+      "who": "누가 이어서 맡을까요?",
+      "whoWhat": "매물의 새 소식은 이분에게 가요.",
+      "whoLack": "맡을 분을 골라 주세요",
+      "holds": "맡은 매물 {count, number}개",
+      "noAssistant": "중개보조원은 매물을 맡을 수 없어서 여기에 안 나와요.",
+      "among": "어디의 매물인가요?",
+      "now": "지금은 {name} 님이 맡고 있어요",
+      "give": "매물 {count, number}개의 담당자 바꾸기",
+      "done": "매물 {count, number}개의 담당자를 {name} 님으로 바꿨어요",
+      "doneOne": "담당자를 {name} 님으로 바꿨어요",
+      "failed": "바꾸지 못했어요. 다시 눌러 주세요.",
+      "alone": "아직 넘길 수 있는 분이 없어요",
+      "aloneWhat": {
+        "brokerage": "매물은 대표와 소속공인중개사가 맡아요. 초대 링크를 보내면 바로 들어올 수 있어요.",
+        "business": "같은 사업자로 인증한 분이 있으면 여기에서 고를 수 있어요."
+      },
+      "invite": "초대하기",
+      "notMine": "대표만 바꿀 수 있어요",
+      "notMineWhat": "이 매물을 올린 사무소나 사업자의 대표에게 부탁해 주세요.",
+      "me": "{name} (나)"
+    },
+    "pick": {
+      "theirs": "{name} 님이 맡은 매물 {count, number}개",
+      "every": "모두 고르기",
+      "none": "모두 빼기",
+      "failed": "매물을 다 불러오지 못했어요",
+      "again": "다시 불러오기"
+    }
+  }
+}

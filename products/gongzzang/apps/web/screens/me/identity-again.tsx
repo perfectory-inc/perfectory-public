@@ -5,11 +5,14 @@ import { meOptions } from "@perfectory/platform/member/query";
 import { Button, type PanelProps } from "@perfectory/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useLogOut } from "@/lib/auth/log-out";
 import { recordIdentity, verifyMe } from "@/lib/data/membership";
+import gateIdentityWords from "@/lib/i18n/messages/gate-identity.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { identityToken } from "@/lib/members/identity";
 import { ROUTES } from "@/lib/routes";
+
+const useTranslations = translationsFrom(gateIdentityWords);
 
 /** 이름이나 번호가 바뀐 회원의 본인인증. 다른 회원의 로그인이었으면 다시 로그인해야 해요. */
 export function useIdentityAgain(onDone: () => void): {

@@ -2,12 +2,16 @@
 
 import { formatClock } from "@perfectory/korean";
 import type { ComingVisit, Conversation } from "@perfectory/platform/member";
-import { useTranslations } from "next-intl";
 import { useEffect, useReducer } from "react";
 import { refusalOf } from "@/lib/api/refusal";
+import talksWords from "@/lib/i18n/messages/talks.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
+import { listingWords } from "@/lib/listings/words";
 import { lotOf } from "../find/listing-card";
 import { dayOf, useDay } from "../notifications/when";
+
+const useTranslations = translationsFrom(listingWords, talksWords);
 
 /** 브라우저가 기다릴 수 있는 가장 긴 때, 24일쯤. */
 const LONGEST_WAIT_MS = 2 ** 31 - 1;

@@ -1,0 +1,52 @@
+{
+  "find": {
+    "layers": {
+      "name": "레이어",
+      "open": "레이어 고르기, 지도에 겹쳐 보기",
+      "title": "지도에 겹쳐 보기",
+      "deals": "실거래 값",
+      "dealsWhat": "땅마다 가장 최근 값, 동마다는 늘 최근 1년의 가운데 값이에요.",
+      "kinds": "실거래 종류",
+      "perOf": "값을 적는 법",
+      "per": {
+        "total": "거래한 값",
+        "area": "3.3㎡당"
+      },
+      "sinceOf": "거래한 때",
+      "since": {
+        "1": "올해",
+        "3": "3년",
+        "10": "10년",
+        "all": "모두"
+      },
+      "perWhat": "3.3㎡당 값은 통째로 판 거래는 땅, 호실은 건물 넓이로 나눠요.",
+      "landWhat": "토지 값은 동마다만 있어요. 점선은 위치 추정 거래예요.",
+      "farOnly": "{kind} 값은 동마다 있어요 · 멀리 보기",
+      "broken": "지도에 그리지 못했어요 · 다시 불러오기",
+      "zones": "구역",
+      "linesNear": "구역은 지도를 가까이 하면 보여요.",
+      "on": "지도에 겹쳐 본 것",
+      "off": "{name} 끄기",
+      "dealsOf": "실거래 {kind, select, many {{count, number}종류} other {{one}}}",
+      "failed": "실거래를 불러오지 못했어요 · 다시",
+      "land": "땅",
+      "sold": {
+        "unit": "호실",
+        "share": "지분",
+        "unknown": "구분 모름"
+      },
+      "zoned": {
+        "industrial": "공업",
+        "planned_management": "계획관리",
+        "other_management": "그 밖의 관리",
+        "agriculture_forestry_nature": "농림·자연환경",
+        "green": "녹지",
+        "residential": "주거",
+        "commercial": "상업",
+        "other": "용도 모름"
+      },
+      "count": "{count, number}건",
+      "lastYear": "최근 1년"
+    }
+  }
+}

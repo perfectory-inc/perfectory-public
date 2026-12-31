@@ -4,11 +4,14 @@
 import { PlatformError } from "@perfectory/platform";
 import type { Violation } from "@perfectory/platform/listing";
 import { Alert, Stack, TextButton } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { refusalDetail, refusalOf } from "@/lib/api/refusal";
+import sellSavedWords from "@/lib/i18n/messages/sell-saved.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { Inquiry } from "../inquiry";
 import { useMissing } from "./missing";
 import type { Writing } from "./writing";
+
+const useTranslations = translationsFrom(sellSavedWords);
 
 /** 서버가 칸의 모양을 몰라요: 이 화면이 열린 뒤 새 판이 배포됐을 수 있어요. */
 const isOlder = (error: unknown) =>

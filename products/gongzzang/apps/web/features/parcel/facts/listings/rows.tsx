@@ -2,14 +2,18 @@
 "use client";
 
 import { PressCard, Stack, Text } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useOfferedParts } from "@/lib/listings/offered";
 import { kindOf, type Listing, type ListingView } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
+import { listingWords } from "@/lib/listings/words";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Thumb } from "@/parts/photos";
+import text from "./ko.json";
+
+const useTranslations = translationsFrom(listingWords, { parcel: { listings: text } });
 
 /** The parcel's published listings: those of whole buildings and land first, then units in the order of the building. */
 export function ListingRows({ views }: { views: readonly ListingView[] }) {

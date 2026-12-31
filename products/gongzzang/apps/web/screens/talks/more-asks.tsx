@@ -18,9 +18,11 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { REPLIES_MAX, REPLY_MAX, useSavedReplies } from "@/lib/data/saved-replies";
+import frameWords from "@/lib/i18n/messages/frame.ko.json";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { MyListing } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { phoneText } from "@/lib/members/phone-text";
@@ -29,6 +31,8 @@ import { useOffice } from "../me/use-business";
 import { useMyListings } from "../sell/use-my-listings";
 import { Lines, Photo } from "./about";
 import { useShortName } from "./who";
+
+const useTranslations = translationsFrom(frameWords, talksTalkWords);
 
 /** 읽는 동안과 읽지 못했을 때. 읽었으면 null. */
 function Waits({

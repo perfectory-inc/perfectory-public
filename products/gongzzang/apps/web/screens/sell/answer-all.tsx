@@ -18,10 +18,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { colleaguesQuery } from "@/lib/data/business";
+import sellMineWords from "@/lib/i18n/messages/sell-mine.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { MY_LISTINGS_KEY, newestListingKey } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
@@ -31,6 +32,8 @@ import { usePeople } from "./in-charge";
 import { isOfAdvertised, useMissing } from "./missing";
 import { isOf, Pick, useEveryListing, useLine } from "./pick";
 import { isAsked } from "./standing";
+
+const useTranslations = translationsFrom(sellMineWords);
 
 const useWay = () => useWayOut(undefined, ROUTES.me.listings);
 

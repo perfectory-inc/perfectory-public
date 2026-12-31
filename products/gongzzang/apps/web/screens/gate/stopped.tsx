@@ -2,11 +2,14 @@
 "use client";
 
 import { Button, Stack, Text, TextButton } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useLogOut } from "@/lib/auth/log-out";
+import gateWords from "@/lib/i18n/messages/gate.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { Inquiry } from "../inquiry";
-import { Head, LookAround } from "./pieces";
+import { Head, LookAround } from "./head";
+
+const useTranslations = translationsFrom(gateWords);
 
 /** 한 주소에서 1분 동안 너무 많이 왔어요. `to` 는 다시 할 곳이에요. */
 export function Busy({ to }: { readonly to: string }): React.ReactElement {

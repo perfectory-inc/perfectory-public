@@ -16,7 +16,6 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { useCourtDetails } from "@/features/parcel/facts/court-auction/details";
 import { publicAuction } from "@/features/parcel/facts/public-auction";
@@ -32,12 +31,16 @@ import {
   type Sale,
 } from "@/features/parcel/sales";
 import { useAddresses } from "@/lib/api/use-addresses";
+import findSaleWords from "@/lib/i18n/messages/find-sale.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import type { OfParcel } from "@/lib/parcels/place";
 import { Photos } from "@/parts/photos";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { ShareButton } from "./share";
+
+const useTranslations = translationsFrom(findSaleWords);
 
 const PNU_LENGTH = 19;
 

@@ -21,10 +21,11 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { signOutEverywhere } from "@/lib/auth/account";
 import { useLogOut } from "@/lib/auth/log-out";
+import meWords from "@/lib/i18n/messages/me.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { phoneText } from "@/lib/members/phone-text";
 import { ROUTES } from "@/lib/routes";
@@ -35,6 +36,8 @@ import { BusinessCards } from "./business-cards";
 import { useIdentityAgain } from "./identity-again";
 import { useAlias } from "./use-alias";
 import { useOffice } from "./use-business";
+
+const useTranslations = translationsFrom(meWords);
 
 /** 내 정보의 첫 판: 누구인지, 어디 소속인지, 바꾸고 나가는 길. */
 export function MePanel(): React.ReactElement {

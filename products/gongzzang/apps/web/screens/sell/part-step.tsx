@@ -12,12 +12,13 @@ import {
   TextField,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { BuildingsResponse } from "@/lib/api/buildings";
 import { useAddresses } from "@/lib/api/use-addresses";
+import sellStepsWords from "@/lib/i18n/messages/sell-steps.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { isUnit, type Place, type Space, writtenAt } from "@/lib/listings/schema";
 import { type OfferedFloor, useUnitWords } from "@/lib/listings/units";
 import {
@@ -40,6 +41,8 @@ import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
 import type { Asked } from "./steps";
 import { placeWith } from "./writing";
+
+const useTranslations = translationsFrom(sellStepsWords);
 
 /** 한 번에 그리는, 번호로 찾은 호의 수. 호가 이보다 많으면 찾는 칸이 있어요. */
 const SHOWN = 30;

@@ -1,0 +1,21 @@
+{
+  "complexValues": {
+    "kind": {
+      "national": "국가산업단지",
+      "general": "일반산업단지",
+      "agricultural": "농공단지",
+      "urban_high_tech": "도시첨단산업단지"
+    },
+    "developmentStage": {
+      "site_completed": "조성완료",
+      "site_in_progress": "조성중",
+      "preparing": "준비중",
+      "compensating": "보상중"
+    },
+    "lotSales": {
+      "planned": "분양 예정",
+      "in_progress": "분양중",
+      "completed": "분양 완료"
+    }
+  }
+}

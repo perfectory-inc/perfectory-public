@@ -26,7 +26,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import {
   businessChanged,
@@ -35,6 +34,9 @@ import {
   organizationName,
 } from "@/lib/data/business";
 import { TALKS_KEY } from "@/lib/data/talks";
+import businessPeopleWords from "@/lib/i18n/messages/business-people.ko.json";
+import businessRoleWords from "@/lib/i18n/messages/business-role.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
@@ -42,6 +44,8 @@ import { useAlias } from "./use-alias";
 import { useBusiness } from "./use-business";
 import { WaitingPanel } from "./waiting-panel";
 import { useWayOut } from "./way-out";
+
+const useTranslations = translationsFrom(businessPeopleWords, businessRoleWords);
 
 /** 내 소속 하나(`/me/business/<번호>`). */
 export function OrganizationPanel({ id }: { readonly id: string }): React.ReactElement {

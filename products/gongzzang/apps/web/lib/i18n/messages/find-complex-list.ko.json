@@ -1,0 +1,25 @@
+{
+  "find": {
+    "complex": {
+      "areaOf": "지정면적 {area}",
+      "listings": {
+        "title": "단지 안 매물",
+        "count": "단지 안 매물 {count}개",
+        "some": "{count}개",
+        "deal": "거래",
+        "deals": {
+          "all": "전체",
+          "sale": "매매",
+          "lease": "임대"
+        },
+        "none": {
+          "all": "지금 나온 매물이 없어요",
+          "sale": "지금 나온 매매 매물이 없어요",
+          "lease": "지금 나온 임대 매물이 없어요"
+        },
+        "all": "매물 {count}개 모두 보기",
+        "more": "매물 더 보기"
+      }
+    }
+  }
+}

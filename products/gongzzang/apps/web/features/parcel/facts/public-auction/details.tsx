@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatAreaM2, formatPrice } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import { Group, Quiet, UNSAID } from "../../fact";
@@ -9,12 +9,14 @@ import { dayLabel } from "../../provider-values";
 import { type SaleDetails, SourceTable, Written } from "../../sale-parts";
 import { useWaitWords } from "../../sale-words";
 import { type OnbidSale, waitOf } from "../../sales";
-import type text from "./ko.json";
+import text from "./ko.json";
 import type {
   PublicAuctionAnnouncement,
   PublicAuctionItem,
   PublicAuctionRound,
 } from "./public-auction";
+
+const useTranslations = translationsFrom({ parcel: { publicAuction: text } });
 
 // What a buyer reads about an item beyond its price: its detail, the 공매재산명세서 and rights, the bid conditions and
 // every round's schedule, earlier rounds' results, appraisals, maps and the announcement. Every label is the provider's

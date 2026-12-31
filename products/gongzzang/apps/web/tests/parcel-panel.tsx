@@ -2,9 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
 import { afterEach, vi } from "vitest";
-import { FactWords } from "@/features/parcel/fact-words";
 import { FACTS } from "@/features/parcel/facts";
 import {
   dongQuery,
@@ -17,7 +15,6 @@ import BuildingPanel from "@/screens/find/building-panel";
 import ParcelPanel from "@/screens/find/parcel-panel";
 import SalePanel from "@/screens/find/sale-panel";
 import TradesPanel from "@/screens/find/trades-panel";
-import { words } from "./show";
 
 /** What was opened from a panel, newest last. */
 const opened = vi.hoisted(() => [] as { kind: string; id: string; view: string }[]);
@@ -102,11 +99,7 @@ export function renderFound(
   }
   render(
     <QueryClientProvider client={client}>
-      <NextIntlClientProvider locale="ko" timeZone="Asia/Seoul" messages={words}>
-        <FactWords>
-          <Opened panel={panel} id={id} />
-        </FactWords>
-      </NextIntlClientProvider>
+      <Opened panel={panel} id={id} />
     </QueryClientProvider>,
   );
 }

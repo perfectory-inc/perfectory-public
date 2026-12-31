@@ -4,12 +4,15 @@
 import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import sellManageWords from "@/lib/i18n/messages/sell-manage.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { STEPS } from "@/lib/listings/answers";
 import { fetchNewestListing, newestListingKey } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useWayOut } from "../me/way-out";
+
+const useTranslations = translationsFrom(sellManageWords);
 
 /** 판의 코드를 받는 동안에도 판은 제자리에 서 있어요. */
 function Opening() {

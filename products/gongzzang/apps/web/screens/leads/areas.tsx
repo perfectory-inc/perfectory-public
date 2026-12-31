@@ -14,10 +14,11 @@ import {
   toast,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { activityAreasQuery, useSetAreas } from "@/lib/data/leads";
 import { areasQuery, isNamed } from "@/lib/data/regions";
+import leadsWords from "@/lib/i18n/messages/leads.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useOffice } from "../me/use-business";
@@ -25,6 +26,8 @@ import { useWayOut } from "../me/way-out";
 import { Named } from "../sell/named";
 import { useAreaLabel, useAreaLabels } from "./labels";
 import { useActs } from "./lead";
+
+const useTranslations = translationsFrom(leadsWords);
 
 /** 한 번에 보이는 지역의 수. */
 const FOUND = 8;

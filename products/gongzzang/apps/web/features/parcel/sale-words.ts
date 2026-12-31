@@ -1,5 +1,8 @@
-import { useTranslations } from "next-intl";
+import findSaleWords from "@/lib/i18n/messages/find-sale.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { Sale, Wait } from "./sales";
+
+const useTranslations = translationsFrom(findSaleWords);
 
 /** What an auction or a public sale waits for, in words. */
 export function useWaitWords(): (wait: Wait | null) => string {

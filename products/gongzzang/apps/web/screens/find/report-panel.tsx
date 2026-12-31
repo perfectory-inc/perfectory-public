@@ -14,9 +14,10 @@ import {
   Result,
 } from "@perfectory/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { usePostPage } from "@/lib/http/post-page";
+import findReportWords from "@/lib/i18n/messages/find-report.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import {
@@ -29,6 +30,8 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { API } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
+
+const useTranslations = translationsFrom(findReportWords);
 
 const UUID_LENGTH = 36;
 /** 다시 눌러도 같은 답이 오는 거절. */

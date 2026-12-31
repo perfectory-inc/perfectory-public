@@ -3,9 +3,11 @@
 
 import { formatArea, formatPriceKrw } from "@perfectory/korean";
 import { List, ListRow, type ListRowProps } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import sellStepsWords from "@/lib/i18n/messages/sell-steps.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import {
   firstLacking,
@@ -22,7 +24,10 @@ import { optionRows } from "@/lib/listings/options";
 import { useDealWord } from "@/lib/listings/price";
 import { type Answers, DEAL_AMOUNTS, keepsLand } from "@/lib/listings/schema";
 import { movesOn, termsOf } from "@/lib/listings/terms";
+import { listingWords } from "@/lib/listings/words";
 import { unitOf } from "./number-field";
+
+const useTranslations = translationsFrom(listingWords, sellWords, sellStepsWords);
 
 /** 한 줄에 말하는 시설의 수. */
 const FACTS = 4;

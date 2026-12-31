@@ -7,7 +7,6 @@ import { OpenBoard } from "@/screens/find/open-board";
 import { Search } from "@/screens/frame/search";
 import { press, show, words } from "@/tests/show";
 // The panels' code, loaded before the clock of the first test runs.
-import "@/features/parcel/fact-words";
 import "@/screens/find/building-panel";
 import "@/screens/find/listing-panel";
 import "@/screens/find/parcel-panel";

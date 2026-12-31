@@ -12,13 +12,16 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
 import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { isUnread, lacksOf, type Step, wordedAs } from "@/lib/listings/answers";
 import { type Asked, KindStep, OpenStep, PriceStep, ScopeStep, TextStep } from "./steps";
 import type { Uploads } from "./uploads";
 import type { Writing } from "./writing";
+
+const useTranslations = translationsFrom(sellWords);
 
 type Field = Asked & { readonly uploads: Uploads };
 

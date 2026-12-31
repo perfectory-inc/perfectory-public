@@ -2,10 +2,13 @@
 
 import type { Colleague, Organization } from "@perfectory/platform/member";
 import { useQueries } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { colleaguesQuery } from "@/lib/data/business";
+import businessRoleWords from "@/lib/i18n/messages/business-role.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useBusiness } from "../me/use-business";
+
+const useTranslations = translationsFrom(businessRoleWords);
 
 /** 내가 대표인 사무소와 사업자. 매물을 맡은 사람은 대표만 바꿔요. */
 export const useRepresented = (): readonly Organization[] =>

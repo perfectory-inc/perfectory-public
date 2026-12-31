@@ -12,9 +12,10 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useMessages, useTranslations } from "next-intl";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
+import sellStepsWords from "@/lib/i18n/messages/sell-steps.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { isAdvertised } from "@/lib/listings/answers";
 import {
   FIELDS,
@@ -28,10 +29,13 @@ import {
 } from "@/lib/listings/facilities";
 import { useOfferedParts } from "@/lib/listings/offered";
 import { isUnit, type Place, type Space } from "@/lib/listings/schema";
+import { listingWords } from "@/lib/listings/words";
 import { Named } from "./named";
 import { NumberField, unitOf } from "./number-field";
 import type { Asked } from "./steps";
 import { MoreTerms } from "./terms";
+
+const useTranslations = translationsFrom(listingWords, sellStepsWords);
 
 /** 시설을 한 번에 적는 것 하나: 땅, 건물, 호, 또는 적은 것이 같은 한 층의 호들. */
 interface Line {
@@ -274,7 +278,7 @@ function Field({
 }) {
   const t = useTranslations("sell.facility");
   const words = useTranslations("listings");
-  const { values } = useMessages().listings;
+  const { values } = listingWords.listings;
   const label = words(`fields.${name}`);
   if (how === "yes" || how === "held") {
     return <Checkbox label={label} checked={value === true} onChange={onChange} />;

@@ -6,9 +6,10 @@ import { toast } from "@perfectory/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { type BusinessValues, businessChanged, valuesOf } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { MapBoard } from "../frame/map-board";
@@ -20,6 +21,8 @@ import { OfficeStep } from "./office-step";
 import { type AgentFiles, NO_FILES, PersonStep } from "./person-step";
 import { ValuesStep } from "./values-step";
 import { type Kind, WhichStep } from "./which-step";
+
+const useTranslations = translationsFrom(businessWords);
 
 /** 지금 묻는 것. `answer` 는 낸 것의 답이에요. */
 export type Step = "which" | "certificate" | "values" | "person" | "office" | "answer";

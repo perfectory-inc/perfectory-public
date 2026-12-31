@@ -7,16 +7,20 @@ import { Alert, Button, type PanelProps } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { talkOfQuery } from "@/lib/data/talks";
+import dealsAskWords from "@/lib/i18n/messages/deals-ask.ko.json";
+import dealsTermsWords from "@/lib/i18n/messages/deals-terms.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { ListingView } from "@/lib/listings/platform";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { useSignedIn } from "@/lib/session/signed-in";
 import { isNotMember, useAskToJoin } from "../frame/join-first";
 import { HowToContact } from "./how";
+
+const useTranslations = translationsFrom(dealsAskWords, dealsTermsWords);
 
 /**
  * 매물 하나에 연락하는 단추. 직거래 매매는 직접 할지 맡길지 먼저 묻고, 임대와 이미 이야기하는 매물은 바로 채팅이에요. 우리

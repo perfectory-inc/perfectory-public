@@ -12,8 +12,9 @@ import {
   Stack,
   Text,
 } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { Fragment, type ReactNode } from "react";
+import findFilterWords from "@/lib/i18n/messages/find-filter.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import {
   applyFiltersPatch,
   DEFAULT_LISTING_FILTERS,
@@ -24,9 +25,12 @@ import {
 import { formatAreaRound } from "@/lib/listings/format";
 import { changeFind, useFind } from "@/lib/listings/use-find";
 import { countText, useListings } from "@/lib/listings/use-listings";
+import { listingWords } from "@/lib/listings/words";
 import { ChipRow } from "@/parts/ground";
 import { useMapStore } from "@/stores/map";
 import { useBetween } from "./between";
+
+const useTranslations = translationsFrom(findFilterWords, listingWords);
 
 const specOf = (name: string) => LISTING_FILTERS.find((spec) => spec.name === name);
 

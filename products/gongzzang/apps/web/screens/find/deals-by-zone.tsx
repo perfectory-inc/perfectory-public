@@ -2,13 +2,16 @@
 "use client";
 
 import { type ChartPick, LineChart, List, ListRow, Stack, Text } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Quiet } from "@/features/parcel/fact";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { OPENED, placeOf } from "@/lib/deals/per-area";
+import findDealsWords from "@/lib/i18n/messages/find-deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { formatPricePerPyeong } from "@/lib/listings/format";
 import type { TownDeals, ZoneGroup } from "@/lib/search/data-api";
+
+const useTranslations = translationsFrom(findDealsWords);
 
 /** 용도지역을 모두 볼 때. 공업지역과 녹지는 값이 열 배쯤 달라, 섞은 값 대신 거래 수와 묶음마다의 값을 보인다. */
 export function DealsByZone({

@@ -5,14 +5,17 @@ import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { dealNoticeQuery, dealQuery, useDeals } from "@/lib/data/deals";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { useWayOut } from "../me/way-out";
 import { areRead, Before, Opening } from "./before";
 import { isOpenBuy } from "./conditions";
 import { memberQuery } from "./draft";
+
+const useTranslations = translationsFrom(dealsWords);
 
 // 의뢰를 읽는 동안에는 물음들이 없어도 돼요.
 const Ask = dynamic(() => import("./buy-ask").then((loaded) => loaded.Ask), {

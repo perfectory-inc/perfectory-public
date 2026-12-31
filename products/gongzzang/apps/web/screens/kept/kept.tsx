@@ -12,8 +12,9 @@ import {
 } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useKept } from "@/lib/data/interests";
+import keptWords from "@/lib/i18n/messages/kept.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { useRecentListings } from "@/stores/recent";
@@ -22,6 +23,8 @@ import { MapBoard } from "../frame/map-board";
 import { useOnMap } from "../frame/use-on-map";
 import { useKeptComplexes } from "./kept-complexes";
 import { useListingRows } from "./listing-rows";
+
+const useTranslations = translationsFrom(keptWords);
 
 const SEES = ["listing", "complex", "recent"] as const;
 type See = (typeof SEES)[number];

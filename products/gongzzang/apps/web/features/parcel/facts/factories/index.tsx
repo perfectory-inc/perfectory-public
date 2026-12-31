@@ -1,10 +1,12 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { useTranslations } from "next-intl";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { type ParcelFact, Records, UNSAID } from "../../fact";
 import { type Factories, fetchFactories } from "./factories";
 import text from "./ko.json";
+
+const useTranslations = translationsFrom({ parcel: { factories: text } });
 
 export const factories: ParcelFact<Factories | null, "factories"> = {
   id: "factories",

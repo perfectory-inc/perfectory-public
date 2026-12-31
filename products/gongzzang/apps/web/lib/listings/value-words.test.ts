@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listings } from "./words";
+import { listingWords } from "./words";
 
 type Schema = {
   $ref?: string;
@@ -17,7 +17,7 @@ const CONTRACT = resolve(
 const schemas: Record<string, Schema & { properties?: Record<string, Schema> }> = JSON.parse(
   readFileSync(CONTRACT, "utf8"),
 ).components.schemas;
-const words: Record<string, Record<string, string>> = listings.values;
+const words: Record<string, Record<string, string>> = listingWords.listings.values;
 
 /** Lists no screen names a value of from `listings.values`; a new list is titled in the contract or joins these. */
 const UNSAID = new Set([

@@ -2,12 +2,16 @@
 
 import type { Notification } from "@perfectory/platform/member";
 import type { IconName } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { formatDay } from "@/lib/data/business";
+import notificationsSaidWords from "@/lib/i18n/messages/notifications-said.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useInquiryAddress } from "@/lib/inquiry";
 import { heldFor, reportReasonOf } from "@/lib/listings/report";
+import { listingWords } from "@/lib/listings/words";
 import { ROUTES } from "@/lib/routes";
+
+const useTranslations = translationsFrom(listingWords, notificationsSaidWords);
 
 type Kind = Notification["kind"];
 type Detail = NonNullable<Notification["detail"]>;

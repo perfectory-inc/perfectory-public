@@ -16,11 +16,14 @@ import {
   Stack,
   toast,
 } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { useReport, useUnsay } from "@/lib/data/talks";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
+
+const useTranslations = translationsFrom(talksTalkWords);
 
 const REASONS = [
   "fraud",

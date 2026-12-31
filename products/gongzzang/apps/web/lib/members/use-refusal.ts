@@ -1,10 +1,13 @@
 "use client";
 
 import { PlatformError } from "@perfectory/platform";
-import { useTranslations } from "next-intl";
 import { useCallback } from "react";
 import { isTooLarge, PaperRefused, refusalOf } from "@/lib/api/refusal";
+import organizationWords from "@/lib/i18n/messages/organization.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
+
+const useTranslations = translationsFrom(organizationWords);
 
 /**
  * 거절된 요청을 회원의 말로. 플랫폼의 `code` 는 우리 문장으로 옮기고, 공짱 API 의 거절은 그 `title` 이 이미 회원의 말이에요.

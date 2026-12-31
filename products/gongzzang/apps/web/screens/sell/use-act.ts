@@ -2,9 +2,10 @@
 
 import { toast } from "@perfectory/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useCallback } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
+import sellSavedWords from "@/lib/i18n/messages/sell-saved.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import {
   actOnListing,
   editListing,
@@ -16,6 +17,8 @@ import {
 import { answersOf, type Photo, type SaidAnswers } from "@/lib/listings/schema";
 import { isMoved } from "./not-saved";
 import { undoOf } from "./standing";
+
+const useTranslations = translationsFrom(sellSavedWords);
 
 /** 매물이 바뀐 뒤: 목록과 그 매물을 다시 읽어요. */
 export function useReread(id: string): () => Promise<void> {

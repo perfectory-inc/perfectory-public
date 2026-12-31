@@ -1,16 +1,8 @@
 import { formatAreaM2, formatPrice } from "@perfectory/korean";
-import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import { gasConnection } from "@/features/parcel/facts/energy/energy";
 import { developmentStageLabel } from "@/lib/complexes/wire-values";
-import koMessages from "@/lib/i18n/ko.json";
 
-const complexValues = createTranslator({
-  locale: "ko",
-  messages: koMessages,
-  namespace: "complexValues",
-});
-const stage = (code: string) => developmentStageLabel(complexValues, code);
 const gas = (usage: number | null) =>
   gasConnection({
     electricity_unit: "kWh",
@@ -64,7 +56,7 @@ describe.each([
   ],
   [
     "산업단지 조성 단계",
-    stage,
+    developmentStageLabel,
     [
       ["site_completed", "조성완료"],
       ["site_in_progress", "조성중"],

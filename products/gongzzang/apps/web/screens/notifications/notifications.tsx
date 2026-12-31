@@ -21,8 +21,9 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { notificationsRead } from "@/lib/data/notifications";
+import notificationsWords from "@/lib/i18n/messages/notifications.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Failed } from "../find/listing-list";
@@ -30,6 +31,8 @@ import { MapBoard } from "../frame/map-board";
 import { useWayOut } from "../me/way-out";
 import { placeOf, useSaid } from "./said";
 import { groupOf, useWhen } from "./when";
+
+const useTranslations = translationsFrom(notificationsWords);
 
 /** 회원 서비스가 한 번에 주는 가장 많은 수. */
 const MOST = 200;

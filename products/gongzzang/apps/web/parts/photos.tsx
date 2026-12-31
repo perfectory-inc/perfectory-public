@@ -1,10 +1,13 @@
 "use client";
 
 import { PhotoViewer } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { GridPhoto, MediaStore, StoredFile } from "@/lib/media/photo-src";
 import { StoredImage } from "./stored-image";
+
+const useTranslations = translationsFrom(findCardWords);
 
 /** 판 맨 위에 보이는 사진의 수. */
 const SHOWN = 3;

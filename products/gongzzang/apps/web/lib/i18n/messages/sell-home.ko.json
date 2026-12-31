@@ -1,0 +1,28 @@
+{
+  "sell": {
+    "home": {
+      "title": "팔기",
+      "ask": "공장을 내놓아 보세요",
+      "direct": "직접 올리기",
+      "directWhat": "매수자가 바로 연락해요.",
+      "directFee": "직접 연락한 거래에는 수수료가 없어요",
+      "agent": "중개 맡기기",
+      "agentWhat": "저희 중개법인이 매수자를 찾고 계약까지 맡아요. 사업자가 없어도 돼요.",
+      "agentFee": "거래가 되면 매매가의 {fee}%",
+      "leads": "매수 의뢰",
+      "leadsWhat": "우리 지역에서 공장을 찾는 분의 조건이에요.",
+      "leadsNew": "새 의뢰 {count, number}개",
+      "mine": "내 매물",
+      "business": "사업자 인증",
+      "businessWhat": "인증하면 직접 올릴 수 있어요",
+      "verified": "{name} 이름으로 인증됐어요",
+      "ready": {
+        "title": "올릴 때 있으면 좋아요",
+        "address": "주소와 가격",
+        "photo": "사진",
+        "papers": "등기부",
+        "papersWhat": "직거래만. 소유자를 확인해요"
+      }
+    }
+  }
+}

@@ -22,13 +22,17 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatDay, peopleChanged, STAFF_ROLES, type StaffRole } from "@/lib/data/business";
+import businessPeopleWords from "@/lib/i18n/messages/business-people.ko.json";
+import businessRoleWords from "@/lib/i18n/messages/business-role.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel } from "./waiting-panel";
 import { useWayOut } from "./way-out";
+
+const useTranslations = translationsFrom(businessPeopleWords, businessRoleWords);
 
 /** 사무소의 한 사람: 직위를 바꾸거나 내보내요. */
 export function PersonPanel({

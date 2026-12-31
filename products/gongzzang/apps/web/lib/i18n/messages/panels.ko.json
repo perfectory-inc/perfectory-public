@@ -1,0 +1,30 @@
+{
+  "panels": {
+    "parcel": {
+      "through": "{day} 자료까지 반영",
+      "summary": {
+        "mountain": "산"
+      },
+      "floors": {
+        "unknownFloor": "층 정보 없음",
+        "unitFloor": {
+          "above_ground": "{number}층",
+          "basement": "지하 {number}층",
+          "rooftop": "옥탑",
+          "all_floors": "전층",
+          "multi_floor_lower": "{number}층",
+          "multi_floor_upper": "{number}층"
+        }
+      },
+      "buildings": {
+        "fallbackName": "건축물",
+        "floorArea": "연면적 {area}",
+        "stories": "지상 {above}층 / 지하 {below}층",
+        "storiesAbove": "지상 {above}층",
+        "builtYear": "{year}년 사용승인",
+        "approvedOn": "{day} 사용승인",
+        "annex": "부속건축물"
+      }
+    }
+  }
+}

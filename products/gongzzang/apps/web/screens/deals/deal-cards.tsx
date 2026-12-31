@@ -5,10 +5,13 @@ import type { DealRequest } from "@perfectory/platform/member";
 import { Badge, type PanelCard, Stack, Text } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { useDay } from "../notifications/when";
 import { useDealNames } from "./said";
+
+const useTranslations = translationsFrom(dealsWords);
 
 /** 목록의 의뢰 하나: 어디까지 왔는지 → 이름 → 언제 의뢰했는지. */
 export function useDealCard(

@@ -1,8 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { useTranslations } from "next-intl";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { PaperUpload } from "./paper-upload";
+
+const useTranslations = translationsFrom(businessWords);
 
 /** 대표를 대신하는 직원이 내는 서류. */
 export type AgentPaper = "power_of_attorney" | "seal_certificate";

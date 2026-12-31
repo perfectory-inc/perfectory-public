@@ -2,9 +2,12 @@
 "use client";
 
 import { Alert, PhotoUpload, Stack, Text } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { Asked } from "./steps";
 import type { Uploads } from "./uploads";
+
+const useTranslations = translationsFrom(sellWords);
 
 /** 그림을 잃은 사진의 자리: 저장소에는 있어요. */
 const BLANK_IMAGE = "data:image/gif;base64,R0lGODlhAQABAIAAAO7u7gAAACwAAAAAAQABAAACAkQBADs=";

@@ -3,9 +3,10 @@
 
 import { Badge, type PanelCard, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { complexIndexQuery } from "@/lib/api/complexes";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { formatAreaRound, formatPricePerPyeong } from "@/lib/listings/format";
 import {
   descriptionText,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { isUnit } from "@/lib/listings/schema";
+import { listingWords } from "@/lib/listings/words";
 import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { storedPhoto } from "@/lib/media/photo-src";
@@ -23,6 +25,8 @@ import { HeartRoom, Split } from "@/parts/card";
 import { Thumb } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
 import { Heart } from "./heart";
+
+const useTranslations = translationsFrom(findCardWords, listingWords);
 
 /** 주소에서 지번을 뺀 동네. */
 export const townOf = (address: string): string => address.replace(/\s(산\s?)?\d[\d-]*$/, "");

@@ -11,7 +11,7 @@ import {
   PAPER_STATEMENT,
   valuesOf,
 } from "@/lib/data/business";
-import messages from "@/lib/i18n/ko.json";
+import messages from "@/lib/i18n/messages/organization.ko.json";
 
 const READING: CertificateReading = {
   registration_number: "9999900001",

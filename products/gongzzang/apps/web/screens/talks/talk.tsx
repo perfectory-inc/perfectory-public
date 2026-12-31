@@ -23,11 +23,13 @@ import {
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
 import { Activity, type ReactNode, useRef, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { photoOf } from "@/lib/data/talk-photos";
 import { type Line, type Turn, talkQuery, useSaid, useTurn } from "@/lib/data/talks";
+import talksWords from "@/lib/i18n/messages/talks.ko.json";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { useMembership } from "../frame/member";
@@ -41,6 +43,8 @@ import { type Replied, repliedOf, useQuoteOf } from "./quote";
 import { useVisits } from "./visit";
 import { useOther } from "./who";
 import { Write, type Writing } from "./write";
+
+const useTranslations = translationsFrom(talksWords, talksTalkWords);
 
 // 찾지 않는 동안에는 없어도 돼요.
 const FindIn = dynamic(() => import("./find-in").then((loaded) => loaded.FindIn), {

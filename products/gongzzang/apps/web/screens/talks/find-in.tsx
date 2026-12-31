@@ -15,10 +15,13 @@ import {
   Text,
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { foundQuery } from "@/lib/data/talks";
+import talksTalkWords from "@/lib/i18n/messages/talks-talk.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useLastWhen } from "./who";
+
+const useTranslations = translationsFrom(talksTalkWords);
 
 /** 긴 글은 찾은 말의 둘레만. */
 function around(text: string, q: string): string {

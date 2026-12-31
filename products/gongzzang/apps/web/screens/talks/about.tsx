@@ -6,8 +6,9 @@ import { PressCard, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import talksWords from "@/lib/i18n/messages/talks.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { dotsOf } from "@/lib/map/dots-of";
@@ -18,6 +19,8 @@ import { ROUTES } from "@/lib/routes";
 import { Thumb } from "@/parts/photos";
 import { useOnMap } from "../frame/use-on-map";
 import { useOther, useShortName } from "./who";
+
+const useTranslations = translationsFrom(talksWords);
 
 type Listing = NonNullable<Conversation["listing"]>;
 

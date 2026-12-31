@@ -3,11 +3,14 @@
 
 import { FileUpload, type FileUploadProps } from "@perfectory/ui";
 import { openPaper, usePhotoAccept } from "@perfectory/ui/photo";
-import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { PaperRefused } from "@/lib/api/refusal";
 import { DOCUMENT_ACCEPT } from "@/lib/data/business";
+import organizationWords from "@/lib/i18n/messages/organization.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useRefusal } from "@/lib/members/use-refusal";
+
+const useTranslations = translationsFrom(organizationWords);
 
 /** 서류 하나를 고르는 칸. 고른 자리에서 열어 보고, 열리지 않으면 바로 말해요. 올린 뒤 서비스가 거절해도 여기서 말해요. 올리는 일은 받는 쪽이 해요. */
 export function PaperUpload({

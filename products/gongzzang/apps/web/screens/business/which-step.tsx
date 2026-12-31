@@ -2,8 +2,11 @@
 "use client";
 
 import { Alert, Button, List, ListRow, RadioCards } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { StepPanel } from "./step-panel";
+
+const useTranslations = translationsFrom(businessWords);
 
 export type Kind = "business" | "brokerage";
 

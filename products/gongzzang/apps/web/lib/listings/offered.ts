@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { parcelBuildingsQuery } from "@/features/parcel";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { Listing } from "@/lib/listings/platform";
 import { isPart, isUnit, type Space } from "@/lib/listings/schema";
 import { type UnitWords, useUnitWords } from "@/lib/listings/units";
 import { linesOf, unitGroups } from "@/lib/listings/where";
+import { listingWords } from "@/lib/listings/words";
+
+const useTranslations = translationsFrom(listingWords);
 
 /** A unit, a whole floor of them, or a part of a building that a listing offers, in words. */
 export interface Offered extends UnitWords {

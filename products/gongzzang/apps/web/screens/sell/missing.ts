@@ -1,9 +1,12 @@
 "use client";
 
 import type { Violation } from "@perfectory/platform/listing";
-import { useTranslations } from "next-intl";
+import sellSavedWords from "@/lib/i18n/messages/sell-saved.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { wordOf } from "@/lib/i18n/word-of";
 import type { MyListing } from "@/lib/listings/mutations";
+
+const useTranslations = translationsFrom(sellSavedWords);
 
 /** 중개 매물이 꼭 말할 것이 빠진 사무소의 매물인가. 채우기 전에는 아직 내놓고 있다는 답을 받지 않아요. */
 export const lacksAdvertised = ({ listing, state }: Pick<MyListing, "listing" | "state">) =>

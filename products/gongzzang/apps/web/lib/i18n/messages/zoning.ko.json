@@ -1,0 +1,19 @@
+{
+  "map": {
+    "zoning": {
+      "families": {
+        "greenbelt": "개발제한구역",
+        "urbanPlanningFacility": "도시계획시설",
+        "factoryLocation": "공장입지 규제",
+        "agriculturalPromotion": "농업진흥지역",
+        "useDistrict": "용도지역",
+        "forest": "산지"
+      },
+      "notYet": "아직 준비 중인 구역: {layers}",
+      "pendingLayers": {
+        "D054": "보전·준보전산지",
+        "D125": "관리지역"
+      }
+    }
+  }
+}

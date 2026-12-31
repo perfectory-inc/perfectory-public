@@ -1,0 +1,67 @@
+{
+  "sell": {
+    "standing": {
+      "fix": "고칠 곳이 있어요",
+      "draft": "아직 안 올렸어요",
+      "review": "직원이 확인하고 있어요",
+      "shown": "손님에게 보여요",
+      "paused": "지금은 안 보여요",
+      "down": "내렸어요"
+    },
+    "todo": {
+      "fix": "고칠 곳 보기",
+      "draft": "이어서 올리기",
+      "advertised": "빠진 것 적기"
+    },
+    "mine": {
+      "title": "내 매물",
+      "whose": "누구의 매물",
+      "office": {
+        "brokerage": "우리 사무소",
+        "business": "우리 사업자"
+      },
+      "new": "매물 올리기",
+      "standing": "상태",
+      "all": "전체",
+      "tab": {
+        "fix": "고칠 곳",
+        "draft": "안 올림",
+        "review": "확인 중",
+        "shown": "보임",
+        "paused": "안 보임",
+        "down": "내림"
+      },
+      "count": "{count, number}개",
+      "none": {
+        "own": "아직 올린 매물이 없어요",
+        "office": "아직 함께 올린 매물이 없어요",
+        "what": "주소와 가격만 있으면 시작할 수 있어요."
+      },
+      "failed": "내 매물을 불러오지 못했어요",
+      "moreFailed": "매물을 더 불러오지 못했어요",
+      "again": "다시 불러오기",
+      "paused": "휴업이나 업무정지 중이라 매물 {count, number}개가 안 보여요",
+      "pausedWhat": "다시 문을 열면 저절로 다시 보여요. 하실 일은 없어요. 휴업이 아니면 문의해 주세요.",
+      "handOver": "담당자 바꾸기",
+      "entrusted": "중개법인이 맡았어요",
+      "by": "담당 {name}",
+      "missing": "빠진 것: {names}"
+    },
+    "answerAll": {
+      "title": "한 번에 답하기",
+      "ask": "아직 내놓고 계신가요?",
+      "askWhat": "오래 답이 없으면 안 보이게 돼요. 매물 여럿에 한 번에 답할 수 있어요.",
+      "which": "아직 내놓고 있는 매물만 남겨 주세요",
+      "whichLack": "내놓고 있는 매물을 골라 주세요",
+      "none": "지금 답할 매물이 없어요",
+      "soldWhat": "뺀 매물은 그 매물을 열어 내려 주세요. 두면 나중에 안 보이게 돼요.",
+      "yes": "네, 내놓고 있어요",
+      "done": "매물 {count, number}개에 답했어요. 한 달 뒤에 다시 여쭤볼게요",
+      "failed": "답을 보내지 못했어요. 다시 눌러 주세요",
+      "unfinished": "{count, number}개는 빠진 것이 있어 답을 받지 못했어요",
+      "unfinishedWhat": "빠진 것을 적어 저장하면 답도 끝나요.",
+      "notOffice": "중개사무소에서 쓰는 화면이에요",
+      "notOfficeWhat": "내 매물은 매물 하나를 열어 답할 수 있어요."
+    }
+  }
+}

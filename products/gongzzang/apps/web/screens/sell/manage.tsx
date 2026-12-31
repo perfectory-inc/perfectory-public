@@ -16,15 +16,19 @@ import {
 } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatDay } from "@/lib/data/business";
+import findCardWords from "@/lib/i18n/messages/find-card.ko.json";
+import sellManageWords from "@/lib/i18n/messages/sell-manage.ko.json";
+import sellMineWords from "@/lib/i18n/messages/sell-mine.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { firstLacking, type Step } from "@/lib/listings/answers";
 import type { MemberAction, MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { reportedAs } from "@/lib/listings/report";
 import { type Answers, answersOf } from "@/lib/listings/schema";
+import { listingWords } from "@/lib/listings/words";
 import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
@@ -46,6 +50,13 @@ import {
   type Taking,
 } from "./standing";
 import { photosOf, useAct } from "./use-act";
+
+const useTranslations = translationsFrom(
+  findCardWords,
+  listingWords,
+  sellManageWords,
+  sellMineWords,
+);
 
 /** 매물 하나. 맡긴 동안이나 중개보조원에게는 읽기만 하는 판이에요. */
 export const Manage = ({ held }: { readonly held: MyListing }): React.ReactElement =>

@@ -4,16 +4,20 @@
 import type { Claim, NewClaim } from "@perfectory/platform/member";
 import { Alert, Button, Checkbox, RadioCards, Stack, Text } from "@perfectory/ui";
 import type { UseMutationResult } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { PaperRefused, refusalOf } from "@/lib/api/refusal";
 import { type BusinessValues, businessClaimOf, uploadPaper } from "@/lib/data/business";
+import businessWords from "@/lib/i18n/messages/business.ko.json";
+import organizationWords from "@/lib/i18n/messages/organization.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { Inquiry } from "../inquiry";
 import { type AgentPaper, AgentPaperField } from "./agent-paper";
 import { CertificatePaper } from "./certificate-paper";
 import type { Certificate } from "./certificate-step";
 import { StepPanel } from "./step-panel";
+
+const useTranslations = translationsFrom(businessWords, organizationWords);
 
 export type AgentFiles = Readonly<Partial<Record<AgentPaper, File | undefined>>>;
 export const NO_FILES: AgentFiles = {};

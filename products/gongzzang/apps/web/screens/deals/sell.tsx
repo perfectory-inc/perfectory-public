@@ -4,15 +4,18 @@
 import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useEffect } from "react";
 import { dealNoticeQuery, dealQuery } from "@/lib/data/deals";
+import dealsAgentWords from "@/lib/i18n/messages/deals-agent.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { fetchNewestListing, newestListingKey } from "@/lib/listings/mutations";
 import { useSellOut } from "../me/way-out";
 import { useMyListings } from "../sell/use-my-listings";
 import { areRead, Before, Opening } from "./before";
 import { memberQuery } from "./draft";
 import { isEntrustable } from "./entrustable";
+
+const useTranslations = translationsFrom(dealsAgentWords);
 
 // 매물과 의뢰를 읽는 동안에는 물음들이 없어도 돼요.
 const Ask = dynamic(() => import("./sell-ask").then((loaded) => loaded.Ask), {

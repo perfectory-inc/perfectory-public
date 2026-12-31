@@ -5,10 +5,12 @@ import { IconButton, List, ListRow, Panel, PanelSection, Stack, useNarrow } from
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { organizationName } from "@/lib/data/business";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { unreadOptions } from "@/lib/data/notifications";
+import meWords from "@/lib/i18n/messages/me.ko.json";
+import sellHomeWords from "@/lib/i18n/messages/sell-home.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { Way } from "../deals/how";
@@ -16,6 +18,8 @@ import { Points } from "../deals/terms";
 import { MapBoard } from "../frame/map-board";
 import { useBusiness, useOffice } from "../me/use-business";
 import { Named } from "./named";
+
+const useTranslations = translationsFrom(meWords, sellHomeWords);
 
 /** 휴대폰의 「팔기」: 옆 메뉴의 팔기 묶음이 한 화면이에요. */
 export function SellHome(): React.ReactElement {

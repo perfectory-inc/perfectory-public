@@ -3,11 +3,14 @@
 
 import { Button, Form, SegmentedControl, Skeleton, Stack, Text, TextField } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { placeOf } from "@/lib/parcels/place";
 import { fetchNearby, type Nearby } from "@/lib/search/data-api";
 import { Group, Quiet } from "../../fact";
+import text from "./ko.json";
+
+const useTranslations = translationsFrom({ parcel: { nearby: text } });
 
 /** The farthest the server counts, in metres. */
 const FARTHEST = 3000;

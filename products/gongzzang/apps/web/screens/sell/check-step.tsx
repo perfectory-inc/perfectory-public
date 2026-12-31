@@ -3,13 +3,16 @@
 
 import type { ConsentAction, Organization } from "@perfectory/platform/member";
 import { Alert, RadioCards, Skeleton } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { organizationName } from "@/lib/data/business";
+import sellWords from "@/lib/i18n/messages/sell.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { firstLacking, isSaid } from "@/lib/listings/answers";
 import type { Answers } from "@/lib/listings/schema";
 import { Agree } from "../gate/agree";
 import { Named } from "./named";
 import { Seen } from "./seen";
+
+const useTranslations = translationsFrom(sellWords);
 
 /** 직거래 매물을 올릴 때 묻는 약관과, 회원이 고른 판들. */
 export interface Asks {

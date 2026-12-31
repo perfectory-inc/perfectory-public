@@ -21,12 +21,16 @@ import {
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import * as z from "zod/mini";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { formatDay } from "@/lib/data/business";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
+import dealsWords from "@/lib/i18n/messages/deals.ko.json";
+import dealsAgentWords from "@/lib/i18n/messages/deals-agent.ko.json";
+import dealsAskWords from "@/lib/i18n/messages/deals-ask.ko.json";
+import dealsTermsWords from "@/lib/i18n/messages/deals-terms.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import { leftIn } from "@/lib/kept";
 import { BLANK as NOTHING_SAID } from "@/lib/listings/answers";
 import { keptAnswers } from "@/lib/listings/draft";
@@ -35,6 +39,7 @@ import type { MyListing } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { type Answers, CATEGORIES, ofCategory } from "@/lib/listings/schema";
+import { listingWords } from "@/lib/listings/words";
 import { parcelPlaceQuery, placeOf } from "@/lib/parcels/place";
 import { ROUTES } from "@/lib/routes";
 import { lotOf } from "../find/listing-card";
@@ -46,6 +51,14 @@ import { useDealing } from "./dealing";
 import { type DealDraft, readDeal, useDealDraft } from "./draft";
 import { Dropped, Flow, NOTE_MAX, type Question, SaidSoFar, useLeftWords } from "./flow";
 import { Firm, Money, MoneyLine, Who } from "./terms";
+
+const useTranslations = translationsFrom(
+  dealsWords,
+  dealsAgentWords,
+  dealsAskWords,
+  dealsTermsWords,
+  listingWords,
+);
 
 const CATEGORY_ICONS = { factory: "factory", warehouse: "dock", land: "area" } as const;
 const HOWS = ["plain", "leaseback"] as const;

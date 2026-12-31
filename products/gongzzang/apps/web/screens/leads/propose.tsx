@@ -15,10 +15,11 @@ import {
 } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
 import { fits, usePropose } from "@/lib/data/leads";
+import leadsProposeWords from "@/lib/i18n/messages/leads-propose.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
 import type { MyListing } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { ROUTES } from "@/lib/routes";
@@ -29,6 +30,8 @@ import { Named } from "../sell/named";
 import { standingOf } from "../sell/standing";
 import { useMyListings } from "../sell/use-my-listings";
 import { useShortName } from "../talks/who";
+
+const useTranslations = translationsFrom(leadsProposeWords);
 
 const NEW = "new";
 

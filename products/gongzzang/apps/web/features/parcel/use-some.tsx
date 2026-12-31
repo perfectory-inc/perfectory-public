@@ -2,8 +2,11 @@
 "use client";
 
 import { Button } from "@perfectory/ui";
-import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
+import findSaleWords from "@/lib/i18n/messages/find-sale.ko.json";
+import { translationsFrom } from "@/lib/i18n/translations";
+
+const useTranslations = translationsFrom(findSaleWords);
 
 const STEP = 20;
 
