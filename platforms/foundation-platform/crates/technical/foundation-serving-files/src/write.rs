@@ -152,12 +152,22 @@ impl<S: Store> Writer<S> {
         }
     }
 
+    /// The name of the edition in service, for what is of no edition's parcels; empty while there is none.
+    ///
+    /// # Errors
+    ///
+    /// The pointer cannot be read.
+    pub async fn in_service(&self) -> anyhow::Result<String> {
+        Ok(self.pointer().await?.0.edition.edition)
+    }
+
     /// What `dataset` holds in `edition`. One being built that has none of it yet holds what is in service: a run gives
     /// what changed since.
     ///
     /// # Errors
     ///
-    /// The pointer or the list cannot be read, or the run's name is none.
+    /// The pointer or the list cannot be read, a person took the dataset back and has not let it go, or the run's name is
+    /// none.
     pub async fn held(&self, edition: &str, dataset: &str) -> anyhow::Result<Held> {
         ensure!(is_run(&self.run), "no run is called {:?}", self.run);
         self.look(edition, dataset, None).await
@@ -242,8 +252,8 @@ impl<S: Store> Writer<S> {
     ///
     /// # Errors
     ///
-    /// No such edition is being built, a part of it was built from another version of `table` than `snapshot`, or the
-    /// store fails.
+    /// No such edition is being built, a part of it was built from another version of `table` than `snapshot`, a person
+    /// took something back and has not let it go, or the store fails.
     pub async fn switch(&self, edition: &str, table: &str, snapshot: i64) -> anyhow::Result<bool> {
         for _ in 0..TRIES {
             let (pointer, version) = self.pointer().await?;
@@ -253,6 +263,11 @@ impl<S: Store> Writer<S> {
             ensure!(
                 pointer.names(edition),
                 "no edition {edition} is being built"
+            );
+            ensure!(
+                pointer.taken_back.is_empty(),
+                "a person took {:?} back: no edition comes into service until they are let go",
+                pointer.taken_back
             );
             let pointer = pointer.switched(Utc::now());
             let mut others = Vec::new();
@@ -270,6 +285,29 @@ impl<S: Store> Writer<S> {
                 others.join(", ")
             );
             if self.move_to(&pointer, version.as_deref()).await? {
+                return Ok(true);
+            }
+        }
+        bail!("others moved the pointer {TRIES} times")
+    }
+
+    /// Makes of the pointer what `change` says, for a step a person takes: [back to an edition](Pointer::back_to_edition)
+    /// or [a list](Pointer::back_to_list), or [on again](Pointer::let_go). Whether it was not that already.
+    ///
+    /// # Errors
+    ///
+    /// `change` refuses, or the store fails.
+    pub async fn turn(
+        &self,
+        change: impl Fn(Pointer) -> anyhow::Result<Pointer> + Send + Sync,
+    ) -> anyhow::Result<bool> {
+        for _ in 0..TRIES {
+            let (now, version) = self.pointer().await?;
+            let then = change(now.clone())?;
+            if then == now {
+                return Ok(false);
+            }
+            if self.move_to(&then, version.as_deref()).await? {
                 return Ok(true);
             }
         }
@@ -314,6 +352,10 @@ impl<S: Store> Writer<S> {
         ensure!(
             same || pointer.names(edition),
             "another edition took the place of {edition} meanwhile"
+        );
+        ensure!(
+            pointer.editions().0 != edition || !pointer.taken_back.contains(dataset),
+            "a person took {dataset} back to a list of before: no run moves it until it is let go"
         );
         let name = pointer.list_of(edition, dataset).cloned();
         let list = match (&name, seen) {
