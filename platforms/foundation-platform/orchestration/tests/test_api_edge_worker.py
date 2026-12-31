@@ -6,8 +6,10 @@ one Access service token. These tests run the Worker's own tests and keep every 
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -45,6 +47,19 @@ class TheApiEdge(unittest.TestCase):
             rendered.write_text(source.replace(tag, f"const ROUTES = {json.dumps(routes)};"), encoding="utf-8")
             run = subprocess.run(["node", "--check", str(rendered)], capture_output=True, encoding="utf-8", check=False)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_no_other_door_takes_a_path_the_edge_answers(self) -> None:
+        # CloudFront asks the first door whose pattern takes the address, and the edge's is the one asked last.
+        front = json.loads((PLATFORM / "config" / "cdn-front-door.contract.json").read_text(encoding="utf-8"))
+        taken = {pattern: name for name, door in front["doors"].items() if door["front"] == "api" for pattern in door["paths"]}
+        for document in CONTRACT["api_edge"]["apis"].values():
+            for route in json.loads((PLATFORM / document).read_text(encoding="utf-8"))["paths"]:
+                path = re.sub(r"\{[^}]+\}", "one", route)
+                self.assertEqual([pattern for pattern in taken if fnmatch.fnmatchcase(path, pattern)], [], route)
+        connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
+        edition = connections["serving_edition"]["request_path"]
+        for path in ("/v1/parcels/by-pnu/one", "/v1/parcels/energy/by-pnu/_capabilities", edition):
+            self.assertEqual({taken[pattern] for pattern in taken if fnmatch.fnmatchcase(path, pattern)}, {"catalog"}, path)
 
     def test_every_fronted_service_has_a_hostname_a_document_and_admits_the_edge(self) -> None:
         apis = CONTRACT["api_edge"]["apis"]
