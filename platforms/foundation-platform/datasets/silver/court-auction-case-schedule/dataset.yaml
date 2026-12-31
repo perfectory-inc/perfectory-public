@@ -8,6 +8,7 @@ reads:
     bronze: courtauctiongokr__case_detail
     columns: [request, read_outcome, body]
 functions:
+  court_blank_zero: datasets/functions/court_blank_zero.sql
   court_data: datasets/functions/court_data.sql
   court_items: datasets/functions/court_items.sql
   court_whole: datasets/functions/court_whole.sql
