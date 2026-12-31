@@ -1,4 +1,4 @@
-//! A change of a table's columns is up to three commits, and a deploy may stop between any two. The next run then ends
+//! A change of a table's contract is up to four commits, and a deploy may stop between any two. The next run then ends
 //! in the table an unstopped one makes. The commits are applied here by iceberg-rust's own metadata builder, as the
 //! catalog applies them.
 
@@ -14,8 +14,9 @@ use super::*;
 const BRANCH: &str = "rebuild-synthetic";
 const ROWS: u64 = 5;
 
-/// `contract` as it was with two more columns, a required one between the others and an optional one after them.
-fn with_two_more(contract: &LakehouseTableContract) -> LakehouseTableContract {
+/// `contract` as it was: two more columns, a required one between the others and an optional one after them, its rows
+/// not divided, and in another order.
+fn as_it_was(contract: &LakehouseTableContract) -> LakehouseTableContract {
     let more = |name, required| LakehouseColumn {
         name,
         logical_type: "string",
@@ -24,8 +25,16 @@ fn with_two_more(contract: &LakehouseTableContract) -> LakehouseTableContract {
     let mut columns = contract.columns.to_vec();
     columns.insert(columns.len() / 2, more("w_dropped_between", true));
     columns.push(more("w_dropped_last", false));
+    let last = contract.columns[contract.columns.len() - 1].name;
+    let order: &[&str] = if contract.sort_order == [last] {
+        &[]
+    } else {
+        vec![last].leak()
+    };
     LakehouseTableContract {
         columns: columns.leak(),
+        partition_spec: &[],
+        sort_order: order,
         ..*contract
     }
 }
@@ -44,14 +53,14 @@ fn after(table: &Table, updates: Value) -> anyhow::Result<Table> {
         .build()?)
 }
 
-/// `contract`'s table with rows on `main` and on a rebuild's branch, both written before the contract dropped the two.
+/// `contract`'s table with rows on `main` and on a rebuild's branch, both written before the contract changed.
 async fn written_before(
     committer: &LakehouseDataCommitter,
     catalog: &dyn Catalog,
     contract: &LakehouseTableContract,
 ) -> anyhow::Result<Table> {
     committer
-        .create_table_if_absent(&with_two_more(contract))
+        .create_table_if_absent(&as_it_was(contract))
         .await?;
     let made = catalog
         .load_table(&TableIdent::from_strs(contract.table_name.split('.'))?)
@@ -81,10 +90,10 @@ async fn written_before(
 }
 
 /// `table` after each commit a run makes on it, the last one with nothing left to do.
-async fn run_on(table: &Table, declared: &Schema) -> anyhow::Result<Vec<Table>> {
+async fn run_on(table: &Table, contract: &LakehouseTableContract) -> anyhow::Result<Vec<Table>> {
     let mut states = vec![table.clone()];
     while let Some(step) =
-        next_step(&states[states.len() - 1], declared, None, Some(BRANCH)).await?
+        next_step(&states[states.len() - 1], contract, None, Some(BRANCH)).await?
     {
         ensure!(states.len() <= MOST_STEPS, "more steps than a run takes");
         let updates = match step {
@@ -93,6 +102,7 @@ async fn run_on(table: &Table, declared: &Schema) -> anyhow::Result<Vec<Table>> 
                 {"action": "add-schema", "schema": schema},
                 {"action": "set-current-schema", "schema-id": -1}
             ]),
+            Step::Layout(change) => Value::from(change.updates),
             Step::Rows(reshape) => reshape.body()["updates"].take(),
         };
         states.push(after(&states[states.len() - 1], updates)?);
@@ -101,8 +111,7 @@ async fn run_on(table: &Table, declared: &Schema) -> anyhow::Result<Vec<Table>> 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn dropping_columns_stopped_after_any_commit_is_ended_by_the_next_run() -> anyhow::Result<()>
-{
+async fn a_change_stopped_after_any_commit_is_ended_by_the_next_run() -> anyhow::Result<()> {
     let catalog: Arc<dyn Catalog> = Arc::new(
         MemoryCatalogBuilder::default()
             .load(
@@ -128,16 +137,26 @@ async fn dropping_columns_stopped_after_any_commit_is_ended_by_the_next_run() ->
         let name = contract.table_name;
         let (declared, _, _) = contract_layout(contract)?;
         let before = written_before(&committer, catalog.as_ref(), contract).await?;
-        let states = run_on(&before, &declared).await?;
+        let states = run_on(&before, contract).await?;
         assert_eq!(states.len(), 1 + MOST_STEPS, "{name}");
         for (made, stopped) in states.iter().enumerate() {
             // The run that stopped may have written the next snapshot's list and not committed it.
-            next_step(stopped, &declared, None, Some(BRANCH)).await?;
-            let rest = run_on(stopped, &declared).await?;
+            next_step(stopped, contract, None, Some(BRANCH)).await?;
+            let rest = run_on(stopped, contract).await?;
             assert_eq!(made + rest.len(), states.len(), "{name} after {made}");
             let ended = rest[rest.len() - 1].metadata();
             let schema = ended.current_schema();
             assert_eq!(schema_drift(schema, &declared), None, "{name}");
+            assert_eq!(
+                ended.default_partition_spec().fields().len(),
+                contract.partition_spec.len(),
+                "{name}"
+            );
+            assert_eq!(
+                ended.default_sort_order().fields.len(),
+                contract.sort_order.len(),
+                "{name}"
+            );
             let held = before.metadata().current_schema().as_struct().fields();
             assert!(
                 schema

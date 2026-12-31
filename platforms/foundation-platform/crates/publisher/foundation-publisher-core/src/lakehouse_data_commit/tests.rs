@@ -1,6 +1,6 @@
 //! The committer's own pieces: the upload in parts and the batch record.
 
-use super::*;
+use super::{column_type::iceberg_type, *};
 
 /// A `FileWrite` that keeps the size of every request it was handed.
 #[derive(Default)]
