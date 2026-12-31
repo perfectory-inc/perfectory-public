@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::audit::{record, By, Event};
 use service_shell::{Caller, Identities, Joined, Json, Problem, Services, SignedIn};
-use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 mod access;
@@ -1021,12 +1021,8 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
 /// The store does not connect, the issuer is not a URL the platform may call, the address does not
 /// parse or bind, or the server fails.
 pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
-    let pool = PgPoolOptions::new()
-        // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
-        .max_connections(5)
-        .connect(&settings.database_url)
-        .await
-        .context("the member store does not connect")?;
+    // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
+    let pool = service_shell::store(&settings.database_url, 5).await?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
     let confidence_floor = queries.certificate_confidence_floor;
     let identities = identities(settings, &pool)?;

@@ -6,9 +6,9 @@
 //! one row a listing says what it is now, and whether it is seen is asked of the member service's own views each time
 //! ([`visible`]).
 
-use std::{str::FromStr as _, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
-use anyhow::{anyhow, Context as _};
+use anyhow::anyhow;
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_shared_kernel::{
     industry_codes::{industry_codes, IndustryCodes},
@@ -16,10 +16,7 @@ use foundation_shared_kernel::{
     settings::{names, non_blank},
 };
 use service_shell::{Identities, Problem, RoleToken};
-use sqlx::{
-    postgres::{PgConnectOptions, PgPoolOptions},
-    PgPool,
-};
+use sqlx::PgPool;
 
 pub mod audit;
 mod charge;
@@ -216,16 +213,7 @@ const FIRST_ROUND: Duration = Duration::from_secs(45);
 /// # Errors
 /// The store does not connect, a setting is no address the service may call, or the server fails.
 pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
-    // The views of who is open cost so much on paper that PostgreSQL would compile each query, a second for a tile that
-    // takes a fifth of one.
-    let store = PgConnectOptions::from_str(&settings.database_url)
-        .context("the listing store's address does not read")?
-        .options([("jit", "off")]);
-    let pool = PgPoolOptions::new()
-        .max_connections(settings.db_max_connections)
-        .connect_with(store)
-        .await
-        .context("the listing store does not connect")?;
+    let pool = service_shell::store(&settings.database_url, settings.db_max_connections).await?;
     let state = AppState {
         contract: Arc::new(Contract::load()?),
         industries: Arc::new(industry_codes()?),

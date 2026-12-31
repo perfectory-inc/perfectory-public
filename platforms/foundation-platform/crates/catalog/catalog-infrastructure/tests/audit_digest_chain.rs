@@ -10,6 +10,7 @@
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+#[expect(clippy::disallowed_methods, reason = "the harness's own database")]
 async fn pool() -> Result<PgPool, sqlx::Error> {
     let url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must be set; run `cargo xtask integration foundation postgres`");

@@ -234,9 +234,7 @@ pub async fn photos_past_retention(
 /// # Errors
 /// The store does not connect, or [`erase_owners`] fails.
 pub async fn run(settings: &EraseSettings) -> anyhow::Result<serde_json::Value> {
-    let pool = PgPool::connect(&settings.database_url)
-        .await
-        .context("the listing store does not connect")?;
+    let pool = service_shell::store(&settings.database_url, 2).await?;
     if settings.photos {
         return Ok(json!(photos_past_retention(&pool, &settings.keep).await?));
     }

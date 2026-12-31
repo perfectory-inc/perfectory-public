@@ -11,6 +11,11 @@
 //! because two workspace members now need it: the Catalog infrastructure tests, and the outbox
 //! publisher tests that drive a command binary which connects to `DATABASE_URL` itself.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a test's own database, opened as the test asks"
+)]
+
 pub mod issuer;
 mod production;
 

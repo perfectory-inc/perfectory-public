@@ -20,6 +20,7 @@ use foundation_outbox::object_storage::{
     create_only_copy_and_rehash, CreateOnlyCopyObjectRequest, R2ObjectStorage,
     StreamingObjectRehash, SINGLE_COPY_MAX_BYTES,
 };
+use foundation_publisher_core::ledger_pool;
 use foundation_shared_kernel::ids::{StaffId, VectorTileBuildJobId, VectorTileReleaseId};
 use foundation_shared_kernel::settings::{self, setting, Database};
 use reqwest::Client;
@@ -168,7 +169,7 @@ pub async fn address(
     operator: &str,
 ) -> anyhow::Result<bool> {
     let public = public_tiles_base_url(public_base)?;
-    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
+    let pool = ledger_pool::connect(&settings::load::<Database>()?.url).await?;
     let row = sqlx::query(
         "SELECT release.id, release.tiles_url_template
          FROM catalog.vector_tile_publication_unit AS unit
@@ -208,9 +209,11 @@ pub async fn address(
 async fn readdress(config: Config) -> anyhow::Result<()> {
     let storage = TileDerivativeR2Config::from_env()?;
     let database_url = settings::load::<Database>()?.url;
-    let pool = control(config.control_timeout, async {
-        Ok(PgPool::connect(&database_url).await?)
-    })
+    // One connection holds the run's lock while the steps work on others.
+    let pool = control(
+        config.control_timeout,
+        ledger_pool::connect_concurrent(&database_url, 2),
+    )
     .await?;
     let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
     let lifecycle = VectorTileBuildLifecycle::new(uow.clone());

@@ -74,7 +74,7 @@ class EveryLoginInOneBudget(unittest.TestCase):
 
         pinned = {
             "staff_dawneer": (r"new Pool\([^)]*max: (\d+)", "dawneer", "web/src/server/staff.ts"),
-            "member_api": (r"PgPoolOptions::new\(\)\s*(?://[^\n]*\s*)?\.max_connections\((\d+)\)", "foundation",
+            "member_api": (r"service_shell::store\(&settings\.database_url, (\d+)\)", "foundation",
                            "services/foundation-member-api/src/lib.rs"),
         }
         for name, (pattern, area, path) in pinned.items():

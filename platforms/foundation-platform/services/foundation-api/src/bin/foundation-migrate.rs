@@ -3,7 +3,7 @@
 use std::error::Error;
 
 use foundation_shared_kernel::settings::{self, non_blank};
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use service_shell::store_with;
 
 // The library's embedded migrator: defined once in `foundation_api` (`src/lib.rs`), which its tests run too.
 use foundation_api::MIGRATOR;
@@ -22,13 +22,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let Settings { database_url } = settings::load()?;
     // A migration that waits for a table a query holds makes every later query wait behind it, so it gives up and the
     // rollout stops with the release before it still serving.
-    let options = database_url
-        .parse::<PgConnectOptions>()?
-        .options([("lock_timeout", "10s")]);
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .connect_with(options)
-        .await?;
+    let pool = store_with(&database_url, 1, &[("lock_timeout", "10s")]).await?;
     MIGRATOR.run(&pool).await?;
     pool.close().await;
     Ok(())
