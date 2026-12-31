@@ -45,6 +45,7 @@ use foundation_publisher_silver::{
     input_source::{InputPins, Source},
     kind_versions_stage::ensure_no_commit_tables,
     parcel_registry_stage::{self as registry_stage, BOUNDARY_TABLE},
+    place_id_join::regions_held,
     place_id_release_stage::{
         self as release, ADMIN_SOURCE, ADMIN_UNIT, CODE_CURRENT_SOURCE, HISTORY_SOURCE,
         LEDGER_SOURCE, LINEAGE_RUN_SOURCE, LINEAGE_SOURCE, PARCEL_UNIT, REGISTRY_SOURCE,
@@ -540,10 +541,7 @@ async fn build() -> anyhow::Result<()> {
             .filter(|table| table.versions.table_name != NUMBER)
         {
             let Some(head) = table.head else { continue };
-            held.extend(release::regions_held(
-                connection,
-                &head.rows(table.versions)?,
-            )?);
+            held.extend(regions_held(connection, &head.rows(table.versions)?)?);
         }
         steps.extend(
             regions_to_build(regions.keys(), held)

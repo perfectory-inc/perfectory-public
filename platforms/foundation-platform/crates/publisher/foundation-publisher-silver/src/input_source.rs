@@ -17,6 +17,14 @@ use crate::duckdb_parquet_stage::{no_rows_of, with_contract_columns};
 /// this module counts it in its code version, so Dagster re-runs them.
 pub const CODE_VERSION: &str = "1";
 
+/// Whether `text` is safe to write into SQL as a literal or a name part.
+pub(crate) fn is_plain(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b':' | b'-'))
+}
+
 /// The snapshot each input is read at, by table name.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct InputPins(pub BTreeMap<String, i64>);
