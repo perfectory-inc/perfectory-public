@@ -604,6 +604,13 @@ impl IcebergRestCatalog {
         .await
     }
 
+    /// This client with `rebuilds` as the run's in place of its environment's.
+    #[must_use]
+    pub fn with_rebuilds(mut self, rebuilds: RebuildBranches) -> Self {
+        self.rebuilds = rebuilds;
+        self
+    }
+
     /// The run's declared rebuilds.
     #[must_use]
     pub const fn rebuild_branches(&self) -> &RebuildBranches {

@@ -26,7 +26,8 @@
 //! place (Iceberg schema evolution: a new schema of the same field ids and new ones for the added
 //! columns, no row rewritten); a table whose head, or whose rebuild's, was written under an older schema then gets
 //! that head's rows again under the current one (`reshape_start`, a snapshot of the same manifests that
-//! readers take for a compaction), since `DuckDB` reads a pinned snapshot under its own schema; and
+//! readers take for a compaction), since `DuckDB` reads a pinned snapshot under its own schema; it gives the
+//! table the partitioning and order the contract declares, which what is written from then on takes; and
 //! it starts the rebuild of a table whose declared rebuild (the environment contract's
 //! `reconciler.rebuild`) it was not made under: on a branch of the same table, `main` left as
 //! readers read it (2026-12-15 addendum 5). The lane that writes it loads the branch from Bronze
@@ -64,7 +65,7 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{contract_layout, reshape_start, LakehouseDataCommitter},
+    lakehouse_data_commit::{contract_layout, relaid, reshape_start, LakehouseDataCommitter},
     lakehouse_rest_catalog,
     table_release::{self, Settled},
 };
@@ -80,7 +81,9 @@ use lakehouse_domain::{
     current_tables, industrial_complex_lakehouse_contract_by_table_name, released_with,
     LakehouseTableContract, TableName,
 };
-use lakehouse_infrastructure::iceberg_rest_catalog::{rebuild_branch, Reshape, REBUILD_MARK};
+use lakehouse_infrastructure::iceberg_rest_catalog::{
+    rebuild_branch, Reshape, TableChange, REBUILD_MARK,
+};
 use lakehouse_infrastructure::{
     AllowedTables, IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig,
     LakehouseCatalogProvider,
@@ -690,29 +693,33 @@ fn evolved_schema(
     Ok(Some((schema, evolution)))
 }
 
-/// One commit of those that bring a declared table's columns to its contract's.
+/// One commit of those that bring a declared table to its contract.
 enum Step {
     /// The table's schema, with the columns it changes and the new names of those it renames.
     Columns(Box<Schema>, Evolution, Vec<String>),
+    /// The table's partitioning and order.
+    Layout(TableChange),
     /// The rows of a branch's head under that schema.
     Rows(Reshape),
 }
 
-/// The most steps a table takes: its columns, `main`'s rows and those of a rebuild in progress.
-const MOST_STEPS: usize = 3;
+/// The most steps a table takes: its columns, its layout, `main`'s rows and those of a rebuild in progress.
+const MOST_STEPS: usize = 4;
 
-/// The next commit that brings `live` to the columns of `declared`, or `None` when none is left: its schema, then the
-/// rows of `main` and of the branch `rebuilding`, since a pinned read sees a schema only from a snapshot.
+/// The next commit that brings `live` to its contract, or `None` when none is left: its schema, then the partitioning
+/// and order over those columns, then the rows of `main` and of the branch `rebuilding`, since a pinned read sees a
+/// schema only from a snapshot.
 ///
 /// It is told from the table alone, as the catalog holds it now, so a run stopped after any of them is taken up by the
 /// next one.
 async fn next_step(
     live: &Table,
-    declared: &Schema,
+    contract: &LakehouseTableContract,
     renames: Option<&BTreeMap<String, String>>,
     rebuilding: Option<&str>,
 ) -> anyhow::Result<Option<Step>> {
     let metadata = live.metadata();
+    let (declared, _, _) = contract_layout(contract)?;
     // Every column a partition spec or sort order the table holds reads, current or not.
     let pinned: Vec<i32> = metadata
         .partition_specs_iter()
@@ -724,10 +731,16 @@ async fn next_step(
         )
         .collect();
     let (named, renamed) = renamed_schema(metadata.current_schema(), renames)?;
-    let evolved = evolved_schema(&named, declared, metadata.last_column_id(), &pinned)?
+    let evolved = evolved_schema(&named, &declared, metadata.last_column_id(), &pinned)?
         .or_else(|| (!renamed.is_empty()).then(|| (named, Evolution::default())));
     if let Some((schema, evolution)) = evolved {
         return Ok(Some(Step::Columns(Box::new(schema), evolution, renamed)));
+    }
+    // Columns that are not the contract's are drift, and its layout may name one they lack.
+    if schema_drift(metadata.current_schema(), &declared).is_none() {
+        if let Some(change) = relaid(live, contract)? {
+            return Ok(Some(Step::Layout(change)));
+        }
     }
     for branch in std::iter::once(MAIN_BRANCH).chain(rebuilding) {
         if let Some(reshape) = reshape_start(live, branch).await? {
@@ -735,6 +748,50 @@ async fn next_step(
         }
     }
     Ok(None)
+}
+
+/// `live` at its contract: each commit it still lacks ([`next_step`]), one after another and each told.
+pub(crate) async fn brought(
+    rest: &IcebergRestCatalog,
+    catalog: &dyn Catalog,
+    contract: &LakehouseTableContract,
+    renames: Option<&BTreeMap<String, String>>,
+    rebuilding: Option<&str>,
+    mut live: Table,
+) -> anyhow::Result<Table> {
+    let table = contract.table_name;
+    for _ in 0..MOST_STEPS {
+        let Some(step) = next_step(&live, contract, renames, rebuilding).await? else {
+            break;
+        };
+        let made = match step {
+            Step::Columns(evolved, evolution, renamed) => {
+                commit_schema(rest, &live, *evolved)
+                    .await
+                    .with_context(|| {
+                        format!("failed to evolve {table} to its contract's columns")
+                    })?;
+                json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed, "renamed": renamed})
+            }
+            Step::Layout(change) => {
+                rest.commit_change(&change).await.with_context(|| {
+                    format!("failed to give {table} its contract's partitioning and order")
+                })?;
+                json!({"made": "layout", "table": table, "partitioning": contract.partition_spec, "order": contract.sort_order})
+            }
+            Step::Rows(reshape) => {
+                rest.reshape(table, &reshape)
+                    .await
+                    .with_context(|| format!("failed to give {table}'s rows its current schema"))?;
+                json!({"made": "snapshot", "table": table, "branch": reshape.branch, "from": reshape.start.parent_snapshot_id,
+                       "snapshot": reshape.start.snapshot_id, "schema": reshape.start.schema_id,
+                       "moved_current_mark": reshape.moves_current_mark})
+            }
+        };
+        println!("{made}");
+        live = catalog.load_table(live.identifier()).await?;
+    }
+    Ok(live)
 }
 
 /// Commits `schema` as `table`'s current schema through the one REST path for what iceberg-rust
@@ -763,7 +820,7 @@ async fn commit_schema(
 /// that writes the table has loaded the branch from Bronze and its contract passed
 /// (`lakehouse-candidate-publish`). A table with no snapshot holds nothing for readers to lose: it is
 /// only marked, and its lane loads it as it is.
-async fn rebuild(
+pub(crate) async fn rebuild(
     rest: &IcebergRestCatalog,
     committer: &LakehouseDataCommitter,
     catalog: &dyn Catalog,
@@ -1254,38 +1311,17 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                         rebuild(&rest, &committer, catalog.as_ref(), contract, loaded, id).await?;
                 }
             }
-            let (schema, _, _) = contract_layout(contract)?;
             let rebuilding = declaration.rebuild.get(&table).map(|id| rebuild_branch(id));
-            for _ in 0..MOST_STEPS {
-                let renames = declaration.renames(&table);
-                let Some(step) =
-                    next_step(&loaded, &schema, renames, rebuilding.as_deref()).await?
-                else {
-                    break;
-                };
-                let made = match step {
-                    Step::Columns(evolved, evolution, renamed) => {
-                        commit_schema(&rest, &loaded, *evolved)
-                            .await
-                            .with_context(|| {
-                                format!("failed to evolve {table} to its contract's columns")
-                            })?;
-                        json!({"made": "columns", "table": table, "columns": evolution.added, "optional": evolution.optional, "removed": evolution.removed, "renamed": renamed})
-                    }
-                    Step::Rows(reshape) => {
-                        rest.reshape(contract.table_name, &reshape)
-                            .await
-                            .with_context(|| {
-                                format!("failed to give {table}'s rows its current schema")
-                            })?;
-                        json!({"made": "snapshot", "table": table, "branch": reshape.branch, "from": reshape.start.parent_snapshot_id,
-                               "snapshot": reshape.start.snapshot_id, "schema": reshape.start.schema_id,
-                               "moved_current_mark": reshape.moves_current_mark})
-                    }
-                };
-                println!("{made}");
-                loaded = catalog.load_table(loaded.identifier()).await?;
-            }
+            let loaded = brought(
+                &rest,
+                catalog.as_ref(),
+                contract,
+                declaration.renames(&table),
+                rebuilding.as_deref(),
+                loaded,
+            )
+            .await?;
+            let (schema, _, _) = contract_layout(contract)?;
             if let Some(found) = schema_drift(loaded.metadata().current_schema(), &schema) {
                 drift.push(format!("table {table}: {found}"));
             }
