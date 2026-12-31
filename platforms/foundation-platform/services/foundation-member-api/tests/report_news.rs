@@ -69,14 +69,11 @@ async fn report_decided(
 ) -> TestResult {
     sqlx::query(
         "WITH report AS (INSERT INTO listing.listing_report (report_id, listing_id, listing_version, reporter_member_id, \
-                 owner_member_id, organization_id, reason) VALUES ($1, $2, 1, $3, $4, $5, 'wrong_price')), \
-             told AS (INSERT INTO listing.audit_event (event_id, occurred_at, source, source_event_id, action, operation, actor_kind, \
-                 actor_subject, actor_verified, object_type, object_id, after, reason, result) \
-                 SELECT $1, now(), 'listing', $1::text, 'listing_report.decide', 'modify', 'staff', 'staff', true, 'listing_report', \
-                     $1::text, '{\"told_lister\": true}', '사진이 다른 곳입니다', 'success' WHERE $6 = 'restrict') \
-         INSERT INTO listing.listing_report_decision (report_id, decision, listing_closed, restrict_until, reasons, decided_by) \
+                 owner_member_id, organization_id, reason) VALUES ($1, $2, 1, $3, $4, $5, 'wrong_price')) \
+         INSERT INTO listing.listing_report_decision (report_id, decision, listing_closed, restrict_until, reasons, told, decided_by) \
          VALUES ($1, $6, $7, CASE WHEN $6 = 'restrict' THEN '2099-01-01T00:00:00Z'::timestamptz END, \
-             CASE WHEN $6 = 'restrict' THEN ARRAY['already_traded', 'other'] END, 'staff')",
+             CASE WHEN $6 = 'restrict' THEN ARRAY['already_traded', 'other'] END, \
+             CASE WHEN $6 = 'restrict' THEN '사진이 다른 곳입니다' END, 'staff')",
     )
     .bind(Uuid::now_v7())
     .bind(id(name))
@@ -478,15 +475,9 @@ async fn a_lister_hears_why_staff_took_a_listing_down_and_that_they_took_it_back
                 .execute(&admin)
                 .await?;
             sqlx::query(
-                "INSERT INTO listing.audit_event (event_id, occurred_at, source, source_event_id, action, operation, actor_kind, \
-                     actor_subject, actor_verified, object_type, object_id, after, reason, result) \
-                 VALUES ($1::uuid, now(), 'listing', $1::uuid::text, 'listing.' || $2, 'modify', 'staff', 'staff-1', true, 'listing', $3, \
-                     jsonb_build_object('version', $4::int) || CASE $2 WHEN 'close' THEN '{\"told_lister\": true}' ELSE '{}' END::jsonb, \
-                     'why ' || $4, 'success')",
+                "INSERT INTO listing.staff_act (listing_id, version, staff_id, reason) VALUES ($1, $2, 'staff-1', 'why ' || $2::text)",
             )
-            .bind(Uuid::now_v7())
-            .bind(action)
-            .bind(its.to_string())
+            .bind(its)
             .bind(version)
             .execute(&admin)
             .await?;

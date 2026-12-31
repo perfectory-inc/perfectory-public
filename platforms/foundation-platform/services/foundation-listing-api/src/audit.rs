@@ -24,9 +24,11 @@ pub enum Actor<'a> {
 
 /// One audit event of `actor`'s source in `tx`: `action` on the object `object_type` `object_id`.
 ///
+/// Its row can never be changed or removed, so `before` and `after` hold ids and codes; what a person wrote is on the row
+/// it was written of.
+///
 /// # Errors
 /// The store refuses the write.
-#[allow(clippy::too_many_arguments)]
 pub async fn audit_object(
     tx: &mut PgConnection,
     object_type: &str,
@@ -35,7 +37,6 @@ pub async fn audit_object(
     object_id: &str,
     before: Option<&Value>,
     after: &Value,
-    reason: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     let event_id = Uuid::now_v7();
     let operation = match (actor, before) {
@@ -55,8 +56,8 @@ pub async fn audit_object(
         Actor::System => ("listing", "system", "place", false),
     };
     sqlx::query(
-        "SELECT listing.audit($1, now(), $10, $2, $3, $4, $11, NULL, $5, NULL, \
-         $12, NULL, $13, $6, $7, $8, $9, NULL, NULL, 'succeeded', NULL, NULL)",
+        "SELECT listing.audit($1, now(), $9, $2, $3, $4, $10, NULL, $5, NULL, \
+         $11, NULL, $12, $6, $7, $8, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
     )
     .bind(event_id)
     .bind(event_id.to_string())
@@ -66,7 +67,6 @@ pub async fn audit_object(
     .bind(object_id)
     .bind(before)
     .bind(after)
-    .bind(reason)
     .bind(source)
     .bind(kind)
     .bind(verified)
@@ -101,7 +101,6 @@ pub async fn looked(
         &object_id,
         None,
         &json!({ "seen": ids }),
-        None,
     )
     .await
 }

@@ -102,7 +102,7 @@ def run_config(lane, args):
         raise ValueError("erase_now is the ids of the members who left and asked to be erased now")
     if not isinstance(by, str) or not ORDERED_BY.match(by):
         raise ValueError("ordered_by is github:<account id>, which the prod-check workflow writes")
-    config = {"erase_now": sorted({str(uuid.UUID(each)) for each in members}), "ordered_by": by, "reason": args["reason"].strip()}
+    config = {"erase_now": sorted({str(uuid.UUID(each)) for each in members}), "ordered_by": by}
     return {"ops": {OP: {"config": config}}}
 
 
@@ -138,7 +138,7 @@ def order_arguments(order):
     if not order["erase_now"]:
         return []
     return [*(argument for member in order["erase_now"] for argument in ("--now", member)),
-            f"--ordered-by={order['ordered_by']}", f"--reason={order['reason']}"]
+            f"--ordered-by={order['ordered_by']}"]
 
 
 def member_papers(platform):
@@ -397,8 +397,7 @@ def definitions(platform=None, terms=None):
     @asset(key=key, group_name=KIND, kinds={"postgres", "s3"},
            freshness_policy=instigators.each_beat(platform["privacy"]["erase"]["beat"]),
            # A person's order alone fills these (run_config); the cron's run gives none.
-           config_schema={"erase_now": Field([str], default_value=[]), "ordered_by": Field(str, default_value=""),
-                          "reason": Field(str, default_value="")},
+           config_schema={"erase_now": Field([str], default_value=[]), "ordered_by": Field(str, default_value="")},
            automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(platform["privacy"]["erase"]["beat"])),
            description="Every leaving in the erasure ledger, erased again from the member store, its listings and Zitadel "
                        "(config/privacy-retention.contract.json).")

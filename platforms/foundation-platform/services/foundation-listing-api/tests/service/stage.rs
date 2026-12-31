@@ -647,6 +647,18 @@ impl Stage {
         .await?)
     }
 
+    /// The audit log, whose rows never leave, holds none of `words`.
+    pub async fn keeps_no_word(&self, words: &[&str]) -> TestResult {
+        let log: String =
+            sqlx::query_scalar("SELECT string_agg(e::text, '') FROM listing.audit_event e")
+                .fetch_one(&self.admin)
+                .await?;
+        for word in words {
+            assert!(!log.contains(word), "{word}");
+        }
+        Ok(())
+    }
+
     /// The actions of the audit log that are no reading, the first first.
     pub async fn audited(&self) -> TestResult<Vec<String>> {
         Ok(sqlx::query_scalar(
