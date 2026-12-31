@@ -13,9 +13,12 @@ class PersonTest(unittest.TestCase):
             "소유자 합성인 990101-*******\n합성시 합성로 9",
             "990101-1******",
             "합성인 220725-1******",
+            "합성인 110315-1******",
             "위탁자( , 1965 1 2 ) 홍길동 년 월 일생 에게",
             "990101 – 2●●●●●●",
             "990101-1234568",
+            # Its last digit checks the others as a company's would, by chance.
+            "990101-1234566",
             "합성인(1999. 1. 1.생)",
             "생년월일: 990101",
             # Where birth dates are spoken of anywhere, any day may be one.
