@@ -185,7 +185,7 @@
   box-sizing: border-box;
   height: 10px;
   border: 1.5px solid var(--fg-tertiary);
-  border-radius: calc(var(--radius-s) / 2);
+  border-radius: var(--radius-xs);
 }
 
 @media (max-width: 1023px) {
