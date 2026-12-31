@@ -3,6 +3,7 @@
 SES's SMTP interface takes an IAM user's key, which only an SSO apply may make (the ceiling refuses users and keys to
 every CI role). Its secret and SMTP password are in the state of infra/aws-mail-root, which every CI role could read
 from the state bucket, so that state is encrypted with a key only the account's people may use (infra/aws-ci-root mail-state.tf).
+What the stack asks AWS for (who may send and as whom, who reads the password) is its own test's: infra/aws-mail-root/tests.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from test_aws_ci_identity import PLATFORM, ROOT_STACK, ceiling, ci, contract
 
 
 class TheMailStack(unittest.TestCase):
-    def test_the_smtp_user_sends_only_as_the_sender_and_its_key_lives_in_a_state_only_people_decrypt(self) -> None:
+    def test_the_smtp_user_s_key_lives_in_a_state_only_people_decrypt(self) -> None:
         # W130c: SES's SMTP needs an IAM user's key, which only an SSO apply may make, and whose secret is in the
         # state: the mail stack's state is encrypted with a key no machine role may use (every CI role reads the
         # state bucket's objects).
@@ -45,17 +46,8 @@ class TheMailStack(unittest.TestCase):
             self.assertFalse(any(fnmatch.fnmatchcase(role, pattern) for pattern in people), role)
         # The ceiling refuses every CI role a write to the mail state.
         self.assertIn("${local.state_bucket}/${dirname(local.contract.identity.smtp.state_key)}/*", ceiling()["NeverTheRoot"]["resources"])
-        policies = {name: block for name, block in made["data"]["aws_iam_policy_document"].items()}
-        send = {each["sid"]: each for each in policies["smtp"]["statement"]}["SendAsTheSenderOnly"]
-        self.assertEqual((send["actions"], send["resources"]), (["ses:SendRawEmail"], ["${local.smtp_identity}"]))
-        self.assertEqual(send["condition"], [{"test": "StringEquals", "variable": "ses:FromAddress", "values": ["${local.smtp.sender_address}"]}])
-        reads = {each["sid"]: each for each in policies["smtp_secret"]["statement"]}["OnlyTheIdentityConfigReads"]
-        self.assertEqual((reads["effect"], reads["actions"]), ("Deny", ["secretsmanager:GetSecretValue"]))
-        self.assertEqual(reads["condition"], [{"test": "ArnNotLike", "variable": "aws:PrincipalArn",
-                                               "values": "${concat([local.smtp_config_reader], local.people)}"}])
         version = made["resource"]["aws_secretsmanager_secret_version"]["smtp"]
         self.assertIn("ses_smtp_password_v4", version["secret_string_wo"])
-        self.assertNotIn("secret_string", version)
 
 
 if __name__ == "__main__":
