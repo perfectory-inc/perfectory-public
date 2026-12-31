@@ -402,10 +402,10 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER", member_api)
         gongzzang = body("aws_ecs_task_definition.gongzzang")["container_definitions"]
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", gongzzang)
-        # Its own client secret at the issuer, which the configuration gives the application before it writes the results.
+        # Its own client secret at the issuer, without which the issuer gives and renews no member's token.
         self.assertIn('${trimsuffix(local.gongzzang.client_result, "_id")}_secret::', gongzzang.replace('\\"', '"'))
-        config = json.dumps(body("aws_ecs_task_definition.identity_config")["container_definitions"])
-        self.assertLess(config.index("sh member-secret.sh"), config.index("tofu plan "))
+        member = body("zitadel_application_oidc.member", aws_stack.STACK.parent / "identity-zitadel")
+        self.assertEqual(member["auth_method_type"], "OIDC_AUTH_METHOD_TYPE_BASIC")
 
     def test_the_tunnel_reaches_cloudflare_s_edge_from_the_identity_task_alone(self) -> None:
         # 2026-12-08: the tasks' group lets out 443 only; cloudflared's edge port is 7844 (QUIC, then HTTP/2) and the
