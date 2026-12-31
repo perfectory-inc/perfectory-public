@@ -1,10 +1,11 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { useListingMap } from "@/lib/map/use-listing-map";
 import type { DealRegions } from "@/lib/search/data-api";
 import { FarOnly } from "@/screens/find/deal-layer";
 import { Layers, LayersOn } from "@/screens/find/layers";
 import ListingMap from "@/screens/find/listing-map";
+import { MapTools } from "@/screens/find/map-tools";
 import TownPanel from "@/screens/find/town-panel";
 import { useMapStore } from "@/stores/map";
 import { press, show } from "@/tests/show";
@@ -241,3 +242,18 @@ it("keeps the map and its other layers when one cannot be drawn", async () => {
   expect(screen.getByText("매물")).toBeVisible();
   expect(screen.getByRole("button", { name: "실거래 공장·창고 끄기" })).toBeVisible();
 }, 20_000);
+
+it("fetches the zones' tiles only while a zone is on", () => {
+  const seen: Record<string, unknown> = {};
+  const mapbox = {
+    getLayer: (id: string) => (id.startsWith("zoning-") ? {} : undefined),
+    setLayoutProperty: (id: string, _: string, value: unknown) => {
+      seen[id] = value;
+    },
+  };
+  show(<MapTools map={{} as naver.maps.Map} mapbox={mapbox} />);
+  expect(seen).toEqual({ "zoning-fill": "none", "zoning-outline": "none" });
+  const { layers } = useMapStore.getState();
+  act(() => useMapStore.setState({ layers: { ...layers, zones: ["factoryLocation"] } }));
+  expect(seen).toEqual({ "zoning-fill": "visible", "zoning-outline": "visible" });
+});

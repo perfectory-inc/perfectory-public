@@ -21,12 +21,10 @@ export type FoundationVectorFillStyle = {
   fillColor: string | unknown[];
   fillOpacity: number;
   outlineColor: string | unknown[];
-  /**
-   * The filter both layers start with. `zoning` starts matching nothing and its toggles widen it:
-   * a filter, not `visibility: none`, so the source's tiles still load and the parcel panel can
-   * read the zones under a parcel while every toggle is off.
-   */
+  /** The filter both layers start with: `zoning` starts matching nothing, and its toggles widen it. */
   filter?: unknown[];
+  /** Starts off, and its tiles are not fetched until something turns it on. */
+  hidden?: boolean;
   /**
    * Draws a separate `line` layer at this width on top of the fill.
    *
@@ -207,6 +205,7 @@ export const FOUNDATION_VECTOR_FILL_STYLES: Record<string, FoundationVectorFillS
     outlineColor: zoningColorExpression(),
     outlineWidth: 1.2,
     filter: zoningLayerFilter(new Set()),
+    hidden: true,
     insertBelowLayerIds: [
       foundationVectorFillLayerId("parcels"),
       foundationVectorFillLayerId("admin"),
@@ -261,6 +260,7 @@ export function registerFoundationVectorFillLayers(
     minzoom: registration.minzoom,
     maxzoom: registration.maxzoom,
     ...(style.filter ? { filter: style.filter } : {}),
+    ...(style.hidden ? { layout: { visibility: "none" } } : {}),
   };
 
   const fillLayerId = foundationVectorFillLayerId(unitName, registration.cell);
