@@ -32,6 +32,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use uuid::Uuid;
 
 use crate::by_pnu_gateway_contract::ByPnuLane;
+use crate::by_pnu_serving_store::ServingStoreConfig;
 
 /// File a local rehearsal store keeps its tags in, at the store root.
 pub const LOCAL_TAGS_FILE: &str = "gold-snapshot-tags.json";
