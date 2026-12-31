@@ -103,6 +103,7 @@ locals {
       public_hostname = try(front.public_hostname, local.application_hostnames[front.application])
       zone            = try(regex("[^.]+\\.[^.]+$", local.application_hostnames[front.application]), local.contract.zone)
       default_door    = front.default_door
+      http            = try(front.http, "redirect-to-https")
     }
   }
   doors = {
@@ -303,13 +304,23 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
   name = "Managed-AllViewerExceptHostHeader"
 }
 
-# Server-Timing names the PoP and whether the edge held the answer: what the verification reads.
+# Server-Timing names the PoP and whether the edge held the answer: what the verification reads. The two security headers
+# are for the API's answers. The web sends its own HSTS, which stays (override false); ours covers its one hostname alone.
 resource "aws_cloudfront_response_headers_policy" "timing" {
   name    = "perfectory-server-timing"
-  comment = "Server-Timing on every answer"
+  comment = "Server-Timing, HSTS and nosniff on every answer"
   server_timing_headers_config {
     enabled       = true
     sampling_rate = 100
+  }
+  security_headers_config {
+    content_type_options {
+      override = true
+    }
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      override                   = false
+    }
   }
 }
 
@@ -402,7 +413,7 @@ resource "aws_cloudfront_distribution" "front" {
   # The default door answers every path no behaviour names (the API edge answers 404 to an unknown one).
   default_cache_behavior {
     target_origin_id           = each.value.default_door
-    viewer_protocol_policy     = "redirect-to-https"
+    viewer_protocol_policy     = each.value.http
     compress                   = true
     allowed_methods            = local.doors[each.value.default_door].caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : local.every_method
     cached_methods             = local.doors[each.value.default_door].caching == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
@@ -420,7 +431,7 @@ resource "aws_cloudfront_distribution" "front" {
     content {
       path_pattern               = ordered_cache_behavior.value.path
       target_origin_id           = ordered_cache_behavior.value.origin
-      viewer_protocol_policy     = "redirect-to-https"
+      viewer_protocol_policy     = each.value.http
       compress                   = true
       allowed_methods            = ordered_cache_behavior.value.cache == "pass-through" ? local.every_method : ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
       cached_methods             = ordered_cache_behavior.value.cache == "origin" ? ["GET", "HEAD", "OPTIONS"] : ["GET", "HEAD"]
