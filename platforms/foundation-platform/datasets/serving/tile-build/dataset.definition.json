@@ -12,8 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [],
       "tables": [
-        "catalog.vector_tile_build_job",
-        "catalog.vector_tile_refresh_observation"
+        "catalog.vector_tile_build_job"
       ]
     }
   ]
