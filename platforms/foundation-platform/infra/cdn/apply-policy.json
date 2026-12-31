@@ -35,9 +35,34 @@
         "cloudfront:GetResponseHeadersPolicy",
         "cloudfront:UpdateResponseHeadersPolicy",
         "cloudfront:DeleteResponseHeadersPolicy",
-        "cloudfront:ListResponseHeadersPolicies"
+        "cloudfront:ListResponseHeadersPolicies",
+        "cloudfront:CreateVpcOrigin",
+        "cloudfront:GetVpcOrigin",
+        "cloudfront:UpdateVpcOrigin",
+        "cloudfront:DeleteVpcOrigin",
+        "cloudfront:ListVpcOrigins"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "LookAtTheLoadBalancerAVpcOriginReaches",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInternetGateways",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSubnets",
+        "elasticloadbalancing:DescribeListeners",
+        "elasticloadbalancing:DescribeLoadBalancerAttributes",
+        "elasticloadbalancing:DescribeLoadBalancers",
+        "elasticloadbalancing:DescribeTags"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "LetVpcOriginsMakeTheirOwnRole",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "arn:aws:iam::*:role/aws-service-role/vpcorigin.cloudfront.amazonaws.com/*"
     },
     {
       "Sid": "FrontDoorCertificatesInUsEast1",

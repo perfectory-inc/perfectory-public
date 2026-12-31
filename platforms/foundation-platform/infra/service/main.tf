@@ -1,5 +1,5 @@
 # One always-on service of ours: its log group, its two roles, its security group, its task (the program and the tunnel
-# to it) and its ECS service. What differs from one service to the next is its folder's service.json; what only the stack
+# to it), its ECS service and its door on the load balancer. What differs from one service to the next is its folder's service.json; what only the stack
 # knows (a secret's ARN, a queue's URL) its caller passes. Every name is the folder's.
 #
 # A change here is a change of every service made of it: read in the plan how many tasks would start again.
@@ -69,6 +69,12 @@ variable "tunnel" {
   type        = object({ image = string, token = string })
 }
 
+variable "door" {
+  description = "Where the public reaches it: the front whose load balancer it stands behind and its path patterns there (../doors), null for a service that has none."
+  type        = object({ front = string, paths = list(string) })
+  default     = null
+}
+
 variable "registry" {
   description = "Its private name's Cloud Map service."
   type        = string
@@ -97,12 +103,22 @@ variable "platform" {
     tunnel_port      = number
     tunnel_metrics   = string
     tunnel_variables = list(object({ name = string, value = string }))
+    door = object({
+      listener       = string
+      security_group = string
+      hostnames      = map(string)
+      drain_seconds  = number
+      health_check   = object({ path = string, interval = number, timeout = number, healthy_threshold = number, unhealthy_threshold = number })
+    })
   })
 }
 
 locals {
   full_name = "${var.platform.project}-${var.name}"
   prefix    = "FOUNDATION_PLATFORM_${upper(replace(var.name, "-", "_"))}_"
+  # A failed health check of a new task counts after this, and it is given up only when its retries fail too: the load
+  # balancer waits for it as long.
+  starts_within = 15
   environment = merge(
     var.environment,
     { for called, url in var.calls : "${local.prefix}${upper(replace(called, "-", "_"))}_URL" => url },
@@ -178,7 +194,7 @@ resource "aws_iam_role_policy" "task" {
   policy = var.policy
 }
 
-# In, its callers' alone (internal-apis.tf); out, the tunnel's port. The tasks' group gives it HTTPS out, the catalog's
+# In, its callers' (internal-apis.tf) and the load balancer's alone; out, the tunnel's port. The tasks' group gives it HTTPS out, the catalog's
 # port and the database's.
 resource "aws_security_group" "this" {
   name        = local.full_name
@@ -193,6 +209,63 @@ resource "aws_vpc_security_group_egress_rule" "tunnel" {
   from_port         = var.platform.tunnel_port
   to_port           = var.platform.tunnel_port
   cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "door" {
+  count                        = var.door == null ? 0 : 1
+  security_group_id            = aws_security_group.this.id
+  ip_protocol                  = "tcp"
+  from_port                    = var.service.port
+  to_port                      = var.service.port
+  referenced_security_group_id = var.platform.door.security_group
+}
+
+resource "aws_vpc_security_group_egress_rule" "door" {
+  count                        = var.door == null ? 0 : 1
+  security_group_id            = var.platform.door.security_group
+  ip_protocol                  = "tcp"
+  from_port                    = var.service.port
+  to_port                      = var.service.port
+  referenced_security_group_id = aws_security_group.this.id
+}
+
+# Requests go round the servers in turn, AWS's default: counting those in flight would send every new one to a new server
+# until it held as many open conversation streams as the others.
+resource "aws_lb_target_group" "this" {
+  count                = var.door == null ? 0 : 1
+  name                 = local.full_name
+  target_type          = "ip"
+  port                 = var.service.port
+  protocol             = "HTTP"
+  vpc_id               = var.platform.vpc
+  deregistration_delay = var.platform.door.drain_seconds
+  health_check {
+    path                = var.platform.door.health_check.path
+    interval            = var.platform.door.health_check.interval
+    timeout             = var.platform.door.health_check.timeout
+    healthy_threshold   = var.platform.door.health_check.healthy_threshold
+    unhealthy_threshold = var.platform.door.health_check.unhealthy_threshold
+  }
+}
+
+# One rule a pattern, by its pattern: a new path adds a rule and moves no other.
+resource "aws_lb_listener_rule" "this" {
+  for_each     = toset(try(var.door.paths, []))
+  listener_arn = var.platform.door.listener
+  condition {
+    host_header {
+      values = [var.platform.door.hostnames[var.door.front]]
+    }
+  }
+  condition {
+    path_pattern {
+      values = [each.key]
+    }
+  }
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.this[0].arn
+  }
 }
 
 resource "aws_ecs_task_definition" "this" {
@@ -215,7 +288,8 @@ resource "aws_ecs_task_definition" "this" {
       command          = var.service.command
       environment      = [for name, value in local.environment : { name = name, value = value }]
       secrets          = [for name, from in local.secrets : { name = name, valueFrom = from }]
-      healthCheck      = merge(var.platform.health_check, { command = var.health, startPeriod = 15 })
+      healthCheck      = merge(var.platform.health_check, { command = var.health, startPeriod = local.starts_within })
+      stopTimeout      = var.platform.door.drain_seconds
       logConfiguration = local.logs
     },
     {
@@ -256,8 +330,18 @@ resource "aws_ecs_service" "this" {
   service_registries {
     registry_arn = var.registry
   }
-  wait_for_steady_state = true
-  depends_on            = [aws_iam_role_policy.execution, aws_iam_role_policy.task, var.after]
+  dynamic "load_balancer" {
+    for_each = aws_lb_target_group.this
+    content {
+      target_group_arn = load_balancer.value.arn
+      container_name   = "api"
+      container_port   = var.service.port
+    }
+  }
+  health_check_grace_period_seconds = var.door == null ? null : local.starts_within + var.platform.health_check.interval * var.platform.health_check.retries
+  wait_for_steady_state             = true
+  # ECS refuses a target group no rule of a load balancer names.
+  depends_on = [aws_iam_role_policy.execution, aws_iam_role_policy.task, aws_lb_listener_rule.this, var.after]
   # Application Auto Scaling owns the count (autoscaling.tf).
   lifecycle {
     ignore_changes = [desired_count]

@@ -61,6 +61,7 @@ ENVIRONMENTS = json.loads((ROOT / "tools" / "github" / "environments.json").read
 # The IAM service of each provider type family, longest prefix first. A type no prefix covers fails the test
 # below: map it here and grant its service to the roles in infra/aws-ci.
 SERVICES = {
+    "aws_acm_": "acm",
     "aws_api_gateway_": "apigateway",
     "aws_appautoscaling_": "application-autoscaling",
     "aws_autoscaling_": "autoscaling",
@@ -82,6 +83,7 @@ SERVICES = {
     "aws_db_": "rds", "aws_dynamodb_": "dynamodb",
     "aws_default_security_group": "ec2",
     "aws_ec2_instance_type": "ec2",
+    "aws_ec2_managed_prefix_list": "ec2",
     "aws_ecs_": "ecs",
     "aws_eip": "ec2",
     "aws_iam_policy_document": None,
@@ -91,6 +93,7 @@ SERVICES = {
     "aws_egress_only_internet_gateway": "ec2",
     "aws_kms_": "kms",
     "aws_lambda_": "lambda",
+    "aws_lb": "elasticloadbalancing",
     "aws_launch_template": "ec2",
     "aws_nat_gateway": "ec2",
     "aws_route": "ec2",
@@ -675,7 +678,7 @@ DIRECT_USE = {
 # The services the apply role holds whole (`<service>:*`), each in the account's Region only: the stacks own every
 # resource of theirs there (apigateway on its HTTP APIs only: IAM's validation lacks its tag action). Any other grant
 # names its actions: the W128 L3 review (2026-12-04) found autoscaling:* and RunInstances on '*' (the NAT instance).
-WHOLE_SERVICES = {"apigateway", "chatbot", "cognito-idp", "ecs", "events", "lambda", "rds", "secretsmanager", "servicediscovery", "sns"}
+WHOLE_SERVICES = {"apigateway", "chatbot", "cognito-idp", "ecs", "elasticloadbalancing", "events", "lambda", "rds", "secretsmanager", "servicediscovery", "sns"}
 
 
 class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
