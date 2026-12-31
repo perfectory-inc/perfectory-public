@@ -1,9 +1,9 @@
 "use client";
 
 import { PhotoViewer } from "@perfectory/ui";
+import type { GridPhoto, MediaStore, StoredFile } from "@perfectory/ui/photo-src";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import type { GridPhoto, MediaStore, StoredFile } from "@/lib/media/photo-src";
 import { StoredImage } from "./stored-image";
 
 /** 판 맨 위에 보이는 사진의 수. */

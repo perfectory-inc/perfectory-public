@@ -15,6 +15,7 @@ import {
   Text,
   TextButton,
 } from "@perfectory/ui";
+import { mediaFileSrc } from "@perfectory/ui/photo-src";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { dayLabel } from "@/features/parcel/provider-values";
@@ -29,7 +30,6 @@ import {
 import { formatAreaWide } from "@/lib/listings/format";
 import { countText } from "@/lib/listings/use-listings";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
-import { mediaFileSrc } from "@/lib/media/photo-src";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { useMapStore } from "@/stores/map";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
