@@ -12,6 +12,7 @@ use super::{
 use crate::{
     claim::{self, store::Row as Claim},
     identity::{compact, name_is, NameIs},
+    place,
     vault::Vault,
 };
 
@@ -92,15 +93,16 @@ struct Listed {
 
 /// The listings `ids` as they are now.
 async fn listings(pool: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<Listing>> {
-    let rows: Vec<Listed> = sqlx::query_as(
-        "SELECT l.listing_id, l.place_id, l.organization_kind IS NOT DISTINCT FROM 'business' AS by_business, \
+    let place = place::now("l.place_id");
+    let rows: Vec<Listed> = sqlx::query_as(&format!(
+        "SELECT l.listing_id, {place} AS place_id, l.organization_kind IS NOT DISTINCT FROM 'business' AS by_business, \
                 (SELECT o.corporate_registration_number FROM member.organization o \
                   WHERE o.organization_id = l.organization_id) AS corporation, \
                 (SELECT c.claim_id FROM member.claim c WHERE l.organization_kind = 'business' \
                  AND c.organization_id = l.organization_id AND c.state = 'joined' \
                  ORDER BY c.recorded_at DESC LIMIT 1) AS claim_id \
-         FROM listing.listing_of l WHERE l.listing_id = ANY ($1) ORDER BY l.listing_id",
-    )
+         FROM listing.listing_of l WHERE l.listing_id = ANY ($1) ORDER BY l.listing_id"
+    ))
     .bind(ids)
     .fetch_all(pool)
     .await?;
@@ -155,10 +157,11 @@ async fn known(
         };
         listed.push((listing, lists));
     }
-    let place = sqlx::query_as(
-        "SELECT placed_at, place_id FROM member.document_reading \
-         WHERE document_id = $1 AND address IS NOT NULL ORDER BY recorded_at DESC, reading_id DESC LIMIT 1",
-    )
+    let place = place::now("r.place_id");
+    let place = sqlx::query_as(&format!(
+        "SELECT placed_at, {place} AS place_id FROM member.document_reading r \
+         WHERE document_id = $1 AND address IS NOT NULL ORDER BY recorded_at DESC, reading_id DESC LIMIT 1"
+    ))
     .bind(paper.document_id)
     .fetch_optional(pool)
     .await?;
