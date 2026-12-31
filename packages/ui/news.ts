@@ -51,29 +51,39 @@ async function follow(
   return false;
 }
 
+/** To where a side read: the one that listens, or the other. */
+export interface ReadNews {
+  readonly mine: boolean;
+  readonly number: number;
+}
+
 /**
  * Hears, while the tab is seen, that conversations change: `onNews` is given which one and, when the service sent it along,
- * what it is now, or nothing when any may have. Whether it is heard is the answer; while it is not, the caller asks by
- * itself. `onTyping` is given one whose other side types.
+ * what it is now, or that a side read to somewhere in it and nothing else changed; or nothing when any may have. Whether it
+ * is heard is the answer; while it is not, the caller asks by itself. `onTyping` is given one whose other side types.
  *
- * `open` asks for the stream (`text/event-stream`) at its address with `since`, a query or nothing, until `signal`. It is not
- * an `EventSource`, which sends no `Authorization`.
+ * `open` asks for the stream (`text/event-stream`) at its address with `since`, a query, until `signal`. It is not an
+ * `EventSource`, which sends no `Authorization`. `keptMs` is how old what the caller shows without asking may be.
  */
 export function useConversationNews<Now>(
   open: (since: string, signal: AbortSignal) => Promise<Response>,
-  onNews: (conversation?: string, now?: Now) => void,
+  onNews: (conversation?: string, now?: Now, read?: ReadNews) => void,
   onTyping?: (conversation: string) => void,
+  keptMs = 0,
 ): boolean {
   const [heard, setHeard] = useState(false);
   const ask = useEffectEvent(open);
   const tell = useEffectEvent(onNews);
+  const kept = useEffectEvent(() => keptMs);
   const type = useEffectEvent((conversation: string) => onTyping?.(conversation));
   useEffect(() => {
     let news = new AbortController();
     let later: ReturnType<typeof setTimeout> | undefined;
     let silent: ReturnType<typeof setTimeout> | undefined;
-    // What was heard last. Told it, the service has everything read again only when something was missed since.
+    // What was heard last. Told it, or how long ago what is shown was read, the service says what changed since: one that is
+    // let in late misses nothing, and nothing just read is asked for again.
     let heardTo = "";
+    const readAt = Date.now() - kept();
     const stop = () => {
       clearTimeout(later);
       news.abort();
@@ -91,8 +101,8 @@ export function useConversationNews<Now>(
       }, SILENT_MS);
       setHeard(true);
       if (event === "again") tell();
-      const { conversation_id, now } = JSON.parse(data);
-      if (event === "conversation") tell(conversation_id, now);
+      const { conversation_id, now, read } = JSON.parse(data);
+      if (event === "conversation") tell(conversation_id, now, read);
       if (event === "typing") type(conversation_id);
     };
     // A hidden tab hears nothing, so nothing is read in it that its person has not seen.
@@ -102,7 +112,8 @@ export function useConversationNews<Now>(
       news = new AbortController();
       const { signal } = news;
       // Refused or cut off, it is not over: it comes back.
-      const over = await ask(heardTo && `?last_event_id=${heardTo}`, signal)
+      const since = heardTo ? `last_event_id=${heardTo}` : `read_ms_ago=${Date.now() - readAt}`;
+      const over = await ask(`?${since}`, signal)
         .then((answer) => follow(answer, signal, hear))
         .catch(() => false);
       if (signal.aborted) return;

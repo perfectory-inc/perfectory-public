@@ -53,7 +53,9 @@ export function TalksPage({ client, me }: { client: DawneerClient; me: SessionIn
   };
   useConversationNews(
     (...stream) => client.conversationNews(...stream),
-    (changed) => {
+    (changed, _now, read) => {
+      // What the other side read is not in the list.
+      if (read && !read.mine) return;
       // Whether one is among those picked, or on a later page, the service says.
       if (changed && page.data && !queries.isFetching({ queryKey: key, exact: true }) && !filter.unread && !filter.mine && !filter.q && !filter.after)
         turn.current = turn.current.then(() => readOne(changed)).catch(() => void page.refetch());

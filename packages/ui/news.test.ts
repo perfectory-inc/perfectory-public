@@ -50,8 +50,9 @@ const hears = async (
   onNews: Parameters<typeof useConversationNews>[1] = () => {},
   by = open,
   onTyping?: (conversation: string) => void,
+  keptMs?: number,
 ) => {
-  const screen = renderHook(() => useConversationNews(by, onNews, onTyping));
+  const screen = renderHook(() => useConversationNews(by, onNews, onTyping, keptMs));
   await passes(0);
   return screen;
 };
@@ -70,14 +71,20 @@ it("is heard from its first word, and says which conversation changed and what i
   const onNews = vi.fn();
   const onTyping = vi.fn();
   const { result, unmount } = await hears(onNews, open, onTyping);
-  expect([newest().since, result.current]).toEqual(["", false]);
+  expect([newest().since, result.current]).toEqual(["?read_ms_ago=0", false]);
 
   await newest().says("again");
   expect(result.current).toBe(true);
   await newest().says("conversation", '{"conversation_id":"one","now":{"text":"a: b"}}');
   await newest().says("still");
   await newest().says("typing", '{"conversation_id":"two"}');
-  expect(onNews.mock.calls).toEqual([[], ["one", { text: "a: b" }]]);
+  const read = { mine: false, number: 3 };
+  await newest().says("conversation", JSON.stringify({ conversation_id: "two", read }));
+  expect(onNews.mock.calls).toEqual([
+    [],
+    ["one", { text: "a: b" }, undefined],
+    ["two", undefined, read],
+  ]);
   expect(onTyping.mock.calls).toEqual([["two"]]);
 
   unmount();
@@ -93,7 +100,7 @@ it("hears events however they are cut up on their way", async () => {
     'in\ndata: {}\nid: 1\n\nevent: conversation\ndata: {"conversation_id":"one"}\nid: 2\n',
   );
   await newest().writes('\nevent: conversation\ndata: {"conversation_id":"two"}\nid: 3\n\n');
-  expect(onNews.mock.calls).toEqual([[], ["one", undefined], ["two", undefined]]);
+  expect(onNews.mock.calls.map(([which]) => which)).toEqual([undefined, "one", "two"]);
 });
 
 it("hears nothing while the tab is hidden, and says how far it heard when it is seen", async () => {
@@ -142,18 +149,23 @@ it("opens the next at once when one is over by itself", async () => {
 it("is not heard when it was refused from the start, nor once it was silent too long", async () => {
   vi.spyOn(Math, "random").mockReturnValue(0.5);
   let refused = 0;
+  const said: string[] = [];
   const answers = [
     async () => new Response("event: again\ndata: {}\n\n", { status: 429 }),
     () => Promise.reject(new Error("nobody is signed in")),
   ];
-  const { result } = await hears(undefined, (since, signal) => {
+  const by = (since: string, signal: AbortSignal) => {
+    said.push(since);
     const answer = answers[refused++];
     return answer ? answer() : open(since, signal);
-  });
+  };
+  const { result } = await hears(undefined, by, undefined, 30_000);
   await passes(15_000);
   expect([refused, result.current]).toEqual([2, false]);
 
   await passes(15_000);
+  // Let in late, it says from when on it knows nothing: what changed meanwhile is told, and nothing is missed.
+  expect(said).toEqual([30_000, 45_000, 60_000].map((ago) => `?read_ms_ago=${ago}`));
   await newest().says("still", "{}", "7");
   expect(result.current).toBe(true);
   // Still open by its own word: it is opened again.

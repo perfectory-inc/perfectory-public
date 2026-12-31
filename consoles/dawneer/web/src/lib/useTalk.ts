@@ -23,8 +23,14 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
   const [typed, hearTyping] = useTyped();
   const heard = useConversationNews(
     (...stream) => client.conversationNews(...stream),
-    (changed) => {
-      if (!changed || changed === id) void queries.invalidateQueries({ queryKey: saidKey(id) });
+    (changed, _now, read) => {
+      if (changed && changed !== id) return;
+      // No message is new, and the screen does not show what its own side read.
+      if (read?.mine) return;
+      const queryKey = saidKey(id);
+      // What is being read now may be from before.
+      if (!read || queries.isFetching({ queryKey })) void queries.invalidateQueries({ queryKey });
+      else queries.setQueryData<ConversationMessages>(queryKey, (had) => had && { ...had, other_read: read.number });
     },
     hearTyping,
   );

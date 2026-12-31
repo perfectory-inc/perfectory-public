@@ -50,6 +50,7 @@ import { createContext, useContext } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { whenLoggedOut } from "@/lib/auth/log-out";
 import { env } from "@/lib/public-env";
+import { KEPT_MS } from "@/lib/query";
 import { uploadPhoto } from "./talk-photos";
 
 /** 목록을 다시 묻는 간격. 가려진 창에서는 묻지 않아요. */
@@ -133,7 +134,7 @@ export function useTalkNews(): Heard {
     for (const queryKey of [TALKS_KEY, id ? saidKey(id) : ["talk"], unreadNotificationsQueryKey()])
       void client.invalidateQueries({ queryKey });
   };
-  return { heard: useConversationNews(openNews, onNews, hearTyping), typed };
+  return { heard: useConversationNews(openNews, onNews, hearTyping, KEPT_MS), typed };
 }
 
 /** 나와 내 소속의 대화들, 마지막 글이 새것부터 한 쪽씩. `q` 를 주면 상대 이름, 매물 주소, 의뢰 번호로 찾아요. */

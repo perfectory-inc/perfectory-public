@@ -58,6 +58,8 @@ class News {
 }
 
 const STREAM = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/stream`;
+/** 처음 여는 신호. 가진 것이 30초까지 묵었을 수 있어서, 그때부터 바뀐 것을 듣고 싶다고 말해요. */
+const OPENED = new RegExp(`^${STREAM}\\?read_ms_ago=3\\d{4}$`);
 const T = words.talks;
 const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
   conversation_id: "c1",
@@ -117,6 +119,8 @@ let phone: string | null;
 let own: object[];
 let older: object[];
 let sent: ReturnType<typeof answerPlatform>;
+/** 지금까지 물은 수. */
+let asked: number;
 
 const listing = () =>
   visibility === "private"
@@ -139,6 +143,7 @@ const listing = () =>
 beforeEach(() => {
   vi.clearAllMocks();
   News.opened = [];
+  asked = 0;
   search = "";
   talk = talkOf();
   talks = [talk];
@@ -196,9 +201,12 @@ beforeEach(() => {
     answers.find(([asked]) => asked.test(call))?.[1](body as never, call),
   );
   const platform = fetch;
-  vi.stubGlobal("fetch", async (address: string, init: RequestInit) =>
-    String(address).startsWith(STREAM) ? new News(address, init).answer : platform(address, init),
-  );
+  vi.stubGlobal("fetch", async (address: string, init: RequestInit) => {
+    asked += 1;
+    return String(address).startsWith(STREAM)
+      ? new News(address, init).answer
+      : platform(address, init);
+  });
 });
 afterEach(() => {
   cleanup();
@@ -372,7 +380,7 @@ describe("신호", () => {
     await waitFor(() => expect(sent(LIST)).toHaveLength(2));
     // 입장표는 머리말로만 가요. 주소는 기록에 남아요.
     expect(News.opened.map(({ url, asked }) => [url, asked.headers])).toEqual([
-      [STREAM, { authorization: "Bearer one-use" }],
+      [expect.stringMatching(OPENED), { authorization: "Bearer one-use" }],
     ]);
     return News.opened[0] as News;
   };
@@ -382,6 +390,14 @@ describe("신호", () => {
   afterEach(() => {
     segments = [];
     vi.useRealTimers();
+  });
+
+  it("신호를 처음 이어도 방금 읽은 것을 다시 묻지 않아요", async () => {
+    const news = await hear();
+    const before = asked;
+    await news.tell("still");
+    await news.tell("conversation", changed([said(2, "합성: 아직 있어요")], 0));
+    expect(asked).toBe(before);
   });
 
   it("로그아웃하면 신호를 바로 닫아요", async () => {

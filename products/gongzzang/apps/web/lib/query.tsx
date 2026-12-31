@@ -23,11 +23,14 @@ const waitedLong = (error: unknown): boolean =>
   (error instanceof PlatformError && error.status === 504) ||
   (error instanceof DOMException && error.name === "TimeoutError");
 
+/** 읽은 것을 이만큼은 다시 묻지 않고 보여요. */
+export const KEPT_MS = 30_000;
+
 export function makeQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 30 * 1000,
+        staleTime: KEPT_MS,
         refetchOnWindowFocus: false,
         retry: (failures, error) => failures < 1 && !refused(error) && !waitedLong(error),
         networkMode: "always",
