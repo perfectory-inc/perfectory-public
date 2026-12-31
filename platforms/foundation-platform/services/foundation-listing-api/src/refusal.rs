@@ -21,6 +21,8 @@ pub enum Reason {
     NotTheirOrganization,
     /// The caller is of the organization and is not its representative.
     NotItsRepresentative,
+    /// The caller is of the office and may not do what its 대표 and brokers do: a 중개보조원.
+    BrokersOnly,
     /// A hand-over that names neither whose listings nor which, or both, or too many.
     BadHandOver,
     /// The one to take the listings over is not of the organization.
@@ -162,6 +164,11 @@ impl Reason {
                 S::FORBIDDEN,
                 "not_its_representative",
                 "대표만 할 수 있습니다. 대표에게 부탁해 주세요.",
+            ),
+            Self::BrokersOnly => (
+                S::FORBIDDEN,
+                "brokers_only",
+                "대표와 소속 공인중개사만 할 수 있습니다. 사무소의 대표나 소속 공인중개사에게 부탁해 주세요.",
             ),
             Self::BadHandOver => (
                 S::UNPROCESSABLE_ENTITY,
@@ -381,7 +388,7 @@ fn ruled(refusal: rules::Refusal) -> (StatusCode, &'static str, Cow<'static, str
         Refusal::OrganizationNotOpen => (
             S::FORBIDDEN,
             "organization_not_open",
-            "사무소나 사업자가 영업 중이 아니어서 매물을 올릴 수 없습니다.",
+            "사무소나 사업자가 영업 중이 아니거나, 사무소에 매물을 담당할 대표나 소속 공인중개사가 없어 매물을 올릴 수 없습니다.",
         ),
         Refusal::ListerSuspended => (
             S::FORBIDDEN,
