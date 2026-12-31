@@ -274,10 +274,9 @@ fn a_current_table_no_edition_names_is_not_there_for_a_reader() -> Outcome {
 
 #[test]
 fn a_table_the_mark_does_not_name_holds_nothing_for_a_reader() -> Outcome {
-    let (history, current) = pair()?;
     let other = TableName::known(FIRST).ok_or("no such table")?;
     let release = marked(other, at(1, 2))?;
-    for name in [history, current] {
+    for name in <[TableName; 2]>::from(pair()?) {
         let mut rows = table(&[(11, "append"), (12, "append")])?;
         view_release(name, &mut rows, &release)?;
         assert_eq!(

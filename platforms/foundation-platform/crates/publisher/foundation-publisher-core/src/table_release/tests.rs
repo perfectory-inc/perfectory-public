@@ -12,15 +12,20 @@ use crate::partition_states::{
     BuiltFrom, PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
 };
 
-/// The tables one lane writes, the one that carries their mark first.
-const SET: [Contract; 3] = [
-    &lakehouse_domain::GOLD_PLACE_ID_BRIDGE,
-    &lakehouse_domain::GOLD_PLACE_ID_REGISTRY,
-    &lakehouse_domain::GOLD_PLACE_NUMBER,
-];
-const FIRST: TableName = SET[0].table_name;
+/// The table that carries the mark of [`set`].
+const FIRST: TableName = lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name;
 
-/// A table's snapshot and its current table's, for each of [`SET`].
+/// The tables one lane writes, each with the versions of its rows, the one that carries their mark first.
+fn set() -> [Contract; 3] {
+    [
+        &lakehouse_domain::GOLD_PLACE_ID_BRIDGE,
+        &lakehouse_domain::GOLD_PLACE_ID_REGISTRY,
+        &lakehouse_domain::GOLD_PLACE_NUMBER,
+    ]
+    .map(|shape| contract_of(shape.table_name).unwrap_or(shape))
+}
+
+/// A table's snapshot and its current table's, for each of [`set`].
 type Stand = [(Option<i64>, Option<i64>); 3];
 
 fn current_of(table: Contract) -> anyhow::Result<Contract> {
@@ -29,12 +34,11 @@ fn current_of(table: Contract) -> anyhow::Result<Contract> {
 
 /// The set as the deployment that made its tables leaves it: marked, with no row.
 async fn born() -> anyhow::Result<Lake> {
-    let currents = [
-        current_of(SET[0])?,
-        current_of(SET[1])?,
-        current_of(SET[2])?,
-    ];
-    let lake = Lake::open(&SET, &currents).await?;
+    let currents: Vec<Contract> = set()
+        .into_iter()
+        .map(current_of)
+        .collect::<anyhow::Result<_>>()?;
+    let lake = Lake::open(&set(), &currents).await?;
     let (_, deployment) = lake.run(None).await?;
     settle(&deployment, FIRST, "deployment").await?;
     Ok(lake)
@@ -43,7 +47,7 @@ async fn born() -> anyhow::Result<Lake> {
 /// Where the catalog holds the tables.
 fn held(lake: &Lake) -> anyhow::Result<Stand> {
     let mut stand = Stand::default();
-    for (table, stands) in SET.into_iter().zip(&mut stand) {
+    for (table, stands) in set().into_iter().zip(&mut stand) {
         let head = |table| lake.served.head(table, "main");
         *stands = (head(table), head(current_of(table)?));
     }
@@ -54,7 +58,7 @@ fn held(lake: &Lake) -> anyhow::Result<Stand> {
 async fn read(lake: &Lake) -> anyhow::Result<Stand> {
     let mut stand = Stand::default();
     let (_, reader) = lake.run(None).await?;
-    for (table, stands) in SET.into_iter().zip(&mut stand) {
+    for (table, stands) in set().into_iter().zip(&mut stand) {
         let mut heads = [None; 2];
         for (name, head) in [table, current_of(table)?].iter().zip(&mut heads) {
             let history = reader.load_main_snapshot_history(name.table_name).await?;
@@ -65,7 +69,7 @@ async fn read(lake: &Lake) -> anyhow::Result<Stand> {
             let pinned = reader.load_current_pin(table, log).await?;
             ensure!(pinned == current, "{pinned:?} is no reader's {current:?}");
         }
-        *stands = (log, current);
+        *stands = heads.into();
     }
     Ok(stand)
 }
@@ -88,14 +92,14 @@ async fn published(lake: &Lake, run: &str) -> anyhow::Result<()> {
 
 /// A whole run.
 async fn ran(lake: &Lake, run: &str) -> anyhow::Result<Stand> {
-    write(lake, run, &SET).await?;
+    write(lake, run, &set()).await?;
     published(lake, run).await?;
     held(lake)
 }
 
 /// The mark as the catalog holds it.
 fn mark(lake: &Lake) -> anyhow::Result<Value> {
-    let properties = lake.served.properties(SET[0]);
+    let properties = lake.served.properties(set()[0]);
     let mark = properties.get(lakehouse_domain::RELEASE_PROPERTY);
     Ok(serde_json::from_str(mark.context("the set is marked")?)?)
 }
@@ -112,7 +116,7 @@ async fn a_publication_cut_off_anywhere_shows_readers_no_half_of_it() -> anyhow:
         assert_eq!(before, Stand::default());
         for applied in 0..=COMMITS {
             let run = applied.to_string();
-            write(&lake, &run, &SET).await?;
+            write(&lake, &run, &set()).await?;
             assert_eq!(read(&lake).await?, before, "{run}: not published");
             lake.served.answers(Some(Until { applied, lost }));
             let cut = published(&lake, &run).await;
@@ -139,7 +143,7 @@ async fn a_publication_cut_off_anywhere_shows_readers_no_half_of_it() -> anyhow:
 async fn the_next_run_goes_on_from_what_a_dead_one_left() -> anyhow::Result<()> {
     let lake = born().await?;
     let whole = ran(&lake, "1").await?;
-    let [first, second, third] = SET;
+    let [first, second, third] = set();
     write(&lake, "dead", &[third, second, first]).await?;
     let cut = Until {
         applied: 2,
@@ -148,7 +152,7 @@ async fn the_next_run_goes_on_from_what_a_dead_one_left() -> anyhow::Result<()> 
     lake.served.answers(Some(cut));
     assert!(published(&lake, "dead").await.is_err());
     lake.served.answers(None);
-    let left: Vec<Contract> = SET
+    let left: Vec<Contract> = set()
         .into_iter()
         .filter(|table| lake.served.head(table, "candidate-dead").is_some())
         .collect();
@@ -176,9 +180,9 @@ async fn a_run_that_moved_no_row_moves_no_mark() -> anyhow::Result<()> {
     let (committer, catalog) = lake.run(Some("2")).await?;
     append_saying(
         &committer,
-        SET[1],
+        set()[1],
         "2",
-        lake.served.head(SET[1], "main"),
+        lake.served.head(set()[1], "main"),
         &[],
     )
     .await?;
@@ -202,10 +206,10 @@ async fn an_edition_answers_with_the_commits_whose_rows_are_in_it() -> anyhow::R
         table: FIRST,
         run: run.to_owned(),
         moved,
-        commits: (0..SET.len())
+        commits: (0..set().len())
             .map(|at| {
                 let logs = editions.iter().rev().filter_map(|stand| stand[at].0);
-                (SET[at].table_name.to_string(), logs.collect())
+                (set()[at].table_name.to_string(), logs.collect())
             })
             .collect(),
     };
@@ -224,15 +228,15 @@ async fn an_edition_answers_with_the_commits_whose_rows_are_in_it() -> anyhow::R
 async fn a_discarded_run_shows_readers_nothing_of_it() -> anyhow::Result<()> {
     let lake = born().await?;
     let whole = ran(&lake, "1").await?;
-    write(&lake, "dead", &SET).await?;
+    write(&lake, "dead", &set()).await?;
     let (_, dead) = lake.run(Some("dead")).await?;
     dead.publish_candidates().await?;
     assert_eq!(read(&lake).await?, whole);
 
-    write(&lake, "refused", &SET).await?;
+    write(&lake, "refused", &set()).await?;
     let (committer, catalog) = lake.run(Some("refused")).await?;
     discard(&catalog, |table| follow(&committer, table)).await?;
-    for table in SET {
+    for table in set() {
         assert_eq!(lake.served.head(table, "candidate-refused"), None);
     }
     let now = read(&lake).await?;
@@ -283,7 +287,7 @@ async fn the_mark_waits_for_what_is_on_its_way() -> anyhow::Result<()> {
         anyhow::Ok(())
     };
 
-    write(&lake, "2", &SET).await?;
+    write(&lake, "2", &set()).await?;
     behind("candidate-2 is not published").await?;
     let (_, catalog) = lake.run(Some("2")).await?;
     catalog.publish_candidates().await?;
@@ -294,13 +298,13 @@ async fn the_mark_waits_for_what_is_on_its_way() -> anyhow::Result<()> {
 
     let rebuilt = json!({"requirements": [], "updates": [
         {"action": "set-snapshot-ref", "ref-name": "rebuild-1", "type": "branch", "snapshot-id": whole[1].0}]});
-    lake.served.commit(&SET[1].table_name, &rebuilt)?;
+    lake.served.commit(&set()[1].table_name, &rebuilt)?;
     let settled = settle(&catalog, FIRST, "2").await?;
     assert_eq!(
         settled,
         Settled::Behind {
             table: FIRST,
-            because: format!("{}: rebuild-1 is not published", SET[1].table_name),
+            because: format!("{}: rebuild-1 is not published", set()[1].table_name),
         },
         "to the lane that writes the table too"
     );
@@ -331,8 +335,8 @@ async fn a_table_built_in_part_is_said_so() -> anyhow::Result<()> {
             (PARTITION_STATE_PROPERTY, states.as_str()),
         ];
         let (committer, _) = lake.run(Some(run)).await?;
-        let head = lake.served.head(SET[1], "main");
-        append_saying(&committer, SET[1], run, head, &summary).await?;
+        let head = lake.served.head(set()[1], "main");
+        append_saying(&committer, set()[1], run, head, &summary).await?;
         published(&lake, run).await?;
         let mark = mark(&lake)?;
         let part = if run == "2" { json!(true) } else { Value::Null };
