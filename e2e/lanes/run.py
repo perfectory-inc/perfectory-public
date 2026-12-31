@@ -202,7 +202,9 @@ for path in root.rglob("*"):
         canary.docker("run", "--rm", "--network", NETWORK, *trust, "--entrypoint", canary.PUBLISHER, *canary.env_args(publish),
                       images["code-location"], "lakehouse-candidate-publish", env=canary.with_env(publish))
 
-    # The contract the images carry, with this run's settings of the lanes over it.
+    # The contract the images carry, with this run's settings of the lanes over it, and its tables at the catalog stood
+    # above, wherever production's are.
+    platform["lakehouse"]["catalog"] = "lakekeeper"
     for lane in lanes:
         held = platform["collect"]["lanes"][lane]
         held["environment"] = {**held.get("environment", {}), **said[lane].ENVIRONMENT}
