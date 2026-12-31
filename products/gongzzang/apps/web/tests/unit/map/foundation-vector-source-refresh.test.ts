@@ -1,262 +1,32 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
-import { validateFoundationVectorManifest } from "@/lib/map/foundation-vector-layer-registry";
+import { expect, it } from "vitest";
 import { refreshFoundationVectorSources } from "@/lib/map/foundation-vector-source-refresh";
-import { parseVectorTileRuntimeManifest } from "@/lib/map/vector-tile-manifest";
+import type { TileLayer } from "@/lib/map/tile-layers";
 
-function manifest(servingGeneration: number, url: string) {
-  return parseVectorTileRuntimeManifest({
-    schema_version: 2,
-    current_version: "0196e7e0-3c20-7000-8000-000000000052",
-    manifest_generation: servingGeneration,
-    published_at: "2026-07-24T00:00:00Z",
-    publication_units: {
-      parcels: {
-        data_revision: "0196e7e0-3c20-7000-8000-000000000061",
-        serving_generation: servingGeneration,
-        active_release_id: "0196e7e0-3c20-7000-8000-000000000062",
-        canonical_iceberg_snapshot_id: "70000000000000001",
-        source: {
-          kind: "static_pmtiles",
-          martin_source_id: "parcels-0196e7e0-3c20-7000-8000-000000000062",
-          tiles_url_template: url,
-          pmtiles_object_key:
-            "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000062/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
-          pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
-          pmtiles_sha256: "a".repeat(64),
-          pmtiles_bytes: 123,
-        },
-        layers: {
-          parcels: {
-            source_layer: "parcels",
-            feature_id_property: "pnu",
-            tile_min_zoom: 14,
-            tile_max_zoom: 16,
-            render_min_zoom: 14,
-            render_max_zoom: 22,
-            feature_filter_properties: { pnu: "pnu" },
-          },
-        },
-        lineage: {
-          source_record_id: "0196e7e0-3c20-7000-8000-000000000064",
-          source_file_asset_ids: ["0196e7e0-3c20-7000-8000-000000000065"],
-        },
-      },
-    },
-  });
-}
+const at = (list: string): TileLayer => ({
+  tiles: `https://api.example.test/v1/maps/one/${list}/{z}/{x}/{y}`,
+  feature_id_property: "pnu",
+  tile_min_zoom: 14,
+  tile_max_zoom: 16,
+  render_min_zoom: 14,
+  render_max_zoom: 22,
+  feature_filter_properties: {},
+});
 
-/** The parcels unit served from a static release, under patch archive `patch` when it is not null. */
-function staticManifest(patch: number | null) {
-  const release = "0196e7e0-3c20-7000-8000-000000000062";
-  const id = `parcels-${release}`;
-  const url =
-    patch === null
-      ? `https://tiles.example.com/${id}/{z}/{x}/{y}`
-      : `https://tiles.example.com/${id}/p${patch}/{z}/{x}/{y}`;
-  const base = manifest(
-    3,
-    "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-  );
-  const parcels = base.publication_units.parcels;
-  if (!parcels) throw new Error("test manifest must contain parcels");
-  return parseVectorTileRuntimeManifest({
-    ...base,
-    publication_units: {
-      parcels: {
-        ...parcels,
-        source: { ...parcels.source, tiles_url_template: url, patch_generation: patch },
-      },
-    },
-  });
-}
-
-describe("Foundation vector source refresh", () => {
-  // A patch keeps the release and its serving generation and moves the immutable URL.
-  it("retargets a static unit when the manifest selects a new patch over the same release", () => {
-    const tiles: string[] = [];
-    const source = { setTiles: (next: string[]) => tiles.splice(0, tiles.length, ...next) };
-    const mapbox = { getSource: () => source };
-    const base = staticManifest(null);
-    expect(refreshFoundationVectorSources(mapbox, base, staticManifest(null))).toEqual([]);
-    const patched = staticManifest(2);
-    expect(refreshFoundationVectorSources(mapbox, base, patched)).toEqual(["parcels"]);
-    expect(tiles).toEqual([
-      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/p2/{z}/{x}/{y}",
-    ]);
-    expect(refreshFoundationVectorSources(mapbox, patched, staticManifest(3))).toEqual(["parcels"]);
-    expect(tiles[0]).toContain("/p3/");
-  });
-
-  it("refuses a static URL that does not name the patch the manifest selects", () => {
-    const patched = staticManifest(2);
-    const parcels = patched.publication_units.parcels;
-    if (!parcels) throw new Error("test manifest must contain parcels");
-    expect(() =>
-      parseVectorTileRuntimeManifest({
-        ...patched,
-        publication_units: {
-          parcels: { ...parcels, source: { ...parcels.source, patch_generation: 3 } },
-        },
-      }),
-    ).toThrow(/tile URL/);
-    expect(() =>
-      parseVectorTileRuntimeManifest({
-        ...patched,
-        publication_units: {
-          parcels: { ...parcels, source: { ...parcels.source, patch_generation: null } },
-        },
-      }),
-    ).toThrow(/tile URL/);
-  });
-
-  it("retargets the existing source only when its serving generation changes", () => {
-    const tiles = [
-      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    ];
-    const source = { setTiles: (next: string[]) => tiles.splice(0, tiles.length, ...next) };
-    const mapbox = { getSource: () => source };
-    const previous = manifest(
-      1,
-      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    );
-    const unchanged = refreshFoundationVectorSources(mapbox, previous, previous);
-    expect(unchanged).toEqual([]);
-    expect(tiles).toEqual([
-      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    ]);
-
-    const next = manifest(
-      2,
-      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    );
-    const changed = refreshFoundationVectorSources(mapbox, previous, next);
-    expect(changed).toEqual(["parcels"]);
-    expect(tiles).toEqual([
-      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    ]);
-  });
-
-  it("retargets every zoom band of a unit to the new release", () => {
-    const retargeted = new Map<string, string[]>();
-    const band = (id: string) => ({ setTiles: (next: string[]) => retargeted.set(id, next) });
-    const sources: Record<string, ReturnType<typeof band>> = {
-      parcels: band("parcels"),
-      "parcels@z14": band("parcels@z14"),
-    };
-    const mapbox = { getSource: (id: string) => sources[id] };
-    const next = manifest(
-      2,
-      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    );
-    refreshFoundationVectorSources(
-      mapbox,
-      manifest(1, "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}"),
-      next,
-    );
-    expect([...retargeted.keys()].sort()).toEqual(["parcels", "parcels@z14"]);
-    expect(retargeted.get("parcels@z14")).toEqual([
-      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    ]);
-  });
-
-  it("fails closed when the manifest layer identity drifts from the registry", () => {
-    const previous = manifest(
-      1,
-      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    );
-    const previousParcels = previous.publication_units.parcels;
-    if (!previousParcels) throw new Error("test manifest must contain parcels");
-    const previousLayer = previousParcels.layers.parcels;
-    if (!previousLayer) throw new Error("test manifest must contain parcels layer");
-    const drifted = parseVectorTileRuntimeManifest({
-      ...previous,
-      manifest_generation: 2,
-      publication_units: {
-        ...previous.publication_units,
-        parcels: {
-          ...previousParcels,
-          serving_generation: 2,
-          layers: {
-            parcels: {
-              ...previousLayer,
-              source_layer: "parcel-boundaries",
-            },
-          },
-        },
-      },
-    });
-    expect(() =>
-      refreshFoundationVectorSources(
-        { getSource: () => ({ setTiles: () => undefined }) },
-        previous,
-        drifted,
-      ),
-    ).toThrow(/contract drift/);
-  });
-
-  it("skips a unit the Catalog publishes that this client does not own", () => {
-    const previous = manifest(
-      1,
-      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-    );
-    const parcels = previous.publication_units.parcels;
-    if (!parcels) throw new Error("test manifest must contain parcels");
-    const parcelLayer = parcels.layers.parcels;
-    if (!parcelLayer) throw new Error("test manifest must contain parcels layer");
-    const unknown = parseVectorTileRuntimeManifest({
-      ...previous,
-      manifest_generation: 2,
-      publication_units: {
-        ...previous.publication_units,
-        anchors: {
-          ...parcels,
-          active_release_id: "0196e7e0-3c20-7000-8000-000000000066",
-          serving_generation: 1,
-          source: {
-            ...parcels.source,
-            martin_source_id: "anchors-0196e7e0-3c20-7000-8000-000000000066",
-            tiles_url_template:
-              "https://tiles.example.com/anchors-0196e7e0-3c20-7000-8000-000000000066/{z}/{x}/{y}",
-            pmtiles_object_key:
-              "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000066/anchors-0196e7e0-3c20-7000-8000-000000000066.pmtiles",
-          },
-          layers: {
-            anchors: {
-              ...parcelLayer,
-              source_layer: "anchors",
-            },
-          },
-        },
-      },
-    });
-    // The Catalog publishes a unit before a web release knows it. It is
-    // never registered, and the units this client owns keep refreshing.
-    const added: string[] = [];
-    expect(
-      refreshFoundationVectorSources(
-        { getSource: () => undefined, addSource: (id) => void added.push(id) },
-        previous,
-        unknown,
-      ),
-    ).toEqual([]);
-    expect(added).toEqual([]);
-  });
-
-  it("requires static Martin source ids to match the immutable release filename", () => {
-    const served = staticManifest(null);
-    expect(() => validateFoundationVectorManifest(served)).not.toThrow();
-
-    const parcels = served.publication_units.parcels;
-    if (!parcels) throw new Error("test manifest must contain parcels");
-    const drifted = {
-      ...served,
-      publication_units: {
-        parcels: { ...parcels, source: { ...parcels.source, martin_source_id: "parcels" } },
-      },
-    };
-    expect(() => validateFoundationVectorManifest(drifted)).toThrow(
-      /static Martin source identity/,
-    );
+it("points every zoom band of a layer drawn anew at its new tiles, and touches no other", () => {
+  const moved = new Map<string, string[]>();
+  const known = ["parcels", "parcels@z11", "complex"];
+  const map = {
+    getSource: (id: string) =>
+      known.includes(id) ? { setTiles: (tiles: string[]) => void moved.set(id, tiles) } : undefined,
+  };
+  const before = { parcels: at("a"), complex: at("c") };
+  refreshFoundationVectorSources(map, before, before);
+  expect(moved.size).toBe(0);
+  // `zoning` was not on the map when it opened: it comes with the next one.
+  refreshFoundationVectorSources(map, before, { ...before, parcels: at("b"), zoning: at("z") });
+  expect(Object.fromEntries(moved)).toEqual({
+    parcels: [at("b").tiles],
+    "parcels@z11": [at("b").tiles],
   });
 });

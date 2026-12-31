@@ -9,141 +9,47 @@ import {
   foundationVectorOutlineLayerId,
   foundationVectorUnitLayerIds,
   foundationVectorZoomBands,
-  registerFoundationVectorRuntimeUnit,
+  registerFoundationVectorUnit,
 } from "@/lib/map/foundation-vector-fill-layers";
-import {
-  FOUNDATION_VECTOR_LAYER_REGISTRY,
-  validateFoundationVectorManifest,
-} from "@/lib/map/foundation-vector-layer-registry";
 import {
   registerComplexClick,
   registerParcelClick,
   setupPolygonLayers,
 } from "@/lib/map/listing-map-runtime";
 import { LISTING_POINT_TOUCH_LAYER_ID } from "@/lib/map/listing-points";
-import {
-  parseVectorTileRuntimeManifest,
-  type VectorTileRuntimeManifest,
-} from "@/lib/map/vector-tile-manifest";
+import type { TileLayer } from "@/lib/map/tile-layers";
 
-const MARTIN_BASE = "http://127.0.0.1:3110";
+const PLACES = "https://api.example.test/v1/maps/map_places/one/{z}/{x}/{y}";
 
-/**
- * The `complex` unit as the runtime manifest publishes it:
- * `feature_id_property` is `complex_id`, the tiles are cut over z6..16 and drawn to z22.
- */
-function complexUnit() {
-  return {
-    data_revision: "0196e7e0-3c20-7000-8000-000000000071",
-    serving_generation: 1,
-    active_release_id: "0196e7e0-3c20-7000-8000-000000000072",
-    canonical_iceberg_snapshot_id: "841361364657368625",
-    source: {
-      kind: "static_pmtiles",
-      martin_source_id: "complex-0196e7e0-3c20-7000-8000-000000000072",
-      tiles_url_template: `${MARTIN_BASE}/complex-0196e7e0-3c20-7000-8000-000000000072/{z}/{x}/{y}`,
-      pmtiles_object_key:
-        "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000072/complex-0196e7e0-3c20-7000-8000-000000000072.pmtiles",
-      pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
-      pmtiles_sha256: "a".repeat(64),
-      pmtiles_bytes: 123,
-    },
-    layers: {
-      complex: {
-        source_layer: "complex",
-        feature_id_property: "complex_id",
-        tile_min_zoom: 6,
-        tile_max_zoom: 16,
-        render_min_zoom: 6,
-        render_max_zoom: 22,
-        feature_filter_properties: { official_complex_code: "official_complex_code" },
-      },
-    },
-    lineage: {
-      source_record_id: "0196e7e0-3c20-7000-8000-000000000074",
-      source_file_asset_ids: ["0196e7e0-3c20-7000-8000-000000000075"],
-    },
-  };
-}
+const layer = (
+  tiles: string,
+  feature_id_property: string,
+  tile_min_zoom: number,
+  tile_max_zoom: number,
+): TileLayer => ({
+  tiles,
+  feature_id_property,
+  tile_min_zoom,
+  tile_max_zoom,
+  render_min_zoom: tile_min_zoom,
+  render_max_zoom: 22,
+  feature_filter_properties: {},
+});
 
-function parcelsUnit() {
-  return {
-    data_revision: "0196e7e0-3c20-7000-8000-000000000061",
-    serving_generation: 1,
-    active_release_id: "0196e7e0-3c20-7000-8000-000000000062",
-    canonical_iceberg_snapshot_id: "70000000000000001",
-    source: {
-      kind: "static_pmtiles",
-      martin_source_id: "parcels-0196e7e0-3c20-7000-8000-000000000062",
-      tiles_url_template: `${MARTIN_BASE}/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}`,
-      pmtiles_object_key:
-        "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000062/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
-      pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
-      pmtiles_sha256: "a".repeat(64),
-      pmtiles_bytes: 123,
-    },
-    layers: {
-      parcels: {
-        source_layer: "parcels",
-        feature_id_property: "pnu",
-        tile_min_zoom: 14,
-        tile_max_zoom: 16,
-        render_min_zoom: 14,
-        render_max_zoom: 22,
-        feature_filter_properties: { pnu: "pnu" },
-      },
-    },
-    lineage: {
-      source_record_id: "0196e7e0-3c20-7000-8000-000000000064",
-      source_file_asset_ids: ["0196e7e0-3c20-7000-8000-000000000065"],
-    },
-  };
-}
-
-/** The `zoning` unit as a static PMTiles bake: cut z10..14, drawn to z22. */
-function zoningUnit() {
-  const release = "0196e7e0-3c20-7000-8000-000000000082";
-  return {
-    data_revision: "0196e7e0-3c20-7000-8000-000000000081",
-    serving_generation: 1,
-    active_release_id: release,
-    canonical_iceberg_snapshot_id: "841361364657368626",
-    source: {
-      kind: "static_pmtiles",
-      martin_source_id: `zoning-${release}`,
-      tiles_url_template: `https://tiles.example.com/zoning-${release}/{z}/{x}/{y}`,
-      pmtiles_object_key: `gold/vector-tiles/releases/${release}/zoning-${release}.pmtiles`,
-      pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000083",
-      pmtiles_sha256: "b".repeat(64),
-      pmtiles_bytes: 123,
-    },
-    layers: {
-      zoning: {
-        source_layer: "zoning",
-        feature_id_property: "zone_id",
-        tile_min_zoom: 10,
-        tile_max_zoom: 14,
-        render_min_zoom: 10,
-        render_max_zoom: 22,
-        feature_filter_properties: { layer_code: "layer_code" },
-      },
-    },
-    lineage: {
-      source_record_id: "0196e7e0-3c20-7000-8000-000000000084",
-      source_file_asset_ids: ["0196e7e0-3c20-7000-8000-000000000085"],
-    },
-  };
-}
-
-function runtimeManifest(units: Record<string, unknown>): VectorTileRuntimeManifest {
-  return parseVectorTileRuntimeManifest({
-    schema_version: 2,
-    current_version: "0196e7e0-3c20-7000-8000-000000000052",
-    manifest_generation: 1,
-    published_at: "2026-07-24T00:00:00Z",
-    publication_units: units,
-  });
-}
+/** The layers with the zooms the platform cuts them at. */
+const complex = layer(PLACES, "complex_id", 6, 16);
+const parcels = layer(
+  "https://api.example.test/v1/maps/map_parcels/two/{z}/{x}/{y}",
+  "pnu",
+  14,
+  16,
+);
+const zoning = layer(
+  "https://api.example.test/v1/maps/map_zoning/three/{z}/{x}/{y}",
+  "zone_id",
+  10,
+  14,
+);
 
 type AddedLayer = { layer: Record<string, unknown>; beforeId?: string };
 
@@ -170,13 +76,9 @@ function fakeMapbox(existingLayerIds: string[] = []) {
 }
 
 describe("Foundation vector fill layers", () => {
-  it("draws the industrial-complex boundary from the unit the promotion published", () => {
+  it("draws the industrial-complex boundary", () => {
     const mb = fakeMapbox();
-    const registered = registerFoundationVectorRuntimeUnit(
-      mb,
-      runtimeManifest({ complex: complexUnit() }),
-      "complex",
-    );
+    const registered = registerFoundationVectorUnit(mb, { complex }, "complex");
 
     expect(registered).toEqual([
       "complex-fill",
@@ -192,11 +94,11 @@ describe("Foundation vector fill layers", () => {
       "complex@z11-outline",
       "complex@z11-opened",
     ]);
-    // The top band stops at the zoom Martin stops cutting at, so nothing ever requests a tile
+    // The top band stops at the last zoom there are tiles of, so nothing ever requests a tile
     // outside 6..16; its layers are drawn past it from the overzoomed z16 tile.
     expect(mb.sources.get("complex")).toEqual({
       type: "vector",
-      tiles: [`${MARTIN_BASE}/complex-0196e7e0-3c20-7000-8000-000000000072/{z}/{x}/{y}`],
+      tiles: [PLACES],
       minzoom: 14,
       maxzoom: 16,
       promoteId: "complex_id",
@@ -213,7 +115,6 @@ describe("Foundation vector fill layers", () => {
       "source-layer": "complex",
       minzoom: 14,
       maxzoom: 22,
-      promoteId: "complex_id",
       paint: {
         "fill-color": MAP_LAYER_COLORS.complex.fill,
         "fill-outline-color": MAP_LAYER_COLORS.complex.outline,
@@ -227,8 +128,7 @@ describe("Foundation vector fill layers", () => {
   });
 
   it("keeps the complex fill lighter than the parcel fill it is context for", () => {
-    const complex = FOUNDATION_VECTOR_FILL_STYLES.complex;
-    const parcels = FOUNDATION_VECTOR_FILL_STYLES.parcels;
+    const { complex, parcels } = FOUNDATION_VECTOR_FILL_STYLES;
     if (!complex || !parcels) throw new Error("both units must be styled");
     expect(complex.fillOpacity).toBeLessThan(parcels.fillOpacity);
   });
@@ -236,49 +136,19 @@ describe("Foundation vector fill layers", () => {
   it("inserts the complex layers under the lowest layer that must stay above them", () => {
     for (const above of [foundationVectorFillLayerId("parcels"), LISTING_POINT_TOUCH_LAYER_ID]) {
       const mb = fakeMapbox([above]);
-      registerFoundationVectorRuntimeUnit(
-        mb,
-        runtimeManifest({ complex: complexUnit() }),
-        "complex",
-      );
+      registerFoundationVectorUnit(mb, { complex }, "complex");
       expect(mb.entry(foundationVectorFillLayerId("complex"))?.beforeId).toBe(above);
       expect(mb.entry(foundationVectorOutlineLayerId("complex"))?.beforeId).toBe(above);
     }
   });
 
-  it("registers nothing for a unit the manifest does not carry", () => {
+  it("registers nothing for a unit that was not drawn yet", () => {
     const mb = fakeMapbox();
-    const registered = registerFoundationVectorRuntimeUnit(
-      mb,
-      runtimeManifest({ parcels: parcelsUnit() }),
-      "complex",
-    );
+    const registered = registerFoundationVectorUnit(mb, { parcels }, "complex");
 
     expect(registered).toEqual([]);
     expect(mb.sources.size).toBe(0);
     expect(mb.added).toEqual([]);
-  });
-
-  it("refuses a manifest whose complex layer keys features on something else", () => {
-    const unit = complexUnit();
-    const drifted = runtimeManifest({
-      complex: {
-        ...unit,
-        layers: {
-          complex: { ...unit.layers.complex, feature_id_property: "official_complex_code" },
-        },
-      },
-    });
-
-    expect(() => registerFoundationVectorRuntimeUnit(fakeMapbox(), drifted, "complex")).toThrow(
-      /contract drift/,
-    );
-  });
-
-  it("styles every unit the registry registers", () => {
-    for (const unitName of Object.keys(FOUNDATION_VECTOR_LAYER_REGISTRY)) {
-      expect(FOUNDATION_VECTOR_FILL_STYLES[unitName]).toBeDefined();
-    }
   });
 });
 
@@ -288,7 +158,7 @@ describe("Foundation polygon layer setup", () => {
     setupPolygonLayers(
       mb,
       () => undefined,
-      runtimeManifest({ parcels: parcelsUnit(), complex: complexUnit() }),
+      { parcels, complex },
       () => undefined,
     );
 
@@ -321,7 +191,7 @@ describe("Foundation polygon layer setup", () => {
     setupPolygonLayers(
       mb,
       () => undefined,
-      runtimeManifest({ parcels: parcelsUnit(), complex: complexUnit(), zoning: zoningUnit() }),
+      { parcels, complex, zoning },
       () => undefined,
     );
 
@@ -354,14 +224,17 @@ describe("Foundation polygon layer setup", () => {
       "source-layer": "zoning",
       minzoom: 12,
       maxzoom: 22,
-      promoteId: "zone_id",
       filter: emptyFilter,
     });
     expect(mb.layer("zoning-outline")).toMatchObject({ type: "line", filter: emptyFilter });
     // Off, and so none of its tiles is fetched.
     for (const id of ["zoning-fill", "zoning-outline", "zoning@z10-fill", "zoning@z10-outline"])
       expect(mb.layer(id)).toMatchObject({ layout: { visibility: "none" } });
-    expect(mb.sources.get("zoning")).toMatchObject({ minzoom: 12, maxzoom: 14 });
+    expect(mb.sources.get("zoning")).toMatchObject({
+      minzoom: 12,
+      maxzoom: 14,
+      promoteId: "zone_id",
+    });
     expect(mb.layer("zoning@z10-outline")).toMatchObject({
       minzoom: 10,
       maxzoom: 12,
@@ -369,20 +242,20 @@ describe("Foundation polygon layer setup", () => {
     });
   });
 
-  it("leaves the rest of the map intact when nothing has promoted the complex unit", () => {
+  it("leaves the rest of the map intact when the complexes were not drawn yet", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const mb = fakeMapbox();
     try {
       setupPolygonLayers(
         mb,
         () => undefined,
-        runtimeManifest({ parcels: parcelsUnit() }),
+        { parcels },
         () => undefined,
       );
 
       expect(mb.layerIds()).toEqual(["parcels-fill", "parcels-opened"]);
       expect(mb.sources.has("complex")).toBe(false);
-      // Silence is what makes "not promoted yet" indistinguishable from "registration threw".
+      // Silence is what makes "not drawn yet" indistinguishable from "registration threw".
       expect(info.mock.calls.map(([, payload]) => String(payload))).toContainEqual(
         expect.stringContaining('"unit":"complex"'),
       );
@@ -391,33 +264,14 @@ describe("Foundation polygon layer setup", () => {
     }
   });
 
-  // The Catalog publishes the PNU anchor units before a web release knows them: rejecting
-  // the whole manifest for them took parcels, admin and complex off the map with it.
-  it("skips a unit this client does not own and draws the units it does", () => {
+  it("skips a layer this client does not know and draws those it does", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const mb = fakeMapbox();
-    const unowned = runtimeManifest({
-      parcels: parcelsUnit(),
-      complex: complexUnit(),
-      anchors: {
-        ...parcelsUnit(),
-        active_release_id: "0196e7e0-3c20-7000-8000-000000000066",
-        source: {
-          ...parcelsUnit().source,
-          martin_source_id: "anchors-0196e7e0-3c20-7000-8000-000000000066",
-          tiles_url_template: `${MARTIN_BASE}/anchors-0196e7e0-3c20-7000-8000-000000000066/{z}/{x}/{y}`,
-          pmtiles_object_key:
-            "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000066/anchors-0196e7e0-3c20-7000-8000-000000000066.pmtiles",
-        },
-        layers: { anchors: { ...parcelsUnit().layers.parcels, source_layer: "anchors" } },
-      },
-    });
     try {
-      expect(() => validateFoundationVectorManifest(unowned)).not.toThrow();
       setupPolygonLayers(
         mb,
         () => undefined,
-        unowned,
+        { parcels, complex, anchors: parcels },
         () => undefined,
       );
 
@@ -425,35 +279,6 @@ describe("Foundation polygon layer setup", () => {
       expect(mb.sources.has("complex")).toBe(true);
       expect(mb.sources.has("anchors")).toBe(false);
     } finally {
-      info.mockRestore();
-    }
-  });
-
-  it("registers no runtime unit at all when a unit it owns drifted", () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
-    const mb = fakeMapbox();
-    const parcels = parcelsUnit();
-    const drifted = runtimeManifest({
-      parcels: {
-        ...parcels,
-        layers: { parcel_polygons: { ...parcels.layers.parcels } },
-      },
-      complex: complexUnit(),
-    });
-    try {
-      setupPolygonLayers(
-        mb,
-        () => undefined,
-        drifted,
-        () => undefined,
-      );
-
-      expect(mb.added).toEqual([]);
-      expect(mb.sources.size).toBe(0);
-      expect(error).toHaveBeenCalled();
-    } finally {
-      error.mockRestore();
       info.mockRestore();
     }
   });
@@ -656,7 +481,7 @@ describe("zoom bands", () => {
 
   it("opens the complex panel from a click on any band", () => {
     const mb = fakeMapbox();
-    registerFoundationVectorRuntimeUnit(mb, runtimeManifest({ complex: complexUnit() }), "complex");
+    registerFoundationVectorUnit(mb, { complex }, "complex");
     const clicks: string[] = [];
     registerComplexClick(
       { ...mb, on: (_e: string, layerId: string) => clicks.push(layerId) },

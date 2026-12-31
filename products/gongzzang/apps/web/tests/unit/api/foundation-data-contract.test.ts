@@ -9,12 +9,12 @@ const webRoot = resolve(__dirname, "../../..");
 // exactly what it produces.
 const snapshot = resolve(
   webRoot,
-  "../../../../platforms/foundation-platform/generated/openapi/catalog.v1.json",
+  "../../../../platforms/foundation-platform/generated/openapi/data.v1.json",
 );
-const generated = resolve(webRoot, "lib/api/foundation-catalog.generated.ts");
+const generated = resolve(webRoot, "lib/api/foundation-data.generated.ts");
 const normalize = (text: string) => text.replaceAll("\r\n", "\n").trim();
 
-describe("Foundation Catalog contract types", () => {
+describe("Foundation data API types", () => {
   it("are what the provider's OpenAPI document generates", async () => {
     const expected = normalize(
       astToString(await openapiTS(JSON.parse(readFileSync(snapshot, "utf8")))),
@@ -23,7 +23,7 @@ describe("Foundation Catalog contract types", () => {
     const current = normalize(readFileSync(generated, "utf8"));
     expect(
       current.endsWith(expected),
-      "lib/api/foundation-catalog.generated.ts is stale: run `pnpm api:generate` and commit it",
+      "lib/api/foundation-data.generated.ts is stale: run `pnpm api:generate` and commit it",
     ).toBe(true);
   });
 });

@@ -10,10 +10,6 @@ import { API, AUTH_PATH_PREFIX, INVITE_PATH_PREFIX, ROUTES } from "@/lib/routes"
 import { members } from "@/lib/session/members";
 import { HERE_HEADER, sanitizeReturnTo } from "@/lib/url";
 
-// foundation-platform manifest 채택 후 — 우리 origin 의 PMTiles/SW prefix
-// 모두 폐기. 클라가 foundation-platform manifest 를 읽고, 표준 mapbox-gl `type:"vector"`
-// source 의 tile URL 은 manifest.tiles_url_template 이 결정한다.
-//
 // `/fonts` — Pretendard variable subset CSS + woff2 정적 자산 (모든 페이지에 필요).
 // The metadata files Next serves (app/robots.ts, sitemap.ts, opengraph-image.png): search engines and link previews
 // read them without a session.

@@ -1,20 +1,13 @@
 import { LISTING_OPENED_COLOR, MAP_LAYER_COLORS } from "@/lib/map/colors";
-import {
-  buildFoundationVectorSource,
-  FOUNDATION_VECTOR_LAYER_REGISTRY,
-} from "@/lib/map/foundation-vector-layer-registry";
 import { LISTING_POINT_TOUCH_LAYER_ID } from "@/lib/map/listing-points";
-import type { VectorTileRuntimeManifest, VectorTileSource } from "@/lib/map/vector-tile-manifest";
+import type { TileLayers } from "@/lib/map/tile-layers";
 import { zoningColorExpression, zoningLayerFilter } from "@/lib/map/zoning-families";
 
 /**
  * How one Foundation polygon unit is painted, and where it sits in the stack.
  *
- * The registry next door owns the unit's *identity* — what the server must call it — and this owns
- * what the client draws for it. Every Foundation polygon unit reaches the map through
- * {@link registerFoundationVectorFillLayers}, so the opacity a unit is drawn at has one answer here
- * rather than one per call site: `parcels`, `admin` and `complex` each arrive over both a v2 runtime
- * manifest and a v1 static manifest, which is six registrations and was six chances to disagree.
+ * A unit is a layer of the platform's tiles, by the name it has there. Every one reaches the map through
+ * {@link registerFoundationVectorFillLayers}, so the opacity it is drawn at has one answer here.
  */
 export type FoundationVectorFillStyle = {
   /** A colour, or a Mapbox expression for a unit whose features differ in kind (`zoning`). */
@@ -222,14 +215,18 @@ export type FoundationVectorLayerBridge = {
   getLayer?: (id: string) => unknown;
 };
 
-/** One already-resolved vector source plus the render window the manifest declared for it. */
+/** One vector source and the zooms its layers are drawn at. */
 export type FoundationVectorFillRegistration = {
   sourceId: string;
-  source: VectorTileSource;
-  sourceLayer: string;
+  source: {
+    type: "vector";
+    tiles: [string];
+    minzoom: number;
+    maxzoom: number;
+    promoteId: string;
+  };
   minzoom: number;
   maxzoom: number;
-  promoteId?: string;
   /** The zoom band this registration draws; absent is the unit's own (top) layers. */
   cell?: number | null;
 };
@@ -240,8 +237,7 @@ export type FoundationVectorFillRegistration = {
  * Returns an empty array when the source is already registered, so a caller can tell a fresh
  * registration from a repeat one without asking the map again.
  *
- * @throws when the unit has no style, which is what a unit added to the registry and nowhere else
- * looks like.
+ * @throws when the unit has no style.
  */
 export function registerFoundationVectorFillLayers(
   mb: FoundationVectorLayerBridge,
@@ -256,7 +252,7 @@ export function registerFoundationVectorFillLayers(
   const beforeId = resolveInsertBeforeId(mb, style.insertBelowLayerIds);
   const shared = {
     source: registration.sourceId,
-    "source-layer": registration.sourceLayer,
+    "source-layer": unitName,
     minzoom: registration.minzoom,
     maxzoom: registration.maxzoom,
     ...(style.filter ? { filter: style.filter } : {}),
@@ -274,7 +270,6 @@ export function registerFoundationVectorFillLayers(
       "fill-outline-color": style.outlineColor,
     },
   };
-  if (registration.promoteId) fillLayer.promoteId = registration.promoteId;
   mb.addLayer(fillLayer, beforeId);
   const layerIds = [fillLayerId];
 
@@ -333,46 +328,36 @@ export function markOpened(
 }
 
 /**
- * Registers one v2 runtime unit, reading its source identity from the registry and its render
- * window from the manifest, as one source and layer pair per zoom band
- * ({@link foundationVectorZoomBands}). The top band goes first and keeps the unit's ids; the lower
- * bands are inserted above it, so the unit's own fill stays the lowest of its layers and a unit
- * inserted below it lands below every band.
+ * Registers one unit as one source and layer pair per zoom band ({@link foundationVectorZoomBands}). The top band goes
+ * first and keeps the unit's ids; the lower bands are inserted above it, so the unit's own fill stays the lowest of its
+ * layers and a unit inserted below it lands below every band.
  *
- * Returns an empty array when the manifest carries no such unit, which is the normal state of an
- * environment where the unit has not been promoted yet.
- *
- * @throws when the unit is unregistered, when the manifest's unit is missing the layer the registry
- * names, or when {@link buildFoundationVectorSource} finds the manifest disagreeing with the
- * registry.
+ * Returns an empty array when the platform has not drawn the unit yet.
  */
-export function registerFoundationVectorRuntimeUnit(
+export function registerFoundationVectorUnit(
   mb: FoundationVectorLayerBridge,
-  manifest: VectorTileRuntimeManifest,
+  layers: TileLayers,
   unitName: string,
 ): string[] {
-  const definition = FOUNDATION_VECTOR_LAYER_REGISTRY[unitName];
-  if (!definition) throw new Error(`unregistered Foundation vector layer: ${unitName}`);
-  const unit = manifest.publication_units[unitName];
-  if (!unit) return [];
-  const layer = unit.layers[definition.layerName];
-  if (!layer) {
-    throw new Error(`v2 ${unitName} unit is missing the ${definition.layerName} layer`);
-  }
-  const source = buildFoundationVectorSource(manifest, unitName, definition.layerName);
+  const layer = layers[unitName];
+  if (!layer) return [];
   const bands = foundationVectorZoomBands(layer);
   const top = bands.at(-1);
   const ordered = top ? [top, ...bands.slice(0, -1)] : [];
   return ordered.flatMap((band) =>
     registerFoundationVectorFillLayers(mb, unitName, {
-      sourceId: foundationVectorBandSourceId(definition.sourceId, band.cell),
+      sourceId: foundationVectorBandSourceId(unitName, band.cell),
       // Each band requests only its own tile zooms, so no tile is fetched twice; the top band ends
-      // at `tile_max_zoom`, the range Martin cuts, and its layers draw that tile overzoomed.
-      source: { ...source, minzoom: band.tileMinZoom, maxzoom: band.tileMaxZoom },
-      sourceLayer: layer.source_layer,
+      // at `tile_max_zoom`, the last there is, and its layers draw that tile overzoomed.
+      source: {
+        type: "vector",
+        tiles: [layer.tiles],
+        minzoom: band.tileMinZoom,
+        maxzoom: band.tileMaxZoom,
+        promoteId: layer.feature_id_property,
+      },
       minzoom: band.renderMinZoom,
       maxzoom: band.renderMaxZoom,
-      promoteId: layer.feature_id_property,
       cell: band.cell,
     }),
   );

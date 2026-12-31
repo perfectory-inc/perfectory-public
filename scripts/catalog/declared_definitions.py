@@ -763,8 +763,7 @@ def catalog_filters(section, platform_root):
 
 def platform_hosts(documents, front_door, aws):
     """The hostnames a product reads (PLATFORM_HOSTS): `public` by gateway, `origin` by the gateway a front door
-    stands before, `serving`, whether the data API's task runs,
-    and `vector_tile_runtime_manifest`, the URL of the runtime manifest the tile gateway serves. A gateway is a top-level block of the connection contract
+    stands before, and `serving`, whether the data API's task runs. A gateway is a top-level block of the connection contract
     or `by_pnu_lanes.<lane>`, named as cdn-front-door.contract.json names them; `api_edge` is the API platform's edge
     Worker (the platform contract's api_edge)."""
     r2 = documents[R2]
@@ -782,8 +781,6 @@ def platform_hosts(documents, front_door, aws):
                               if "gateway" in door and "origin_hostname" in door)),
         # Whether the data API's task runs, so a product hides what it serves until it does.
         "serving": {"data_api": runs(aws.get("data_api", {}).get("service", {}))},
-        "vector_tile_runtime_manifest": "https://{}{}".format(
-            r2["vector_tile_gateway"]["public_hostname"], r2["vector_tile_gateway"]["runtime_manifest"]["path"]),
     }
 
 

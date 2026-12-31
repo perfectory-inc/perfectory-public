@@ -1,56 +1,25 @@
 import { foundationVectorBandSourceIds } from "@/lib/map/foundation-vector-fill-layers";
-import {
-  buildFoundationVectorSource,
-  FOUNDATION_VECTOR_LAYER_REGISTRY,
-  validateFoundationVectorManifest,
-} from "@/lib/map/foundation-vector-layer-registry";
-import type { VectorTileRuntimeManifest } from "@/lib/map/vector-tile-manifest";
+import type { TileLayers } from "@/lib/map/tile-layers";
 
-type MutableVectorSource = { setTiles?: (tiles: string[]) => void };
 type RefreshMapboxBridge = {
-  getSource?: (id: string) => MutableVectorSource | undefined;
-  addSource?: (id: string, source: Record<string, unknown>) => void;
+  getSource?: (id: string) => { setTiles?: (tiles: string[]) => void } | undefined;
 };
 
 /**
- * Retargets only units whose serving generation or tile URL changed. The source id remains stable for
- * dynamic PostGIS; static sources are immutable URLs, and a new patch over the same static release
- * keeps its serving generation and moves its URL to the patch (`/p<N>/`). Unfolded admin edits are not a tile source: they
- * arrive through the separate map edit overlay (`map-edit-overlay.ts`).
+ * Points the sources of the layers that were drawn anew at their new tiles. Unfolded admin edits are not a tile source:
+ * they arrive through the separate map edit overlay (`map-edit-overlay.ts`).
  */
 export function refreshFoundationVectorSources(
   mapbox: RefreshMapboxBridge,
-  previous: VectorTileRuntimeManifest,
-  next: VectorTileRuntimeManifest,
-): string[] {
-  validateFoundationVectorManifest(next);
-  const changed: string[] = [];
-  for (const [unitName, definition] of Object.entries(FOUNDATION_VECTOR_LAYER_REGISTRY)) {
-    const before = previous.publication_units[unitName];
-    const after = next.publication_units[unitName];
-    if (
-      !after ||
-      !before ||
-      (after.serving_generation === before.serving_generation &&
-        after.source.tiles_url_template === before.source.tiles_url_template)
-    ) {
-      continue;
-    }
-    const source = mapbox.getSource?.(definition.sourceId);
-    const nextSource = buildFoundationVectorSource(next, unitName, definition.layerName);
-    if (source?.setTiles) {
-      // Every zoom band of the unit reads the same release.
-      for (const bandSourceId of foundationVectorBandSourceIds(definition.sourceId)) {
-        mapbox.getSource?.(bandSourceId)?.setTiles?.(nextSource.tiles);
-      }
-    } else if (mapbox.addSource && !source) {
-      mapbox.addSource(definition.sourceId, nextSource);
-    } else {
-      throw new Error(`Mapbox source cannot be retargeted: ${definition.sourceId}`);
-    }
-    changed.push(unitName);
+  previous: TileLayers,
+  next: TileLayers,
+): void {
+  for (const [name, { tiles }] of Object.entries(next)) {
+    if (!previous[name] || previous[name].tiles === tiles) continue;
+    // Every zoom band of the layer reads the same tiles.
+    for (const id of foundationVectorBandSourceIds(name))
+      mapbox.getSource?.(id)?.setTiles?.([tiles]);
   }
-  return changed;
 }
 
 /**
@@ -59,7 +28,7 @@ export function refreshFoundationVectorSources(
  *
  * Generic over what is polled so the map edit overlay reuses the same loop instead of a second copy.
  */
-export function startFoundationVectorManifestPolling<T = VectorTileRuntimeManifest>(options: {
+export function startFoundationVectorManifestPolling<T>(options: {
   fetchManifest: (
     signal: AbortSignal,
     previous?: T,

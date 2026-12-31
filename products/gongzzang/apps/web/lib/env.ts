@@ -73,9 +73,6 @@ const requiredZitadelIdentifier = z
     message: "must be configured explicitly in production",
   });
 
-// Outside production a manifest of this machine is taken over http.
-const publicUrl = isProduction ? requiredProductionPublicUrl : requiredUrl;
-
 const serviceUrl = requiredUrl
   .default(`https://${platformHosts.public.api_edge}`)
   .transform(asBase);
@@ -84,7 +81,6 @@ const serviceUrl = requiredUrl
  * What the server runs on, checked once as it starts. Never read from browser code, which has `public-env.ts`.
  */
 const ServerEnvSchema = z.object({
-  NEXT_PUBLIC_TILES_MANIFEST_URL: publicUrl.optional(),
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: requiredProductionPublicUrl,
   NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: requiredProductionPublicUrl,
   NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: requiredProductionPublicUrl,

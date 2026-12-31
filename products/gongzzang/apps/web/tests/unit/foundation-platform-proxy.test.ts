@@ -11,10 +11,6 @@ vi.mock("@perfectory/web-session", async (original) =>
   (await import("../web-session")).mocked(original),
 );
 
-vi.mock("@/lib/map/vector-tile-manifest", () => ({
-  resolveVectorTileAllowedOrigins: () => ["https://foundation-platform.example.com"],
-}));
-
 const { proxy } = await import("@/proxy");
 const { checkRate } = await import("@/lib/ratelimit");
 const checkRateMock = vi.mocked(checkRate);
@@ -61,21 +57,6 @@ describe("proxy public map access", () => {
 
       expect(res.status, path).toBe(307);
       expect(new URL(res.headers.get("location") ?? "").pathname, path).toBe("/login");
-    }
-  });
-
-  it("allows foundation-platform vector tile manifest origin in production CSP", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    try {
-      const req = new NextRequest("http://localhost:3000/login");
-
-      const res = await proxy(req);
-
-      expect(res.headers.get("content-security-policy")).toContain(
-        "https://foundation-platform.example.com",
-      );
-    } finally {
-      vi.unstubAllEnvs();
     }
   });
 

@@ -42,6 +42,7 @@
       "pnpm-workspace.yaml",
       "pnpm-lock.yaml",
       "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+      "platforms/foundation-platform/generated/openapi/data.v1.json",
       "platforms/foundation-platform/generated/openapi/listing.v1.json",
       "platforms/foundation-platform/config/r2-connections.contract.json",
       "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",

@@ -12,11 +12,6 @@
       "purpose": "catalog published API consumption"
     },
     {
-      "kind": "runtime_vector_tile_manifest",
-      "direction": "gongzzang_to_foundation_platform",
-      "purpose": "public and reference map layer discovery"
-    },
-    {
       "kind": "lakehouse_registry_registration",
       "direction": "gongzzang_to_foundation_platform",
       "purpose": "Gongzzang-owned governed lakehouse artifact registration after verified writes"

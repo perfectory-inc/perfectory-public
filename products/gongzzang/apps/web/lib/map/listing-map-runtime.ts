@@ -5,9 +5,8 @@ import {
   COMPLEX_CLICK_YIELDS_TO_UNITS,
   foundationVectorFillLayerId,
   foundationVectorUnitLayerIds,
-  registerFoundationVectorRuntimeUnit,
+  registerFoundationVectorUnit,
 } from "@/lib/map/foundation-vector-fill-layers";
-import { validateFoundationVectorManifest } from "@/lib/map/foundation-vector-layer-registry";
 import {
   refreshFoundationVectorSources,
   startFoundationVectorManifestPolling,
@@ -25,10 +24,7 @@ import {
   mapEditOverlayFillLayerId,
   registerMapEditOverlayLayers,
 } from "@/lib/map/map-edit-overlay";
-import {
-  fetchVectorTileRuntimeManifest,
-  type VectorTileRuntimeManifest,
-} from "@/lib/map/vector-tile-manifest";
+import { fetchTileLayers, type TileLayers } from "@/lib/map/tile-layers";
 import { env } from "@/lib/public-env";
 
 export type MapboxGLLike = {
@@ -81,7 +77,7 @@ export async function setupMapboxRuntime(
 ): Promise<void> {
   cleanups.push(dropDrags(map.getElement()));
   // Read while the map gets ready, not after it: on a slow line that is a second more without our layers.
-  const manifestRead = loadFoundationPlatformVectorTileRuntimeManifest();
+  const layersRead = readTileLayers();
   const mb = await waitForMapbox(map, isCancelled);
   if (isCancelled()) return;
   if (process.env.NODE_ENV !== "production") {
@@ -92,9 +88,8 @@ export async function setupMapboxRuntime(
   if (isCancelled()) return;
   cleanups.push(letMapRest(mb));
 
-  // The runtime manifest (v2) is the one answer to what the map draws.
-  const runtimeManifest = await manifestRead;
-  setupPolygonLayers(mb, onParcelClick, runtimeManifest, onComplexClick);
+  const layers = await layersRead;
+  setupPolygonLayers(mb, onParcelClick, layers, onComplexClick);
   // The listing map draws the dots themselves (lib/map/use-listing-map.ts).
   registerListingClick(mb, onListingClick);
   pointAtListings(map, mb);
@@ -103,42 +98,25 @@ export async function setupMapboxRuntime(
     const stopMapEditOverlay = startMapEditOverlay(mb, unit);
     if (stopMapEditOverlay) cleanups.push(stopMapEditOverlay);
   }
-  if (runtimeManifest) {
-    let activeRuntimeManifest = runtimeManifest;
-    const stopRuntimeManifestPolling = startFoundationVectorManifestPolling({
-      initialManifest: runtimeManifest,
-      intervalMs: TILE_MANIFEST_POLL_INTERVAL_MS,
+  if (layers) {
+    let drawn = layers;
+    const stopTileLayerPolling = startFoundationVectorManifestPolling({
+      initialManifest: layers,
+      intervalMs: TILE_LAYERS_POLL_INTERVAL_MS,
       startImmediately: false,
-      fetchManifest: async (signal, previous, etag) => {
-        const result = await fetchVectorTileRuntimeManifest(fetch, undefined, {
-          signal,
-          previous,
-          etag,
-        });
-        return { manifest: result.manifest, etag: result.etag };
-      },
+      fetchManifest: async (signal) => ({ manifest: await fetchTileLayers(signal) }),
       onManifest: (next) => {
-        try {
-          refreshFoundationVectorSources(
-            mb as unknown as Parameters<typeof refreshFoundationVectorSources>[0],
-            activeRuntimeManifest,
-            next,
-          );
-          activeRuntimeManifest = next;
-        } catch (error) {
-          logMapLayerFailure("vector-tile-runtime-manifest-refresh", error, {
-            kind: "core",
-            source: "foundation-platform",
-          });
-        }
+        refreshFoundationVectorSources(
+          mb as unknown as Parameters<typeof refreshFoundationVectorSources>[0],
+          drawn,
+          next,
+        );
+        drawn = next;
       },
       onError: (error) =>
-        logMapLayerFailure("vector-tile-runtime-manifest-poll", error, {
-          kind: "core",
-          source: "foundation-platform",
-        }),
+        logMapLayerFailure("tile-layers-poll", error, { kind: "core", source: "platform" }),
     });
-    cleanups.push(stopRuntimeManifestPolling);
+    cleanups.push(stopTileLayerPolling);
   }
   onMapboxReady(mb);
 }
@@ -221,70 +199,43 @@ async function waitForMapboxStyle(mb: MapboxGLLike, isCancelled: () => boolean):
 }
 
 /**
- * Registers every Foundation polygon unit the runtime manifest describes.
+ * Puts the platform's polygons on the map, those of its layers there are.
  *
- * Exported because this is where "which polygons does a manifest put on the map" is decided, and
- * the answers that matter — an unpromoted unit draws nothing and breaks nothing, a unit this client
- * does not own is skipped while the others draw, a drifted owned unit draws none of them — are not
+ * Exported because a layer that was not drawn yet draws nothing and breaks nothing, and that is not
  * observable from {@link setupMapboxRuntime}, which needs a live Naver GL bridge first.
  */
 export function setupPolygonLayers(
   mb: MapboxGLLike,
   onParcelClick: OnPress,
-  runtimeManifest: VectorTileRuntimeManifest | null,
+  layers: TileLayers | null,
   onComplexClick: OnPress,
 ): void {
   if (!hasMapboxLayerApi(mb)) {
     console.warn("[ListingMap] mapbox addSource/addLayer unavailable; polygon layer setup skipped");
     return;
   }
-  const runtime = acceptRuntimeManifest(runtimeManifest);
-  if (!runtime) return;
+  if (!layers) return;
   // `complex` first, so it is the bottom of this repo's stack even before any `beforeId` applies:
   // an industrial complex is the context a listing sits in, and it must never be what a user's
   // click or eye lands on instead of the parcel or the marker.
-  setupComplexLayers(mb, runtime, onComplexClick);
+  setupComplexLayers(mb, layers, onComplexClick);
   // Regulation zones next: above the complex context, under the parcels.
-  setupZoningLayers(mb, runtime);
-  setupParcelLayers(mb, onParcelClick, runtime);
-  setupAdminLayers(mb, runtime);
-}
-
-/**
- * Runs the registry gate once for the whole runtime manifest, and drops the manifest entirely if an
- * owned unit drifted: the gate is a statement about the document, not about one layer.
- */
-function acceptRuntimeManifest(
-  runtimeManifest: VectorTileRuntimeManifest | null,
-): VectorTileRuntimeManifest | null {
-  if (!runtimeManifest) return null;
-  try {
-    validateFoundationVectorManifest(runtimeManifest);
-    return runtimeManifest;
-  } catch (err) {
-    logMapLayerFailure("vector-tile-runtime-manifest", err, {
-      kind: "core",
-      source: "foundation-platform",
-    });
-    return null;
-  }
+  setupZoningLayers(mb, layers);
+  setupParcelLayers(mb, onParcelClick, layers);
+  setupAdminLayers(mb, layers);
 }
 
 function hasMapboxLayerApi(mb: MapboxGLLike): mb is MapboxLayerApi {
   return typeof mb.addSource === "function" && typeof mb.addLayer === "function";
 }
 
-function setupParcelLayers(
-  mb: MapboxLayerApi,
-  onParcelClick: OnPress,
-  runtimeManifest: VectorTileRuntimeManifest,
-): void {
+function setupParcelLayers(mb: MapboxLayerApi, onParcelClick: OnPress, layers: TileLayers): void {
   try {
-    if (!runtimeManifest.publication_units.parcels) {
+    if (!layers.parcels) {
       logMapLayerUnavailable("parcels");
       return;
     }
-    const registered = registerFoundationVectorRuntimeUnit(mb, runtimeManifest, "parcels");
+    const registered = registerFoundationVectorUnit(mb, layers, "parcels");
     if (registered.length > 0) registerParcelClick(mb, onParcelClick);
   } catch (err) {
     logMapLayerFailure("parcels-fill", err, { kind: "core", source: "parcels" });
@@ -311,13 +262,13 @@ export function registerParcelClick(mb: MapboxGLLike, onParcelClick: OnPress): v
 const fillsOf = (mb: MapboxGLLike, unit: string) =>
   new Set([foundationVectorFillLayerId(unit), ...foundationVectorUnitLayerIds(mb, unit, "fill")]);
 
-function setupAdminLayers(mb: MapboxLayerApi, runtimeManifest: VectorTileRuntimeManifest): void {
+function setupAdminLayers(mb: MapboxLayerApi, layers: TileLayers): void {
   try {
-    if (!runtimeManifest.publication_units.admin) {
+    if (!layers.admin) {
       logMapLayerUnavailable("admin");
       return;
     }
-    const registered = registerFoundationVectorRuntimeUnit(mb, runtimeManifest, "admin");
+    const registered = registerFoundationVectorUnit(mb, layers, "admin");
     if (registered.length > 0) registerMapEditOverlayLayers(mb, "admin");
   } catch (err) {
     logMapLayerFailure("admin-fill", err, { kind: "optional", source: "admin" });
@@ -326,15 +277,15 @@ function setupAdminLayers(mb: MapboxLayerApi, runtimeManifest: VectorTileRuntime
 
 /**
  * Draws the 용도지역지구 regulation zones, every family filtered out until its toggle is pressed.
- * An environment that has not promoted the unit draws none and keeps everything else.
+ * Where they were not drawn yet, there are none and everything else is.
  */
-function setupZoningLayers(mb: MapboxLayerApi, runtimeManifest: VectorTileRuntimeManifest): void {
+function setupZoningLayers(mb: MapboxLayerApi, layers: TileLayers): void {
   try {
-    if (!runtimeManifest.publication_units.zoning) {
+    if (!layers.zoning) {
       logMapLayerUnavailable("zoning");
       return;
     }
-    registerFoundationVectorRuntimeUnit(mb, runtimeManifest, "zoning");
+    registerFoundationVectorUnit(mb, layers, "zoning");
   } catch (err) {
     logMapLayerFailure("zoning-fill", err, { kind: "optional", source: "zoning" });
   }
@@ -343,22 +294,16 @@ function setupZoningLayers(mb: MapboxLayerApi, runtimeManifest: VectorTileRuntim
 /**
  * Draws the industrial-complex designation boundaries.
  *
- * A Catalog that has not promoted this unit is a *normal* environment, not a broken one, and the
- * map must come up with everything else intact. That case is a silent no-op by construction, which
- * is precisely how "the promotion never ran" and "the layer registration threw" become
- * indistinguishable from the outside, so it says so.
+ * Without them the map comes up with everything else, and says so: "never drawn" and "the layer
+ * registration threw" look the same from the outside.
  */
-function setupComplexLayers(
-  mb: MapboxLayerApi,
-  runtimeManifest: VectorTileRuntimeManifest,
-  onComplexClick: OnPress,
-): void {
+function setupComplexLayers(mb: MapboxLayerApi, layers: TileLayers, onComplexClick: OnPress): void {
   try {
-    if (!runtimeManifest.publication_units.complex) {
+    if (!layers.complex) {
       logMapLayerUnavailable("complex");
       return;
     }
-    const registered = registerFoundationVectorRuntimeUnit(mb, runtimeManifest, "complex");
+    const registered = registerFoundationVectorUnit(mb, layers, "complex");
     if (registered.length > 0) {
       registerMapEditOverlayLayers(mb, "complex");
       registerComplexClick(mb, onComplexClick);
@@ -399,8 +344,8 @@ export function registerComplexClick(mb: MapboxGLLike, onComplexClick: OnPress):
   }
 }
 
-/** How often an open map looks for new tiles, which are published a few times a day. */
-const TILE_MANIFEST_POLL_INTERVAL_MS = 60_000;
+/** How often an open map looks for new tiles, which are drawn a few times a day. */
+const TILE_LAYERS_POLL_INTERVAL_MS = 60_000;
 
 /** How often customers' maps look for new admin edits (initial value). */
 export const MAP_EDIT_OVERLAY_POLL_INTERVAL_MS = 30_000;
@@ -561,24 +506,17 @@ export function rebuildWhenLost(
   return stop;
 }
 
-async function loadFoundationPlatformVectorTileRuntimeManifest(): Promise<VectorTileRuntimeManifest | null> {
-  return fetchVectorTileRuntimeManifest()
-    .then((result) => result.manifest)
-    .catch((err: unknown) => {
-      logMapLayerFailure("vector-tile-runtime-manifest", err, {
-        kind: "core",
-        source: "foundation-platform",
-      });
-      return null;
-    });
-}
+const readTileLayers = (): Promise<TileLayers | null> =>
+  fetchTileLayers().catch((err: unknown) => {
+    logMapLayerFailure("tile-layers", err, { kind: "core", source: "platform" });
+    return null;
+  });
 
 /**
- * Says that a publication unit had no source to register at all.
+ * Says that the platform has not drawn a layer.
  *
- * Not a failure: an environment that has not promoted a unit is the state every environment starts
- * in. It is logged so that "nothing is published yet" reads differently from "registration threw"
- * and from "the tiles are empty", which otherwise all look the same — a map with no polygons on it.
+ * Not a failure, but logged, so that it reads differently from "registration threw" and from "the
+ * tiles are empty", which otherwise all look the same — a map with no polygons on it.
  */
 function logMapLayerUnavailable(unitName: string): void {
   console.info(
@@ -586,7 +524,7 @@ function logMapLayerUnavailable(unitName: string): void {
     JSON.stringify({
       event: "map_layer_unavailable",
       unit: unitName,
-      reason: "no_publication_unit_or_artifact",
+      reason: "not_drawn_yet",
     }),
   );
 }

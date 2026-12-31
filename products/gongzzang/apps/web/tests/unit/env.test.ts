@@ -26,7 +26,6 @@ describe("env schema (SP6-i extension)", () => {
     }
     delete process.env.DB_POOL_MAX;
     delete process.env.ZITADEL_ORGANIZATION_ID;
-    delete process.env.NEXT_PUBLIC_TILES_MANIFEST_URL;
   });
 
   it("takes the web's pool size from its task, required in production", async () => {
@@ -134,13 +133,6 @@ describe("env schema (SP6-i extension)", () => {
   it("throws on http ZITADEL_REDIRECT_URI in production", async () => {
     setValidProductionEnv();
     process.env.ZITADEL_REDIRECT_URI = "http://gongzzang.test/api/auth/callback";
-
-    await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
-  });
-
-  it("throws on localhost NEXT_PUBLIC_TILES_MANIFEST_URL in production", async () => {
-    setValidProductionEnv();
-    process.env.NEXT_PUBLIC_TILES_MANIFEST_URL = "http://localhost:18082/v1/map/tiles/manifest";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });

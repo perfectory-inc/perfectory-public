@@ -13,8 +13,6 @@ const servedAt = (given: string | undefined, gateway: keyof typeof platformHosts
   (given ?? `https://${platformHosts.public[gateway]}`).replace(/\/+$/, "");
 
 export const env = {
-  // The runtime manifest the map reads; absent, the tile gateway's (lib/map/vector-tile-manifest.ts).
-  NEXT_PUBLIC_TILES_MANIFEST_URL: process.env.NEXT_PUBLIC_TILES_MANIFEST_URL?.trim() || undefined,
   // The R2 edge that serves pre-baked parcel-by-PNU JSON, which the browser reads with no server hop.
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: servedAt(
     process.env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL,
@@ -39,7 +37,7 @@ export const env = {
     process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
     "map_edit_gateway",
   ),
-  // The API platform's edge Worker: the listings.
+  // The API platform's edge Worker: the listings and the map's tiles.
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: servedAt(
     process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,
     "api_edge",

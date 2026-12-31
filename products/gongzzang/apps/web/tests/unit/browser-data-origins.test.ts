@@ -8,7 +8,7 @@ vi.mock("@perfectory/web-session", async (original) =>
   (await import("../web-session")).mocked(original),
 );
 // Before the imports: lib/public-env.ts reads the environment once, when it is first imported.
-vi.stubEnv("NEXT_PUBLIC_TILES_MANIFEST_URL", "https://tiles.example.test/runtime-manifest");
+vi.stubEnv("NEXT_PUBLIC_PLATFORM_API_BASE_URL", "https://platform.example.test");
 
 const { proxy } = await import("@/proxy");
 const { preconnectDataOrigins } = await import("@/lib/browser-data-origins");
@@ -30,7 +30,7 @@ describe("preconnect hints", () => {
         ?.split(" ") ?? [];
 
     const origins = preconnectDataOrigins();
-    expect(origins).toContain("https://tiles.example.test");
+    expect(origins).toContain("https://platform.example.test");
     for (const origin of origins) expect(connectSrc).toContain(origin);
   });
 
