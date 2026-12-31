@@ -13,6 +13,7 @@ use super::{
     ConversationAuthor, ConversationListing, ConversationRequest, ConversationWith, Reader, Side,
     State, UNSEND_HOURS,
 };
+use crate::tell::News;
 
 /// A conversation as one of its sides has it.
 #[derive(FromRow)]
@@ -732,14 +733,11 @@ pub(super) fn across(side: &str) -> String {
 /// # Errors
 /// The store cannot be written.
 pub async fn tell_other_side(tx: &mut PgConnection, row: &Row) -> sqlx::Result<()> {
-    sqlx::query(&format!(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), whom.member_id, 'conversation_message', 'conversation', $1::text \
-         FROM member.conversation c {across} \
-         WHERE c.conversation_id = $1 AND NOT EXISTS (SELECT FROM member.notification n WHERE n.member_id = whom.member_id \
-             AND n.kind = 'conversation_message' AND n.target_id = $1::text AND n.read_at IS NULL)",
+    sqlx::query(&News::ConversationMessage.sql(&format!(
+        "SELECT NULL, whom.member_id, c.conversation_id, NULL \
+         FROM member.conversation c {across} WHERE c.conversation_id = $1",
         across = across("$2")
-    ))
+    )))
     .bind(row.conversation_id)
     .bind(row.side)
     .execute(tx)

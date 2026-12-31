@@ -4061,10 +4061,43 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 국세청 기록에서 내 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함(대상은 그 사업자, 한 번만. 소속과 매물은 그대로다), 내 인증 신청을 직원이나 명부, 국세청이 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 직원이 내 매물을 내림, 직원이 내린 것을 거두어 매물이 돌아옴, 신고로 막힌 게시를 직원이 풀어 줌(막혔던 구성원 모두), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번), 정해진 방문 약속이 하루 남음, 한 시간 남음(양쪽에 한 번씩), 내 소속을 다른 사람이나 매일의 확인이 바꿈(대상은 그 중개사무소나 사업자).
-             * @enum {unknown}
+             * @description 알림 종류: 무엇을 알리나 (누구에게).
+             *
+             *     `listing_approved`: 매물 심사가 승인됨 (매물을 담당하는 회원)
+             *     `listing_rejected`: 매물 심사가 반려됨 (매물을 담당하는 회원)
+             *     `listing_report_decided`: 신고의 결정이 나옴 (신고한 회원)
+             *     `listing_taken_down`: 신고로 매물이 내려감 (매물을 담당하는 회원)
+             *     `listing_warned`: 신고로 경고받음 (매물을 담당하는 회원)
+             *     `posting_restricted`: 신고로 게시가 막힘 (매물을 담당하는 회원과 그 사업자의 구성원 모두)
+             *     `posting_restriction_lifted`: 신고로 막힌 게시를 직원이 풀어 줌 (막혔던 구성원 모두)
+             *     `listing_removed`: 직원이 매물을 내림 (매물을 담당하는 회원)
+             *     `listing_restored`: 직원이 내린 것을 거두어 매물이 돌아옴 (매물을 담당하는 회원)
+             *     `listing_entrusted`: 계약대로 중개법인이 매물을 맡음 (중개를 맡긴 매물을 담당하는 회원)
+             *     `listing_given_back`: 맡겼던 매물이 내 매물로 돌아옴 (중개를 맡겼던 매물을 담당하는 회원)
+             *     `listing_asked`: 공개된 매물을 아직 내놓고 있는지 물음 (직거래는 매물을 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나)
+             *     `listing_lapsed`: 물었는데 오래 답이 없어 매물이 안 보이게 됨 (listing_asked 와 같음)
+             *     `business_taken_over`: 다른 사람이 국세청이나 직원의 확인으로 사업자를 이어받아 내가 빠짐 (소속이 끝난 앞 대표)
+             *     `business_number_merged`: 국세청 기록에서 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함. 소속과 매물은 그대로다 (그 사업자의 구성원 모두, 한 번만)
+             *     `business_claim_approved`: 직원이나 명부, 국세청이 신청을 받음 (인증을 신청한 회원)
+             *     `business_claim_refused`: 신청을 거절함 (인증을 신청한 회원)
+             *     `membership_changed`: 내 소속을 다른 사람이나 매일의 확인이 바꿈 (소속이 바뀐 회원)
+             *     `deal_request_received`: 의뢰가 접수됨 (의뢰한 회원)
+             *     `deal_request_new`: 새 의뢰가 들어옴 (의뢰를 받는 중개법인의 구성원)
+             *     `deal_listing_sent`: 담당자가 매물을 보냄 (의뢰한 회원)
+             *     `deal_answered`: 의뢰한 회원이 받은 매물에 답함 (의뢰를 받는 중개법인의 구성원)
+             *     `deal_must_agree_again`: 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함 (의뢰한 회원, 안내문과 약관의 판마다 한 번)
+             *     `deal_still_looking`: 공장을 아직 찾는지 물음 (의뢰한 회원, 답할 때까지 한 번)
+             *     `deal_seller_refused`: 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함 (맡긴 회원과 중개법인의 구성원)
+             *     `deal_seller_withdrew`: 계약이 남은 매도자가 의뢰를 그만둠 (중개법인의 구성원)
+             *     `deal_proposed`: 지역 중개사무소가 의뢰에 매물을 제안함 (중개법인의 구성원)
+             *     `deal_lead_new`: 활동지역에 새 매수 의뢰가 있음 (활동지역이 맞는 중개사무소의 구성원)
+             *     `deal_proposal_sent`: 제안한 매물을 담당자가 매수자에게 보냄 (매물을 제안한 사무소의 구성원)
+             *     `conversation_message`: 나누는 대화에 새 글이 옴 (상대 쪽에서 답하는 회원)
+             *     `visit_in_a_day`: 정해진 방문 약속이 하루 남음 (양쪽, 한 번씩)
+             *     `visit_in_an_hour`: 정해진 방문 약속이 한 시간 남음 (양쪽, 한 번씩)
+             * @enum {string}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_number_merged" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "listing_removed" | "listing_restored" | "posting_restriction_lifted" | "deal_still_looking" | "conversation_message" | "visit_in_a_day" | "visit_in_an_hour" | "membership_changed";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "posting_restriction_lifted" | "listing_removed" | "listing_restored" | "listing_entrusted" | "listing_given_back" | "listing_asked" | "listing_lapsed" | "business_taken_over" | "business_number_merged" | "business_claim_approved" | "business_claim_refused" | "membership_changed" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_still_looking" | "deal_seller_refused" | "deal_seller_withdrew" | "deal_proposed" | "deal_lead_new" | "deal_proposal_sent" | "conversation_message" | "visit_in_a_day" | "visit_in_an_hour";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).

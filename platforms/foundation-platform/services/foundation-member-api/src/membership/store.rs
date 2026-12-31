@@ -14,6 +14,7 @@ use super::{
 use crate::{
     audit,
     organization::{store::COLUMNS, Kind, Organization, Standing},
+    tell::News,
 };
 
 /// Who writes a version of a place.
@@ -96,20 +97,10 @@ async fn tell(
     became: &str,
     role: Option<Role>,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-         SELECT $1, $2, 'membership_changed', kind, organization_id::text, \
-                jsonb_strip_nulls(jsonb_build_object('place', $4::text, 'role', $5::text)) \
-         FROM member.organization WHERE organization_id = $3",
-    )
-    .bind(Uuid::now_v7())
-    .bind(member_id)
-    .bind(organization_id)
-    .bind(became)
-    .bind(role)
-    .execute(&mut *tx)
-    .await
-    .map(|_| ())
+    let detail = Some(json!({ "place": became, "role": role }));
+    News::MembershipChanged
+        .tell(tx, member_id, organization_id, detail)
+        .await
 }
 
 /// Holds `member_id`'s places and papers still until the transaction ends: one member's change one at a time.

@@ -26,3 +26,14 @@ async fn with_the_row(tx: Transaction<'_, Postgres>) -> sqlx::Result<()> {
     // ok: services-commit-through-the-shell
     service_shell::commit(tx).await
 }
+
+async fn beside_the_table(tx: &mut PgConnection) -> sqlx::Result<()> {
+    // ruleid: members-are-told-in-one-place
+    sqlx::query("INSERT INTO member.notification (kind) VALUES ($1)").execute(tx).await
+}
+
+// The accepted form.
+async fn from_the_table(tx: &mut PgConnection) -> sqlx::Result<()> {
+    // ok: members-are-told-in-one-place
+    News::ListingApproved.tell(tx, member_id, listing_id, None).await
+}

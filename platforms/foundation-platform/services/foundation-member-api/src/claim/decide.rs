@@ -38,6 +38,7 @@ use crate::{
     nts::{self, BusinessRegistry, Registered},
     organization::{self, is_corporation, is_head_office, Kind},
     place,
+    tell::News,
     vault::Vault,
     AppState, Queries,
 };
@@ -831,14 +832,10 @@ pub(super) async fn admit(
             } else {
                 "staff"
             };
-            store::tell(
-                tx,
-                *member_id,
-                "business_taken_over",
-                ("business", organization_id),
-                Some(serde_json::json!({ "verified_by": verified_by })),
-            )
-            .await?;
+            let detail = Some(serde_json::json!({ "verified_by": verified_by }));
+            News::BusinessTakenOver
+                .tell(tx, *member_id, organization_id, detail)
+                .await?;
         }
     }
     Ok(Ok(organization_id))

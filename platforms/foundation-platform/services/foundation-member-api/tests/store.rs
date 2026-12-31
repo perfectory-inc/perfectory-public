@@ -17,6 +17,7 @@ use foundation_member_api::{
     identity,
     link::Logins,
     membership::Role,
+    openapi_document,
     organization::Kind,
     papers::{Area, PaperStore as _},
     schema,
@@ -267,7 +268,7 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         queries.drop_interest(&pool, fan, "parcel", "place-synthetic-1").await?;
         assert_eq!(queries.interests(&pool, fan, Some("parcel")).await?, serde_json::json!([]));
 
-        // Every kind the contract names is one the store keeps; one person's news about one target is kept once.
+        // Every kind the document names is one the store keeps; one person's news about one target is kept once.
         let tell = |kind: String| {
             sqlx::query(
                 "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
@@ -280,8 +281,8 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
             .bind(Uuid::from_u128(1).to_string())
             .execute(&admin)
         };
-        let schema = schema()?;
-        let kinds = schema["$defs"]["Notification"]["properties"]["kind"]["enum"]
+        let document = openapi_document()?;
+        let kinds = document["components"]["schemas"]["Notification"]["properties"]["kind"]["enum"]
             .as_array()
             .ok_or("no notification kinds")?;
         for kind in kinds {
