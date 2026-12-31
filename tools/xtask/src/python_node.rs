@@ -76,8 +76,7 @@ pub(crate) fn verify_python_and_node(area: &Area, dir: &Path, log: &mut FailureL
 }
 
 /// unittest reports `Ran N tests` on stderr; pytest reports `N passed` on stdout.
-/// Both are read the same way and for the same reason as libtest's summary — see
-/// [`executed_test_count`]. Parsing failure sums to zero, which fails closed.
+/// Both are read because a runner that found nothing may still exit 0. Parsing failure sums to zero, which fails closed.
 pub(crate) fn executed_python_test_count(output: &str) -> usize {
     let mut total = 0usize;
     for line in output.lines() {
@@ -111,9 +110,7 @@ pub(crate) fn executed_python_test_count(output: &str) -> usize {
 
 /// Runs a Python suite and returns both streams joined.
 ///
-/// [`cargo_capturing_stdout`] can inherit stderr because libtest writes its
-/// summary to stdout. unittest does not: `Ran N tests` goes to stderr, so the
-/// same choice here would discard the only signal a unittest suite emits.
+/// unittest writes `Ran N tests` to stderr, so keeping stdout alone would discard the only signal it emits.
 ///
 /// The readback is not redundant with the runner's own exit code. Measured on
 /// this repository: `unittest discover` matching nothing exits 5 under the host's

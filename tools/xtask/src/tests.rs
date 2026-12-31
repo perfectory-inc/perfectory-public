@@ -556,52 +556,58 @@ fn live_lane_runs_only_its_declared_targets_and_never_sweeps_the_workspace() {
     assert!(!lane.required_env.is_empty());
 
     let targets = targets_of(area, lane);
-    let commands = lane_commands(&targets);
     assert!(!targets.is_empty(), "the postgres lane found no target");
-    assert_eq!(commands.len(), targets.len());
-    for command in &commands {
-        assert!(command.iter().any(|arg| arg == "--locked"));
-        assert!(command.iter().any(|arg| arg == "--ignored"));
+    let selections = lane_selections(&targets.iter().collect::<Vec<_>>());
+    for target in &targets {
         assert!(
-            !command.iter().any(|arg| arg == "--workspace"),
-            "a lane must never sweep the workspace: {command:?}"
+            selections.iter().any(|args| {
+                let package = args
+                    .windows(2)
+                    .any(|pair| pair == ["-p", target.package.as_str()]);
+                package && target.select.iter().all(|arg| args.contains(arg))
+            }),
+            "no selection holds {target:?}"
+        );
+    }
+    for args in &selections {
+        assert!(args.iter().any(|arg| arg == "--locked"));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair == ["--run-ignored", "only"]));
+        assert!(
+            !args.iter().any(|arg| arg == "--workspace"),
+            "a lane must never sweep the workspace: {args:?}"
         );
     }
 }
 
-/// Live lanes stay on `cargo test`, one process at a time per target, while `verify` moved to
-/// nextest. Their suites share one database and serialize on an in-process
-/// `TEST_LOCK`; nextest runs each test in its own process, where that lock serializes nothing.
-/// `lane_target_verdict` also reads libtest's summary, which nextest does not print.
+/// A lane is built once: thirty-eight `cargo test -p …` took longer to build than their tests took to run. The tests
+/// under `src` are a selection of their own, so that a crate with only `tests/` does not build its library's as well.
 #[test]
-fn every_live_lane_runs_as_one_serial_cargo_test_process() {
-    let mut checked = 0;
-    for area in AREAS {
-        for lane in area.live_lanes {
-            for command in lane_commands(&targets_of(area, lane)) {
-                assert_eq!(
-                    command[0], "test",
-                    "{} lane {}: {command:?}",
-                    area.slug, lane.name
-                );
-                assert!(
-                    !command.iter().any(|arg| arg == "nextest"),
-                    "{} lane {}: {command:?}",
-                    area.slug,
-                    lane.name
-                );
-                assert_eq!(
-                    command.last().map(String::as_str),
-                    Some("--test-threads=1"),
-                    "{} lane {}: {command:?}",
-                    area.slug,
-                    lane.name
-                );
-                checked += 1;
-            }
-        }
-    }
-    assert!(checked > 0, "no lane command was checked");
+fn a_lane_is_at_most_two_builds_whatever_it_holds() {
+    let target = |package: &str, select: &[&str]| LaneTarget {
+        package: package.to_owned(),
+        select: select.iter().map(|arg| (*arg).to_owned()).collect(),
+    };
+    let targets = [
+        target("one", &["--lib", "--bins"]),
+        target("one", &["--test", "a"]),
+        target("two", &["--bins"]),
+        target("three", &["--test", "a"]),
+        target("three", &["--test", "b"]),
+    ];
+    let selections: Vec<String> = lane_selections(&targets.iter().collect::<Vec<_>>())
+        .iter()
+        .map(|args| args.join(" "))
+        .collect();
+    assert_eq!(
+        selections,
+        [
+            "--locked --run-ignored only -p one -p three --test a --test b",
+            "--locked --run-ignored only -p one -p two --bins --lib",
+        ]
+    );
+    assert!(lane_selections(&[]).is_empty());
 }
 
 /// A lane's `required_env` has to name what its targets actually read, or
@@ -633,95 +639,31 @@ fn identity_lane_requires_the_urls_its_targets_actually_read() {
     );
 }
 
-/// libtest's own summary is the only evidence that anything ran.
-///
-/// cargo exits 0 when a filter matches nothing, so the exit code cannot
-/// distinguish a verified target from one that was never selected. nextest
-/// has `--no-tests=fail`; cargo test has no equivalent, so the count is read
-/// back out of the output instead of inferred from success.
+/// A target that runs nothing is a lane failure, not a lane pass: nextest fails only a run that has no test at all.
 #[test]
-fn executed_test_count_reads_what_libtest_actually_ran() {
-    assert_eq!(
-            executed_test_count(
-                "running 12 tests\n\
-                 test result: ok. 12 passed; 0 failed; 3 ignored; 0 measured; 1 filtered out; finished in 1.20s\n"
-            ),
-            12
-        );
-    // The shape this whole change exists to catch: a filter that selected
-    // nothing, reported by cargo as a success.
-    assert_eq!(
-            executed_test_count(
-                "running 0 tests\n\n\
-                 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s\n"
-            ),
-            0
-        );
-    // No summary at all (a build that produced no test binary) is also zero,
-    // never "assume it was fine".
-    assert_eq!(executed_test_count("Compiling some-crate\n"), 0);
-
-    // The three variants of the summary line this parser must survive. Each
-    // one is a real shape libtest or cargo emits, and each would silently
-    // become 0 — i.e. a red lane on a run that was actually fine — if the
-    // parser started depending on the wrong part of the line.
-    //
-    // (a) A failing run still reports how many executed. The count must come
-    // from `N passed`, not from the `ok.` verdict, or a lane whose tests ran
-    // and failed would be reported as "executed 0 tests" and mask the real
-    // failure behind the wrong diagnosis.
-    assert_eq!(
-            executed_test_count(
-                "test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s\n"
-            ),
-            3
-        );
-    // (b) The trailing `; finished in …` is absent in some libtest paths.
-    // Nothing may be anchored to the end of the line.
-    assert_eq!(
-        executed_test_count(
-            "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
-        ),
-        3
-    );
-    // (c) `CARGO_TERM_COLOR: always` is set for every job of
-    // ci.yml, so in CI the verdict arrives wrapped in SGR escapes
-    // — the exact environment where a miscount would be most expensive. The
-    // colour lands on `ok`/`FAILED`, never on the digits, which is why
-    // reading the token before `passed` survives it.
-    assert_eq!(
-            executed_test_count(
-                "test result: \x1b[32mok\x1b[0m. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s\n"
-            ),
-            7
-        );
-}
-
-/// Executing nothing is a lane failure, not a lane pass.
-///
-/// Without this, every defect in this file's history stays invisible: the
-/// original workspace sweep, the wrong gating flags, and any future filter
-/// that silently stops matching. The lane's own report is what closes it.
-#[test]
-fn a_lane_target_that_executed_nothing_is_a_failure_not_a_pass() {
-    let target = LaneTarget {
+fn a_lane_target_that_runs_nothing_is_a_failure_not_a_pass() {
+    let target = |select: &[&str]| LaneTarget {
         package: "some-crate".to_owned(),
-        select: vec!["--test".to_owned(), "user_integration".to_owned()],
+        select: select.iter().map(|arg| (*arg).to_owned()).collect(),
     };
-    let zero = "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
+    let verdict = |select: &[&str], listing: &str| {
+        lane_target_verdict("foundation", "postgres", &target(select), listing)
+    };
+    let listing = "some-crate tests::of_the_library\n\
+                   some-crate::bin/tool tests::of_a_binary\n\
+                   some-crate::store one\n\
+                   some-crate::store two\n\
+                   some-crate::store_more three\n\
+                   some-crate-too::store four\n";
+    assert_eq!(verdict(&["--test", "store"], listing), Ok(2));
+    assert_eq!(verdict(&["--lib", "--bins"], listing), Ok(2));
 
-    let verdict = lane_target_verdict("gongzzang", "postgres", &target, zero);
-
-    let message = verdict.expect_err("a target that ran nothing must not report success");
-    assert!(message.contains("some-crate"), "{message}");
-    assert!(message.contains("user_integration"), "{message}");
+    let message = verdict(&["--test", "gone"], listing)
+        .expect_err("a target that ran nothing must not report success");
+    assert!(message.contains("-p some-crate --test gone"), "{message}");
     assert!(message.contains("0 tests"), "{message}");
-
-    let ten = "test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.00s";
-    assert_eq!(
-        lane_target_verdict("gongzzang", "postgres", &target, ten),
-        Ok(10)
-    );
+    assert!(verdict(&["--lib", "--bins"], "some-crate::store one\n").is_err());
+    assert!(verdict(&["--test", "store"], "").is_err());
 }
 
 /// A suite that claims nothing cannot be checked for completeness, and an
