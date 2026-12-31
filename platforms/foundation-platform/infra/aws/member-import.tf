@@ -10,8 +10,7 @@
 # keys as its task role, and records a leaving in the erasure ledger. Everything here goes after the final run.
 
 locals {
-  member_import_launcher = "arn:aws:states:${local.contract.region}:${local.contract.account.id}:stateMachine:${local.contract.member_import.launcher}"
-  member_import_task     = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.contract.member_import.family}"
+  member_import_task = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.contract.member_import.family}"
   # The old service's document files (the import contract's documents.url), in the old account.
   member_import_documents = jsondecode(file("${path.module}/../../config/gongzzang-member-import.contract.json")).documents.url
 }

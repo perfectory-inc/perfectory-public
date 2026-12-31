@@ -47,10 +47,7 @@ locals {
     access_token_minutes = local.env.identity.lane_access_token_minutes
   } }
   principals = merge(local.env.identity.principals, local.lane_principals, local.maintenance_principals, local.matching_principals, local.reader_principals)
-  # A lane's run role name, the same text as infra/aws collect.tf's (IAM's 64 cap, incident: B2 plan).
-  project          = local.platform.tags.project
-  collect          = local.platform.collect
-  lane_role_suffix = { for id, lane in local.collect.lanes : id => length("${local.project}-${lane.role}") <= 64 ? lane.role : "${substr(lane.role, 0, 54 - length(local.project))}-${substr(sha256("${local.project}-${lane.role}"), 0, 8)}" }
+  project    = local.platform.tags.project
 }
 
 resource "aws_cognito_user_pool" "machines" {
