@@ -23,9 +23,9 @@ use crate::{
 };
 
 /// The most characters of where to meet.
-const MOST_PLACE: usize = 200;
-/// How far ahead a time may be.
-const FARTHEST: TimeDelta = TimeDelta::days(365);
+pub(super) const MOST_PLACE: usize = 200;
+/// How many years ahead a time may be, each of 365 days.
+const FARTHEST_YEARS: i64 = 1;
 /// How often the service looks for whom to remind.
 const LOOKS_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
 /// What both sides are told before they meet: the kind of notification, the column that says they were, and how long before.
@@ -232,7 +232,7 @@ async fn propose(
     }
     let starts_at = new.starts_at.trunc_subsecs(0);
     let ahead = starts_at - Utc::now();
-    if ahead <= TimeDelta::zero() || ahead > FARTHEST {
+    if ahead <= TimeDelta::zero() || ahead > TimeDelta::days(365 * FARTHEST_YEARS) {
         return Err(Reason::VisitInvalid.into());
     }
     let attached = Attached {
@@ -310,6 +310,7 @@ async fn answer(
     post,
     path = "/v1/me/conversations/{conversation_id}/visits",
     operation_id = "proposeVisit",
+    extensions(("x-within-years" = json!(FARTHEST_YEARS))),
     params(
         ("conversation_id" = Uuid, Path, description = "대화."),
         ("Idempotency-Key" = Uuid, Header, description = "화면이 제안마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다."),

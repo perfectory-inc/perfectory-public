@@ -11,7 +11,7 @@ use super::{
     photo::ConversationPhoto,
     visit::{self, MessageVisit, VisitStep},
     ConversationAuthor, ConversationListing, ConversationRequest, ConversationWith, Reader, Side,
-    State,
+    State, UNSEND_HOURS,
 };
 
 /// A conversation as one of its sides has it.
@@ -322,6 +322,8 @@ pub struct MessageRow {
     pub photos: Json<Vec<ConversationPhoto>>,
     /// Whether it was taken back.
     pub unsent: bool,
+    /// Whether its writer may take it back while it is new enough: not yet taken back, and no answer about a visit.
+    pub unsendable: bool,
     /// What it did about a visit.
     pub visit: Option<Json<MessageVisit>>,
     /// The listing it shows.
@@ -366,6 +368,7 @@ fn message_row(open: &str) -> String {
     format!(
         "SELECT m.number, m.message_id, m.side, coalesce(m.member_id::text, m.staff_id) AS writer, m.idempotency_key, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, \
              CASE WHEN {open} THEN m.words END AS words, m.unsent_at IS NOT NULL AS unsent, \
+             m.unsent_at IS NULL AND m.visit_step IS NULL AS unsendable, \
              (SELECT coalesce(jsonb_agg(jsonb_build_object('photo_id', p.photo_id, 'width', p.width, 'height', p.height) \
                  ORDER BY p.place), '[]') FROM member.conversation_photo p WHERE p.message_id = m.message_id AND ({open})) AS photos, {visit} AS visit, \
              (SELECT to_jsonb(l) FROM listing.spoken_of l WHERE l.listing_id = m.listing_id AND ({open})) AS listing, \
@@ -541,7 +544,7 @@ pub async fn reported(
     Ok((side, rows))
 }
 
-/// Takes back the message `number` that `writer` wrote in `conversation_id`: whether it is, for one older than a day stays,
+/// Takes back the message `number` that `writer` wrote in `conversation_id`: whether it is, for one older than [`UNSEND_HOURS`] stays,
 /// and none when they wrote no such one.
 ///
 /// # Errors
@@ -554,7 +557,7 @@ pub async fn unsend(
 ) -> sqlx::Result<Option<bool>> {
     let (member_id, staff_id) = apart(writer);
     sqlx::query_scalar(
-        "UPDATE member.conversation_message SET unsent_at = CASE WHEN recorded_at > now() - interval '24 hours' \
+        "UPDATE member.conversation_message SET unsent_at = CASE WHEN recorded_at > now() - make_interval(hours => $5) \
              THEN coalesce(unsent_at, now()) ELSE unsent_at END \
          WHERE conversation_id = $1 AND number = $2 AND member_id IS NOT DISTINCT FROM $3 AND staff_id IS NOT DISTINCT FROM $4 \
            AND visit_step IS NULL RETURNING unsent_at IS NOT NULL",
@@ -563,6 +566,7 @@ pub async fn unsend(
     .bind(number)
     .bind(member_id)
     .bind(staff_id)
+    .bind(UNSEND_HOURS)
     .fetch_optional(tx)
     .await
 }

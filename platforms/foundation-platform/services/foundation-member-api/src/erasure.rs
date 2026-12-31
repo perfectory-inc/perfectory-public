@@ -27,7 +27,9 @@ use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    audit, deal,
+    audit,
+    conversation::UNSENT_KEPT_DAYS,
+    deal,
     papers::{Area, PaperStore, S3Papers},
     vault::{MemberKeys, S3MemberKeys},
     Answer, AppState,
@@ -456,10 +458,10 @@ const PAPER_ROWS: [&str; 2] = [
 const LEFT_BEHIND: &str = "SELECT document_id, member_id, object_key FROM member.document \
      WHERE stored_at IS NULL AND recorded_at < now() - interval '1 day'";
 
-/// Whether the message `m` was taken back 30 days ago, and no report of it waits for its decision.
+/// Whether the message `m` was taken back `$1` days ago, and no report of it waits for its decision.
 macro_rules! long_unsent {
     () => {
-        "(m.unsent_at < now() - interval '30 days' AND NOT EXISTS (SELECT FROM member.conversation_report r \
+        "(m.unsent_at < now() - make_interval(days => $1) AND NOT EXISTS (SELECT FROM member.conversation_report r \
           WHERE r.message_id = m.message_id AND NOT EXISTS (SELECT FROM member.conversation_report_decision d \
               WHERE d.report_id = r.report_id)))"
     };
@@ -561,7 +563,10 @@ async fn end_papers(
 
 /// Deletes the photos [`UNSEEN`] names, each one's files and then its row, and then the messages of [`UNSENT`].
 async fn end_unsent(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
-    let unseen: Vec<(Uuid, Uuid)> = sqlx::query_as(UNSEEN).fetch_all(pool).await?;
+    let unseen: Vec<(Uuid, Uuid)> = sqlx::query_as(UNSEEN)
+        .bind(UNSENT_KEPT_DAYS)
+        .fetch_all(pool)
+        .await?;
     for (photo_id, member_id) in unseen {
         papers
             .delete(Area::Said, member_id, Some(&photo_id.to_string()))
@@ -571,7 +576,10 @@ async fn end_unsent(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()
             .execute(pool)
             .await?;
     }
-    sqlx::query(UNSENT).execute(pool).await?;
+    sqlx::query(UNSENT)
+        .bind(UNSENT_KEPT_DAYS)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

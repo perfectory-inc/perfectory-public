@@ -765,6 +765,19 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
     .await
 }
 
+/// Whether who reads `message` is told that they may take it back, until a day after it was sent.
+fn day_after(message: &Value) -> TestResult<bool> {
+    let at = |key: &str| {
+        message[key]
+            .as_str()
+            .map(DateTime::parse_from_rfc3339)
+            .transpose()
+    };
+    let (sent, until) = (at("sent_at")?.ok_or("not sent")?, at("unsend_until")?);
+    assert!(until.is_none_or(|until| until - sent == TimeDelta::hours(24)));
+    Ok(until.is_some())
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 #[allow(clippy::too_many_lines)]
@@ -804,6 +817,7 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
             let (_, page) = rig.get(who, &messages).await?;
             let one = &page["messages"][1];
             assert_eq!((&one["mine"], &one["by_me"]), (&json!(mine), &json!(by_me)));
+            assert_eq!(day_after(one)?, by_me, "only who wrote it is told until when");
         }
         // Who wrote one takes it back within a day, and neither side reads it again.
         for who in [buyer, talk.colleague.as_str()] {
@@ -820,6 +834,7 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
                 (&one["text"], &one["photos"], &one["unsent"]),
                 (&json!(""), &json!([]), &json!(true))
             );
+            assert_eq!(one["unsend_until"], json!(null));
             assert_eq!(page["messages"][2]["unsent"], json!(false));
             let (_, after) = rig.get(who, &format!("{messages}?after=3")).await?;
             assert_eq!(after["unsent"], json!([2]), "told with every answer");

@@ -313,6 +313,7 @@ pub(crate) async fn say(
     delete,
     path = "/v1/me/conversations/{conversation_id}/messages/{number}",
     operation_id = "unsendMessage",
+    extensions(("x-within-hours" = json!(super::UNSEND_HOURS)), ("x-kept-days" = json!(super::UNSENT_KEPT_DAYS))),
     params(
         ("conversation_id" = Uuid, Path, description = "대화."),
         ("number" = i32, Path, description = "글의 순번."),
