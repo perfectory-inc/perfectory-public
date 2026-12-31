@@ -41,10 +41,10 @@ export function KindStep({ answers, change }: Asked): React.ReactElement {
   const lack = useLacks(answers);
   return (
     <Stack gap="16">
-      <Named name={t("filter.category")}>
+      <Named name={t("fields.category")}>
         <RadioCards
           row
-          label={t("filter.category")}
+          label={t("fields.category")}
           value={answers.category ?? undefined}
           onChange={(category) => change((now) => ofCategory(now, category))}
           items={CATEGORIES.map((value) => ({
@@ -55,10 +55,10 @@ export function KindStep({ answers, change }: Asked): React.ReactElement {
           {...lack("category")}
         />
       </Named>
-      <Named name={t("filter.deal_type")}>
+      <Named name={t("fields.deal_type")}>
         <RadioCards
           row
-          label={t("filter.deal_type")}
+          label={t("fields.deal_type")}
           value={answers.deal_type ?? undefined}
           onChange={(deal) => change((now) => ofDeal(now, deal))}
           items={DEAL_TYPES.map((value) => ({ value, label: t(`values.DealType.${value}`) }))}
@@ -90,7 +90,7 @@ export function ScopeStep({ answers, change }: Asked): React.ReactElement {
 
 export function PriceStep({ answers, change }: Asked): React.ReactElement {
   const t = useTranslations("sell");
-  const words = useTranslations("listings.filter");
+  const words = useTranslations("listings.fields");
   const lack = useLacks(answers);
   return (
     <Stack gap="16">
