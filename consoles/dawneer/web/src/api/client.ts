@@ -3,7 +3,7 @@
 // CSRF value, and a decision carries an idempotency key so a retry cannot decide twice.
 
 import { asked } from "@perfectory/web-session/again";
-import type { components as CatalogComponents } from "./catalog";
+import type { components as PublishedComponents } from "./complexes";
 import type { components as DataComponents } from "./data";
 import type { components as DataCatalogComponents } from "./data-catalog";
 import type { components } from "./foundation";
@@ -22,9 +22,11 @@ export type DecisionResponse = Schemas["LineageDecisionResponse"];
 export type StewardDecision = Schemas["LineageStewardDecision"];
 export type ReviewClaim = Schemas["LineageReviewClaim"];
 export type ApprovalRequest = Schemas["LineageApprovalRequest"];
-type CatalogSchemas = CatalogComponents["schemas"];
-export type Complex = CatalogSchemas["IndustrialComplexResponse"];
-export type ComplexPage = CatalogSchemas["IndustrialComplexListResponse"];
+type PublishedDocuments = PublishedComponents["schemas"];
+/** A complex as the published list names it. */
+export type Complex = PublishedDocuments["ComplexIndex"]["complexes"][number];
+/** Everything its source says of one complex. */
+export type ComplexProfile = PublishedDocuments["ComplexProfile"]["attributes"];
 
 type DataCatalogSchemas = DataCatalogComponents["schemas"];
 export type CatalogNeighbourhood =
@@ -172,17 +174,6 @@ export interface PipelineGraph {
 	edges?: { id: string; from: string; to: string }[];
 }
 
-/** The complex list's filters, as Foundation names them. */
-export interface ComplexFilter {
-	q?: string;
-	sidoCode?: string | undefined;
-	/** Development stage codes, comma-separated. */
-	developmentStage?: string | undefined;
-	page?: number;
-	size?: number;
-	sort?: "name_asc" | "area_desc" | "official_complex_code_asc";
-}
-
 export interface SessionInfo {
 	sub: string;
 	name: string;
@@ -271,7 +262,8 @@ export class DawneerClient {
 			| "data-catalog"
 			| "listing"
 			| "member"
-			| "identity" = "foundation",
+			| "identity"
+			| "documents" = "foundation",
 	): Promise<T> {
 		const headers = new Headers(init.headers);
 		const method = init.method ?? "GET";
@@ -360,16 +352,24 @@ export class DawneerClient {
 		);
 	}
 
-	listComplexes(filter: ComplexFilter): Promise<ComplexPage> {
-		const query = new URLSearchParams();
-		if (filter.q) query.set("q", filter.q);
-		if (filter.sidoCode) query.set("sido_code", filter.sidoCode);
-		if (filter.developmentStage)
-			query.set("development_stage", filter.developmentStage);
-		if (filter.sort) query.set("sort", filter.sort);
-		query.set("page", String(filter.page ?? 0));
-		query.set("size", String(filter.size ?? 50));
-		return this.call(`complexes?${query.toString()}`);
+	/** Every industrial complex, from the published list. */
+	async complexes(): Promise<Complex[]> {
+		const index: PublishedDocuments["ComplexIndex"] = await this.call(
+			"industrial-complexes/index/current.json",
+			{},
+			"documents",
+		);
+		return index.complexes;
+	}
+
+	/** One complex's document, whose key its line of the list names and which never changes under it. */
+	async complexProfile(key: string): Promise<ComplexProfile> {
+		const profile: PublishedDocuments["ComplexProfile"] = await this.call(
+			key.replace(/^serving\/industrial_complex\//, "industrial-complexes/"),
+			{},
+			"documents",
+		);
+		return profile.attributes;
 	}
 
 	/** One dataset or job with its columns and one step of lineage either way. */
@@ -427,10 +427,6 @@ export class DawneerClient {
 	/** The pipeline graph: every dataset and what feeds it. */
 	pipelineGraph(): Promise<PipelineGraph> {
 		return this.call("pipeline-graph");
-	}
-
-	getComplex(complexId: string): Promise<Complex> {
-		return this.call(`complexes/${encodeURIComponent(complexId)}`);
 	}
 
 	/** Listings waiting for review, the longest waiting first. */

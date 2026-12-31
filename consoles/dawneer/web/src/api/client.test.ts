@@ -24,12 +24,16 @@ describe("DawneerClient", () => {
     expect(new Headers(calls[0]?.init.headers).get("x-csrf")).toBeNull();
   });
 
-  it("asks for complexes with Foundation's own parameter names", async () => {
-    const { calls, fetchImpl } = recording(200, { complexes: [], total: 0, page: 1, size: 50, has_next: false });
-    await new DawneerClient(SESSION, fetchImpl).listComplexes({ q: "합성", sidoCode: "99", developmentStage: "compensating", page: 1 });
-    expect(calls[0]?.url).toBe(
-      `/api/foundation/complexes?q=${encodeURIComponent("합성")}&sido_code=99&development_stage=compensating&page=1&size=50`,
-    );
+  it("reads a complex's document where its line of the list says it is", async () => {
+    const one = { complex_id: "c1", profile_object_key: "serving/industrial_complex/profile/x.json" };
+    const { calls, fetchImpl } = recording(200, { complexes: [one], attributes: { name: "합성단지" } });
+    const client = new DawneerClient(SESSION, fetchImpl);
+    expect(await client.complexes()).toEqual([one]);
+    expect(await client.complexProfile(one.profile_object_key)).toEqual({ name: "합성단지" });
+    expect(calls.map(({ url }) => url)).toEqual([
+      "/api/documents/industrial-complexes/index/current.json",
+      "/api/documents/industrial-complexes/profile/x.json",
+    ]);
   });
 
   it("reads the data catalog through its own relay", async () => {
