@@ -113,6 +113,13 @@ COLLECT_PREFIXES = "platforms/foundation-platform/config/collect-lane-prefixes.v
 # declares a log group and is in neither reads nor withheld fails generating.
 READER_LOG_GROUPS = "platforms/foundation-platform/config/reader-log-groups.v1.json"
 LAKEKEEPER_PROD = "platforms/foundation-platform/config/lakekeeper-prod.contract.json"
+# The sections of the land document: each folder reads its tables by itself, so which tables a served file is made of is
+# the folders' own `reads`, never written a second time.
+SECTION_FOLDERS = f"{DATASETS}/parcel"
+SECTION_YAML = "dataset.yaml"
+SECTION_FILE = re.compile(r"^file: (slow|daily)$", re.M)
+SECTION_TABLE = re.compile(r"^\s+table: ((?:silver|gold)\.\w+)$", re.M)
+SECTION_SURFACES = {"slow": "parcel-document", "daily": "parcel-daily-document"}
 SILVER_REFRESH = "run-silver-refresh"
 FAMILY_LANE = "hub-lane-family"
 
@@ -923,9 +930,23 @@ def definition_files(root):
     return dict(sorted(files.items(), key=lambda item: item[0] + SUFFIX))
 
 
+def section_dependencies(root):
+    """The dependencies of the served land files: a table feeds the file of every section that reads it."""
+    readers = {}
+    for path in sorted((root / SECTION_FOLDERS).glob(f"*/{SECTION_YAML}")):
+        text = path.read_text(encoding="utf-8")
+        surface = SECTION_SURFACES[SECTION_FILE.search(text)[1]]
+        for table in sorted(set(SECTION_TABLE.findall(text))):
+            readers.setdefault((kebab(table.replace(".", "-")), surface), []).append(path.relative_to(root).as_posix())
+    # `partial`: the SQL is built and tested, the lane that writes the file is not there yet.
+    return [{"from": table, "to": surface, "relation": "feeds", "status": "partial", "via": folders}
+            for (table, surface), folders in sorted(readers.items())]
+
+
 def read_definitions(root):
     """The platform file and every group's definition under `root`: the definition files, then one per HUB family
-    lane (`family_definitions`) from the family files of the same tree."""
+    lane (`family_definitions`) from the family files of the same tree and the land document's reads
+    (`section_dependencies`)."""
     platform = read_json(root / JOB_DEFINITIONS / PLATFORM_FILE)
     definitions = {}
     for group, path in definition_files(root).items():
@@ -937,6 +958,8 @@ def read_definitions(root):
             raise DefinitionError(f"{group}{SUFFIX}: a HUB family lane's definition is derived from its family "
                                   "file entry; remove the file")
         definitions[group] = definition
+    definitions["parcel-sections"] = {"definition": DEFINITION, "group": "parcel-sections",
+                                      "dependencies": section_dependencies(root)}
     return platform, with_table_names(definitions, table_ids(root))
 
 
@@ -1240,10 +1263,12 @@ def show(root, rev, path):
         for directory in held_at:
             for name, data in _files(root, rev, directory).items():
                 (tree / JOB_DEFINITIONS / name).write_bytes(data)
-        # Each dataset folder's definition and the lane contracts beside it (silver_refresh_sources reads both).
-        for name, data in _files(root, rev, DATASETS, "*.json", recursive=True).items():
-            (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
-            (tree / DATASETS / name).write_bytes(data)
+        # Each dataset folder's definition and the lane contracts beside it (silver_refresh_sources reads both), and
+        # its yaml (section_dependencies).
+        for pattern in ("*.json", SECTION_YAML):
+            for name, data in _files(root, rev, DATASETS, pattern, recursive=True).items():
+                (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
+                (tree / DATASETS / name).write_bytes(data)
         family = tree / FAMILY_CONTRACTS
         family.mkdir(parents=True)
         for name, data in _files(root, rev, FAMILY_CONTRACTS, "*.json").items():

@@ -1,0 +1,51 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "parcel-document",
+  "assets": [
+    {
+      "id": "parcel-document",
+      "type": "serving_surface",
+      "title": "필지 문서",
+      "description": "땅 하나의 갈래(토지대장, 소유, 총괄표제부 …)를 모은 문서. 갈래마다 제 폴더의 SQL 이 Silver 의 지금 줄에서 셈하고, 그 사이에 표를 두지 않는다. 무엇을 읽는지는 폴더의 reads 에서 나온다.",
+      "status": "partial",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/dataset_stage/section.rs"
+      ],
+      "surface_kind": "r2_baked_documents"
+    },
+    {
+      "id": "parcel-daily-document",
+      "type": "serving_surface",
+      "title": "필지 문서(날마다 바뀌는 갈래)",
+      "description": "경매, 공매, 실거래처럼 날마다 바뀌는 갈래만 따로 모은 문서. 날마다 바뀐 땅만 다시 쓰고 나머지 갈래의 파일은 건드리지 않는다.",
+      "status": "partial",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/dataset_stage/section.rs"
+      ],
+      "surface_kind": "r2_baked_documents"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "parcel-document",
+      "to": "gongzzang-panel",
+      "relation": "serves",
+      "status": "partial",
+      "via": [
+        "products/gongzzang/apps/web/lib/api/building-edge.ts"
+      ]
+    },
+    {
+      "from": "parcel-daily-document",
+      "to": "gongzzang-panel",
+      "relation": "serves",
+      "status": "partial",
+      "via": [
+        "products/gongzzang/apps/web/lib/api/building-edge.ts"
+      ]
+    }
+  ]
+}
