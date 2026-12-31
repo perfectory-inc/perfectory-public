@@ -257,11 +257,6 @@ pub(super) const SILVER_BUILDING_REGISTER_TITLES_COLUMNS: &[LakehouseColumn] = &
         required: false,
     },
     LakehouseColumn {
-        name: "title_unit_count",
-        logical_type: "int",
-        required: false,
-    },
-    LakehouseColumn {
         name: "indoor_mechanical_parking_count",
         logical_type: "int",
         required: false,
@@ -402,11 +397,6 @@ pub(super) const SILVER_BUILDING_REGISTER_UNITS_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "building_main_or_annex",
         logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "building_title_unit_count",
-        logical_type: "int",
         required: false,
     },
     column("normalization_status", "string", true),

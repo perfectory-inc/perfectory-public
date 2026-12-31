@@ -37,7 +37,6 @@ const PURPOSE_NAME_INDEX: usize = 35;
 const PURPOSE_DETAIL_INDEX: usize = 36;
 const ROOF_CODE_INDEX: usize = 37;
 const ROOF_NAME_INDEX: usize = 38;
-const TITLE_UNIT_COUNT_INDEX: usize = 40;
 const HEIGHT_INDEX: usize = 42;
 const GROUND_FLOOR_COUNT_INDEX: usize = 43;
 const BASEMENT_FLOOR_COUNT_INDEX: usize = 44;
@@ -105,8 +104,6 @@ pub struct BuildingRegisterTitleSourceRow {
     pub passenger_elevator_raw: String,
     /// Raw 비상용승강기수 text.
     pub emergency_elevator_raw: String,
-    /// Raw 호수 text (title-card unit count; evidence, not gospel).
-    pub title_unit_count_raw: String,
     /// Raw 옥내기계식대수 text.
     pub indoor_mechanical_parking_raw: String,
     /// Raw 옥외기계식대수 text.
@@ -192,8 +189,6 @@ pub struct BuildingRegisterTitleSilverRow {
     pub passenger_elevator_count: Option<u32>,
     /// 비상용승강기수; `None` when unstated, `Some(0)` when it wrote 0.
     pub emergency_elevator_count: Option<u32>,
-    /// 호수 on the title card; `Some(0)` is meaningful (no units).
-    pub title_unit_count: Option<u32>,
     /// 옥내기계식대수 (parking spaces); `None` when unstated, `Some(0)` when it wrote 0.
     pub indoor_mechanical_parking_count: Option<u32>,
     /// 옥외기계식대수 (parking spaces); `None` when unstated, `Some(0)` when it wrote 0.
@@ -285,7 +280,6 @@ pub fn parse_building_register_title_source_row_from_hub_bulk_text_line_via(
         basement_floor_raw: fields.text(BASEMENT_FLOOR_COUNT_INDEX),
         passenger_elevator_raw: fields.text(PASSENGER_ELEVATOR_COUNT_INDEX),
         emergency_elevator_raw: fields.text(EMERGENCY_ELEVATOR_COUNT_INDEX),
-        title_unit_count_raw: fields.text(TITLE_UNIT_COUNT_INDEX),
         indoor_mechanical_parking_raw: fields.text(INDOOR_MECHANICAL_PARKING_INDEX),
         outdoor_mechanical_parking_raw: fields.text(OUTDOOR_MECHANICAL_PARKING_INDEX),
         indoor_self_parking_raw: fields.text(INDOOR_SELF_PARKING_INDEX),
@@ -326,7 +320,7 @@ pub fn normalize_building_register_title_silver_rows(
 pub fn number_cells<'a>(
     card: &'a BuildingRegisterTitleSourceRow,
     row: &BuildingRegisterTitleSilverRow,
-) -> [(&'static str, &'a str, bool); 15] {
+) -> [(&'static str, &'a str, bool); 14] {
     let measure = |name, text: &'a str, value: Option<f64>| {
         let zero = || text.parse::<f64>().is_ok_and(|stated| stated == 0.0);
         (name, text, value.is_some() || zero())
@@ -369,11 +363,6 @@ pub fn number_cells<'a>(
             "emergency_elevator_count",
             &card.emergency_elevator_raw,
             row.emergency_elevator_count,
-        ),
-        count(
-            "title_unit_count",
-            &card.title_unit_count_raw,
-            row.title_unit_count,
         ),
         count(
             "indoor_mechanical_parking_count",
@@ -502,7 +491,6 @@ fn build_silver_row(
         basement_floor_count: parse_floor_count(&record.basement_floor_raw),
         passenger_elevator_count: parse_count(&record.passenger_elevator_raw),
         emergency_elevator_count: parse_count(&record.emergency_elevator_raw),
-        title_unit_count: parse_count(&record.title_unit_count_raw),
         indoor_mechanical_parking_count: parse_count(&record.indoor_mechanical_parking_raw),
         outdoor_mechanical_parking_count: parse_count(&record.outdoor_mechanical_parking_raw),
         indoor_self_parking_count: parse_count(&record.indoor_self_parking_raw),
@@ -564,7 +552,6 @@ mod tests {
         fields[PURPOSE_NAME_INDEX] = "제1종근린생활시설".to_owned();
         fields[ROOF_CODE_INDEX] = "10".to_owned();
         fields[ROOF_NAME_INDEX] = "(철근)콘크리트".to_owned();
-        fields[TITLE_UNIT_COUNT_INDEX] = "0".to_owned();
         fields[GROUND_FLOOR_COUNT_INDEX] = "2".to_owned();
         fields[BASEMENT_FLOOR_COUNT_INDEX] = "0".to_owned();
         fields[APPROVAL_DATE_INDEX] = "19710217".to_owned();
