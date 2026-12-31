@@ -1,0 +1,4 @@
+building_register_key,inspection_agency_name,inspection_start_date,processed_date,row_state
+99999-000001,점검기관,20200101,20200301,active
+99999-000002,점검기관,20200101,20200301,active
+99999-000001,점검기관,20220101,20200301,active

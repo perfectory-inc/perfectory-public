@@ -1,0 +1,4 @@
+permit_mgmt_key,pnu,main_purpose_name,structure_name,building_area_m2,total_floor_area_m2,plot_area_m2,ground_floor_count,existence_expiry_date,row_state
+w1,9999910100100030000,가설건축물,천막,80,80,1000,1,20210101,active
+w1,9999910100100030000,,,0,,0,0,2009,active
+u1,9999910100100040000,,,a,b,c,d,e,active
