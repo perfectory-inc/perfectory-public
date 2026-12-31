@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 
 import {
   FOUNDATION_VECTOR_FILL_STYLES,
@@ -16,37 +16,29 @@ import {
  * contain yet, so after a bake it empties by itself.
  */
 
-const FeatureIdSchema = z.string().min(1).max(128);
-const GeometrySchema = z
-  .object({
-    type: z.enum(["Polygon", "MultiPolygon"]),
-    coordinates: z.array(z.unknown()).min(1),
-  })
-  .strict();
+const FeatureIdSchema = z.string().check(z.minLength(1), z.maxLength(128));
+const GeometrySchema = z.strictObject({
+  type: z.enum(["Polygon", "MultiPolygon"]),
+  coordinates: z.array(z.unknown()).check(z.minLength(1)),
+});
 
-const MapEditOverlaySchema = z
-  .object({
-    unit: z.string().min(1),
-    feature_id_property: z.string().min(1),
-    folded_through_change_seq: z.number().int().nonnegative(),
-    latest_change_seq: z.number().int().nonnegative(),
-    hidden_feature_ids: z.array(FeatureIdSchema),
-    features: z
-      .object({
-        type: z.literal("FeatureCollection"),
-        features: z.array(
-          z
-            .object({
-              type: z.literal("Feature"),
-              properties: z.record(z.string(), z.string()),
-              geometry: GeometrySchema,
-            })
-            .strict(),
-        ),
-      })
-      .strict(),
-  })
-  .strict();
+const MapEditOverlaySchema = z.strictObject({
+  unit: z.string().check(z.minLength(1)),
+  feature_id_property: z.string().check(z.minLength(1)),
+  folded_through_change_seq: z.int().check(z.nonnegative()),
+  latest_change_seq: z.int().check(z.nonnegative()),
+  hidden_feature_ids: z.array(FeatureIdSchema),
+  features: z.strictObject({
+    type: z.literal("FeatureCollection"),
+    features: z.array(
+      z.strictObject({
+        type: z.literal("Feature"),
+        properties: z.record(z.string(), z.string()),
+        geometry: GeometrySchema,
+      }),
+    ),
+  }),
+});
 
 export type MapEditOverlay = z.infer<typeof MapEditOverlaySchema>;
 

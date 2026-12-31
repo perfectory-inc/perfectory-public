@@ -1,5 +1,5 @@
 // apps/web/lib/api/buildings.ts
-import { z } from "zod";
+import * as z from "zod/mini";
 import {
   EdgeFloorSchema,
   EdgeSewageFacilitySchema,
@@ -16,21 +16,21 @@ export const BuildingSchema = z.object({
   name: z.string(),
   // 대장이 말하지 않은 값은 키가 생략된다 — 0 이나 빈 문자열로
   // 지어내지 않는다.
-  purpose: z.string().nullish(),
-  structure: z.string().nullish(),
-  total_area_m2: z.number().nullish(),
-  stories: z.number().int().nullish(),
-  below_ground_floors: z.number().int().nullish(),
-  built_year: z.number().int().nullish(),
+  purpose: z.nullish(z.string()),
+  structure: z.nullish(z.string()),
+  total_area_m2: z.nullish(z.number()),
+  stories: z.nullish(z.int()),
+  below_ground_floors: z.nullish(z.int()),
+  built_year: z.nullish(z.int()),
   /** 사용승인일; the register writes only a year for one building in ten. */
-  approved_at: z.iso.date().nullish(),
+  approved_at: z.nullish(z.iso.date()),
   /** 부속건축물: its area is in its 주건축물's already. */
-  is_annex: z.boolean().optional(),
-  height_m: z.number().nullish(),
-  passenger_elevator_count: z.number().int().nullish(),
-  emergency_elevator_count: z.number().int().nullish(),
+  is_annex: z.optional(z.boolean()),
+  height_m: z.nullish(z.number()),
+  passenger_elevator_count: z.nullish(z.int()),
+  emergency_elevator_count: z.nullish(z.int()),
   /** Absent where the register states none, and for a building that is no 공장, 창고 or 상가. */
-  sewage_facilities: z.array(EdgeSewageFacilitySchema).optional(),
+  sewage_facilities: z.optional(z.array(EdgeSewageFacilitySchema)),
   /** One line for each use of a floor, so a floor may come several times. */
   floors: z.array(EdgeFloorSchema),
   units: z.array(BuildingUnitSchema),
@@ -40,7 +40,7 @@ export type Building = z.infer<typeof BuildingSchema>;
 
 export const BuildingsResponseSchema = z.object({
   /** What is said of all that stands on the parcel together, never of one building. */
-  site: EdgeSiteSchema.optional(),
+  site: z.optional(EdgeSiteSchema),
   buildings: z.array(BuildingSchema),
   unlinked_units: z.array(BuildingUnitSchema),
 });

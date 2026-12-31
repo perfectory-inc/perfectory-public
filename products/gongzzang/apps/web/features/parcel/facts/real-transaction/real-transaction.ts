@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import type { DealKind } from "@/lib/search/data-api";
@@ -9,7 +9,7 @@ import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transactio
 // Amounts are the provider's 만원; a masked lot's deal carries its tier (linked, sole or a listed
 // candidate). How often a tier was right is in the document for us to measure by: no screen says it.
 // The document's shape is the schema registry's, narrowed to what the panel reads; this file only extends it.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type RealTransaction = z.infer<typeof DocumentSchema>["real_transaction"];
 export type Deal = RealTransaction["transactions"][number];

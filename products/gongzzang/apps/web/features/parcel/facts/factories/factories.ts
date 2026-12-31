@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelFactoriesByPnuSchema as Generated } from "./factories.generated";
@@ -6,7 +6,7 @@ import { ParcelFactoriesByPnuSchema as Generated } from "./factories.generated";
 // The registered factories on a parcel are their own by-PNU document on the parcel edge
 // (`parcel-factories` lane), from 한국산업단지공단 전국등록공장현황: each factory in the
 // provider's words (회사명, 단지명, 생산품). The document's shape is the schema registry's.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type Factories = z.infer<typeof DocumentSchema>["factories"] & {
   total: number;

@@ -1,6 +1,6 @@
 // apps/web/lib/api/complexes.ts
 import { queryOptions } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { publicRead, ReadError } from "@/lib/http/public-read";
 import { env } from "@/lib/public-env";
 import { IndustrialComplexIndexSchema } from "./complex-index.generated";
@@ -63,7 +63,7 @@ export function wholeSquareMetres(value: string | null | undefined): number | nu
  * is derived from the schema rather than written by hand, so a card reaching for an undeclared
  * column fails to type-check.
  *
- * `.nullish()` rather than `.optional()` throughout: the profile carries an absent column as `null`
+ * `nullish` rather than `optional` throughout: the profile carries an absent column as `null`
  * and an older one may omit it, so one branch in the card handles both spellings of "the source did
  * not state this".
  */
@@ -71,9 +71,8 @@ export function wholeSquareMetres(value: string | null | undefined): number | nu
  * The facts the complex's notice attachments state, as foundation admits them for the panel
  * (profile revision 2): absent from an older profile and from a complex with none.
  */
-export const ComplexDocumentFactsSchema = IndustrialComplexGoldProfileSchema.shape.document_facts
-  .unwrap()
-  .unwrap();
+export const ComplexDocumentFactsSchema =
+  IndustrialComplexGoldProfileSchema.shape.document_facts.def.innerType.def.innerType;
 export type ComplexDocumentFacts = z.infer<typeof ComplexDocumentFactsSchema>;
 
 export const ComplexInfoSchema = z.object({
@@ -81,29 +80,29 @@ export const ComplexInfoSchema = z.object({
   official_complex_code: z.string(),
   name: z.string(),
   kind: z.string(),
-  development_stage: z.string().nullish(),
-  address_text: z.string().nullish(),
-  area_m2: z.number().int().nullish(),
-  management_agency_name: z.string().nullish(),
-  developer_name: z.string().nullish(),
-  designated_date: z.string().nullish(),
-  construction_start_date: z.string().nullish(),
-  completion_date: z.string().nullish(),
+  development_stage: z.nullish(z.string()),
+  address_text: z.nullish(z.string()),
+  area_m2: z.nullish(z.int()),
+  management_agency_name: z.nullish(z.string()),
+  developer_name: z.nullish(z.string()),
+  designated_date: z.nullish(z.string()),
+  construction_start_date: z.nullish(z.string()),
+  completion_date: z.nullish(z.string()),
   /**
    * Exact decimal text, not a number: the canonical column is `numeric(5,2)` and a JSON number is a
    * double for most clients. `"0.00"` is a real answer — site works that have not started — and is
    * not the same as absent.
    */
-  development_progress_percent: z.string().nullish(),
-  lot_sales_status: z.string().nullish(),
-  business_period_raw: z.string().nullish(),
-  designation_basis_law_raw: z.string().nullish(),
-  development_method_raw: z.string().nullish(),
-  development_purpose_raw: z.string().nullish(),
-  invited_industries_raw: z.string().nullish(),
-  document_facts: ComplexDocumentFactsSchema.nullish(),
+  development_progress_percent: z.nullish(z.string()),
+  lot_sales_status: z.nullish(z.string()),
+  business_period_raw: z.nullish(z.string()),
+  designation_basis_law_raw: z.nullish(z.string()),
+  development_method_raw: z.nullish(z.string()),
+  development_purpose_raw: z.nullish(z.string()),
+  invited_industries_raw: z.nullish(z.string()),
+  document_facts: z.nullish(ComplexDocumentFactsSchema),
   /** The ids of its parts, for what is asked by where a complex stands: one drawn by its parts stands only there. */
-  part_complex_ids: z.array(z.string()).nullish(),
+  part_complex_ids: z.nullish(z.array(z.string())),
 });
 
 export type ComplexInfo = z.infer<typeof ComplexInfoSchema>;

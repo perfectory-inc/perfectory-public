@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelBuildingPermitsByPnuSchema as Generated } from "./building-permits.generated";
@@ -8,7 +8,7 @@ import type text from "./ko.json";
 // (`parcel-building-permits` lane): each permit in the provider's words (건축구분명,
 // 주용도명, 대지·건축·연면적, 건축허가·착공예정·착공연기·실제착공·사용승인일), and one list per other
 // file of the permit family and for the 주택인허가 기본개요. The document's shape is the schema registry's.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type BuildingPermits = z.infer<typeof DocumentSchema>["building_permits"] & {
   total: number;

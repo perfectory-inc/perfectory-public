@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelRegisterMastersByPnuSchema as Generated } from "./register-masters.generated";
@@ -7,7 +7,7 @@ import { ParcelRegisterMastersByPnuSchema as Generated } from "./register-master
 // parcel edge (`parcel-register-masters` lane): each site in the provider's words
 // (대지면적, 건축면적, 연면적, 주용도, 주·부속건축물수, 총주차수, 허가·착공·사용승인일). The document's
 // shape is the schema registry's.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type RegisterMasters = z.infer<typeof DocumentSchema>["register_masters"] & {
   total: number;

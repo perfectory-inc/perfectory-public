@@ -2,27 +2,27 @@
 // foundation-platform.industrial_complex_index major 1, its current revision narrowed to the paths the web's
 // pact reads (any revision of the major reads the same). Do not edit; change the registry and
 // run `pnpm gen:schemas`.
-import { z } from "zod";
+import * as z from "zod/mini";
 
 export const IndustrialComplexIndexSubject = "foundation-platform.industrial_complex_index";
 export const IndustrialComplexIndexMajor = 1;
 
 export const IndustrialComplexIndexSchema = z.object({
   schema_version: z.enum(["foundation-platform.industrial_complex_index.v1"]),
-  generation: z.number().int(),
+  generation: z.int(),
   complexes: z.array(z.object({
     complex_id: z.string(),
     official_complex_code: z.string(),
     name: z.string(),
     kind: z.string(),
-    development_stage: z.string().nullish(),
-    address_text: z.string().nullish(),
-    lon: z.number().nullish(),
-    lat: z.number().nullish(),
-    official_area_sqm: z.string().nullish(),
-    lot_sales_status: z.string().nullish(),
-    parent_official_complex_code: z.string().nullish(),
-    part_complex_ids: z.array(z.string()).nullish(),
+    development_stage: z.nullish(z.string()),
+    address_text: z.nullish(z.string()),
+    lon: z.nullish(z.number()),
+    lat: z.nullish(z.number()),
+    official_area_sqm: z.nullish(z.string()),
+    lot_sales_status: z.nullish(z.string()),
+    parent_official_complex_code: z.nullish(z.string()),
+    part_complex_ids: z.nullish(z.array(z.string())),
     profile_object_key: z.string(),
   })),
 });

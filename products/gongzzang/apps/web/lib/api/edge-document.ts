@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import { publicRead, ReadError } from "@/lib/http/public-read";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { env } from "@/lib/public-env";
@@ -61,8 +61,8 @@ export async function edgeAnswer(
 const PageSchema = z.object({
   pnu: z.string(),
   source: z.object({ iceberg_snapshot_id: z.string() }),
-  page: z.object({ index: z.number().int().positive(), count: z.number().int().positive() }),
-  withheld: z.string().optional(),
+  page: z.object({ index: z.int().check(z.positive()), count: z.int().check(z.positive()) }),
+  withheld: z.optional(z.string()),
 });
 
 /** The parcel's document is too large to serve; the bake named why. */
@@ -130,7 +130,7 @@ function continued(value: unknown, next: unknown, depth: number): unknown {
  */
 export async function parcelLaneDocument<Document extends object>(
   lane: string,
-  schema: z.ZodType<Document>,
+  schema: z.ZodMiniType<Document>,
   pnu: string,
   signal?: AbortSignal,
 ): Promise<(Document & { through: DataThrough }) | null> {
