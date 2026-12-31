@@ -160,8 +160,8 @@ TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
   TF_VAR_synthetic_members="$(contract '.identity.synthetic_members | tojson')"
   TF_VAR_console_applications="$(<"$config/staff-console-applications.v1.json")"
   TF_VAR_member_applications="$(<"$config/member-applications.v1.json")"
-  # The one staff member of this stack verifies offices too, which production's was given at the console.
-  TF_VAR_staff_grants="$(jq '.grants += [{who: "owner", role: "BrokerVerifier"}]' "$config/staff-grants.v1.json")"
+  # The one staff member of this stack verifies offices and answers in conversations too, as given at production's console.
+  TF_VAR_staff_grants="$(jq '.grants += [{who: "owner", role: ("BrokerVerifier", "DealAgent")}]' "$config/staff-grants.v1.json")"
   TF_VAR_login_policy="$(<"$config/staff-login-policy.v1.json")"
   TF_VAR_member_login_policy="$(<"$config/member-login-policy.v1.json")"
   TF_VAR_principal_policy="$(<"$config/workload-principal-policy.v1.json")"

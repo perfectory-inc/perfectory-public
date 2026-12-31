@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, type Page } from "@playwright/test";
+import { consoleUrl, enterConsole } from "./console.ts";
 import { call, setting, signIn, test } from "./people.ts";
 
 // After every other test (playwright.config.ts): it stops the services they use.
@@ -116,4 +117,95 @@ test("상대가 치고 있다는 표시는 두 사람이 함께 쳐도 서로에
   await expect(typing(buyer)).toHaveCount(0, gone);
   await buyer.waitForTimeout(4_000);
   await expect(typing(buyer)).toHaveCount(0);
+});
+
+// One conversation of both webs, which share how it is read and written (packages/ui/talk.ts).
+test("공짱 두 사람과 더니어 직원이 함께 연 대화에서, 두 번 누르고 끊기고 서비스가 꺼져도 글은 세 화면에 한 번씩 같은 차례로 나온다", async ({ browser }) => {
+  const database = (words: string) =>
+    execFileSync("docker", ["exec", "e2e-db-1", "psql", "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1", "-U", setting("DB_ADMIN"), "-d", "foundation", "-c", words]);
+  const [seller, buyer, staff] = await Promise.all([1, 2, 3].map(async () => (await browser.newContext()).newPage()));
+  await signIn(seller, "/me");
+  await signIn(buyer, "/me", setting("MEMBER_LOGIN").replace(/1$/, "3"));
+  await staff.goto(`${consoleUrl}/auth/login`);
+  await enterConsole(staff, setting("STAFF_LOGIN"), setting("PASSWORD"));
+  const [talk] = (await call(buyer, "GET", "/me/conversations")).json.items;
+  // Staff answer in what the brokerage holds: here it is whoever holds this one.
+  database(`INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent)
+    SELECT 1, holder_organization_id, 'e2e', 0.5 FROM member.conversation WHERE conversation_id = '${talk.conversation_id}'`);
+  const everyone = new Map([[seller, "매도자"], [buyer, "손님"], [staff, "직원"]]);
+  const heard = new Map<Page, number>();
+  const said: string[] = [];
+  const again = (who: Page) => who.getByRole("button", { name: "다시 보내기" });
+
+  const write = async (who: Page, what: string) => {
+    said.push(`${what} ${everyone.get(who)} ${String(said.length).padStart(2, "0")}`);
+    await who.getByRole("textbox", { name: "보낼 글" }).fill(said.at(-1) ?? "");
+    await who.getByRole("button", { name: "보내기", exact: true }).dblclick();
+  };
+  const stored = async () => {
+    const page = await call(buyer, "GET", `/me/conversations/${talk.conversation_id}/messages`);
+    return page.json.messages.map(({ text }: { text: string }) => text).filter((text: string) => said.includes(text));
+  };
+  const seenBy = async (who: Page) =>
+    (await who.locator(".chat__line").allInnerTexts()).flatMap((line) => said.filter((text) => line.includes(text)));
+  /** All that was said is kept once, and stands once on each screen, in the order it is kept. */
+  const same = async (what: string) => {
+    await expect(async () => {
+      // What a container that starts cut as it went is sent again, as whoever wrote it would.
+      for (const who of everyone.keys()) while (await again(who).count()) await again(who).first().click();
+      const kept = await stored();
+      expect([...kept].sort()).toEqual([...said].sort());
+      for (const [who, name] of everyone) expect(await seenBy(who), name).toEqual(kept);
+    }).toPass({ timeout: 45_000 });
+    console.log(`${what}: 글 ${said.length}개가 세 화면에 한 번씩, 같은 차례`);
+  };
+
+  try {
+    for (const who of everyone.keys()) {
+      who.on("response", (answer) => {
+        if (new URL(answer.url()).pathname.endsWith("/stream") && answer.ok()) heard.set(who, (heard.get(who) ?? 0) + 1);
+      });
+      await who.goto(who === staff ? `${consoleUrl}/talks/${talk.conversation_id}` : `/me/contact/${talk.conversation_id}`);
+      await expect(who.getByRole("textbox", { name: "보낼 글" })).toBeEditable();
+      await expect.poll(() => heard.get(who)).toBeGreaterThan(0);
+    }
+
+    for (const who of everyone.keys()) await write(who, "두 번 누름");
+    await same("두 번 누름");
+
+    for (const who of everyone.keys()) {
+      // It never leaves, and then the answer is lost after it was kept.
+      for (const arrives of [false, true]) {
+        await who.route("**/messages", async (route) => {
+          if (route.request().method() !== "POST") return route.continue();
+          if (arrives) await route.fetch();
+          return route.abort();
+        });
+        await write(who, arrives ? "답이 끊김" : "가지 못함");
+        if (!arrives) {
+          await expect(again(who)).toHaveCount(1);
+          expect(await stored()).not.toContain(said.at(-1));
+        } else await expect.poll(stored).toContain(said.at(-1));
+        await who.unroute("**/messages");
+        if (!arrives) await again(who).click();
+      }
+    }
+    await same("끊긴 글");
+
+    const before = new Map(heard);
+    execFileSync("docker", ["stop", "--time", "1", "e2e-member-api-1"]);
+    for (const who of everyone.keys()) await write(who, "꺼진 동안");
+    for (const who of everyone.keys()) await expect(again(who)).toHaveCount(1);
+    execFileSync("docker", ["start", "e2e-member-api-1"]);
+    await expect.poll(async () => (await call(buyer, "GET", "/me/conversations").catch(() => null))?.status).toBe(200);
+    for (const who of everyone.keys()) await write(who, "다시 뜬 직후");
+    await same("서비스가 꺼졌다 뜸");
+    for (const [who, name] of everyone)
+      await expect.poll(() => heard.get(who), { message: `${name}의 신호가 돌아옴`, timeout: 40_000 }).toBeGreaterThan(before.get(who) ?? 0);
+    for (const who of everyone.keys()) await write(who, "신호가 돌아온 뒤");
+    await same("신호가 돌아온 뒤");
+  } finally {
+    execFileSync("docker", ["start", "e2e-member-api-1"]);
+    database("DELETE FROM member.deal_notice WHERE recipient_id = 'e2e'");
+  }
 });
