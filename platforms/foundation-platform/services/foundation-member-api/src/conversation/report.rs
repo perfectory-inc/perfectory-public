@@ -27,7 +27,7 @@ const AROUND: i32 = 5;
 /// How many reports a member may file in a day: far past what a person does by hand.
 const FILED_A_DAY: i64 = 200;
 /// The most characters of what a report says beside its reason, as of a listing's.
-const MOST_OF_MEMO: usize = 1000;
+pub(super) const MOST_OF_MEMO: usize = 1000;
 /// The vault's column of it.
 const MEMO: &str = "conversation_report_memo";
 
