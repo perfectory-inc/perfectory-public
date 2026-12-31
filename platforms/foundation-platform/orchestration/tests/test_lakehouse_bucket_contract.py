@@ -41,7 +41,8 @@ class LifecycleList(unittest.TestCase):
         ids = [rule["id"] for rule in RULES]
         self.assertEqual(len(ids), len(set(ids)))
         for rule in RULES:
-            actions = {"delete_after_seconds", "abort_multipart_uploads_after_seconds"} & rule.keys()
+            actions = {"delete_after_seconds", "abort_multipart_uploads_after_seconds",
+                       "infrequent_access_after_seconds"} & rule.keys()
             self.assertEqual(len(actions), 1, rule["id"])
             self.assertTrue(rule["reason"], rule["id"])
             if "delete_after_seconds" in rule:

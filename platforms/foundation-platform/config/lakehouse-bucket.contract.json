@@ -42,6 +42,12 @@
         "reason": "r2_move plan silver_handoff, the old prefix after its move."
       },
       {
+        "id": "colder bronze/source=rtmolitkr__",
+        "prefix": "bronze/source=rtmolitkr__",
+        "infrequent_access_after_seconds": 604800,
+        "reason": "Bronze under a provider id no source has any more: kept, and read by nothing. The first folder moved to the class for what is seldom read, because Cloudflare says a bucket lock stops a delete and an overwrite and says nothing of a change of class. A lifecycle rule cannot move an object back."
+      },
+      {
         "id": "adr-0634 photo ladders media/rendition/ladder=1/",
         "prefix": "media/rendition/ladder=1/",
         "delete_after_seconds": 86400,

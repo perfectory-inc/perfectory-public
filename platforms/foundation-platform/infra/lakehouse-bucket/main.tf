@@ -128,6 +128,11 @@ resource "cloudflare_r2_bucket_lifecycle" "lakehouse" {
       abort_multipart_uploads_transition = can(rule.abort_multipart_uploads_after_seconds) ? {
         condition = { type = "Age", max_age = rule.abort_multipart_uploads_after_seconds }
       } : null
+      # One way: no lifecycle rule brings an object back to the standard class.
+      storage_class_transitions = can(rule.infrequent_access_after_seconds) ? [{
+        condition     = { type = "Age", max_age = rule.infrequent_access_after_seconds }
+        storage_class = "InfrequentAccess"
+      }] : null
     }
   ]
 }
