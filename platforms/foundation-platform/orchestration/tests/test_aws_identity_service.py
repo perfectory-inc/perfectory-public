@@ -286,9 +286,10 @@ class IdentityOnAws(unittest.TestCase):
         self.assertEqual(body("local.internal_groups"), {name: f"${{aws_security_group.{name.removesuffix('_app')}.id}}" for name in ("data_api", "gongzzang_app", "listing_api", "member_api")}
                          | {"runs": "${aws_security_group.tasks.id}"})
         for api in ("data_api", "listing_api", "member_api"):
-            # Nothing else comes in.
-            self.assertFalse([address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
-                              and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"])
+            # Nothing else comes in but the public by the load balancer, where the service has a door.
+            self.assertEqual([value["referenced_security_group_id"] for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
+                              and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"],
+                             ["${local.service_door.security_group}"] if api == "listing_api" else [])
             self.assertEqual(json.dumps(body(f"aws_ecs_service.{api}")["service_registries"]).replace('\\"', '"'),
                              f'[{{"registry_arn": "${{aws_service_discovery_service.internal["{api}"].arn}}"}}]')
             port = "port" if api == "listing_api" else "api_port"  # a service's own folder says it without the prefix

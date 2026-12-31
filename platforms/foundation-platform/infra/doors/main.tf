@@ -6,8 +6,8 @@
 
 locals {
   platform = jsondecode(file("${path.module}/../../config/aws-platform.contract.json"))
-  services = { for file in fileset("${path.module}/../../services", "*/service.json") :
-  trimprefix(dirname(file), "foundation-") => jsondecode(file("${path.module}/../../services/${file}")) }
+  services = { for folder in [for file in fileset(path.module, "../../services/*/service.json") : basename(dirname(file))] :
+  trimprefix(folder, "foundation-") => jsondecode(file("${path.module}/../../services/${folder}/service.json")) }
   # {service: its paths, each {parameter} a *}, those that have no door yet too: they tell whose a beginning is.
   paths = { for api, document in local.platform.api_edge.apis : replace(api, "_", "-") => [
     for path in keys(jsondecode(file("${path.module}/../../${document}")).paths) : replace(path, "/\\{[^/}]+\\}/", "*")

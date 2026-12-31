@@ -127,7 +127,9 @@
       "shared": ["scripts/deploy/aws-stack.py", "scripts/deploy/images.py", "scripts/deploy/inputs.py", "docker-bake.json", "tools/technology-versions.contract.json"],
       "dynamic": {
         "platform": {
-          "../../${source.key}": ["scripts/ops/by-pnu-edge-probe.py", "config/r2-connections.contract.json", "config/worker-deploys.contract.json", "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json", "config/public-services.v1.json", "orchestration/foundation_dagster/tile_edge.py"]
+          "../../${source.key}": ["scripts/ops/by-pnu-edge-probe.py", "config/r2-connections.contract.json", "config/worker-deploys.contract.json", "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json", "config/public-services.v1.json", "orchestration/foundation_dagster/tile_edge.py"],
+          "../../services/${folder}/service.json": ["services/*/service.json"],
+          "../../${document}": ["generated/openapi/*.json"]
         },
         "ci": {
           "../../${local.cloudflare.apply_policy}": ["infra/cdn/apply-policy.json"],

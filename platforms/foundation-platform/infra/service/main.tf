@@ -108,6 +108,7 @@ variable "platform" {
       security_group = string
       hostnames      = map(string)
       drain_seconds  = number
+      variables      = map(string)
       health_check   = object({ path = string, interval = number, timeout = number, healthy_threshold = number, unhealthy_threshold = number })
     })
   })
@@ -121,6 +122,7 @@ locals {
   starts_within = 15
   environment = merge(
     var.environment,
+    var.door == null ? {} : var.platform.door.variables,
     { for called, url in var.calls : "${local.prefix}${upper(replace(called, "-", "_"))}_URL" => url },
     {
       "${local.prefix}LISTEN"             = "0.0.0.0:${var.service.port}"
