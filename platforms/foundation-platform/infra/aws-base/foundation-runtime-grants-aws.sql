@@ -284,6 +284,8 @@ GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.r
     member.real_estate_broker_lookup_load TO foundation_broker_roster;
 GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_broker_roster;
 GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_broker_roster;
+-- Which places the registry found to be another, written whole each time.
+GRANT SELECT, INSERT, DELETE ON TABLE member.place_redirect TO foundation_broker_roster;
 GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
     ON TABLE member.claim TO foundation_broker_roster;
 GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)

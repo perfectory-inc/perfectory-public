@@ -80,6 +80,8 @@ GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.r
 GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
 -- A file that leaves out much of a district at once is noted, and closes none of its offices.
 GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_api;
+-- Which places the registry found to be another, written whole each time.
+GRANT SELECT, INSERT, DELETE ON TABLE member.place_redirect TO foundation_api;
 -- Each roster run first places the addresses that wait for a place with the same resolver, a business claim's and a
 -- title deed's: it reads the address alone and writes where it is once. The member service decides by it.
 GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)

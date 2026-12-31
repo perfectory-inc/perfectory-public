@@ -6,16 +6,22 @@ use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, Member, Path, Query};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use std::time::Duration;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::{contract, conversation, deal, refusal::Reason, Answer, AppState, Queries};
+use crate::{contract, conversation, deal, place, refusal::Reason, Answer, AppState, Queries};
 
 /// An interest of `member.interest i`, in the contract's shape.
 const INTEREST: &str =
     "jsonb_build_object('target_kind', i.target_kind, 'target_id', i.target_id, 'since', i.since)";
+
+/// The interests `i` of `$1` in the target `$3` of kind `$2`: a parcel's by whatever number it had.
+fn in_it() -> String {
+    let parcel = place::same("i.target_id", "$3");
+    format!("i.member_id = $1 AND i.target_kind = $2 AND CASE WHEN $2 = 'parcel' THEN {parcel} ELSE i.target_id = $3 END")
+}
 
 /// What the lists and the badge look back over: a notification is a year's news, and one of a conversation is theirs only
 /// while they are of a side of it, one of an office's lead while they are of that office. The brokerage's are told of what their agents read as staff.
@@ -227,9 +233,12 @@ impl Queries {
         member_id: Uuid,
         target_kind: Option<&str>,
     ) -> sqlx::Result<Value> {
+        let parcel = place::now("k.target_id");
         sqlx::query_scalar(&format!(
             "SELECT COALESCE(jsonb_agg({INTEREST} ORDER BY i.since DESC, i.target_kind, i.target_id), '[]'::jsonb) \
-             FROM member.interest i WHERE i.member_id = $1 AND i.active AND ($2::text IS NULL OR i.target_kind = $2)"
+             FROM (SELECT target_kind, CASE WHEN target_kind = 'parcel' THEN {parcel} ELSE target_id END AS target_id, \
+                          max(since) AS since FROM member.interest k \
+                    WHERE member_id = $1 AND active AND ($2::text IS NULL OR target_kind = $2) GROUP BY 1, 2) i"
         ))
         .bind(member_id)
         .bind(target_kind)
@@ -250,15 +259,18 @@ impl Queries {
         target_id: &str,
     ) -> sqlx::Result<(bool, Value)> {
         let mut tx = pool.begin().await?;
-        let current: Option<(i32, bool)> = sqlx::query_as(
-            "SELECT version, active FROM member.interest WHERE member_id = $1 AND target_kind = $2 AND target_id = $3",
-        )
+        let target_id = standing_at(&mut tx, target_kind, target_id).await?;
+        let in_it = in_it();
+        let (last, held): (i32, bool) = sqlx::query_as(&format!(
+            "SELECT coalesce(max(i.version) FILTER (WHERE i.target_id = $3), 0), coalesce(bool_or(i.active), false) \
+             FROM member.interest i WHERE {in_it}"
+        ))
         .bind(member_id)
         .bind(target_kind)
-        .bind(target_id)
-        .fetch_optional(&mut *tx)
+        .bind(&target_id)
+        .fetch_one(&mut *tx)
         .await?;
-        let new = !current.is_some_and(|(_, active)| active);
+        let new = !held;
         if new {
             // Two takes at once write the same version: the second adds nothing.
             sqlx::query(
@@ -267,18 +279,18 @@ impl Queries {
             )
             .bind(member_id)
             .bind(target_kind)
-            .bind(target_id)
-            .bind(current.map_or(1, |(version, _)| version + 1))
+            .bind(&target_id)
+            .bind(last + 1)
             .execute(&mut *tx)
             .await?;
         }
         let interest = sqlx::query_scalar(&format!(
-            "SELECT {INTEREST} FROM member.interest i \
-             WHERE i.member_id = $1 AND i.target_kind = $2 AND i.target_id = $3"
+            "SELECT {INTEREST} FROM (SELECT $2 AS target_kind, $3 AS target_id, max(i.since) AS since \
+                                       FROM member.interest i WHERE {in_it} AND i.active) i"
         ))
         .bind(member_id)
         .bind(target_kind)
-        .bind(target_id)
+        .bind(&target_id)
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -296,11 +308,12 @@ impl Queries {
         target_kind: &str,
         target_id: &str,
     ) -> sqlx::Result<()> {
-        sqlx::query(
+        let in_it = in_it();
+        sqlx::query(&format!(
             "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active) \
-             SELECT member_id, target_kind, target_id, version + 1, false FROM member.interest \
-             WHERE member_id = $1 AND target_kind = $2 AND target_id = $3 AND active ON CONFLICT DO NOTHING",
-        )
+             SELECT i.member_id, i.target_kind, i.target_id, i.version + 1, false FROM member.interest i \
+             WHERE {in_it} AND i.active ON CONFLICT DO NOTHING"
+        ))
         .bind(member_id)
         .bind(target_kind)
         .bind(target_id)
@@ -393,6 +406,21 @@ impl Queries {
         .rows_affected();
         Ok(marked)
     }
+}
+
+/// Where the target `target_id` is now: a parcel's under the number it was found to be, any other's as it is named.
+async fn standing_at(
+    reads: &mut PgConnection,
+    target_kind: &str,
+    target_id: &str,
+) -> sqlx::Result<String> {
+    if target_kind != "parcel" {
+        return Ok(target_id.to_owned());
+    }
+    sqlx::query_scalar(&format!("SELECT {}", place::now("$1")))
+        .bind(target_id)
+        .fetch_one(reads)
+        .await
 }
 
 /// Tells whom the news of listings since the last look concerns, and moves the cursor past it; how many were told.

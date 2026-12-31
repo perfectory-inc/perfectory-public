@@ -36,6 +36,7 @@ use crate::{
     },
     nts::{self, BusinessRegistry, Registered},
     organization::{self, is_corporation, is_head_office, Kind},
+    place,
     vault::Vault,
     AppState, Queries,
 };
@@ -898,12 +899,13 @@ impl Queries {
         by_name: bool,
         named: &[String],
     ) -> sqlx::Result<Option<Met>> {
-        let offices: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
+        let there = place::same("o.place_id", "$2");
+        let offices: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(&format!(
             "SELECT sigungu_code, registration_no, address_unit, sigungu_code || ':' || registration_no = ANY ($3) \
-             FROM member.real_estate_broker_office \
-             WHERE retired_by_load_id IS NULL AND status_name = $1 AND place_id = $2 \
-             ORDER BY sigungu_code, registration_no",
-        )
+             FROM member.real_estate_broker_office o \
+             WHERE retired_by_load_id IS NULL AND status_name = $1 AND {there} \
+             ORDER BY sigungu_code, registration_no"
+        ))
         .bind(&self.broker_office_open)
         .bind(place_id)
         .bind(named)

@@ -21,7 +21,9 @@ use foundation_member_api::{
     standing::{check, preview, Changed, StandingReport, Why},
     Queries,
 };
-use shared::rows::{end, load, organization, place, roster_office, tax_office_says, SIGUNGU};
+use shared::rows::{
+    end, load, one_place, organization, place, roster_office, tax_office_says, SIGUNGU,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -217,6 +219,12 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         let broker = member(&admin).await?;
         business_member(&admin, "9999900001", broker, "nts").await?;
         joined_claim(&admin, broker, open, "합성 공인중개사 사무소").await?;
+        // Its claim was placed at a number the registry then found to be the office's place.
+        one_place(&admin, "place-that-was", "place-of-office").await?;
+        sqlx::query("UPDATE member.claim SET place_id = 'place-that-was' WHERE member_id = $1")
+            .bind(broker)
+            .execute(&admin)
+            .await?;
         joined_claim(&admin, m[7], open, "합성 상회").await?;
         let queries = Queries::from_contract(&schema()?)?;
 

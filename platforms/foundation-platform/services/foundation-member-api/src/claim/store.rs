@@ -14,6 +14,7 @@ use crate::{
     document::Field,
     membership::store::By,
     organization::{is_corporation, Kind},
+    place,
 };
 
 /// The column a claim's 대표's name is sealed to.
@@ -978,13 +979,14 @@ pub async fn named_offices(
     reads: &mut PgConnection,
     compact: &str,
 ) -> sqlx::Result<Vec<NamedOffice>> {
-    sqlx::query_as(
+    let office = place::now("o.place_id");
+    sqlx::query_as(&format!(
         "SELECT sigungu_code || ':' || registration_no AS key, \
-                coalesce(left(pnu, 5), sigungu_code) AS sigungu_code, place_id \
-         FROM member.real_estate_broker_office \
+                coalesce(left(pnu, 5), sigungu_code) AS sigungu_code, {office} AS place_id \
+         FROM member.real_estate_broker_office o \
          WHERE retired_by_load_id IS NULL AND $1 = ANY (regexp_split_to_array( \
-               regexp_replace(coalesce(representative_name, ''), '\\s', '', 'g'), '[,·/]'))",
-    )
+               regexp_replace(coalesce(representative_name, ''), '\\s', '', 'g'), '[,·/]'))"
+    ))
     .bind(compact)
     .fetch_all(&mut *reads)
     .await

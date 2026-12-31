@@ -54,6 +54,7 @@ pub mod organization;
 pub mod paper_check;
 pub mod papers;
 pub mod password_watch;
+mod place;
 mod refusal;
 pub mod roster;
 mod routes;

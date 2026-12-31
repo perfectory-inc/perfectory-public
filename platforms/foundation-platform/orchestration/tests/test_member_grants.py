@@ -136,6 +136,7 @@ RUNTIME_GRANTS = {
     "member.real_estate_broker_lookup_load TO foundation_api",
     "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
     "GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_api",
+    "GRANT SELECT, INSERT, DELETE ON TABLE member.place_redirect TO foundation_api",
     "GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at) "
     "ON TABLE member.claim TO foundation_api",
     "GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at) "
