@@ -251,9 +251,7 @@ pub async fn photos_left(pool: &PgPool, photos: &[String]) -> anyhow::Result<u64
 /// # Errors
 /// The store does not connect, standard input is not a list of photos, or what it runs fails.
 pub async fn run(settings: &EraseSettings) -> anyhow::Result<serde_json::Value> {
-    let pool = PgPool::connect(&settings.database_url)
-        .await
-        .context("the listing store does not connect")?;
+    let pool = service_shell::store(&settings.database_url, 2).await?;
     if settings.photos {
         return Ok(json!(photos_leaving(&pool).await?));
     }
