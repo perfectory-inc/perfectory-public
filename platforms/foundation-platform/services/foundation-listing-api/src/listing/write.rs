@@ -270,7 +270,7 @@ pub(crate) async fn edit(
         }
         // Where new land is is asked with neither the listing nor a connection held: it is read again after.
         tx.rollback().await?;
-        found = Some(place::find(state.places.as_deref(), place::ON_WRITE, new).await);
+        found = Some(place::find(state.places.as_deref(), Some(place::ON_WRITE), new).await);
     };
     let before = &listing.body;
     let step = Step::Edit {

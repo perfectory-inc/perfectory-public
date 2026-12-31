@@ -4,8 +4,6 @@
 //! only carries an edit that already passed authorization and the topology checks, with the
 //! writer token only this API holds.
 
-use std::time::Duration;
-
 use async_trait::async_trait;
 use catalog_application::ports::{MapEditAppended, MapEditRecord, MapEditStore, MapEditStoreError};
 use foundation_identity_token::parse_secure_endpoint_url;
@@ -13,8 +11,6 @@ use foundation_shared_kernel::settings::names;
 use reqwest::{Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The Worker refuses a shorter secret as misconfigured; refusing it here fails at startup instead.
 const MIN_WRITE_TOKEN_LENGTH: usize = 32;
 
@@ -42,10 +38,7 @@ impl HttpMapEditStore {
             "{} must be at least {MIN_WRITE_TOKEN_LENGTH} characters",
             names::MAP_EDIT_WRITE_TOKEN
         );
-        let client = service_shell::outward(crate::SERVICE)?
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .build()?;
+        let client = service_shell::outward(crate::SERVICE, "api.perfectory.io")?.build()?;
         Ok(Self {
             client,
             base_url,

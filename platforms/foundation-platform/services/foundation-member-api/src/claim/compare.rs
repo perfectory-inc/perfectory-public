@@ -99,7 +99,7 @@ fn without_its_brackets(address: &str) -> Option<&str> {
 pub(super) async fn compare(
     registry: &dyn BusinessRegistry,
     asked: &Asked<'_>,
-    within: Duration,
+    within: Option<Duration>,
 ) -> anyhow::Result<Compared> {
     // The tax office ignores blanks around a trade name, not those within it, and a certificate may space its letters.
     let closed_up: String = asked.trade_name.split_whitespace().collect();
@@ -338,7 +338,7 @@ mod tests {
                 ),
             ),
         ] {
-            assert_eq!(compare(&Holds, &asked, Duration::ZERO).await?, expected);
+            assert_eq!(compare(&Holds, &asked, None).await?, expected);
         }
         Ok(())
     }
