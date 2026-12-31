@@ -1,7 +1,7 @@
 //! Consent: the terms versions (the terms of service, the privacy policy, third-party provision and marketing), written
 //! and approved in the console and kept here, their one source, and the ledger of each member's consent to or withdrawal
-//! from one version, only ever added to. A staff member writes a draft as revisions; another staff member approves one,
-//! and it is published as a version on its effective date, never changed after. A major version asks every member
+//! from one version, only ever added to. A staff member writes a draft as revisions; a staff member approves one, and
+//! it is published as a version on its effective date, never changed after. A major version asks every member
 //! again; a minor one carries the answer to the version before it. Each action asks only its own kinds
 //! (`x-member.consents`), when it is taken. No answer here holds a person's values; a change of consent is audited as
 //! `member.consent`, each step of a draft as `terms.*`.

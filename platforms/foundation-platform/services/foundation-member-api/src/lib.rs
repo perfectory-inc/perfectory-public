@@ -107,9 +107,6 @@ pub struct Queries {
     target_kinds: Vec<String>,
     /// The contract's notification kinds (`Notification.kind`).
     notification_kinds: Vec<String>,
-    /// The contacts a recipient may see: of the members whose current row for the current third-party terms
-    /// version, which lists the recipient, is a consent.
-    recipient_contacts: String,
     /// The kinds each action asks (`x-member.consents`).
     consent_actions: std::collections::BTreeMap<String, consent::Action>,
     /// The refused claims and joins a member may have in a day (`x-member.claims.failures_per_day`).
@@ -203,16 +200,6 @@ impl Queries {
                  'contact', (SELECT jsonb_build_object({contact}) FROM member.contact c WHERE c.contact_id = m.contact_id)) \
                  FROM member.member m WHERE m.zitadel_sub = $1 AND m.version IS NOT NULL AND m.left_at IS NULL"
             ),
-            recipient_contacts: format!(
-                "SELECT jsonb_build_object({contact}) \
-                 FROM member.consent_terms_current t \
-                 JOIN member.consent_answer g ON g.terms_id = t.terms_id AND g.given \
-                 JOIN member.member v ON v.member_id = g.member_id AND v.left_at IS NULL \
-                 JOIN member.contact c ON c.contact_id = v.contact_id \
-                 WHERE g.member_id <> member.canary_id() \
-                 AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = g.member_id) AND t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
-                 ORDER BY g.member_id"
-            ),
             claim_failures_per_day: positive(schema, "/x-member/claims/failures_per_day")?,
             claim_roster_days: i32::try_from(positive(schema, "/x-member/claims/roster_days")?)?,
             invite_days: i32::try_from(positive(schema, "/x-member/invites/days")?)?,
@@ -275,49 +262,6 @@ impl Queries {
         audit_contact(&mut tx, &member, "member.read").await?;
         tx.commit().await.map_err(PersonalReadError::Audit)?;
         Ok(Some(member))
-    }
-
-    /// The contacts the recipient `recipient_id` may see: none unless the current third-party
-    /// terms version lists it. A non-empty answer is audited as one `customer.read` event, actor the recipient,
-    /// naming every member it holds, before it is given.
-    ///
-    /// # Errors
-    /// The store cannot be read, a contact cannot be opened, or the audit event cannot be written.
-    pub async fn recipient_contacts(
-        &self,
-        pool: &PgPool,
-        vault: &dyn Vault,
-        recipient_id: &str,
-    ) -> Result<Vec<Value>, PersonalReadError> {
-        let mut contacts: Vec<Value> = sqlx::query_scalar(&self.recipient_contacts)
-            .bind(recipient_id)
-            .fetch_all(pool)
-            .await
-            .map_err(PersonalReadError::Store)?;
-        if contacts.is_empty() {
-            return Ok(contacts);
-        }
-        for contact in &mut contacts {
-            open_contact(vault, contact)
-                .await
-                .map_err(PersonalReadError::Vault)?;
-        }
-        let members: Vec<&Value> = contacts
-            .iter()
-            .map(|contact| &contact["member_id"])
-            .collect();
-        let mut tx = pool.begin().await.map_err(PersonalReadError::Audit)?;
-        audit(
-            &mut tx,
-            "customer.read",
-            &format!("recipient:{recipient_id}"),
-            recipient_id,
-            &json!({ "attributes": ["contact"], "member_ids": members }),
-        )
-        .await
-        .map_err(PersonalReadError::Audit)?;
-        tx.commit().await.map_err(PersonalReadError::Audit)?;
-        Ok(contacts)
     }
 
     /// The member `zitadel_sub`, their contact still sealed.

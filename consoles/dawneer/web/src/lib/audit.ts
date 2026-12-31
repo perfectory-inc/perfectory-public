@@ -116,7 +116,6 @@ export const ACTION_LABELS: Record<string, string> = {
   "member.read": "내 정보 봄",
   "member.create": "가입",
   "member.consent": "약관 동의 바꿈",
-  "customer.read": "동의한 손님 연락처를 받아 감",
   "staff.sign_in": "직원 로그인",
   "staff.sign_out": "직원 로그아웃",
   "staff.sign_out_idle": "쓰지 않아 로그아웃됨",
