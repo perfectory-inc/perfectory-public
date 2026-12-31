@@ -497,11 +497,15 @@ def spec_key(lane: dict) -> str:
 
 
 def fixture_files(platform: pathlib.Path, lane: dict) -> list[str]:
-    """The expected-row fixtures of `lane`'s entry modules (and their child modules): the outputs its rows are held to."""
+    """The expected-row fixtures of `lane`'s entry modules (and their child modules): the outputs its rows are held to.
+    The lanes built from dataset folders share one engine and the fixtures beside it, so of those a lane's are the files
+    named after its folders' tables."""
     files = set()
     for crate, path in entry(platform, lane):
         files |= _with_children(platform, crate, path)
-    return fixtures_beside(platform, files)
+    found = fixtures_beside(platform, files)
+    tables = {pathlib.PurePosixPath(each).name.replace("-", "_") for each in _folders(platform, lane)}
+    return [each for each in found if pathlib.PurePosixPath(each).stem in tables] if tables else found
 
 
 def fixtures_beside(platform: pathlib.Path, modules: set[str]) -> list[str]:
