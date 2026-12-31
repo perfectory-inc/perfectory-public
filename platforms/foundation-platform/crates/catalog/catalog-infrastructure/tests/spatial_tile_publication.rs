@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use catalog_application::{
     ports::{
-        CatalogUnitOfWork, LakehouseBakeSilverSource, PromoteTileLayerStaticCommand,
+        LakehouseBakeSilverSource, PromoteTileLayerStaticCommand,
         RecordVectorTileBuildResultCommand, RegisterLakehouseTileUnitCommand,
         StartLakehouseBakeCommand,
     },

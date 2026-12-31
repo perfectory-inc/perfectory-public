@@ -26,7 +26,6 @@ pub(super) struct LockedValidatedBuild {
     pub(super) input_serving_generation: Option<i64>,
     pub(super) status: VectorTileBuildStatus,
     pub(super) input_release_id: Uuid,
-    pub(super) input_data_revision: Uuid,
     /// The revision the new release carries: the input's, except for a lakehouse bake, which
     /// minted its own over the baked snapshot.
     pub(super) release_data_revision: Uuid,
@@ -197,7 +196,6 @@ pub(super) async fn lock_validated_build_tx(
         input_serving_generation: row.try_get("input_serving_generation").map_err(map_sqlx)?,
         status,
         input_release_id: row.try_get("input_release_id").map_err(map_sqlx)?,
-        input_data_revision: row.try_get("input_data_revision").map_err(map_sqlx)?,
         release_data_revision: match kind {
             VectorTileBuildKind::LakehouseBake => required_uuid("output_data_revision")?,
             VectorTileBuildKind::Readdress => {
