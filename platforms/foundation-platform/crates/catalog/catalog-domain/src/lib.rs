@@ -15,9 +15,6 @@ pub mod industrial_complex;
 /// Polygon edits held until the next bake folds them into the tiles.
 pub mod map_edit;
 
-/// Manufacturer metadata assigned to parcels.
-pub mod manufacturer;
-
 /// An operator's run_now of an AWS lane and the rule its reason meets.
 pub mod operator_action;
 
@@ -33,9 +30,6 @@ pub mod real_estate_broker;
 /// Reference-date official prices for registered units.
 pub mod unit_official_price;
 
-/// Static vector tile manifest model.
-pub mod vector_tile;
-
 /// Single-source v2 spatial serving publication model.
 pub mod serving_publication;
 
@@ -47,7 +41,6 @@ pub use industrial_complex::{
     ParseIndustrialComplexDevelopmentStageError, ParseIndustrialComplexKindError,
     ParseIndustrialComplexLotSalesStatusError, ParseIndustrialComplexStatusError,
 };
-pub use manufacturer::Manufacturer;
 pub use map_edit::{check_unit_takes_edits, MapEditError, MapEditGeometry, MapEditOperation};
 pub use mutation_idempotency::{
     CatalogMutationKind, RequestFingerprint, RequestFingerprintBuilder,
@@ -64,8 +57,4 @@ pub use serving_publication::{
     ValidatedPmtilesArtifact, VectorTileBuildKind, VectorTileBuildOutcome,
     VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict, VectorTileBuildStatus,
     VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT,
-};
-pub use vector_tile::{
-    vector_tile_feature_filter_properties, TilesUrlTemplate, TilesUrlTemplateError,
-    VectorTileArtifact, VectorTileLineage, ZoomRange, ZoomRangeError,
 };
