@@ -20,9 +20,9 @@ import urllib.request
 
 from dagster import (AssetKey, AssetObservation, DataVersion, DefaultSensorStatus, Definitions, SensorResult, SkipReason,
                      observable_source_asset, sensor)
-from dagster._core.definitions.data_version import DATA_VERSION_TAG
 
 from foundation_dagster import collect_lane, operator_requests
+from foundation_dagster.dagster_internals import DATA_VERSION_TAG
 
 # The gateway's answer, at most (a head is one small object).
 READ_TIMEOUT_SECONDS = 20

@@ -66,17 +66,8 @@ import os
 import re
 
 from dagster import (AssetCheckKey, AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions,
-                     DynamicPartitionsDefinition, RunsFilter, SensorEvaluationContext, SkipReason, StaticPartitionsDefinition,
-                     sensor)
-from dagster._core.definitions.data_version import (CachingStaleStatusResolver, StaleCauseCategory, StaleStatus,
-                                                    extract_data_provenance_from_entry)
-from dagster._core.definitions.events import AssetKeyPartitionKey
-from dagster._core.event_api import RunStatusChangeRecordsFilter
-from dagster._core.loader import LoadingContext
-from dagster._core.scheduler.instigation import InstigatorStatus
-from dagster._core.storage.asset_check_execution_record import COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES
-# Dagster's own clock: what it stamps events with, and what its tests freeze (dagster._core.test_utils.freeze_time).
-from dagster._time import get_current_timestamp
+                     DynamicPartitionsDefinition, RunsFilter, RunStatusChangeRecordsFilter, SensorEvaluationContext, SkipReason,
+                     StaticPartitionsDefinition, sensor)
 
 from foundation_dagster import by_pnu_rollback
 from foundation_dagster import code_change
@@ -87,6 +78,9 @@ from foundation_dagster import instigators
 from foundation_dagster import operator_requests
 from foundation_dagster import source_delivery
 from foundation_dagster import sido_partitions
+from foundation_dagster.dagster_internals import (
+    COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES, AssetKeyPartitionKey, CachingStaleStatusResolver, InstigatorStatus,
+    LoadingContext, StaleCauseCategory, StaleStatus, extract_data_provenance_from_entry, get_current_timestamp)
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
 LOCATION = "foundation-aws"

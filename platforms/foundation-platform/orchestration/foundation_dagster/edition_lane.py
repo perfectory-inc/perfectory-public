@@ -28,11 +28,10 @@ from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter
                      AutomationConditionSensorDefinition, DataVersion, DynamicPartitionsDefinition,
                      MaterializeResult, asset, define_asset_job)
 
-from dagster._core.definitions.data_version import CODE_VERSION_TAG
-
 from foundation_dagster import code_change
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
+from foundation_dagster.dagster_internals import CODE_VERSION_TAG
 from foundation_dagster.collect_lane import EDITIONS, EXPORTS, by_edition
 
 # The metadata an export's materialization records: the rows it converted (None: a handoff was already there), its
