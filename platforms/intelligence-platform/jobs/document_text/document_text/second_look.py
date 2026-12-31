@@ -24,17 +24,18 @@ SURE, SURE_OF_ANY = 0.5, 0.95
 # An appraiser signs what they wrote.
 _OFFICE = r"(?:감정평가사|평가사|심사자|심사역|지사장|사무소장)"
 # A notice is answered for by those who hold the sale or the matter, and says so beside their names.
-_IN_CHARGE = re.compile(r"담당|주무관|사무관|과장|차장|팀장|계장|주임|대리(?!인)|관재인|변호사|법무사|예금주|중개사|시장|군수|도지사|청장")
+_BEFORE = r"(?:담당|주무관|행정관|관재인|변호사|법무사|예금주|중개사|시장|군수|도지사|청장)[^\d]{0,8}"
+_AFTER = r"[^가-힣\d]{0,2}(?:주무관|행정관|사무관|과장|(?<!주)차장|팀장|계장|주임|대리(?!인)|변호사|법무사)"
 # A notice names who develops a complex, each company with its head, and that is told everyone: the names on a line that says
 # so and in the table under it, up to a line that heads a list of others. Who owns or uses a place is never one of them.
 _COMPANY, _HEAD = r"(?:회사|법인|업체|기업|시행자|상호|㈜|\(주\))", "대표(?!전화|번호|연락처|지번|필지|토지|적)"
 _HEADS = re.compile(f"대표(?:이사|자)|{_COMPANY}.*{_HEAD}|{_HEAD}.*{_COMPANY}")
-_PARTIES = re.compile("소유자|공유자|권리자|점유자|대상자|보상")
+_PARTIES = re.compile("소유자|공유자|권리자|점유자|대상자|보상|임차인|임차자|세입자")
 _OTHERS = re.compile("성명|이름|지번|소재지")
 # What a page is full of and the model takes for names: a city, a county and their notices, and a company.
 _NO_PERSON = re.compile(r"(?:시|군|시장|군수|[시군]고시?|일원)$|주식회사|건설|산업|정밀|^(?:경상남도?|유수지|임야|주소|변경)$")
 # What someone pays for a place. A bid puts down a 보증금 too, so a notice has to say whose it is.
-_RENTS = re.compile("보증금|월세|차임")
+_RENTS = re.compile("보증금|월세|차임|전세(?:금|권)|임차(?:인|자|권|금)")
 # Every appraisal weighs what places like it are let for; one that is let says for how much.
 _LET_FOR = re.compile(r"월\s*임대료|임대료\s*(?:\((?:원|월)|(?:금|월|:)?\s*\d|[^\n가-힣]*\n[^\n]*\d,\d{3})")
 # A table of tenants that goes on from the page before has no word for it: a unit, a name, a deposit and a smaller rent.
@@ -73,7 +74,8 @@ def _is_a_tenants_row(line: str) -> bool:
 
 def _is_in_charge(name: str, text: str) -> bool:
     said = [line for line in (re.sub(r"\s+", "", line) for line in text.splitlines()) if name in line]
-    return bool(said) and all(map(_IN_CHARGE.search, said))
+    beside = re.compile(rf"{_BEFORE}{re.escape(name)}|{re.escape(name)}{_AFTER}")
+    return bool(said) and all(beside.search(line) and not _PARTIES.search(line) for line in said)
 
 
 def _heads_a_company(name: str, text: str) -> bool:

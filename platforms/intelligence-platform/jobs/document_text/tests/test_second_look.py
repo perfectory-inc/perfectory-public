@@ -24,7 +24,7 @@ class SecondLookTest(unittest.TestCase):
             self.assertFalse(told(text, "홍길동", "임꺽정", of_a_notice=True), text)
 
     def test_what_someone_pays_for_a_place_is_theirs(self):
-        for text in ("호수 성명 보 증 금 월세\n101호 홍길동 12,000,000 500,000", "2층 홍길동 월세 500,000원", "이용자 차임\n홍길동 500,000", "상호 대표 임대료\n가상 홍길동 500,000"):
+        for text in ("호수 성명 보 증 금 월세\n101호 홍길동 12,000,000 500,000", "2층 홍길동 월세 500,000원", "이용자 차임\n홍길동 500,000", "상호 대표 임대료\n가상 홍길동 500,000", "임차인 홍길동 전세금 9,000,000"):
             self.assertTrue(told(text, "홍길동"), text)
             self.assertFalse(told(text), "no name")
         # A table that goes on from the page before has no word for its sums. A notice's are of land.
@@ -48,6 +48,18 @@ class SecondLookTest(unittest.TestCase):
             self.assertTrue(told(text, "홍길동", "홍 길 동", of_a_notice=True), text)
             self.assertTrue(told(text, "홍길동", "홍 길 동"), text)
         self.assertTrue(told("성 명 주 소\n홍길동 임꺽정", "홍길동", "임꺽정"))
+        for text in (
+            "성 명 : 홍길동\n주 소 : 합성시 합성로 12",
+            "홍길동\n합성시 합성로 12",
+            # What else the line says is not of them: a bank of their mortgage, a street, an office further on.
+            "홍길동 합성시 합성동 12-3 근저당 가상은행",
+            "소유자 홍길동 합성시 은행로 12",
+            "조합원 홍길동 합성시 합성로 12",
+            "대표소유자 홍길동 합성시 합성로 12",
+            "홍길동 합성시 합성로 12 담당 가상과",
+            "홍길동 합성시 합성동 주차장 12",
+        ):
+            self.assertTrue(told(text, "홍길동", of_a_notice=True), text)
         for text in ("㈜가상 대표 홍길동 합성시 합성로 12", "담당자 홍길동 합성시 합성로 12", "예금주 홍길동"):
             self.assertFalse(told(text, "홍길동", of_a_notice=True), text)
 
@@ -81,6 +93,7 @@ class SecondLookTest(unittest.TestCase):
         for text, taken in (
             ("성명 주소\n전정리 999-1 9.9*9.9\n전정리 산99 1식", "전정리"),
             ("성명 주소\n합성군 전정면 합성리 9", "전정면"),
+            ("전정시 고시 제2099-1호\n전정 일반산업단지 합성시 합성로 12", "전정"),
         ):
             self.assertFalse(told(text, taken, of_a_notice=True), text)
         # A name that ends as a village does stands without a lot somewhere, and a foreigner's starts with no surname.
