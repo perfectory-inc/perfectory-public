@@ -229,6 +229,20 @@ data "aws_iam_policy_document" "ai_node_guard" {
     actions   = local.check_runner_log_writes
     resources = [local.runner_log, "${local.runner_log}:*"]
   }
+  # A function opens to CloudFront alone, whose distribution signs for it (origin access control); its address is the
+  # ceiling's (FunctionUrlsAskForIam). IAM has no key for whose distribution, so
+  # orchestration/tests/test_aws_ci_identity.py holds that. True on a missing key: a permission that names no one is refused.
+  statement {
+    sid       = "FunctionsOpenToCloudFrontAlone"
+    effect    = "Deny"
+    actions   = ["lambda:AddPermission"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "lambda:Principal"
+      values   = ["cloudfront.amazonaws.com"]
+    }
+  }
   # Its role goes to Systems Manager alone (an activation), never to a service a CI role could make run something;
   # IamWritesOnlyOnTheManagedNames already keeps its writes off.
   statement {

@@ -64,11 +64,11 @@ def _identity_writes() -> list[str]:
     return stack(ROOT_STACK)["locals"]["identity_writes"]
 
 
-def normalized(document: str = "ceiling") -> list[dict]:
+def normalized(document: str = "ceiling", only: str | None = None) -> list[dict]:
     """A policy document's Deny statements from its source, in IAM's terms."""
     found = []
-    for statement in statements(f"data.aws_iam_policy_document.{document}", ROOT_STACK).values():
-        if statement.get("effect", "Allow") != "Deny":
+    for sid, statement in statements(f"data.aws_iam_policy_document.{document}", ROOT_STACK).items():
+        if statement.get("effect", "Allow") != "Deny" or only not in (None, sid):
             continue
         found.append({
             "Action": values(statement["actions"]) if "actions" in statement else None,
@@ -197,6 +197,14 @@ def matrix() -> list[tuple[str, list[str], dict[str, str], bool]]:
     # Anywhere: users, keys, trusts, the organization, sharing; boundaries lifted.
     rows += [(action, ["*"], as_ci, True) for action in ("iam:CreateUser", "iam:CreateAccessKey", "iam:UpdateAssumeRolePolicy", "account:PutAlternateContact",
                                                           "organizations:LeaveOrganization", "iam:DeleteRolePermissionsBoundary", *ci()["sharing"])]
+    # A function opens to CloudFront alone, at an address that takes signed calls.
+    function = arn("lambda", "function:synthetic", REGION)
+    rows += [("lambda:AddPermission", [function], {**as_ci, "lambda:Principal": who}, refuse)
+             for who, refuse in (("cloudfront.amazonaws.com", False), ("*", True), ("999999999999", True), ("events.amazonaws.com", True))]
+    rows += [("lambda:CreateFunctionUrlConfig", [function], {**as_ci, "lambda:FunctionUrlAuthType": auth}, refuse)
+             for auth, refuse in (("AWS_IAM", False), ("NONE", True))]
+    rows += [("lambda:AddPermission", [function], as_ci, True), ("lambda:CreateFunctionUrlConfig", [function], as_ci, True),
+             ("lambda:UpdateFunctionUrlConfig", [function], {**as_ci, "lambda:FunctionUrlAuthType": "AWS_IAM"}, True)]
     # What the stacks may change stays open: a managed role under the workload boundary, a stack's state, its key.
     managed = arn("iam", f"role/{ci()['managed_names'][0]}-synthetic")
     with_boundary = {**as_ci, "iam:PermissionsBoundary": boundary}
@@ -212,10 +220,16 @@ def matrix() -> list[tuple[str, list[str], dict[str, str], bool]]:
 
 class TheCeilingsDecisions(unittest.TestCase):
     def test_every_change_to_the_fixed_layer_is_refused_and_its_uses_stay_open(self) -> None:
-        statements = normalized()
+        # The guard every CI role carries beside the ceiling says whom a function opens to.
+        statements = [*normalized(), *normalized("ai_node_guard", "FunctionsOpenToCloudFrontAlone")]
         for action, resources, context, expected in matrix():
             with self.subTest(action=action, resource=resources[0]):
                 self.assertEqual(refused(statements, action, resources, context), expected)
+
+    def test_no_role_the_stacks_make_opens_a_function(self) -> None:
+        sharing = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)["NoSharing"]
+        self.assertEqual((sharing["effect"], sharing["resources"], sharing.get("condition")), ("Deny", ["*"], None))
+        self.assertLessEqual({"lambda:AddPermission", "lambda:CreateFunctionUrlConfig", "lambda:UpdateFunctionUrlConfig"}, set(values(sharing["actions"])))
 
     def test_no_ci_role_is_granted_a_call_the_fixed_layer_refuses_outright(self) -> None:
         # Such a grant plans green on every branch and fails first on main's apply: 2026-12-22, the edge role's
