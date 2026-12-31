@@ -16,6 +16,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
     process.env.DB_POOL_MAX = "2";
     vi.stubEnv("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", "production-sign-in-caller");
+    vi.stubEnv("ZITADEL_CLIENT_SECRET", "production-client-secret");
   };
 
   beforeEach(() => {
@@ -52,6 +53,12 @@ describe("env schema (SP6-i extension)", () => {
   it("refuses production without the members' organization", async () => {
     setValidProductionEnv();
     delete process.env.ZITADEL_ORGANIZATION_ID;
+    await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
+  });
+
+  it("refuses production without the client's secret", async () => {
+    setValidProductionEnv();
+    vi.stubEnv("ZITADEL_CLIENT_SECRET", undefined);
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
 
