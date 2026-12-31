@@ -1,6 +1,7 @@
 //! A dataset folder that gives one section of a document: no table holds it.
 //!
-//! The SQL returns a row for each place that has a value. This module packs the row's columns into the value's one text,
+//! The SQL returns a row for each place that has a value, or for each `member` of a place (a building of the lot) when a
+//! document is of less than a place. This module packs the row's columns into the value's one text,
 //! here and in no SQL file, holds each value to the folder's JSON Schema, and leaves a 시도's rows in a file for the writer
 //! of the document's files. What it shapes counts by the engine's one version ([`super::CODE_VERSION`]).
 //!
@@ -27,9 +28,9 @@ use crate::{
 /// The column of the value: the JSON text a document's file holds for the place.
 pub(super) const VALUE: &str = "value";
 
-/// The columns of `built`, by the key of the document's files.
-pub(super) const BUILT_COLUMNS: &str = "place_unit VARCHAR, place_id VARCHAR, value VARCHAR, \
-     other_source BOOLEAN, disagrees VARCHAR[], unread VARCHAR[]";
+/// The columns of `built`, by the key of the document's files: the place, and what of it the value is of.
+pub(super) const BUILT_COLUMNS: &str = "place_unit VARCHAR, place_id VARCHAR, member VARCHAR, \
+     value VARCHAR, other_source BOOLEAN, disagrees VARCHAR[], unread VARCHAR[]";
 
 /// The columns a row may have beside its value, each the names of the value's fields it leaves empty: its sources say
 /// two things of them, or a text that is no number or date. The name of a field within another is `outer.inner`.
@@ -47,9 +48,11 @@ const ROWS_A_GROUP: usize = 10_240;
 const BUILD_SQL: &str = "\
 INSERT INTO built BY NAME \
 WITH @parcels@document AS (\n@sql@\n), \
-said AS (SELECT NULL::VARCHAR[] AS disagrees, NULL::VARCHAR[] AS unread WHERE false UNION ALL BY NAME FROM document) \
-SELECT place_unit, place_id, CAST(to_json(value) AS VARCHAR) AS value, other_source, disagrees, unread \
-FROM (SELECT place_id, @value@ AS value, @other_source@ AS other_source, disagrees, unread FROM said) \
+said AS (SELECT NULL::VARCHAR AS member, NULL::VARCHAR[] AS disagrees, NULL::VARCHAR[] AS unread WHERE false \
+  UNION ALL BY NAME FROM document) \
+SELECT place_unit, place_id, coalesce(member, '') AS member, CAST(to_json(value) AS VARCHAR) AS value, other_source, \
+  disagrees, unread \
+FROM (SELECT place_id, member, @value@ AS value, @other_source@ AS other_source, disagrees, unread FROM said) \
 JOIN (SELECT place_id, place_unit FROM served) USING (place_id) WHERE @targets@";
 
 /// The aggregates that take the value of one of several rows, or lay the rows beside each other.
@@ -190,9 +193,12 @@ impl Section {
     /// The statement of [`KindVersionsStage::build`], but for what the run fills in.
     pub(super) fn build_sql(&self) -> String {
         let (own, other_source) = if self.other_sources.is_empty() {
-            ("place_id, disagrees, unread", "false")
+            ("place_id, member, disagrees, unread", "false")
         } else {
-            ("place_id, disagrees, unread, other_source", "other_source")
+            (
+                "place_id, member, disagrees, unread, other_source",
+                "other_source",
+            )
         };
         let fields = format!("struct_pack(*COLUMNS(* EXCLUDE ({own})))");
         let value = if self.value["type"] == "object" {
@@ -267,15 +273,16 @@ impl DatasetStage {
     }
 
     /// Builds the section of the places born in `sido`, as `load_region` left them, and writes its rows to the Parquet
-    /// file `file`: `key` (the 동 the place was born in, then the place), in whose order they lie, `value` and
-    /// `other_source`.
+    /// file `file`: `key` (the 동 the place was born in, the place, then its `member`), in whose order they lie, `value`
+    /// and `other_source`.
     ///
-    /// Of a 시도 built `whole` they are the places that have a value, and one without a row has none. Else they are the
-    /// places `targets` names, and one whose value went has a row of no value.
+    /// Of a 시도 built `whole` they are the places that have a value, and one without a row has none. Else they are of the
+    /// places `targets` names: each has a row under its own key, of no value when it has none, and that row takes the
+    /// place of all the place had, its members' too.
     ///
     /// # Errors
-    /// Refuses, writing nothing, a folder that writes a table, a place with two values, one the schema refuses and what
-    /// the folder's own checks do.
+    /// Refuses, writing nothing, a folder that writes a table, a place or a member of it with two values, one the schema
+    /// refuses and what the folder's own checks do.
     pub fn section_rows(
         &self,
         connection: &Connection,
@@ -290,7 +297,7 @@ impl DatasetStage {
         // The stamps are a table's: a document's files say what they were built from once, for every row.
         build_in_parts(self, connection, whole, "0", "0")?;
         let twice: i64 = connection.query_row(
-            "SELECT count(*) - count(DISTINCT place_id) FROM built",
+            "SELECT count(*) - count(DISTINCT (place_id, member)) FROM built",
             [],
             |row| row.get(0),
         )?;
@@ -313,13 +320,16 @@ impl DatasetStage {
             );
         }
         let rows = if whole {
-            "SELECT place_unit || place_id AS key, value, other_source FROM built".to_owned()
+            "SELECT place_unit || place_id || member AS key, value, other_source FROM built"
+                .to_owned()
         } else {
             let of_sido =
-                sido_range("t.place_unit", sido).with_context(|| format!("{sido:?} is no 시도"))?;
+                sido_range("place_unit", sido).with_context(|| format!("{sido:?} is no 시도"))?;
             format!(
-                "SELECT t.place_unit || t.place_id AS key, b.value, coalesce(b.other_source, false) AS other_source \
-                 FROM targets t LEFT JOIN built b USING (place_id) WHERE {of_sido}"
+                "SELECT place_unit || place_id || member AS key, value, coalesce(other_source, false) AS other_source \
+                 FROM (SELECT place_unit, place_id, '' AS member FROM targets \
+                       UNION SELECT place_unit, place_id, member FROM built) \
+                 LEFT JOIN built USING (place_unit, place_id, member) WHERE {of_sido}"
             )
         };
         let file = sql_dir(file)?;
