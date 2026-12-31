@@ -33,9 +33,16 @@ const RATE = {
 };
 
 const PASSED_IN = ["accept", "content-type", "idempotency-key", "if-match"];
-const PASSED_BACK = ["content-type", "content-disposition", "etag", "retry-after", "x-request-id"];
+const PASSED_BACK = [
+  "cache-control",
+  "content-type",
+  "content-disposition",
+  "etag",
+  "retry-after",
+  "x-request-id",
+];
 
-/** The answer is data, never a page: nothing in it may run, load or be framed. */
+/** The answer is data, never a page: nothing in it may run, load or be framed, nor be kept unless its service says so. */
 const GUARD = {
   "cache-control": "private, no-store",
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
