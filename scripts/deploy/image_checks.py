@@ -183,7 +183,6 @@ CHECKS = {
     "runtime": lambda image: refuses(image, "/usr/local/bin/foundation-migrate", "<FOUNDATION_MIGRATOR_DATABASE_URL>"),
     # Each web's instrumentation hook reads its settings at start (web/src/server/settings.ts, apps/web/lib/env.ts).
     "console": lambda image: refuses(image, "/usr/local/bin/dawneer-console", "DAWNEER_ZITADEL_ISSUER_URL"),
-    "identity": lambda image: refuses(image, "/usr/local/bin/identity-database-migrator", "<IDENTITY_MIGRATOR_DATABASE_URL>"),
     "gongzzang-web": lambda image: refuses(image, "/usr/local/bin/gongzzang-web", "Invalid environment variables"),
     # The task applies the module with these: it carries no source of its own.
     "identity-config": lambda image: runs(image, "/bin/sh", "-c",

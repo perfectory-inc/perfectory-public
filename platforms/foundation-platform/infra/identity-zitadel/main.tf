@@ -1,6 +1,6 @@
 # Zitadel's own configuration on AWS (W130, owner D2 2026-12-08: a fresh Zitadel v4 configured with the Terraform
 # zitadel provider). What configure-zitadel.sh does to the data host's Zitadel, as resources: the project, the
-# principal_kind claim action on the access token, one machine user per workload principal, the staff consoles'
+# principal_kind claim action on the access token, the staff consoles'
 # OIDC applications and the organization's login policy.
 #
 # It does not run from a laptop or a GitHub runner: Zitadel's management API is not on the edge (infra/identity-edge
@@ -14,8 +14,7 @@
 # encrypts the state with a passphrase of the identity config secret: it holds a console's client secret.
 #
 # What the identity runtime and the consoles need from it is the output `results`; the task's last container stores
-# it in its secret: the project id (identity-api's audience), each console's client, the workload principals'
-# subjects (the provisioner's bindings, as configure-zitadel.sh --emit-bindings writes them) and the owner's subject.
+# it in its secret: the project id (foundation-api's audience), each console's client and the owner's subject.
 
 terraform {
   required_version = "1.13.13"
@@ -137,11 +136,6 @@ variable "member_idps" {
   sensitive   = true
 }
 
-variable "principal_policy" {
-  description = "platforms/identity-platform/config/workload-principal-policy.v1.json, as read."
-  type        = string
-}
-
 variable "access" {
   description = "The contract's staff.access (aws-platform.contract.json), as JSON: Cloudflare Access's project, role, application and callback."
   type        = string
@@ -240,12 +234,11 @@ provider "zitadel" {
 
 locals {
   # Only the consoles served at an https origin: a loopback one (dev_mode) is a data host's SSH-tunnel console.
-  consoles   = { for app in jsondecode(var.console_applications).applications : app.name => app if !app.dev_mode }
-  members    = { for app in jsondecode(var.member_applications).applications : app.name => app }
-  audiences  = { for service, kinds in jsondecode(var.audiences) : service => kinds if service != "reason" }
-  roles      = { for role in jsondecode(var.member_applications).roles : role.key => role }
-  login      = jsondecode(var.login_policy)
-  principals = { for principal in jsondecode(var.principal_policy).principals : principal.service_slug => principal }
+  consoles  = { for app in jsondecode(var.console_applications).applications : app.name => app if !app.dev_mode }
+  members   = { for app in jsondecode(var.member_applications).applications : app.name => app }
+  audiences = { for service, kinds in jsondecode(var.audiences) : service => kinds if service != "reason" }
+  roles     = { for role in jsondecode(var.member_applications).roles : role.key => role }
+  login     = jsondecode(var.login_policy)
   # The issuer's own Login V2, which staff sign in on. Named outright: the provider sends no login version for an
   # empty login_v2 block, and an app without one would fall to Login V1 once the instance no longer forces V2.
   login_v2_page = "https://${var.issuer_host}/ui/v2/login"
@@ -363,14 +356,6 @@ resource "zitadel_trigger_actions" "principal_kind" {
   action_ids   = [zitadel_action.principal_kind.id]
 }
 
-resource "zitadel_machine_user" "principal" {
-  for_each          = local.principals
-  org_id            = local.org_id
-  user_name         = each.key
-  name              = replace(each.value.display_name, " ", "")
-  access_token_type = "ACCESS_TOKEN_TYPE_JWT"
-}
-
 # A console's access token carries the staff member's platform roles: the listing API reads its reviewers (Operator,
 # Admin) from that claim (config/listing.contract.json x-listing.reviewers).
 resource "zitadel_application_oidc" "console" {
@@ -395,7 +380,7 @@ resource "zitadel_application_oidc" "console" {
 }
 
 # The first administrator (staff-grants.v1.json): let into the console and given its roles, so that somebody can give the
-# others theirs there. Made once: what a staff member may do is changed at the console (identity-api staff_accounts),
+# others theirs there. Made once: what a staff member may do is changed at the console (foundation-api staff_accounts),
 # and a run of this changes no role back.
 locals {
   first_staff = { for grant in jsondecode(var.staff_grants).grants : grant.who => grant.role... }
@@ -430,9 +415,9 @@ moved {
   to   = zitadel_user_grant.staff["owner/access"]
 }
 
-# The console's staff accounts screen (identity-api staff_accounts): it lets people in and out and gives them their roles.
+# The console's staff accounts screen (foundation-api staff_accounts): it lets people in and out and gives them their roles.
 # ORG_USER_MANAGER of the staff organization alone, the narrowest role that may; it cannot raise itself. It could set a
-# colleague's password, which identity-api never does and looks for every day (staff_accounts/daily.rs). Its tokens are
+# colleague's password, which foundation-api never does and looks for every day (staff_accounts/daily.rs). Its tokens are
 # token_expires'; the configuration writes the current one to the parameter only the staff task reads.
 resource "zitadel_machine_user" "staff_rights" {
   org_id            = local.org_id
@@ -997,14 +982,6 @@ output "results" {
       client_id     = app.client_id
       client_secret = app.client_secret
     } }
-    # The provisioner's bindings document, as configure-zitadel.sh --emit-bindings writes it.
-    bindings = {
-      schema_version = "identity.workload-principal-bindings.v1"
-      bindings = [for slug in sort(keys(zitadel_machine_user.principal)) : {
-        service_slug    = slug
-        zitadel_subject = zitadel_machine_user.principal[slug].id
-      }]
-    }
     },
     # Each console's client again at the top level, <name>_client_id and <name>_client_secret: an ECS task takes a
     # secret's key by its top-level name only (valueFrom json-key), as the staff plane's console does (infra/aws staff.tf).

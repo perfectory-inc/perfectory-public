@@ -45,7 +45,7 @@ https://{$WEB_HOST} {
 
 https://{$CONSOLE_HOST} {
 	import tls
-	reverse_proxy identity-api:3120 identity-api-2:3120 {
+	reverse_proxy foundation-api:3120 foundation-api-2:3120 {
 		lb_policy round_robin
 	}
 }

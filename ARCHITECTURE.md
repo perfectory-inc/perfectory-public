@@ -8,7 +8,7 @@
 ```text
 products/gongzzang/               B2C 제품: 웹 (apps/web)
 platforms/foundation-platform/    공공데이터 수집, 레이크하우스, 카탈로그·데이터 API, 지도·by-PNU 서빙
-platforms/identity-platform/      직원·서비스 신원의 인증과 정책 결정 (/identity/v1)
+platforms/identity-platform/      로그인 서버(Zitadel)의 앱·로그인 정책 설정
 platforms/intelligence-platform/  문서에서 글자·사실을 뽑는 작업과 AI 노드 설정
 consoles/dawneer/                 직원 콘솔: 파이프라인·데이터·승인·감사 화면
 scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
@@ -48,7 +48,8 @@ scripts/ · tools/ · .github/      검증·가드·생성기·CI·버전 핀
 
 - 공짱 웹(Next.js)은 플랫폼의 공개 API·엣지 경로만 부른다. 무엇을 누가 가지는지는 [AGENTS.md](./AGENTS.md) 의 「경계」에 있다.
 - 더니어는 직원 토큰을 자기 서버에 두고, 플랫폼 API 를 대신 부른다.
-- 직원·서비스 인증은 identity 플랫폼이 결정한다. 다른 영역은 인증 공급자를 직접 보지 않는다.
+- 로그인은 Zitadel 하나가 맡고, 토큰에 든 직원 역할이 권한의 정본이다. 플랫폼의 API 는 토큰을 공통 껍데기
+  (`crates/technical/service-shell`) 한 곳에서 확인하고, 직원 계정과 역할은 직원 API(`/identity/v1`)로만 바꾼다.
 
 ## 폴더 관례
 

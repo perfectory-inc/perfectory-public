@@ -13,8 +13,6 @@
 #   machine user the Terraform zitadel provider signs in as, and Login V2's client. It writes the two users' tokens to
 #   the task's own volume, and the last container stores them in `identity.secrets.tokens`; later runs find the
 #   instance there and write none;
-# - the identity migrate task: the identity ledger's access list, its migrations (the identity image's migrator), the
-#   runtime grants and the role check;
 # - the service: one task of Zitadel (`zitadel start`, plain HTTP: TLS ends at Cloudflare), Login V2 and cloudflared,
 #   which runs the tunnel infra/identity-edge made and reads its token from that stack's secret. Only the public paths
 #   reach the task (identity-edge's ingress); staff administer Zitadel through ECS Exec port forwarding.
@@ -22,10 +20,9 @@
 # - the identity config task (identity-config.tf): Zitadel's own configuration, infra/identity-zitadel, applied against
 #   the task's own Zitadel after the setup task and before the service.
 #
-# identity-api (the staff's sessions and policy decisions over the identity ledger) runs in the staff plane's task
-# (staff.tf), on its loopback beside its one caller, as on the data host. The issuer's DNS is infra/identity-edge (contract identity.serving).
+# The issuer's DNS is infra/identity-edge (contract identity.serving).
 #
-# Everything that runs waits for the identity image (var.identity_image): the release also mirrors Zitadel's,
+# Everything that runs waits for the release's console image (var.console_image): the release also mirrors Zitadel's,
 # Login V2's, cloudflared's and the AWS CLI's images (images.mirrors). Without it a plan makes the databases and
 # secrets only.
 
@@ -33,7 +30,7 @@ locals {
   identity          = local.contract.identity
   identity_service  = local.identity.service
   zitadel           = local.identity.zitadel
-  identity_runs     = var.identity_image != null
+  identity_runs     = var.console_image != null
   identity_issuer   = jsondecode(file("${path.module}/../../../identity-platform/config/identity-runtime-endpoints.contract.json")).public_issuer
   identity_platform = "${path.module}/../../../identity-platform"
   # Zitadel and Login V2, one version (Zitadel's releases: the login is released with the core). Pinned here by digest
@@ -247,7 +244,6 @@ data "aws_secretsmanager_secret" "identity_tunnel" {
 locals {
   identity_execution_secrets = {
     setup   = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_owner.arn]
-    migrate = [data.aws_db_instance.platform.master_user_secret[0].secret_arn, data.aws_secretsmanager_secret.identity_database.arn]
     service = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, aws_secretsmanager_secret.identity_login_cookie.arn, data.aws_secretsmanager_secret.identity_tunnel.arn]
     config  = [aws_secretsmanager_secret.identity_masterkey.arn, data.aws_secretsmanager_secret.identity_database.arn, aws_secretsmanager_secret.identity_tokens.arn, data.aws_secretsmanager_secret.identity_config.arn, "${local.identity_smtp_secret}-*", aws_secretsmanager_secret.identity_member_idps.arn, aws_secretsmanager_secret.identity_staff_owner.arn, aws_secretsmanager_secret.identity_synthetic["load_members"].arn, aws_secretsmanager_secret.identity_synthetic["owner_trial"].arn]
     # The erasure run's Zitadel task (privacy.tf): its Zitadel's and the admin token.
@@ -261,7 +257,7 @@ locals {
 
 resource "aws_iam_role" "identity_execution" {
   # The tasks by name only: a role reaches no secret but through its policy below.
-  for_each             = toset(local.identity_runs ? ["setup", "migrate", "service", "config", "erase", "member_import"] : [])
+  for_each             = toset(local.identity_runs ? ["setup", "service", "config", "erase", "member_import"] : [])
   name                 = "${local.project}-identity-${each.key}-execution"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
@@ -450,74 +446,6 @@ resource "aws_ecs_task_definition" "identity_setup" {
   }
 }
 
-locals {
-  # The identity migrate task's steps in order (e2e/run.sh takes the same): the
-  # access list (as the master), the migrations and the runtime grants (as the migrator), the role check (as the
-  # master). `migrate` is the identity image's migrator.
-  identity_migrate_steps = [
-    {
-      name = "open"
-      user = local.database.master_username
-      sql  = join("\n", [file("${path.module}/identity-migrate-open.sql"), file("${local.identity_platform}/infra/compose/normalize-identity-database-acl.sql")])
-      args = ""
-    },
-    { name = "migrate", user = local.identity.database.migrator, sql = null, args = "" },
-    {
-      name = "grants"
-      user = local.identity.database.migrator
-      sql  = file("${local.identity_platform}/infra/compose/grant-identity-runtime-access.sql")
-      args = "--set identity_api_role=${local.identity.database.api} --set identity_provisioner_role=${local.identity.database.provisioner}"
-    },
-    {
-      name = "finalize"
-      user = local.database.master_username
-      sql  = file("${local.identity_platform}/infra/compose/finalize-identity.sql")
-      args = ""
-    },
-  ]
-}
-
-resource "aws_ecs_task_definition" "identity_migrate" {
-  family                   = "${local.project}-identity-migrate"
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = local.contract.ecs.one_off_task_size.cpu
-  memory                   = local.contract.ecs.one_off_task_size.memory
-  execution_role_arn       = aws_iam_role.identity_execution["migrate"].arn
-  runtime_platform {
-    cpu_architecture        = "ARM64"
-    operating_system_family = "LINUX"
-  }
-  volume {
-    name = module.database_trust.volume
-  }
-  container_definitions = jsonencode(concat([merge(module.database_trust.container, { logConfiguration = local.identity_logs })], [for index, step in local.identity_migrate_steps : {
-    name       = step.name
-    image      = step.sql == null ? var.identity_image : local.postgres_image
-    essential  = index == length(local.identity_migrate_steps) - 1
-    entryPoint = ["/bin/sh", "-c"]
-    # The migrator reads one database URL (platforms/identity-platform/tools/identity-database-migrator); its password
-    # is alphanumeric, so it stands in the URL as it is.
-    command = [step.sql == null
-      ? "export IDENTITY_MIGRATOR_DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=verify-full\" && exec /usr/local/bin/identity-database-migrator"
-    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 ${step.args} --file -"]
-    environment = concat(local.database_address, [
-      { name = "PGUSER", value = step.user },
-      { name = "PGDATABASE", value = local.identity.database.name },
-    ], step.sql == null ? [] : [{ name = "STEP_SQL", value = step.sql }])
-    secrets = [
-      { name = "PGPASSWORD", valueFrom = step.user == local.database.master_username ? local.master_password : "${data.aws_secretsmanager_secret.identity_database.arn}:migrator::" },
-    ]
-    logConfiguration = local.identity_logs
-    dependsOn        = [index == 0 ? module.database_trust.after : { containerName = local.identity_migrate_steps[index - 1].name, condition = "SUCCESS" }]
-    mountPoints      = [module.database_trust.mount]
-  }]))
-
-  lifecycle {
-    enabled = local.identity_runs
-  }
-}
-
 resource "terraform_data" "identity_setup" {
   triggers_replace = {
     definition = aws_ecs_task_definition.identity_setup.revision
@@ -528,22 +456,6 @@ resource "terraform_data" "identity_setup" {
     environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_setup.family}:${aws_ecs_task_definition.identity_setup.revision}" })
   }
   depends_on = [aws_iam_role_policy.identity_setup, aws_iam_role_policy.identity_execution]
-
-  lifecycle {
-    enabled = local.identity_runs
-  }
-}
-
-resource "terraform_data" "identity_migrate" {
-  triggers_replace = {
-    definition = aws_ecs_task_definition.identity_migrate.revision
-  }
-  provisioner "local-exec" {
-    interpreter = ["bash"]
-    command     = "${path.module}/../aws-base/pre-deploy.sh"
-    environment = merge(local.identity_run_environment, { TASK_DEFINITION = "${aws_ecs_task_definition.identity_migrate.family}:${aws_ecs_task_definition.identity_migrate.revision}" })
-  }
-  depends_on = [aws_iam_role_policy.identity_execution]
 
   lifecycle {
     enabled = local.identity_runs
@@ -764,7 +676,7 @@ resource "aws_ecs_service" "identity" {
     database_password = local.database.password_versions.identity_database
     configuration     = local.identity_configuration
   }
-  depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_service, aws_secretsmanager_secret_version.identity_login_cookie]
+  depends_on = [terraform_data.identity_setup, terraform_data.identity_config, aws_iam_role_policy.identity_service, aws_secretsmanager_secret_version.identity_login_cookie]
   # It starts at its scaling's minimum; then Application Auto Scaling sets the count within the contract's bounds
   # (autoscaling.tf), so no apply resets it.
   lifecycle {

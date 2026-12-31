@@ -7,15 +7,16 @@ import { settings } from "./settings";
 
 const TWELVE_HOURS = 12 * 60 * 60;
 
-/** When the person last set their password, by the identity service. Whoever it does not know as staff has just changed
- * theirs, as far as a session goes. */
+/** When the person last set their password. Whoever is not known as staff has just changed theirs, as far as a session
+ * goes; a session of who holds no role opens nothing, and is held to it again once they are given one. */
 async function passwordChangedAt(token: string, signal: AbortSignal): Promise<Date | null> {
-  const answer = await fetch(`${settings().identity}/identity/v1/staff/password`, {
+  const answer = await fetch(`${settings().foundation}/identity/v1/staff/password`, {
     headers: { authorization: `Bearer ${token}` },
     signal,
   });
   if (answer.status === 401 || answer.status === 404) return new Date();
-  if (!answer.ok) throw new Error(`the identity service answered ${answer.status} about a password`);
+  if (answer.status === 403) return null;
+  if (!answer.ok) throw new Error(`the staff service answered ${answer.status} about a password`);
   const { changed_at } = (await answer.json()) as { changed_at: string | null };
   return changed_at ? new Date(changed_at) : null;
 }

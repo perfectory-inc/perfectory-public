@@ -16,7 +16,7 @@ last_reviewed: 2026-11-05
 perfectory/
 ├── products/gongzzang/                 B2C 산업용 부동산 제품
 ├── platforms/foundation-platform/      공공데이터·카탈로그·레이크하우스 SSOT
-├── platforms/identity-platform/        직원·서비스 인증과 인가 정책
+├── platforms/identity-platform/        로그인 서버(Zitadel) 설정과 안내
 ├── platforms/intelligence-platform/    문서 글자·사실 뽑기와 AI 노드 설정
 ├── consoles/dawneer/                   직원 통합 콘솔
 ├── docs/                               기술 스택 기준표·공공데이터 카탈로그

@@ -21,7 +21,7 @@ import { useState } from "react";
 
 import type { DawneerClient, StaffAccount, StaffInvited, StaffRole } from "../api/client";
 import { ActDialog, ConfirmAction } from "../components/ConfirmAction";
-import { accountRefusal, LINK_FORBIDDEN, undone } from "../lib/staffAccounts";
+import { accountRefusal, undone } from "../lib/staffAccounts";
 import { Failed } from "../parts/Failed";
 
 const ACCOUNTS = ["staff-accounts"];
@@ -224,7 +224,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                         const { link, expires_at } = await act(client.staffPasswordLink(account.user_id, reason));
                         show({ for: "password", who: person(account), link, until: expires_at });
                       }}
-                      refusal={(error) => accountRefusal(error, { forbidden: LINK_FORBIDDEN })}
+                      refusal={accountRefusal}
                     />
                   )}
                   {!account.last_admin && account.state !== "inactive" && (
@@ -416,7 +416,7 @@ function Invite({
       confirm={left ? "안 된 것만 다시 하기" : again ? "다시 초대하기" : "초대하기"}
       {...REASON}
       onConfirm={invite}
-      refusal={(error) => (error instanceof PartlyDone ? undefined : accountRefusal(error, again ? { forbidden: LINK_FORBIDDEN } : {}))}
+      refusal={(error) => (error instanceof PartlyDone ? undefined : accountRefusal(error))}
     >
       {again || left ? (
         <InfoList rows={[!writesName && ["이름", name], ["이메일", email]]} />

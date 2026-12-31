@@ -50,7 +50,7 @@ class TheDatabaseProvesItself(unittest.TestCase):
             self.assertEqual(written.read_text(encoding="ascii"), CERTIFICATES.read_text(encoding="ascii"))
 
     def test_every_step_before_a_service_moves_checks_the_server(self) -> None:
-        for directory, count in ((None, 4), (INFRA / "aws-lakekeeper", 1)):
+        for directory, count in ((None, 3), (INFRA / "aws-lakekeeper", 1)):
             address = aws_stack.body("local.database_address", directory)
             self.assertIn(TRUST + "environment", references(address))
             steps = [(name, block) for name, block in aws_stack.blocks(directory)
@@ -74,7 +74,7 @@ class TheDatabaseProvesItself(unittest.TestCase):
 
     def test_every_task_that_connects_is_given_the_roots(self) -> None:
         # A container of our own Dagster image has the file in it; every other mounts what the first one wrote.
-        for directory, count in ((None, 14), (INFRA / "aws-lakekeeper", 5)):
+        for directory, count in ((None, 13), (INFRA / "aws-lakekeeper", 5)):
             connecting = 0
             for name, block in aws_stack.blocks(directory):
                 text = str(block)

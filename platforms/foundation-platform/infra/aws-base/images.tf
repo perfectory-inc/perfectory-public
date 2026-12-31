@@ -2,13 +2,13 @@
 # we do not build. Only the release's role pushes to them (infra/aws-ci images.tf); a task pulls with its execution role.
 
 resource "aws_ecr_repository" "image" {
-  for_each             = toset(concat(local.contract.ci.images.repositories, [local.contract.ci.images.mirrors_repository]))
+  for_each             = toset(concat(local.image_repositories, [local.contract.ci.images.mirrors_repository]))
   name                 = "${local.contract.ci.images.repository_prefix}${each.key}"
   image_tag_mutability = "IMMUTABLE"
 }
 
 resource "aws_ecr_lifecycle_policy" "image" {
-  for_each   = toset(local.contract.ci.images.repositories)
+  for_each   = toset(local.image_repositories)
   repository = aws_ecr_repository.image[each.key].name
   policy = jsonencode({ rules = [{
     rulePriority = 1
@@ -45,6 +45,8 @@ resource "aws_iam_role_policy_attachment" "image_pull" {
 }
 
 locals {
+  image_repositories = concat(local.contract.ci.images.repositories, local.contract.ci.images.retired_repositories)
+
   # Every image the platform runs is here: its own by the tag the release gave it (scripts/deploy/images.py), the ones it
   # does not build by the digest the version contract pins.
   image_registry = "${local.contract.account.id}.dkr-ecr.${local.contract.region}.on.aws/${local.contract.ci.images.repository_prefix}"
