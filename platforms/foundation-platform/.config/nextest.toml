@@ -22,5 +22,5 @@ failure-output = "immediate-final"
 the-migrated-database = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = 'binary(/^(audit_digest_chain|audit_event_record|operator_action_ledger|administrative_boundary_identity)$/)'
+filter = 'package(catalog-infrastructure) & test(/^(audit_digest_chain|audit_event_record|operator_action_ledger|administrative_boundary_identity)::/)'
 test-group = "the-migrated-database"

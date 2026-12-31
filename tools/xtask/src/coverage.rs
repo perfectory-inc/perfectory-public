@@ -268,6 +268,7 @@ pub(crate) fn check(root: &Path, areas: &[Area], workflows: &Path) -> Vec<String
     let mut problems = Vec::new();
     for area in areas {
         problems.extend(discover(root, area).1);
+        problems.extend(target_problems(root, area));
     }
     let workflow_texts: Vec<String> = files_under(workflows)
         .iter()
@@ -280,6 +281,51 @@ pub(crate) fn check(root: &Path, areas: &[Area], workflows: &Path) -> Vec<String
     problems.extend(python_problems(root, areas, &scanned, &workflow_texts));
     problems.extend(workspace_problems(root, areas, &scanned));
     problems.extend(script_problems(root, areas, &scanned, &workflow_texts));
+    problems
+}
+
+/// A crate's `tests/` is one target, since each target is a binary of its own to build and link, and its `main.rs` names
+/// every file beside it: one it does not name is never compiled.
+fn target_problems(root: &Path, area: &Area) -> Vec<String> {
+    let is_rust = |file: &PathBuf| file.extension().is_some_and(|ext| ext == "rs");
+    let mut problems = Vec::new();
+    for manifest in files_under(&root.join(area.dir)) {
+        if manifest.file_name().is_none_or(|name| name != "Cargo.toml") {
+            continue;
+        }
+        let tests = manifest.with_file_name("tests");
+        let entries = || std::fs::read_dir(&tests).into_iter().flatten().flatten();
+        let mut targets: Vec<PathBuf> = entries()
+            .map(|entry| entry.path())
+            .filter(|path| is_rust(path) || path.join("main.rs").is_file())
+            .collect();
+        targets.sort();
+        if targets.len() > 1 {
+            let names: Vec<String> = targets.iter().map(|path| relative(root, path)).collect();
+            problems.push(format!(
+                "{}: a crate's tests are one target, tests/<name>/main.rs with a `mod` for each file; it has {}",
+                relative(root, &tests),
+                names.join(", ")
+            ));
+        }
+        for target in targets {
+            let Ok(main) = std::fs::read_to_string(target.join("main.rs")) else {
+                continue;
+            };
+            for file in files_under(&target).iter().filter(|file| is_rust(file)) {
+                let stem = file.file_stem().and_then(|stem| stem.to_str());
+                let beside = file.parent() == Some(target.as_path());
+                if let Some(stem) = stem.filter(|stem| beside && *stem != "main") {
+                    if !main.lines().any(|line| line == format!("mod {stem};")) {
+                        problems.push(format!(
+                            "{}: main.rs beside it has no `mod {stem};`, so it is never compiled",
+                            relative(root, file)
+                        ));
+                    }
+                }
+            }
+        }
+    }
     problems
 }
 

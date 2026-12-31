@@ -64,7 +64,7 @@ pub async fn probe_schema(pool: &sqlx::PgPool) -> SchemaReadiness {
         // applied migrations errors. That is not "unknown" — a reachable database with no
         // ledger has verifiably applied nothing, and the operator's next step is to run the
         // migrator, not to debug connectivity. Proven by the empty-database case in
-        // `tests/schema_readiness_probe.rs`, which is the six-week incident in miniature.
+        // `tests/service/schema_readiness_probe.rs`, which is the six-week incident in miniature.
         let ledger_exists: bool =
             sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
                 .fetch_one(&mut *connection)

@@ -219,6 +219,27 @@ fn a_target_whose_tests_name_two_lanes_is_refused_modules_included() {
     );
 }
 
+#[test]
+fn a_crate_has_one_target_and_its_main_names_every_file() {
+    let main = "platforms/area/crate/tests/service/main.rs";
+    let deals = ("platforms/area/crate/tests/service/deals.rs", "");
+    let helper = ("platforms/area/crate/tests/service/shared/mod.rs", "");
+    let named = [MANIFEST, (main, "mod deals;\nmod shared;\n"), deals, helper];
+    assert_eq!(checked("one-target", &named, ""), [""; 0]);
+
+    let found = checked("unnamed", &[MANIFEST, (main, "mod shared;\n"), deals], "");
+    assert!(
+        found.len() == 1 && found[0].contains("no `mod deals;`"),
+        "{found:#?}"
+    );
+    let second = ("platforms/area/crate/tests/other.rs", "");
+    let found = checked("two-targets", &[MANIFEST, (main, ""), second], "");
+    assert!(
+        found.len() == 1 && found[0].contains("are one target"),
+        "{found:#?}"
+    );
+}
+
 fn checked(name: &str, files: &[(&str, &str)], workflow: &str) -> Vec<String> {
     let root = tree(name, files);
     std::fs::write(root.join(".github/workflows/ci.yml"), workflow).unwrap();

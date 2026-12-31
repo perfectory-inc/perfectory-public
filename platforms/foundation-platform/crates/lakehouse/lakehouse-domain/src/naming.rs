@@ -3,7 +3,7 @@
 //! The registry (`config/naming.contract.json`, generated from `jobs/platform.definition.json`,
 //! never committed) is the one home of the namespaces, the role suffix, the words a
 //! table name may not hold, and the temporary rename work list. This module reads it and holds every
-//! table name to it: the contract test `tests/naming.rs` (G2) and the catalog reconciler before it
+//! table name to it: the contract test `tests/all/naming.rs` (G2) and the catalog reconciler before it
 //! creates a table (G3).
 //!
 //! A table name is `<namespace>.<entity>[_<qualifier>…][__<role>]`: a namespace the registry declares,

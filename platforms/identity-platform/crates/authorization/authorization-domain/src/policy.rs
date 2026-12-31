@@ -32,7 +32,7 @@ const fn grant(role: &'static str, resource: &'static str, action: &'static str)
 /// The staff role matrix: the one list of which role may do which resource action.
 ///
 /// Every `foundation.*` entry must be a policy a Foundation route asks for, and every such
-/// policy must be granted here — `tests/route_policy_contract.rs` checks this list against
+/// policy must be granted here — `tests/all/route_policy_contract.rs` checks this list against
 /// Foundation's `config/identity-route-policies.contract.json`.
 pub const STAFF_ROLE_GRANTS: &[StaffRoleGrant] = &[
     grant("VECTOR_TILE_ADMIN", "foundation.spatial", "map_edit"),

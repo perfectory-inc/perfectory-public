@@ -14,7 +14,7 @@
 //! the same rule over the versions at or before it: a reader that cuts the versions itself reads a
 //! third copy.
 //!
-//! One fixture (`tests/current_rows.rs`) holds both to the same answer.
+//! One fixture (`tests/all/current_rows.rs`) holds both to the same answer.
 //!
 //! An `Editions` table read newest first has its SQL twin here too
 //! ([`LakehouseTableContract::newest_edition_sql`]) beside the row twin
