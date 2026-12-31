@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use catalog_domain::operator_action::{check_reason, OperatorActionError, RUN_NOW_EXPIRY_MINUTES};
 use chrono::{DateTime, Duration, Utc};
-use foundation_shared_kernel::ids::StaffId;
 use uuid::Uuid;
 
 use crate::ports::{OperatorActionLedger, OperatorActionLedgerError, OperatorActionRecord};
@@ -17,8 +16,8 @@ pub struct RecordOperatorActionInput {
     pub lane_id: String,
     /// Why, in one line.
     pub reason: String,
-    /// The authorized staff member.
-    pub actor: StaffId,
+    /// The staff member who asks, by the number they sign in as.
+    pub actor: String,
 }
 
 /// Why a request was not recorded.
@@ -33,6 +32,7 @@ pub enum RecordOperatorActionError {
 }
 
 /// Checks a request and appends it to the operator action ledger.
+#[derive(Clone)]
 pub struct RecordOperatorAction {
     ledger: Arc<dyn OperatorActionLedger>,
 }

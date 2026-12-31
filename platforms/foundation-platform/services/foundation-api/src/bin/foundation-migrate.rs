@@ -5,9 +5,7 @@ use std::error::Error;
 use foundation_shared_kernel::settings::{self, non_blank};
 use sqlx::postgres::PgPoolOptions;
 
-// The library's embedded migrator — defined once in `foundation_api` (see `src/lib.rs`), never
-// re-embedded here. `/readyz` compares the running database against the same static, so the
-// runner and the probe cannot disagree about which migrations exist.
+// The library's embedded migrator: defined once in `foundation_api` (`src/lib.rs`), which its tests run too.
 use foundation_api::MIGRATOR;
 
 /// The runner's one setting: the database it migrates, as the migrator role, which

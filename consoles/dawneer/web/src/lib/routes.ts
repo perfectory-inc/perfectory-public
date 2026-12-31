@@ -23,26 +23,25 @@ export function flowFocus(params: Pick<URLSearchParams, "get">): FlowFocus | nul
   return lane ? { kind: "lane", id: lane } : null;
 }
 
-/** What a data route asks the identity service about a person: `<resource>/<action>`. */
-export type Right = "foundation.lineage/review" | "foundation.metadata/read" | "foundation.operations/audit_read";
-
 interface MenuItem {
   href: string;
   label: string;
   /** The other screens of this menu, by their addresses. */
   also?: readonly string[];
   /** One of these roles opens the route the screen reads first; routes.test.ts holds them to the API's own document. */
-  roles?: readonly string[];
-  /** The identity service answers for this one. */
-  right?: Right;
+  roles: readonly string[];
 }
 
-/** The console's menus; each is a platform's own screen composed here. One that names nothing is every staff member's. */
+// The roles of the console's own API's doors (foundation-api `src/routes/door.rs`), beside Admin who opens every one.
+const DATA = ["DataReader", "MapEditor", "LineageSteward", "LineageAdjudicator", "LaneOperator"];
+const EVERYONE = ["Admin", "Operator", "BrokerVerifier", "DealAgent", ...DATA, "AuditReader"];
+
+/** The console's menus; each is a platform's own screen composed here. */
 export const MENU: readonly MenuItem[] = [
   { href: "/deals", label: "의뢰", also: ["/held", "/talks"], roles: ["Admin", "DealAgent"] },
-  { href: "/lineage", label: "필지 계보 검토", right: "foundation.lineage/review" },
-  { href: "/flow", label: "데이터 흐름", right: "foundation.metadata/read" },
-  { href: "/complexes", label: "산업단지" },
+  { href: "/lineage", label: "필지 계보 검토", roles: ["Admin", "LineageSteward", "LineageAdjudicator"] },
+  { href: "/flow", label: "데이터 흐름", roles: ["Admin", ...DATA] },
+  { href: "/complexes", label: "산업단지", roles: EVERYONE },
   { href: "/listings", label: "매물 검토", roles: ["Admin", "Operator"] },
   { href: "/reports", label: "매물 신고", roles: ["Admin", "Operator"] },
   { href: "/talk-reports", label: "대화 신고", roles: ["Admin", "Operator"] },
@@ -52,15 +51,13 @@ export const MENU: readonly MenuItem[] = [
   { href: "/members", label: "회원·인증", roles: ["Admin", "BrokerVerifier", "Operator"] },
   { href: "/documents", label: "서류", roles: ["BrokerVerifier"] },
   { href: "/inquiries", label: "문의함", roles: ["Admin", "Operator"] },
-  { href: "/audit", label: "감사 기록", right: "foundation.operations/audit_read" },
+  { href: "/audit", label: "감사 기록", roles: ["Admin", "AuditReader"] },
   { href: "/staff", label: "권한 설정", roles: ["Admin"] },
 ];
 
-export const RIGHTS: readonly Right[] = MENU.flatMap(({ right }) => right ?? []);
-
-/** The menus a person may open, by the roles they hold and what the identity service said they may do; of two with one name, the first. */
-export function menuFor(roles: readonly string[], may: (right: Right) => boolean): MenuItem[] {
-  const opens = MENU.filter((item) => (item.right ? may(item.right) : !item.roles || item.roles.some((role) => roles.includes(role))));
+/** The menus a person may open, by the roles they hold; of two with one name, the first. */
+export function menuFor(roles: readonly string[]): MenuItem[] {
+  const opens = MENU.filter((item) => item.roles.some((role) => roles.includes(role)));
   return opens.filter(({ label }, at) => opens.findIndex((item) => item.label === label) === at);
 }
 
