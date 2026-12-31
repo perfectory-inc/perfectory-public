@@ -100,7 +100,7 @@ export function ToAgent(): React.ReactElement | null {
       icon="person"
       title={t("agent")}
       what={t("agentWhat")}
-      fee={t("agentFee", { fee: notice.fee_percent })}
+      fee={notice.words.sell_fee}
       onPress={() => router.push(ROUTES.me.agent as Route)}
     />
   );

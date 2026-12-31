@@ -1,9 +1,36 @@
 /** 대화와 의뢰의 시험이 같이 쓰는, 지어낸 중개법인과 의뢰. */
 
-import type { DealLead, DealRequest, DealRequestDetail } from "@perfectory/platform/member";
+import type {
+  DealLead,
+  DealNotice,
+  DealRequest,
+  DealRequestDetail,
+  SeenBy,
+} from "@perfectory/platform/member";
 import { PNU } from "./selling";
 
-export const NOTICE = {
+const STAFF: SeenBy = { code: "staff", text: "담당자와 관리자만 봐요", note: null };
+
+const wordsAt = (fee: number): DealNotice["words"] => {
+  const terms = {
+    fee: `거래가 되면 매매가의 ${fee}%를 내요`,
+    what: "거래가 안 되면 내지 않아요.",
+    points: [{ code: "direct_is_free" as const, text: "직접 연락하면 수수료가 없어요" }],
+    line: `거래가 되면 매매가의 ${fee}%`,
+    seen_by: [STAFF],
+  };
+  return {
+    buy: terms,
+    sell: terms,
+    one: terms,
+    direct_fee: "수수료 없음",
+    entrust_fee: `사는 분만 매매가의 ${fee}%`,
+    sell_fee: `거래가 되면 매매가의 ${fee}%`,
+  };
+};
+
+/** 요율이 `fee` 인 판. */
+export const noticeAt = (fee: number, version: number): DealNotice => ({
   brokerage: {
     name: "합성 중개법인",
     representative_name: "가대표",
@@ -12,9 +39,11 @@ export const NOTICE = {
     phone: "02-000-0000",
   },
   direct_only: false,
-  fee_percent: 0.9,
-  version: 7,
-};
+  fee_percent: fee,
+  version,
+  words: wordsAt(fee),
+});
+export const NOTICE = noticeAt(0.9, 7);
 
 export const dealOf = (request: Partial<DealRequest> = {}): DealRequest => ({
   request_id: "r1",
@@ -46,7 +75,13 @@ export const dealOf = (request: Partial<DealRequest> = {}): DealRequest => ({
 export const detailOf = (
   request: Partial<DealRequest> = {},
   listings: DealRequestDetail["listings"] = [],
-): DealRequestDetail => ({ request: dealOf(request), listings, note: null });
+): DealRequestDetail => ({
+  request: dealOf(request),
+  listings,
+  note: null,
+  seen_by: [STAFF],
+  agreements: [],
+});
 
 export const sentListing = (
   listing_id: string,

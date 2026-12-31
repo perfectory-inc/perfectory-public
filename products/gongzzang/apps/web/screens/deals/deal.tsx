@@ -45,7 +45,7 @@ import { Got } from "./got";
 import { HowToContact } from "./how";
 import { Refused } from "./refused";
 import { useDealNames, useDealRows, useSold } from "./said";
-import { Firm, Who } from "./terms";
+import { Firm, thenFree, Who } from "./terms";
 
 /** 드물게 묻는 것이라 물을 때 받아요. */
 const Again = dynamic(() => import("./agree-again").then((loaded) => loaded.Again), {
@@ -77,7 +77,7 @@ const isOpen = ({ status }: DealRequest) => status === "received" || status === 
 type Asking = { readonly stop: true } | { readonly contact: string; readonly entrusted: boolean };
 
 function Open({
-  of: { request, note, listings },
+  of: { request, note, listings, seen_by },
   way,
 }: {
   readonly of: DealRequestDetail;
@@ -161,7 +161,7 @@ function Open({
       >
         <InfoList look="lines" rows={rows} />
       </PanelSection>
-      {live && <Sees told={open ? request.offices_told : 0} />}
+      {live && <Sees by={seen_by} />}
       {notice && (
         <PanelSection>
           <Firm of={notice.brokerage} />
@@ -306,7 +306,7 @@ function Steps({ of: { side, status, created_at } }: { readonly of: DealRequest 
 
 /** 회원의 답을 기다리는 것: 다시 동의하기, 또는 아직 찾고 있는지. */
 function Waits({
-  of: { request_id, must_agree_again: again, resting, asked_at },
+  of: { request_id, side, must_agree_again: again, resting, asked_at },
   notice,
   busy,
   onStill,
@@ -319,7 +319,7 @@ function Waits({
   readonly onStop: () => void;
 }) {
   const t = useTranslations("deals.deal");
-  if (again) return notice ? <Again id={request_id} why={again} notice={notice} /> : null;
+  if (again) return notice ? <Again id={request_id} side={side} why={again} notice={notice} /> : null;
   if (!resting && !asked_at) return null;
   return (
     <Stack gap="8">
@@ -390,11 +390,11 @@ function Mine({
   );
 }
 
-function Sees({ told }: { readonly told: number }) {
+function Sees({ by }: { readonly by: DealRequestDetail["seen_by"] }) {
   const t = useTranslations("deals.who");
   return (
     <PanelSection title={t("title")}>
-      <Who told={told} />
+      <Who of={by} />
     </PanelSection>
   );
 }
@@ -436,11 +436,11 @@ function useAsk(
     const { contact: listing_id, entrusted } = asking;
     return {
       title: how("title"),
-      ...(entrusted && { description: t("got.stopFirst") }),
+      ...(entrusted && { description: thenFree(t("got.stopFirst"), notice?.words) }),
       onClose,
       children: (
         <HowToContact
-          fee={notice?.fee_percent ?? null}
+          fees={notice?.words ?? null}
           directOnly={false}
           onTalk={() => router.push(ROUTES.me.newTalk(listing_id) as Route)}
           onEntrust={() => {

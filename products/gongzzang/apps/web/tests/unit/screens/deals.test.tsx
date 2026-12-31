@@ -11,7 +11,7 @@ import { Deal } from "@/screens/deals/deal";
 import EntrustPanel from "@/screens/deals/entrust-panel";
 import { Agent } from "@/screens/deals/sell";
 import { useTold } from "@/stores/told";
-import { detailOf, NOTICE, REGION, sentListing } from "../../deals";
+import { detailOf, NOTICE, noticeAt, REGION, sentListing } from "../../deals";
 import { held } from "../../selling";
 import { answerPlatform, press, refusal, show, words } from "../../show";
 
@@ -159,7 +159,7 @@ describe("공장 찾기 도움받기", () => {
     make = () => refusal(409, "notice_changed");
     see(<Help />);
     await answered();
-    notice = () => Response.json({ notice: { ...NOTICE, fee_percent: 0.8, version: 8 } });
+    notice = () => Response.json({ notice: noticeAt(0.8, 8) });
     press(T.flow.send);
     expect(await screen.findByText(T.refused.notice_changed)).toBeTruthy();
     expect((await screen.findAllByText(/매매가의 0.8%/)).length).toBeGreaterThan(0);

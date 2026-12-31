@@ -315,6 +315,7 @@ function Questions({
         }
       : undefined;
   const doing = editing ? "Edit" : "";
+  const terms = notice.words.sell;
   return (
     <Flow
       title={editing ? deals("flow.editing") : t("title")}
@@ -327,13 +328,13 @@ function Questions({
       check={{
         title: deals(`flow.check${doing}`),
         description: t("check"),
-        note: refused ?? <MoneyLine of="sell" fee={notice.fee_percent} />,
+        note: refused ?? <MoneyLine of={terms} />,
         body: (
           <>
-            <Money of="sell" fee={notice.fee_percent} />
+            <Money of={terms} />
             <Next kept={held ? "Mine" : "New"} />
             <Named name={deals("who.title")}>
-              <Who />
+              <Who of={terms.seen_by} />
             </Named>
             <Firm of={notice.brokerage} />
             {agree}

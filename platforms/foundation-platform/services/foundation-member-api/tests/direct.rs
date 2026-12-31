@@ -446,6 +446,14 @@ async fn a_listing_left_to_the_brokerage_goes_to_the_one_open_request() -> TestR
             (&one["answer"], &one["by_member"], &one["new"]),
             (&json!("broker"), &json!(true), &json!(false))
         );
+        // They read the words of leaving one listing, so those are what they agreed to, and once.
+        let agreed = &made["agreements"];
+        assert_eq!(agreed.as_array().map(Vec::len), Some(1), "{agreed}");
+        assert_eq!(agreed[0]["listing_id"], json!(direct.listing_id));
+        assert_eq!(
+            agreed[0]["terms"]["what"],
+            "사는 분만 내요. 파는 분은 내지 않아요."
+        );
         assert_eq!(
             direct.leave(direct.listing_id, key).await?.0,
             200,

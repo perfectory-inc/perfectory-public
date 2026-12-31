@@ -6,6 +6,7 @@
 
 pub mod assignee;
 pub mod http;
+pub mod notice;
 pub mod office;
 pub mod rules;
 pub mod seller;

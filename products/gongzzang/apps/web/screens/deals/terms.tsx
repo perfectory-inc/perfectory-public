@@ -1,11 +1,18 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { BrokerageNotice, DealSide } from "@perfectory/platform/member";
+import type {
+  BrokerageNotice,
+  DealNoticeWords,
+  DealPointCode,
+  DealTerms,
+  SeenBy,
+} from "@perfectory/platform/member";
 import {
   Accordion,
   Alert,
   Button,
+  type IconName,
   InfoList,
   List,
   ListRow,
@@ -22,9 +29,6 @@ import { dealNoticeQuery } from "@/lib/data/deals";
 import { ROUTES } from "@/lib/routes";
 import { Named } from "../sell/named";
 
-/** 무엇을 맡기나: 찾기, 팔기, 그리고 찾은 직거래 매물 하나. */
-export type Entrusting = DealSide | "one";
-
 /** 아이콘 하나와 한 줄씩. */
 export const Points = ({
   items,
@@ -38,64 +42,50 @@ export const Points = ({
   </List>
 );
 
-const MONEY = {
-  buy: [
-    ["check", "onlyOurs"],
-    ["minus", "known"],
-    ["chat", "direct"],
-  ],
-  sell: [["check", "others"]],
-  one: [
-    ["check", "noDeal"],
-    ["chat", "directOne"],
-  ],
-} as const;
+const POINT_ICON = {
+  only_introduced: "check",
+  known_before: "minus",
+  direct_is_free: "chat",
+  others_too: "check",
+  no_deal_no_fee: "check",
+} as const satisfies Record<DealPointCode, IconName>;
 
-/** 거래가 되면 내는 돈. 누르기 전에 늘 보여요. */
-export function Money({ of, fee }: { readonly of: Entrusting; readonly fee: number }) {
+/** 거래가 되면 내는 돈. 누르기 전에 늘 보여요. 글은 서버의 판에서 와요. */
+export function Money({ of }: { readonly of: DealTerms }) {
   const t = useTranslations("deals.money");
   return (
     <Named name={t("name")}>
-      <Alert color="blue" title={t("fee", { fee })}>
-        {t(of === "one" ? "buyerOnly" : "free")}
+      <Alert color="blue" title={of.fee}>
+        {of.what}
       </Alert>
-      <Points items={MONEY[of].map(([icon, key]) => ({ icon, title: t(key) }))} />
+      <Points items={of.points.map(({ code, text }) => ({ icon: POINT_ICON[code], title: text }))} />
     </Named>
   );
 }
 
-/** 단추 위에 적는 돈 한 줄. */
-export function MoneyLine({ of, fee }: { readonly of: Entrusting; readonly fee: number }) {
-  const t = useTranslations("deals.money");
-  return (
-    <Text typography="caption" color="tertiary">
-      {t(of === "one" ? "lineOne" : "line", { fee })}
-    </Text>
-  );
+/** `said` 뒤에 직접 연락하면 돈이 들지 않는다는 말을 이어요. 지금 의뢰를 받지 않으면 `said` 만이에요. */
+export function thenFree(said: string, words: DealNoticeWords | undefined): string {
+  const free = words?.one.points.find(({ code }) => code === "direct_is_free");
+  return free ? `${said} ${free.text}.` : said;
 }
 
-/** 누가 회원의 이름과 연락처를 보는지. `told` 는 조건만 보낸 사무소의 수예요. */
-export function Who({
-  asks = false,
-  told = 0,
-}: {
-  /** 맞는 공장이 없으면 지역 중개사에게 물어봐요. */
-  readonly asks?: boolean;
-  readonly told?: number;
-}) {
-  const t = useTranslations("deals.who");
-  return (
-    <Points
-      items={[
-        { icon: "person", title: t("agent") },
-        ...(asks ? [{ icon: "share", title: t("asks"), note: t("asksNote") } as const] : []),
-        ...(told > 0
-          ? [{ icon: "share", title: t("told", { count: told }), note: t("toldNote") } as const]
-          : []),
-      ]}
-    />
-  );
-}
+/** 단추 위에 적는 돈 한 줄. */
+export const MoneyLine = ({ of }: { readonly of: DealTerms }): React.ReactElement => (
+  <Text typography="caption" color="tertiary">
+    {of.line}
+  </Text>
+);
+
+/** 누가 회원의 이름과 연락처를 보는지. */
+export const Who = ({ of }: { readonly of: readonly SeenBy[] }): React.ReactElement => (
+  <Points
+    items={of.map(({ code, text, note }) => ({
+      icon: code === "staff" ? "person" : "share",
+      title: text,
+      ...(note && { note }),
+    }))}
+  />
+);
 
 /** 의뢰를 받는 중개법인을 부르는 말. */
 export function useFirmName(): string {

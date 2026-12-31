@@ -1,18 +1,19 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import type { DealNoticeWords } from "@perfectory/platform/member";
 import { Alert, Icon, type IconName, PressCard, Stack, Text } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 
 /** 직거래 매물에 연락하는 두 길. 누가 얼마를 내는지 누르기 전에 보여요. */
 export function HowToContact({
-  fee,
+  fees,
   directOnly,
   onTalk,
   onEntrust,
 }: {
-  /** 중개보수의 요율. 지금 의뢰를 받지 않으면 없어요. */
-  readonly fee: number | null;
+  /** 길마다 내는 돈. 지금 의뢰를 받지 않으면 없어요. */
+  readonly fees: DealNoticeWords | null;
   /** 파는 분이 중개법인의 연락을 받지 않아요. */
   readonly directOnly: boolean;
   readonly onTalk: () => void;
@@ -25,16 +26,16 @@ export function HowToContact({
         icon="chat"
         title={t("direct")}
         what={t("directWhat")}
-        fee={t("directFee")}
+        {...(fees && { fee: fees.direct_fee })}
         onPress={onTalk}
       />
       {directOnly && <Alert>{t("directOnly")}</Alert>}
-      {!directOnly && fee !== null && (
+      {!directOnly && fees && (
         <Way
           icon="person"
           title={t("entrust")}
           what={t("entrustWhat")}
-          fee={t("entrustFee", { fee })}
+          fee={fees.entrust_fee}
           onPress={onEntrust}
         />
       )}

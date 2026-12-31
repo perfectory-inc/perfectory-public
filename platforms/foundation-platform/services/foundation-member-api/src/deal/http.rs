@@ -12,6 +12,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
+    notice::{self, DealAgreed, SeenBy},
     rules,
     store::{self, DealNotice, Step},
     Actor, Again, Card, Conditions, DealContract, EndReason, Purpose, Said, Side, Status, Words,
@@ -130,6 +131,10 @@ pub struct DealRequestDetail {
     pub note: Option<String>,
     /// 받은 매물과 중개를 맡긴 매물들, 새것부터.
     pub listings: Vec<DealListing>,
+    /// 지금 누가 이름과 연락처나 조건을 보나. 끝난 의뢰면 비어 있다.
+    pub seen_by: Vec<SeenBy>,
+    /// 언제 어느 판에 동의했고 그때 읽은 글이 무엇이었나, 새것부터.
+    pub agreements: Vec<DealAgreed>,
 }
 
 /// 받은 매물 하나.
@@ -256,12 +261,17 @@ async fn theirs(state: &AppState, member_id: Uuid, request_id: Uuid) -> Answer<D
         .filter(|row| row.member_id == member_id)
         .ok_or(Reason::NoSuchDeal)?;
     let sent = store::sent(&mut reads, request_id, true).await?;
+    let of = (request_id, row.purpose.side());
+    let (seen_by, agreements) =
+        notice::read_by(&mut reads, of, row.status, row.offices_told).await?;
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
     Ok(DealRequestDetail {
         request: DealRequest::from(&row),
         note: opened(state.vault.as_ref(), member_id, &row.words()).await?,
         listings: sent.into_iter().map(DealListing::from).collect(),
+        seen_by,
+        agreements,
     })
 }
 
@@ -281,13 +291,13 @@ pub struct DealNoticeNow {
     pub notice: Option<DealNotice>,
 }
 
-/// 의뢰하기 전에 보이는 것: 요율과 의뢰를 받는 중개법인의 법정 표시. 화면은 신청 칸보다 먼저 이것을 읽는다.
+/// 의뢰하기 전에 보이는 것: 요율과 그 조건, 누가 연락처를 보는지, 의뢰를 받는 중개법인의 법정 표시. 화면은 신청 칸보다 먼저 이것을 읽는다.
 #[utoipa::path(
     get,
     path = "/v1/deal-notice",
     operation_id = "dealNotice",
     params(NoticeQuery),
-    responses((status = 200, description = "지금 요율과 중개법인. 아직 의뢰를 받지 않으면 null.", body = DealNoticeNow))
+    responses((status = 200, description = "지금 요율과 중개법인과 글. 아직 의뢰를 받지 않으면 null.", body = DealNoticeNow))
 )]
 pub(crate) async fn notice(
     State(state): State<AppState>,
@@ -363,6 +373,7 @@ async fn leave(
     if changed {
         let detail = serde_json::json!({
             "answer": Said::Broker, "notice_version": notice.version, "fee_percent": notice.fee_percent,
+            "terms_id": notice.terms_id,
         });
         let step = Step {
             listing_id: Some(listing_id),
@@ -519,6 +530,7 @@ pub(crate) async fn ask(
             purpose: new.purpose,
             conditions: &new.conditions,
             listing_id: new.listing_id.filter(|_| sells),
+            leaves_one: left.is_some(),
             words: &words,
         };
         begun(&mut tx, member_id, &asked, (&notice, left), idempotency_key).await?
@@ -627,6 +639,7 @@ pub(crate) async fn change(
         purpose: change.purpose,
         conditions: &change.conditions,
         listing_id: row.listing_id,
+        leaves_one: false,
         words: &words,
     };
     store::change(&mut tx, request_id, &asked).await?;
