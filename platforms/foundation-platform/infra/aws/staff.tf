@@ -161,6 +161,7 @@ resource "aws_iam_role_policy" "staff" {
 
 resource "aws_ecs_task_definition" "staff" {
   family                   = local.staff_service.name
+  skip_destroy             = true # scripts/deploy/service_back.py runs it again
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.staff_service.size.cpu

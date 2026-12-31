@@ -732,6 +732,13 @@ def taken_down(plan: dict) -> list[str]:
     return found
 
 
+def put_back(plan: dict) -> list[str]:
+    """Each ECS service that runs another definition than its last apply left it on, by address: service_back.py put it
+    back, or ECS did when the new one did not start."""
+    return [each["address"] for each in plan.get("resource_drift", []) if each["type"] == "aws_ecs_service"
+            and (each["change"]["before"] or {}).get("task_definition") != (each["change"]["after"] or {}).get("task_definition")]
+
+
 def outputs_changing(plan: dict) -> list[str]:
     return sorted(name for name, change in plan.get("output_changes", {}).items() if change["actions"] != ["no-op"])
 
@@ -832,8 +839,10 @@ def run(arguments: argparse.Namespace) -> int:
 
     work = work_root() / arguments.stack
     work.mkdir(parents=True, exist_ok=True)
+    # APPLY_BEGAN: what infra/aws identity.tf gives service_back.py.
     env = dict(os.environ, TF_DATA_DIR=str(work / "data"), TF_IN_AUTOMATION="1", TF_INPUT="0",
-               TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
+               TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"),
+               APPLY_BEGAN=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
     # A rollback applies the stack as an earlier commit had it (`--tree`, the files `rollback` took from that commit).
     stack_dir = (pathlib.Path(arguments.tree) if arguments.tree else ROOT) / PLATFORM.relative_to(ROOT) / stack["dir"]
@@ -931,6 +940,10 @@ def run(arguments: argparse.Namespace) -> int:
             raise fail(f"{arguments.stack}: the apply would delete what production stands on: {'; '.join(down)}. A "
                        "declaration that moved takes a `moved` block (its revert, one the other way); a service that goes is "
                        "scaled to none first, a protected resource has its protection lifted first, each in a change of its own")
+        back = put_back(plan)
+        if back and arguments.command == "apply" and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+            raise fail(f"{arguments.stack}: {', '.join(back)} went back to an older definition after the last apply, and the daily "
+                       "run would bring the newer one back with nobody watching. Land what fixes it, or dispatch this workflow")
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
         print(summary, flush=True)

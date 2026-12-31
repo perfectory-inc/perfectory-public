@@ -463,6 +463,8 @@ aws_apply := {
 
 test_the_aws_apply_runs_after_the_release_build_only_and_signs_nothing if {
 	accepted(array.concat(one(valid), named("aws-apply.yml", aws_apply)))
+	accepted(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "replace", "path": "/true/workflow_dispatch", "value": {"inputs": {"back_to": {"type": "string"}}}}]))))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "replace", "path": "/true/workflow_dispatch", "value": {"inputs": {"other": {"type": "string"}}}}]))))
 	refused(array.concat(one(valid), named("other.yml", aws_apply)))
 	refused(array.concat(one(valid), named("aws-apply.yml", object.union(aws_apply, {"true": {"workflow_run": {"workflows": ["gongzzang-ci"], "types": ["completed"], "branches": ["main"]}, "workflow_dispatch": null}}))))
 	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "remove", "path": "/true/workflow_run/branches"}]))))

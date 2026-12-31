@@ -25,7 +25,7 @@ LEFT_OUT, RUNNER = before.RUNS_THEM[0], f"{before.RUNS_THEM[1]}/src/main.rs"
 def apply(at: str, moved: str) -> list[dict]:
     return [
         {"name": before.CHOOSES, "started_at": at, "conclusion": "success"},
-        {"name": before.MOVES, "conclusion": moved},
+        {"name": before.MOVES, "started_at": f"{at} moved", "conclusion": moved},
         {"name": "Another stack", "conclusion": "failure"},
     ]
 
@@ -37,15 +37,18 @@ class TheReleaseProductionRuns(unittest.TestCase):
             2: apply("2026-12-31T11:01:00Z", "success"),
             1: apply("2026-12-31T10:01:00Z", "success"),
         }
-        self.assertEqual(before.running([3, 2, 1], jobs.__getitem__, RELEASES), "second")
-        # A run whose release did not succeed runs no job.
-        self.assertEqual(before.running([4, 1], {**jobs, 4: []}.__getitem__, RELEASES), "first")
+        moves = list(before.applied([3, 2, 1], jobs.__getitem__, RELEASES))
+        self.assertEqual(moves[0], ("third", "2026-12-31T12:01:00Z moved", "failure"))
+        self.assertEqual(before.running(moves), "second")
+        # A run whose release did not succeed runs no job, and one that put the services back skips this one.
+        jobs |= {4: [], 5: apply("2026-12-31T12:02:00Z", "skipped")}
+        self.assertEqual([commit for commit, _, _ in before.applied([5, 4, 1], jobs.__getitem__, RELEASES)], ["first"])
 
     def test_none_found_is_a_failure(self) -> None:
         with self.assertRaises(SystemExit):
-            before.running([1], {1: apply("2026-12-31T09:00:00Z", "success")}.__getitem__, RELEASES)
+            before.running(before.applied([1], {1: apply("2026-12-31T09:00:00Z", "success")}.__getitem__, RELEASES))
         with self.assertRaises(SystemExit):
-            before.running([], {}.__getitem__, RELEASES)
+            before.running([])
 
     def test_the_jobs_it_reads_are_the_workflows(self) -> None:
         workflow = (before.ROOT / ".github/workflows" / before.APPLY).read_text(encoding="utf-8")

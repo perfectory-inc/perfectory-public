@@ -615,6 +615,7 @@ locals {
 # cloudflared.
 resource "aws_ecs_task_definition" "identity" {
   family                   = local.identity_service.name
+  skip_destroy             = true # scripts/deploy/service_back.py runs it again
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.identity_service.size.cpu
@@ -772,12 +773,12 @@ resource "aws_ecs_service" "identity" {
 # its new definition: the configuration's own run leaves the walk out, so a service the walk would fail is never kept
 # from the update that fixes it (2026-12-21). The configuration's definition runs again with PROOF_ONLY=1: its own
 # Zitadel and OpenTofu apply that one resource, and store writes nothing. A failed walk fails the apply and puts the
-# service back on the definition it ran before (service-rollback.sh); a walk that could not run only fails it.
+# service back on the definition it ran before (scripts/deploy/service_back.py); a walk that could not run only fails it.
 resource "terraform_data" "identity_sign_in_proof" {
   triggers_replace = [aws_ecs_service.identity.task_definition, terraform_data.identity_config.id]
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
-    command     = "\"${path.module}/../aws-base/pre-deploy.sh\" || { walk=$?; if [ \"$walk\" = 2 ]; then \"${path.module}/service-rollback.sh\"; fi; exit \"$walk\"; }"
+    command     = "\"${path.module}/../aws-base/pre-deploy.sh\" || { walk=$?; if [ \"$walk\" = 2 ]; then python3 \"${path.module}/../../../../scripts/deploy/service_back.py\" --since \"$APPLY_BEGAN\" \"$SERVICE\"; fi; exit \"$walk\"; }"
     environment = merge(local.identity_run_environment, {
       SERVICE         = aws_ecs_service.identity.name
       TASK_DEFINITION = "${aws_ecs_task_definition.identity_config.family}:${aws_ecs_task_definition.identity_config.revision}"

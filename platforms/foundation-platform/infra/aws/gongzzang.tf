@@ -136,6 +136,7 @@ resource "aws_secretsmanager_secret_version" "gongzzang_load_token" {
 resource "aws_ecs_task_definition" "gongzzang" {
   count                    = var.gongzzang_web_image == null ? 0 : 1
   family                   = local.gongzzang.task.family
+  skip_destroy             = true # scripts/deploy/service_back.py runs it again
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.gongzzang_service.size.cpu

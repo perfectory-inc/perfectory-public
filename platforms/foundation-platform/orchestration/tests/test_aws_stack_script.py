@@ -293,6 +293,27 @@ class NoPlanTakesDownWhatProductionStandsOn(unittest.TestCase):
         self.assertLess(source.index("taken_down(plan)"), source.index("changes(plan)"))
 
 
+class TheDailyRunLeavesTheServicesBack(unittest.TestCase):
+    """A service that went back is drift: the state still says the definition its last apply gave it."""
+
+    def test_a_service_on_another_definition_is_found_and_another_drift_is_not(self) -> None:
+        def ran(address: str, before: dict, after: dict | None) -> dict:
+            return change(address, ("update",), before, after)
+
+        self.assertEqual(load().put_back({"resource_drift": [
+            ran("aws_ecs_service.member_api", {"task_definition": "member:8"}, {"task_definition": "member:7"}),
+            ran("aws_ecs_service.staff", {"task_definition": "staff:3", "desired_count": 1}, {"task_definition": "staff:3", "desired_count": 2}),
+            ran("aws_ecs_service.gone", {"task_definition": "gone:1"}, None),
+            ran("aws_iam_role.task", {"description": "a"}, {"description": "b"}),
+        ]}), ["aws_ecs_service.member_api", "aws_ecs_service.gone"])
+        self.assertEqual(load().put_back({"resource_changes": []}), [])
+
+    def test_only_the_daily_apply_stops_for_it_and_before_it_applies(self) -> None:
+        source = inspect.getsource(load().run)
+        self.assertIn('if back and arguments.command == "apply" and os.environ.get("GITHUB_EVENT_NAME") == "schedule":', source)
+        self.assertLess(source.index("put_back(plan)"), source.index("changes(plan)"))
+
+
 class IamValidatesWhatThePlanSends(unittest.TestCase):
     """W131: every plan sends each policy document it creates or updates to IAM's own validator (Access Analyzer
     ValidatePolicy) and stops on an ERROR, the one generic check that replaces a guard per incident."""
@@ -829,7 +850,7 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         # never replaces a waiting apply (2026-12-21: cancelled builds re-applied an older failing release each time).
         self.assertNotIn("released", inspect.signature(self.module.target).parameters)
         workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")
-        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}")
+        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}")
         self.assertIn("-unbuilt", workflow["concurrency"]["group"])
 
     def test_releases_of_main_coalesce_and_the_running_one_finishes(self) -> None:
