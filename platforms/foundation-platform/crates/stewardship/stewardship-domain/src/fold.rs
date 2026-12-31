@@ -27,7 +27,7 @@ pub struct LegalDongDecision {
     /// The code the steward paired it with.
     pub new_code: String,
     /// Who.
-    pub decided_by: Uuid,
+    pub decided_by: String,
     /// When.
     pub decided_at: DateTime<Utc>,
     /// Why, as a code.
@@ -69,7 +69,7 @@ pub struct FoldableDecision {
     /// Why.
     pub reason_code: Option<ReasonCode>,
     /// Who.
-    pub decided_by: Uuid,
+    pub decided_by: String,
     /// When.
     pub decided_at: DateTime<Utc>,
     /// The evidence it was made on.
@@ -170,7 +170,7 @@ pub fn lineage_row(decision: &FoldableDecision) -> Result<StewardLineageRow, Ste
         };
     let evidence = StewardEvidence {
         decision_id: decision.decision_id.to_string(),
-        decided_by: decision.decided_by.to_string(),
+        decided_by: decision.decided_by.clone(),
         decided_at: decision.decided_at.to_rfc3339(),
         reason_code: decision.reason_code,
         evidence_etag: decision.evidence_etag.clone(),

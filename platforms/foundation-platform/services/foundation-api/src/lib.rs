@@ -1,69 +1,104 @@
-//! Foundation Platform HTTP API composition library.
+//! The staff console's own server: the industrial complexes, the data catalog, the audit record, the map edits, the
+//! lineage reviews and the lanes. Every route asks for a role; it listens on its task's loopback, where the console is.
 
-use std::net::SocketAddr;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
-use tracing::info;
-use tracing_subscriber::EnvFilter;
+use anyhow::{anyhow, Context as _};
+use foundation_identity_token::IdentityTokenVerifier;
+use foundation_shared_kernel::settings::{names, non_blank};
+use service_shell::Identities;
+use sqlx::postgres::PgPoolOptions;
 
-mod environment;
-mod identity_authorization;
-mod identity_http_client;
-use foundation_identity_token as identity_token_verifier;
 mod map_edit_http_store;
+mod release;
 mod routes;
 mod staff_rights_audit;
 mod state;
-mod traffic;
 
-#[cfg(test)]
-mod identity_authorization_tests;
+pub use routes::{
+    catalog_openapi_document, data_catalog_openapi_document, lineage_review_openapi_document,
+};
+pub use state::DATA_STATUS_SQL;
 
-pub use routes::catalog_openapi_document;
-pub use routes::data_catalog_openapi_document;
-pub use routes::lineage_review_openapi_document;
-pub use state::{probe_schema, SchemaReadiness, DATA_STATUS_SQL};
-
-/// Every migration this binary was built with, embedded at compile time.
-///
-/// One definition for the whole package. The `foundation-migrate` runner applies these, and
-/// `/readyz` compares the running database against them — the same list on both sides, so the
-/// probe cannot disagree with the runner about what "complete" means. Deploying source cannot
-/// move a schema (the migrator is compiled in), which is how a six-week 4-of-33 gap survived
-/// three deploys that all reported success.
+/// Every migration this binary was built with, embedded at compile time, for `foundation-migrate` to apply.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
-/// `foundation-api [--healthcheck]`.
-#[derive(Debug, clap::Parser)]
-#[command(name = "foundation-api")]
-struct Cli {
-    /// Asks the server in this container whether it is healthy.
-    #[arg(long)]
-    healthcheck: bool,
+/// Where the service listens: the server's own setting, and all its health check reads.
+#[derive(clap::Args)]
+pub struct Listen {
+    /// The address and port.
+    #[arg(long = "listen", env = names::API_BIND_ADDR, value_parser = non_blank, default_value = "127.0.0.1:8080")]
+    pub listen: String,
 }
 
-/// Runs the Foundation API server, or asks the running one whether it is healthy.
+/// The service's settings.
+#[derive(clap::Args)]
+pub struct StaffApiSettings {
+    /// Where it listens.
+    #[command(flatten)]
+    pub at: Listen,
+    /// The `foundation` database, as the staff service's role.
+    #[arg(long = "database-url", env = "DATABASE_URL", hide_env_values = true, value_parser = non_blank)]
+    pub database_url: String,
+    /// The pool's most connections; the task sets it from the platform's one connection budget
+    /// (aws-platform.contract.json `database.connection_budget.clients.staff_foundation_api`).
+    #[arg(long = "db-max-connections", env = names::DB_MAX_CONNECTIONS, value_parser = clap::value_parser!(u32).range(1..), default_value = "8")]
+    pub db_max_connections: u32,
+    /// The issuer of staff's sign-in tokens.
+    #[arg(long = "oidc-issuer", env = "ZITADEL_ISSUER_URL", value_parser = non_blank)]
+    pub oidc_issuer: String,
+    /// The audience of staff's tokens.
+    #[arg(long = "staff-audience", env = names::ZITADEL_AUDIENCE, value_parser = non_blank)]
+    pub staff_audience: String,
+    /// Where the map edits are kept; without it and its token every edit is refused.
+    #[arg(long = "map-edit-gateway", env = names::MAP_EDIT_GATEWAY_BASE_URL, value_parser = non_blank, requires = "map_edit_write_token")]
+    pub map_edit_gateway: Option<String>,
+    /// The token this service writes edits with.
+    #[arg(long = "map-edit-write-token", env = names::MAP_EDIT_WRITE_TOKEN, hide_env_values = true, value_parser = non_blank, requires = "map_edit_gateway")]
+    pub map_edit_write_token: Option<String>,
+    /// The pipeline graph the release ships, when it is not the build tree's.
+    #[arg(long = "pipeline-graph", env = names::PIPELINE_GRAPH_REGISTRY_PATH, value_parser = non_blank)]
+    pub pipeline_graph: Option<String>,
+    /// The job list the release ships, when it is not the build tree's.
+    #[arg(long = "scheduled-jobs", env = names::SCHEDULED_JOBS_PATH, value_parser = non_blank)]
+    pub scheduled_jobs: Option<String>,
+    /// The identity service, whose record of staff rights goes into the audit chain.
+    #[arg(long = "identity-api", env = "IDENTITY_API_BASE_URL", value_parser = non_blank)]
+    pub identity_api: Option<String>,
+    /// The secret the identity service knows that record's reader by; without it the record is not read.
+    #[arg(long = "identity-audit-reader", env = "IDENTITY_AUDIT_READER", hide_env_values = true, value_parser = non_blank, requires = "identity_api")]
+    pub identity_audit_reader: Option<String>,
+}
+
+/// Serves until the process is asked to stop.
 ///
 /// # Errors
-///
-/// Returns an error when configuration, dependency bootstrap, binding, or serving fails.
-pub async fn run() -> anyhow::Result<()> {
-    if <Cli as clap::Parser>::parse().healthcheck {
-        return service_shell::healthy(&bind_addr_from_env()?.to_string());
+/// A setting is not right, what the release ships does not read, the database does not connect, or the server fails.
+pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
+    let release = release::Release::read(
+        settings.pipeline_graph.as_deref(),
+        settings.scheduled_jobs.as_deref(),
+    )?;
+    let staff = IdentityTokenVerifier::new(
+        &settings.oidc_issuer,
+        &settings.staff_audience,
+        Duration::from_secs(2),
+        Duration::from_secs(5),
+    )
+    .map_err(|error| anyhow!("the sign-in token issuer: {error}"))?;
+    let pool = PgPoolOptions::new()
+        .max_connections(settings.db_max_connections)
+        .connect(&settings.database_url)
+        .await
+        .context("the database does not connect")?;
+    let mut state = state::AppState::new(pool, release);
+    if let (Some(gateway), Some(token)) = (settings.map_edit_gateway, settings.map_edit_write_token)
+    {
+        let store = map_edit_http_store::HttpMapEditStore::new(&gateway, token)?;
+        state = state.with_map_edit_store(Arc::new(store));
     }
-
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .json()
-        .init();
-
-    let traffic = traffic::TrafficConfig::from_env()?;
-    let state = Arc::new(state::AppState::bootstrap(traffic).await?);
-    let app = routes::router_with_traffic(state.clone(), traffic);
-    if let Some(secret) = environment::lookup(staff_rights_audit::READER_ENV) {
-        let identity = environment::lookup("IDENTITY_API_BASE_URL").unwrap_or_default();
+    if let (Some(identity), Some(secret)) = (settings.identity_api, settings.identity_audit_reader)
+    {
         let rights = staff_rights_audit::StaffRightsAudit::new(
             &identity,
             secret,
@@ -71,55 +106,45 @@ pub async fn run() -> anyhow::Result<()> {
         )?;
         foundation_shared_kernel::panics::in_background(rights.run());
     }
-
-    let addr = bind_addr_from_env()?;
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    info!(?addr, "foundation-platform API listening");
-
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
-    Ok(())
-}
-
-async fn shutdown_signal() {
-    foundation_shared_kernel::stop::stopped().await;
-    info!("shutdown signal received");
-}
-
-fn bind_addr_from_env() -> anyhow::Result<SocketAddr> {
-    bind_addr_from(
-        environment::lookup(foundation_shared_kernel::settings::names::API_BIND_ADDR).as_deref(),
-    )
-}
-
-fn bind_addr_from(raw: Option<&str>) -> anyhow::Result<SocketAddr> {
-    let raw = raw.unwrap_or("0.0.0.0:8080");
-    raw.parse()
-        .map_err(|err| anyhow::anyhow!("invalid FOUNDATION_PLATFORM_API_BIND_ADDR {raw:?}: {err}"))
+    let identities = Identities {
+        staff_tokens: Some(Arc::new(staff)),
+        ..Identities::default()
+    };
+    service_shell::serve(&settings.at.listen, routes::router(&state, identities)?).await
 }
 
 #[cfg(test)]
 mod tests {
-    use clap::Parser as _;
+    use clap::{Args as _, Command, FromArgMatches as _};
 
-    use super::{bind_addr_from, Cli};
+    use super::StaffApiSettings;
 
+    fn read(given: &[&str]) -> Result<StaffApiSettings, clap::Error> {
+        let needed = [
+            "foundation-api",
+            "--database-url=postgres://localhost/synthetic",
+            "--oidc-issuer=https://issuer.example.test",
+            "--staff-audience=synthetic",
+        ];
+        let matches = StaffApiSettings::augment_args(Command::new("foundation-api"))
+            .try_get_matches_from(needed.iter().chain(given))?;
+        StaffApiSettings::from_arg_matches(&matches)
+    }
+
+    /// The staff routes are for the console beside them alone: unless the task says otherwise nobody outside reaches them.
     #[test]
-    fn bind_addr_uses_enterprise_default_and_allows_local_override() -> anyhow::Result<()> {
-        assert_eq!(bind_addr_from(None)?.to_string(), "0.0.0.0:8080");
-        assert_eq!(
-            bind_addr_from(Some("127.0.0.1:18080"))?.to_string(),
-            "127.0.0.1:18080"
-        );
+    fn it_listens_on_the_loopback_unless_told_otherwise() -> anyhow::Result<()> {
+        let listen: std::net::SocketAddr = read(&[])?.at.listen.parse()?;
+        assert!(listen.ip().is_loopback());
         Ok(())
     }
 
     #[test]
-    fn healthcheck_mode_is_explicit() -> anyhow::Result<()> {
-        assert!(Cli::try_parse_from(["foundation-api", "--healthcheck"])?.healthcheck);
-        assert!(!Cli::try_parse_from(["foundation-api"])?.healthcheck);
-        assert!(Cli::try_parse_from(["foundation-api", "serve"]).is_err());
-        Ok(())
+    fn the_map_edits_address_and_token_come_together() {
+        let gateway = "--map-edit-gateway=https://edits.example.test";
+        let token = "--map-edit-write-token=synthetic";
+        assert!(read(&[gateway, token]).is_ok());
+        assert!(read(&[gateway]).is_err());
+        assert!(read(&[token]).is_err());
     }
 }

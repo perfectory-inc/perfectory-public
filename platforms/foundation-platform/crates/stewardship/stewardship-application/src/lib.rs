@@ -28,8 +28,8 @@ pub struct DecisionRecord {
     pub reason_code: Option<ReasonCode>,
     /// Why, in words.
     pub note: String,
-    /// Who decided.
-    pub decided_by: Uuid,
+    /// The staff member who decided, by the number they sign in as.
+    pub decided_by: String,
     /// When.
     pub decided_at: DateTime<Utc>,
     /// Whether a second person must approve before it takes effect.
@@ -78,8 +78,8 @@ pub struct DecideCommand {
     pub item_id: Uuid,
     /// The draft as submitted.
     pub draft: DecisionDraft,
-    /// The steward.
-    pub decider: Uuid,
+    /// The steward, by the number they sign in as.
+    pub decider: String,
     /// The request's idempotency key.
     pub idempotency_key: String,
     /// Run every check but store nothing.
@@ -132,7 +132,7 @@ pub trait LineageStewardshipStore: Send + Sync {
     async fn claim(
         &self,
         item_id: Uuid,
-        steward: Uuid,
+        steward: &str,
         now: DateTime<Utc>,
     ) -> Result<Claim, StewardshipError>;
 
@@ -140,7 +140,7 @@ pub trait LineageStewardshipStore: Send + Sync {
     ///
     /// # Errors
     /// Returns [`StewardshipError`] when persistence fails.
-    async fn release(&self, item_id: Uuid, steward: Uuid) -> Result<(), StewardshipError>;
+    async fn release(&self, item_id: Uuid, steward: &str) -> Result<(), StewardshipError>;
 
     /// Checks and, unless it is a dry run, records a decision atomically.
     ///
@@ -156,7 +156,7 @@ pub trait LineageStewardshipStore: Send + Sync {
     async fn approve(
         &self,
         decision_id: Uuid,
-        approver: Uuid,
+        approver: &str,
         accept: bool,
         note: String,
     ) -> Result<DecisionRecord, StewardshipError>;

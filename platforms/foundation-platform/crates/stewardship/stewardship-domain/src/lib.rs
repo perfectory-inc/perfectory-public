@@ -415,10 +415,10 @@ impl DecisionDraft {
 }
 
 /// Who holds an item right now.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Claim {
-    /// The steward holding it.
-    pub claimed_by: Uuid,
+    /// The steward holding it, by the number they sign in as.
+    pub claimed_by: String,
     /// When the hold ends.
     pub expires_at: DateTime<Utc>,
 }
@@ -502,8 +502,8 @@ impl fmt::Display for ReviewStatus {
 pub fn check_decision(
     item: &ReviewItem,
     draft: &DecisionDraft,
-    decider: Uuid,
-    claim: Option<Claim>,
+    decider: &str,
+    claim: Option<&Claim>,
     now: DateTime<Utc>,
 ) -> Result<bool, StewardshipError> {
     let current = item.evidence_etag();
@@ -623,9 +623,9 @@ pub fn check_idempotency_key(key: &str) -> Result<(), StewardshipError> {
 /// # Errors
 /// Returns [`StewardshipError::SelfApproval`] or [`StewardshipError::InvalidState`].
 pub fn check_approval(
-    decided_by: Uuid,
+    decided_by: &str,
     requires: bool,
-    approver: Uuid,
+    approver: &str,
 ) -> Result<(), StewardshipError> {
     if !requires {
         return Err(StewardshipError::InvalidState(
