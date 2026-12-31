@@ -112,6 +112,8 @@ export const API = {
     logout: "/api/auth/logout",
     /** 모든 기기에서 로그아웃. */
     logoutEverywhere: "/api/auth/logout/everywhere",
+    /** 내가 로그인해 있는 브라우저들과 하나씩 로그아웃. */
+    browsers: "/api/auth/browsers",
     callback: "/api/auth/callback",
     /** 탈퇴. */
     withdraw: "/api/auth/withdraw",
