@@ -1,0 +1,4 @@
+floor_row_id,mgm_bldrgst_pk,floor_kind,floor_number,floor_index,floor_display_ko,usage_name_raw,area_m2,row_state
+k1,f1,above_ground,1,1,지상 1층,공장,500,active
+k2,f1,above_ground,1,1,지상 1층,사무소,100,active
+k3,f1,above_ground,2,2,지상 2층,공장,250.25,active
