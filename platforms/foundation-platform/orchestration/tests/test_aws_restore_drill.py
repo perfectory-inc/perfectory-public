@@ -97,12 +97,12 @@ class TheFirstRestoreDrill(unittest.TestCase):
 
 class BothDatabasesKeepTheirDailyBackupsAlike(unittest.TestCase):
     def test_both_databases_keep_their_daily_backups_by_the_one_contract_value(self) -> None:
-        # Owner 2026-12-19: one daily rule; the catalog kept 7 days against the platform's 35 before.
+        # Owner 2026-12-19: one rule for both. Owner 2026-12-31: a week to any second; the locked daily copies stay 35 days.
         platform = aws_stack.stack()["resource"]["aws_db_instance"]["platform"]
         catalog = aws_stack.stack(aws_stack.STACK.parent / "aws-lakekeeper")["resource"]["aws_db_instance"]["catalog"]
-        self.assertEqual(platform["backup_retention_period"], "${local.contract.backup.daily.retention_days}")
-        self.assertEqual(catalog["backup_retention_period"], "${local.platform.backup.daily.retention_days}")
-        self.assertEqual(CONTRACT["backup"]["daily"]["retention_days"], 35)
+        self.assertEqual(platform["backup_retention_period"], "${local.contract.backup.point_in_time.days}")
+        self.assertEqual(catalog["backup_retention_period"], "${local.platform.backup.point_in_time.days}")
+        self.assertEqual((CONTRACT["backup"]["point_in_time"]["days"], CONTRACT["backup"]["daily"]["retention_days"]), (7, 35))
         self.assertEqual(platform["backup_window"], "${local.contract.backup.daily.window_utc}")
         self.assertEqual(catalog["backup_window"], "${local.platform.backup.daily.window_utc}")
         self.assertEqual(platform["maintenance_window"], "${local.database.maintenance_window_utc}")

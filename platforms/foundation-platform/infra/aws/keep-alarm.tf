@@ -42,7 +42,7 @@ resource "aws_cloudwatch_event_rule" "keep" {
         eventName = ["ModifyDBInstance"]
         requestParameters = { "$or" = [
           { deletionProtection = [false] },
-          { backupRetentionPeriod = [{ numeric = ["<", local.contract.backup.daily.retention_days] }] },
+          { backupRetentionPeriod = [{ numeric = ["<", local.contract.backup.point_in_time.days] }] },
           { newDBInstanceIdentifier = [{ exists = true }] },
         ] }
       },

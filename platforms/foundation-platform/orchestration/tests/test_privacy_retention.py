@@ -176,13 +176,14 @@ class RetentionContract(unittest.TestCase):
 
     def test_the_backup_sentence_matches_the_backups_the_stack_keeps(self):
         backup = self.contract["backup"]
-        pitr = at(self.platform, backup["pitr_days_from"])
+        daily = at(self.platform, backup["daily_days_from"])
+        self.assertLessEqual(self.platform["backup"]["point_in_time"]["days"], daily)
         monthly = at(self.platform, backup["monthly_days_from"])
 
         def spoken(days):
             return f"{days // 365}년" if days % 365 == 0 else f"{days}일"
 
-        self.assertIn(f"매일 백업은 최대 {spoken(pitr)}", backup["notice"])
+        self.assertIn(f"매일 백업은 최대 {spoken(daily)}", backup["notice"])
         self.assertIn(f"매월 1일 백업은 최대 {spoken(monthly)}", backup["notice"])
         self.assertIn(f"백업에 남은 연락처도 최대 {spoken(at(self.platform, backup['contact_key_days_from']))} 뒤에는",
                       backup["notice"])

@@ -1,8 +1,8 @@
 # Backups and the monthly restore drill (owner 2026-12-04, W127 plan §10 Q5; W130; contract backup.reason).
 #
-# Daily: the platform database's automated backups at backup.daily.retention_days (platform-database.tf; the catalog's database
-# keeps its own as long, infra/aws-lakekeeper database.tf), with point-in-time recovery over the same days, and this AWS
-# Backup plan's daily snapshot into this Region's locked vault, kept as long. Monthly: the same plan's snapshot, kept
+# Any second of the last backup.point_in_time.days: each instance's own automated backups (platform-database.tf; the
+# catalog's, infra/aws-lakekeeper database.tf). Daily: this AWS Backup plan's snapshot into this Region's locked vault,
+# kept backup.daily.retention_days. Monthly: the same plan's snapshot, kept
 # backup.monthly.delete_after_days; no copy in another Region (owner 2026-12-19). The drill:
 # AWS Backup restore testing restores the vault's latest snapshot as a new instance in the database's own subnet
 # group, checks its databases (restore-validation.tf) and deletes it after the validation window. A job that fails
