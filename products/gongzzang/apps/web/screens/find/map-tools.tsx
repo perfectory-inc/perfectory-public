@@ -48,13 +48,14 @@ export function MapTools({ map, mapbox }: DrawnMap): React.ReactElement {
   );
 }
 
-/** 구역의 층은 늘 있어서 필지 판이 읽을 타일이 계속 와요. 켜면 층의 거르기만 넓혀요. */
+/** 켠 구역만 그려요. 하나도 안 켜면 층을 숨겨서 타일도 받지 않아요. */
 function useZones(mapbox: DrawnMap["mapbox"]) {
   const zones = useMapStore((state) => state.layers.zones);
   useEffect(() => {
     const filter = zoningLayerFilter(new Set(zones));
     for (const layer of foundationVectorUnitLayerIds(mapbox, "zoning")) {
       mapbox.setFilter?.(layer, filter);
+      mapbox.setLayoutProperty?.(layer, "visibility", zones.length > 0 ? "visible" : "none");
     }
   }, [mapbox, zones]);
 }

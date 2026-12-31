@@ -350,6 +350,9 @@ describe("Foundation polygon layer setup", () => {
       filter: emptyFilter,
     });
     expect(mb.layer("zoning-outline")).toMatchObject({ type: "line", filter: emptyFilter });
+    // Off, and so none of its tiles is fetched.
+    for (const id of ["zoning-fill", "zoning-outline", "zoning@z10-fill", "zoning@z10-outline"])
+      expect(mb.layer(id)).toMatchObject({ layout: { visibility: "none" } });
     expect(mb.sources.get("zoning")).toMatchObject({ minzoom: 12, maxzoom: 14 });
     expect(mb.layer("zoning@z10-outline")).toMatchObject({
       minzoom: 10,
