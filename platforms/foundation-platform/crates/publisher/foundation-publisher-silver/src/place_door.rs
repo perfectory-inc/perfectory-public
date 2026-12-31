@@ -22,8 +22,8 @@ use lakehouse_domain::LakehouseRowVersions;
 use crate::{
     input_source::Source,
     kind_versions_stage::{
-        contract, elapsed, fill, holds_parquet, insert_changed_keys, is_plain, range_of, sidos_of,
-        spool_by, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX, TYPES,
+        contract, elapsed, every_spool, fill, holds_parquet, insert_changed_keys, is_plain,
+        range_of, sidos_of, spool_by, sql_dir, KindVersionsStage, RowSet, BASE_SUFFIX, TYPES,
     },
     legal_dong_code_change_stage::former_codes_sql,
     place_id_join::{current_lines_sql, PLACES_SOURCE},
@@ -563,14 +563,23 @@ fn one_number_a_place(set: &RowSet) -> anyhow::Result<bool> {
     ))
 }
 
-/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have or would have ([`spool_by`]).
-fn none_of(dir: &Path, dir_text: &str, name: &str, columns: &[&str]) -> String {
-    let rows = if holds_parquet(&dir.join(name)) {
-        spooled(dir_text, name)
+/// The rows of the spool `name`: its files, or none of the types they would have when it holds no row ([`spool_by`]).
+fn rows_of(dir: &Path, dir_text: &str, name: &str) -> String {
+    let types = format!("{name}{TYPES}");
+    if !holds_parquet(&dir.join(name)) && dir.join(&types).exists() {
+        format!("read_parquet('{dir_text}/{types}')")
     } else {
-        format!("read_parquet('{dir_text}/{name}{TYPES}')")
-    };
-    format!("SELECT {} FROM {rows} LIMIT 0", columns.join(", "))
+        spooled(dir_text, name)
+    }
+}
+
+/// A `SELECT` of no row with `columns` of the spool `name`, of the types its rows have or would have.
+fn none_of(dir: &Path, dir_text: &str, name: &str, columns: &[&str]) -> String {
+    format!(
+        "SELECT {} FROM {} LIMIT 0",
+        columns.join(", "),
+        rows_of(dir, dir_text, name)
+    )
 }
 
 /// Leaves `targets(place_id, place_unit)`: the places a partial run rebuilds, found once from the two sides' spools.
@@ -607,10 +616,24 @@ pub fn targets_from_spools(
         insert_changed_keys(connection, dir, name, key, into)?;
     }
     if let Some(more) = stage.changed_keys_sql() {
+        let parts = stage.part_tables().into_iter().map(str::to_owned);
+        let spools = every_spool(stage)
+            .into_iter()
+            .chain(parts)
+            .flat_map(|name| [format!("{name}{BASE_SUFFIX}"), name])
+            .map(|name| {
+                let rows = rows_of(dir, &dir_text, &name);
+                (name, rows)
+            })
+            .collect::<Vec<_>>();
+        let spools = spools
+            .iter()
+            .map(|(name, rows)| (name.as_str(), rows.as_str()))
+            .collect::<Vec<_>>();
         connection
             .execute_batch(&format!(
                 "INSERT INTO changed_numbers SELECT DISTINCT pnu FROM ({});",
-                fill(&more, &[("dir", &dir_text)])
+                fill(&more, &spools)
             ))
             .context("the stage's own rule of changed keys")?;
     }

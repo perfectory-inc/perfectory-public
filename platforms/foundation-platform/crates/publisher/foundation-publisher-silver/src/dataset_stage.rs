@@ -31,7 +31,7 @@ use crate::{
         current_rows_query, elapsed, fill, input_places_check, is_plain, KindVersionsStage,
         ResultCheck, RowSet, BASE_SUFFIX, PLACES_SOURCE,
     },
-    place_door::{CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
+    place_door::{CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE, SERVED},
     row_fold::{changed_keys_sql, content_columns},
 };
 
@@ -1075,12 +1075,7 @@ impl KindVersionsStage for DatasetStage {
                     .iter()
                     .filter(move |set| set.reads.contains(&key.as_str()))
                     .flat_map(|set| [set.name.to_owned(), format!("{}{BASE_SUFFIX}", set.name)])
-                    .map(move |spool| {
-                        format!(
-                            "SELECT pnu FROM read_parquet('@dir@/{spool}/*/*.parquet', \
-                             hive_partitioning = false) WHERE {key} IN ({moved})"
-                        )
-                    })
+                    .map(move |spool| format!("SELECT pnu FROM @{spool}@ WHERE {key} IN ({moved})"))
             })
             .collect();
         for Lookup { name, .. } in self
@@ -1091,8 +1086,7 @@ impl KindVersionsStage for DatasetStage {
             let moved = changed_keys_sql(&[LEGAL_DONG_KEY], name, &format!("{name}{BASE_SUFFIX}"));
             for side in ["", BASE_SUFFIX] {
                 named.push(format!(
-                    "SELECT pnu FROM read_parquet('@dir@/served{side}/*/*.parquet', \
-                     hive_partitioning = false) WHERE substr(pnu, 1, 10) IN ({moved})"
+                    "SELECT pnu FROM @{SERVED}{side}@ WHERE substr(pnu, 1, 10) IN ({moved})"
                 ));
             }
         }

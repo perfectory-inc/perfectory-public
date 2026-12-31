@@ -319,10 +319,9 @@ pub trait KindVersionsStage: Sync {
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()>;
     /// PNUs a partial run rebuilds beside the ones [`targets_from_spools`] finds by itself (the rows
     /// of a row set or the served parcels that differ between the two reads): one `SELECT` of a
-    /// `pnu` column, repeats allowed. `@dir@` in it is the spool directory; it reads the spools of
-    /// both sides (`<name>` and `<name>_old`) nationally and the tables [`Self::prepare`] left for
-    /// both. A stage that gives one has its whole base side read again ([`spool_base`]). `None` by
-    /// default.
+    /// `pnu` column, repeats allowed. `@<name>@` and `@<name>_old@` in it are the rows of a spool,
+    /// nationally, on either side; it reads those and the tables [`Self::prepare`] left for both. A
+    /// stage that gives one has its whole base side read again ([`spool_base`]). `None` by default.
     fn changed_keys_sql(&self) -> Option<String> {
         None
     }
@@ -675,7 +674,7 @@ pub fn spool_base(
 }
 
 /// Every spool a read of `stage` may write: the standing places and their numbers, the row sets and the stage's own.
-fn every_spool(stage: &dyn KindVersionsStage) -> Vec<String> {
+pub(crate) fn every_spool(stage: &dyn KindVersionsStage) -> Vec<String> {
     let mut names = vec![
         place_door::SERVED.to_owned(),
         place_door::NUMBERS.to_owned(),

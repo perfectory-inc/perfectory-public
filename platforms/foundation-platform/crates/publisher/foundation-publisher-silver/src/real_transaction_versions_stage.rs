@@ -422,10 +422,8 @@ impl KindVersionsStage for RealTransactionKind {
     fn changed_keys_sql(&self) -> Option<String> {
         // A row of a part moves every part that reads it, since the row is spooled under each.
         let changed = |name: &str, key: &str| {
-            let read = |side: &str| {
-                format!("read_parquet('@dir@/{name}{side}/*/*.parquet', hive_partitioning = false)")
-            };
-            crate::row_fold::changed_keys_sql(&[key], &read(""), &read(BASE_SUFFIX))
+            let (now, before) = (format!("@{name}@"), format!("@{name}{BASE_SUFFIX}@"));
+            crate::row_fold::changed_keys_sql(&[key], &now, &before)
         };
         let parts = PART_TABLES
             .iter()
@@ -435,7 +433,7 @@ impl KindVersionsStage for RealTransactionKind {
             .join(" UNION ");
         Some(format!(
             "SELECT n.pnu \
-             FROM read_parquet('@dir@/{numbers}/*/*.parquet', hive_partitioning = false) n \
+             FROM @{numbers}@ n \
              LEFT JOIN crosswalk x ON x.old_code = substr(n.pnu, 1, 10) \
              WHERE substr(n.place_unit, 1, {digits}) IN ({parts}) OR {LOT_OF_NUMBER} IN ({lots})",
             numbers = place_door::NUMBERS,
