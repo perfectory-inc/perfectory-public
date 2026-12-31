@@ -28,7 +28,8 @@ tokio::task_local! {
 }
 
 /// The number of the request being answered, for its audit events; none in a run of a program.
-pub(crate) fn answering() -> Option<String> {
+#[must_use]
+pub fn answering() -> Option<String> {
     ANSWERING
         .try_with(|id| id.0.to_str().unwrap_or_default().to_owned())
         .ok()

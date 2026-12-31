@@ -13,7 +13,8 @@ use std::time::Duration;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
-const OWNER: &str = "00000000-0000-4000-8000-0000000000aa";
+/// A number at the login server, as the service writes staff.
+const OWNER: &str = "990000000000000001";
 
 async fn pool() -> Result<PgPool, sqlx::Error> {
     let url = std::env::var("DATABASE_URL")
@@ -22,13 +23,17 @@ async fn pool() -> Result<PgPool, sqlx::Error> {
 }
 
 async fn pause(tx: &mut Transaction<'_, Postgres>) -> Result<Uuid, sqlx::Error> {
+    pause_by(tx, OWNER).await
+}
+
+async fn pause_by(tx: &mut Transaction<'_, Postgres>, staff: &str) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO catalog.operator_action (id, job_id, action, actor, reason)
          VALUES ($1, 'shape_ledger_check', 'pause', $2, 'a stop for the night')",
     )
     .bind(id)
-    .bind(OWNER)
+    .bind(staff)
     .execute(&mut **tx)
     .await?;
     Ok(id)
@@ -126,7 +131,7 @@ async fn an_operator_ledger_row_is_an_audit_row_in_the_same_transaction() -> Res
     let mut tx = pool.begin().await?;
     let id = pause(&mut tx).await?;
     let row = sqlx::query(
-        "SELECT action, actor_kind, actor_staff_id::text AS staff, object_type, object_id, result,
+        "SELECT action, actor_kind, actor_subject AS staff, object_type, object_id, result,
                 reason, change_id, txid = pg_current_xact_id() AS this_transaction
          FROM audit.event WHERE source = 'dawneer' AND source_event_id = $1",
     )
@@ -445,6 +450,37 @@ async fn the_record_is_never_rewritten_and_a_role_writes_only_its_own_sources(
         assert!(refused(&mut tx, sql).await?, "accepted: {sql}");
     }
     tx.rollback().await
+}
+
+/// A member of staff is found by the number they sign in as, and by the number of their old account in the rows of
+/// before.
+#[tokio::test]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
+async fn staff_are_found_by_their_number() -> Result<(), Box<dyn std::error::Error>> {
+    use catalog_application::ports::{AuditEventFilter, AuditEventStore};
+    let pool = pool().await?;
+    let store = catalog_infrastructure::PgAuditEventStore::new(pool.clone());
+    let account = Uuid::new_v4();
+    let number = (account.as_u128() >> 64).to_string();
+    for staff in [number, account.to_string()] {
+        let mut tx = pool.begin().await?;
+        let theirs = pause_by(&mut tx, &staff).await?;
+        pause(&mut tx).await?;
+        tx.commit().await?;
+        let filter = AuditEventFilter {
+            actor: Some(staff),
+            limit: 10,
+            ..AuditEventFilter::default()
+        };
+        let found: Vec<_> = store
+            .page(&filter)
+            .await?
+            .iter()
+            .map(|e| e.change_id)
+            .collect();
+        assert_eq!(found, [Some(theirs)]);
+    }
+    Ok(())
 }
 
 /// What one export of `change` after `cursor` gives: its rows' change ids, and the next cursor.

@@ -176,7 +176,7 @@ pub struct RunNowRecorded {
     pub id: String,
     /// The lane asked to run.
     pub lane_id: String,
-    /// The staff member who asked.
+    /// Who asked, by the number they sign in as.
     pub actor: String,
     /// When it was asked.
     pub requested_at: DateTime<Utc>,
@@ -206,9 +206,9 @@ pub struct AuditEventView {
     pub operation: String,
     /// One of config/audit-events.contract.json `actor_kinds`.
     pub actor_kind: String,
-    /// The staff account that acted, for a staff actor.
+    /// The staff account an event of before names; one of now names the person by `actor_subject`.
     pub actor_staff_id: Option<String>,
-    /// The staff account's Zitadel subject, when the source knew it.
+    /// Who acted: the number a staff member signs in as, or `member:<id>`.
     pub actor_subject: Option<String>,
     /// The source's own immutable id of the actor: `github:<id>` or `unix:<uid>@<host>`.
     pub actor_external: Option<String>,
@@ -238,6 +238,8 @@ pub struct AuditEventView {
     pub error: Option<String>,
     /// The id every event of one change shares.
     pub change_id: Option<String>,
+    /// The request it was done in (`x-request-id`), when one asked for it.
+    pub request_id: Option<String>,
     /// The transaction that wrote it (`xid8`): the digest whose snapshot first sees it covers it.
     pub txid: String,
 }

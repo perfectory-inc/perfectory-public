@@ -21,6 +21,9 @@ failure-output = "immediate-final"
 # only added makes them fail, and the release runs on. `a_listing_closed_past_its_period_leaves_whole` is out until
 # production runs the release that lets a listing left half-written go too: the database alone says which leave
 # (20270101309500), so the one before it lets the same go.
+# `steward_decisions` is out until production runs the release that
+# names staff by the number they sign in as: the one before it records no review of a parcel's lineage on these tables
+# (20270101283000), and does everything else.
 [profile.before]
 inherits = "ci"
 default-filter = """
@@ -30,6 +33,7 @@ and not test(/(^|::)the_contract_names_every_step_a_request_may_have$/)
 and not test(/(^|::)a_members_rows_are_read_by_their_own_service_and_rewritten_by_few$/)
 and not test(/(^|::)vocabulary::/)
 and not test(/(^|::)a_listing_closed_past_its_period_leaves_whole$/)
+and not binary(steward_decisions)
 """
 
 # A test that needs a database makes its own, except these, whose subject is the audit record of the one database CI

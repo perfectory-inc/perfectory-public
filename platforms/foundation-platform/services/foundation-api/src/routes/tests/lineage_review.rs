@@ -10,59 +10,17 @@ use stewardship_application::{
 use stewardship_domain::{
     Claim, ItemKind, LegalDongEvidence, Outcome, ReviewItem, ReviewStatus, StewardshipError,
 };
-use utoipa::OpenApi;
 
-const REVIEWER_TOKEN: &str = "synthetic-reviewer-token";
-const ADJUDICATOR_TOKEN: &str = "synthetic-adjudicator-token";
+const REVIEWER_TOKEN: &str = "900000000000000001:LineageSteward";
+const ADJUDICATOR_TOKEN: &str = "900000000000000002:LineageAdjudicator";
 const ITEM: &str = "00000000-0000-5000-8000-000000000001";
 const PNU: &str = "9999930100100010000";
 // Synthetic 법정동 codes in the repository-reserved 99999 namespace (public-repository-safety).
 const OLD_DONG: &str = "9999910100";
 const NEW_DONG: &str = "9999930100";
 
-fn reviewer() -> uuid::Uuid {
-    uuid::Uuid::from_u128(1)
-}
-
-fn adjudicator() -> uuid::Uuid {
-    uuid::Uuid::from_u128(2)
-}
-
-/// The reviewer token may review; the adjudicator token may also adjudicate.
-#[derive(Default)]
-struct StewardAuthorization {
-    asked: Mutex<Vec<(String, String, Option<String>)>>,
-}
-
-#[async_trait]
-impl IdentityAuthorization for StewardAuthorization {
-    async fn authorize(
-        &self,
-        bearer: &str,
-        resource: &str,
-        action: &str,
-        resource_id: Option<&str>,
-        trace_id: &str,
-    ) -> Result<AuthorizedPrincipal, IdentityAuthorizationError> {
-        self.asked.lock().await.push((
-            resource.to_owned(),
-            action.to_owned(),
-            resource_id.map(ToOwned::to_owned),
-        ));
-        let principal = match (bearer, action) {
-            (REVIEWER_TOKEN, "review") => reviewer(),
-            (ADJUDICATOR_TOKEN, "review" | "adjudicate") => adjudicator(),
-            _ => return Err(IdentityAuthorizationError::Forbidden),
-        };
-        if resource != "foundation.lineage" {
-            return Err(IdentityAuthorizationError::Forbidden);
-        }
-        Ok(AuthorizedPrincipal {
-            principal_id: principal,
-            trace_id: trace_id.to_owned(),
-        })
-    }
-}
+const REVIEWER: &str = "900000000000000001";
+const ADJUDICATOR: &str = "900000000000000002";
 
 fn record() -> DecisionRecord {
     DecisionRecord {
@@ -73,7 +31,7 @@ fn record() -> DecisionRecord {
         candidate_code: None,
         reason_code: None,
         note: String::new(),
-        decided_by: reviewer(),
+        decided_by: REVIEWER.to_owned(),
         decided_at: Utc
             .with_ymd_and_hms(2099, 9, 30, 12, 0, 0)
             .single()
@@ -89,7 +47,7 @@ fn record() -> DecisionRecord {
 struct RecordingStewardStore {
     filters: Mutex<Vec<ReviewItemFilter>>,
     decisions: Mutex<Vec<DecideCommand>>,
-    approvals: Mutex<Vec<(uuid::Uuid, uuid::Uuid, bool)>>,
+    approvals: Mutex<Vec<(uuid::Uuid, String, bool)>>,
     error: Mutex<Option<StewardshipError>>,
 }
 
@@ -166,21 +124,17 @@ impl LineageStewardshipStore for RecordingStewardStore {
     async fn claim(
         &self,
         _item_id: uuid::Uuid,
-        steward: uuid::Uuid,
+        steward: &str,
         now: chrono::DateTime<Utc>,
     ) -> Result<Claim, StewardshipError> {
         self.configured().await?;
         Ok(Claim {
-            claimed_by: steward,
+            claimed_by: steward.to_owned(),
             expires_at: now,
         })
     }
 
-    async fn release(
-        &self,
-        _item_id: uuid::Uuid,
-        _steward: uuid::Uuid,
-    ) -> Result<(), StewardshipError> {
+    async fn release(&self, _item_id: uuid::Uuid, _steward: &str) -> Result<(), StewardshipError> {
         self.configured().await
     }
 
@@ -193,26 +147,21 @@ impl LineageStewardshipStore for RecordingStewardStore {
     async fn approve(
         &self,
         decision_id: uuid::Uuid,
-        approver: uuid::Uuid,
+        approver: &str,
         accept: bool,
         _note: String,
     ) -> Result<DecisionRecord, StewardshipError> {
         self.approvals
             .lock()
             .await
-            .push((decision_id, approver, accept));
+            .push((decision_id, approver.to_owned(), accept));
         self.configured().await?;
         Ok(record())
     }
 }
 
-fn app(
-    authorization: Arc<StewardAuthorization>,
-    store: Arc<RecordingStewardStore>,
-) -> Result<Router, Box<dyn Error>> {
-    let state = AppState::bootstrap_for_test_with_identity_authorization(authorization)?
-        .with_lineage_stewardship_store(store);
-    Ok(router(Arc::new(state)))
+fn app(store: Arc<RecordingStewardStore>) -> anyhow::Result<Router> {
+    super::app(&AppState::for_test()?.with_lineage_stewardship_store(store))
 }
 
 fn decision_body() -> String {
@@ -252,7 +201,7 @@ fn decide_uri(query: &str) -> String {
 #[tokio::test]
 async fn a_decision_without_a_token_is_refused_before_the_store() -> Result<(), Box<dyn Error>> {
     let store = Arc::new(RecordingStewardStore::default());
-    let response = app(Arc::default(), store.clone())?
+    let response = app(store.clone())?
         .oneshot(request(
             Method::POST,
             &decide_uri(""),
@@ -268,9 +217,8 @@ async fn a_decision_without_a_token_is_refused_before_the_store() -> Result<(), 
 
 #[tokio::test]
 async fn a_decision_reaches_the_store_as_the_authorized_steward() -> Result<(), Box<dyn Error>> {
-    let authorization = Arc::new(StewardAuthorization::default());
     let store = Arc::new(RecordingStewardStore::default());
-    let response = app(authorization.clone(), store.clone())?
+    let response = app(store.clone())?
         .oneshot(request(
             Method::POST,
             &decide_uri(""),
@@ -286,21 +234,12 @@ async fn a_decision_reaches_the_store_as_the_authorized_steward() -> Result<(), 
     let decisions = store.decisions.lock().await;
     assert_eq!(decisions.len(), 1);
     assert_eq!(
-        decisions[0].decider,
-        reviewer(),
-        "the decider is the token's principal, not the body"
+        decisions[0].decider, REVIEWER,
+        "the decider is who signed in, not who the body names"
     );
     assert_eq!(decisions[0].idempotency_key, "decide-key-0001");
     assert!(!decisions[0].dry_run);
     drop(decisions);
-    assert_eq!(
-        authorization.asked.lock().await.as_slice(),
-        [(
-            "foundation.lineage".to_owned(),
-            "review".to_owned(),
-            Some(ITEM.to_owned())
-        )]
-    );
     Ok(())
 }
 
@@ -308,7 +247,7 @@ async fn a_decision_reaches_the_store_as_the_authorized_steward() -> Result<(), 
 async fn a_decision_needs_an_idempotency_key_unless_it_is_a_dry_run() -> Result<(), Box<dyn Error>>
 {
     let store = Arc::new(RecordingStewardStore::default());
-    let router = app(Arc::default(), store.clone())?;
+    let router = app(store.clone())?;
     let missing = router
         .clone()
         .oneshot(request(
@@ -340,8 +279,8 @@ async fn a_decision_needs_an_idempotency_key_unless_it_is_a_dry_run() -> Result<
 async fn a_body_cannot_smuggle_fields_the_contract_does_not_name() -> Result<(), Box<dyn Error>> {
     let store = Arc::new(RecordingStewardStore::default());
     let mut body: serde_json::Value = serde_json::from_str(&decision_body())?;
-    body["decided_by"] = serde_json::json!(adjudicator().to_string());
-    let response = app(Arc::default(), store.clone())?
+    body["decided_by"] = serde_json::json!(ADJUDICATOR);
+    let response = app(store.clone())?
         .oneshot(request(
             Method::POST,
             &decide_uri(""),
@@ -387,7 +326,7 @@ async fn store_refusals_answer_with_their_own_status() -> Result<(), Box<dyn Err
         ),
     ] {
         let store = Arc::new(RecordingStewardStore::failing(error.clone()));
-        let response = app(Arc::default(), store)?
+        let response = app(store)?
             .oneshot(request(
                 Method::POST,
                 &decide_uri(""),
@@ -407,7 +346,7 @@ async fn only_an_adjudicator_rules_and_never_on_their_own_decision() -> Result<(
     let body = serde_json::json!({"verdict": "approved"}).to_string();
 
     let store = Arc::new(RecordingStewardStore::default());
-    let reviewer_only = app(Arc::default(), store.clone())?
+    let reviewer_only = app(store.clone())?
         .oneshot(request(
             Method::POST,
             &uri,
@@ -419,7 +358,7 @@ async fn only_an_adjudicator_rules_and_never_on_their_own_decision() -> Result<(
     assert_eq!(reviewer_only.status(), StatusCode::FORBIDDEN);
     assert!(store.approvals.lock().await.is_empty());
 
-    let ruled = app(Arc::default(), store.clone())?
+    let ruled = app(store.clone())?
         .oneshot(request(
             Method::POST,
             &uri,
@@ -431,13 +370,13 @@ async fn only_an_adjudicator_rules_and_never_on_their_own_decision() -> Result<(
     assert_eq!(ruled.status(), StatusCode::OK);
     assert_eq!(
         store.approvals.lock().await.as_slice(),
-        [(uuid::Uuid::parse_str(ITEM)?, adjudicator(), true)]
+        [(uuid::Uuid::parse_str(ITEM)?, ADJUDICATOR.to_owned(), true)]
     );
 
     let own = Arc::new(RecordingStewardStore::failing(
         StewardshipError::SelfApproval,
     ));
-    let refused = app(Arc::default(), own)?
+    let refused = app(own)?
         .oneshot(request(
             Method::POST,
             &uri,
@@ -452,7 +391,7 @@ async fn only_an_adjudicator_rules_and_never_on_their_own_decision() -> Result<(
 
 #[tokio::test]
 async fn a_list_with_a_malformed_filter_is_refused() -> Result<(), Box<dyn Error>> {
-    let router = app(Arc::default(), Arc::default())?;
+    let router = app(Arc::default())?;
     for query in [
         "?limit=0",
         "?limit=201",
@@ -501,7 +440,7 @@ async fn a_list_with_a_malformed_filter_is_refused() -> Result<(), Box<dyn Error
 async fn legal_dong_items_list_on_the_same_route_with_their_recorded_evidence(
 ) -> Result<(), Box<dyn Error>> {
     let store = Arc::new(RecordingStewardStore::default());
-    let response = app(Arc::default(), store.clone())?
+    let response = app(store.clone())?
         .oneshot(request(
             Method::GET,
             "/catalog/v1/lineage-review/items?kind=legal_dong",
@@ -538,7 +477,7 @@ async fn legal_dong_items_list_on_the_same_route_with_their_recorded_evidence(
 async fn a_legal_dong_approval_reaches_the_store_with_only_its_code_and_a_malformed_code_does_not(
 ) -> Result<(), Box<dyn Error>> {
     let store = Arc::new(RecordingStewardStore::default());
-    let router = app(Arc::default(), store.clone())?;
+    let router = app(store.clone())?;
     let approve = |code: &str| {
         serde_json::json!({
             // One click: neither a reason nor a note.
@@ -580,9 +519,8 @@ async fn a_legal_dong_approval_reaches_the_store_with_only_its_code_and_a_malfor
 }
 
 #[test]
-fn the_openapi_document_names_every_route_and_its_staff_security() -> Result<(), Box<dyn Error>> {
-    let document =
-        serde_json::to_value(super::super::lineage_review::LineageReviewApiDoc::openapi())?;
+fn the_openapi_document_names_every_route_and_who_opens_it() -> Result<(), Box<dyn Error>> {
+    let document = serde_json::to_value(super::super::lineage_review_openapi_document())?;
     let paths = document["paths"]
         .as_object()
         .ok_or("paths must be an object")?;
@@ -599,37 +537,20 @@ fn the_openapi_document_names_every_route_and_its_staff_security() -> Result<(),
             .and_then(serde_json::Value::as_object)
             .ok_or(path)?;
         for operation in operations.values() {
-            assert_eq!(
-                operation["security"][0]["lineage_staff_bearer"],
-                serde_json::json!([]),
-                "{path}"
-            );
+            let mut roles = vec!["Admin", "LineageAdjudicator"];
+            if !path.ends_with("/approval") {
+                roles.push("LineageSteward");
+            }
+            let opens = operation["security"][0]["staffToken"].as_array();
+            let mut opens: Vec<&str> = opens
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            opens.sort_unstable();
+            assert_eq!(opens, roles, "{path}");
         }
     }
     assert!(document["components"]["schemas"]["LineageDecisionRequest"].is_object());
     Ok(())
-}
-
-#[test]
-fn every_route_has_one_bounded_metric_label() {
-    for (path, label) in [
-        (
-            "/catalog/v1/lineage-review/items",
-            "/catalog/v1/lineage-review/items",
-        ),
-        (
-            &format!("/catalog/v1/lineage-review/items/{ITEM}"),
-            "/catalog/v1/lineage-review/items/{id}",
-        ),
-        (
-            &format!("/catalog/v1/lineage-review/items/{ITEM}/decisions"),
-            "/catalog/v1/lineage-review/items/{id}/{action}",
-        ),
-        (
-            &format!("/catalog/v1/lineage-review/decisions/{ITEM}/approval"),
-            "/catalog/v1/lineage-review/decisions/{id}/approval",
-        ),
-    ] {
-        assert_eq!(super::super::canonical_route_label(path), label);
-    }
 }

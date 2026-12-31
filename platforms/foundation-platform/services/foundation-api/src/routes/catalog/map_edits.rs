@@ -1,22 +1,19 @@
 //! Admin polygon edits that customers see before the next bake.
 //!
 //! Every edit is audited inside its request: the request is recorded before the
-//! store is asked, and the store's answer after, with the editor's staff account. An edit whose
+//! store is asked, and the store's answer after, with the editor's number. An edit whose
 //! request cannot be recorded is not sent. The store's folded rows are deleted later; the audit
 //! chain keeps who asked for what.
 
-use super::ApiError;
-use crate::identity_authorization::AuthorizedPrincipal;
-use crate::state::AppState;
-use axum::extract::{Extension, Path, State};
-use axum::http::StatusCode;
-use axum::Json;
+use axum::{extract::State, http::StatusCode};
 use catalog_application::ports::{AuditAppend, MapEditStoreError};
 use catalog_application::{AppendMapEditError, AppendMapEditInput};
 use foundation_contracts::catalog::{MapEditRequest, MapEditResponse};
-use foundation_shared_kernel::ids::StaffId;
-use std::sync::Arc;
+use service_shell::{request::answering, Caller, Json, Path, Problem, Staff};
 use uuid::Uuid;
+
+use super::super::Answer;
+use crate::state::AppState;
 
 /// What the chain keeps of an edit: its shape, never its geometry or property values.
 struct EditShape {
@@ -49,7 +46,7 @@ impl EditShape {
 
     fn event(
         &self,
-        principal: &AuthorizedPrincipal,
+        editor: &str,
         step: &str,
         result: &str,
         error: Option<String>,
@@ -77,8 +74,8 @@ impl EditShape {
             .to_owned(),
             operation: if delete { "remove" } else { "modify" }.to_owned(),
             actor_kind: "staff".to_owned(),
-            actor_staff_id: Some(principal.principal_id),
-            actor_subject: None,
+            actor_staff_id: None,
+            actor_subject: Some(editor.to_owned()),
             object_type: "map_feature".to_owned(),
             object_id: format!("{}/{}", self.unit, self.feature_id)
                 .chars()
@@ -95,8 +92,19 @@ impl EditShape {
                 &Uuid::NAMESPACE_URL,
                 format!("map_edit:{}:{}", self.unit, self.idempotency_key).as_bytes(),
             )),
+            request_id: answering(),
         }
     }
+}
+
+/// The audit chain or the edit store does not answer.
+fn not_saved(error: &dyn std::error::Error) -> Problem {
+    Problem::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "edit_not_saved",
+        "지금은 저장할 수 없습니다. 고친 것은 저장되지 않았습니다.",
+    )
+    .caused_by(error.to_string())
 }
 
 #[utoipa::path(
@@ -107,31 +115,22 @@ impl EditShape {
     request_body = MapEditRequest,
     responses(
         (status = 201, body = MapEditResponse, description = "Saved; customers see it on their next overlay read"),
-        (status = 200, body = MapEditResponse, description = "The same idempotency key and edit were already saved"),
-        (status = 409, description = "Idempotency key reused for a different edit, or the unit needs a bake first"),
-        (status = 422, description = "The edit is invalid: operation, topology, bounds, id or properties"),
-        (status = 503, description = "The edit store is not configured or not reachable; nothing was saved")
-    ),
-    security(("bearerAuth" = []))
+        (status = 200, body = MapEditResponse, description = "The same idempotency key and edit were already saved")
+    )
 )]
 pub async fn append_map_edit(
-    State(state): State<Arc<AppState>>,
+    caller: Caller<Staff>,
+    State(state): State<AppState>,
     Path(unit): Path<String>,
-    Extension(principal): Extension<AuthorizedPrincipal>,
     Json(body): Json<MapEditRequest>,
-) -> Result<(StatusCode, Json<MapEditResponse>), ApiError> {
+) -> Answer<(StatusCode, Json<MapEditResponse>)> {
     let shape = EditShape::of(&unit, &body);
     // The request first: an edit the chain cannot record is not sent.
     state
         .audit_events
-        .append(&shape.event(&principal, "requested", "requested", None, None))
+        .append(&shape.event(&caller.staff_id, "requested", "requested", None, None))
         .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "audit chain unavailable for a map edit");
-            ApiError::Unavailable(
-                "the audit chain is unavailable; the edit was not saved".to_owned(),
-            )
-        })?;
+        .map_err(|error| not_saved(&error))?;
     let outcome = state
         .append_map_edit
         .execute(AppendMapEditInput {
@@ -140,7 +139,7 @@ pub async fn append_map_edit(
             operation: body.op,
             geometry: body.geometry,
             properties: body.properties,
-            editor: StaffId::new(principal.principal_id),
+            editor: caller.staff_id.clone(),
             idempotency_key: body.idempotency_key,
         })
         .await;
@@ -155,23 +154,24 @@ pub async fn append_map_edit(
     };
     if let Err(error) = state
         .audit_events
-        .append(&shape.event(&principal, "answered", result, error, seq))
+        .append(&shape.event(&caller.staff_id, "answered", result, error, seq))
         .await
     {
         tracing::error!(error = %error, "the answer of a map edit was not audited");
     }
     let appended = outcome.map_err(|error| match error {
-        AppendMapEditError::Invalid(invalid) => ApiError::Unprocessable(invalid.to_string()),
-        AppendMapEditError::Store(MapEditStoreError::Refused(code)) => {
-            ApiError::Unprocessable(code)
+        AppendMapEditError::Invalid(invalid) => Problem::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_edit",
+            invalid.to_string(),
+        ),
+        AppendMapEditError::Store(MapEditStoreError::Refused(why)) => {
+            Problem::new(StatusCode::UNPROCESSABLE_ENTITY, "edit_refused", why)
         }
-        AppendMapEditError::Store(MapEditStoreError::Conflict(code)) => ApiError::Conflict(code),
-        AppendMapEditError::Store(MapEditStoreError::Unavailable(detail)) => {
-            tracing::error!(error = %detail, "map edit store unavailable");
-            ApiError::Unavailable(
-                "the map edit store is unavailable; the edit was not saved".to_owned(),
-            )
+        AppendMapEditError::Store(MapEditStoreError::Conflict(why)) => {
+            Problem::new(StatusCode::CONFLICT, "edit_conflict", why)
         }
+        AppendMapEditError::Store(error @ MapEditStoreError::Unavailable(_)) => not_saved(&error),
     })?;
     let status = if appended.replayed {
         StatusCode::OK
