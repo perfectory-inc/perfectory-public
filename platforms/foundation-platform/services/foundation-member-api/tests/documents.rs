@@ -322,10 +322,12 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
             .await?;
 
         let ownership = format!("/v1/staff/listings/{listing}/ownership");
-        let place = "UPDATE member.document_reading SET placed_at = now(), place_id = 'place-1' WHERE document_id = $1";
-        for (located, why) in [("unknown", "being_placed"), ("same", "")] {
-            if located == "same" {
-                sqlx::query(place).bind(deed).execute(&rig.admin).await?;
+        let place = "UPDATE member.document_reading SET placed_at = now(), place_id = $2 WHERE document_id = $1";
+        // The deed's address placed where the listing is, then at a number found to be that place's.
+        rows::one_place(&rig.admin, "place-that-was", "place-1").await?;
+        for (located, why, at) in [("unknown", "being_placed", None), ("same", "", Some("place-1")), ("same", "", Some("place-that-was"))] {
+            if let Some(at) = at {
+                sqlx::query(place).bind(deed).bind(at).execute(&rig.admin).await?;
             }
             let (status, seen) = rig.get(&staff, &ownership).await?;
             assert_eq!((status, seen.as_array().map(Vec::len)), (200, Some(1)), "{seen}");
