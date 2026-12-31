@@ -46,10 +46,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "customer_photos" {
     noncurrent_version_expiration {
       noncurrent_days = local.contract.customer_photos.noncurrent_days
     }
-    # The mark a delete leaves, once no version stands behind it. No photo itself expires.
-    expiration {
-      expired_object_delete_marker = true
-    }
     abort_incomplete_multipart_upload {
       days_after_initiation = local.contract.customer_photos.abort_incomplete_multipart_days
     }

@@ -90,7 +90,8 @@ class TlsOnly(unittest.TestCase):
                 self.assertTrue(any("noncurrent_version_expiration" in rule for rule in whole))
                 self.assertTrue(any("abort_incomplete_multipart_upload" in rule for rule in whole))
                 # The states' few keys are written again and again, so a delete's mark is soon an old version itself.
-                self.assertTrue(name == "state" or any("expiration" in rule for rule in whole))
+                # The photo copy's rule is a person's to change (infra/aws-ci-root keep.tf): a deploy that did was refused.
+                self.assertTrue(name in ("state", "customer_photos") or any("expiration" in rule for rule in whole))
 
 
 if __name__ == "__main__":
