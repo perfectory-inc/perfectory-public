@@ -56,7 +56,9 @@ OWNERS = re.compile(
     r"소유자.{0,8}주소|주소.{0,4}성명(?!상호)|성명주소|토지(?:등의)?세목|토지조서|물건조서|소유자(?:명부|조서)|관계인의성명"
 )
 ADDRESSES = re.compile(r"(?:성명|이름|소유자|공유자|권리자|대상자|점유자|수령인).{0,12}(?<!이메일)(?<!인터넷)주소|주소.{0,4}(?:성명|이름|소유자)(?!상호)")
-OF_A_COMPANY = re.compile(r"㈜|\(주\)|주식회사|유한회사|법인|조합|공사|공단|은행|금고|대표|회사|사무소|시청|군청|구청")
+# A company's head or clerk stands right after it, and the address after them is the company's.
+_COMPANY = r"㈜|\(주\)|주식회사|유한회사|법인|대표(?:이사|자)?(?!소유|토지|지번)|회사|상호|공사|공단|조합(?!원)|사무소|[시군구]청"
+_PARTY = re.compile("소유자|공유자|권리자|점유자|임차인|임차자|세입자")
 HOME_BY_ROAD = re.compile(rf"(?={_HOME})[^\n]*?(?:[로길]\s*\d+|\d\s*호|아파트|빌라)")
 _NAME = rf"[ \t\n]+([{_SURNAMES}][가-힣]{{1,3}})(?![가-힣])"
 AFTER_A_HOME = re.compile(rf"{_HOME}[^\n]{{0,60}}?[\d)호지]{_NAME}")
@@ -109,9 +111,9 @@ def may_be_called(word: str) -> bool:
 
 def is_a_place(name: str, text: str) -> bool:
     """Whether a name is one of a place: no one's ends as a town's does, and a village's has a lot after it wherever it stands,
-    one of them such as no other number is."""
+    one of them such as no other number is. A city's stands before the word for one."""
     said = r"\s*".join(map(re.escape, name))
-    return name[-1] in "읍면" or (
+    return name[-1] in "읍면" or re.search(rf"{said}\s*[시군]\s*(?:고\s*시|공\s*고|공\s*보)", text) is not None or (
         name[-1] in "동리로길" and re.search(rf"{said}\s*(?:산\s*\d|\d+\s?-\s?\d)", text) is not None and re.search(rf"{said}(?!{_LOT})", text) is None
     )
 
@@ -143,18 +145,27 @@ def lists_homes(text: str) -> bool:
 
 
 def lives_at(names: Collection[str], text: str) -> bool:
-    """Whether one of the people the page names stands with their home: on their line, after them or, by its road or its unit,
-    before them. Land is told by its lot, and whose it is may be shown. A list with a column of addresses is of homes."""
-    if len(names) > 1 and ADDRESSES.search(re.sub(r"[^가-힣]", "", text)):
+    """Whether one of the people the page names stands with their home: after them on their line or the next, or, by its road
+    or its unit, before them. Land is told by its lot, and whose it is may be shown. A list of names with a column of addresses
+    is of homes, and so is a form of one name where its address is of a road or a unit."""
+    lines = text.split("\n")
+    theirs = [(at, found) for name in names for at, line in enumerate(lines) for found in re.finditer(r"\s*".join(map(re.escape, name)), line)]
+    theirs = [(at, found) for at, found in theirs if not is_of_a_company(lines[at], found.start())]
+    if theirs and ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) and (len(names) > 1 or HOME_BY_ROAD.search(text)):
         return True
-    for line in text.split("\n"):
-        if OF_A_COMPANY.search(re.sub(r"\s", "", line)):
-            continue
-        for name in names:
-            for found in re.finditer(r"\s*".join(map(re.escape, name)), line):
-                if re.search(_HOME, line[found.end() :]) or HOME_BY_ROAD.search(line[: found.start()]):
-                    return True
-    return False
+    return any(
+        re.search(_HOME, lines[at][found.end() :])
+        or HOME_BY_ROAD.search(lines[at][: found.start()])
+        or not lines[at][found.end() :].strip()
+        and HOME_BY_ROAD.match("".join(lines[at + 1 : at + 2]).strip())
+        for at, found in theirs
+    )
+
+
+def is_of_a_company(line: str, at: int) -> bool:
+    """Whether what stands at a place on the line stands right after a company."""
+    before = re.sub(r"\s", "", line[:at])
+    return re.search(rf"(?:{_COMPANY})[^\d]{{0,12}}$", before) is not None and _PARTY.search(before) is None
 
 
 def _days(line: str) -> Iterator[int]:
