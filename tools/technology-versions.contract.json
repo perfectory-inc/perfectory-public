@@ -35,7 +35,7 @@
   "container_images": {
     "cloudflare/cloudflared:2026.12.2": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
     "alpine:3.25": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
-    "apache/spark:4.1.4-scala2.13-java17-python3-ubuntu": "sha256:c67c7b23fc68fad1d7fd175fa22680722635feccea68dec97afb9f3ff9deeda5",
+    "apache/spark:4.3.0-scala2.13-java17-python3-ubuntu": "sha256:0ed195d9fe45df8aa75d46242ae13a32a43cbdf59c5bd099177fb3cb222c5ec1",
     "caddy:2.11.9": "sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7",
     "debian:bookworm-slim": "sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c",
     "grafana/k6:2.4.0": "sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276",
