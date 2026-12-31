@@ -89,6 +89,7 @@ mod gold_versions_support;
 mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
+mod land_documents;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
 mod lineage_review_queue_versions_build;
@@ -99,6 +100,7 @@ mod nearby_facilities_sync;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
 mod parcel_number_gate;
+mod parcel_places_sync;
 mod place_id_versions_build;
 mod polygon_handoff_export;
 use foundation_publisher_core::public_data_control_support;
@@ -122,6 +124,7 @@ mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
 mod scoring_pairs_export;
 mod served_handoff;
+mod serving_inputs;
 mod shapefile_polygon_reader;
 mod tile_assets;
 mod unit_official_price_versions_build;
@@ -300,6 +303,8 @@ enum Command {
     SyncNearbyFacilities,
     #[command(name = "sync-factory-points")]
     SyncFactoryPoints,
+    #[command(name = "sync-parcel-places")]
+    SyncParcelPlaces,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-gold-versions-change-set")]
@@ -665,6 +670,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncDeals => Box::pin(deals_sync::run()),
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
+        Command::SyncParcelPlaces => Box::pin(parcel_places_sync::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }

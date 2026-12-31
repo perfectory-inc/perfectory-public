@@ -353,8 +353,11 @@ fn document_id(name_id: &str) -> String {
         .collect()
 }
 
-/// The 시도 of `SIDO_ENV`, sorted; empty for every 시도.
-fn scope_from(value: Option<&str>) -> anyhow::Result<Vec<String>> {
+/// The 시도 that the setting `name` gives as `value`, sorted; empty for every 시도.
+///
+/// # Errors
+/// It names something that is not a 시도.
+pub fn scope_from(name: &str, value: Option<&str>) -> anyhow::Result<Vec<String>> {
     let mut scope: Vec<String> = value
         .unwrap_or_default()
         .split(',')
@@ -365,7 +368,7 @@ fn scope_from(value: Option<&str>) -> anyhow::Result<Vec<String>> {
     for sido in &scope {
         ensure!(
             sido.len() == 2 && sido.bytes().all(|byte| byte.is_ascii_digit()),
-            "{SIDO_ENV}: {sido:?} is not a 시도 (two digits)"
+            "{name}: {sido:?} is not a 시도 (two digits)"
         );
     }
     scope.sort();
@@ -750,27 +753,37 @@ fn write_parcels(
 
 /// Refuses the copy's parcels `table` when more of a 시도's have no point than the gate [`POINT_GATE`] admits.
 fn parcels_have_points(connection: &Connection, table: &str) -> anyhow::Result<()> {
-    let bound = acceptance_gates::threshold(POINT_GATE, "parcels_without_a_point")?;
-    let refused = connection
+    let counted = connection
         .prepare(&format!(
-            "SELECT left(pnu, {PLACE_PART_DIGITS}), count(*) FILTER (lat IS NULL), \
-               count(*) FILTER (lat IS NULL) / count(*) FROM {table} GROUP BY 1 ORDER BY 1"
+            "SELECT left(pnu, {PLACE_PART_DIGITS}), count(*) FILTER (lat IS NULL)::UBIGINT, count(*)::UBIGINT \
+             FROM {table} GROUP BY 1 ORDER BY 1"
         ))?
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, f64>(2)?,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<(String, u64, u64)>, _>>()?;
+    let counted = counted.iter();
+    points_are_held(counted.map(|(sido, missing, all)| (sido.as_str(), *missing, *all)))
+}
+
+/// Refuses parcels when more of a 시도's have no point than the gate [`POINT_GATE`] admits. `counted` says of each how many
+/// have none, and how many there are.
+///
+/// # Errors
+/// A 시도 is past the gate's bound, or the bound is unreadable.
+#[allow(clippy::cast_precision_loss)] // counts far below 2^52
+pub fn points_are_held<'a>(
+    counted: impl IntoIterator<Item = (&'a str, u64, u64)>,
+) -> anyhow::Result<()> {
+    let bound = acceptance_gates::threshold(POINT_GATE, "parcels_without_a_point")?;
+    let refused = counted
         .into_iter()
+        .filter(|(_, missing, _)| *missing > 0)
+        .map(|(sido, missing, all)| (sido, missing, missing as f64 / all as f64))
         .filter(|(_, _, share)| !bound.admits(*share))
         .map(|(sido, missing, share)| format!("{missing} parcels of 시도 {sido} ({share:.4})"))
         .collect::<Vec<_>>();
     ensure!(
         refused.is_empty(),
-        "no point is held for {} (the acceptance gate {POINT_GATE} admits a share {bound}): the last copy serves; build \
+        "no point is held for {} (the acceptance gate {POINT_GATE} admits a share {bound}): the last ones serve; build \
          the markers again first (gold_parcel_marker_versions_build), a parcel newer than their last build has none",
         refused.join(", ")
     );
@@ -1315,7 +1328,7 @@ pub fn beside_the_last(counts: &[(&str, &str, usize, Option<usize>)]) -> anyhow:
     }
     ensure!(
         lost.is_empty(),
-        "the search files would hold {} (the acceptance gate {ROW_LOSS_GATE}): neither was left, the last ones serve",
+        "the files would hold {} (the acceptance gate {ROW_LOSS_GATE}): none was left, the last ones serve",
         lost.join("; ")
     );
     Ok(Value::Object(shown))
@@ -1335,7 +1348,7 @@ pub fn index_contract() -> anyhow::Result<IndexContract> {
 /// # Errors
 /// The setting is blank or names something that is not a 시도.
 fn run_scope() -> anyhow::Result<Vec<String>> {
-    scope_from(settings::one(SIDO_ENV)?.as_deref())
+    scope_from(SIDO_ENV, settings::one(SIDO_ENV)?.as_deref())
 }
 
 /// Runs the index lane (`sync-search-names`).

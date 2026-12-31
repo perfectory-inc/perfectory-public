@@ -212,6 +212,18 @@ def followed_reads(lane: str) -> set[str]:
     return {line["object_key"]["root"] + "/"}
 
 
+# The one file that names the lists of the edition in service, moved with If-Match by every lane that writes files of it,
+# and the land documents, whose sections those lanes write.
+EDITION = "serving/edition.json"
+LAND_DOCUMENTS = "serving/parcel/"
+
+
+def dataset_folders() -> set[str]:
+    """The folders of the datasets an edition names, as the code that writes and reads them does."""
+    source = (PLATFORM / "crates/technical/foundation-serving-files/src/datasets.rs").read_text(encoding="utf-8")
+    return {f"serving/{name}/" for name in re.findall(r'^pub const \w+: &str = "([a-z-]+)";$', source, re.M)}
+
+
 def serving_edition_scope() -> tuple[str, set[str]]:
     """The edition file the lane that switches the edition writes, and what it reads to: every by-PNU lane's lists."""
     contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
@@ -276,6 +288,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # upload lands, the listing photo form's content-keyed head.
             if lane["command"] in ("import-gongzzang-listings", "import-gongzzang-members"):
                 owned |= {LISTING_PHOTOS}
+            # A lane that writes files of the edition writes them under their datasets, and the one file that names them.
+            if EDITION in lane["write_prefixes"]:
+                owned |= {EDITION} | dataset_folders()
             # The closing lane writes the one file every door reads what is closed from.
             if lane["command"] == "close-public":
                 connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
@@ -303,7 +318,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
         for name, lane in lanes().items():
             for prefix in lane["write_prefixes"]:
                 # A photo is keyed by its content: two that store one store the same bytes.
-                if prefix in (*MEDIA, LISTING_PHOTOS):
+                if prefix in (*MEDIA, LISTING_PHOTOS, EDITION, LAND_DOCUMENTS):
                     continue
                 self.assertNotIn(prefix, seen, f"{name} and {seen.get(prefix)}")
                 seen[prefix] = name

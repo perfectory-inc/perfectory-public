@@ -17,7 +17,7 @@ use crate::gold_versions_commit::BUILD_TAG;
 
 /// Answers every table with one commit, a Gold's with the pins of its inputs.
 #[derive(Debug)]
-struct AnyTable;
+pub(crate) struct AnyTable;
 
 #[async_trait]
 impl TableMetadataSource for AnyTable {
@@ -63,9 +63,9 @@ impl TableMetadataSource for AnyTable {
 
 /// [`AnyTable`], but `table` holds no row: nothing was ever written to it, or what was is gone.
 #[derive(Debug)]
-struct Empty {
-    table: &'static str,
-    written: bool,
+pub(crate) struct Empty {
+    pub(crate) table: &'static str,
+    pub(crate) written: bool,
 }
 
 #[async_trait]
@@ -92,7 +92,7 @@ impl TableMetadataSource for Empty {
 }
 
 /// The catalog of a run whose job names `tables`, answered by `source`.
-pub(super) fn catalog(
+pub(crate) fn catalog(
     source: impl TableMetadataSource + 'static,
     tables: &str,
 ) -> anyhow::Result<IcebergRestCatalog> {

@@ -1,0 +1,81 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "parcel-places",
+  "aws_jobs": [
+    {
+      "id": "parcel_places_sync",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "commits": "as_it_goes",
+      "description": "Where every land is, for the land documents of the data API: the publisher's sync-parcel-places writes the documents' section `place` (whether the land stands, its number and every one it has had, its marker point) and the two ways to a land, by every number it has had and by an id it goes by no more, as files in the work store, of the release of the registry it read. What did not move since the last run is not written again, and another release than the one in service is written beside it.",
+      "pipeline_graph_edges": [
+        "gold-place-id-registry-to-parcel-place-files",
+        "gold-place-id-bridge-to-parcel-place-files",
+        "gold-parcel-marker-to-parcel-place-files",
+        "silver-legal-dong-code-to-parcel-place-files"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "parcel-place-files",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "땅의 자리와 번호 파일(데이터 API)",
+      "description": "땅마다 서 있는지, 지금 번호와 지금까지의 번호, 지도의 점을 적은 문서의 갈래 `place` 와, 땅을 찾는 두 길. 번호로 찾는 길은 그 땅이 가졌던 모든 번호에서, 장소 번호로 찾는 길은 다른 땅에 합쳐진 번호에서 지금 땅으로 간다. 모두 등록부의 한 판이다.",
+      "evidence_refs": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_places_sync.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_files_stage.rs"
+      ],
+      "surface_kind": "api"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "gold-place-id-registry",
+      "to": "parcel-place-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_files_stage.rs"
+      ],
+      "description": "땅의 장소 번호와 지금 번호, 합쳐진 땅이 어느 땅이 되었는지. 읽은 스냅샷이 파일이 속하는 판을 정한다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "parcel-place-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_files_stage.rs"
+      ],
+      "description": "번호마다 어느 땅의 번호였는지와 그 기간. 땅이 태어난 동도 여기서 나온다."
+    },
+    {
+      "from": "gold-parcel-marker",
+      "to": "parcel-place-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_files_stage.rs"
+      ],
+      "description": "땅이 선 점."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "parcel-place-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_files_stage.rs"
+      ],
+      "description": "서 있는 땅의 동 가운데 이름이 없는 것이 있는지 본다. 파일에는 이름을 싣지 않는다."
+    }
+  ]
+}
