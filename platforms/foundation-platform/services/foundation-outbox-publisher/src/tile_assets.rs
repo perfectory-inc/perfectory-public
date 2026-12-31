@@ -1,6 +1,6 @@
 //! `run-tile-step`: the tile bake's asset steps on AWS, the one command of a
 //! tile lane, the step its run names (`STEP`): the prefixes' input versions, one prefix's archive,
-//! the merge and its gates, the release. Each reads through the lane's catalog client; the unit and
+//! the map. Each reads through the lane's catalog client; the unit and
 //! its settings are the bake's (`FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_*`), what the step works on
 //! is `{ENV}*`.
 //!
@@ -12,29 +12,22 @@
 //!
 //! - `inputs`: each 시도's input version at the served table's head:
 //!   its current rows and digest sum as the head's partition states record them, or its build
-//!   version where they record no sum; reported with the head's snapshot.
+//!   version where they record no sum, and the register its numbers are of; reported with the head's snapshot.
 //! - `partition`: exports the prefix's served rows (`STEP_PREFIX`, a 시도) at the served table's head
-//!   and bakes them, unless R2 holds their archive under the run's code version (a rebuild's, else
-//!   the lane's); reports the partition with its input version.
-//! - `merge`: merges the partitions `STEP_PARTITIONS` lists (a JSON array of the partitions the
-//!   `partition` runs reported) for the head as it is then, and gates the result; a prefix behind
-//!   the head is a refusal, as a gate's is; reports its evidence.
-//! - `release`: publishes the merge whose evidence `STEP_EVIDENCE_KEY` names.
-//! - `address`: readdresses the active release under the lane's public tile address when it names
-//!   another (`static_release_readdress::address`), proved on the tile `STEP_TILE` names.
-//! - `manifest`: writes the runtime manifest Catalog marks active, every unit's, for the tile edge:
-//!   the one writer of it, whatever step moved an active release.
+//!   and bakes them, unless the serving files list their archive; reports the partition.
+//! - `merge`: makes the map of the archives of every prefix the head holds then, and records that the edits up to
+//!   `STEP_EDITS_THROUGH` are in it.
 //!
 //! Each reports its outcome as every lane command does (`pipes::outcome`): `changed` with what it
-//! made, `unchanged` when the cache or the active release already held it.
+//! made, `unchanged` when all of it was there.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{ensure, Context as _};
 use foundation_publisher_core::pipes;
-use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Head, Partition};
-use foundation_publisher_tiles::static_release_readdress;
+use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Tables};
+use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use uuid::Uuid;
 
 use crate::gold_versions_commit::{base, fingerprint_text, PartitionStates};
@@ -54,16 +47,10 @@ fn setting(name: &str) -> anyhow::Result<String> {
     required_env_value(&format!("{ENV}{name}"))
 }
 
-/// The partitions `STEP_PARTITIONS` lists: a few hundred bytes each, so a unit's fit RunTask's
-/// overrides (8,192 characters) with room to spare.
-fn partitions() -> anyhow::Result<Vec<Partition>> {
-    let partitions: Vec<Partition> = serde_json::from_str(&setting("STEP_PARTITIONS")?)
-        .with_context(|| format!("{ENV}STEP_PARTITIONS is not a list of partitions"))?;
-    ensure!(
-        !partitions.is_empty(),
-        "{ENV}STEP_PARTITIONS lists no partition"
-    );
-    Ok(partitions)
+/// The run that started the step: what it puts is named after it.
+fn run_id() -> anyhow::Result<Uuid> {
+    let run = setting("STEP_RUN_ID")?;
+    Uuid::parse_str(&run).with_context(|| format!("{ENV}STEP_RUN_ID {run:?} is not a run's id"))
 }
 
 /// `run-tile-step`.
@@ -71,26 +58,40 @@ pub(crate) async fn run_step() -> anyhow::Result<()> {
     match setting("STEP")?.as_str() {
         "inputs" => inputs().await,
         "partition" => bake_partition().await,
-        "merge" => merge_partitions().await,
-        "release" => release().await,
-        "address" => address().await,
-        "manifest" => manifest().await,
+        "merge" => make_map().await,
         other => anyhow::bail!("{ENV}STEP {other:?} is not a tile step"),
     }
 }
 
-/// Each 시도's input version from `states`: what moves only when its rows do.
+/// The served table's head, by prefix.
+struct Head {
+    snapshot: i64,
+    /// Each prefix's input version there.
+    versions: BTreeMap<String, String>,
+    /// The tables its rows were read from, the served table among them.
+    tables: BTreeMap<String, Tables>,
+}
+
+/// Each 시도's input version from `states`: what moves only when its rows do, or the register its numbers are of. The map
+/// of another register is of another edition, though all its tiles be the same.
 fn input_versions(states: &PartitionStates) -> BTreeMap<String, String> {
     states
         .sidos
         .iter()
         .map(|(sido, state)| {
-            let version = match &state.digest_sum {
+            let mut version = match &state.digest_sum {
                 Some(sum) => format!("rows:{};digest_sum:{sum}", state.current_records),
                 // A 시도 appended before the table kept its sum: its build version, which moves
                 // with every build of it.
                 None => format!("version:{}", state.version),
             };
+            let places = GOLD_PLACE_ID_REGISTRY.table_name.as_str();
+            if let Some(at) = states
+                .built_from(sido)
+                .and_then(|built| built.pins.get(places))
+            {
+                version = format!("{version};{places}:{at}");
+            }
             (sido.clone(), version)
         })
         .collect()
@@ -140,6 +141,7 @@ async fn head() -> anyhow::Result<Head> {
         .with_context(|| format!("{table} holds no rows"))?
         .snapshot_id;
     let unit = setting("UNIT")?;
+    let mut states = PartitionStates::default();
     let versions = if unit == zoning_handoff_export::UNIT {
         let work = scratch("versions")?;
         let versions = zoning_handoff_export::layer_versions(snapshot, &work);
@@ -149,14 +151,22 @@ async fn head() -> anyhow::Result<Head> {
         let built = base(&history)?.with_context(|| format!("{table} records no build"))?;
         BTreeMap::from([(WHOLE_PREFIX.to_owned(), fingerprint_text(built.fingerprint))])
     } else {
-        input_versions(&PartitionStates::of(&history)?)
+        states = PartitionStates::of(&history)?;
+        input_versions(&states)
     };
     ensure!(
         !versions.is_empty(),
         "{table} records no 시도 state at its head"
     );
+    let tables = versions.keys().map(|prefix| {
+        let built = states.built_from(prefix);
+        let mut tables = built.map(|built| built.pins.clone()).unwrap_or_default();
+        tables.insert(table.to_string(), snapshot);
+        (prefix.clone(), tables)
+    });
     Ok(Head {
-        snapshot: snapshot.to_string(),
+        snapshot,
+        tables: tables.collect(),
         versions,
     })
 }
@@ -166,7 +176,7 @@ async fn inputs() -> anyhow::Result<()> {
     let head = head().await?;
     let summary = serde_json::json!({
         "table": served_table()?,
-        "snapshot": head.snapshot,
+        "snapshot": head.snapshot.to_string(),
         "prefixes": head.versions,
     });
     println!("tile-inputs-json {summary}");
@@ -174,39 +184,39 @@ async fn inputs() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The `partition` step: the prefix's rows at the head, with its input version there.
+/// The `partition` step: the prefix's rows at the head.
 async fn bake_partition() -> anyhow::Result<()> {
     let prefix = setting("STEP_PREFIX")?;
-    let run_id = setting("STEP_RUN_ID")?;
-    let head = head().await?;
-    let version = head
-        .versions
-        .get(&prefix)
+    let run = run_id()?;
+    let mut head = head().await?;
+    let tables = head
+        .tables
+        .remove(&prefix)
         .with_context(|| format!("the head {} holds no row of {prefix}", head.snapshot))?;
     let work = scratch(&format!("handoff-{prefix}"))?;
     let unit = setting("UNIT")?;
     // Every unit hands the bake the same shape: a parts directory and its summary.
     let (output, summary) = (work.join("parts"), work.join("summary.json"));
     if unit == zoning_handoff_export::UNIT {
-        zoning_handoff_export::export(&prefix, head.snapshot.parse()?, &output, &summary)?;
+        zoning_handoff_export::export(&prefix, head.snapshot, &output, &summary)?;
     } else if let Some(unit) = polygon_unit(&unit) {
         ensure!(
             prefix == WHOLE_PREFIX,
             "{} is baked whole, not by prefix {prefix}",
             unit.unit
         );
-        polygon_handoff_export::export(&unit, head.snapshot.parse()?, &output, &summary)?;
+        polygon_handoff_export::export(&unit, head.snapshot, &output, &summary)?;
     } else {
         parcel_boundary_handoff_export::export(Request {
             output: output.clone(),
             summary: summary.clone(),
             parts_wanted: PREFIX_PARTS,
-            snapshot: head.snapshot.parse()?,
+            snapshot: head.snapshot,
             sido: prefix.clone(),
         })
         .await?;
     }
-    let baked = assets::bake_partition((&prefix, version), (output, summary), &run_id).await;
+    let baked = assets::bake_partition(&prefix, (output, summary), tables, run).await;
     remove(&work);
     let partition = baked?;
     pipes::outcome(
@@ -220,84 +230,66 @@ async fn bake_partition() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The `merge` step: the partitions `STEP_PARTITIONS` lists, for the head as it is now.
-async fn merge_partitions() -> anyhow::Result<()> {
+/// The `merge` step: the map of every prefix the head holds now.
+async fn make_map() -> anyhow::Result<()> {
     let head = head().await?;
-    let evidence = assets::merge_partitions(partitions()?, &head, &setting("STEP_RUN_ID")?).await?;
-    // A refusal is the merge's outcome, not a failed run: its evidence says why, and the release,
-    // which reads it, publishes nothing. The whole evidence is on R2; Dagster gets what it acts on
-    // (a run's message is one log event, at most 256 KiB, and the sub-pixel ids may be many).
+    let edits: u64 = setting("STEP_EDITS_THROUGH")?
+        .parse()
+        .with_context(|| format!("{ENV}STEP_EDITS_THROUGH is not a number"))?;
+    let made = assets::make_map(&head.tables, edits, run_id()?).await?;
     let summary = serde_json::json!({
-        "passed": evidence.passed,
-        "refusal": evidence.refusal,
-        "evidence_key": evidence.evidence_key,
-        "snapshot": evidence.snapshot,
-        "merged_key": evidence.merged_key,
-        "partitions": evidence.partitions.len(),
-        "subpixel": evidence.subpixel.len(),
+        "snapshot": head.snapshot.to_string(),
+        "partitions": head.tables.len(),
+        "files": made.files,
+        "bytes": made.bytes,
     });
-    pipes::outcome("changed", Some(&summary));
-    Ok(())
-}
-
-/// The `release` step: the merge whose evidence `STEP_EVIDENCE_KEY` names.
-async fn release() -> anyhow::Result<()> {
-    let released =
-        assets::release(&setting("STEP_EVIDENCE_KEY")?, &setting("STEP_RUN_ID")?).await?;
-    pipes::outcome(if released { "changed" } else { "unchanged" }, None);
-    Ok(())
-}
-
-/// The `address` step: the unit's active release under the address the contract gives the tile
-/// gateway (`PUBLIC_TILES_BASE_URL`), readdressed when it names another, proved on the tile
-/// `STEP_TILE` names; nothing is baked.
-async fn address() -> anyhow::Result<()> {
-    let moved = static_release_readdress::address(
-        &setting("UNIT")?,
-        &setting("PUBLIC_TILES_BASE_URL")?,
-        &setting("STEP_TILE")?,
-        &setting("OPERATOR_STAFF_ID")?,
-    )
-    .await?;
-    pipes::outcome(if moved { "changed" } else { "unchanged" }, None);
-    Ok(())
-}
-
-/// The `manifest` step.
-async fn manifest() -> anyhow::Result<()> {
-    let written = assets::publish_manifest().await?;
-    let summary = serde_json::json!({
-        "manifest_id": written.manifest_id,
-        "generation": written.manifest_generation,
-        "sha256": written.sha256,
-    });
-    println!("tile-manifest-json {summary}");
-    pipes::outcome("changed", Some(&summary));
+    println!("tile-map-json {summary}");
+    let word = if made.files > 0 {
+        "changed"
+    } else {
+        "unchanged"
+    };
+    pipes::outcome(word, Some(&summary));
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use foundation_publisher_core::partition_states::SidoState;
+    use foundation_publisher_core::partition_states::{BuiltFrom, SidoState};
 
     #[test]
-    fn a_sido_s_input_version_is_its_rows_and_sum_or_its_build_version() {
-        let state = |sum: Option<&str>| SidoState {
-            version: "v7".to_owned(),
+    fn a_sido_s_input_version_is_its_rows_and_register_or_its_build_version() {
+        let state = |sum: Option<&str>, version: &str| SidoState {
+            version: version.to_owned(),
             current_records: 3,
             digest_sum: sum.map(str::to_owned),
         };
+        let built = BuiltFrom {
+            pins: BTreeMap::from([
+                ("gold.place_id_registry".to_owned(), 41),
+                ("silver.parcel_boundary".to_owned(), 7),
+            ]),
+            code_version: "c1".to_owned(),
+            served_edition: "2099-12".to_owned(),
+            editions: BTreeMap::new(),
+        };
         let states = PartitionStates {
             sidos: BTreeMap::from([
-                ("98".to_owned(), state(Some("12"))),
-                ("99".to_owned(), state(None)),
+                ("97".to_owned(), state(Some("12"), "v8")),
+                ("98".to_owned(), state(Some("12"), "v7")),
+                ("99".to_owned(), state(None, "v7")),
             ]),
+            versions: BTreeMap::from([("v8".to_owned(), built)]),
             ..PartitionStates::default()
         };
         assert_eq!(
             input_versions(&states),
             BTreeMap::from([
+                (
+                    "97".to_owned(),
+                    "rows:3;digest_sum:12;gold.place_id_registry:41".to_owned()
+                ),
                 ("98".to_owned(), "rows:3;digest_sum:12".to_owned()),
                 ("99".to_owned(), "version:v7".to_owned()),
             ])

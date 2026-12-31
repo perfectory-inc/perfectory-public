@@ -559,7 +559,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "number_without_place", "parcel_boundaries_silver", "parcel_registry", "public_closing", "search_name_index_sync", "silver_unit_official_price_versions_build"],
+      "ledgerless_lanes": ["admin_tile_bake", "by_pnu_building_bake", "by_pnu_court_auction_bake", "by_pnu_parcel_bake", "by_pnu_parcel_building_permits_bake", "by_pnu_parcel_demolitions_bake", "by_pnu_parcel_energy_bake", "by_pnu_parcel_factories_bake", "by_pnu_parcel_ownership_bake", "by_pnu_parcel_real_transaction_bake", "by_pnu_parcel_register_masters_bake", "by_pnu_parcel_sub_parcels_bake", "by_pnu_public_auction_bake", "by_pnu_unit_price_bake", "complex_document_facts", "complex_tile_bake", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_building_profile_versions_build", "gold_complex_catalog_versions_build", "gold_court_auction_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_building_permits_versions_build", "gold_parcel_demolitions_versions_build", "gold_parcel_energy_versions_build", "gold_parcel_factories_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_ownership_versions_build", "gold_parcel_panel_versions_build", "gold_parcel_real_transaction_versions_build", "gold_parcel_register_masters_versions_build", "gold_parcel_sub_parcels_versions_build", "gold_place_id_versions_build", "gold_public_auction_versions_build", "gold_search_name_versions_build", "gold_unit_price_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "number_without_place", "parcel_boundaries_silver", "parcel_registry", "parcel_tile_bake", "public_closing", "search_name_index_sync", "silver_unit_official_price_versions_build", "zoning_tile_bake"],
       "reason": "What every lane's run at once holds of the database: each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run holds maintenance_connections (its Spark task talks to the catalog, not to this database). max_concurrent_runs in orchestration/deploy/dagster.yaml stays where the worst case of that many runs (the costliest lanes' runs, the maintenance among them) fits within database.max_connections beside database.reserved_connections and every other client at its most (database.connection_budget; orchestration/tests/test_dagster_aws_connection_budget.py holds it). It is 8, below the 12 that fit: 8 lanes at the same moment is what the catalog's authorizer was measured to answer at its size (lakekeeper-prod contract authz.reason), and the most runs seen at once in production were 6 (2026-12-10, 12-16), when this database's CPU averaged 25-31 % of a 20 % baseline. A further run waits in the queue."
     },
     "reason": "Owner approval 2026-11-25: Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest, given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -633,7 +633,7 @@
       "reader_reason": "The loads' role: they read what the collectors landed and write tables of the lakehouse, none of this database. They log in as it from the deploy after the one that makes it. Its secret: 0.40 USD a month.",
       "publisher_username": "foundation_publisher",
       "publisher_secret": "perfectory-platform/foundation-publisher",
-      "publisher_reason": "The publication revisions (catalog.publication_revision) take no write from the runtime role, which every run and, once the staff plane moves, foundation-api connect as (infra/compose/grant-foundation-runtime.sql). The publisher role has the runtime role's rights (a member of it, inheriting) and, alone, INSERT on the revisions (infra/aws-base/foundation-runtime-grants-aws.sql); the revisions' trigger still refuses every UPDATE and DELETE. The tile lanes' runs connect as it. Its secret: 0.40 USD a month.",
+      "publisher_reason": "The publication revisions (catalog.publication_revision) take no write from the runtime role, which every run and, once the staff plane moves, foundation-api connect as (infra/compose/grant-foundation-runtime.sql). The publisher role has the runtime role's rights (a member of it, inheriting) and, alone, INSERT on the revisions (infra/aws-base/foundation-runtime-grants-aws.sql); the revisions' trigger still refuses every UPDATE and DELETE. The ledger's folds of the map's edits connect as it. Its secret: 0.40 USD a month.",
       "audit_importer_username": "foundation_audit_importer",
       "audit_importer_secret": "perfectory-platform/foundation-audit-importer",
       "audit_importer_reason": "The audit chain's writer logs in as itself: audit.append checks session_user, and on the data host the owner took the role with SET SESSION AUTHORIZATION, which RDS's master may not (it is no superuser). Each audit/import run also chains the events the listing and member services write to their own schema (listing.audit_event, member.audit_event, in the transaction they audit): through audit.chain_service_events alone, which marks each chained in the statement that records it, so the importer is a writer of none of their sources and holds no right on those tables. Its own secret, read only by the audit runs' roles (infra/aws-base/audit.tf); 0.40 USD a month (coordinator 2026-12-08).",
@@ -1016,9 +1016,11 @@
         "serving/unit-prices/",
         "serving/parcel-edition.json",
         "serving/closed.json",
+        "serving/edition.json",
+        "serving/map_",
         "control/by-pnu-gate-sample/"
       ],
-      "prefixes_reason": "What a lane's write_prefixes and read_prefixes name here and not on R2; a tile lane's own is its tiles.work_prefix. Its run role reaches them (infra/aws collect.tf), the credential vendor's pair does not, and collect_lane names the store to it. The by-PNU documents and the tile pieces came here because an upload to R2 is internet egress and every national bake writes them whole, while the doors that read them are in this Region.",
+      "prefixes_reason": "What a lane's write_prefixes and read_prefixes name here and not on R2. Its run role reaches them (infra/aws collect.tf), the credential vendor's pair does not, and collect_lane names the store to it. The by-PNU documents and the maps came here because an upload to R2 is internet egress and every national bake writes them whole, while the doors that read them are in this Region.",
       "copied_to_r2": [
         "serving/parcel-edition.json",
         "serving/closed.json"
@@ -1053,8 +1055,6 @@
     },
     "size_reason": "Fargate ARM sizes by the sizing rule (limit >= 1.5 x the measured peak), from the host units' systemd `memory peak` over the 14 days to 2026-11-27 (journal, read-only): rt.molit 460 MiB -> small (0.25 vCPU, 1 GB); pension and employment insurance workplace 1.7 GB each (the run that lands earlier editions holds one file and its copy) -> medium (0.5 vCPU, 4 GB, the most Fargate gives 0.5 vCPU); onbid and juso 2.6 GB each -> large (1 vCPU, 6 GB): 1.5 x 2.6 is 3.9 GB, and onbid's one daily run does what 24 hourly runs did. cAdvisor's 7-day unit figures (0.45 GiB for pension, 0.05 GiB for juso) were below these and are not the size. Every collector averaged under 0.1 core on the host. Measure the AWS runs and change a lane's size here. The industrial land sale notice lanes (W109e), from the same journal over the 14 days to 2026-11-28: factory-on 978 MiB (its first fill, with 384 MiB swapped), ILIS 711 MiB and KICOX 558 MiB -> medium (KICOX's 1.5 x is 837 MiB, under small's 1 GB, but on AWS each run adds its DuckDB read of the table it owes from, not measured yet); the Silver load 245 MiB -> small. The legal-dong code collector (W101c, 2026-12-02): 308 MiB, the highest of its 22 measured host runs to 2026-11-08 (its job's memory_measured_peak) -> small. The V-World parcel edition collector (W101c, 2026-12-02): 308 MiB, the highest of its 20 measured host runs to 2026-11-08 (its job's memory_measured_peak) -> small; it streams each file through a spool on the task's disk. The HUB building register titles (W101c for W109g G1(a), 2026-12-02): its own job, split out of the source sweep, which peaked at 1536M with 56 other endpoints beside it -> medium (the host unit's 2G cap is under medium's 4 GB). xlarge (4 vCPU, 16 GB, 50 GiB of the task's own disk; Fargate's default disk is 20 GiB, ecs/ephemeral_storage, dagster-aws EcsRunLauncher) is the parcel boundary load's (W122, computed not measured): it converts four sigungu SHP ZIPs at a time and stages one sido at a time, the largest about 6 M parcels, about 2.4 GB staged; the host export took 1.2 min a ZIP per worker, so about 1.5 h an edition (about 0.32 USD at Seoul Fargate ARM rates) against about 5 h on large. Measure its first runs and change it here. The V-World land Silver loads (B1 of the Basin move, W121d): xlarge, as the titles load, from the host Silver refresh family's 16G cap and its one measurement (13.3-13.4G, 2026-11-21); measure their first runs and change it here. The place-placing Silver loads (onbid, court auction, file data; the root switch S): xlarge, from 2026-12-04, when each was killed at medium (exit -9, 4 GB) once the pinned silver.building_register_title they read was filled; measure their runs and change it here. The parcel and building by-PNU bakes (W129, 2026-12-16): the host's bake peaked at 13,517 MiB (by_pnu_serving_bake's memory_measured_peak), but that unit held the Spark change set and the shard export together; on AWS the change set is the publisher's DuckDB and each shard's export holds at most its row cap, so xlarge (16 GB) is the host's peak with no 1.5 x margin until the first takeover run's peak is read (the run logs it, collect_lane peak_rss_kib). The unit price bake peaked at 308 MiB on the host -> large, as every other bake lane.",
     "handover_reason": "overlap: the host copy keeps running beside the AWS lane until the AWS lane has passed its own checks (ready and collected) on a run, with no time window (owner 2026-12-02); then the host copy goes off and the job becomes AWS-only, as `none`. Both write Bronze meanwhile and the objects dedupe by content key (a create-only write that meets the same bytes records its ledger row). handoff (a provider quota, so never two copies at once): the AWS lane runs only while its job is off on the host in the same release (orchestration/jobs.v1.json, job_specs.runs_on_host false), so the one switch that turns the host copy off turns the AWS lane on, and its first run starts from the host's last state object. none (no host copy): the lane's job is AWS-only (a definition's `aws_jobs`, no host unit); it starts from its own newest state object, else the host's last one, else (a new source such as the data.go.kr RTMS lane, owner 2026-11-28) from empty state, which is the whole history it is to ask.",
-    "tile_lane_actor_id": "e2b75bfe-fc4c-473b-a4c8-3adb2ada579f",
-    "tile_lane_actor_id_reason": "The actor every tile lane's build and promotion records (the publisher's OPERATOR_STAFF_ID; a lane is not a person). A fixed id of the AWS tile lanes, declared here once; the host's runs recorded a person's.",
     "serving_edition_lane": "by_pnu_parcel_bake",
     "serving_edition_lane_reason": "The lane whose run ends in the switch of the edition every door answers from (config/r2-connections.contract.json serving_edition, the publisher's by_pnu_bake_lane/switch.rs): beside its own folders it writes the edition file, reads the other by-PNU lanes' lists, looks for the data API lanes' records (infra/aws data-api.tf) and reads the map's lists of tiles (collect.tf). Its rollback job alone writes the edition file by hand (by_pnu_rollback.py).",
     "source_secrets": {
@@ -1347,13 +1347,12 @@
         "read_prefixes": []
       },
       "parcel_tile_bake": {
-        "$comment": "The parcel tile bake as four assets (orchestration/foundation_dagster/tile_lane.py), every run of them this lane's: tiles/parcels/inputs observed in the run's own task (the served head's 시도 states, no data read), and each prefix's bake, the merge with its gates and the release in the lane's tiles task (GDAL and tippecanoe; task_lane.run). One command, run-tile-step, does the step its run names (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP). Its runs connect as the publisher (the release writes publication revisions). Paused until the polygon edit-folding switch moves the map edits' ledger (coordinator 2026-12-09 option 1): the parcel release folds the edits it carries; its enabling PR unpauses it and backfills every prefix once (§4).",
+        "$comment": "The parcel tile bake as three assets (orchestration/foundation_dagster/tile_lane.py), every run of them this lane's: tiles/parcels/inputs observed in the run's own task (the served head's 시도 states, no data read), and each prefix's bake and the merge of the map's changed squares in the lane's tiles task (GDAL and tippecanoe; task_lane.run). One command, run-tile-step, does the step its run names (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP).",
         "role": "parcel-tiles",
         "command": "run-tile-step",
         "size": "small",
         "handover": "none",
         "state": "table",
-        "database": "publisher",
         "secrets": ["FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"],
         "environment": {
           "CONFIRM": "1",
@@ -1361,7 +1360,7 @@
           "TOOL_TIMEOUT_SECONDS": "10800"
         },
         "work_dirs": ["WORK_ROOT"],
-        "write_prefixes": [],
+        "write_prefixes": ["serving/edition.json", "serving/map_parcels/", "serving/map_parcels_baked/"],
         "read_prefixes": [],
         "task": {
           "family": "perfectory-platform-parcel-tiles",
@@ -1371,17 +1370,14 @@
           "cpu_architecture": "ARM64",
           "architecture_reason": "Graviton, as every AWS task: the tiles image is built for linux/arm64 (Dockerfile.aws-tiles, GDAL and tippecanoe from source), and nothing in the bake needs another architecture.",
           "cpu": 4096,
-          "cpu_reason": "4 vCPU and 16 GiB: tippecanoe uses every core while it tiles one prefix (the largest 시도, 경북, about 12% of 39.9M parcels), and the merge's gates hold the sorted id hashes of every parcel (16 bytes x 39.9M = 640 MB) beside tile-join's and the publisher's own (the host unit's measured 954M for the publisher alone, parcel_tile_bake memory_measured). 60 GiB of task storage holds one prefix's handoff, GDAL's sequence, tippecanoe's spill and the archives the merge joins (the national archive about 6 GB, its parts as much again).",
+          "cpu_reason": "4 vCPU and 16 GiB: tippecanoe uses every core while it tiles one prefix (the largest 시도, 경북, about 12% of 39.9M parcels), and the merge makes four squares of the map at once, each from the archives whose tiles lie in it. 60 GiB of task storage holds one prefix's handoff, GDAL's sequence, tippecanoe's spill and its archive.",
           "memory": 16384,
           "ephemeral_storage_gib": 60
         },
         "tiles": {
           "unit": "parcels",
           "max_cost_usd": 0.5,
-          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 2 h 11 min of the 4 vCPU task and the small one that waits for it. The largest 시도 is about 12% of the parcels, about 45 minutes; the longest merge took 36 (2026-12-16). A run cut there publishes nothing (the map keeps its release) and a prefix that ended is not baked again (its archive is in the work store under its rows and recipe).",
-          "work_prefix": "tiles/parcels/partitions/",
-          "r2_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/merged/"],
-          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and what it merged (lakehouse_tile_bake_cache.rs CACHE_ROOT/<unit>/merged/). No other unit's release is in reach.",
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 2 h 11 min of the 4 vCPU task and the small one that waits for it. The largest 시도 is about 12% of the parcels, about 45 minutes; the longest merge took 36 (2026-12-16). A run cut there lists nothing (the map stays as it was) and a prefix that ended is not baked again (its archive is listed under its rows and recipe).",
           "retry": {"every": "6 hours"},
           "retry_reason": "After a failed bake or merge, asked again every six hours: a parcel bake is the lane's largest task, so a failure that comes back is not met sooner. Its inputs are observed once the served table it reads was materialized (the sensor parcel_tile_bake_inputs), and a 시도 whose version did not move starts nothing."
         }
@@ -1645,13 +1641,12 @@
         ]
       },
       "admin_tile_bake": {
-        "$comment": "The admin boundary tiles as the four tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge gates it and the release publishes it and records the fold in the map-edit gateway with the lanes' writer token.",
+        "$comment": "The admin boundary tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge puts it in the one map of the two boundaries and tells the map-edit gateway which edits are in it, with the lanes' writer token.",
         "role": "admin-tiles",
         "command": "run-tile-step",
         "size": "small",
         "handover": "none",
         "state": "table",
-        "database": "publisher",
         "secrets": [
           "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
         ],
@@ -1663,7 +1658,7 @@
         "work_dirs": [
           "WORK_ROOT"
         ],
-        "write_prefixes": [],
+        "write_prefixes": ["serving/edition.json", "serving/map_places/", "serving/map_places_baked/"],
         "read_prefixes": [],
         "task": {
           "family": "perfectory-platform-admin-tiles",
@@ -1673,32 +1668,25 @@
           "cpu_architecture": "ARM64",
           "architecture_reason": "Graviton, as every AWS task: the tiles image is built for linux/arm64 (Dockerfile.aws-tiles, GDAL and tippecanoe from source), and nothing in the bake needs another architecture.",
           "cpu": 2048,
-          "cpu_reason": "2 vCPU and 8 GiB: one prefix of a few thousand polygons (about 5,000 읍면동), against the parcels' 39.9M; tippecanoe and the merge's gates hold a thousandth of the parcels'. 21 GiB of task storage (Fargate's least above its 20 GiB default) holds the handoff, GDAL's sequence, tippecanoe's spill and the archive.",
+          "cpu_reason": "2 vCPU and 8 GiB: one prefix of a few thousand polygons (about 5,000 읍면동), against the parcels' 39.9M; tippecanoe and the merge hold a thousandth of the parcels'. 21 GiB of task storage (Fargate's least above its 20 GiB default) holds the handoff, GDAL's sequence, tippecanoe's spill and the archive.",
           "memory": 8192,
           "ephemeral_storage_gib": 21
         },
         "tiles": {
           "unit": "admin",
           "max_cost_usd": 0.1,
-          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 49 minutes for a few thousand polygons. A run cut there publishes nothing.",
-          "work_prefix": "tiles/admin/partitions/",
-          "r2_prefixes": [
-            "gold/vector-tiles/releases/admin-",
-            "tiles/admin/merged/"
-          ],
-          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and what it merged (lakehouse_tile_bake_cache.rs CACHE_ROOT/<unit>/merged/). No other unit's release is in reach.",
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 49 minutes for a few thousand polygons. A run cut there lists nothing.",
           "retry": {"every": "hour"},
           "retry_reason": "After a failed bake or merge, asked again within the hour, so an edit is on the map within the hour as the host's hourly fold did. Its inputs are observed once the admin versions it reads were materialized (an edit reaches the ledger within minutes and the versions build eagerly after it), and an unchanged fingerprint starts nothing."
         }
       },
       "complex_tile_bake": {
-        "$comment": "The complex boundary tiles as the four tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge gates it and the release publishes it and records the fold in the map-edit gateway with the lanes' writer token.",
+        "$comment": "The complex boundary tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix (all) whose input version is the served versions table's content fingerprint at its head; its bake reads the head's current rows as the v1 handoff (polygon_handoff_export.rs), the merge puts it in the one map of the two boundaries and tells the map-edit gateway which edits are in it, with the lanes' writer token.",
         "role": "complex-tiles",
         "command": "run-tile-step",
         "size": "small",
         "handover": "none",
         "state": "table",
-        "database": "publisher",
         "secrets": [
           "FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN"
         ],
@@ -1710,7 +1698,7 @@
         "work_dirs": [
           "WORK_ROOT"
         ],
-        "write_prefixes": [],
+        "write_prefixes": ["serving/edition.json", "serving/map_places/", "serving/map_places_baked/"],
         "read_prefixes": [],
         "task": {
           "family": "perfectory-platform-complex-tiles",
@@ -1720,20 +1708,14 @@
           "cpu_architecture": "ARM64",
           "architecture_reason": "Graviton, as every AWS task: the tiles image is built for linux/arm64 (Dockerfile.aws-tiles, GDAL and tippecanoe from source), and nothing in the bake needs another architecture.",
           "cpu": 2048,
-          "cpu_reason": "2 vCPU and 8 GiB: one prefix of a few thousand polygons (about 1,400 complexes), against the parcels' 39.9M; tippecanoe and the merge's gates hold a thousandth of the parcels'. 21 GiB of task storage (Fargate's least above its 20 GiB default) holds the handoff, GDAL's sequence, tippecanoe's spill and the archive.",
+          "cpu_reason": "2 vCPU and 8 GiB: one prefix of a few thousand polygons (about 1,400 complexes), against the parcels' 39.9M; tippecanoe and the merge hold a thousandth of the parcels'. 21 GiB of task storage (Fargate's least above its 20 GiB default) holds the handoff, GDAL's sequence, tippecanoe's spill and the archive.",
           "memory": 8192,
           "ephemeral_storage_gib": 21
         },
         "tiles": {
           "unit": "complex",
           "max_cost_usd": 0.1,
-          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 49 minutes for about 1,400 polygons. A run cut there publishes nothing.",
-          "work_prefix": "tiles/complex/partitions/",
-          "r2_prefixes": [
-            "gold/vector-tiles/releases/complex-",
-            "tiles/complex/merged/"
-          ],
-          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and what it merged (lakehouse_tile_bake_cache.rs CACHE_ROOT/<unit>/merged/). No other unit's release is in reach.",
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 49 minutes for about 1,400 polygons. A run cut there lists nothing.",
           "retry": {"every": "hour"},
           "retry_reason": "After a failed bake or merge, asked again within the hour, so an edit is on the map within the hour as the host's hourly fold did. Its inputs are observed once the versions it reads were materialized, and an unchanged fingerprint starts nothing."
         }
@@ -1820,13 +1802,12 @@
         }
       },
       "zoning_tile_bake": {
-        "$comment": "The regulation-zone tiles as the four tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix per layer of silver.land_use_zone_area, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge gates the layers' archives and the release publishes them. No edits: it holds no map-edit token.",
+        "$comment": "The regulation-zone tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix per layer of silver.land_use_zone_area, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge makes the squares of the map the changed layers lie in. No edits: it holds no map-edit token.",
         "role": "zoning-tiles",
         "command": "run-tile-step",
         "size": "small",
         "handover": "none",
         "state": "table",
-        "database": "publisher",
         "secrets": [],
         "environment": {
           "CONFIRM": "1",
@@ -1836,7 +1817,7 @@
         "work_dirs": [
           "WORK_ROOT"
         ],
-        "write_prefixes": [],
+        "write_prefixes": ["serving/edition.json", "serving/map_zoning/", "serving/map_zoning_baked/"],
         "read_prefixes": [],
         "task": {
           "family": "perfectory-platform-zoning-tiles",
@@ -1846,20 +1827,14 @@
           "cpu_architecture": "ARM64",
           "architecture_reason": "Graviton, as every AWS task: the tiles image is built for linux/arm64 (Dockerfile.aws-tiles, GDAL and tippecanoe from source), and nothing in the bake needs another architecture.",
           "cpu": 4096,
-          "cpu_reason": "4 vCPU and 16 GiB: tippecanoe uses every core while it tiles one layer, the host's whole-unit bake peaked at 3,175M (zoning_tile_bake memory_measured), and each step first reads the layers' versions from the Silver current rows in DuckDB (the small columns of about 1.6 GB, never a geometry). 40 GiB of task storage holds the largest layer's handoff (its geometries as hex text), GDAL's sequence, tippecanoe's spill and the layers' archives the merge joins.",
+          "cpu_reason": "4 vCPU and 16 GiB: tippecanoe uses every core while it tiles one layer, the host's whole-unit bake peaked at 3,175M (zoning_tile_bake memory_measured), and each step first reads the layers' versions from the Silver current rows in DuckDB (the small columns of about 1.6 GB, never a geometry). 40 GiB of task storage holds the largest layer's handoff (its geometries as hex text), GDAL's sequence, tippecanoe's spill and its archive.",
           "memory": 16384,
           "ephemeral_storage_gib": 40
         },
         "tiles": {
           "unit": "zoning",
           "max_cost_usd": 0.3,
-          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 1 h 19 min; the longest layer took 11 minutes baked whole (2026-12-11) and the longest merge 11. A run cut there publishes nothing and a layer that ended is not baked again.",
-          "work_prefix": "tiles/zoning/partitions/",
-          "r2_prefixes": [
-            "gold/vector-tiles/releases/zoning-",
-            "tiles/zoning/merged/"
-          ],
-          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and what it merged (lakehouse_tile_bake_cache.rs CACHE_ROOT/<unit>/merged/). No other unit's release is in reach.",
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 1 h 19 min; the longest layer took 11 minutes baked whole (2026-12-11) and the longest merge 11. A run cut there lists nothing and a layer that ended is not baked again.",
           "retry": {"every": "day"},
           "retry_reason": "After a failed bake or merge, asked again the next day: the zones change with a monthly edition the Silver lane loads. Its inputs are observed once that lane materialized them, and a layer whose version did not move starts nothing."
         }
@@ -3694,17 +3669,9 @@
       "jobs_reason": "Jobs no collect lane runs, launched as a whole lane is (launch-run's `lane` is its name; `block` is the block of this contract that holds its size).",
       "whole_per_day": { "succeeded": 1, "rehearsed": 3, "failed": 3, "counted": 3, "reason": "A lane whose whole is several runs says its own number (`per_day`). A run that only counts (`count_only`) receives nothing and has its own number. A rehearsal commits nothing, so `rehearsed` of them may succeed in a day, each within its lane's max_cost_usd. Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
       "files": { "lanes": ["vworld_dataset_sweep", "building_hub_bulk_sweep", "building_register_titles_collect"], "max_cost_usd": 0.05, "range": { "max_cost_usd": 0.15, "reason": "The files a plan added, from the first to the last named, in one run while the lane's sensors stay stopped (coordinator 2026-12-26). Refused until `approved` names the owner's approval of the national run whose total holds it. The names bound what is received, and the ceiling is on the run's time." }, "reason": "One provider file of a collect lane (job files_job, lanes.files_definitions), named by its release, while the lane's sensors are stopped: one file of a dataset whose past was just opened is read before the rest of it is received (coordinator 2026-12-26). No plan runs before it, so nothing else the lane lacks is asked for. The ceiling is on one run, most of it reading the lane's lists." },
-      "prefixes": { "max_cost_usd": 0.1, "reason": "One prefix of any tile bake lane (job prefixes, tile_lane.py), while its sensors are stopped before a national run: the same prefix twice, and the second must answer baked false under the same archive name, else unchanged rows would bake the whole map again (coordinator 2026-12-25). It is no whole lane, so whole_per_day does not count it; it publishes nothing, and the ceiling is on one run (about 26 minutes; the largest 시도 takes 45, so a small one is named). And one 시도 of a by-PNU bake (`prefix`, no job): it bakes that 시도 of a new generation from the Gold served now and publishes nothing, so a lane that never finished here is proven before the national run (coordinator 2026-12-27); the lane's next full bake goes on with the rest under the same program." },
+      "prefixes": { "max_cost_usd": 0.1, "reason": "One prefix of any tile bake lane (job prefixes, tile_lane.py), while its sensors are stopped before a national run: the same prefix twice, and the second must answer baked false, else unchanged rows would bake the whole map again (coordinator 2026-12-25). It is no whole lane, so whole_per_day does not count it; it publishes nothing, and the ceiling is on one run (about 26 minutes; the largest 시도 takes 45, so a small one is named). And one 시도 of a by-PNU bake (`prefix`, no job): it bakes that 시도 of a new generation from the Gold served now and publishes nothing, so a lane that never finished here is proven before the national run (coordinator 2026-12-27); the lane's next full bake goes on with the rest under the same program." },
       "rollback": { "max_cost_usd": 0.1, "reason": "Every by-PNU bake lane's way back (job rollback, orchestration/foundation_dagster/by_pnu_rollback.py): no lane is listed, because an incident may need any of them. It moves the lane's manifest to a state its history holds and bakes nothing, so its time is that of reading manifests; the edition every door answers from goes back the same way, once the data API has the one before open (at most 25 minutes). The ceiling is on one run. A dry run and the rollback after it are the same day's, so whole_per_day does not count them." },
       "lanes": {
-        "admin_tile_bake": {"scope": "whole", "jobs": ["address", "manifest"], "max_cost_usd": 0.02,
-          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.02 USD, 0.1 GB copied; about 0.14 USD a month more storage for the four, approved"},
-        "complex_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.02,
-          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.02 USD, 0.01 GB copied; about 0.14 USD a month more storage for the four, approved"},
-        "zoning_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.04,
-          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.04 USD (249 s that day, 0.02 at the task's own price), 1.3 GB copied; about 0.14 USD a month more storage for the four, approved"},
-        "parcel_tile_bake": {"scope": "whole", "jobs": ["address"], "max_cost_usd": 0.12,
-          "approved": "coordinator 2026-12-22: the tile address moved to api.perfectory.io/v1/tiles (one front door); the unit's active release readdressed once, nothing baked (thread 2): at most 0.12 USD (908 s that day, 0.06 at the task's own price), 8.7 GB copied; about 0.14 USD a month more storage for the four, approved"},
         "lineage_stewardship": { "scope": "sido" },
         "by_pnu_parcel_bake": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-19: one verification of 인천 (verify_sido 28, thread 6), which bakes nothing: a Gold sample held to the served packs and the live hostname, at most 0.10 USD (xlarge, about 28 minutes)" },
         "gold_parcel_marker_versions_build": { "scope": "partition", "max_cost_usd": 0.25, "approved": "owner 2026-12-22 (coordinator): the marker table's first fill, every 시도, at most 1.5 USD in all with what failed runs spent; 인천 (28) first, measured, then the other 시도 one at a time while the national estimate stays within it (thread 1). This table alone: no new version of gold.parcel_boundary, no fill of its current table, nothing downstream" },

@@ -6,7 +6,7 @@
     {
       "id": "parcel_tile_bake",
       "dagster_group": "gold",
-      "description": "The national parcel map tiles: the AWS tile lane bakes one archive per 시도 of gold.parcel_boundary whose rows moved, merges them, gates the merged archive and publishes it. Started when the Gold lane reports a change, and daily as the fallback.",
+      "description": "The national parcel map tiles: the AWS tile lane bakes one archive per 시도 of gold.parcel_boundary whose rows moved and makes again the squares of the map (one per z10 tile) those archives lie in, for the edition its numbers are of. Started when the Gold lane reports a change.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-parcel-boundary-to-parcel-tiles"
@@ -24,7 +24,7 @@
       "id": "parcel-tiles",
       "type": "serving_surface",
       "title": "필지 지도 타일",
-      "description": "필지 경계 발행 및 runtime 매니페스트로 제공한다. 첫 통합 매니페스트 세대는 2 이상이다.",
+      "description": "필지 경계를 시도마다 굽고, z10 타일 하나만 한 칸의 파일로 잘라 서빙 파일 map_parcels 에 적는다. 바뀐 필지가 닿는 칸만 다시 쓴다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [],

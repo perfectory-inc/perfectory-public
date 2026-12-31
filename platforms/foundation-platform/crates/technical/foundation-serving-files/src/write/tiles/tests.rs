@@ -26,6 +26,7 @@ const THERE: &str = "lands/99";
 const CUT: Squares = Squares {
     zoom: 2,
     most_tile_bytes: None,
+    edition_by: None,
 };
 
 /// The tiles of an archive: the lands in each, by the tile's key.
@@ -135,7 +136,7 @@ impl Lane {
     /// Makes the map of the two archives.
     async fn cut(&mut self, cut: Squares) -> anyhow::Result<Written> {
         let (held, baked) = (self.held(MAP).await, self.held(BAKED).await);
-        self.run().squares(&held, &baked, &both(), cut).await
+        self.run().squares(&held, &baked, &both(), &cut).await
     }
 
     /// The map's file of this name.
@@ -237,6 +238,39 @@ async fn a_day_that_changes_no_tile_leaves_the_map_its_name() {
 }
 
 #[tokio::test]
+async fn an_edition_waits_for_its_own_map() {
+    const NEXT: &str = "202701-8";
+    let mut lane = Lane::new().await;
+    let by_lands = || Squares {
+        edition_by: Some("gold.lands".to_owned()),
+        ..CUT
+    };
+    lane.bake(HERE, HERE_FIRST, 1).await;
+    lane.bake(THERE, THERE_FIRST, 1).await;
+    lane.cut(by_lands()).await.unwrap();
+
+    // The archives of the next edition are the same, read at its own version; its map is not made yet.
+    for (key, tiles) in [(HERE, HERE_FIRST), (THERE, THERE_FIRST)] {
+        let held = lane.run().held(NEXT, BAKED).await.unwrap();
+        let mut same = baked(key, &format!("{tiles:?}"), None);
+        same.built.tables = BTreeMap::from([("gold.lands".to_owned(), 2)]);
+        lane.run().baked(&held, &same).await.unwrap();
+    }
+    let early = lane.run().switch(NEXT, "gold.lands", 2).await;
+    let early = format!("{:#}", early.unwrap_err());
+    assert!(early.contains("map_lands/lands/98"), "{early}");
+
+    let (held, archives) = (
+        lane.run().held(NEXT, MAP).await.unwrap(),
+        lane.run().held(NEXT, BAKED).await.unwrap(),
+    );
+    let run = lane.run();
+    let made = run.squares(&held, &archives, &both(), &by_lands()).await;
+    assert_eq!(made.unwrap(), Written::default(), "no square is another");
+    assert!(lane.run().switch(NEXT, "gold.lands", 2).await.unwrap());
+}
+
+#[tokio::test]
 async fn an_archive_made_of_the_same_need_not_be_baked_again() {
     let mut lane = Lane::new().await;
     lane.bake(HERE, HERE_FIRST, 1).await;
@@ -267,13 +301,13 @@ async fn what_is_drawn_no_more_leaves_the_map_and_the_list() {
     assert_eq!(left.keys().collect::<Vec<_>>(), [HERE]);
     assert_eq!(left.list.facts()["lands"].built.len(), 1);
     let held = lane.held(MAP).await;
-    lane.run().squares(&held, &left, &one, CUT).await.unwrap();
+    lane.run().squares(&held, &left, &one, &CUT).await.unwrap();
 
     let mut other = Lane::new().await;
     other.bake(HERE, HERE_FIRST, 1).await;
     let (held, archives) = (other.held(MAP).await, other.held(BAKED).await);
     let run = other.run();
-    run.squares(&held, &archives, &one, CUT).await.unwrap();
+    run.squares(&held, &archives, &one, &CUT).await.unwrap();
     assert_eq!(told(&lane.held(MAP).await), told(&other.held(MAP).await));
 }
 
@@ -315,11 +349,11 @@ async fn of_two_runs_at_once_the_slow_one_does_not_undo_the_other() {
 
     // It would make the map of the archives of before, which is the map it found: it has nothing to put.
     let slow = lane.run();
-    slow.squares(&held, &archives, &both(), CUT).await.unwrap();
+    slow.squares(&held, &archives, &both(), &CUT).await.unwrap();
     assert_eq!(lane.held(MAP).await.name, last);
     // Had it something to put, the square the other run made is not its to replace.
     let one = BTreeSet::from([HERE.to_owned()]);
-    let refused = slow.squares(&held, &archives, &one, CUT).await;
+    let refused = slow.squares(&held, &archives, &one, &CUT).await;
     let refused = format!("{:#}", refused.unwrap_err());
     assert!(refused.contains("another run"), "{refused}");
     assert_eq!(lane.held(MAP).await.name, last);

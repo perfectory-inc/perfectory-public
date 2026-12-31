@@ -18,6 +18,7 @@ use pmtiles::{
     AsyncBackend, AsyncPmTilesReader, BackendResponse, Compression, PmTilesWriter, PmtError,
     PmtResult, TileCoord, TileId, TileType,
 };
+use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use tokio::task::spawn_blocking;
@@ -51,19 +52,31 @@ pub struct Baked {
     pub layer: String,
     /// How that is drawn.
     pub drawn: Layer,
-    /// Which of that layer's things: those of a 시도, say. The list has it under the key `<layer>/<region>`.
+    /// Which of that layer's things: those of a 시도, say. The list has it under their [`archive_key`].
     pub region: String,
     /// What the rows were built from.
     pub built: Built,
 }
 
-/// How a map is cut into squares.
-#[derive(Clone, Copy, Debug)]
+/// How a map is cut into squares, and by what its editions differ.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Squares {
     /// The zoom whose tiles they are; at 0 the map is one file.
     pub zoom: u8,
     /// The most bytes a tile may have; none where nothing is said.
+    #[serde(default)]
     pub most_tile_bytes: Option<u64>,
+    /// The table whose snapshot an edition of the map is made by. The map's list says which it is, so that an edition with
+    /// a map of another one is not [put in service](Writer::switch).
+    #[serde(default)]
+    pub edition_by: Option<String>,
+}
+
+/// The key of the archive of a layer's things of `region`.
+#[must_use]
+pub fn archive_key(layer: &str, region: &str) -> String {
+    format!("{layer}/{region}")
 }
 
 /// Some tiles of an archive that are the same bytes: their numbers, and where the bytes lie.
@@ -97,7 +110,7 @@ impl<S: Store> Writer<S> {
     /// No archive is given and the list has none made of the same; another run put one of this key meanwhile; or the
     /// store fails.
     pub async fn baked(&self, held: &Held, baked: &Baked) -> anyhow::Result<Written> {
-        let key = format!("{}/{}", baked.layer, baked.region);
+        let key = archive_key(&baked.layer, &baked.region);
         let there = held.list.file_at(&key);
         let mut written = Written::default();
         let line = if let Some(path) = &baked.archive {
@@ -137,7 +150,7 @@ impl<S: Store> Writer<S> {
         self.relist(held, &gone, |facts| {
             for (layer, fact) in &mut *facts {
                 fact.built
-                    .retain(|region, _| of.contains(&format!("{layer}/{region}")));
+                    .retain(|region, _| of.contains(&archive_key(layer, region)));
             }
             facts.retain(|_, fact| !fact.built.is_empty());
         })
@@ -156,7 +169,7 @@ impl<S: Store> Writer<S> {
         held: &Held,
         baked: &Held,
         of: &BTreeSet<String>,
-        cut: Squares,
+        cut: &Squares,
     ) -> anyhow::Result<Written> {
         ensure!(!of.is_empty(), "a map is made of something");
         let archives = of
@@ -166,31 +179,16 @@ impl<S: Store> Writer<S> {
                 line.with_context(|| format!("{key} is not baked yet"))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        // What the rows were built from is told in the list of the archives alone. Here it would give the map another
-        // name, and its customers all tiles anew, on days that changed none.
-        let layers: BTreeMap<String, Fact> = baked
-            .list
-            .facts()
-            .iter()
-            .filter(|(_, fact)| fact.layer.is_some())
-            .map(|(name, fact)| {
-                let (section, layer) = (fact.section.clone(), fact.layer.clone());
-                let built = BTreeMap::new();
-                let fact = Fact {
-                    section,
-                    built,
-                    layer,
-                };
-                (name.clone(), fact)
-            })
-            .collect();
+        let layers = layers_of(&baked.list, cut.edition_by.as_deref());
         let metadata = Arc::new(metadata(&layers));
 
         let held_in = archives
             .iter()
             .map(|line| self.tiles_of(&baked.dataset, line, usize::from(cut.zoom)));
-        let mut parts: BTreeMap<TileId, Vec<(&FileLine, Vec<Stored>)>> = BTreeMap::new();
-        for (archive, squares) in archives.iter().zip(try_join_all(held_in).await?) {
+        // An archive goes by its place in `archives`: a borrowed line in the stream below would keep its future from
+        // being `Send`.
+        let mut parts: BTreeMap<TileId, Vec<(usize, Vec<Stored>)>> = BTreeMap::new();
+        for (archive, squares) in try_join_all(held_in).await?.into_iter().enumerate() {
             for (square, tiles) in squares {
                 parts.entry(square).or_default().push((archive, tiles));
             }
@@ -201,11 +199,11 @@ impl<S: Store> Writer<S> {
         let mut anew = Vec::new();
         for (square, parts) in parts {
             let key = key_of(square);
-            let archives: Vec<_> = parts
-                .iter()
-                .map(|(archive, _)| (&archive.first_key, &archive.name.sha256))
+            let its = parts.iter().map(|(archive, _)| archives[*archive]);
+            let its: Vec<_> = its
+                .map(|line| (&line.first_key, &line.name.sha256))
                 .collect();
-            let made_of = json!([HOW, &*metadata, archives]).to_string();
+            let made_of = json!([HOW, &*metadata, its]).to_string();
             let made_of = format!("{:x}", Sha256::digest(made_of));
             if held.made_of(&key) == Some(made_of.as_str()) {
                 lines.remove(&key);
@@ -215,10 +213,11 @@ impl<S: Store> Writer<S> {
         }
         let made: Vec<(FileLine, bool)> = stream::iter(anew)
             .map(|(key, made_of, parts)| {
-                let metadata = Arc::clone(&metadata);
+                let (metadata, archives) = (Arc::clone(&metadata), &archives);
                 async move {
                     let shares = parts.into_iter().map(|(archive, tiles)| async move {
-                        let blocks = self.blocks(&baked.dataset, archive, &tiles).await?;
+                        let blocks = self.blocks(&baked.dataset, archives[archive], &tiles);
+                        let blocks = blocks.await?;
                         anyhow::Ok((tiles, blocks))
                     });
                     let shares = try_join_all(shares).await?;
@@ -381,6 +380,38 @@ fn line(key: &str, name: Name, bytes: u64, made_of: String) -> FileLine {
         tail_bytes: 0,
         made_of,
     }
+}
+
+/// The layers of a map made of the archives `baked` lists, as its own list tells them.
+///
+/// Of what the rows were built from only the snapshot of `edition_by` is told there too. The rest would give the map
+/// another name, and its customers all tiles anew, on days that changed none.
+fn layers_of(baked: &List, edition_by: Option<&str>) -> BTreeMap<String, Fact> {
+    let kept = |built: &Built| {
+        let register = edition_by?;
+        let at = *built.tables.get(register)?;
+        Some(Built {
+            tables: BTreeMap::from([(register.to_owned(), at)]),
+            ..Built::default()
+        })
+    };
+    let layers = baked
+        .facts()
+        .iter()
+        .filter(|(_, fact)| fact.layer.is_some());
+    layers
+        .map(|(name, fact)| {
+            let built = fact.built.iter();
+            let fact = Fact {
+                section: fact.section.clone(),
+                built: built
+                    .filter_map(|(region, built)| Some((region.clone(), kept(built)?)))
+                    .collect(),
+                layer: fact.layer.clone(),
+            };
+            (name.clone(), fact)
+        })
+        .collect()
 }
 
 /// What the format wants an archive of vector tiles to say of its layers.

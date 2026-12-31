@@ -11,23 +11,23 @@ use flate2::write::GzEncoder;
 use prost::Message as _;
 
 #[cfg(test)]
-pub(crate) mod tests;
+pub mod tests;
 
 /// A tile larger than this, stored or decompressed, is not something tippecanoe writes; refuse
 /// instead of allocating whatever a corrupt archive says.
-pub const MAX_TILE_BYTES: u64 = 512 << 20;
+const MAX_TILE_BYTES: u64 = 512 << 20;
 /// The extent a layer has when it names none (`vector_tile.proto`: `[default = 4096]`).
-pub const DEFAULT_EXTENT: u32 = 4096;
+const DEFAULT_EXTENT: u32 = 4096;
 
 /// A whole MVT tile (`vector_tile.proto` 2.1). Every field the spec declares is declared here, so
 /// decoding and encoding a tile loses nothing the spec names.
-#[derive(Clone, PartialEq, prost::Message)]
+#[derive(Clone, PartialEq, Eq, prost::Message)]
 pub struct Tile {
     #[prost(message, repeated, tag = "3")]
     pub layers: Vec<Layer>,
 }
 
-#[derive(Clone, PartialEq, prost::Message)]
+#[derive(Clone, PartialEq, Eq, prost::Message)]
 pub struct Layer {
     #[prost(string, tag = "1")]
     pub name: String,
@@ -45,7 +45,7 @@ pub struct Layer {
     pub version: Option<u32>,
 }
 
-#[derive(Clone, PartialEq, prost::Message)]
+#[derive(Clone, PartialEq, Eq, prost::Message)]
 pub struct Feature {
     #[prost(uint64, optional, tag = "1")]
     pub id: Option<u64>,
@@ -115,26 +115,24 @@ impl MergedLayer {
         let mut key_at = Vec::with_capacity(other.keys.len());
         for key in other.keys {
             let next = u32::try_from(self.layer.keys.len())?;
-            let at = match self.keys.get(&key) {
-                Some(at) => *at,
-                None => {
-                    self.keys.insert(key.clone(), next);
-                    self.layer.keys.push(key);
-                    next
-                }
+            let at = if let Some(at) = self.keys.get(&key) {
+                *at
+            } else {
+                self.keys.insert(key.clone(), next);
+                self.layer.keys.push(key);
+                next
             };
             key_at.push(at);
         }
         let mut value_at = Vec::with_capacity(other.values.len());
         for value in other.values {
             let next = u32::try_from(self.layer.values.len())?;
-            let at = match self.values.get(&value) {
-                Some(at) => *at,
-                None => {
-                    self.values.insert(value.clone(), next);
-                    self.layer.values.push(value);
-                    next
-                }
+            let at = if let Some(at) = self.values.get(&value) {
+                *at
+            } else {
+                self.values.insert(value.clone(), next);
+                self.layer.values.push(value);
+                next
             };
             value_at.push(at);
         }
@@ -171,12 +169,11 @@ pub fn merge_tiles(parts: &[Vec<u8>]) -> anyhow::Result<Vec<u8>> {
     for part in parts {
         let tile = Tile::decode(part.as_slice()).context("a tile is not MVT")?;
         for layer in tile.layers {
-            match at.get(&layer.name) {
-                Some(index) => layers[*index].append(layer)?,
-                None => {
-                    at.insert(layer.name.clone(), layers.len());
-                    layers.push(MergedLayer::first(layer)?);
-                }
+            if let Some(index) = at.get(&layer.name) {
+                layers[*index].append(layer)?;
+            } else {
+                at.insert(layer.name.clone(), layers.len());
+                layers.push(MergedLayer::first(layer)?);
             }
         }
     }

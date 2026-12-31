@@ -90,9 +90,8 @@ LANE_COMMANDS = {
     "close-public": {},
     # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
     "export-industrial-complex-gold-profiles": {},
-    # A tile step: a prefix's bake and the merge read the active release, the release writes
-    # its build, result and promotion, each one step at a time.
-    "run-tile-step": {"crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs": {"connect"}},
+    # A tile step reads its table through the catalog and writes the serving files: no database work.
+    "run-tile-step": {},
 }
 
 

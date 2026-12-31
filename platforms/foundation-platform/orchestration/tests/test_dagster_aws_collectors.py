@@ -1011,7 +1011,7 @@ class TheConditionStartsIt(unittest.TestCase):
         declaration = collect_lane.lakekeeper_declaration()
         for job_id, lane in lanes.items():
             if "tiles" in lane:
-                continue  # the four assets' own conditions (test_dagster_aws_tile_lane.py)
+                continue  # the three assets' own conditions (test_dagster_aws_tile_lane.py)
             for key in module.lane_keys(job_id, lane, declaration):
                 condition = graph.get(key).automation_condition
                 if lane.get("started_by") == collect_lane.HAND:

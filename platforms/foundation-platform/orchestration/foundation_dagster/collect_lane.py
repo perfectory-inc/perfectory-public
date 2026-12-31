@@ -1161,22 +1161,17 @@ def reader_environment(reader, refresh):
 
 
 def tile_environment(lane, credentials, refresh):
-    """What a lane reaches the tile derivatives bucket with: the pairs the vendor gives it there (a tile lane's both, the
-    reader alone of the lane that switches the edition, none of any other's) with the commands that renew them
-    (`refresh`: {tile role: command}), and the actor a tile lane records (contract collect.tile_lane_actor_id); the tile
-    address is the step's (tile_lane.step_environment)."""
+    """What a lane reaches the tile derivatives bucket with: the pairs the vendor gives it there (the reader alone of the
+    lane that switches the edition, none of any other's) with the commands that renew them (`refresh`: {tile role:
+    command})."""
     held = credentials.get("tile_derivatives")
     if not held:
-        if "tiles" in lane:
-            raise RunFailed("the vendor gave the tile lane no tile derivatives pair")
         return {}
     env = {env_name("R2_TILE_DERIVATIVES_ACCOUNT_ID"): credentials["account_id"],
            env_name("R2_TILE_DERIVATIVES_ENDPOINT"): endpoint(credentials),
            env_name("R2_TILE_DERIVATIVES_BUCKET"): held["bucket"],
            env_name("R2_TILE_DERIVATIVES_REGION"): "auto",
            env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT}
-    if "tiles" in lane:
-        env[f"{lane['env_prefix']}_OPERATOR_STAFF_ID"] = contract()["collect"]["tile_lane_actor_id"]
     for role, pair_name in TILE_ROLES.items():
         if (pair := held[pair_name]) is None:
             continue
@@ -1186,17 +1181,17 @@ def tile_environment(lane, credentials, refresh):
     return env
 
 
-# The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a tile release that holds
-# it records its fold.
+# The map edit gateway's writer token as a lane names it (contract collect.source_secrets): a tile lane that holds
+# it records which edits its map has in it.
 MAP_EDIT_WRITE_TOKEN = env_name("MAP_EDIT_WRITE_TOKEN")
 
 
 def work_environment(platform, lane):
-    """The work store for a lane with a place in it (contract collect.work_store.prefixes, a tile lane's
-    tiles.work_prefix): the S3 bucket in the account's Region, reached with its task role (infra/aws collect.tf)."""
+    """The work store for a lane with a place in it (contract collect.work_store.prefixes): the S3
+    bucket in the account's Region, reached with its task role (infra/aws collect.tf)."""
     store = platform["collect"]["work_store"]
     prefixes = [*lane["write_prefixes"], *lane.get("read_prefixes", [])]
-    if "tiles" not in lane and not any(prefix.startswith(tuple(store["prefixes"])) for prefix in prefixes):
+    if not any(prefix.startswith(tuple(store["prefixes"])) for prefix in prefixes):
         return {}
     return {env_name("WORK_BUCKET"): store["bucket"],
             env_name("WORK_REGION"): platform["region"]}

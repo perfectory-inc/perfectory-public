@@ -54,7 +54,7 @@ artifact, where a worker reads them with gh.
   (refetch.py), for a lane whose command reads that switch alone. `count_only` true asks a board's list alone, for a
   collector of posts: the run says how many it would read, reads none, and does not spend the day. An entry's `tables`
   are the tables of the lane its run builds, and no other of them. An entry's `bakes` true lets a by-PNU bake be started
-  whole, as a new generation that is published. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
+  whole, as a new generation that is published. An entry's `jobs` (a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
   bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again, and of the lane that
   switches the edition writes the first edition file or puts the edition before back in service (by_pnu_rollback.py:

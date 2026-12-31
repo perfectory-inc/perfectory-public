@@ -105,7 +105,7 @@ from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
 from foundation_dagster import source_read_checks  # noqa: E402
 from foundation_dagster import task_lane  # noqa: E402
-from foundation_dagster import tile_lane, tile_manifest  # noqa: E402
+from foundation_dagster import tile_lane  # noqa: E402
 from foundation_dagster import acceptance_gates  # noqa: E402
 from foundation_dagster.dagster_internals import (  # noqa: E402
     COMPLETED_ASSET_CHECK_EXECUTION_RECORD_STATUSES, DATA_VERSION_TAG, SYSTEM_METADATA_KEY_SOURCE_ASSET_OBSERVATION,
@@ -483,7 +483,7 @@ def step_retry_policy(platform):
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
     started by its inputs that writes no table of the catalog (a by-PNU bake and the profile export, which read it and
-    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its five (tile_lane.py)."""
+    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its three (tile_lane.py)."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
     if not collect_lane.started_by_inputs(lane):
@@ -1743,14 +1743,14 @@ def definitions():
     assets, sensors, jobs, checks, loads, steps, parted = [], [], [], [], {}, {}, {}
     for job_id, lane in sorted(lanes.items()):
         if job_id in tile_lane.tile_lanes(lanes):
-            # A tile lane is its five assets (tile_lane.py), not one lane asset.
+            # A tile lane is its three assets (tile_lane.py), not one lane asset.
             tile_assets, tile_sensor, tile_jobs, inputs_sensor = tile_lane.definitions(
                 job_id, lane, platform, job_list, CODE_CHANGED,
                 [table_key(table) for table in declaration["lanes"][job_id]["select"]], tile_hold(job_id, lane, platform))
             assets.extend(tile_assets)
             sensors.extend([tile_sensor, inputs_sensor])
             jobs.extend(tile_jobs)
-            merge, _, observe, bake = tile_jobs
+            merge, observe, bake = tile_jobs
             steps[job_id] = (observe, bake, merge)
             parted[job_id] = operator.methodcaller("get_dynamic_partitions", tile_lane.prefixes(job_id).name)
             continue
@@ -1806,5 +1806,4 @@ def definitions():
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), delivery,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),
-                             member_standing.definitions(platform), event_log_cleanup.definitions(platform),
-                             tile_manifest.definitions(lanes, platform, job_list))
+                             member_standing.definitions(platform), event_log_cleanup.definitions(platform))

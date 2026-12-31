@@ -2,7 +2,7 @@ use std::io::{Cursor, Write as _};
 
 use flate2::write::GzEncoder;
 use flate2::Compression as Level;
-use pmtiles::{Compression, PmTilesWriter, TileType};
+use pmtiles::{Compression, PmTilesWriter, TileCoord, TileType};
 
 use super::*;
 
@@ -82,7 +82,7 @@ fn ids_at(path: &Path, zoom: u8, layer: &str) -> anyhow::Result<(Vec<String>, u6
             id_property: "pnu",
             properties: &names,
         },
-        |_, id| {
+        |id| {
             ids.push(id.to_owned());
             Ok(())
         },
@@ -98,32 +98,6 @@ pub fn written(bytes: &[u8]) -> anyhow::Result<tempfile::NamedTempFile> {
 }
 
 #[test]
-fn tile_ids_follow_the_spec_hilbert_order_and_invert() -> anyhow::Result<()> {
-    // The spec's zoom-1 order: (0,0), (0,1), (1,1), (1,0).
-    assert_eq!(tile_id(0, 0, 0)?, 0);
-    assert_eq!(
-        [
-            tile_id(1, 0, 0)?,
-            tile_id(1, 0, 1)?,
-            tile_id(1, 1, 1)?,
-            tile_id(1, 1, 0)?
-        ],
-        [1, 2, 3, 4]
-    );
-    assert_eq!(tile_id(2, 0, 0)?, 5);
-    for (zoom, x, y) in [
-        (3, 5, 2),
-        (14, 9_001, 4_002),
-        (16, 65_535, 0),
-        (16, 1, 65_535),
-    ] {
-        assert_eq!(tile_zxy(tile_id(zoom, x, y)?)?, (zoom, x, y));
-    }
-    assert!(tile_id(1, 2, 0).is_err(), "x past the zoom");
-    Ok(())
-}
-
-#[test]
 fn a_zoom_range_starts_after_every_lower_zoom() {
     assert_eq!(zoom_range(0), (0, 1));
     assert_eq!(zoom_range(1), (1, 5));
@@ -132,37 +106,22 @@ fn a_zoom_range_starts_after_every_lower_zoom() {
 }
 
 #[test]
-fn a_tile_is_found_by_id_or_reported_absent_from_a_file_and_from_seekable_bytes(
-) -> anyhow::Result<()> {
-    let bytes = archive(
+fn a_tile_is_found_by_id_or_reported_absent() -> anyhow::Result<()> {
+    let file = written(&archive(
         1,
         2,
         &[
             (1, tile("parcel", &["99999-low"])),
-            (5, tile("parcel", &["99999-a"])),
             (6, tile("parcel", &["99999-b"])),
             (20, tile("parcel", &["99999-c"])),
         ],
-    );
-    let file = written(&bytes)?;
-    let local = open(file.path())?;
-    let remote = open_seekable(Cursor::new(bytes))?;
-    for found in [super::tile(&local, 6)?, super::tile(&remote, 6)?] {
-        let found = found.context("tile 6")?;
-        assert_eq!(Tile::decode(found.as_ref())?.layers[0].features.len(), 1);
-    }
-    assert_eq!(
-        stored(&local, 6)?.map(|bytes| bytes.to_vec()),
-        Some(tile("parcel", &["99999-b"])),
-        "stored bytes are the tile as written"
-    );
+    ))?;
+    let archive = open(file.path())?;
+    let found = super::tile(&archive, 6)?.context("tile 6")?;
+    assert_eq!(Tile::decode(found.as_ref())?.layers[0].features.len(), 1);
     for id in [7, 0, 21] {
         assert!(
-            super::tile(&local, id)?.is_none(),
-            "no entry covers tile {id}"
-        );
-        assert!(
-            super::tile(&remote, id)?.is_none(),
+            super::tile(&archive, id)?.is_none(),
             "no entry covers tile {id}"
         );
     }
@@ -249,12 +208,4 @@ fn a_tile_that_is_not_gzip_or_runs_past_the_file_is_refused() -> anyhow::Result<
     let cut = written(&bytes)?;
     assert!(ids_at(cut.path(), 1, "parcel").is_err());
     Ok(())
-}
-
-/// The stored bytes of the tile with this id, still in the archive's tile compression, or `None`.
-pub fn stored<B: SyncBackend + Send + Sync>(
-    archive: &Archive<B>,
-    id: u64,
-) -> anyhow::Result<Option<Bytes>> {
-    Ok(archive.get_tile(TileId::new(id)?)?)
 }
