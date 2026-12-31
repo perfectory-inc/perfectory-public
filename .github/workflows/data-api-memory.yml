@@ -1,0 +1,34 @@
+# Where the data API's memory stops and how small a task answers as quickly, and what each of its statements costs, on
+# synthetic files of the nation's size. This branch is not landed.
+name: data-api-memory
+on:
+  push:
+    branches: [w/t1-data-api-memory]
+permissions:
+  contents: read
+concurrency:
+  group: data-api-memory
+  cancel-in-progress: true
+jobs:
+  hold:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The small files say in minutes whether the whole of it runs.
+          - { size: 1024, share: "0.02" }
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 50
+      - run: bash measure/data-api/edge.sh "$RUNNER_TEMP/edge"
+      - run: python3 -m pip install --quiet --break-system-packages duckdb==2.0.0
+      - run: python3 measure/data-api/nation.py "$RUNNER_TEMP/nation" ${{ matrix.share }}
+      - if: matrix.size == 4096 || matrix.size == 1024
+        run: python3 measure/data-api/statements.py "$RUNNER_TEMP/nation"
+      - run: python3 measure/data-api/memory.py "$RUNNER_TEMP/nation" "$RUNNER_TEMP/edge" ${{ matrix.size }} 6
+      - if: failure()
+        run: for name in api engine edge; do echo "=== $name"; docker logs --tail 30 "$name" 2>&1 | cut -c1-500; done

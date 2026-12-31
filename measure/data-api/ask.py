@@ -22,6 +22,8 @@ EACH = int(sys.argv[3]) if len(sys.argv) > 3 else 60
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 API, ENGINE, TASK, KEY = 8080, 7700, 9990, "synthetic-synthetic-synthetic"
+# What the containers run under and the memory the task says it has (memory.py sets both).
+SLICE, TASK_MIB = "system.slice", 4096
 rng = random.Random(7)
 
 
@@ -30,15 +32,15 @@ def run(*args):
 
 
 def group(container, name):
-    of = pathlib.Path(f"/sys/fs/cgroup/system.slice/docker-{run('docker', 'inspect', '--format', '{{.Id}}', container)}.scope") / name
+    of = pathlib.Path(f"/sys/fs/cgroup/{SLICE}/docker-{run('docker', 'inspect', '--format', '{{.Id}}', container)}.scope") / name
     return dict(line.split() for line in of.read_text().splitlines())
 
 
 class Task(http.server.BaseHTTPRequestHandler):
-    """The task's size as the ECS agent tells it: half a vCPU and 4 GiB."""
+    """The task's size as the ECS agent tells it: half a vCPU and its memory."""
 
     def do_GET(self):
-        body = json.dumps({"Limits": {"CPU": 0.5, "Memory": 4096}} if self.path == "/task" else {}).encode()
+        body = json.dumps({"Limits": {"CPU": 0.5, "Memory": TASK_MIB}} if self.path == "/task" else {}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -116,22 +118,35 @@ def stand(asked, others, each):
         leave("register-masters/by-pnu", pnu, {"register_masters": {"records": [{"plot_area_m2": "1600.00"}]}})
 
 
-def start(leaves, complexes, parcels):
+def images():
     newest = run("python3", str(ROOT / "scripts/deploy/aws-release-images.py"), "--newest")
-    images = {line.split()[0]: line.split()[-1] for line in newest.splitlines() if "arm64" in line}
-    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", TASK), Task).serve_forever, daemon=True).start()
-    run("docker", "run", "--detach", "--name", "engine", "--network", "host", "--cpuset-cpus", "1-3", "--env", "MEILI_ENV=production", "--env", "MEILI_NO_ANALYTICS=true",
-        "--env", f"MEILI_HTTP_ADDR=127.0.0.1:{ENGINE}", "--env", f"MEILI_MASTER_KEY={KEY}", next(digest for name, digest in images.items() if "meilisearch" in name))
-    for _ in range(60):
+    return {line.split()[0]: line.split()[-1] for line in newest.splitlines() if "arm64" in line}
+
+
+def answers(url, what):
+    """Waits until `url` answers 200."""
+    for _ in range(120):
         try:
-            if engine("/health")["status"] == "available":
-                break
+            if urllib.request.urlopen(url, timeout=3).status == 200:
+                return
         except OSError:
             time.sleep(1)
+    raise SystemExit(f"{what} does not answer")
+
+
+def engine_up(image, *more):
+    """The search engine on a data directory it keeps."""
+    kept = NATION / "names"
+    kept.mkdir(exist_ok=True)
+    run("docker", "run", "--detach", "--name", "engine", "--network", "host", *more, "--volume", f"{kept}:/meili_data", "--env", "MEILI_ENV=production", "--env", "MEILI_NO_ANALYTICS=true",
+        "--env", f"MEILI_HTTP_ADDR=127.0.0.1:{ENGINE}", "--env", f"MEILI_MASTER_KEY={KEY}", image)
+    answers(f"http://127.0.0.1:{ENGINE}/health", "the search engine")
+
+
+def index(documents):
     contract = json.loads((ROOT / "platforms/foundation-platform/config/search-index.contract.json").read_text())
     engine("/indexes", json.dumps({"uid": contract["index"], "primaryKey": contract["primary_key"]}).encode(), "POST")
     engine(f"/indexes/{contract['index']}/settings", json.dumps(contract["settings"]).encode(), "PATCH")
-    documents = names(leaves, complexes, parcels)
     for at in range(0, len(documents), 100_000):
         body = "\n".join(json.dumps(document, ensure_ascii=False) for document in documents[at : at + 100_000]).encode()
         last = engine(f"/indexes/{contract['index']}/documents", body, "POST", "application/x-ndjson")["taskUid"]
@@ -142,17 +157,16 @@ def start(leaves, complexes, parcels):
     print(f"{len(documents):,} names", flush=True)
     (NATION / "search.key").write_text(KEY)
     (NATION / "said-names.json").write_text(json.dumps({"names": {}}))
+
+
+def api_up(image, *more, **settings):
+    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", TASK), Task).serve_forever, daemon=True).start()
     run("sudo", "chmod", "-R", "a+rwX", str(NATION))
     settings = {"FOUNDATION_PLATFORM_DATA_API_LISTEN": f"127.0.0.1:{API}", "FOUNDATION_PLATFORM_DATA_API_SEARCH_URL": f"http://127.0.0.1:{ENGINE}", "FOUNDATION_PLATFORM_DATA_API_SERVING_DIR": "/srv/data-api",
-                "FOUNDATION_PLATFORM_DATA_API_RELEASE": "bench", "FOUNDATION_PLATFORM_DATA_API_DOCUMENTS_URL": "https://edge.bench.test", "ECS_CONTAINER_METADATA_URI_V4": f"http://127.0.0.1:{TASK}"}
-    run("docker", "run", "--detach", "--name", "api", "--network", "host", "--cpuset-cpus", "0", "--volume", f"{NATION}:/srv/data-api", "--volume", f"{BUNDLE}:{BUNDLE}:ro",
-        *(word for key, value in settings.items() for word in ("--env", f"{key}={value}")), images["code-location"], "foundation-data-api")
-    for _ in range(120):
-        try:
-            if urllib.request.urlopen(f"http://127.0.0.1:{API}/v1/regions", timeout=3).status == 200:
-                break
-        except OSError:
-            time.sleep(1)
+                "FOUNDATION_PLATFORM_DATA_API_RELEASE": "bench", "FOUNDATION_PLATFORM_DATA_API_DOCUMENTS_URL": "https://edge.bench.test", "ECS_CONTAINER_METADATA_URI_V4": f"http://127.0.0.1:{TASK}", **settings}
+    run("docker", "run", "--detach", "--name", "api", "--network", "host", *more, "--volume", f"{NATION}:/srv/data-api", "--volume", f"{BUNDLE}:{BUNDLE}:ro",
+        *(word for key, value in settings.items() for word in ("--env", f"{key}={value}")), image, "foundation-data-api")
+    answers(f"http://127.0.0.1:{API}/v1/regions", "the data API")
     print(subprocess.run(["docker", "logs", "api"], check=False, capture_output=True, text=True).stdout[-1500:], flush=True)
 
 
@@ -179,7 +193,8 @@ def questions(leaves, complexes, parcels, ended, sites):
         "/v1/places/{id}/nearby 거리 정함": [f"/v1/places/{p['place_id']}/nearby?store_reach_m={rng.randint(200, 3000)}" for p in some(parcels)],
         **{f"/v1/places/{{id}}/building-sites {name}": [f"/v1/places/{p['place_id']}/building-sites" for p in held] for name, held in sites.items()},
         "/v1/industries": ["/v1/industries"] * EACH,
-        "/v1/industries/regions 시·군·구": [f"/v1/industries/regions?level=sigungu&under={leaf['code'][:2]}" for leaf in some(leaves)],
+        "/v1/industries/regions 시·군·구": ["/v1/industries/regions?level=sigungu"] * len(some(leaves)),
+        "/v1/industries/regions 읍·면·동": [f"/v1/industries/regions?level=dong&under={leaf['code'][:5]}" for leaf in some(leaves)],
         "/v1/factories/points (전국 점)": ["/v1/factories/points"] * min(EACH, 20),
         "/v1/search 이름 두 글자": [f"/v1/search?q={q(''.join(rng.choices('가나다라마바사아자차카타파하', k=2)))}" for _ in range(EACH)],
         "/v1/search 회사 이름": [f"/v1/search?q={q(''.join(rng.choices('가나다라마바사아자차카타파하', k=3)) + '금속')}&lat=36.1&lon=127.5" for _ in range(EACH)],
@@ -208,7 +223,10 @@ def main():
     for at, (name, others, some) in enumerate((("땅 하나", 0, EACH + 5), ("땅 넷", 3, EACH + 5), ("땅 예순하나", 60, 25))):
         sites[name] = parcels[at * 100 : at * 100 + some]
         stand(sites[name], others, read("shape")["each"])
-    start(leaves, complexes, parcels)
+    held = images()
+    engine_up(next(digest for name, digest in held.items() if "meilisearch" in name), "--cpuset-cpus", "1-3")
+    index(names(leaves, complexes, parcels))
+    api_up(held["code-location"], "--cpuset-cpus", "0")
     kept = http.client.HTTPConnection("127.0.0.1", API, timeout=30)
 
     def ask(path):
