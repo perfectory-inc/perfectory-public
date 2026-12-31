@@ -150,8 +150,8 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
             self.assertNotIn(lane, stack)
 
     def test_the_state_prefix_is_generated_from_the_lane_s_id(self) -> None:
-        vendor = body("local.vendor_lanes")
-        self.assertIn("local.collect.state_prefix", references(vendor))
+        self.assertIn("local.collect.state_prefix", references(body("local.lane_writes")))
+        self.assertIn("local.lane_writes[id]", " ".join(body("local.vendor_lanes").split()))
         for name, lane in lanes().items():
             for prefix in lane["write_prefixes"]:
                 self.assertFalse(prefix.startswith(aws_stack.contract()["collect"]["state_prefix"]),

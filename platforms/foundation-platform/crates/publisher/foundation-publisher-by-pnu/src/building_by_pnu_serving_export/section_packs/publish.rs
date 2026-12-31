@@ -37,8 +37,7 @@ use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest, StoredMani
 use crate::by_pnu_serving_manifest_publish::{self as manifest_publish, gold_table};
 use crate::by_pnu_serving_patch_export::{read_key_list, read_pnu_list};
 use crate::by_pnu_serving_pins::{self as pins, SnapshotPins};
-use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use crate::r2_layout::by_pnu_packs;
 use foundation_shared_kernel::settings;
 
@@ -50,7 +49,7 @@ const INSTALLED_RELEASE: &str = "/opt/foundation-platform/current";
 #[derive(Clone, Debug)]
 pub struct PublishConfig {
     pub lane: ByPnuLane,
-    pub output: ProfileStoreConfig,
+    pub output: ServingStoreConfig,
     /// The export summaries; none for a reflect, which writes no pack.
     pub summary_dir: Option<PathBuf>,
     pub expected_gold_snapshot: String,
@@ -113,12 +112,7 @@ impl PublishConfig {
         };
         Ok(Self {
             lane,
-            output: ProfileStoreConfig::parse(
-                env("OUTPUT_STORAGE_DRIVER")?
-                    .unwrap_or_else(|| "local".to_owned())
-                    .as_str(),
-                local_root(env("OUTPUT_ROOT")?),
-            )?,
+            output: ServingStoreConfig::from_env(lane)?,
             summary_dir: env("PACK_SUMMARY_DIR")?.map(PathBuf::from),
             expected_gold_snapshot: required("EXPECTED_GOLD_ICEBERG_SNAPSHOT_ID")?,
             gold_record_count: None,
@@ -207,7 +201,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     let mut config = PublishConfig::from_env(lane)?;
     config.gold_record_count =
         Some(sample::gold_record_count(lane, &config.expected_gold_snapshot).await?);
-    let store = ByPnuServingStore::open(lane, &config.output)?;
+    let store = ByPnuServingStore::open(lane, &config.output).await?;
     config.numbers = config.read_numbers(&store).await?;
     config.editions = config.read_editions().await?;
     let gateway = format!("https://{}", lane.worker_hostname()?);

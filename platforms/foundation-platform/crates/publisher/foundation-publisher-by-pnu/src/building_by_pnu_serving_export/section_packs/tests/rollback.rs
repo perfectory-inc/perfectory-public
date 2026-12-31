@@ -28,8 +28,7 @@ use crate::by_pnu_serving_manifest_publish::{
 };
 use crate::by_pnu_serving_patch_export::PatchTarget;
 use crate::by_pnu_serving_state::read_state;
-use crate::by_pnu_serving_store::ByPnuServingStore;
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use crate::r2_layout::by_pnu;
 
 /// A number a parcel of the dong has left behind: no document of its own.
@@ -546,7 +545,7 @@ async fn a_generation_replaced_with_a_patch_on_it_rolls_back_to_both() -> anyhow
 /// The parcel lane over a local store, serving objects alone until its first generation.
 struct Parcel {
     dirs: Work,
-    output: ProfileStoreConfig,
+    output: ServingStoreConfig,
     store: ByPnuServingStore,
     gateway: MockServer,
 }
@@ -565,10 +564,10 @@ impl Parcel {
         };
         std::fs::create_dir_all(&dirs.root)?;
         std::fs::create_dir_all(&dirs.work)?;
-        let output = ProfileStoreConfig::Local {
+        let output = ServingStoreConfig::Local {
             root: dirs.root.clone(),
         };
-        let store = ByPnuServingStore::open(lane, &output)?;
+        let store = ByPnuServingStore::local(lane, &dirs.root)?;
         // The manifest the packs took over from: objects alone.
         let objects = ServingManifest {
             schema_version: 2,

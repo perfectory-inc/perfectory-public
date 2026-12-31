@@ -149,7 +149,8 @@ resource "aws_ecs_task_definition" "task_lane" {
 # The task's own role (W123m, a security review of #1935/#1950: the task ran as the lane's role, whose files step may
 # start tasks and pass roles): what the task's command asks AWS, and nothing more. It asks the lane's vend alias for
 # the lane's R2 keys (the vendor scopes them to the lane's write_prefixes) and renews them through it, and reads the
-# database role's secret and the lane's source keys (collect_lane.collect with task=True). The source slots' own
+# database role's secret and the lane's source keys (collect_lane.collect with task=True), and reaches the lane's places
+# in the work store (collect.tf lane_work). The source slots' own
 # policies admit it beside the lane's role (collect.tf). Its log is the execution role's; it starts, tags, watches and
 # passes nothing (orchestration/tests/test_task_lane.py refuses ecs: and iam: here).
 resource "aws_iam_role" "task_lane" {
@@ -161,7 +162,8 @@ resource "aws_iam_role" "task_lane" {
 }
 
 data "aws_iam_policy_document" "task_lane" {
-  for_each = local.task_lanes
+  for_each                = local.task_lanes
+  source_policy_documents = [data.aws_iam_policy_document.lane_work[each.key].json]
   statement {
     sid       = "AskTheVendorForThisLane"
     actions   = ["lambda:InvokeFunction"]

@@ -82,6 +82,7 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
 use foundation_publisher_core::by_pnu_gateway_contract;
 mod by_pnu_bake_lane;
+mod edge_copy;
 mod factory_points_sync;
 mod gold_documents_check;
 mod gold_versions_change_set;

@@ -1,18 +1,26 @@
-//! What a prefix keeps on R2 beside its archive, and under which names: the cache's
+//! Where a prefix keeps its archive and what is beside it, and under which names: the cache's
 //! keys, the id file and the gate the merge reads, and the served summary of the prefix's rows at its
 //! snapshot. This file, the recipe's and the handoffs' (`foundation-outbox-publisher`) are the tile
 //! lanes' prefix shape: their digest is the prefixes' Dagster code version
 //! (`tile_lane.PARTITION_SHAPE`), so a release that changes either re-materializes every prefix, and
 //! none is left under a name or a summary the merge no longer reads.
 
+use foundation_outbox::object_storage::WorkStoreSettings;
+
 use super::*;
+
+/// The store of the prefixes' archives and what is kept beside each: the work store, in the Region the merge
+/// reads them back in. What it merges and what is released are on R2, where the tiles are read.
+pub(super) async fn pieces() -> anyhow::Result<R2ObjectStorage> {
+    Ok(R2ObjectStorage::work_store(&WorkStoreSettings::from_env()?).await?)
+}
 
 /// The suffix of a prefix's served id hashes beside its archive.
 pub(super) const IDS: &str = ".ids";
 /// The suffix of a prefix's own gate beside its archive.
 pub(super) const GATE: &str = ".gate.json";
 
-/// The R2 root of a unit's cached prefix archives and merged archives. Never
+/// The root of a unit's cached prefix archives and merged archives. Never
 /// served: the Worker reads only release keys.
 pub(super) const CACHE_ROOT: &str = "tiles";
 

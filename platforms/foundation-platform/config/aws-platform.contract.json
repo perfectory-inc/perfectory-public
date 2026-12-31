@@ -975,6 +975,21 @@
       "bucket": "perfectory-platform-work-091109217099",
       "expire_days": 7,
       "abort_incomplete_multipart_days": 1,
+      "prefixes": [
+        "work/",
+        "serving/parcels/",
+        "serving/buildings/",
+        "serving/unit-prices/",
+        "serving/parcel-edition.json",
+        "serving/closed.json",
+        "control/by-pnu-gate-sample/"
+      ],
+      "prefixes_reason": "What a lane's write_prefixes and read_prefixes name here and not on R2; a tile lane's own is its tiles.work_prefix. Its run role reaches them (infra/aws collect.tf), the credential vendor's pair does not, and collect_lane names the store to it. The by-PNU documents and the tile pieces came here because an upload to R2 is internet egress and every national bake writes them whole, while the doors that read them are in this Region.",
+      "copied_to_r2": [
+        "serving/parcel-edition.json",
+        "serving/closed.json"
+      ],
+      "copied_to_r2_reason": "The two files every door reads whole. The tiles and the public files are served at Cloudflare, whose Workers read R2: the lane that writes one keeps a copy there (edge_copy.rs), so its pair still reaches it.",
       "expiring_prefix": "work/",
       "expiring_prefix_reason": "The lifecycle expires the handoffs alone (infra/aws work.tf): an object outside work/ is kept until its writer deletes it, as the data API's copy a lane leaves for the task's every start (data_api.copy_prefix). An upload a killed task never completed is aborted everywhere in the bucket.",
       "reason": "W140 (coordinator 2026-12-11, option B, owner approval for the bucket): the handoffs a run passes from one step to the next (a Silver export's parts to its commit) live in this S3 bucket in the account's Region, not in R2. Every byte an AWS task writes to R2 is internet egress (0.126 USD/GB in Seoul): Cloudflare R2 analytics 2026-12-01..11 measured 373 GB of work/ handoffs written to the lakehouse bucket and read back by the same runs. Here they reach S3 through the VPC's gateway endpoint (free, no NAT) and cost only storage while they wait. A lane names a work/<source>/ prefix in its write_prefixes or read_prefixes (a Silver refresh lane's are generated from its source contract's silver_refresh handoff and roles, collect-lane-prefixes.v1.json, SSOT 35); its run role gets that prefix of this bucket (infra/aws collect.tf) and collect_lane gives it FOUNDATION_PLATFORM_WORK_BUCKET and FOUNDATION_PLATFORM_WORK_REGION. expire_days: a handoff matters until its commit and its run's retries end (Dagster's run retries and the next day's run), a week covers both and bounds what a lost run leaves; abort_incomplete_multipart_days: S3's standard clean-up of uploads a killed task never completed. One handoff place for every lane (W138's silver_refresh DuckDB refactor uses it too)."
@@ -1330,9 +1345,10 @@
         "tiles": {
           "unit": "parcels",
           "max_cost_usd": 0.5,
-          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 2 h 11 min of the 4 vCPU task and the small one that waits for it. The largest 시도 is about 12% of the parcels, about 45 minutes; the longest merge took 36 (2026-12-16). A run cut there publishes nothing (the map keeps its release) and a prefix that ended is not baked again (its archive is on R2 under its rows and recipe).",
-          "r2_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"],
-          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
+          "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 2 h 11 min of the 4 vCPU task and the small one that waits for it. The largest 시도 is about 12% of the parcels, about 45 minutes; the longest merge took 36 (2026-12-16). A run cut there publishes nothing (the map keeps its release) and a prefix that ended is not baked again (its archive is in the work store under its rows and recipe).",
+          "work_prefix": "tiles/parcels/partitions/",
+          "r2_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/merged/"],
+          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and what it merged (lakehouse_tile_bake_cache.rs CACHE_ROOT/<unit>/merged/). No other unit's release is in reach.",
           "retry": {"every": "6 hours"},
           "retry_reason": "After a failed bake or merge, asked again every six hours: a parcel bake is the lane's largest task, so a failure that comes back is not met sooner. Its inputs are observed once the served table it reads was materialized (the sensor parcel_tile_bake_inputs), and a 시도 whose version did not move starts nothing."
         }
@@ -1649,11 +1665,12 @@
           "unit": "admin",
           "max_cost_usd": 0.1,
           "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 49 minutes for a few thousand polygons. A run cut there publishes nothing.",
+          "work_prefix": "tiles/admin/partitions/",
           "r2_prefixes": [
             "gold/vector-tiles/releases/admin-",
-            "tiles/admin/"
+            "tiles/admin/merged/"
           ],
-          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
+          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and what it merged (lakehouse_tile_bake_cache.rs CACHE_ROOT/<unit>/merged/). No other unit's release is in reach.",
           "retry": {"every": "hour"},
           "retry_reason": "After a failed bake or merge, asked again within the hour, so an edit is on the map within the hour as the host's hourly fold did. Its inputs are observed once the admin versions it reads were materialized (an edit reaches the ledger within minutes and the versions build eagerly after it), and an unchanged fingerprint starts nothing."
         }
@@ -1695,11 +1712,12 @@
           "unit": "complex",
           "max_cost_usd": 0.1,
           "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 49 minutes for about 1,400 polygons. A run cut there publishes nothing.",
+          "work_prefix": "tiles/complex/partitions/",
           "r2_prefixes": [
             "gold/vector-tiles/releases/complex-",
-            "tiles/complex/"
+            "tiles/complex/merged/"
           ],
-          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
+          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and what it merged (lakehouse_tile_bake_cache.rs CACHE_ROOT/<unit>/merged/). No other unit's release is in reach.",
           "retry": {"every": "hour"},
           "retry_reason": "After a failed bake or merge, asked again within the hour, so an edit is on the map within the hour as the host's hourly fold did. Its inputs are observed once the versions it reads were materialized, and an unchanged fingerprint starts nothing."
         }
@@ -1820,11 +1838,12 @@
           "unit": "zoning",
           "max_cost_usd": 0.3,
           "max_cost_reason": "One run's most cost (its ceiling on time, collect_lane.run_tags), in the approved plan and after it (coordinator 2026-12-23: no run without a ceiling): about 1 h 19 min; the longest layer took 11 minutes baked whole (2026-12-11) and the longest merge 11. A run cut there publishes nothing and a layer that ended is not baked again.",
+          "work_prefix": "tiles/zoning/partitions/",
           "r2_prefixes": [
             "gold/vector-tiles/releases/zoning-",
-            "tiles/zoning/"
+            "tiles/zoning/merged/"
           ],
-          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and its prefix cache (lakehouse_tile_bake_assets.rs CACHE_ROOT/<unit>/). No other unit's release is in reach.",
+          "r2_prefixes_reason": "What its runs may touch on the tile derivatives bucket, the vendor's short pairs scoped to them: its unit's releases (catalog-domain static_release_pmtiles_object_key, <root>/<unit>-<release id>.pmtiles) and what it merged (lakehouse_tile_bake_cache.rs CACHE_ROOT/<unit>/merged/). No other unit's release is in reach.",
           "retry": {"every": "day"},
           "retry_reason": "After a failed bake or merge, asked again the next day: the zones change with a monthly edition the Silver lane loads. Its inputs are observed once that lane materialized them, and a layer whose version did not move starts nothing."
         }
@@ -1976,8 +1995,6 @@
         "secrets": [],
         "environment": {
           "LANE": "parcel",
-          "COPY_STORE": "@config/aws-platform.contract.json#/collect/work_store/bucket",
-          "COPY_REGION": "@config/aws-platform.contract.json#/region",
           "COPY_PREFIX": "@config/aws-platform.contract.json#/data_api/copy_prefix",
           "DATA_API": "@config/aws-platform.contract.json#/data_api/internal/name",
           "DATA_API_DOMAIN": "@config/aws-platform.contract.json#/dagster/namespace",

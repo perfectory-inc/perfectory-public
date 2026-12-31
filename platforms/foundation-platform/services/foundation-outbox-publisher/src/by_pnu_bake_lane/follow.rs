@@ -24,51 +24,6 @@ pub(super) struct Follows {
     pub(super) inputs: Vec<String>,
 }
 
-/// The lakehouse key pair the followed lane's served state is read with: the run's reader, given to
-/// that read-only step as the store's keys. The lane's writer is scoped to its own serving folders,
-/// and its reader to its read prefixes, which name the followed lane's by-pnu folder
-/// (config/aws-platform.contract.json). Nothing when the run has no reader (a host or a local run):
-/// the step then reads with the keys the run has.
-///
-/// # Errors
-/// A reader that lacks a part the writer has (a session token, a credential process): the step
-/// would mix the two pairs.
-pub(super) fn reader_as_store_keys() -> anyhow::Result<Vec<(String, std::ffi::OsString)>> {
-    const PAIRS: [(&str, &str); 4] = [
-        (
-            foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_ACCESS_KEY_ID,
-            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_ACCESS_KEY_ID,
-        ),
-        (
-            foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SECRET_ACCESS_KEY,
-            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SECRET_ACCESS_KEY,
-        ),
-        (
-            foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_SESSION_TOKEN,
-            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_SESSION_TOKEN,
-        ),
-        (
-            foundation_shared_kernel::settings::names::LAKEHOUSE_WRITER_CREDENTIAL_PROCESS,
-            foundation_shared_kernel::settings::names::LAKEHOUSE_READER_CREDENTIAL_PROCESS,
-        ),
-    ];
-    if std::env::var_os(PAIRS[0].1).is_none() {
-        return Ok(Vec::new());
-    }
-    let mut keys = Vec::new();
-    for (writer, reader) in PAIRS {
-        match std::env::var_os(reader) {
-            Some(value) => keys.push((writer.to_owned(), value)),
-            None => ensure!(
-                std::env::var_os(writer).is_none(),
-                "the run's reader has no {reader} but its writer has {writer}: the followed lane's \
-                 state would be read with a mixed key pair"
-            ),
-        }
-    }
-    Ok(keys)
-}
-
 /// What `lane` follows: the lane baking the Gold its own Gold's `pins_from` names; `None` for a lane
 /// whose Gold pins nothing to another's.
 ///

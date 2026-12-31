@@ -9,8 +9,7 @@ use super::super::super::parse_max_concurrency;
 use super::{BakeConfig, DongProgress, DEFAULT_MAX_CONCURRENCY};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_patch_export as patch_export;
-use crate::by_pnu_serving_store::local_root;
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::ServingStoreConfig;
 
 impl BakeConfig {
     pub(super) fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
@@ -90,12 +89,7 @@ impl BakeConfig {
         }
         Ok(Self {
             lane,
-            output: ProfileStoreConfig::parse(
-                env("OUTPUT_STORAGE_DRIVER")?
-                    .unwrap_or_else(|| "local".to_owned())
-                    .as_str(),
-                local_root(env("OUTPUT_ROOT")?),
-            )?,
+            output: ServingStoreConfig::from_env(lane)?,
             generation,
             sections,
             patch,

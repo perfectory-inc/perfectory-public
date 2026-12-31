@@ -1,6 +1,6 @@
 //! Which generations a by-PNU serving lane's bucket holds objects in.
 //!
-//! A directory exists in R2 only while an object sits under it, so one delimited listing of the
+//! A directory exists in a bucket only while an object sits under it, so one delimited listing of the
 //! lane root names every generation anything was written to — including one an earlier bake left
 //! half written and never published: the hand-kept server script before 2026-10, or a scheduled
 //! run whose state root was wiped. The scheduled bake (`scripts/ops/by-pnu-serving-bake.sh`)
@@ -117,7 +117,7 @@ pub fn in_directory(local_root: &Path, lane: ByPnuLane) -> anyhow::Result<BTreeS
     for entry in entries {
         let entry = entry.with_context(|| format!("failed to list {}", directory.display()))?;
         let path = entry.path();
-        // R2 has no empty directories; an empty local one is not a generation either.
+        // A bucket has no empty directories; an empty local one is not a generation either.
         if !path.is_dir()
             || std::fs::read_dir(&path)
                 .with_context(|| format!("failed to list {}", path.display()))?

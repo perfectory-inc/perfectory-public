@@ -213,6 +213,8 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
         self.assertIn(f'pub const STATIC_RELEASE_OBJECT_ROOT: &str = "{self.collect_lane.TILE_RELEASE_ROOT}";', domain)
         self.assertIn('format!("{}-{release_id}", unit_key.trim())', domain)
         self.assertIn('const CACHE_ROOT: &str = "tiles";', cache)
+        self.assertIn('&format!("partitions/{prefix}/', cache)
+        self.assertIn('&format!("merged/', cache)
         edited = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))[
             "map_edit_gateway"]["units"]
         for job_id, lane in CONTRACT["collect"]["lanes"].items():
@@ -220,7 +222,8 @@ class ItsKeysAndSettingsAreDerivedNeverPlaced(unittest.TestCase):
                 unit = lane["tiles"]["unit"]
                 with self.subTest(lane=job_id):
                     self.assertEqual(lane["tiles"]["r2_prefixes"],
-                                     [f"{self.collect_lane.TILE_RELEASE_ROOT}/{unit}-", f"tiles/{unit}/"])
+                                     [f"{self.collect_lane.TILE_RELEASE_ROOT}/{unit}-", f"tiles/{unit}/merged/"])
+                    self.assertEqual(lane["tiles"]["work_prefix"], f"tiles/{unit}/partitions/")
                     # The gateway's lane token for a unit the gateway takes edits of (map_edit_gateway.units), minted
                     # by OpenTofu (collect.minted_source_secrets): nothing a person places. A unit nobody edits (the
                     # regulation zones) holds none, so its release records no fold.
