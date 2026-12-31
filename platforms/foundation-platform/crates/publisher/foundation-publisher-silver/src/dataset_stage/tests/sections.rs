@@ -18,7 +18,7 @@ use super::{contract, json_paths, schema_paths, DatasetStage};
 use crate::{
     dataset_folders::sections,
     dataset_stage::Definition,
-    duckdb_parquet_stage::{duckdb_type, each_json_row},
+    duckdb_parquet_stage::{duckdb_type, each_json_row, open_engine},
     input_source::Source,
     kind_versions_stage::{load_region, partial_for_test, read_for_test, spool, sql_dir},
     place_door::{test_codes, test_places, NUMBERS_SOURCE},
@@ -204,10 +204,22 @@ fn rows(stage: &DatasetStage, connection: &Connection, whole: bool) -> anyhow::R
 
 /// The rows a build of `case` from nothing gives.
 fn at_once(stage: &DatasetStage, folder: &Folder, case: &Case) -> anyhow::Result<Rows> {
-    let connection = Connection::open_in_memory()?;
+    let connection = open_engine(None, None)?;
     case.put(&connection, &folder.inputs)?;
     read_for_test(stage, &connection, EDITION, "")?;
     rows(stage, &connection, true)
+}
+
+fn without_nulls(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => fields
+            .iter()
+            .filter(|(_, inner)| !inner.is_null())
+            .map(|(name, inner)| (name.clone(), without_nulls(inner)))
+            .collect(),
+        Value::Array(items) => items.iter().map(without_nulls).collect(),
+        _ => value.clone(),
+    }
 }
 
 /// A field no case gives is declared for nothing, and one the folder does not declare would come out unnamed.
@@ -215,18 +227,24 @@ fn at_once(stage: &DatasetStage, folder: &Folder, case: &Case) -> anyhow::Result
 fn a_section_gives_what_its_cases_say_and_the_fields_its_folder_declares() -> anyhow::Result<()> {
     for (name, stage) in sections("parcel")? {
         let folder = Folder::of(name)?;
-        let (mut given, mut declared) = (BTreeSet::new(), BTreeSet::new());
+        let (mut given, mut filled, mut declared) =
+            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for case in &folder.cases {
             let mut rows = at_once(stage, &folder, case)?;
             for row in rows.values_mut() {
                 let value = row["value"].as_str().context("a value is text")?;
                 row["value"] = serde_json::from_str(value)?;
                 json_paths(&row["value"], "value", &mut given);
+                json_paths(&without_nulls(&row["value"]), "value", &mut filled);
             }
             assert_eq!(rows, case.expected()?, "{}", case.path.display());
         }
         schema_paths(&folder.value, "value", &mut declared);
         assert_eq!(given, declared, "{name}");
+        assert_eq!(
+            filled, declared,
+            "{name}: a field empty in every case is read from nowhere"
+        );
     }
     Ok(())
 }
@@ -245,7 +263,7 @@ fn a_section_changed_from_case_to_case_is_the_one_built_at_once() -> anyhow::Res
         let mut held = at_once(stage, &folder, &nothing)?;
         for change in states.windows(2) {
             let (before, now) = (change[0], change[1]);
-            let connection = Connection::open_in_memory()?;
+            let connection = open_engine(None, None)?;
             let mut moved = [before, now]
                 .into_iter()
                 .flat_map(|case| case.rows.iter().map(|(table, _)| table.as_str()))
@@ -297,7 +315,7 @@ fn the_places_of_one_sido_have_the_rows_a_read_of_the_nation_gives_them() -> any
             .to_vec(),
         ..Case::default()
     };
-    let connection = Connection::open_in_memory()?;
+    let connection = open_engine(None, None)?;
     case.put(&connection, &folder.inputs)?;
     connection.execute_batch(&test_codes(&[("9899910200", &["9799910200"])]))?;
     let written = ["9999910100", "9799910200", "9699910300"].map(lot);
@@ -376,7 +394,7 @@ fn a_folder_is_a_section_by_its_title_file_and_value_and_has_nothing_of_a_table(
 #[test]
 fn two_values_of_a_place_an_empty_one_and_one_the_schema_does_not_say_are_refused(
 ) -> anyhow::Result<()> {
-    let connection = Connection::open_in_memory()?;
+    let connection = open_engine(None, None)?;
     let case = Case {
         places: vec![("owned".to_owned(), vec!["9999910100100010000".to_owned()])],
         ..Case::default()

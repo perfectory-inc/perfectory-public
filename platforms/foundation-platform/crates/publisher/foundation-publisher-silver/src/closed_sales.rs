@@ -88,6 +88,17 @@ fn gold(lane: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .gold())
 }
 
+/// The rows `at` answers of `table`.
+fn rows_of<'a, S: std::hash::BuildHasher>(
+    at: &'a HashMap<&str, String, S>,
+    table: &LakehouseTableContract,
+) -> anyhow::Result<&'a str> {
+    let name = table.table_name.as_str();
+    at.get(name)
+        .map(String::as_str)
+        .with_context(|| format!("{name} is not read"))
+}
+
 /// The sales the documents of `lane` in `documents` hold, by place; `None` for a lane whose documents hold none.
 fn held_sql(lane: &str, documents: &str) -> Option<String> {
     let cases = r#"[{"court_office_code": "VARCHAR", "case_no": "VARCHAR"}]"#;
@@ -106,6 +117,43 @@ fn held_sql(lane: &str, documents: &str) -> Option<String> {
     }
 }
 
+/// The function [`lots_sql`] calls, for its session to make first: the rule a document's SQL places a sale by.
+pub const LOT_RULE: &str = include_str!("../../../../datasets/functions/auction_lot.sql");
+
+/// The lots the sales of `lane` lie on, as rows of `pnu` and `sale` (a case as [`CASE`] writes it, or an item's number).
+///
+/// `at` answers a table's rows by its name ([`reads`]). Of the rows in force these are the lots a document made of them is
+/// found by; of every row, those of each document still served that was made of an earlier one.
+///
+/// # Errors
+/// `lane` holds no sale, or `at` answers no rows of a table.
+pub fn lots_sql<S: std::hash::BuildHasher>(
+    lane: &str,
+    at: &HashMap<&str, String, S>,
+) -> anyhow::Result<String> {
+    let rows = |table| rows_of(at, table);
+    match lane {
+        COURT => Ok(format!(
+            "SELECT auction_lot(pnu, source_code_pnu_raw) AS pnu, {CASE} AS sale FROM {items} WHERE auction_lot(pnu, source_code_pnu_raw) IS NOT NULL
+             UNION SELECT pnu, {CASE} FROM {results} WHERE pnu IS NOT NULL",
+            items = rows(&SILVER_COURT_AUCTION_ITEM)?,
+            results = rows(&SILVER_COURT_AUCTION_SALE_RESULT)?,
+        )),
+        // An item's document lists the items sold together with it.
+        ONBID => Ok(format!(
+            "WITH lots AS (
+               SELECT DISTINCT auction_lot(pnu, ltno_pnu_raw) AS pnu, cltr_mng_no FROM {items} WHERE auction_lot(pnu, ltno_pnu_raw) IS NOT NULL
+             )
+             SELECT pnu, cltr_mng_no AS sale FROM lots
+             UNION
+             SELECT pnu, unnest(json_extract_string(batc_bid_cltr_clg_list_json, '$..cltrMngNo')) FROM lots JOIN {details} USING (cltr_mng_no)",
+            items = rows(&SILVER_ONBID_REAL_ESTATE_ITEM)?,
+            details = rows(&SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL)?,
+        )),
+        _ => anyhow::bail!("the documents of {lane} hold no sale"),
+    }
+}
+
 /// What closing `sales` closes, as rows of [`Closes`]. A sale no table names has no row; every other has one of itself.
 ///
 /// `at` answers a table's rows, the superseded ones among them, by its name ([`reads`]): a document or a file an earlier
@@ -117,12 +165,7 @@ pub fn closes_sql<S: std::hash::BuildHasher>(
     sales: &[Sale],
     at: &HashMap<&str, String, S>,
 ) -> anyhow::Result<String> {
-    let rows = |table: &LakehouseTableContract| -> anyhow::Result<&str> {
-        let name = table.table_name.as_str();
-        at.get(name)
-            .map(String::as_str)
-            .with_context(|| format!("{name} is not read"))
-    };
+    let rows = |table| rows_of(at, table);
     let current = |table: &LakehouseTableContract, columns: &[&str]| -> anyhow::Result<String> {
         Ok(table
             .current_row_latest()
