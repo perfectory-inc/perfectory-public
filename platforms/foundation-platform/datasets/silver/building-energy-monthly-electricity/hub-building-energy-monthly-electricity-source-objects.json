@@ -12,16 +12,6 @@
   "encoding": "utf-8",
   "has_header": false,
   "column_count": 17,
-  "row_key": {
-    "joined_columns": [
-      "use_ym",
-      "sigungu_cd",
-      "bjdong_cd",
-      "san_gubun",
-      "bonbeon",
-      "bubeon"
-    ]
-  },
   "columns": {
     "use_ym": {
       "index": 0,
@@ -80,12 +70,6 @@
     "release_unit": "object",
     "compare": {
       "content_columns": [
-        "use_ym",
-        "sigungu_cd",
-        "bjdong_cd",
-        "san_gubun",
-        "bonbeon",
-        "bubeon",
         "usage_amount",
         "pnu"
       ],

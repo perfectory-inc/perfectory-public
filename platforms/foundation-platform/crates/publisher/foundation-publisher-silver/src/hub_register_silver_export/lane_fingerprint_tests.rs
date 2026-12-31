@@ -37,7 +37,7 @@ fn line(layout: &Layout, n: usize) -> String {
         .map(|column| VALUES[pick(column, VALUES.len())].to_owned())
         .collect();
     for names in
-        std::iter::once(PRIMARY_PNU).chain(layout.extra_pnus.values().map(layout::PnuInputs::names))
+        std::iter::once(layout::LOT).chain(layout.extra_pnus.values().map(layout::PnuInputs::names))
     {
         let parts = [
             ["99999", "99999", "99998", "99000"][pick(300, 4)].to_owned(),
@@ -136,9 +136,28 @@ fn every_lane_writes_the_rows_it_wrote() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// How many rows each of three loads leaves to append to a lane's table: a month's file, the same file again, and the next
-/// month's, which differs from it only in the columns no lane reads.
-fn appended(layout: &Layout, contract: &str) -> anyhow::Result<[usize; 3]> {
+/// `line` with every column its lane does not read holding `value`.
+fn unread(layout: &Layout, line: &str, value: &str) -> String {
+    line.split('|')
+        .enumerate()
+        .map(|(index, field)| {
+            if layout.unused.iter().any(|(at, _)| *at == index) {
+                value
+            } else {
+                field
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// Loads files of `(vintage, lines)` into a lane's table one after another: the rows each appends, and the rows current
+/// after it.
+fn loaded(
+    layout: &Layout,
+    contract: &str,
+    files: &[(&str, Vec<String>)],
+) -> anyhow::Result<Vec<[usize; 2]>> {
     let refresh: Value = serde_json::from_str::<Value>(contract)?["silver_refresh"].take();
     let table = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
         refresh["table"].as_str().context("the lane's table")?,
@@ -149,29 +168,12 @@ fn appended(layout: &Layout, contract: &str) -> anyhow::Result<[usize; 3]> {
     let rule = CompareRule::of(table, &content)?;
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let mut appended = [0; 3];
-    for (load, (edition, unread)) in [
-        ("209908", None),
-        ("209908", None),
-        ("209909", Some("다른 값")),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let text: String = (0..LINES)
-            .map(|n| {
-                let line = line(layout, n);
-                let mut fields: Vec<&str> = line.split('|').collect();
-                for (index, field) in fields.iter_mut().enumerate() {
-                    if layout.unused.iter().any(|(at, _)| *at == index) {
-                        *field = unread.unwrap_or(field);
-                    }
-                }
-                fields.join("|") + "\n"
-            })
-            .collect();
-        let zip =
-            test_support::fixture_named(&text, &layout.inner_file.replace("{YYYYMM}", "209908"))?;
+    let mut left = Vec::new();
+    for (load, (edition, lines)) in files.iter().enumerate() {
+        let zip = test_support::fixture_named(
+            &lines.join("\n"),
+            &layout.inner_file.replace("{YYYYMM}", "209908"),
+        )?;
         let report = test_support::convert_fixture(zip, layout.clone(), 1_000)?;
         let rows = report["decoded_rows"].as_array().context("rows")?;
         let handoff = stage.directory().join(format!("{load}.jsonl"));
@@ -202,27 +204,48 @@ fn appended(layout: &Layout, contract: &str) -> anyhow::Result<[usize; 3]> {
             "CREATE OR REPLACE TABLE changes AS FROM rc_changes; \
              INSERT INTO main_rows FROM changes",
         )?;
-        appended[load] = usize::try_from(stage.connection().query_row(
-            "SELECT count(*) FROM changes",
+        let current = table
+            .current_rows_sql_template()
+            .context("a table of current rows")?
+            .replace(lakehouse_domain::CURRENT_ROWS_COLUMNS, "*")
+            .replace(lakehouse_domain::CURRENT_ROWS_SOURCE, "main_rows")
+            .replace(lakehouse_domain::CURRENT_ROWS_FILTER, "TRUE");
+        left.push(stage.connection().query_row(
+            &format!("SELECT (SELECT count(*) FROM changes), count(*) FROM ({current})"),
             [],
-            |row| row.get::<_, i64>(0),
-        )?)?;
+            |row| Ok([row.get::<_, usize>(0)?, row.get::<_, usize>(1)?]),
+        )?);
     }
-    Ok(appended)
+    Ok(left)
 }
 
-/// The second load and the third append nothing, except that a lane whose key is the row's own text takes a row of the
-/// third for another.
+/// A release loaded again, or changed only in the columns no lane reads, appends nothing. Rows the lane reads alike are as
+/// many as the file holds, and when one of them leaves, the rows of their key are written again.
 fn appends_only_what_it_reads(layout: &Layout, contract: &str) -> anyhow::Result<()> {
-    let [first, again, unread] =
-        appended(layout, contract).with_context(|| layout.source.clone())?;
-    assert!(
-        first > 40 && again == 0,
-        "{}: {first}, then {again}",
-        layout.source
-    );
-    let by_text = layout.row_key == Some(layout::RowKey::Sha256OfRow);
-    assert_eq!(unread > 0, by_text, "{}: {unread}", layout.source);
+    let lines: Vec<String> = (0..LINES).map(|n| line(layout, n)).collect();
+    let other = lines.iter().map(|line| unread(layout, line, "다른 값"));
+    let left = loaded(
+        layout,
+        contract,
+        &[
+            ("209908", lines.clone()),
+            ("209908", lines.clone()),
+            ("209909", other.collect()),
+        ],
+    )
+    .with_context(|| layout.source.clone())?;
+    let rows = left[0][0];
+    assert!(rows > 40, "{}: {rows}", layout.source);
+    assert_eq!(left, [[rows; 2], [0, rows], [0, rows]], "{}", layout.source);
+    let one = &lines[0];
+    let alike = [one.clone(), one.clone(), unread(layout, one, "다른 값")];
+    let left = loaded(
+        layout,
+        contract,
+        &[("209908", alike.to_vec()), ("209909", alike[1..].to_vec())],
+    )
+    .with_context(|| layout.source.clone())?;
+    assert_eq!(left, [[3, 3], [2, 2]], "{}", layout.source);
     Ok(())
 }
 
@@ -243,21 +266,21 @@ fn a_release_loaded_again_appends_nothing_to_a_lane_of_a_family() -> anyhow::Res
     Ok(())
 }
 
-/// Measured on the code before the lanes became a list, whose rows also held the line's text.
+/// Measured on the code before the lanes became a list; of the lanes whose key was made of the row, on the rows without it.
 const WRITTEN: &str = "\
-ENERGY_ELECTRICITY 48 b3f7c1375ad1948e750a05fbd540901286ac9e2aed5407d36a57f4c3f4187ac5
-ENERGY_GAS 48 183c7331ef744d4811984ac314deaec25f37b1dc26927fc1b37d1f2b11684122
-MAINTENANCE_REGULAR_INSPECTION 48 06765598e3e7ef804a67c88a71cc71796fce3502d21ff1a34efc32a8100ab8de
-PERMIT_ANNEX_PARKING 48 94dfd5f4478e27a8cf9c165744a0791aa6da001b331f85a11aa6e4ea6c3d2440
+ENERGY_ELECTRICITY 48 390e821d353cd74f1e0ae1f36577ce2742d869f7a9515231cdb47bc1589282e9
+ENERGY_GAS 48 8be623564f793f69d37e01bf10ce79925ebc19acc967e46b069cbb05511ca188
+MAINTENANCE_REGULAR_INSPECTION 48 b358272ff6224cc3905897ce9c44ee3bd53e1950bf50dc30d907c0fd31ce42b9
+PERMIT_ANNEX_PARKING 48 0f416001686efbc0c9750fc843ddb90010b073d9311d9e6d7d6812c6411117de
 PERMIT_BASIS 48 4842e5acfdf65a9b1610ac5b1f7cdc8168a8349ff5de80515ac2219950c99297
 PERMIT_BUILDING_OUTLINE 48 dd25558eec0e484bf5b1c7549d5dd46831e39ae8dd5bb1f2e040dec39864ac09
-PERMIT_DEMOLITION_LOSS 48 a74a6721d2a95861c82866918e594d2703f728f40ba516572a4c8a93a482665e
+PERMIT_DEMOLITION_LOSS 48 bb19ee152c4ada928a37ade60e52af1e4956014c0201c5b74ef23f716600ecd0
 PERMIT_FLOOR_OVERVIEW 48 0d1214981bd2e28497275a2d21b4d136d680673cf66cfefed531629dfb7a23ff
-PERMIT_MAJOR_REPAIR 48 d7eb2f137453c890eb0491ad26addd15f447132c93105110c190b94975f8688a
+PERMIT_MAJOR_REPAIR 48 9513498facd565be22f1168dfcc5c529ad370c7a772e65c36ca8ac7959127ba6
 PERMIT_PARKING 48 367bef4b5f2abdb5c6979d0fd485508200db9329f6b41780af8ecb03b4bf1fcf
 PERMIT_SITE_LOCATION 48 2d4ebf0390071b96a31f6f6af14c10e5423282953bb39fd2cc0c5568c696f26e
-PERMIT_STRUCTURE_LEDGER 48 c1893b7f68c264b272cbc6b3301aecf2eb10f2e25d848250a8af3bdf30ef3ff4
-PERMIT_TEMPORARY_BUILDING 48 9f154110d26ba0cbc1935052e75267ac406729d5dcfe6c37f6774746e165af91
+PERMIT_STRUCTURE_LEDGER 48 ad9129cea6cade54c7a457a9f872fceabc8073aac905587aa3022b1426111227
+PERMIT_TEMPORARY_BUILDING 48 92d621fc348fe92680c2f8fcd8ca12071305cdfd93b8c87090cec8655f761f91
 APARTMENT_PRICE 48 5ff185737061d449b404fc72a34ae9ef19ae33257b02cf6a8073033a75fa0697
 REGISTER_MASTER 48 f0ce9f1661352d57f1fa4283c71ddd7f84510ae6835e4a7d82115762578954a1
 REGISTER_SUB_PARCEL 48 8f26eaf28365f57ec3b76f3d0bace60b409a8b3486b3fda0e066282697561d46

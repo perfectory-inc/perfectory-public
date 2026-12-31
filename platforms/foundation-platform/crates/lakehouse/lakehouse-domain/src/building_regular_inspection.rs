@@ -14,9 +14,6 @@ const fn text(name: &'static str) -> LakehouseColumn {
 }
 
 const COLUMNS: &[LakehouseColumn] = &[
-    // The SHA-256 of the row: 점검실시PK repeats across the buildings one inspection covers
-    // (58,343 values over 64,328 rows in the 2026-10 edition).
-    text("mgmt_key"),
     text("sigungu_cd"),
     text("bjdong_cd"),
     text("bonbeon"),
@@ -61,14 +58,20 @@ const COLUMNS: &[LakehouseColumn] = &[
     text("row_state"),
 ];
 
-/// Append-only inspection observations, keyed by their own content. No `pnu`: a row reaches its
+/// Append-only inspection observations. No `pnu`: a row reaches its
 /// parcel through `building_register_key` and the titles' current rows at read.
 ///
-/// A row is its own key: a monthly release appends only rows it has not held and a removal
-/// marker per row it no longer holds.
+/// A register's rows on one lot are one version (`keep_ties`): a monthly release appends every row of the
+/// ones that changed and a removal marker per one that is gone.
 pub const SILVER_BUILDING_REGULAR_INSPECTION: LakehouseTableContract = hub_release_table(
     crate::TableName::new("silver.building_regular_inspection"),
-    &["mgmt_key"],
-    &["building_register_key", "mgmt_key"],
+    &[
+        "building_register_key",
+        "sigungu_cd",
+        "bjdong_cd",
+        "bonbeon",
+        "bubeon",
+    ],
+    &["building_register_key"],
     COLUMNS,
 );

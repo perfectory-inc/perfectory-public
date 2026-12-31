@@ -12,7 +12,6 @@
   "encoding": "utf-8",
   "has_header": false,
   "column_count": 34,
-  "row_key": "sha256_of_row",
   "columns": {
     "sigungu_cd": {
       "index": 3,
@@ -105,7 +104,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_building_permit_demolition_loss 의 실행 값. 판은 장부가 정한다. 행에 제공자 키가 없어 mgmt_key 는 행 글자의 SHA-256 이다(row_key). compare 가 main 의 현재 행과 키마다 비교해 새 행과 사라진 행의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 46만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다. 2026-09 → 2026-10 은 바뀐 행이 0 이다.",
+    "$comment": "AWS 레인 silver_refresh_building_permit_demolition_loss 의 실행 값. 판은 장부가 정한다. 제공자 번호가 모든 행에서 비어 지번이 키고, 한 지번의 행들이 한 묶음이다. compare 가 main 의 현재 행과 키마다 비교해 바뀐 묶음의 행과 사라진 묶음의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 46만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다. 2026-09 → 2026-10 은 바뀐 행이 0 이다.",
     "lane": "building-permit-demolition-loss",
     "table": "silver.building_permit_demolition_loss",
     "roles": {
@@ -114,11 +113,6 @@
     "export": "export-building-permit-demolition-loss-silver-handoff",
     "compare": {
       "content_columns": [
-        "sigungu_cd",
-        "bjdong_cd",
-        "san_gubun",
-        "bonbeon",
-        "bubeon",
         "demolition_kind_code",
         "demolition_kind_name",
         "demolition_start_date",
