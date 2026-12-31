@@ -126,7 +126,7 @@ describe("a parcel item's page", () => {
     predecessor_pnu: old,
     relation: "code_change",
     grade: "inferred",
-    evidence_kind: "code_change_by_name",
+    evidence_kind: "code_change_by_lots",
     evidence_ref: "",
     in_effect: true,
   };

@@ -7,6 +7,7 @@ an edition's regions on a thread pool and looped over the editions itself.
 """
 from __future__ import annotations
 
+import copy
 import json
 import pathlib
 import sys
@@ -66,7 +67,11 @@ class ALaneByEdition(unittest.TestCase):
         for table in self.tables:
             self.assertEqual(set(self.graph.get(table).parent_keys), {exports})
             self.assertIsInstance(self.graph.get_partition_mapping(table, exports), dagster.AllPartitionMapping)
-        inputs, _ = self.module.lane_inputs(JOB_ID, self.lane, CONTRACT, None, self.declaration)
+        # The graph is load()'s, every lane's pause cleared.
+        unpaused = copy.deepcopy(CONTRACT)
+        for lane in unpaused["collect"]["lanes"].values():
+            lane.pop("paused", None)
+        inputs, _ = self.module.lane_inputs(JOB_ID, self.lane, unpaused, None, self.declaration)
         self.assertTrue(inputs)
         self.assertEqual(set(self.graph.get(self.edition_lane.editions_key(JOB_ID)).parent_keys), set(inputs))
 
