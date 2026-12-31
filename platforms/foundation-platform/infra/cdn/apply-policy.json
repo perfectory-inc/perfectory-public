@@ -40,12 +40,6 @@
       "Resource": "*"
     },
     {
-      "Sid": "ReadTheDocumentsFunctionAddress",
-      "Effect": "Allow",
-      "Action": "lambda:GetFunctionUrlConfig",
-      "Resource": "arn:aws:lambda:ap-northeast-2:*:function:perfectory-platform-by-pnu-gateway"
-    },
-    {
       "Sid": "FrontDoorCertificatesInUsEast1",
       "Effect": "Allow",
       "Action": [

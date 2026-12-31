@@ -117,10 +117,6 @@ rules:
     severity: ERROR
     message: >-
       Builds an S3 client. A Worker reads R2 through its R2 binding.
-    # Not a Worker: the function beside the work store, which S3 answers in its own Region.
-    paths:
-      exclude:
-        - /platforms/foundation-platform/services/foundation-by-pnu-gateway/src/function.ts
     pattern-either:
       - pattern: new S3Client(...)
       - pattern: import "@aws-sdk/client-s3"

@@ -1070,16 +1070,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         lane = CONTRACT["collect"]["serving_edition_lane"]
         args = {"lane": lane, "job": "rollback", "reason": "the switch was wrong"}
         for given in ({"to": "first_edition"}, {"to": "first_edition", "dry_run": False}, {"to": "previous_edition"},
-                      {"to": "209912-123", "dry_run": False}, {"to": "release_edition", "dry_run": False},
-                      {"to": "copy_served"}, {"to": "copy_served", "dry_run": False}):
+                      {"to": "209912-123", "dry_run": False}, {"to": "release_edition", "dry_run": False}):
             code, _, sent = self.launch({**args, **given}, jobs=(f"{lane}_rollback",))
             self.assertEqual(code, 0, given)
             self.assertEqual(sent[-1]["variables"]["params"]["runConfigData"],
                              {"ops": {f"{lane}_roll_back": {"config": {"dry_run": True, **given, "reason": "the switch was wrong"}}}})
         for refused in ({"to": "previous_edition", "dry_run": False}, {"to": "first_edition", "lane": "by_pnu_building_bake"},
                         {"to": "209912-123", "lane": "by_pnu_building_bake"},
-                        {"to": "release_edition", "lane": "by_pnu_building_bake"},
-                        {"to": "copy_served", "lane": "by_pnu_building_bake"}):
+                        {"to": "release_edition", "lane": "by_pnu_building_bake"}):
             code, _, sent = self.launch({**args, **refused}, jobs=(f"{lane}_rollback", "by_pnu_building_bake_rollback"))
             self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
 
