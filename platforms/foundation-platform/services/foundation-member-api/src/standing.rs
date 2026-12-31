@@ -36,7 +36,7 @@ use crate::{
     },
     nts::{BusinessStatus, NtsRegistry, Registered, NTS_STATUS_URL, STATUS_BATCH},
     organization::{Kind, Standing, Workplace, WorkplaceStanding},
-    AppState, Queries,
+    place, AppState, Queries,
 };
 
 /// The settings of a standing run.
@@ -305,16 +305,20 @@ async fn corporations_in_two(store: &mut PgConnection) -> sqlx::Result<i64> {
 /// The places a member joined on a claim the tax office confirmed whose building holds an open roster office now and whose
 /// trade name, its spaces removed, holds a broker office's word (x-member.broker_office).
 async fn broker_offices(store: &mut PgConnection, queries: &Queries) -> sqlx::Result<Vec<PlaceOf>> {
-    sqlx::query_as(
-        "SELECT m.organization_id, m.member_id FROM member.membership m \
+    let theirs = place::now("c.place_id");
+    sqlx::query_as(&format!(
+        "WITH office AS MATERIALIZED (SELECT DISTINCT coalesce(moved.redirect_to, r.place_id) AS place_id \
+                                       FROM member.real_estate_broker_office r \
+                                       LEFT JOIN member.place_redirect moved ON moved.place_id = r.place_id \
+                                       WHERE r.retired_by_load_id IS NULL AND r.status_name = $1) \
+         SELECT m.organization_id, m.member_id FROM member.membership m \
          WHERE m.active AND m.kind = 'business' AND m.verified_through = 'nts' AND EXISTS ( \
-           SELECT FROM member.claim c JOIN member.real_estate_broker_office o \
-               ON o.place_id = c.place_id AND o.retired_by_load_id IS NULL AND o.status_name = $1 \
+           SELECT FROM member.claim c JOIN office o ON o.place_id = {theirs} \
             WHERE c.member_id = m.member_id AND c.organization_id = m.organization_id \
               AND EXISTS (SELECT FROM unnest($2::text[]) word \
                            WHERE strpos(regexp_replace(c.trade_name, '\\s', '', 'g'), word) > 0)) \
-         ORDER BY m.organization_id, m.member_id",
-    )
+         ORDER BY m.organization_id, m.member_id"
+    ))
     .bind(&queries.broker_office_open)
     .bind(&queries.broker_office_words)
     .fetch_all(store)

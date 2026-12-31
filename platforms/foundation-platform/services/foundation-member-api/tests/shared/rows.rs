@@ -201,6 +201,16 @@ pub async fn attach(pool: &PgPool, document_id: Uuid, listing_id: Uuid) -> TestR
     Ok(())
 }
 
+/// The registry found the place `was` to be `now`.
+pub async fn one_place(to: impl PgExecutor<'_>, was: &str, now: &str) -> TestResult {
+    sqlx::query("INSERT INTO member.place_redirect (place_id, redirect_to) VALUES ($1, $2)")
+        .bind(was)
+        .bind(now)
+        .execute(to)
+        .await?;
+    Ok(())
+}
+
 /// A version of the listing `listing_id` written `days` ago, as the listing service writes one: its number, `publication`
 /// and `revision`, and whose it is (its owner, and the business it is listed for).
 pub async fn listing(
