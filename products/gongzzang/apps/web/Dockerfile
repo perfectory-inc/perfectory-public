@@ -24,6 +24,7 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     NAVER_MAPS_CLIENT_ID=build \
     ZITADEL_ISSUER=https://auth.gongzzang.invalid \
     ZITADEL_CLIENT_ID=image-build-client \
+    ZITADEL_CLIENT_SECRET=image-build-client-secret \
     ZITADEL_AUDIENCE=image-build-audience \
     ZITADEL_ORGANIZATION_ID=image-build-organization \
     ZITADEL_REDIRECT_URI=https://gongzzang.invalid/api/auth/callback \
