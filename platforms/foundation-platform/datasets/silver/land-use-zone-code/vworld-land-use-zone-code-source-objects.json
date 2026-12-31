@@ -19,24 +19,6 @@
     },
     "export": "export-land-use-zone-code-silver-handoff",
     "compare": {
-      "content_columns": [
-        "uname",
-        "division_name",
-        "law_name",
-        "area_kind",
-        "law_code",
-        "annex_flag",
-        "enforcement_date",
-        "article_no",
-        "article_sub_no",
-        "record_seqno",
-        "parent_ucode",
-        "deleted_date",
-        "deleted_text",
-        "terms_no",
-        "first_registered_date",
-        "last_updated_date"
-      ],
       "bucket_prefix_length": 0
     }
   }

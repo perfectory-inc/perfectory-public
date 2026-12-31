@@ -1440,65 +1440,20 @@ fn every_land_lane_on_aws_runs_by_edition() -> anyhow::Result<()> {
 
 // ---- a lane that appends a release's changes --------------------------------
 
+/// What a row's content is, the table's contract says: a lane that names its own columns is refused, and so is one that
+/// does not say how wide a bucket is.
 #[test]
-fn the_land_lanes_never_compare_their_key_or_load_columns() -> anyhow::Result<()> {
-    for lane in LAND_LANES.map(Lane::named) {
-        let contract = lane.contract()?;
-        let latest =
-            lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(&contract.table)
-                .and_then(|table| table.current_row_latest())
-                .with_context(|| format!("{lane:?} declares its current rows"))?;
-        for column in latest.key.iter().copied().chain([
-            "data_reference_date",
-            "source_record_id",
-            "source_snapshot_id",
-            "ingested_at_utc",
-            "row_state",
-        ]) {
-            assert!(
-                !contract.compare_content.iter().any(|c| c == column),
-                "{lane:?} compares {column}"
-            );
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn a_compare_the_table_cannot_answer_is_refused() -> anyhow::Result<()> {
-    let compare = |columns: serde_json::Value| {
-        move |v: &mut serde_json::Value| {
-            v["silver_refresh"]["compare"] = serde_json::json!({ "content_columns": columns });
-        }
+fn a_lane_names_no_content_of_its_own() -> anyhow::Result<()> {
+    let compares = |compare: serde_json::Value| {
+        let lane = Lane::named("land-use-plan");
+        let text = planted(lane, |v| v["silver_refresh"]["compare"] = compare)?;
+        anyhow::Ok(LaneContract::parse(lane, &text).is_ok())
     };
-    let refused = [
-        // the key, a column the table lacks, nothing
-        (
-            Lane::named("land-transfer-history"),
-            compare(serde_json::json!(["pnu"])),
-        ),
-        (
-            Lane::named("land-transfer-history"),
-            compare(serde_json::json!(["no_such_column"])),
-        ),
-        (
-            Lane::named("land-transfer-history"),
-            compare(serde_json::json!([])),
-        ),
-        // the key, on another lane, and a compare with no bucket width
-        (
-            Lane::named("land-use-plan"),
-            compare(serde_json::json!(["pnu"])),
-        ),
-        (
-            Lane::named("building-register-titles"),
-            compare(serde_json::json!(["pnu"])),
-        ),
-    ];
-    for (lane, edit) in refused {
-        let text = planted(lane, edit)?;
-        assert!(LaneContract::parse(lane, &text).is_err(), "accepted {text}");
-    }
+    assert!(compares(serde_json::json!({"bucket_prefix_length": 2}))?);
+    assert!(!compares(serde_json::json!({}))?);
+    assert!(!compares(
+        serde_json::json!({"bucket_prefix_length": 2, "content_columns": ["zone_code"]})
+    )?);
     Ok(())
 }
 

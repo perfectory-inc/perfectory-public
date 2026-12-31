@@ -174,8 +174,8 @@ pub const LOAD_STAMPS: [&str; 6] = [
     LOAD_STAMP,
 ];
 
-/// The day the source writes on every row of a file alike: the file's, not the row's.
-const FILE_DAY: &str = "data_reference_date";
+/// The day and the month the source writes on every row of a file alike: the file's, not the row's.
+const FILE_STAMPS: [&str; 2] = ["data_reference_date", "base_year_month"];
 
 /// What a build writes on a row: its instant, the release or the snapshots of what it read, the edits it had folded in and
 /// the number of its commit.
@@ -224,7 +224,7 @@ impl LakehouseTableContract {
                 !own.contains(name)
                     && !LOAD_STAMPS.contains(name)
                     && !BUILD_STAMPS.contains(name)
-                    && *name != FILE_DAY
+                    && !FILE_STAMPS.contains(name)
             })
             .collect()
     }

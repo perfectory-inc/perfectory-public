@@ -105,7 +105,7 @@
   "rows_per_part": 1000000,
   "max_row_bytes": 1048576,
   "silver_refresh": {
-    "$comment": "AWS 레인 silver_refresh_housing_permit_basis_outline 의 실행 값. 판은 장부가 정한다. compare 가 main 의 현재 행과 mgmt_key(관리주택대장PK)마다 비교해 바뀐 승인의 행과 사라진 승인의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 38만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다. 판마다 바뀌는 vintage·적재 열은 content_columns 에 넣지 않는다.",
+    "$comment": "AWS 레인 silver_refresh_housing_permit_basis_outline 의 실행 값. 판은 장부가 정한다. compare 가 main 의 현재 행과 mgmt_key(관리주택대장PK)마다 비교해 바뀐 승인의 행과 사라진 승인의 삭제 표시만 changes branch 에 한 묶음으로 커밋하고(전국 38만 행이라 나누지 않는다), 다 되면 main 으로 한 번에 발행한다.",
     "lane": "housing-permit-basis-outline",
     "table": "silver.housing_permit_basis_outline",
     "roles": {
@@ -113,26 +113,6 @@
     },
     "export": "export-housing-permit-basis-outline-silver-handoff",
     "compare": {
-      "content_columns": [
-        "sigungu_cd",
-        "bjdong_cd",
-        "san_gubun",
-        "bonbeon",
-        "bubeon",
-        "purpose_code",
-        "purpose_name",
-        "structure_code",
-        "structure_name",
-        "main_building_count",
-        "total_floor_area_m2",
-        "total_household_count",
-        "approval_date",
-        "start_scheduled_date",
-        "start_actual_date",
-        "use_inspection_scheduled_date",
-        "use_inspection_date",
-        "pnu"
-      ],
       "bucket_prefix_length": 0
     }
   }

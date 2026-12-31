@@ -128,31 +128,6 @@
     },
     "export": "export-building-permit-building-outline-silver-handoff",
     "compare": {
-      "content_columns": [
-        "permit_mgmt_key",
-        "sigungu_cd",
-        "bjdong_cd",
-        "san_gubun",
-        "bonbeon",
-        "bubeon",
-        "main_annex_code",
-        "main_annex_name",
-        "main_purpose_code",
-        "main_purpose_name",
-        "unit_count",
-        "family_count",
-        "household_count",
-        "structure_code",
-        "structure_name",
-        "roof_code",
-        "roof_name",
-        "building_area_m2",
-        "total_floor_area_m2",
-        "far_floor_area_m2",
-        "passenger_elevator_count",
-        "emergency_elevator_count",
-        "pnu"
-      ],
       "bucket_prefix_length": 2
     }
   }

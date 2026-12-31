@@ -264,7 +264,8 @@ pub const SILVER_BUILDING_REGISTER_FLOORS: LakehouseTableContract = LakehouseTab
         key: &["mgm_bldrgst_pk"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
         removal_column: Some("row_state"),
-        not_content: &[],
+        // Made of the row's own columns; an older row's names its line in its file.
+        not_content: &["floor_row_id"],
         keep_ties: true,
     }),
     columns: SILVER_BUILDING_REGISTER_FLOORS_COLUMNS,
@@ -314,7 +315,8 @@ pub const SILVER_BUILDING_REGISTER_TITLES: LakehouseTableContract = LakehouseTab
         key: &["mgm_bldrgst_pk"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
         removal_column: Some("row_state"),
-        not_content: &[],
+        // Names the row by its line in the month's file.
+        not_content: &["title_row_id"],
         keep_ties: true,
     }),
     columns: SILVER_BUILDING_REGISTER_TITLES_COLUMNS,
@@ -351,7 +353,13 @@ pub const SILVER_BUILDING_REGISTER_UNITS: LakehouseTableContract = LakehouseTabl
         key: &["mgm_bldrgst_pk"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
         removal_column: Some("row_state"),
-        not_content: &[],
+        // The id is made of the row's own columns (an older row's names its line in its file); the other two name the
+        // file its building was found in.
+        not_content: &[
+            "unit_row_id",
+            "building_link_source_record_id",
+            "building_link_input_sha256",
+        ],
         keep_ties: true,
     }),
     columns: SILVER_BUILDING_REGISTER_UNITS_COLUMNS,
@@ -401,7 +409,8 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
         key: &["mgm_bldrgst_pk"],
         newest_first: &["valid_from_utc", "ingested_at_utc"],
         removal_column: Some("row_state"),
-        not_content: &[],
+        // Made of the row's own columns; an older row's names its line in its file.
+        not_content: &["area_row_id"],
         keep_ties: true,
     }),
     columns: SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,

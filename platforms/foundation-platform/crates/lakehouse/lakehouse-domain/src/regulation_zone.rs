@@ -61,7 +61,15 @@ pub const SILVER_REGULATION_ZONE: LakehouseTableContract = LakehouseTableContrac
         // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
-        not_content: &[],
+        // The checksum says which shape it is: these are its bytes and what is read off them.
+        not_content: &[
+            "geometry_wkb",
+            "geometry_srid",
+            "bbox_min_x",
+            "bbox_min_y",
+            "bbox_max_x",
+            "bbox_max_y",
+        ],
         keep_ties: true,
     }),
     columns: SILVER_REGULATION_ZONE_COLUMNS,

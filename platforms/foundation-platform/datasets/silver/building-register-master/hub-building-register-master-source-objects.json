@@ -151,27 +151,6 @@
     },
     "export": "export-building-register-master-silver-handoff",
     "compare": {
-      "content_columns": [
-        "sigungu_cd",
-        "bjdong_cd",
-        "san_gubun",
-        "bonbeon",
-        "bubeon",
-        "plot_area_m2",
-        "building_area_m2",
-        "total_floor_area_m2",
-        "building_coverage_ratio",
-        "floor_area_ratio",
-        "main_purpose_code",
-        "main_purpose_name",
-        "main_building_count",
-        "annex_building_count",
-        "parking_count",
-        "permit_date",
-        "start_date",
-        "use_approval_date",
-        "pnu"
-      ],
       "bucket_prefix_length": 2
     }
   }

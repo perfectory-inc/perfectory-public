@@ -90,20 +90,6 @@
     },
     "export": "export-building-permit-parking-silver-handoff",
     "compare": {
-      "content_columns": [
-        "sigungu_cd",
-        "bjdong_cd",
-        "san_gubun",
-        "bonbeon",
-        "bubeon",
-        "indoor_self_parking_count",
-        "indoor_self_parking_area_m2",
-        "outdoor_self_parking_count",
-        "outdoor_self_parking_area_m2",
-        "indoor_mechanical_parking_count",
-        "indoor_mechanical_parking_area_m2",
-        "pnu"
-      ],
       "bucket_prefix_length": 2
     }
   }
