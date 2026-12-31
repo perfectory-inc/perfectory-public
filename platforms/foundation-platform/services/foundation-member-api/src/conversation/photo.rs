@@ -39,8 +39,8 @@ pub const MOST_PHOTOS: usize = 30;
 const UPLOADED_A_DAY: i64 = 1000;
 /// The longer side of the small one: twice what a screen shows in the conversation.
 const SMALL_SIDE: u32 = 800;
-/// A small one never changes, so its reader's browser keeps it as long as they stay signed in, 12 hours. Each look at a large one is asked for: staff's are
-/// on record.
+/// A small one never changes, so its reader's browser keeps it 12 hours, or until they sign out. Each look at a large
+/// one is asked for: staff's are on record.
 const SMALL_KEPT: &str = "private, max-age=43200, immutable";
 /// The file of a photo, as it is answered.
 pub(super) type Picture = ([(HeaderName, &'static str); 2], Vec<u8>);

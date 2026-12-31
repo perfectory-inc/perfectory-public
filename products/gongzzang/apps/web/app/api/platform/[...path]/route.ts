@@ -6,7 +6,7 @@ import { tStatic } from "@/lib/i18n/static";
 import { BodyRefused, inPlace, readWhole } from "@/lib/platform/body";
 import { SERVICE_ORIGIN, sendAs, sendAsNobody } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
-import { memberOf, members, SessionUnavailable } from "@/lib/session/members";
+import { memberOf, members, SessionUnavailable, signOutHere } from "@/lib/session/members";
 import { siteOrigin } from "@/lib/site-origin";
 
 // The browser's one way to the platform services. `proxy.ts` does not run on this path: Next.js would hold every body a
@@ -70,14 +70,14 @@ class Refused extends Error {
 }
 
 /** Refuses in the services' own form, so a screen reads one `code` whoever refused. */
-function refuse(code: Refusal, requestId: string): Response {
+function refuse(req: NextRequest, code: Refusal, requestId: string): Response {
   const [status, title, detail] = REFUSALS[code];
   const headers = new Headers({
     ...GUARD,
     "content-type": "application/problem+json",
     "x-request-id": requestId,
   });
-  if (status === 401) headers.set("set-cookie", members.signedOutCookie);
+  if (status === 401) signOutHere(req, headers);
   const text = (key: string) => tStatic(`server.proxy.${key}`);
   return Response.json(
     { status, code, title: text(title), detail: text(detail) },
@@ -170,7 +170,7 @@ async function relay(req: NextRequest): Promise<Response> {
     const code = refusalOf(error);
     if (code === "service-unavailable" && !(error instanceof SessionUnavailable))
       console.error("[relay]", requestId, error);
-    return refuse(code, requestId);
+    return refuse(req, code, requestId);
   }
 }
 
