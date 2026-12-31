@@ -11,7 +11,7 @@ use serde_json::json;
 use tokio::time::Instant;
 
 use super::{Files, Keys, Served};
-use crate::shape::{file_key, file_of, list_key, Name, EDITION_KEY};
+use crate::shape::{file_key, file_of, list_key, FileLine, Name, EDITION_KEY};
 use crate::shelf::{Shelf, Trouble};
 use crate::synthetic::{document, lands, rows, RUN};
 
@@ -506,5 +506,31 @@ async fn a_read_nobody_answers_ends_in_an_error_before_the_caller_gives_up() -> 
         "{:?}",
         asked.elapsed()
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_whole_file_of_a_key_is_named_without_a_read() -> anyhow::Result<()> {
+    let shelf = Arc::new(Shelf::default());
+    let line = |key: &str| FileLine {
+        first_key: key.to_owned(),
+        last_key: key.to_owned(),
+        name: Name::of(key.as_bytes(), RUN),
+        bytes: 5,
+        tail_bytes: 0,
+    };
+    let lines = ["870-396", "870-397"].map(line);
+    let list = shelf.list("map", lines.to_vec()).await?;
+    shelf.publish("first", &[("map", &list)]).await;
+    let reader = Files::new(Arc::clone(&shelf), &["map"], 1 << 20);
+    let edition = reader.edition_after(None).await?.context("no edition")?;
+    shelf.read_since().await;
+
+    assert_eq!(edition.file("map", "870-397")?, Some(&lines[1]));
+    for other in ["", "870-39", "870-3960", "870-398"] {
+        assert_eq!(edition.file("map", other)?, None, "{other}");
+    }
+    assert!(edition.file("land", "870-396").is_err());
+    assert!(shelf.read_since().await.is_empty());
     Ok(())
 }

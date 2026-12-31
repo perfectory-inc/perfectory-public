@@ -3,6 +3,8 @@
 //! What goes into a file, what it is called and when the pointer moves is the writer's to say
 //! (`foundation_serving_files::write`).
 
+use std::path::Path;
+
 use bytes::Bytes;
 use foundation_outbox::object_storage::{
     ConditionalWrite, ObjectWriteMode, PutObjectRequest, WorkStoreSettings,
@@ -45,6 +47,11 @@ impl Store for ServingStore {
             sha256: None,
         };
         Ok(self.0.put_object(request).await?)
+    }
+
+    async fn put_file(&self, key: &str, path: &Path) -> anyhow::Result<()> {
+        self.0.put_file(key, path).await?;
+        Ok(())
     }
 
     async fn pointer(&self) -> anyhow::Result<Option<(Bytes, String)>> {
