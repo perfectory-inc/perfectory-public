@@ -3,6 +3,8 @@
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DOCUMENT_ACCEPT } from "@/lib/data/business";
+import words from "@/lib/i18n/messages/business.ko.json";
 import { COOKIE, heldBy, signedInAs, web } from "../../web-session";
 
 const checkRate = vi.hoisted(() => vi.fn());
@@ -18,6 +20,13 @@ const { siteOrigin } = await import("@/lib/site-origin");
 const { config } = await import("@/proxy");
 
 const upstream = vi.fn<typeof fetch>();
+
+const TAKES: Record<"paper_upload" | "photo_upload", { media_types: string[]; max_bytes: number }> =
+  JSON.parse(
+    readFileSync("../../../../platforms/foundation-platform/config/member.contract.json", "utf8"),
+  )["x-member"];
+/** The largest file a service takes through here. */
+const MOST = Math.max(TAKES.paper_upload.max_bytes, TAKES.photo_upload.max_bytes);
 
 type Method = "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
 type Ask = { signedIn?: boolean; headers?: Record<string, string>; body?: BodyInit };
@@ -305,9 +314,16 @@ describe("a call that is refused", () => {
     ]);
   });
 
+  it("says of a paper the kinds and the size the member service takes", () => {
+    expect(DOCUMENT_ACCEPT.split(",")).toEqual(TAKES.paper_upload.media_types);
+    const most = `${TAKES.paper_upload.max_bytes / 1024 / 1024}MB`;
+    expect(words.business.certificate.help).toContain(most);
+  });
+
   it.each([
     ["application/json", 1024 * 1024 + 1, 413, "body-too-large"],
-    ["image/png", 10 * 1024 * 1024 + 1, 413, "body-too-large"],
+    ["image/png", MOST + 1, 413, "body-too-large"],
+    ["image/png", MOST, 400, "body-broken"],
     ["image/png", 5, 400, "body-broken"],
     ["image/png", 1, 400, "body-broken"],
   ])("refuses a %s body said to be of %i bytes", async (type, size, status, code) => {

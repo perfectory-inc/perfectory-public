@@ -136,7 +136,7 @@ pub(crate) async fn standing(
             .and_then(|known| known.left_at)
             .map(|left_at| left_at + days),
         return_within_days: state.queries.after_leave_days,
-        claim_papers: ClaimPapers::asked(),
+        claim_papers: ClaimPapers::asked(&state.queries.paper_upload),
     }))
 }
 
