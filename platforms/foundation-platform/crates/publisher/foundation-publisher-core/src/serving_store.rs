@@ -16,6 +16,13 @@ use foundation_serving_files::write::Store;
 #[cfg(test)]
 mod tests;
 
+/// The name of the edition whose parcels are those of the place registry at `release`, its last commit that changed a
+/// place (`load_input_pin`). Every lane names it so, and what all of them built of one release comes into service at once.
+#[must_use]
+pub fn edition_of(release: i64) -> String {
+    release.to_string()
+}
+
 /// The work store, as the writer of the serving files uses it.
 #[derive(Clone, Debug)]
 pub struct ServingStore(R2ObjectStorage);

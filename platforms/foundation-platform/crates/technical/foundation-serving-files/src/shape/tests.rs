@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -435,6 +435,89 @@ fn what_is_built_for_another_edition_comes_into_service_at_once() {
     assert_eq!(after.edition.datasets["land"].list, name("b1"));
     assert_eq!(after.edition.datasets["unit"].list, name("u1"));
     assert_eq!(named(&after), ["land a1", "land b1", "unit u1"]);
+}
+
+/// The edition `e2` in service in the place of `e1`, whose lists were `a1` and `u2`. The next day's runs gave both datasets
+/// another list since.
+fn second() -> Pointer {
+    first()
+        .with("e1", "unit", name("u2"), hour(1))
+        .with("e2", "land", name("b1"), hour(2))
+        .switched(hour(3))
+        .with("e2", "land", name("b2"), hour(30))
+        .with("e2", "unit", name("u3"), hour(60))
+}
+
+#[test]
+fn a_step_back_puts_the_edition_before_in_service_as_it_was() -> anyhow::Result<()> {
+    let left = second();
+    let back = left.clone().back_to_edition("e1", hour(61))?;
+    assert_eq!(back.edition.edition, "e1");
+    assert_eq!(back.edition.datasets["land"].list, name("a1"));
+    let unit = &back.edition.datasets["unit"];
+    assert_eq!(unit.list, name("u3"), "the other edition did not change it");
+    assert_eq!(back.list_of("e2", "land"), Some(&name("b2")));
+
+    assert_eq!(back.clone().back_to_edition("e1", hour(62))?, back);
+    assert!(left.clone().back_to_edition("e0", hour(61)).is_err());
+    assert!(first().back_to_edition("e0", hour(61)).is_err());
+
+    let again = back.let_go().switched(hour(63));
+    assert_eq!(again.edition, left.edition, "what was left comes again");
+
+    let soon = first()
+        .with("e1", "unit", name("u2"), hour(1))
+        .with("e2", "land", name("b1"), hour(2))
+        .switched(hour(3))
+        .back_to_edition("e1", hour(4))?;
+    assert_eq!(soon.edition.datasets["unit"].list, name("u2"), "not u1");
+
+    // The lands of the edition before are being built anew.
+    let anew = left.clone().with("e1", "unit", name("d1"), hour(60));
+    let back = anew.back_to_edition("e1", hour(61))?;
+    assert_eq!(back.list_of("e1", "unit"), Some(&name("u3")));
+    assert_eq!(back.list_of("e2", "land"), Some(&name("b2")));
+
+    let third = left.with("e3", "unit", name("c1"), hour(60));
+    let back = third.back_to_edition("e1", hour(61))?;
+    assert_eq!(back.edition.datasets["land"].list, name("a1"));
+    assert_eq!(back.list_of("e3", "unit"), Some(&name("c1")));
+    Ok(())
+}
+
+#[test]
+fn the_lists_of_the_edition_before_are_named_until_the_next_one() {
+    let later = second().with("e2", "unit", name("u4"), hour(100));
+    let there = ["land a1", "land b1", "land b2", "unit u3", "unit u4"];
+    assert_eq!(named(&later), there, "b1 is the last of its dataset");
+
+    let next = later.with("e3", "land", name("c1"), hour(101));
+    let next = next
+        .switched(hour(102))
+        .with("e3", "unit", name("u5"), hour(200));
+    assert_eq!(named(&next), ["land b2", "land c1", "unit u4", "unit u5"]);
+}
+
+#[test]
+fn a_dataset_alone_steps_back_to_a_list_of_the_same_edition() -> anyhow::Result<()> {
+    let day = second();
+    let back = day.clone().back_to_list("land", &name("b1"), hour(61))?;
+    assert_eq!(back.edition.edition, "e2");
+    assert_eq!(back.edition.datasets["land"].list, name("b1"));
+    assert_eq!(back.edition.datasets["unit"], day.edition.datasets["unit"]);
+    assert_eq!(back.taken_back, BTreeSet::from(["land".to_owned()]));
+    assert_eq!(
+        back.clone().back_to_list("land", &name("b1"), hour(62))?,
+        back
+    );
+
+    let forward = back.let_go().back_to_list("land", &name("b2"), hour(62))?;
+    assert_eq!(forward.edition, day.edition);
+    for (dataset, list) in [("land", "a1"), ("land", "zz"), ("unit", "b1")] {
+        let back = day.clone().back_to_list(dataset, &name(list), hour(61));
+        assert!(back.is_err(), "{dataset} {list}");
+    }
+    Ok(())
 }
 
 #[test]

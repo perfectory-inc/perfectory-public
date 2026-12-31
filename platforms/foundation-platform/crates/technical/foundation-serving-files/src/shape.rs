@@ -149,6 +149,10 @@ pub struct Pointer {
     /// The lists that stepped down, in the order they did.
     #[serde(default)]
     pub former: Vec<Former>,
+    /// The datasets a person took back to a list of before. No run moves them and no other edition comes into service until
+    /// a person lets them go.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub taken_back: BTreeSet<String>,
 }
 
 /// An edition being built.
@@ -167,6 +171,8 @@ pub struct Former {
     pub dataset: String,
     /// Its name.
     pub list: Name,
+    /// The edition it was read in.
+    pub edition: String,
     /// When another took its place.
     pub until: DateTime<Utc>,
 }
@@ -182,6 +188,7 @@ impl Default for Pointer {
             },
             next: None,
             former: Vec::new(),
+            taken_back: BTreeSet::new(),
         }
     }
 }
@@ -236,11 +243,86 @@ impl Pointer {
         let Some(next) = self.next.take() else {
             return self;
         };
-        self.edition.edition = next.edition;
         for (dataset, named) in next.datasets {
             self.step(dataset, named, now);
         }
+        self.edition.edition = next.edition;
         self.without_unread(now)
+    }
+
+    /// The pointer with `edition` in service again, as it was when the one in service took its place. That one is being
+    /// built then, unless another is, and the datasets that differ are [taken back](Self::taken_back).
+    ///
+    /// # Errors
+    ///
+    /// `edition` is not the one that was in service before.
+    pub fn back_to_edition(mut self, edition: &str, now: DateTime<Utc>) -> anyhow::Result<Self> {
+        if self.edition.edition == edition {
+            return Ok(self);
+        }
+        let since = self.since();
+        let of_before = |former: &&Former| former.edition == edition && Some(former.until) == since;
+        let before: Vec<Former> = self.former.iter().filter(of_before).cloned().collect();
+        ensure!(
+            !before.is_empty(),
+            "{edition} is not the edition that was in service before {}",
+            self.edition.edition
+        );
+        let mut left = BTreeMap::new();
+        for Former { dataset, list, .. } in before {
+            let named = self.edition.datasets.get(&dataset).cloned();
+            left.extend(named.map(|named| (dataset.clone(), named)));
+            self.taken_back.insert(dataset.clone());
+            self.step(dataset, DatasetEdition { list }, now);
+        }
+        let left = Next {
+            edition: std::mem::replace(&mut self.edition.edition, edition.to_owned()),
+            datasets: left,
+        };
+        let next = self.next.take().filter(|next| next.edition != edition);
+        self.next = Some(next.unwrap_or(left));
+        Ok(self.without_unread(now))
+    }
+
+    /// The pointer with `list` in service again, which `dataset` had before in the same edition, and the dataset
+    /// [taken back](Self::taken_back).
+    ///
+    /// # Errors
+    ///
+    /// The dataset had no such list, or in another edition.
+    pub fn back_to_list(
+        mut self,
+        dataset: &str,
+        list: &Name,
+        now: DateTime<Utc>,
+    ) -> anyhow::Result<Self> {
+        let edition = self.edition.edition.as_str();
+        let there = self.list_of(edition, dataset) == Some(list);
+        let had = |former: &Former| {
+            former.dataset == dataset && former.list == *list && former.edition == edition
+        };
+        ensure!(
+            there || self.former.iter().any(had),
+            "{dataset} had no list {list} in {edition}"
+        );
+        let named = DatasetEdition { list: list.clone() };
+        self.step(dataset.to_owned(), named, now);
+        self.taken_back.insert(dataset.to_owned());
+        Ok(self.without_unread(now))
+    }
+
+    /// The pointer with nothing taken back any more.
+    #[must_use]
+    pub fn let_go(mut self) -> Self {
+        self.taken_back.clear();
+        self
+    }
+
+    /// When the edition in service took the place of another; none while it is the first.
+    fn since(&self) -> Option<DateTime<Utc>> {
+        let now = &self.edition.edition;
+        let other = self.former.iter().rfind(|former| former.edition != *now)?;
+        Some(other.until)
     }
 
     /// Puts another list of a dataset in service.
@@ -253,18 +335,24 @@ impl Pointer {
             self.former.push(Former {
                 dataset,
                 list: before.list,
+                edition: self.edition.edition.clone(),
                 until: now,
             });
         }
     }
 
-    /// Lets go of the lists that nobody reads any more: those that stepped down a day ago, but for the last of each
-    /// dataset, which a step back would name again.
+    /// Lets go of the lists that nobody reads any more: those that stepped down a day ago, but for what a step back would
+    /// name again, the last of each dataset and those of the edition before.
     fn without_unread(mut self, now: DateTime<Utc>) -> Self {
+        let since = self.since();
         let mut seen = BTreeSet::new();
         let former = std::mem::take(&mut self.former).into_iter().rev();
         self.former = former
-            .filter(|former| seen.insert(former.dataset.clone()) || now - former.until < READ_ON)
+            .filter(|former| {
+                seen.insert(former.dataset.clone())
+                    || Some(former.until) == since
+                    || now - former.until < READ_ON
+            })
             .collect();
         self.former.reverse();
         self
