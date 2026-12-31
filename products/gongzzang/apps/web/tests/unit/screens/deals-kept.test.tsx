@@ -167,8 +167,9 @@ it.each([
   "a@example.invalid 로 보내 주세요",
 ])("연락처가 든 말은 남기지 않고, 그렇다고 말해요: %s", async (note) => {
   await written(note);
+  // The kept time is digits too: a phone number's 0000 begins a group, a time's does not.
   for (const storage of [localStorage, sessionStorage]) {
-    expect(JSON.stringify({ ...storage })).not.toMatch(/0000|example/);
+    expect(JSON.stringify({ ...storage })).not.toMatch(/(?<!\d)0000|example/);
   }
   reopen(<Help />);
   await asked(T.flow.left.title);
