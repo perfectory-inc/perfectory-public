@@ -14,12 +14,14 @@ openssl x509 -req -in edge.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 
   -extfile <(printf 'subjectAltName=%s\nauthorityKeyIdentifier=keyid' "${names%,}") -out edge.pem 2>/dev/null
 chmod 644 ./*.pem edge.key
 sudo cp ca.pem /usr/local/share/ca-certificates/bench.crt && sudo update-ca-certificates >/dev/null
-for host in "${hosts[@]}"; do echo "127.0.0.1 $host" | sudo tee -a /etc/hosts >/dev/null; done
+# An address of its own: something of the runner's holds port 443 now and then.
+sudo ss -ltnp "sport = :443" || true
+for host in "${hosts[@]}"; do echo "127.0.0.2 $host" | sudo tee -a /etc/hosts >/dev/null; done
 { echo '{'; echo '  auto_https off'; echo '  admin off'; echo '}'
   for host in "${hosts[@]}"; do
     case "$host" in edge*) root=documents ;; bench-work*) root=work ;; *) root=none ;; esac
     mkdir -p "$root"
-    printf 'https://%s {\n  tls /edge/edge.pem /edge/edge.key\n  root * /edge/%s\n  file_server\n' "$host" "$root"
+    printf 'https://%s {\n  bind 127.0.0.2\n  tls /edge/edge.pem /edge/edge.key\n  root * /edge/%s\n  file_server\n' "$host" "$root"
     # The store's words for an object it has not.
     printf '  handle_errors {\n    respond `<Error><Code>NoSuchKey</Code><Message>none</Message></Error>` 404\n  }\n}\n'
   done; } > Caddyfile

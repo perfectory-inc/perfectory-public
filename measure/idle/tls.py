@@ -11,7 +11,8 @@ OUT, WATCHED = pathlib.Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEPLOY, AWS = ROOT / "platforms/foundation-platform/orchestration/deploy", ROOT / "platforms/foundation-platform/infra/aws"
 # name -> (sslmode, whether each storage looks for its tables when it is made)
-KINDS = {"TLS, tables not looked for": ("verify-full", False), "TLS, as on AWS": ("verify-full", True)}
+# As on AWS first: a database with no table yet gets them only from a storage that looks for them.
+KINDS = {"TLS, as on AWS": ("verify-full", True), "TLS, tables not looked for": ("verify-full", False)}
 
 
 def run(*args, check=True, **more):

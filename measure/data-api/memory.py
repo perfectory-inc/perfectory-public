@@ -111,19 +111,19 @@ def fill(parcels, began):
 def timed(popular, parcels, began):
     """The same questions at the same moments for every size: four of five of a hundred towns, one of anywhere."""
     rng = random.Random(11)
-    start, end = time.time() + 1, began + TICK + 200
+    start, end = time.time() + 1, began + TICK + 1200
     plan = []
     at = start
     while at < end:
         plan.append((at, question(rng, rng.choice(popular if rng.random() < 0.8 else parcels))))
         at += rng.expovariate(RATE)
-    answers, turn, lock = [], iter(plan), threading.Lock()
+    answers, turn, lock, over = [], iter(plan), threading.Lock(), [end]
 
     def worker():
         kept = http.client.HTTPConnection("127.0.0.1", ask.API, timeout=30)
         while True:
             with lock:
-                due, path = next(turn, (None, None))
+                due, path = next(turn, (None, None)) if time.time() < over[0] else (None, None)
             if due is None:
                 return
             time.sleep(max(0, due - time.time()))
@@ -141,6 +141,9 @@ def timed(popular, parcels, began):
         window = [ms for due, ms, _, _ in answers if last <= due + ms / 1000 < now]
         print(f"  {json.dumps(seen[-1])} {len(window)} answered, p50 {statistics.median(window) if window else 0:.0f} most {max(window, default=0):.0f} ms", flush=True)
         used, last = spent, now
+        # A minute and a half after the swap says how it is again.
+        if over[0] == end and "a newer copy is in service" in subprocess.run(["docker", "logs", "--tail", "400", "api"], check=False, capture_output=True, text=True).stdout:
+            over[0] = now + 90
     taken = subprocess.run(["docker", "logs", "--timestamps", "api"], check=False, capture_output=True, text=True).stdout
     swapped = [line for line in taken.splitlines() if "a newer copy is in service" in line]
     print("  " + (swapped[0][:200] if swapped else "NO NEWER COPY WAS TAKEN"), flush=True)
@@ -164,6 +167,10 @@ def main():
     ask.engine_up(meilisearch)
     ask.index(ask.names(leaves, complexes, parcels))
     ask.run("docker", "rm", "--force", "engine")
+    for name in ("code-location", "meilisearch"):
+        image = next(digest for held_name, digest in held_images.items() if name in held_name)
+        print(f"{name}: {int(ask.run('docker', 'image', 'inspect', '--format', '{{.Size}}', image)):,} bytes on disk", flush=True)
+    print("the names' own files: " + ask.run("sudo", "du", "-sh", str(ask.NATION / "names")), flush=True)
     towns = random.Random(2).sample([leaf["code"] for leaf in leaves], 100)
     with duckdb.connect(str(ask.NATION / "parcels.duckdb"), read_only=True) as copy:
         rows = " OR ".join(f"(pnu >= '{code}' AND pnu < '{code}~')" for code in towns)
