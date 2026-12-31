@@ -134,7 +134,8 @@ services:
         cd /work; tofu init -input=false -no-color -lockfile=readonly
         # Production's organization stood before its members did: Zitadel's name for it is read back once it is made.
         # The members' tokens with it: an output that names the organization names this period's of them too.
-        tofu apply -input=false -no-color -auto-approve -target=zitadel_org.members -target=zitadel_personal_access_token.member_link -target=zitadel_personal_access_token.member_sign_in
+        tofu apply -input=false -no-color -auto-approve -target=zitadel_org.members -target=zitadel_personal_access_token.member_link -target=zitadel_personal_access_token.member_sign_in -target=zitadel_application_oidc.member
+        sh member-secret.sh
         tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof -exclude=terraform_data.smtp_test
         tofu output -json results > /results/results.json; tofu output -json member_link > /results/member_link.json
         tofu output -json member_import > /results/member_import.json; tofu output -json staff_rights > /results/staff_rights.json
@@ -320,6 +321,7 @@ services:
       DATABASE_URL: postgres://gongzzang_web@db:5432/${GONGZZANG_DB}?sslmode=verify-full&sslrootcert=/e2e/ca.pem
       DB_POOL_MAX: "2"
       ZITADEL_CLIENT_ID: ${GONGZZANG_CLIENT_ID:-}
+      ZITADEL_CLIENT_SECRET: ${GONGZZANG_CLIENT_SECRET:?run.sh sets it}
       ZITADEL_ORGANIZATION_ID: ${MEMBER_ORG_ID:-}
       ZITADEL_REDIRECT_URI: https://${WEB_HOST}/api/auth/callback
       NAVER_MAPS_CLIENT_ID: e2e
