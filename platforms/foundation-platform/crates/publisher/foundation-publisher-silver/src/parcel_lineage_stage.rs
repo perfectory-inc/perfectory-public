@@ -2,7 +2,8 @@
 //!
 //! Which old parcel became which new parcel, and from which official record,
 //! in `DuckDB` inside the publisher. `inputs.sql` reads the pinned
-//! inputs from the lakehouse once; `derive.sql` holds every rule: a lot carried under its 동 pair, a
+//! inputs from the lakehouse once; `derive.sql` holds every rule: a lot carried under the 동 an official
+//! record, or else the lots the two 동 hold, say its own became, a
 //! registration conversion both parcels' lines state, a number change the new parcel's line states,
 //! and a `VWorld` 30527 parcel record, each a link only when both of its ends have no other
 //! counterpart. Which of them make links is `parcel-lineage.contract.json`'s list of methods, each
@@ -29,7 +30,7 @@ use crate::duckdb_parquet_stage::DuckDbParquetStage;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "2";
+pub const CODE_VERSION: &str = "3";
 
 /// The table the derivation appends to.
 pub const LINEAGE_TABLE: lakehouse_domain::TableName =
@@ -126,7 +127,7 @@ const METHODS: [(&str, MethodKind); 5] = [
     ("registration_conversion", MethodKind::Official),
     ("jibun_change", MethodKind::Official),
     ("parcel_number_change", MethodKind::Official),
-    ("code_change_by_name", MethodKind::Inferred),
+    ("code_change_by_lots", MethodKind::Inferred),
 ];
 
 /// A method in force, as the contract declares it.
@@ -149,6 +150,15 @@ pub fn link_methods() -> anyhow::Result<Vec<LinkMethod>> {
         &serde_json::from_str(METHODS_CONTRACT)
             .context("parcel-lineage.contract.json is not JSON")?,
     )
+}
+
+/// How much of a new 동 an old one must have held for its lots to link the two, as the contract says.
+fn min_lots_share() -> anyhow::Result<f64> {
+    let contract: serde_json::Value = serde_json::from_str(METHODS_CONTRACT)
+        .context("parcel-lineage.contract.json is not JSON")?;
+    contract["min_lots_share"]
+        .as_f64()
+        .context("parcel-lineage.contract.json says no min_lots_share")
 }
 
 /// The methods a contract's `link_methods` puts in force for the lineage, in its order.
@@ -250,11 +260,10 @@ pub struct LineagePins {
     pub number_changes: i64,
 }
 
-/// The 동 codes no official pair carries.
+/// The 동 codes nothing leads on.
 ///
-/// Codes that held parcels before and none after, with no pair in the window and no official one
-/// before it. Their lots stay unlinked; the run names the codes and counts the lots, and waits for
-/// no one.
+/// Codes that held parcels before and none after, which no official pair names and whose lots no new
+/// 동 holds. Their lots stay unlinked; the run names the codes and counts the lots, and waits for no one.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct Unpaired {
     /// Every such code, sorted.
@@ -274,12 +283,12 @@ pub struct LineageSummary {
     pub links_by_method: std::collections::BTreeMap<String, u64>,
     /// What the window's sources said that made no link, per reason: a conversion
     /// only one parcel's line states, a claim that is not one to one, a link whose end another link
-    /// also reaches (`ambiguous_<relation>`), an inferred link or 동 pair an official one overrules
-    /// (`official_overruled_<method>`, `official_overruled_dong_pair`), the 동 pairs no method in
-    /// force reads (`dong_pair_without_method`), and a record dated before the window of whose two
+    /// also reaches (`ambiguous_<relation>`), an inferred link an official one overrules
+    /// (`official_overruled_<method>`), the 동 pairs the code table makes by a rule or a steward that the
+    /// lots do not say (`dong_pair_without_method`), and a record dated before the window of whose two
     /// numbers only one changed in it (`late_<relation>_at_one_end`).
     pub not_linked: std::collections::BTreeMap<String, u64>,
-    /// The codes no official pair carries.
+    /// The codes nothing leads on.
     pub unpaired: Unpaired,
 }
 
@@ -667,7 +676,8 @@ pub fn stage_group(
         .replace(
             "{from_start}",
             if group.from_start { "TRUE" } else { "FALSE" },
-        );
+        )
+        .replace("{min_share}", &min_lots_share()?.to_string());
     hold_methods(connection, methods)?;
     connection
         .execute_batch(crate::legal_dong_code_change_stage::PAIR_ROWS_SQL)

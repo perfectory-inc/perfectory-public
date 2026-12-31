@@ -1,6 +1,7 @@
-"""A made-up map of four editions, from the release that serves the first to the one that serves the last: the lineage
+"""A made-up map of five editions, from the release that serves the first to the one that serves the fourth: the lineage
 between them, their parcels in the registry, every edition it lacks in one run, the numbers the release answers and the
-shape each place is served with.
+shape each place is served with. The fifth draws a 동 no record tells the origin of: the registry leaves the edition out,
+the lot a record renumbers with it, and says so.
 
 On the way the registry's run is killed once it wrote, and a reader finds nothing of it. The next one comes while the land
 ledger has not reached the third edition: it writes the second alone, which the release then serves. What it wrote stands as
@@ -8,19 +9,19 @@ it was when the run after the ledger writes the rest.
 
 A place keeps its id through a number an official record changes (its 동 or its 시도 renumbered, a 등록전환, a 지번변경, a
 record of the provider's) and through an edition that lacks it. A lot split off another is a place of its own, and one
-merged away or gone from the ledger ends. The first three editions are the source contract's; the last was accepted since."""
+merged away or gone from the ledger ends. The first three editions are the source contract's; the others were accepted since."""
 
 import hashlib
 import json
 import struct
 import uuid
 
-FIRST, SECOND, THIRD, LAST = "202606", "202609", "202610", "202611"
+FIRST, SECOND, THIRD, LAST, LEFT_OUT = "202606", "202609", "202610", "202611", "202612"
 AT = "2026-12-01T00:00:00Z"
 STANDS = "9999920200"
 # A 동 renumbered, and two 시도 made one: 98 and 97 are no 시도's codes, nor is 96.
 RENUMBERED = {"9999920100": "9999930100", "9899920100": "9699920100", "9799920100": "9699920200"}
-GROWN = RENUMBERED["9899920100"]
+GROWN, UNTOLD = RENUMBERED["9899920100"], "9999940100"
 PLACED, SHAPED, METHOD = "gold.place_number", "gold.parcel_boundary", "registration_conversion"
 
 
@@ -48,8 +49,8 @@ DRAWN = [*(lot(dong, main) for dong in RENUMBERED for main in (1, 2, 3)), WOODLA
 KEPT = [*((SECOND, lot(old, main), lot(new, main), "code_change_official") for old, new in RENUMBERED.items() for main in (1, 2, 3)),
         (SECOND, lot(STANDS, 4), lot(STANDS, 104), "jibun_change"),
         (THIRD, WOODLAND, lot(STANDS, 5), METHOD),
-        (LAST, lot(STANDS, 6), lot(STANDS, 106), "parcel_number_change")]
-NEW = [(THIRD, lot(STANDS, 3, 1)), (THIRD, lot(GROWN, 4)), (LAST, lot(GROWN, 5))]
+        *((since, lot(STANDS, main), lot(STANDS, 100 + main), "parcel_number_change") for since, main in ((LAST, 6), (LEFT_OUT, 11)))]
+NEW = [(THIRD, lot(STANDS, 3, 1)), (THIRD, lot(GROWN, 4)), (LAST, lot(GROWN, 5)), *((LEFT_OUT, lot(UNTOLD, main)) for main in (1, 2, 3))]
 ENDED = [(SECOND, lot(STANDS, 8), None), (LAST, lot(STANDS, 2), place(MERGED_INTO))]
 # A record of long before the first edition: the number no edition drew answers too.
 FORMER = (lot(STANDS, 9, ledger=2), lot(STANDS, 9))
@@ -72,7 +73,7 @@ def numbers(edition):
 
 def boundary(edition, number, first):
     """A square where the place was drawn first; the lot another went to is drawn over both."""
-    left, low = 127.123 + 0.0001 * int(first[11:15]), 36.123 + 0.0001 * [*RENUMBERED, STANDS, GROWN].index(first[:10])
+    left, low = 127.123 + 0.0001 * int(first[11:15]), 36.123 + 0.0001 * [*RENUMBERED, STANDS, GROWN, UNTOLD].index(first[:10])
     right, high = left + (0.0002 if (number, edition) == (MERGED_INTO, LAST) else 0.0001), low + 0.0001
     shape = struct.pack("<BIII10d", 1, 3, 1, 5, left, low, right, low, right, high, left, high, left, low)
     return {"boundary_id": f"{number}-{edition}", "pnu": number, "sido_code": number[:2], "sigungu_code": number[:5],
@@ -100,6 +101,14 @@ def moved(number, code, reason, on):
             "moved_at": on, "source_record_id": "e2e", "source_snapshot_id": "e2e", "ingested_at_utc": AT}
 
 
+def renumbered(main, on):
+    """The provider's record of a lot that became the one a hundred higher."""
+    return {"silver.parcel_number_change_history": [{
+        "old_pnu": lot(STANDS, main), "new_pnu": lot(STANDS, 100 + main), "is_dong_level": False, "changed_on": on,
+        "source_line_number": 1, "duplicate_count": 1, "source_file_name": "e2e", "source_region_code": "99999",
+        "source_record_id": "e2e", "source_snapshot_id": "e2e", "provider_updated_on": on, "ingested_at_utc": AT}]}
+
+
 # The lineage of the first pair as other rules left it: derived again under the rules in force.
 BEFORE = {"from_snapshot_id": snapshot(FIRST), "to_snapshot_id": snapshot(SECOND), "rules_version": "parcel-lineage.before",
           "derivation_run_id": "e2e-before", "derived_at_utc": "2026-12-02T00:00:00Z"}
@@ -124,10 +133,7 @@ def rows():
             moved(lot(STANDS, 104), "43", "4에서 지번변경", "2026-08-03"),
             moved(WOODLAND, "11", "5번으로 등록전환되어 말소", "2026-09-10"), moved(lot(STANDS, 5), "10", "산 5번에서 등록전환", "2026-09-10"),
             moved(lot(STANDS, 3, 1), "21", "3번에서 분할", "2026-09-20"), moved(lot(STANDS, 2), "31", "1번과 합병되어 말소", "2026-10-15")],
-        "silver.parcel_number_change_history": [{
-            "old_pnu": lot(STANDS, 6), "new_pnu": lot(STANDS, 106), "is_dong_level": False, "changed_on": "2026-10-20",
-            "source_line_number": 1, "duplicate_count": 1, "source_file_name": "e2e", "source_region_code": "99999",
-            "source_record_id": "e2e", "source_snapshot_id": "e2e", "provider_updated_on": "2026-11-20", "ingested_at_utc": AT}],
+        **renumbered(6, "2026-10-20"),
         "silver.legal_dong_code_change": [{
             "change_key": f"{old}-{new}", "kind": "pair", "old_code": old, "new_code": new, "level": "eupmyeondong",
             "effective_date": on, "source": "official:parcel-history", "derivation_run_id": "e2e", "recorded_at_utc": AT}
@@ -149,12 +155,20 @@ UNIT = str(uuid.uuid5(uuid.NAMESPACE_URL, f"legal-dong:{STANDS}"))
 ENVIRONMENT = {}
 # 96 holds no place until an edition draws a lot there first.
 SIDOS = ("96", "97", "98", "99")
-BRONZE = {"control/parcel-editions/accepted/202611/e2e.json": json.dumps({
-    "schema_version": "foundation-platform.vworld_parcel_accepted_edition.v1", "edition": LAST, "accepted_at_utc": AT, "entry": {
-        "provider_base_month": "2026-11", "extracted_on": {"earliest": "2026-11-01", "latest": "2026-11-12"},
-        "handoff_prefix": "work/e2e/edition=202611", "granularity_counts": {"sido": 0, "sigungu": 1},
-        "objects": [{"object_key": "bronze/source=vworldkr__parcel/e2e.zip", "bytes": 1, "granularity": "sigungu",
-                     "region_code": "99999", "dataset_name": "LSMD_CONT_LDREG_99999_202611"}]}}).encode()}
+
+
+def accepted(edition):
+    """The collector's record that it took an edition the source contract does not name."""
+    month = day(edition)[:7]
+    return {f"control/parcel-editions/accepted/{edition}/e2e.json": json.dumps({
+        "schema_version": "foundation-platform.vworld_parcel_accepted_edition.v1", "edition": edition, "accepted_at_utc": AT, "entry": {
+            "provider_base_month": month, "extracted_on": {"earliest": f"{month}-01", "latest": f"{month}-12"},
+            "handoff_prefix": f"work/e2e/edition={edition}", "granularity_counts": {"sido": 0, "sigungu": 1},
+            "objects": [{"object_key": f"bronze/source=vworldkr__parcel/e2e-{edition}.zip", "bytes": 1, "granularity": "sigungu",
+                         "region_code": "99999", "dataset_name": f"LSMD_CONT_LDREG_99999_{edition}"}]}}).encode()}
+
+
+BRONZE = accepted(LAST)
 
 
 def said(columns, lines):
@@ -172,6 +186,12 @@ def shaped(*places):
 SHOWN = [(RENUMBERED.get(number[:10], number[:10]) + number[10:], at) for number, (at, _) in numbers(FIRST).items()]
 LINKS = [(FORMER[0], FORMER[1], METHOD, SECOND)] * 2 + [(old, new, method, since) for since, old, new, method in KEPT]
 REGISTRY = {"lane": "parcel_registry"}
+
+
+def linked(edition):
+    """The lineage with every pair through the one that ends at `edition` in it."""
+    return {"silver.parcel_lineage": said(("predecessor_pnu", "successor_pnu", "evidence_kind", "to_snapshot_id"), [
+        (old, new, method, snapshot(since)) for old, new, method, since in LINKS if since <= edition])}
 
 
 def registered(edition):
@@ -204,8 +224,7 @@ RUNS = [
     shaped(*((number, at, snapshot(FIRST)) for number, at in SHOWN)),
     {"lane": "lineage_derive", "arrived": boundaries(SECOND, THIRD, LAST),
      "summary": {"derive": {"derived": 6, "deferred": 0, "unpaired": 0, "waiting": []}, "folded": 0},
-     "rows": {"silver.parcel_lineage": said(("predecessor_pnu", "successor_pnu", "evidence_kind", "to_snapshot_id"),
-                                            [(old, new, method, snapshot(since)) for old, new, method, since in LINKS])}},
+     "rows": linked(LAST)},
     {**REGISTRY, "dies_after": "parcel-registry-summary-json"},
     {**REGISTRY, "before": registered(FIRST), "unmet": ["ready"], "rows": registered(SECOND)},
     {"summary": {"served_edition": snapshot(SECOND), "editions_waiting": 2}, "unmet": ["newest_edition_served"],
@@ -217,4 +236,9 @@ RUNS = [
     # Written again only where the number or the shape is another.
     shaped(*((number, at, snapshot(FIRST if (number, at) in SHOWN and number != MERGED_INTO else LAST))
              for number, (at, _) in numbers(LAST).items())),
+    # No link reaches the 동 only the next edition draws, and no record says its lots were made: the edition before stays.
+    {"lane": "lineage_derive", "bronze": accepted(LEFT_OUT), "arrived": {**boundaries(LEFT_OUT), **renumbered(11, "2026-11-20")},
+     "summary": {"derive": {"derived": 2, "deferred": 0, "unpaired": 0, "waiting": []}, "folded": 0}, "rows": linked(LEFT_OUT)},
+    {**REGISTRY, "arrived": ledger(LEFT_OUT, "2026-12-31", numbers(LAST)), "unmet": ["parcel_edition_unknown_dong"],
+     "rows": registered(LAST)},
 ]
