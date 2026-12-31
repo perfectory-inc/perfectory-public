@@ -843,6 +843,13 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         # The scripts changed between the first and second commit, the workflow did not: a release is its own code.
         self.assertEqual(self.choose(self.commits[0], ref=self.commits[1]), self.commits[0])
 
+    def test_the_front_gets_the_release_the_services_run(self) -> None:
+        # The newest one's services were not applied, so its front is not either.
+        moves = iter([(self.commits[1], "", "failure"), (self.commits[0], "", "success")])
+        with mock.patch.object(self.module, "EDGE_WORKFLOW", "workflow.yml"), \
+                mock.patch.object(self.module.release_before, "applied_on_main", return_value=moves):
+            self.assertEqual(self.choose(self.commits[1], ref=self.commits[1]), self.commits[0])
+
     def test_no_run_can_strand_a_release(self) -> None:
         # Whichever succeeded release build started the run, it applies the newest release: a run that replaced the
         # waiting run of the newest release applies that release in its place. A build that did not succeed published no
@@ -1254,6 +1261,12 @@ class TheEdgeStacks(unittest.TestCase):
             _, _, status = self.run_edge(["plan", "cdn", "--commit", "1" * 40, "--no-lock", "--require-no-changes"], [(2, "")])
         self.assertEqual(status, 3)
         self.assertNotIn("SSO", errors.getvalue())
+
+    def test_the_front_follows_every_apply_of_the_aws_stacks_that_ran(self) -> None:
+        # A red one or the daily one may have moved the services too; one that ran no job (its release failed) has not.
+        workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "cloudflare-apply.yml")
+        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'skipped') }}")
+        self.assertIn("github.event.workflow_run.conclusion == 'skipped' && '-unbuilt'", workflow["concurrency"]["group"])
 
     def test_the_workflow_runs_the_script_for_each_edge_stack_and_is_in_the_release_scope(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "cloudflare-apply.yml").read_text(encoding="utf-8")

@@ -89,6 +89,7 @@
       "platforms/identity-platform/infra/compose/*.sql",
       "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
       "scripts/ci/lakekeeper-canary.py",
+      "scripts/ci/release_before.py",
       "docker-bake.json",
       "scripts/deploy/aws-stack.py",
       "scripts/deploy/images.py",

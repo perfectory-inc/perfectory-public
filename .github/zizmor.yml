@@ -8,9 +8,9 @@ rules:
       # SHA or image digest: a tag can be moved under us (tj-actions/changed-files, 2025-03-14).
       policies:
         "*": hash-pin
-  # aws-apply.yml runs after the release build on main (workflow_run), and so does
-  # cloudflare-apply.yml. The release build runs on no pull request and neither apply takes any of
-  # its artifacts; tools/conftest/workflow holds each trigger to exactly that workflow, completed, on main. The CI-health
+  # aws-apply.yml runs after the release build on main (workflow_run), and cloudflare-apply.yml after
+  # aws-apply.yml. Neither runs on a pull request and neither apply takes any
+  # artifact; tools/conftest/workflow holds each trigger to exactly that workflow, completed, on main. The CI-health
   # reports main-health.yml and security-alerts.yml run after it too (W123o: GitHub runs this repository's schedules
   # about once a day); they read no artifact and no field of the triggering run, only GitHub's API with a read token.
   # main-health.yml's `revert` job alone writes: it pushes a revert of a commit already on main,
