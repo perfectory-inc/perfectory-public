@@ -560,6 +560,8 @@ async fn a_broker_office_is_found_by_its_sector_or_in_its_building_and_staff_see
         office.says("9999900002", Some(Registered::Open));
         let rig = Rig::with(admin, office).await?;
         roster_office(&rig.admin).await?;
+        // The building by the number it had before it was found to be the office's.
+        rows::one_place(&rig.admin, "place-that-was", "place-of-office").await?;
         let (theirs, _) = person(&rig, "sub-1", ONE).await?;
         let broker = json!("부동산 중개");
         for (number, fields, place) in [
@@ -574,7 +576,7 @@ async fn a_broker_office_is_found_by_its_sector_or_in_its_building_and_staff_see
                 vec![("trade_name", json!("합성 공인중개사사무소")), ("address", json!("예시도 예시시 예시로 99, 5층"))],
                 Some("place-of-office"),
             ),
-            ("9999900006", vec![("address", json!("예시도 예시시 예시로 99"))], Some("place-of-office")),
+            ("9999900006", vec![("address", json!("예시도 예시시 예시로 99"))], Some("place-that-was")),
             ("9999900007", vec![("address", json!("예시도 예시시 예시로 99, 3층 302호"))], Some("place-of-office")),
         ] {
             let (_, claim) = rig.post(&theirs, CLAIMS, with(business(number, ONE), &fields)).await?;
@@ -623,12 +625,13 @@ async fn only_a_claim_that_may_be_at_a_roster_office_of_that_name_waits_for_its_
         roster_office(&rig.admin).await?;
         let (theirs, _) = person(&rig, "sub-1", ONE).await?;
         // Where the data API finds each address: in another 시군구, in the office's, at the office itself by a code
-        // of before, and nowhere.
+        // of before and by the place's number now, and nowhere.
+        rows::one_place(&rig.admin, "place-of-office", "place-now").await?;
         let server = MockServer::start().await;
         for (road, sigungu_code, place_id) in [
             ("예시로 1", "99998", "a-place"),
             ("예시로 2", SIGUNGU, "a-place"),
-            ("예시로 3", "99998", "place-of-office"),
+            ("예시로 3", "99998", "place-now"),
         ] {
             let pnu = format!("{sigungu_code}00000100010000");
             let address = format!("예시도 예시시 {road}");
