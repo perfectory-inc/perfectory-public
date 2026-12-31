@@ -244,6 +244,18 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         .await?;
         assert_eq!(versions, vec![(1, true), (2, false), (3, true)]);
 
+        // Two parcels found to be one are one interest, by either number, and dropping it drops both.
+        queries.take_interest(&pool, fan, "parcel", "place-synthetic-2").await?;
+        rows::one_place(&admin, "place-synthetic-1", "place-synthetic-2").await?;
+        for number in ["place-synthetic-1", "place-synthetic-2"] {
+            let (new, interest) = queries.take_interest(&pool, fan, "parcel", number).await?;
+            assert_eq!((new, &interest["target_id"]), (false, &serde_json::json!("place-synthetic-2")));
+        }
+        let parcels = queries.interests(&pool, fan, Some("parcel")).await?;
+        assert_eq!(parcels.as_array().map(Vec::len), Some(1));
+        queries.drop_interest(&pool, fan, "parcel", "place-synthetic-1").await?;
+        assert_eq!(queries.interests(&pool, fan, Some("parcel")).await?, serde_json::json!([]));
+
         // Every kind the contract names is one the store keeps; one person's news about one target is kept once.
         let tell = |kind: String| {
             sqlx::query(
