@@ -35,12 +35,6 @@ fn an_inspection_row_keeps_its_register_key_and_composes_no_pnu() -> anyhow::Res
         (json!(0), json!(2))
     );
     let rows = report["decoded_rows"].as_array().context("expected rows")?;
-    let expected = format!(
-        "{:x}",
-        sha2::Sha256::digest(row("123", "99999-1").as_bytes())
-    );
-    assert_eq!(rows[0]["mgmt_key"], expected.as_str());
-    assert_ne!(rows[1]["mgmt_key"], rows[0]["mgmt_key"]);
     assert_eq!(rows[0]["building_register_key"], "99999-1");
     assert_eq!(rows[0]["inspection_key"], "123");
     assert!(rows[0].get("pnu").is_none());

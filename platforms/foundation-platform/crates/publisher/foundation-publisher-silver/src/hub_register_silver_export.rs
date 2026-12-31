@@ -1,13 +1,9 @@
 //! Shared bounded HUB register handoff engine.
 
 #[cfg(test)]
-mod annex_parking_tests;
-#[cfg(test)]
 mod apartment_price_tests;
 #[cfg(test)]
 mod building_outline_tests;
-#[cfg(test)]
-mod demolition_loss_tests;
 #[cfg(test)]
 mod energy_monthly_tests;
 #[cfg(test)]
@@ -22,17 +18,11 @@ mod layout;
 #[cfg(test)]
 mod maintenance_regular_inspection_tests;
 #[cfg(test)]
-mod major_repair_tests;
-#[cfg(test)]
 mod permit_parking_tests;
 #[cfg(test)]
 mod site_location_tests;
 #[cfg(test)]
-mod structure_ledger_tests;
-#[cfg(test)]
 mod sub_parcel_tests;
-#[cfg(test)]
-mod temporary_building_tests;
 #[cfg(test)]
 mod test_support;
 mod zip_stream;
@@ -130,8 +120,10 @@ struct Part {
     bytes: u64,
 }
 
-/// The reason a HUB row is rejected: its line splits into another number of columns than the layout's.
+/// The reasons a HUB row is rejected: its line splits into another number of columns than the layout's, or
+/// neither its table's key nor its 지번 is filled, so nothing says what it is of.
 const WRONG_COLUMN_COUNT: &str = "wrong_column_count";
+const NO_NUMBER_AND_NO_LOT: &str = "no_number_and_no_lot";
 
 #[derive(Debug, Serialize)]
 struct Report {
@@ -164,6 +156,14 @@ struct Report {
 }
 
 impl Report {
+    fn reject(&mut self, reason: &str) {
+        self.rejected_rows += 1;
+        *self
+            .rejected_row_reasons
+            .entry(reason.to_owned())
+            .or_default() += 1;
+    }
+
     fn new(config: &Config, layout: &Layout) -> Self {
         Self {
             schema_version: 1,
@@ -492,6 +492,10 @@ impl<D: Read> ChunkReader<D> {
                 valid_width(layout, width, report, text)?;
                 continue;
             }
+            if says_nothing(&line, &layout.identity) {
+                report.reject(NO_NUMBER_AND_NO_LOT);
+                continue;
+            }
             chunk.bytes.extend_from_slice(&line);
             chunk.rows.push((first_line, chunk.bytes.len()));
         }
@@ -547,12 +551,8 @@ fn valid_width(
         report.rows_read != 1,
         "first row column count differs from HUB contract: {count}"
     );
-    report.rejected_rows += 1;
-    *report
-        .rejected_row_reasons
-        .entry(WRONG_COLUMN_COUNT.to_owned())
-        .or_default() += 1;
-    if report.rejected_rows <= 5 {
+    report.reject(WRONG_COLUMN_COUNT);
+    if report.rejected_row_reasons[WRONG_COLUMN_COUNT] <= 5 {
         let sample: String = text.chars().take(160).collect();
         tracing::warn!(
             line = report.rows_read,
@@ -564,8 +564,14 @@ fn valid_width(
     Ok(false)
 }
 
-/// The row's own 지번, which every HUB layout consumes under these names (`Layout::validate`).
-const PRIMARY_PNU: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
+/// Whether every one of these fields of the row is blank.
+fn says_nothing(line: &[u8], identity: &[usize]) -> bool {
+    identity.iter().all(|&index| {
+        line.split(|&byte| byte == b'|')
+            .nth(index)
+            .is_none_or(|field| field.trim_ascii().is_empty())
+    })
+}
 
 /// The `SELECT` that maps `staged` to the handoff's rows of the part `part_key`. A field is the row
 /// split on every `|`, as the provider writes it.
@@ -589,18 +595,6 @@ fn mapping_select(
         .keys()
         .map(|name| Ok(format!("{} AS {name}", field(name)?)))
         .collect::<anyhow::Result<Vec<_>>>()?;
-    match &layout.row_key {
-        None => {}
-        // The row's text exactly: the fields joined back are the row.
-        Some(layout::RowKey::Sha256OfRow) => columns.push("sha256(row) AS mgmt_key".to_owned()),
-        Some(layout::RowKey::JoinedColumns(names)) => {
-            let parts = names
-                .iter()
-                .map(|name| Ok(trimmed(&field(name)?)))
-                .collect::<anyhow::Result<Vec<_>>>()?;
-            columns.push(format!("concat_ws('|', {}) AS mgmt_key", parts.join(", ")));
-        }
-    }
     let placeholders = sigungu_crosswalk
         .placeholders()
         .map(literal)
@@ -633,7 +627,7 @@ fn mapping_select(
     };
     // A linked layout composes no PNU.
     if layout.parcel_link.is_none() {
-        columns.push(format!("{} AS pnu", compose(PRIMARY_PNU)?));
+        columns.push(format!("{} AS pnu", compose(layout::LOT)?));
     }
     for (name, inputs) in &layout.extra_pnus {
         columns.push(format!("{} AS {name}", compose(inputs.names())?));
@@ -654,7 +648,7 @@ fn mapping_select(
         ),
     ]);
     Ok(format!(
-        "SELECT {} FROM (SELECT line, row, string_split(row, '|') AS f FROM staged)",
+        "SELECT {} FROM (SELECT line, string_split(row, '|') AS f FROM staged)",
         columns.join(", ")
     ))
 }

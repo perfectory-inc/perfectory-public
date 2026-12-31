@@ -5,9 +5,7 @@ use crate::{
     lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const COLUMNS: [LakehouseColumn; 25] = hub_release_columns([
-    // The SHA-256 of the row: the provider's 관리번호 column is empty on every row.
-    "mgmt_key",
+const COLUMNS: [LakehouseColumn; 24] = hub_release_columns([
     "sigungu_cd",
     "bjdong_cd",
     "san_gubun",
@@ -26,13 +24,14 @@ const COLUMNS: [LakehouseColumn; 25] = hub_release_columns([
     "structure_name",
 ]);
 
-/// Append-only demolition observations, keyed by their own content. Values stay the provider's text.
+/// Append-only demolition observations. Values stay the provider's text.
 ///
-/// A row is its own key: a monthly release appends only rows it has not held and a removal
-/// marker per row it no longer holds. Repeated rows stay one key's set.
+/// A parcel's rows are one version (`keep_ties`, equal rows and all), as the provider's number is empty on
+/// every row: a monthly release appends every row of the parcels whose rows changed and a removal marker
+/// per parcel that is gone.
 pub const SILVER_BUILDING_PERMIT_DEMOLITION_LOSS: LakehouseTableContract = hub_release_table(
     crate::TableName::new("silver.building_permit_demolition_loss"),
-    &["mgmt_key"],
-    &["pnu", "mgmt_key"],
+    &["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"],
+    &["pnu"],
     &COLUMNS,
 );

@@ -12,28 +12,6 @@ fn convert_text(text: &str, member: &str) -> anyhow::Result<Value> {
 }
 
 #[test]
-fn a_parcels_rows_of_a_month_share_one_key_whatever_their_sequence() -> anyhow::Result<()> {
-    let text = [
-        row("1", "0012", "100"),
-        row("2", "0012", "250"),
-        row("1", "0013", "7"),
-    ]
-    .join("\n");
-    let report = convert_text(&text, "eais_elcty_209908.txt")?;
-    assert_eq!(report["rows_emitted"], 3);
-    assert_eq!(report["pnu_ok"], 3);
-    let rows = report["decoded_rows"].as_array().context("expected rows")?;
-    // The key starts with the usage month, which the compare buckets by.
-    assert_eq!(rows[0]["mgmt_key"], "209908|99999|00101|0|0012|0003");
-    assert_eq!(rows[1]["mgmt_key"], rows[0]["mgmt_key"]);
-    assert_eq!(rows[2]["mgmt_key"], "209908|99999|00101|0|0013|0003");
-    assert_eq!(rows[0]["pnu"], "9999900101100120003");
-    assert_eq!(rows[1]["usage_amount"], "250");
-    assert_eq!(rows[0]["use_ym"], "209908");
-    Ok(())
-}
-
-#[test]
 fn the_member_is_named_by_its_usage_month() -> anyhow::Result<()> {
     let layout = crate::hub_register_lanes::ENERGY_ELECTRICITY.layout()?;
     assert!(layout.accepts_member("eais_elcty_202606.txt"));
