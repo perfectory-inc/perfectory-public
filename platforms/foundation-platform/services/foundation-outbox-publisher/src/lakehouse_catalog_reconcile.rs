@@ -34,6 +34,9 @@
 //! when its contract passes. CI refuses any other change of a declared table's columns
 //! (`scripts/ci/lakekeeper-migration-check.py`).
 //!
+//! Once every table stands, each set of tables gets its release mark where the tables stand (`table_release::settle`), so
+//! a table just made is born with one, naming no rows, and its readers read none until its lane's first run is whole.
+//!
 //! 8. drops, its protection taken off first and its files purged, a table the declaration retires (the environment contract's
 //!    `reconciler.retired`): a table nothing writes or reads any more leaves the catalog in the
 //!    deploy that stops declaring it, and is never drift.
@@ -62,7 +65,7 @@ use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings,
     lakehouse_data_commit::{contract_layout, reshape_start, LakehouseDataCommitter},
-    lakehouse_rest_catalog,
+    lakehouse_rest_catalog, table_release,
 };
 use foundation_shared_kernel::settings;
 use iceberg::{
@@ -73,7 +76,8 @@ use iceberg::{
 };
 use lakehouse_domain::naming::naming_registry;
 use lakehouse_domain::{
-    current_tables, industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
+    current_tables, industrial_complex_lakehouse_contract_by_table_name, released_with,
+    LakehouseTableContract, TableName,
 };
 use lakehouse_infrastructure::iceberg_rest_catalog::{rebuild_branch, Reshape, REBUILD_MARK};
 use lakehouse_infrastructure::{
@@ -291,13 +295,14 @@ const WAREHOUSE_GRANT: &str = "describe";
 /// The Lakekeeper grant a declared privilege is: `select` and `write` are Lakekeeper's own; `pin`, a
 /// table a lane tags but does not load (a by-PNU bake pins the Gold snapshot it serves), is `write`,
 /// because a tag is a table commit and Lakekeeper has no narrower grant that commits (select < write
-/// < modify). The declaration keeps `pin` apart so that what reads its `write` as "the lane that
-/// loads the table" (the AWS Dagster code) does not take a bake for a load.
+/// < modify); `mark`, a table a lane reads for the release mark of one it loads, is `select`. The
+/// declaration keeps `pin` and `mark` apart so that what reads its `write` as "the lane that loads the
+/// table" and its `select` as "the inputs of the lane" (the AWS Dagster code) takes neither for one.
 fn lakekeeper_grant(privilege: &str) -> &str {
-    if privilege == "pin" {
-        "write"
-    } else {
-        privilege
+    match privilege {
+        "pin" => "write",
+        "mark" => "select",
+        own => own,
     }
 }
 
@@ -432,8 +437,8 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
     for (lane, grants) in &declaration.lanes {
         for (privilege, tables) in grants {
             ensure!(
-                matches!(privilege.as_str(), "select" | "write" | "pin"),
-                "{lane}: a lane holds select, write or pin, not {privilege}"
+                matches!(privilege.as_str(), "select" | "write" | "pin" | "mark"),
+                "{lane}: a lane holds select, write, pin or mark, not {privilege}"
             );
             for table in tables {
                 ensure!(
@@ -786,6 +791,27 @@ async fn rebuild(
                "metadata_location": live.metadata_location()})
     );
     Ok(catalog.load_table(live.identifier()).await?)
+}
+
+/// Moves the release mark of every set of declared tables to where its tables stand.
+async fn settle_releases(
+    rest: &IcebergRestCatalog,
+    contracts: &[&LakehouseTableContract],
+) -> anyhow::Result<()> {
+    let run = format!("reconcile-{}", chrono::Utc::now().format("%Y%m%dT%H%M%SZ"));
+    let mut firsts: BTreeSet<TableName> = BTreeSet::new();
+    for contract in contracts {
+        firsts.extend(released_with(contract.table_name)?.first());
+    }
+    for first in firsts {
+        if let Some(release) = table_release::settle(rest, first, &run).await? {
+            println!(
+                "{}",
+                json!({"made": "release", "table": first, "release": release})
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Every declared field of `declared` that the live object `live` does not hold as it is.
@@ -1167,7 +1193,8 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let rest = settings
         .rest_catalog(&warehouse.bucket)
         .await?
-        .with_allowed_tables(AllowedTables::default());
+        .with_allowed_tables(AllowedTables::default())
+        .as_stored();
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
     let deleted = newest_deleted(deleted_tabulars(&api, &warehouse_id).await?);
     for contract in &contracts {
@@ -1292,6 +1319,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             table_ids.insert(table, loaded.metadata().uuid().to_string());
         }
     }
+    settle_releases(&rest, &contracts).await?;
 
     for lane in declaration.lanes.keys() {
         let request =

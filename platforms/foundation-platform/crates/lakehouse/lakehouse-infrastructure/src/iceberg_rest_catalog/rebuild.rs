@@ -21,7 +21,7 @@ use lakehouse_domain::{ChangedSource, LakehouseError};
 use serde_json::{json, Map, Value};
 
 use super::{
-    branch_head, lineage, main_head, main_history, IcebergRefMetadata, IcebergRestCatalog,
+    branch_head, lineage, main_head, main_history, release::stand_at, IcebergRestCatalog,
     IcebergSnapshotMetadata, IcebergSnapshotSummary, IcebergTableMetadata, COMPACTION_OPERATION,
     EDITION_KEY, EDITION_PROPERTY_PREFIX, INGEST_OBJECTS_PROPERTY_PREFIX, NO_TABLES,
 };
@@ -148,14 +148,7 @@ pub(super) fn view_branch(metadata: &mut IcebergTableMetadata, branch: &str) {
     for key in stale_copies(metadata, head) {
         metadata.properties.remove(&key);
     }
-    metadata.refs.insert(
-        "main".to_owned(),
-        IcebergRefMetadata {
-            snapshot_id: head,
-            kind: "branch".to_owned(),
-        },
-    );
-    metadata.current_snapshot_id = Value::from(head);
+    stand_at(metadata, Some(head));
 }
 
 /// The durable copies in `metadata` that are not of `head`'s rebuilt lineage; none when that lineage

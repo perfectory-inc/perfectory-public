@@ -68,7 +68,10 @@ fn a_run_names_the_candidates_it_writes_or_none() -> Outcome {
     let named = CandidateBranches::parse(Some("silver.a=candidate-1, silver.b=candidate-1"))?;
     assert_eq!(named.branch_of("silver.b"), Some("candidate-1"));
     assert_eq!(named.branch_of("silver.c"), None);
-    assert!(CandidateBranches::parse(Some("none"))?.is_empty());
+    assert_eq!(named.run(), Some("1"));
+    let none = CandidateBranches::parse(Some("none"))?;
+    assert!(none.is_empty());
+    assert_eq!(none.run(), None);
     for bad in [
         "silver.a",
         "silver.a=main",

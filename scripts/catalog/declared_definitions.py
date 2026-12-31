@@ -55,6 +55,9 @@ NAMING = "platforms/foundation-platform/config/naming.contract.json"
 # switched, each lane's grants on them and the Bronze sources whose ledger rows move with those lanes.
 LAKEKEEPER = "platforms/foundation-platform/config/lakekeeper-declaration.v1.json"
 LAKEKEEPER_SCHEMA = "foundation-platform.lakekeeper_declaration.v1"
+# The tables one lane writes, released together: which of them carries the mark of all (`table_releases`).
+TABLE_RELEASES = "platforms/foundation-platform/config/table-releases.v1.json"
+TABLE_RELEASES_SCHEMA = "foundation-platform.table_releases.v1"
 AWS = "platforms/foundation-platform/config/aws-platform.contract.json"
 # The Seoul front door's doors: the origin hostname a gateway is asked on behind CloudFront.
 CDN = "platforms/foundation-platform/config/cdn-front-door.contract.json"
@@ -122,7 +125,7 @@ SECTIONS = {slot[4]: name for name, slot in SLOTS.items()}
 SOURCE_ARTIFACTS = tuple(dict.fromkeys(slot[0] for slot in SLOTS.values()))
 # Artifacts that were generated before this ADR: rendered from the generated sources by their own
 # renderers, never a second implementation, and held to the committed bytes.
-DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_HOSTS, PUBLIC_SERVICES, LISTING_FILTERS,
+DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, TABLE_RELEASES, JOB_TABLES, PLATFORM_HOSTS, PUBLIC_SERVICES, LISTING_FILTERS,
                      DEAL_FILTERS, DEAL_PRICE_CASES, LISTING_REPORT_WEB, LISTING_REPORT_CONSOLE, SIDO_LANES_CONSOLE, COLLECT_PREFIXES, READER_LOG_GROUPS)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name.
@@ -562,6 +565,20 @@ def current_tables(tables):
             if table in contracts and contracts[table].get("current_table")}
 
 
+def table_releases(lanes):
+    """{the table that carries the release mark: the tables released with it} of the declaration's `lanes`: the tables
+    one lane writes move their readers together (lakehouse-domain `table_release.rs`), and the first of them carries the
+    mark. A table its lane writes alone carries its own and is not named."""
+    released = {}
+    for grants in lanes.values():
+        written = grants.get("write", [])
+        currents = set(current_tables(written).values())
+        first, *others = [table for table in written if table not in currents] or [None]
+        if others:
+            released[first] = others
+    return released
+
+
 def lakekeeper_declaration(documents, aws):
     """What the Lakekeeper catalog holds, from the graph: never a hand list.
 
@@ -573,7 +590,8 @@ def lakekeeper_declaration(documents, aws):
       `pin` on every such table it bakes into a by-PNU lane's serving nodes (`lane_index`) when it commits: a bake
       pins the snapshot it serves with a tag, a tag is a table commit, and the
       reconciler grants a pin as Lakekeeper's `write` (2026-12-10, W129: six bakes holding select alone were
-      refused 403 on their pin); a lane with neither holds no client.
+      refused 403 on their pin); and `mark` on every table it reads for the release mark alone (`table_releases`): no
+      input of it, so its change starts nothing; a lane with none holds no client.
     """
     graph, jobs = documents[GRAPH], all_jobs(documents)
     nodes = {node["id"]: node for node in graph["nodes"]}
@@ -615,6 +633,11 @@ def lakekeeper_declaration(documents, aws):
         for privilege in ("select", "write"):
             if grants.get(privilege):
                 grants[privilege] = sorted({*grants[privilege], *(current_of[t] for t in grants[privilege] if t in current_of)})
+    marked_by = {table: first for first, others in table_releases(lanes).items() for table in others}
+    for grants in lanes.values():
+        read = {marked_by[table] for table in grants.get("select", []) if table in marked_by}
+        if marks := sorted(read.difference(*grants.values())):
+            grants["mark"] = marks
     held = {**held, **{f"{node}{CURRENT_SUFFIX}": current_of[table] for node, table in list(held.items()) if table in current_of}}
     written = {table for grants in lanes.values() for table in grants.get("write", [])}
     unwritten = sorted(set(held.values()) - written - kept - {current_of[t] for t in kept if t in current_of})
@@ -627,10 +650,11 @@ def lakekeeper_declaration(documents, aws):
             "lanes": lanes}
 
 
-def job_tables(documents):
-    """Per job, the lakehouse tables its running edges name (both ends that are tables, `carried_edges`): the one list
-    its run may touch. A read only its code named (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code
-    change table, the land lanes' 시도 list) becomes an edge, or the run that makes it fails."""
+def job_tables(documents, releases):
+    """Per job, the lakehouse tables its running edges name (both ends that are tables, `carried_edges`) and those that
+    carry their release marks (`releases`, table_releases): the one list its run may touch. A read only its code named
+    (W109f found 124: the place-identity inputs, the 시군구 crosswalk's code change table, the land lanes' 시도 list)
+    becomes an edge, or the run that makes it fails."""
     graph, jobs = documents[GRAPH], all_jobs(documents)
     tables = {node["id"]: node["table_name"] for node in graph["nodes"] if node.get("table_name")}
     edges = {edge["id"]: edge for edge in graph["edges"]}
@@ -641,12 +665,13 @@ def job_tables(documents):
     # A job that writes a versioned table also writes its current table, and a job that reads one reads its current
     # table: the commit keeps both, and a reader reads the current rows there.
     current_of = current_tables(tables.values())
+    marked_by = {table: first for first, others in releases.items() for table in others}
 
     def touched(job):
         named = {tables[end] for edge in carried_edges(job, edges) for end in ends(job, edge) if end in tables}
         if writes_tables(job, edges, tables):
             named |= set(CHECK_READS) & set(tables.values())
-        return sorted(named | {current_of[table] for table in named if table in current_of})
+        return sorted(named | {of[table] for of in (current_of, marked_by) for table in named if table in of})
 
     return {"schema_version": JOB_TABLES_SCHEMA,
             "generated_by": "scripts/catalog/declared_definitions.py; never edited, never committed",
@@ -674,13 +699,17 @@ def derived(root, documents, renderers_root=None):
     aws_jobs_checked(root, documents, aws)
     front_door = read_json(root / CDN) if (root / CDN).is_file() else {"doors": {}}
     hosts = platform_hosts(documents, front_door, aws)
+    declaration = lakekeeper_declaration(documents, aws)
+    releases = table_releases(declaration["lanes"])
     return {
         # The API example is the graph itself (render-pipeline-map.py `EXAMPLE`).
         EXAMPLE: dump(documents[GRAPH]),
         MAP: pipeline_map.render(documents[GRAPH], read_json(root / ENDPOINTS)),
         LANE_INDEX: dump(lane_index(documents)),
-        LAKEKEEPER: dump(lakekeeper_declaration(documents, aws)),
-        JOB_TABLES: dump(job_tables(documents)),
+        LAKEKEEPER: dump(declaration),
+        TABLE_RELEASES: dump({"schema_version": TABLE_RELEASES_SCHEMA, "generated_by": declaration["generated_by"],
+                              "releases": releases}),
+        JOB_TABLES: dump(job_tables(documents, releases)),
         PLATFORM_HOSTS: dump(hosts),
         PUBLIC_SERVICES: dump(public_services(hosts, read_json(root / DEPLOYS), aws)),
         LISTING_FILTERS: dump(listing_filters(read_json(root / LISTING), read_json(root / FILTER_CATALOG),

@@ -7,7 +7,8 @@
 //! admin unit from the snapshots of `silver.administrative_boundary`; both with the legal-dong
 //! code crosswalk read from `silver.legal_dong_code_current` (SSOT item 1). The publisher appends
 //! the keys that changed to each versions table (`gold_versions_commit`, partitioned by (unit,
-//! scope)), the three in one catalog commit: a reader finds the whole release or the one before it.
+//! scope)), one after another; their readers move once, to all three
+//! (`foundation_publisher_core::table_release`).
 //! A third table holds every number a parcel standing today has had (`gold.place_number`, by PNU):
 //! the parcel lane bakes its index of numbers from it.
 //! No Spark session.
@@ -634,7 +635,7 @@ async fn build() -> anyhow::Result<()> {
         process_memory::cgroup_peak_bytes()
     );
 
-    // Commit the three as one: a reader sees the whole release or the one before it.
+    // Every table's commit is judged before the first is made.
     let mut commits = Vec::new();
     for (table, run) in tables.iter().zip(&runs) {
         let commit = table.commit(&published_at_utc);
@@ -672,28 +673,20 @@ async fn build() -> anyhow::Result<()> {
             fingerprint,
         ));
     }
-    let snapshots = versions::append_together(
-        &committer,
-        &catalog,
-        tables
-            .iter()
-            .zip(&commits)
-            .map(
-                |(table, (commit, properties, run, ..))| versions::TogetherAppend {
-                    commit,
-                    files: &table.files,
-                    run,
-                    summary: properties.clone(),
-                    diff: &table.diff,
-                },
-            )
-            .collect(),
-    )
-    .await?;
     let mut committed = Vec::new();
-    for ((table, (commit, _, run, current_records, fingerprint)), snapshot) in
-        tables.iter().zip(&commits).zip(snapshots)
+    for (table, (commit, properties, run, current_records, fingerprint)) in
+        tables.iter().zip(commits)
     {
+        let snapshot = versions::append(
+            &committer,
+            &catalog,
+            &commit,
+            &table.files,
+            run,
+            properties,
+            &table.diff,
+        )
+        .await?;
         let tags = versions::pin(&catalog, commit.table, snapshot, &pins).await?;
         println!(
             "committed {}: snapshot {snapshot} version_seq={} keys_changed={} (added {}, changed {}, \
@@ -710,7 +703,7 @@ async fn build() -> anyhow::Result<()> {
             "parent_snapshot_id": table.head.map(|head| head.snapshot),
             "version_seq": commit.version_seq, "run": run, "diff": table.diff,
             "current_records": current_records,
-            "content_fingerprint": versions::fingerprint_text(*fingerprint),
+            "content_fingerprint": versions::fingerprint_text(fingerprint),
             "files": table.files.len(), "tags": tags,
         }));
     }
