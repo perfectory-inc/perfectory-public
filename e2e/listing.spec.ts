@@ -324,6 +324,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await signIn(buyer, "/me", setting("MEMBER_LOGIN").replace(/1$/, "3"));
     await buyer.goto(`/listings/${id}`);
     await buyer.getByRole("button", { name: "연락하기", exact: true }).click();
+    await buyer.getByRole("dialog", { name: "어떻게 연락할까요?" }).getByRole("button", { name: /^직접 연락하기/ }).click();
     await write(buyer, "합성 물음");
     await buyer.waitForURL(/\/me\/contact\/[0-9a-f-]{36}$/);
     talk = `/me/conversations/${new URL(buyer.url()).pathname.split("/").pop()}`;
