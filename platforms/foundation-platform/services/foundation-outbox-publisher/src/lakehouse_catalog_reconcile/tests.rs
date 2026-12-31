@@ -236,6 +236,19 @@ fn an_undeclared_principals_grants_are_taken_back() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What either name of the operator made is its own, whichever of them runs.
+#[test]
+fn both_names_of_the_operator_keep_what_they_made() -> anyhow::Result<()> {
+    let mut declared = declaration(&[TABLE.as_str()], json!({}))?;
+    declared.other_operator = Some("aws~operator".to_owned());
+    let live = [OPERATOR, "aws~operator"]
+        .map(|user| ("ownership".to_owned(), user.to_owned()))
+        .into();
+    let (missing, revoke, undeclared) = grant_changes(&live, &BTreeSet::new(), &declared);
+    assert!(missing.is_empty() && revoke.is_empty() && undeclared.is_empty());
+    Ok(())
+}
+
 /// 2026-12-25: four collectors stopped reading the catalog in one deploy, and a limit of three at once failed it.
 #[test]
 fn many_principals_grants_are_taken_back_at_once() {

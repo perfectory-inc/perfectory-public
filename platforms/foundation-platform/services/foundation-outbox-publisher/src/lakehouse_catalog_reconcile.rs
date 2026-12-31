@@ -104,9 +104,9 @@ struct Declaration {
     tables: Vec<String>,
     lanes: BTreeMap<String, BTreeMap<String, Vec<String>>>,
     operator: String,
-    /// The user that takes the operator's place, made an operator of the server beside it.
+    /// The operator's other name while it can enter the catalog by two: an operator of the server too.
     #[serde(default)]
-    next_operator: Option<String>,
+    other_operator: Option<String>,
     drift: DriftMode,
     /// {table: id} of the declared rebuilds: a table not made under its id is made again.
     #[serde(default)]
@@ -501,7 +501,9 @@ fn grant_changes(
     let missing = declared.difference(live).cloned().collect();
     let (revoke, undeclared) = live
         .difference(declared)
-        .filter(|(_, user)| *user != declaration.operator)
+        .filter(|(_, user)| {
+            *user != declaration.operator && Some(user) != declaration.other_operator.as_ref()
+        })
         .cloned()
         .partition(|(_, user)| declaration.lanes.contains_key(user));
     (missing, revoke, undeclared)
@@ -1036,16 +1038,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .await?;
         println!("{}", json!({"made": "bootstrap"}));
     }
-    if let Some(next) = &declaration.next_operator {
-        let user =
-            json!({"id": next, "name": next, "user-type": "application", "update-if-exists": true});
+    if let Some(other) = &declaration.other_operator {
+        let user = json!({"id": other, "name": other, "user-type": "application", "update-if-exists": true});
         api.call(Method::POST, "/management/v1/user", Some(&user), DONE)
             .await?;
         // Refused as a conflict when it is one already.
         api.call(
             Method::POST,
             "/management/v1/permissions/server/assignments",
-            Some(&json!({"writes": [{"type": "operator", "user": next}]})),
+            Some(&json!({"writes": [{"type": "operator", "user": other}]})),
             &[StatusCode::NO_CONTENT, StatusCode::CONFLICT],
         )
         .await?;
