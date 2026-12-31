@@ -915,8 +915,13 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
             self.assertFalse(module.validate_every_stack(edge_only=True))
         self.assertIn(("infra", "fmt"), calls)
         self.assertIn(("infra/identity-zitadel", "validate"), calls)
-        self.assertIn(("infra/identity-zitadel", "test"), calls)
-        self.assertNotIn(("infra/aws", "validate"), calls)
+        # Every root with tests has them run on a worker branch, one it plans too: a plan runs none.
+        with_tests = {file.parent.parent.relative_to(module.PLATFORM).as_posix()
+                      for file in module.PLATFORM.glob("infra/**/*.tftest.hcl")}
+        self.assertLessEqual({"infra/identity-zitadel", "infra/aws-ci-root"}, with_tests)
+        self.assertEqual({directory for directory, command in calls if command == "test"}, with_tests)
+        planned = {stack["dir"] for stack in module.stacks(module.contract()).values() if not stack.get("edge")}
+        self.assertEqual({directory for directory, command in calls if command == "validate"} & planned, with_tests & planned)
 
     def test_an_edge_stack_with_a_size_limited_resource_holds_it_on_a_branch(self) -> None:
         # A branch cannot plan an edge stack (its state holds secrets): a mocked plan in its size test reads the limit.
