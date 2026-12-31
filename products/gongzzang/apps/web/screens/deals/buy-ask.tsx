@@ -24,7 +24,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
 import { type Area, areasQuery, isNamed, shortArea } from "@/lib/data/regions";
 import { leftIn } from "@/lib/kept";
@@ -105,19 +105,18 @@ type Id = "why" | "where" | "what" | "note";
 type Draft = DealDraft<Want, Id>;
 const IDS = ["why", "where", "what", "note"] as const;
 
-const range = z
-  .object({ min: z.number(), max: z.number() })
-  .partial()
-  .catch({})
-  .transform(({ min, max }) => rangeOf(min, max));
+const range = z.pipe(
+  z.catch(z.partial(z.object({ min: z.number(), max: z.number() })), {}),
+  z.transform(({ min, max }) => rangeOf(min, max)),
+);
 const kept = z.object({
-  purpose: z.enum(PURPOSES).nullable().catch(null),
-  regions: z.array(z.string()).catch([]),
-  categories: z.array(z.enum(CATEGORIES)).catch([]),
+  purpose: z.catch(z.nullable(z.enum(PURPOSES)), null),
+  regions: z.catch(z.array(z.string()), []),
+  categories: z.catch(z.array(z.enum(CATEGORIES)), []),
   price: range,
   land: range,
   building: range,
-  note: z.string().catch(""),
+  note: z.catch(z.string(), ""),
 });
 const lacking = ({ purpose, regions }: Want): Id | undefined => {
   if (purpose === null) return "why";

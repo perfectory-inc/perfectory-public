@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.generated";
@@ -11,14 +11,14 @@ import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.ge
 // is its current revision narrowed to what this panel reads, accepting every revision of the major
 // by subject and major alone, so a revision that adds a field changes nothing here. This file only
 // extends it.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 // A document baked before an item carried its photos says them in every round. Goes once each is baked again.
 const { public_auction } = DocumentSchema.shape;
-const { photos } = public_auction.shape.items.unwrap().unwrap().element.shape;
-const ReadSchema = DocumentSchema.extend({
-  public_auction: public_auction.extend({
-    rounds: z.array(public_auction.shape.rounds.element.extend({ photos })),
+const { photos } = public_auction.shape.items.def.innerType.def.innerType.def.element.shape;
+const ReadSchema = z.extend(DocumentSchema, {
+  public_auction: z.extend(public_auction, {
+    rounds: z.array(z.extend(public_auction.shape.rounds.def.element, { photos })),
   }),
 });
 

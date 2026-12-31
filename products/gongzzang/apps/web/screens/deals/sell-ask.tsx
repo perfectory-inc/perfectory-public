@@ -22,7 +22,7 @@ import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-quer
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { useAddresses } from "@/lib/api/use-addresses";
 import { useChangeDeal, useNewDeal } from "@/lib/data/deals";
@@ -150,15 +150,15 @@ async function siteOf(
 const IDS = ["which", "address", "how", "price", "note"] as const;
 type Draft = DealDraft<Give, Step>;
 
-const amount = z.number().optional().catch(undefined);
+const amount = z.catch(z.optional(z.number()), undefined);
 const kept = z.object({
-  which: z.string().nullable().catch(null),
+  which: z.catch(z.nullable(z.string()), null),
   answers: keptAnswers,
-  how: z.enum(HOWS).nullable().catch(null),
-  leave: z.string().optional().catch(undefined),
+  how: z.catch(z.nullable(z.enum(HOWS)), null),
+  leave: z.catch(z.optional(z.string()), undefined),
   deposit: amount,
   rent: amount,
-  note: z.string().catch(""),
+  note: z.catch(z.string(), ""),
 });
 
 /** 아직 답하지 않은 첫 물음. 그사이 없어진 매물은 다시 골라요. */

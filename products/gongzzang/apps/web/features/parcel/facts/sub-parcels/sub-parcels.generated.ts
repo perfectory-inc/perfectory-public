@@ -2,28 +2,28 @@
 // foundation-platform.parcel_sub_parcels_by_pnu major 1, its current revision narrowed to the paths the web's
 // pact reads (any revision of the major reads the same). Do not edit; change the registry and
 // run `pnpm gen:schemas`.
-import { z } from "zod";
+import * as z from "zod/mini";
 
 export const ParcelSubParcelsByPnuSubject = "foundation-platform.parcel_sub_parcels_by_pnu";
 export const ParcelSubParcelsByPnuMajor = 1;
 
 export const ParcelSubParcelsByPnuSchema = z.object({
   schema_version: z.enum(["foundation-platform.parcel_sub_parcels_by_pnu.v1"]),
-  pnu: z.string().regex(/^[0-9]{19}$/),
+  pnu: z.string().check(z.regex(/^[0-9]{19}$/)),
   sub_parcels: z.object({
     on_other_parcels: z.array(z.object({
-      mgmt_key: z.string().nullish(),
-      register_kind_name: z.string().nullish(),
-      other_pnu: z.string().nullish(),
-      other_jibun: z.string().nullish(),
+      mgmt_key: z.nullish(z.string()),
+      register_kind_name: z.nullish(z.string()),
+      other_pnu: z.nullish(z.string()),
+      other_jibun: z.nullish(z.string()),
     })),
-    on_other_total: z.number().int(),
+    on_other_total: z.int(),
     from_other_parcels: z.array(z.object({
-      mgmt_key: z.string().nullish(),
-      register_kind_name: z.string().nullish(),
-      other_pnu: z.string().nullish(),
-      other_jibun: z.string().nullish(),
+      mgmt_key: z.nullish(z.string()),
+      register_kind_name: z.nullish(z.string()),
+      other_pnu: z.nullish(z.string()),
+      other_jibun: z.nullish(z.string()),
     })),
-    from_other_total: z.number().int(),
+    from_other_total: z.int(),
   }),
 });

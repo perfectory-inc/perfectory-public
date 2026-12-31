@@ -1,96 +1,96 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { documentUrl, edgePages } from "./edge-document";
 
 // Published foundation-contracts building_panel / UnitResponse wire shapes. A field the source does not state is left
 // out or null, and both read as null (`edge-contract.test.ts` holds every one the record says may be left out).
-export const PnuSchema = z.string().regex(PNU_PATTERN);
+export const PnuSchema = z.string().check(z.regex(PNU_PATTERN));
 export const OfficialPriceHistorySchema = z.array(
   z.object({
-    base_date: z.string().regex(/^[0-9]{8}$/),
-    price_won: z.number().int().nonnegative(),
+    base_date: z.string().check(z.regex(/^[0-9]{8}$/)),
+    price_won: z.int().check(z.nonnegative()),
   }),
 );
 export type OfficialPriceHistory = z.infer<typeof OfficialPriceHistorySchema>;
 export const EdgeUnitSchema = z.object({
-  id: z.string().uuid(),
-  parcel_id: z.string().uuid(),
-  building_id: z.string().uuid().nullable().default(null),
+  id: z.uuid(),
+  parcel_id: z.uuid(),
+  building_id: z._default(z.nullable(z.uuid()), null),
   building_name: z.string(),
   dong_name: z.string(),
   ho_name: z.string(),
   // The unit number the data normalized from the source's 호명칭 (units lane); null when it has none.
-  ho_number: z.number().int().nullish(),
+  ho_number: z.nullish(z.int()),
   // The source's floor kind and number (the kind lanes); the screen writes the floor
   // from them (`unit-floor.ts`). A bundle document has only the server-formatted `floor_label`.
-  floor_kind: z.string().nullish(),
-  floor_number: z.number().int().nullish(),
-  floor_label: z.string().optional(),
-  exclusive_area_m2: z.number().nonnegative().nullable().default(null),
+  floor_kind: z.nullish(z.string()),
+  floor_number: z.nullish(z.int()),
+  floor_label: z.optional(z.string()),
+  exclusive_area_m2: z._default(z.nullable(z.number().check(z.nonnegative())), null),
   usage_name: z.string(),
   structure_name: z.string(),
   // Only a v2 document embeds a unit's prices; they are served on their own now
   // (`unit-price-edge.ts`), and these are drawn only while that lane does not answer.
-  official_price_history: OfficialPriceHistorySchema.optional(),
+  official_price_history: z.optional(OfficialPriceHistorySchema),
 });
 export const EdgeFloorSchema = z.object({
   floor_row_id: z.string(),
   floor_kind: z.string(),
-  floor_number: z.number().int().nonnegative().nullable().default(null),
-  floor_index: z.number().int().nullable().default(null),
+  floor_number: z._default(z.nullable(z.int().check(z.nonnegative())), null),
+  floor_index: z._default(z.nullable(z.int()), null),
 });
 // One 오수정화시설 the register states; at least one of the three is stated.
 export const EdgeSewageFacilitySchema = z.object({
-  method_name: z.string().nullable().default(null),
-  capacity_persons: z.number().positive().nullable().default(null),
-  capacity_m3: z.number().positive().nullable().default(null),
+  method_name: z._default(z.nullable(z.string()), null),
+  capacity_persons: z._default(z.nullable(z.number().check(z.positive())), null),
+  capacity_m3: z._default(z.nullable(z.number().check(z.positive())), null),
 });
 const EdgeSourceSchema = z.object({
   // What it was made from, not what it says: the table's name changes with the key its rows are kept by.
-  table: z.string().min(1),
-  iceberg_snapshot_id: z.string().min(1),
+  table: z.string().check(z.minLength(1)),
+  iceberg_snapshot_id: z.string().check(z.minLength(1)),
 });
 const EdgeBuildingSchema = z.object({
-  id: z.string().uuid(),
-  parcel_id: z.string().uuid(),
+  id: z.uuid(),
+  parcel_id: z.uuid(),
   register_pk: z.string(),
   // The register's own word for the title (대장구분명, 일반·집합), from v5 on.
-  register_division_name: z.string().nullish(),
+  register_division_name: z.nullish(z.string()),
   // Its own name in the lot (동명칭), from v7 on.
-  dong_name: z.string().nullish(),
-  purpose_code: z.string().nullable().default(null),
-  structure_code: z.string().nullable().default(null),
+  dong_name: z.nullish(z.string()),
+  purpose_code: z._default(z.nullable(z.string()), null),
+  structure_code: z._default(z.nullable(z.string()), null),
   // The register's own names for the two codes (표제부 주용도코드명·구조코드명), once the bake
   // carries them; the panel shows a name, never a code.
-  purpose_name: z.string().nullish(),
-  structure_name: z.string().nullish(),
-  floor_area_m2: z.number().positive().nullable().default(null),
-  stories: z.number().int().nonnegative().nullable().default(null),
-  below_ground_floors: z.number().int().nonnegative(),
+  purpose_name: z.nullish(z.string()),
+  structure_name: z.nullish(z.string()),
+  floor_area_m2: z._default(z.nullable(z.number().check(z.positive())), null),
+  stories: z._default(z.nullable(z.int().check(z.nonnegative())), null),
+  below_ground_floors: z.int().check(z.nonnegative()),
   has_rooftop: z.boolean(),
-  rooftop_area_m2: z.number().nonnegative().nullish(),
+  rooftop_area_m2: z.nullish(z.number().check(z.nonnegative())),
   // A list of the source's usages in a kind lane; one server-joined string in a bundle document.
   rooftop_usage: z.union([z.array(z.string()), z.string()]),
-  built_year: z.number().int().nullable().default(null),
+  built_year: z._default(z.nullable(z.int()), null),
   // From v8 on: a 부속건축물, whose area is in its 주건축물's; 사용승인일, absent where the register wrote only a
   // year; and its height and elevators, absent where the register wrote 0 or nothing.
-  is_annex: z.boolean().optional(),
-  approval_date: z.iso.date().nullish(),
-  height_m: z.number().positive().nullish(),
-  passenger_elevator_count: z.number().int().positive().nullish(),
-  emergency_elevator_count: z.number().int().positive().nullish(),
+  is_annex: z.optional(z.boolean()),
+  approval_date: z.nullish(z.iso.date()),
+  height_m: z.nullish(z.number().check(z.positive())),
+  passenger_elevator_count: z.nullish(z.int().check(z.positive())),
+  emergency_elevator_count: z.nullish(z.int().check(z.positive())),
   // A 공장, 창고 or 상가's, the most persons first; absent when the register states none. From v6 on.
-  sewage_facilities: z.array(EdgeSewageFacilitySchema).optional(),
+  sewage_facilities: z.optional(z.array(EdgeSewageFacilitySchema)),
   floors: z.array(EdgeFloorSchema),
   units: z.array(EdgeUnitSchema),
 });
 // What the registers say of all that stands on the parcel together, each absent where they wrote 0 or nothing. The areas
 // of its buildings do not add up to `floor_area_m2`: an annex's is in its main building's. From v8 on.
 export const EdgeSiteSchema = z.object({
-  floor_area_m2: z.number().positive().nullish(),
-  parking_count: z.number().int().positive().nullish(),
-  building_coverage_ratio: z.number().positive().nullish(),
-  floor_area_ratio: z.number().positive().nullish(),
+  floor_area_m2: z.nullish(z.number().check(z.positive())),
+  parking_count: z.nullish(z.int().check(z.positive())),
+  building_coverage_ratio: z.nullish(z.number().check(z.positive())),
+  floor_area_ratio: z.nullish(z.number().check(z.positive())),
 });
 export const EdgeBuildingProfileSchema = z.object({
   // v3 is v2 without the unit prices; v4 is v2 with the register's names beside its
@@ -108,7 +108,7 @@ export const EdgeBuildingProfileSchema = z.object({
   ]),
   pnu: PnuSchema,
   source: EdgeSourceSchema,
-  site: EdgeSiteSchema.optional(),
+  site: z.optional(EdgeSiteSchema),
   buildings: z.array(EdgeBuildingSchema),
   unlinked_units: z.array(EdgeUnitSchema),
 });
@@ -130,12 +130,12 @@ export const EdgeBuildingPageSchema = z.object({
   schema_version: PageSchemaVersionSchema,
   pnu: PnuSchema,
   source: EdgeSourceSchema,
-  page: z.object({ index: z.number().int().positive(), count: z.number().int().positive() }),
+  page: z.object({ index: z.int().check(z.positive()), count: z.int().check(z.positive()) }),
   // The whole document's, on every page.
-  site: EdgeSiteSchema.optional(),
+  site: z.optional(EdgeSiteSchema),
   buildings: z.array(EdgeBuildingSchema),
   unlinked_units: z.array(EdgeUnitSchema),
-  withheld: z.string().optional(),
+  withheld: z.optional(z.string()),
 });
 
 export type EdgeBuildingPage = z.infer<typeof EdgeBuildingPageSchema>;

@@ -2,27 +2,27 @@
 // foundation-platform.parcel_ownership_by_pnu major 1, its current revision narrowed to the paths the web's
 // pact reads (any revision of the major reads the same). Do not edit; change the registry and
 // run `pnpm gen:schemas`.
-import { z } from "zod";
+import * as z from "zod/mini";
 
 export const ParcelOwnershipByPnuSubject = "foundation-platform.parcel_ownership_by_pnu";
 export const ParcelOwnershipByPnuMajor = 1;
 
 export const ParcelOwnershipByPnuSchema = z.object({
   schema_version: z.enum(["foundation-platform.parcel_ownership_by_pnu.v1"]),
-  pnu: z.string().regex(/^[0-9]{19}$/),
+  pnu: z.string().check(z.regex(/^[0-9]{19}$/)),
   ownership: z.object({
     owners: z.array(z.object({
       co_owner_serial_no: z.string(),
-      ownership_kind_name: z.string().nullish(),
-      ownership_change_reason: z.string().nullish(),
-      ownership_changed_on: z.string().nullish(),
+      ownership_kind_name: z.nullish(z.string()),
+      ownership_change_reason: z.nullish(z.string()),
+      ownership_changed_on: z.nullish(z.string()),
     })),
-    unit_owner_total: z.number().int(),
+    unit_owner_total: z.int(),
     unit_owner_kinds: z.array(z.object({
-      ownership_kind_name: z.string().nullish(),
-      count: z.number().int(),
+      ownership_kind_name: z.nullish(z.string()),
+      count: z.int(),
     })),
-    base_year_month: z.string().nullish(),
+    base_year_month: z.nullish(z.string()),
   }),
-  owner_total: z.number().int().nullish(),
+  owner_total: z.nullish(z.int()),
 });
