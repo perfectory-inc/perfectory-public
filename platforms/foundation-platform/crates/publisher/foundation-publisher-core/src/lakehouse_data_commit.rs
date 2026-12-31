@@ -30,6 +30,8 @@ mod landed;
 mod over_inner;
 mod rebuild_view;
 pub mod row_account;
+#[cfg(test)]
+pub(crate) mod served_lake;
 
 use column_type::iceberg_type;
 pub use current_table::{
@@ -730,7 +732,7 @@ impl LakehouseDataCommitter {
         load_from(self.catalog.as_ref(), table_name).await
     }
 
-    /// [`Self::load`], the table as readers read it: without the run's candidate.
+    /// [`Self::load`], the table's `main` as the catalog holds it: without the run's candidate.
     async fn load_published(
         &self,
         table_name: lakehouse_domain::TableName,

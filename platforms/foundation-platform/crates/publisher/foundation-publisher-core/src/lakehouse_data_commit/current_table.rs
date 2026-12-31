@@ -359,7 +359,7 @@ impl LakehouseDataCommitter {
         first_build_waits(&history(self.load(contract.table_name).await?.metadata())?)
     }
 
-    /// Brings `current` to the rows `parent` holds as readers read it ([`CurrentRows::follow`]), then
+    /// Brings `current` to the rows `parent`'s `main` holds ([`CurrentRows::follow`]), then
     /// marks it with the snapshot they came with ([`CURRENT_OF_PROPERTY`]), the one maintenance keeps.
     ///
     /// Nothing when it stands at those rows; only the keys of `appended` when it stands at `after`'s
@@ -381,8 +381,7 @@ impl LakehouseDataCommitter {
         after: Option<i64>,
         appended: &[PathBuf],
     ) -> anyhow::Result<()> {
-        // A candidate's rows are followed once it is published: until then the current table stands at
-        // what readers read.
+        // A candidate's rows are followed once they are published: a refused one must leave no trace here.
         let published = self.load_published(parent.table_name).await?;
         let history = history(published.metadata())?;
         let (Some(newest), Some(moved)) = (history.first(), rows_head(&history)) else {

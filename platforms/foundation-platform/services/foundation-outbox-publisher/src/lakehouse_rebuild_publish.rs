@@ -1,15 +1,12 @@
-//! `lakehouse-rebuild-publish`: publishes each declared rebuild the run's lane wrote
-//! (2026-12-15 addendum 5). The lane's contract step runs it once its data contract passed on the
-//! rebuild's branch (`collect_lane.publish_rebuilds`): `IcebergRestCatalog::publish_rebuild` audits
-//! the branch and makes it `main` in one commit, so readers go from the old rows to the rebuilt ones
-//! and never see an empty table.
+//! The declared rebuilds a run's lane wrote, published once its data contract passed on their branches (2026-12-15
+//! addendum 5), before the run's candidates (`lakehouse_candidate.rs`): `IcebergRestCatalog::publish_rebuild` audits a
+//! branch and makes it `main` in one commit, so readers go from the old rows to the rebuilt ones and never see an empty
+//! table.
 //!
-//! The rebuilds are the run's `FOUNDATION_PLATFORM_LAKEHOUSE_REBUILD_BRANCHES`; the catalog client is
-//! the lane's (its write grant on the table). stdout: one JSON line a table, `{"published": {...}}` or
-//! `{"table", "branch", "published": null}` for a branch already published or never started, with
-//! `"waits_for"` (the 시도 not built yet) for one built a 시도 a run that is not whole
-//! (`PartitionStates::settled`): the run of its last 시도 publishes it. A refused audit fails the
-//! command and leaves `main` and the branch as they are.
+//! stdout: one JSON line a table, `{"published": {...}}` or `{"table", "branch", "published": null}` for a branch already
+//! published or never started, with `"waits_for"` (the 시도 not built yet) for one built a 시도 a run that is not whole
+//! (`PartitionStates::settled`): the run of its last 시도 publishes it. A refused audit fails the command and leaves
+//! `main` and the branch as they are.
 //!
 //! A rebuild of a table the acceptance gate `gold_row_loss` names is held to it here, whole and by 시도,
 //! beside the rows readers have. Each of its builds was held to its own branch alone, which starts
@@ -20,12 +17,12 @@ use std::collections::BTreeMap;
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{
     acceptance_gates,
-    lakehouse_catalog::{contract_table, CatalogSettings},
+    lakehouse_catalog::contract_table,
     partition_states::{PartitionStates, VERSION_SEQ_PROPERTY},
+    refusal::Refused,
 };
 use lakehouse_infrastructure::{
-    iceberg_rest_catalog::{RebuildBranches, CURRENT_RECORDS_KEY},
-    IcebergSnapshotSummary,
+    iceberg_rest_catalog::CURRENT_RECORDS_KEY, IcebergRestCatalog, IcebergSnapshotSummary,
 };
 use serde_json::json;
 
@@ -34,13 +31,13 @@ use crate::gold_versions_support::{fewest_rows, max_row_loss_fraction_of, ROW_LO
 /// The whole table, beside its 시도.
 const WHOLE: &str = "the whole table";
 
-pub(crate) async fn run() -> anyhow::Result<()> {
-    let rebuilds = RebuildBranches::from_env()?;
-    let catalog = CatalogSettings::from_env()
-        .context("failed to configure the lakehouse catalog to publish a rebuild")?
-        .rest_catalog()
-        .await?;
-    for (table, branch) in rebuilds.iter() {
+/// Publishes each rebuild `catalog`'s run writes, once it is whole.
+///
+/// # Errors
+/// [`keeps_the_rows`]' and `IcebergRestCatalog::publish_rebuild`'s.
+pub(crate) async fn publish(catalog: &IcebergRestCatalog) -> anyhow::Result<()> {
+    let stored = catalog.as_stored();
+    for (table, branch) in catalog.rebuild_branches().iter() {
         let name = contract_table(table)?;
         let built = catalog
             .load_main_snapshot_history(name)
@@ -49,7 +46,10 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let states = PartitionStates::of(&built)?;
         let mut line = json!({ "table": table, "branch": branch, "published": null });
         if states.settled() {
-            let served = catalog.load_served_snapshot_history(name).await?;
+            let served = stored
+                .load_main_snapshot_history(name)
+                .await?
+                .unwrap_or_default();
             keeps_the_rows(table, branch, &rows_of(&served)?, &rows_of(&built)?)?;
             if let Some(published) = catalog.publish_rebuild(name, branch).await? {
                 line = json!({ "published": published });
@@ -118,10 +118,12 @@ fn keeps_the_rows(
         .collect();
     ensure!(
         lost.is_empty(),
-        "{table}: the rebuild is not published and readers keep the rows they have, for it holds fewer \
-         (the acceptance gate {ROW_LOSS_GATE} admits a loss of {max_loss}): {}. A loss that is explained \
-         is admitted by the threshold {own} in acceptance-gates.contract.json",
-        lost.join("; ")
+        Refused(format!(
+            "{table}: the rebuild is not published and readers keep the rows they have, for it holds fewer \
+             (the acceptance gate {ROW_LOSS_GATE} admits a loss of {max_loss}): {}. A loss that is explained \
+             is admitted by the threshold {own} in acceptance-gates.contract.json",
+            lost.join("; ")
+        ))
     );
     Ok(())
 }

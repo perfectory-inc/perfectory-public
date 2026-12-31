@@ -65,7 +65,8 @@ use anyhow::{bail, ensure, Context};
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings,
     lakehouse_data_commit::{contract_layout, reshape_start, LakehouseDataCommitter},
-    lakehouse_rest_catalog, table_release,
+    lakehouse_rest_catalog,
+    table_release::{self, Settled},
 };
 use foundation_shared_kernel::settings;
 use iceberg::{
@@ -760,7 +761,7 @@ async fn commit_schema(
 /// file, made on `main`'s head and marked with the rebuild's `id`, which also marks the table so a
 /// later run leaves it (`IcebergRestCatalog::start_rebuild`). `main` keeps its rows until the lane
 /// that writes the table has loaded the branch from Bronze and its contract passed
-/// (`lakehouse-rebuild-publish`). A table with no snapshot holds nothing for readers to lose: it is
+/// (`lakehouse-candidate-publish`). A table with no snapshot holds nothing for readers to lose: it is
 /// only marked, and its lane loads it as it is.
 async fn rebuild(
     rest: &IcebergRestCatalog,
@@ -804,11 +805,9 @@ async fn settle_releases(
         firsts.extend(released_with(contract.table_name)?.first());
     }
     for first in firsts {
-        if let Some(release) = table_release::settle(rest, first, &run).await? {
-            println!(
-                "{}",
-                json!({"made": "release", "table": first, "release": release})
-            );
+        let settled = table_release::settle(rest, first, &run).await?;
+        if !matches!(settled, Settled::Released { moved: false, .. }) {
+            println!("{}", serde_json::to_string(&settled)?);
         }
     }
     Ok(())
