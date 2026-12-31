@@ -12,7 +12,10 @@ BORN = re.compile(
     r"|(?<!\d)\d{6}\s?생(?![가-힣])"
     r"|생\s?년\s?월\s?일\s?[:：)]?\s*\(?(?:\d{6}|(?:19|20)?\d\d\s?[.\-/년])"
 )
+# The figures of a birth date set before its words, as letters over them are told apart in some files.
+BORN_APART = re.compile(r"(?:19|20)\d\d\s+\d\d?\s+\d\d?\s*[^\n\d]{0,20}년\s*월\s*일\s*생")
 WEIGHTS = (1, 2) * 6
+KINDS_OF_A_COMPANY = ("11", "12", "13", "14", "15", "21", "22", "31")
 # What is asked of a page is whether a birth date may stand beside a person, not in which words, so any day's shape counts.
 # Not inside a longer number, and not a year cut short ('99), which no birth date is.
 _START = rf"(?<![\dA-Za-z'‘’`´])(?<![\dA-Za-z][.,/{DASH}])"
@@ -64,11 +67,11 @@ NEAR_LINES = 3
 
 def of_company(first: str, rest: str) -> bool:
     """A company's registration number has the shape of a person's. Its last digit checks the others; masked, it still
-    starts with its registry office, 11 to 22, where a person's would say born before 1923."""
+    starts with its registry office, 11 to 22, where a person's would say born before 1923, and ends with what kind it is."""
     if len(rest) == 7 and rest.isdigit():
         digits = [int(digit) for digit in first + rest]
         return rest[0] in "09" or (10 - sum(digit * weight for digit, weight in zip(digits[:12], WEIGHTS, strict=True)) % 10) % 10 == digits[12]
-    return rest[0] in "1256" and int(first[:2]) <= 22
+    return rest[0] in "1256" and int(first[:2]) <= 22 and first[4:] in KINDS_OF_A_COMPANY
 
 
 def named(text: str) -> bool:
@@ -78,7 +81,7 @@ def named(text: str) -> bool:
         if _is_day(month, day) and not of_company(year + month + day, re.sub(r"\s", "", rest)):
             return True
     # Where a page speaks of birth dates, any day's shape may be one.
-    return BORN.search(text) is not None or BIRTH.search(text) is not None and any(list(_days(line)) for line in text.split("\n"))
+    return BORN.search(text) is not None or BORN_APART.search(text) is not None or BIRTH.search(text) is not None and any(list(_days(line)) for line in text.split("\n"))
 
 
 def beside_a_name(text: str) -> bool:
