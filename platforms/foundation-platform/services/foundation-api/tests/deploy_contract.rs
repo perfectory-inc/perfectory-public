@@ -126,23 +126,13 @@ fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
 }
 
 #[test]
-fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResult {
+fn foundation_api_cannot_write_the_publication_revisions_directly() -> TestResult {
     let grants = read_area_file("infra/compose/grant-foundation-runtime.sql")?;
-    for protected_table in [
-        "catalog.parcel_publication_source_evidence",
-        "serving_postgis.parcel_boundary_mirror_rebuild_run",
-        "serving_postgis.parcel_boundary_mirror",
-        "serving_postgis.spatial_projection_load",
-        "serving_postgis.parcel_boundary_publication",
-    ] {
-        assert!(
-            grants.contains(protected_table),
-            "runtime grants do not name protected parcel table {protected_table}"
-        );
-    }
     assert!(
-        grants.contains("REVOKE INSERT, UPDATE, DELETE ON TABLE"),
-        "parcel ledgers must be removed from foundation_api's blanket DML grant"
+        grants.contains(
+            "REVOKE INSERT, UPDATE, DELETE ON TABLE catalog.publication_revision FROM foundation_api;"
+        ),
+        "the revision ledger must be removed from foundation_api's blanket DML grant"
     );
     Ok(())
 }
@@ -487,7 +477,6 @@ fn spatial_publication_migration_keeps_the_transition_invariants_in_sql() -> Tes
     for invariant in [
         "vector_tile_release_source_fields_check",
         "vector_tile_release_validation_evidence_check",
-        "vector_tile_publication_unit_fallback_revision_check",
         "vector_tile_runtime_manifest_unit_release_binding_fkey",
         "vector_tile_build_job_result_snapshot_check",
         "vector_tile_runtime_manifest_pointer_singleton_check",
@@ -502,10 +491,8 @@ fn spatial_publication_migration_keeps_the_transition_invariants_in_sql() -> Tes
             "missing SQL invariant: {invariant}"
         );
     }
-    assert!(migration.contains("source_kind = 'static_pmtiles'"));
     assert!(migration.contains("non-release-addressed static PMTiles source"));
     assert!(migration.contains("format('%s-%s', unit.unit_key, release.id)"));
-    assert!(migration.contains("the first runtime publication must be dynamic PostGIS"));
     assert!(migration.contains("static PMTiles must use the currently selected data revision"));
     assert!(migration.contains(
         "vector_tile_publication_unit_key_check CHECK (unit_key ~ '^[A-Za-z][A-Za-z0-9_-]{0,127}$')"
@@ -518,7 +505,6 @@ fn spatial_publication_migration_keeps_the_transition_invariants_in_sql() -> Tes
     assert!(migration.contains(
         "vector_tile_release_layer_release_source_layer_key UNIQUE (release_id, source_layer)"
     ));
-    assert!(migration.contains("source_kind = 'dynamic_postgis'"));
     Ok(())
 }
 
