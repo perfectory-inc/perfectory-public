@@ -48,7 +48,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_listing shown_listing(listing_id member_id)",
                 "foundation_listing_eraser acting_member(member_id)",
                 "foundation_listing_eraser organization_open(organization_id)",
-                "foundation_listing_holder membership_current(joined_at member_id organization_id role)",
+                "foundation_listing_holder membership_current(joined_at kind member_id organization_id role)",
                 "foundation_listing_holder organization_ending(closed empty_since organization_id)",
             ]
         );
@@ -61,7 +61,8 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
         .await?;
         assert_eq!(doors, ["foundation_operator_requests address_head", "platform_admin canary_contact"]);
 
-        // Rows are added; what stands now is written again. The erasure run deletes, and the member service a used pass.
+        // Rows are added; what stands now is written again. The erasure run deletes, and the member service a used
+        // pass and the wrong passwords a minute old.
         let rewritten = ask(format!(
             "SELECT format('%s %s %s', r.rolname, p.kind, c.relname) COLLATE \"C\"
              FROM pg_roles r, pg_class c, unnest(ARRAY['UPDATE', 'DELETE', 'TRUNCATE']) AS p (kind)
