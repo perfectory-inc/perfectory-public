@@ -5,7 +5,9 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use anyhow::{bail, Context as _};
-use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
+use arrow_array::{
+    ArrayRef, BooleanArray, Date32Array, Float64Array, Int64Array, RecordBatch, StringArray,
+};
 use chrono::Utc;
 use parquet::arrow::ArrowWriter;
 use tempfile::{NamedTempFile, TempDir};
@@ -13,7 +15,8 @@ use tempfile::{NamedTempFile, TempDir};
 use super::{Cut, Held, Part, Release, Switched, Writer, Written};
 use crate::read::{Files, Keys};
 use crate::shape::{
-    file_key, list_key, texts, Built, FileLine, Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE,
+    file_key, list_key, texts, Built, FileLine, Pointer, Sample, Section, DOCUMENT, EDITION_KEY,
+    KEY, PLACE,
 };
 use crate::shelf::Shelf;
 use crate::synthetic::lands;
@@ -85,6 +88,22 @@ const fn release(edition: &str, snapshot: i64) -> Release<'_> {
         standing: NONE,
         datasets: &[LAND],
     }
+}
+
+/// The rows of a section and a 시도 that a list has as they were given.
+fn samples(held: &Held, section: &str, sido: &str) -> Vec<Sample> {
+    let fact = held.list.facts().get(section);
+    let rows = fact.and_then(|fact| fact.samples.get(sido));
+    rows.cloned().unwrap_or_default()
+}
+
+/// How many of `rows` are among those `given`, letter for letter.
+fn among(rows: &[Sample], given: &[Row]) -> usize {
+    let given: BTreeSet<_> = given.iter().collect();
+    let row = |row: &Sample| (row.key.clone(), row.value.clone(), row.other_source);
+    rows.iter()
+        .filter(|kept| given.contains(&row(kept)))
+        .count()
 }
 
 /// Whether an edition came into service.
@@ -322,6 +341,22 @@ impl World {
         [PLACE, ENERGY, OWNERSHIP].into_iter().map(part).collect()
     }
 
+    /// That each row a list keeps is what was last said of its land.
+    fn holds(&self, held: &Held) {
+        for (section, fact) in held.list.facts() {
+            for (sido, rows) in &fact.samples {
+                assert!(rows.len() <= 100, "{} rows of {section}", rows.len());
+                for row in rows {
+                    let says = self.says[section.as_str()].get(&row.key);
+                    let says = says.map(|(text, other)| (text.as_str(), *other));
+                    let kept = row.value.as_deref().map(|text| (text, row.other_source));
+                    assert_eq!(kept, says, "{section} of {}", row.key);
+                    assert!(row.key.starts_with(sido), "{} is not of {sido}", row.key);
+                }
+            }
+        }
+    }
+
     /// Every document, as it is to be read.
     fn documents(&self) -> BTreeMap<String, String> {
         let document = |land: &String| {
@@ -400,6 +435,7 @@ async fn a_dataset_changed_many_times_is_the_one_built_at_once() -> anyhow::Resu
             lane.documents().await? == world.documents(),
             "round {round}"
         );
+        world.holds(&held);
     }
     assert!(
         files_of_large.contains(&1) && files_of_large.len() > 1,
@@ -411,8 +447,125 @@ async fn a_dataset_changed_many_times_is_the_one_built_at_once() -> anyhow::Resu
         at_once.run("r", sido, world.all(&lane, sido)?).await?;
     }
     let (changed, at_once) = (lane.held().await?, at_once.held().await?);
-    assert_eq!(changed.list.facts(), at_once.list.facts());
-    assert_eq!(changed.name, at_once.name, "the lists' texts are the same");
+    let built = |held: &Held| -> Vec<(String, Section, BTreeMap<String, Built>)> {
+        let facts = held.list.facts().clone().into_iter();
+        let built = facts.map(|(name, fact)| (name, fact.section, fact.built));
+        built.collect()
+    };
+    assert_eq!(built(&changed), built(&at_once));
+    assert_eq!(changed.list.files(), at_once.list.files());
+    Ok(())
+}
+
+/// Which rows these are is another matter at each run: those it gives, and of the others those of before.
+#[tokio::test]
+async fn a_list_keeps_a_hundred_rows_as_they_were_given() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let lands = lands(1, 300);
+    lane.first(&lands).await?;
+    let keys = |rows: &[Sample]| -> BTreeSet<String> {
+        let keys = rows.iter().map(|row| row.key.clone());
+        keys.collect()
+    };
+    let held = lane.held().await?;
+    let first = samples(&held, ENERGY, HERE);
+    assert_eq!(
+        (first.len(), among(&first, &say(&lands, "first"))),
+        (100, 100)
+    );
+    for section in [PLACE, OWNERSHIP] {
+        let others = keys(&samples(&held, section, HERE));
+        assert_eq!(others, keys(&first), "one run's rows are of the same lands");
+    }
+
+    // The few that changed are all kept, and of the others as many as there is room for.
+    let few = [say(&lands[..9], "few"), say_nothing(&lands[9..10])].concat();
+    let part = lane.part(ENERGY, false, &few, 2)?;
+    lane.run("second", HERE, vec![part]).await?;
+    let second = samples(&lane.held().await?, ENERGY, HERE);
+    let rest = say(&lands[10..], "first");
+    assert_eq!(
+        (second.len(), among(&second, &few), among(&second, &rest)),
+        (100, 10, 90)
+    );
+
+    // Many that changed have half of the room.
+    let many = say(&lands[10..90], "many");
+    let part = lane.part(ENERGY, false, &many, 3)?;
+    lane.run("third", HERE, vec![part]).await?;
+    let third = samples(&lane.held().await?, ENERGY, HERE);
+    let rest = [few, say(&lands[90..], "first")].concat();
+    assert_eq!(
+        (third.len(), among(&third, &many), among(&third, &rest)),
+        (100, 50, 50)
+    );
+
+    let again = say(&lands, "again");
+    let part = lane.part(ENERGY, true, &again, 4)?;
+    lane.run("fourth", HERE, vec![part]).await?;
+    let fourth = samples(&lane.held().await?, ENERGY, HERE);
+    assert_eq!((fourth.len(), among(&fourth, &again)), (100, 100));
+    assert_ne!(keys(&fourth), keys(&first), "each run draws anew");
+    Ok(())
+}
+
+/// The nation has as many rows in all as one 시도 alone, but for those of the one read last.
+#[tokio::test]
+async fn each_part_of_the_nation_keeps_its_share_of_the_rows() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let (here, there) = (lands(1, 300), lands_there(1, 300));
+    lane.first(&[here.clone(), there.clone()].concat()).await?;
+    let held = lane.held().await?;
+    let count = |held: &Held| [HERE, THERE].map(|sido| samples(held, ENERGY, sido).len());
+    assert_eq!(count(&held), [50, 100]);
+
+    let changed = say(&here[..80], "changed");
+    let part = lane.part(ENERGY, false, &changed, 2)?;
+    lane.run("second", HERE, vec![part]).await?;
+    let held = lane.held().await?;
+    // Fifty were left of the hundred, and those that changed are among them no more.
+    let rows = samples(&held, ENERGY, HERE);
+    assert_eq!(count(&held)[1], 50);
+    assert!(
+        rows.len() > 80 && among(&rows, &changed) >= 50,
+        "{}",
+        rows.len()
+    );
+
+    let part = lane.part(ENERGY, true, &say(&there, "changed"), 2)?;
+    lane.run("third", THERE, vec![part]).await?;
+    let held = lane.held().await?;
+    assert_eq!(count(&held), [50, 100]);
+    let rows = samples(&held, ENERGY, HERE);
+    assert_eq!(
+        among(&rows, &changed),
+        25,
+        "of its share too half has changed"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn no_row_is_kept_of_a_land_that_is_no_more() -> anyhow::Result<()> {
+    for whole in [false, true] {
+        let lane = Lane::new()?;
+        let lands = lands(1, 100);
+        lane.first(&lands).await?;
+        let (gone, left) = lands.split_at(20);
+        let rows = if whole {
+            say(left, "first")
+        } else {
+            say_nothing(gone)
+        };
+        let places = lane.part(PLACE, whole, &rows, 2)?;
+        lane.run("second", HERE, vec![places]).await?;
+
+        let held = lane.held().await?;
+        for section in [ENERGY, OWNERSHIP] {
+            let kept = samples(&held, section, HERE);
+            assert_eq!((kept.len(), among(&kept, &say(left, "first"))), (80, 80));
+        }
+    }
     Ok(())
 }
 
@@ -782,6 +935,14 @@ async fn a_row_speaks_for_every_document_under_its_key() -> anyhow::Result<()> {
     at_once.run("first", HERE, parts).await?;
     at_once.writer("first").switch(&release(EDITION, 7)).await?;
     assert_eq!(lane.documents().await?, at_once.documents().await?);
+
+    // What was said of the second land's four before is no more so.
+    let kept = samples(&lane.held().await?, ENERGY, HERE);
+    let others = [&rest[..4], &rest[8..]].concat();
+    assert_eq!(
+        (kept.len(), among(&kept, &rows), among(&kept, &others)),
+        (10, 2, 8)
+    );
     Ok(())
 }
 
@@ -1025,6 +1186,64 @@ async fn plain_rows_take_the_place_of_all_under_the_same_start() -> anyhow::Resu
     };
     let changes = second.rows(&held, HERE, cut, &source, part).await;
     assert!(changes.is_err(), "plain rows are given whole");
+    Ok(())
+}
+
+/// Whatever a dataset's columns are, the rows it keeps have all of them.
+#[tokio::test]
+async fn plain_rows_are_kept_with_all_that_they_say() -> anyhow::Result<()> {
+    let lane = Lane::new()?;
+    let writer = lane.writer("first");
+    let cut = Cut {
+        group: 2,
+        rows_a_block: 256,
+    };
+    let source = Section::default();
+    let part = |rows: RecordBatch| -> anyhow::Result<Part> {
+        Ok(Part {
+            section: "cities".to_owned(),
+            whole: true,
+            rows: lane.file(&rows)?,
+            built: built(1),
+        })
+    };
+    let columns = |last: ArrayRef| -> anyhow::Result<RecordBatch> {
+        let columns: [(&str, ArrayRef); 6] = [
+            ("name", Arc::new(StringArray::from(vec![Some("가"), None]))),
+            ("count", Arc::new(Int64Array::from(vec![3, 4]))),
+            ("lat", Arc::new(Float64Array::from(vec![36.123_4, 36.0]))),
+            ("sold", Arc::new(BooleanArray::from(vec![true, false]))),
+            (KEY, Arc::new(StringArray::from(vec!["9901", "9902"]))),
+            ("last", last),
+        ];
+        Ok(RecordBatch::try_from_iter(columns)?)
+    };
+
+    let held = writer.held(EDITION, NUMBER).await?;
+    let rows = part(columns(Arc::new(StringArray::from(vec!["a", "b"])))?)?;
+    writer.rows(&held, "", cut, &source, rows).await?;
+    let held = writer.held(EDITION, NUMBER).await?;
+    let mut kept = samples(&held, "cities", "00");
+    kept.sort_unstable();
+    let said = |row: &Sample| (row.key.clone(), row.value.clone().unwrap_or_default());
+    assert_eq!(
+        kept.iter().map(said).collect::<Vec<_>>(),
+        [
+            (
+                "9901".to_owned(),
+                r#"{"count":3,"last":"a","lat":36.1234,"name":"가","sold":true}"#.to_owned()
+            ),
+            (
+                "9902".to_owned(),
+                r#"{"count":4,"last":"b","lat":36.0,"name":null,"sold":false}"#.to_owned()
+            ),
+        ]
+    );
+
+    let rows = part(columns(Arc::new(Date32Array::from(vec![1, 2])))?)?;
+    let refused = writer.rows(&held, "", cut, &source, rows).await;
+    let refused = refused.err().context("a day is no type of a document")?;
+    assert!(format!("{refused:#}").contains("last"), "{refused:#}");
     Ok(())
 }
 

@@ -7,12 +7,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::future::Future;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, ensure, Context as _};
 use arrow_array::cast::AsArray as _;
-use arrow_array::{Array as _, ArrayRef, RecordBatch, StringArray};
+use arrow_array::types::{Float64Type, Int64Type};
+use arrow_array::{Array as _, ArrayRef, BooleanArray, RecordBatch, StringArray};
 use arrow_select::concat::concat_batches;
 use bytes::Bytes;
 use chrono::Utc;
@@ -20,6 +23,7 @@ use futures_util::future::try_join_all;
 use futures_util::stream::{self, StreamExt as _, TryStreamExt as _};
 use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchReaderBuilder};
 use serde_json::value::RawValue;
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
@@ -29,7 +33,7 @@ use crate::datasets::PARCEL_NUMBER;
 use crate::read::{self, Files};
 use crate::shape::{
     file_key, file_of, files_of, is_run, list_key, texts, Built, Document, Edition, FileLine, List,
-    Name, Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
+    Name, Pointer, Sample, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
 };
 
 #[cfg(test)]
@@ -49,6 +53,10 @@ const DOCUMENTS: Cut = Cut {
     group: 10,
     rows_a_block: 16,
 };
+
+/// How many rows of a section stay in the list as they were given: of the 시도 read last all of them, of each other one an
+/// even share.
+const SAMPLES: usize = 100;
 
 /// How much of the files a comparison keeps, of which the next ones ask again.
 const KEPT_BYTES: u64 = 64 << 20;
@@ -409,7 +417,7 @@ impl<S: Store> Writer<S> {
             work.holds(&made.written)?;
             let now = self.look(&held.edition, &held.dataset, Some(&on)).await?;
             let list = made.over(&now.list, &work)?;
-            if list == *now.list {
+            if list.says_as(&now.list) {
                 return Ok(made.written);
             }
             if now.share(&work) != on.share(&work) {
@@ -468,7 +476,8 @@ impl<S: Store> Writer<S> {
 
         let (sender, receiver) = mpsc::channel(1);
         let shared = Arc::clone(work);
-        let reader = spawn_blocking(move || shared.read(cut, towns, &sender));
+        let samples = Samples::new(work, &on.list, &self.run);
+        let reader = spawn_blocking(move || shared.read(cut, towns, samples, &sender));
         let towns = stream::unfold(receiver, |mut receiver| async move {
             Some((receiver.recv().await?, receiver))
         });
@@ -480,9 +489,11 @@ impl<S: Store> Writer<S> {
             .buffered(TOWNS_AT_ONCE)
             .try_collect()
             .await?;
-        reader.await??;
 
-        let mut made = Made::default();
+        let mut made = Made {
+            samples: reader.await??,
+            ..Made::default()
+        };
         let mut counts = Counts::new();
         for town in done {
             present.remove(&town.start);
@@ -787,6 +798,7 @@ struct Done {
 struct Made {
     files: Vec<FileLine>,
     built: BTreeMap<String, Built>,
+    samples: BTreeMap<String, Vec<Sample>>,
     written: Written,
 }
 
@@ -800,11 +812,21 @@ impl Made {
         let mut facts = list.facts().clone();
         for fact in facts.values_mut() {
             fact.built.remove(work.region());
+            fact.samples.remove(work.region());
         }
         for (name, built) in &self.built {
             let fact = facts.entry(name.clone()).or_default();
             fact.section = work.sections[name].clone();
             fact.built.insert(work.region().to_owned(), built.clone());
+            let samples = self.samples.get(name).filter(|rows| !rows.is_empty());
+            if let Some(samples) = samples {
+                let share = SAMPLES.div_ceil(fact.samples.len() + 1);
+                for rows in fact.samples.values_mut() {
+                    rows.truncate(share);
+                }
+                let region = work.region().to_owned();
+                fact.samples.insert(region, samples.clone());
+            }
         }
         facts.retain(|_, fact| !fact.built.is_empty());
         List::new(files, facts)
@@ -869,12 +891,19 @@ impl Work {
         Ok(())
     }
 
-    /// Reads the parts 동 by 동, with those of `towns` no part tells of, and hands each on.
-    fn read(&self, cut: Cut, towns: Vec<String>, to: &mpsc::Sender<Town>) -> anyhow::Result<()> {
+    /// Reads the parts 동 by 동, with those of `towns` no part tells of, and hands each on. The rows of each section that
+    /// are to stay in the list.
+    fn read(
+        &self,
+        cut: Cut,
+        towns: Vec<String>,
+        mut samples: Samples,
+        to: &mpsc::Sender<Town>,
+    ) -> anyhow::Result<BTreeMap<String, Vec<Sample>>> {
         let mut parts = self
             .parts
             .iter()
-            .map(|part| Rows::open(part, &self.under))
+            .map(|part| Rows::open(part, &self.under, &mut samples))
             .collect::<anyhow::Result<Vec<_>>>()?;
         let mut towns = towns.into_iter().peekable();
         loop {
@@ -886,16 +915,16 @@ impl Work {
                 }
             }
             let Some(start) = start.map(str::to_owned) else {
-                return Ok(());
+                return Ok(samples.drawn());
             };
             towns.next_if_eq(&start);
             let given = parts
                 .iter_mut()
-                .map(|rows| rows.take(&start))
+                .map(|rows| rows.take(&start, &mut samples))
                 .collect::<anyhow::Result<_>>()?;
             if to.blocking_send(Town { start, given }).is_err() {
                 // The other end has failed, and says why.
-                return Ok(());
+                return Ok(BTreeMap::new());
             }
         }
     }
@@ -968,10 +997,7 @@ impl Work {
             let section = part.section.as_str();
             let mut last = None;
             for rows in batches {
-                let others = rows
-                    .column_by_name("other_source")
-                    .and_then(|column| column.as_boolean_opt())
-                    .context("no truth values other_source")?;
+                let others = truths(rows, "other_source")?;
                 let says = texts(rows, KEY)?.iter().zip(texts(rows, "value")?);
                 for (row, (key, value)) in says.enumerate() {
                     let key = key.context("a row has no key")?;
@@ -1030,6 +1056,165 @@ impl Work {
     }
 }
 
+/// The rows that are to stay in the list, drawn while the parts are read: half of what is given and half of what the list
+/// has from before, or more of the one where there is less of the other. They are the rows as given, and nothing of the
+/// files made of them: a fault in the making would be in both.
+struct Samples {
+    run: String,
+    documents: bool,
+    /// Of each section what is given, by the lots of the keys.
+    given: BTreeMap<String, BTreeMap<u64, Sample>>,
+    before: BTreeMap<String, Before>,
+}
+
+/// The rows the list has of a key, by their sections, of which nothing else was said since.
+#[derive(Default)]
+struct Before {
+    says: BTreeMap<String, Sample>,
+    /// Its place is there still.
+    placed: bool,
+}
+
+impl Samples {
+    fn new(work: &Work, list: &List, run: &str) -> Self {
+        let places = |part: &Part| part.whole && part.section == PLACE;
+        let all_places = work.parts.iter().any(places);
+        let mut before: BTreeMap<String, Before> = BTreeMap::new();
+        for (section, fact) in list.facts() {
+            let rows = fact.samples.get(work.region()).into_iter().flatten();
+            for row in rows.filter(|_| work.keeps(section)) {
+                let before = before.entry(row.key.clone()).or_default();
+                before.says.insert(section.clone(), row.clone());
+                before.placed = !all_places;
+            }
+        }
+        Self {
+            run: run.to_owned(),
+            documents: matches!(work.kind, Kind::Documents),
+            given: BTreeMap::new(),
+            before,
+        }
+    }
+
+    /// Takes in the next rows given for `section`.
+    fn take(&mut self, section: &str, rows: &RecordBatch) -> anyhow::Result<()> {
+        let drawn = self.given.entry(section.to_owned()).or_default();
+        let keys = texts(rows, KEY)?;
+        for (at, key) in keys.iter().flatten().enumerate() {
+            let lot = lot(&self.run, key);
+            let last = drawn.last_key_value().filter(|_| drawn.len() == SAMPLES);
+            if last.is_none_or(|(last, _)| lot < *last) {
+                drawn.insert(lot, sample(rows, at, self.documents)?);
+                if drawn.len() > SAMPLES {
+                    drawn.pop_last();
+                }
+            }
+        }
+        if self.before.is_empty() {
+            return Ok(());
+        }
+        for (key, value) in keys.iter().flatten().zip(texts(rows, "value")?) {
+            let from = (Bound::Included(key), Bound::Unbounded);
+            let under = self.before.range_mut::<str, _>(from);
+            for (_, before) in under.take_while(|(other, _)| other.starts_with(key)) {
+                before.says.remove(section);
+                if section == PLACE {
+                    before.placed = value.is_some();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The rows drawn: of each section one that is given and one of before in turn, while there are both.
+    fn drawn(self) -> BTreeMap<String, Vec<Sample>> {
+        let mut kept: BTreeMap<String, BTreeMap<u64, Sample>> = BTreeMap::new();
+        for (key, before) in self.before.into_iter().filter(|(_, before)| before.placed) {
+            let lot = lot(&self.run, &key);
+            for (section, row) in before.says {
+                kept.entry(section).or_default().insert(lot, row);
+            }
+        }
+        let mut drawn = BTreeMap::new();
+        for (section, given) in self.given {
+            let kept = kept.remove(&section).unwrap_or_default();
+            drawn.insert(section, in_turn(given.into_values(), kept.into_values()));
+        }
+        drawn.extend(kept.into_iter().map(|(section, kept)| {
+            let kept = kept.into_values().collect();
+            (section, kept)
+        }));
+        drawn
+    }
+}
+
+/// Where a key comes in the order in which a run draws.
+fn lot(run: &str, key: &str) -> u64 {
+    let mut lot = DefaultHasher::new();
+    (run, key).hash(&mut lot);
+    lot.finish()
+}
+
+/// The first [`SAMPLES`] of the two, one of each in turn while there are both.
+fn in_turn(
+    mut one: impl Iterator<Item = Sample>,
+    mut other: impl Iterator<Item = Sample>,
+) -> Vec<Sample> {
+    let mut rows = Vec::new();
+    while rows.len() < SAMPLES {
+        let two = [one.next(), other.next()];
+        if two.iter().all(Option::is_none) {
+            break;
+        }
+        rows.extend(two.into_iter().flatten());
+    }
+    rows
+}
+
+/// Row `at` as it was given: what a section says of a place, or all columns of a plain row.
+fn sample(rows: &RecordBatch, at: usize, of_documents: bool) -> anyhow::Result<Sample> {
+    let key = texts(rows, KEY)?.value(at).to_owned();
+    if of_documents {
+        let value = texts(rows, "value")?;
+        return Ok(Sample {
+            key,
+            value: value.is_valid(at).then(|| value.value(at).to_owned()),
+            other_source: truths(rows, "other_source")?.value(at),
+        });
+    }
+    let mut says = BTreeMap::new();
+    let schema = rows.schema();
+    let columns = schema.fields().iter().zip(rows.columns());
+    for (field, column) in columns.filter(|(field, _)| field.name() != KEY) {
+        let value = if column.is_null(at) {
+            Value::Null
+        } else if let Some(texts) = column.as_string_opt::<i32>() {
+            texts.value(at).into()
+        } else if let Some(numbers) = column.as_primitive_opt::<Int64Type>() {
+            numbers.value(at).into()
+        } else if let Some(numbers) = column.as_primitive_opt::<Float64Type>() {
+            numbers.value(at).into()
+        } else if let Some(truths) = column.as_boolean_opt() {
+            truths.value(at).into()
+        } else {
+            bail!("the column {} is no text, number or truth", field.name());
+        };
+        says.insert(field.name(), value);
+    }
+    Ok(Sample {
+        key,
+        value: Some(serde_json::to_string(&says)?),
+        other_source: false,
+    })
+}
+
+/// The truths of a column.
+fn truths<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a BooleanArray> {
+    rows.column_by_name(column)
+        .and_then(|column| column.as_boolean_opt())
+        .with_context(|| format!("no truths {column}"))
+}
+
 /// The rows of one part, read as they are taken.
 struct Rows {
     section: String,
@@ -1042,7 +1227,7 @@ struct Rows {
 }
 
 impl Rows {
-    fn open(part: &Part, under: &str) -> anyhow::Result<Self> {
+    fn open(part: &Part, under: &str, samples: &mut Samples) -> anyhow::Result<Self> {
         let file =
             File::open(&part.rows).with_context(|| format!("the rows of {}", part.section))?;
         let batches = ParquetRecordBatchReaderBuilder::try_new(file)?
@@ -1055,12 +1240,12 @@ impl Rows {
             ahead: None,
             last: String::new(),
         };
-        rows.fill()?;
+        rows.fill(samples)?;
         Ok(rows)
     }
 
     /// Reads on until there are rows ahead or the file ends.
-    fn fill(&mut self) -> anyhow::Result<()> {
+    fn fill(&mut self, samples: &mut Samples) -> anyhow::Result<()> {
         while self.ahead.is_none() {
             let Some(rows) = self.batches.next().transpose()? else {
                 return Ok(());
@@ -1087,6 +1272,7 @@ impl Rows {
                 self.under
             );
             last.clone_into(&mut self.last);
+            samples.take(&self.section, &rows)?;
             self.ahead = Some(rows);
         }
         Ok(())
@@ -1100,7 +1286,7 @@ impl Rows {
     }
 
     /// The rows whose keys begin with `start`. No earlier one is left.
-    fn take(&mut self, start: &str) -> anyhow::Result<Vec<RecordBatch>> {
+    fn take(&mut self, start: &str, samples: &mut Samples) -> anyhow::Result<Vec<RecordBatch>> {
         let mut taken = Vec::new();
         while let Some(rows) = self.ahead.take() {
             let keys: Vec<&str> = texts(&rows, KEY)?.iter().flatten().collect();
@@ -1113,7 +1299,7 @@ impl Rows {
                 self.ahead = Some(rows.slice(end, left));
                 break;
             }
-            self.fill()?;
+            self.fill(samples)?;
         }
         Ok(taken)
     }
