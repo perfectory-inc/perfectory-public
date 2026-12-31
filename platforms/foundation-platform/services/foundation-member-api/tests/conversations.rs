@@ -9,13 +9,18 @@ use axum::http::Method;
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
-    conversation::visit, erasure, live::follow_the_store, membership::Role, organization::Kind,
-    papers::Area,
+    conversation::visit,
+    erasure,
+    live::follow_the_store,
+    membership::Role,
+    organization::Kind,
+    papers::{Area, PaperStore as _},
 };
 use serde_json::{json, Value};
 use shared::{
-    photo, rows,
+    photo, photo_held_upright, rows, says_where,
     service::{ask, code, left, member, send, written, Rig, Screen, GONGZZANG_SECRET},
+    stands_upright,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -36,12 +41,6 @@ struct Talk {
     buyer: String,
     broker: String,
     colleague: String,
-}
-
-/// `jpeg` as a phone held upright writes it: lying down, with the EXIF orientation that says to turn it (6).
-fn held_upright(jpeg: &[u8]) -> Vec<u8> {
-    let exif = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
-    [&jpeg[..2], exif, &jpeg[2..]].concat()
 }
 
 impl Talk {
@@ -671,7 +670,9 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
             "{wide}"
         );
         // One a phone took held upright stands upright.
-        let (_, turned) = upload(buyer, held_upright(&photo(600, 300)?)).await?;
+        let taken = photo_held_upright()?;
+        assert!(says_where(&taken));
+        let (_, turned) = upload(buyer, taken).await?;
         assert_eq!(
             (&turned["width"], &turned["height"]),
             (&json!(300), &json!(600))
@@ -681,6 +682,18 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
         assert_eq!(code(&rig.get(buyer, &one).await?), (404, "no_such_photo"));
         let files = rig.papers.names(Area::Said);
         assert!(files.len() == 4 && files.iter().all(|(owner, _)| *owner == talk.buyer_id));
+        // Nor does what is seen say where or with what it was taken.
+        for (owner, name) in &files {
+            let file = rig
+                .papers
+                .get(Area::Said, *owner, name)
+                .await?
+                .ok_or("no file")?;
+            assert!(!says_where(&file), "{name}");
+            if name.starts_with(tall_id.as_str().ok_or("no id")?) {
+                assert!(stands_upright(&file)?, "{name}");
+            }
+        }
         assert_eq!(code(&upload(buyer, Vec::new()).await?), (422, "empty"));
         for file in [&b"%PDF-1.7"[..], b"synthetic"] {
             assert_eq!(
