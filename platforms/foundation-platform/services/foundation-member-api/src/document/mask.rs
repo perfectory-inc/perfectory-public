@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{http::PageRegion, store};
@@ -53,7 +54,19 @@ pub(super) async fn paint(
     // One painting of a paper at a time: two at once would each keep a page without the other's regions. So this alone
     // holds the store's connection while the pages are painted and kept, as long as the request may take.
     let mut tx = state.pool.begin().await?;
-    if !store::hold(&mut tx, document_id).await? {
+    let painted = paint_in(&mut tx, state, document_id, regions, staff_id).await;
+    store::let_go(tx, painted).await
+}
+
+/// [`paint`], in `tx`.
+async fn paint_in(
+    tx: &mut PgConnection,
+    state: &AppState,
+    document_id: Uuid,
+    regions: &[PageRegion],
+    staff_id: &str,
+) -> Answer<()> {
+    if !store::hold(tx, document_id).await? {
         return Err(Reason::PaperBusy.into());
     }
     sqlx::query("SET LOCAL idle_in_transaction_session_timeout = '150s'")
@@ -112,7 +125,7 @@ pub(super) async fn paint(
     .execute(&mut *tx)
     .await?;
     audit(
-        &mut tx,
+        tx,
         "staff.document_mask",
         &format!("staff:{staff_id}"),
         &member_id.to_string(),
@@ -126,7 +139,6 @@ pub(super) async fn paint(
         .store
         .delete(Area::Waiting, member_id, Some(&name))
         .await?;
-    tx.commit().await?;
     Ok(())
 }
 
