@@ -15,7 +15,7 @@ use foundation_contracts::catalog::{
     VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
     VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
 };
-use service_shell::{routes, Api, Json};
+use service_shell::{routes, Api, At, Json};
 use utoipa::OpenApi;
 
 use super::door;
@@ -74,7 +74,7 @@ struct Document;
 /// The deterministic Catalog v1 `OpenAPI` document.
 #[must_use]
 pub fn catalog_openapi_document() -> utoipa::openapi::OpenApi {
-    Document::openapi().merge_from(api().openapi())
+    Document::openapi().merge_from(api().openapi(At::Console))
 }
 
 /// The pipeline graph the release ships (`docs/catalog/pipeline-graph.v1.json`).
