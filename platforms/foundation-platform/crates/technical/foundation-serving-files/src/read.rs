@@ -29,6 +29,7 @@ use crate::shape::{file_key, list_key, Edition, FileLine, List, EDITION_KEY, KEY
 
 #[cfg(test)]
 mod tests;
+pub mod tiles;
 
 /// S3 answers half of the small reads in 26 ms and 95 of 100 in 89 (2026-12-23). A read still open after this is asked
 /// a second time beside the first, and the answer that comes first is taken.
