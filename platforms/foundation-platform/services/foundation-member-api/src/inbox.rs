@@ -33,6 +33,10 @@ const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days' AND C
      WHEN n.target_kind = 'deal_lead' THEN EXISTS (SELECT FROM member.deal_lead d JOIN member.membership_current m USING (organization_id) \
          WHERE d.lead_id = n.target_id::uuid AND m.member_id = n.member_id) ELSE true END";
 
+/// Deletes the notifications [`NOTIFIED_WITHIN`] shows no one any more, read or not (the erasure run, every day).
+pub const PAST: &str =
+    "DELETE FROM member.notification WHERE recorded_at <= now() - interval '365 days'";
+
 /// The badge counts no further: past 99 it reads "99+".
 pub const UNREAD_COUNT_CAP: i64 = 1000;
 
