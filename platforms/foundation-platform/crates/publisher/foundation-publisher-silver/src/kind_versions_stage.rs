@@ -393,7 +393,8 @@ pub fn spool_by_sido(
 
 /// [`spool_by_sido`] of a query whose `column` begins with the 시도: the one split of every spool.
 ///
-/// Its files are named by `file`, so a second read adds its rows to a spool under a name of its own.
+/// Its files are named by `file`, so a second read adds its rows to a spool under a name of its own. A query of no row
+/// leaves the types its rows would have in the file [`TYPES`] names: over text, a rule that reads one as a number is refused.
 pub(crate) fn spool_by(
     connection: &Connection,
     query: &str,
@@ -409,8 +410,17 @@ pub(crate) fn spool_by(
              (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), OVERWRITE_OR_IGNORE, \
               FILENAME_PATTERN '{file}_{{i}}');"
         ))
-        .with_context(|| format!("spooling {name} by the 시도 of its {column}"))
+        .with_context(|| format!("spooling {name} by the 시도 of its {column}"))?;
+    if !holds_parquet(&Path::new(dir_text).join(name)) {
+        connection.execute_batch(&format!(
+            "COPY (FROM ({query}) LIMIT 0) TO '{dir_text}/{name}{TYPES}' (FORMAT parquet);"
+        ))?;
+    }
+    Ok(())
 }
+
+/// What the file beside a spool of no row is named by ([`spool_by`]).
+pub(crate) const TYPES: &str = ".types";
 
 /// The 시도 the numbers of `rows` (a table or a `read_parquet`, with a `pnu`) begin with: the parts of a spool that
 /// hold them.
