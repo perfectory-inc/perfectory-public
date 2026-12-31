@@ -124,7 +124,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                       account={account}
                       onRename={async (name, reason) => {
                         await act(client.renameStaff(account.user_id, name, reason));
-                        void queries.invalidateQueries({ queryKey: ["staff-names"] });
+                        queries.removeQueries({ queryKey: ["staff-names"] });
                         toast("이름을 저장했습니다");
                       }}
                     />

@@ -17,7 +17,6 @@
 		{ "method": "POST", "api": "foundation", "path": "lineage-review/items/{uuid}/decisions" },
 		{ "method": "POST", "api": "foundation", "path": "lineage-review/items/{uuid}/release" },
 		{ "method": "GET", "api": "foundation", "path": "pipeline-graph" },
-		{ "method": "POST", "api": "identity", "path": "policy/decisions" },
 		{ "method": "GET", "api": "identity", "path": "staff-accounts" },
 		{ "method": "POST", "api": "identity", "path": "staff-accounts" },
 		{ "method": "POST", "api": "identity", "path": "staff-accounts/{account}/deactivate" },
