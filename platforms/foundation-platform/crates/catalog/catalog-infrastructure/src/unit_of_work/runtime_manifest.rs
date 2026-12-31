@@ -1,11 +1,7 @@
-//! Dynamic activation: publication unit locks, serving generations and the runtime manifest rows.
-//! Moved out of `unit_of_work.rs` unchanged.
+//! What every publication shares: the publication unit locks, serving generations and the runtime
+//! manifest rows.
 
-use super::{
-    is_unique_violation_code, map_sqlx, vector_tile_runtime_manifest_object_key, BTreeMap,
-    CatalogError, FileAssetId, MarkTileLayerDynamicCommand, Postgres, Row, RuntimeTileLayer,
-    ServingGeneration, Transaction, Uuid, VectorTileRuntimeManifestId,
-};
+use super::{map_sqlx, BTreeMap, CatalogError, Postgres, Row, RuntimeTileLayer, Transaction, Uuid};
 
 /// One publication unit as the activation transaction observed it under `FOR UPDATE`.
 pub(super) struct LockedPublicationUnit {
@@ -34,8 +30,8 @@ pub(super) struct ManifestUnitSelection {
 /// Maps the promotion gate's own refusals to the typed runtime-manifest error.
 ///
 /// `40001` is the compare-and-swap conflict and the non-monotonic generation; `23514` is every
-/// state-machine rule the gate repeats — completeness, first-publication-is-dynamic, static uses the
-/// selected revision, no serving-generation gap, release-addressed static identity. All of them say
+/// state-machine rule the gate repeats — completeness, a unit's first publication is its birth, a
+/// release keeps the selected revision, no serving-generation gap, release-addressed identity. All of them say
 /// the manifest offered for promotion is not a valid publication, which is what this variant means.
 /// Mapping them to an infrastructure error reported a caller's invalid manifest as a server fault.
 pub(super) fn map_runtime_manifest_gate_error(error: sqlx::Error) -> CatalogError {
@@ -183,105 +179,13 @@ pub(super) fn find_publication_unit<'units>(
         .iter()
         .find(|unit| unit.unit_key == unit_key)
         .ok_or_else(|| {
-            // Units are seeded, not created by an activation. Creating one here would let a typo in
+            // A unit is born by its registration, not by a promotion. Creating one here would let a typo in
             // `unit_key` publish a second unit nobody configured — and, because the gate demands a
             // complete manifest, break every later publication until someone noticed.
             CatalogError::InvalidVectorTileRuntimeManifest(format!(
                 "publication unit {unit_key} does not exist"
             ))
         })
-}
-
-/// Builds the complete manifest selection: the activated unit plus every other unit carried over.
-///
-/// Two rules the promotion gate enforces are answered here so the failure names the unit rather
-/// than arriving as a check-constraint violation: a manifest must select every publication unit, and
-/// each selected unit's serving generation must be the value that unit's transition implies —
-/// `1` for a first publication, one past the current value when the release changes, and the current
-/// value when the manifest re-selects the release the unit already serves. A carried unit's source
-/// selection did not change, so its generation does not move; see
-/// `20260730000003_serving_generation_tracks_one_unit_source_selection.sql`.
-pub(super) fn plan_dynamic_activation(
-    units: &[LockedPublicationUnit],
-    target: &LockedPublicationUnit,
-    carried: &BTreeMap<Uuid, CarriedSelection>,
-    command: &MarkTileLayerDynamicCommand,
-    activated_release_id: Uuid,
-) -> Result<Vec<ManifestUnitSelection>, CatalogError> {
-    units
-        .iter()
-        .map(|unit| {
-            if unit.id == target.id {
-                return Ok(ManifestUnitSelection {
-                    publication_unit_id: unit.id,
-                    release_id: activated_release_id,
-                    serving_generation: next_serving_generation(unit, command)?,
-                    data_revision: command.data_revision.as_uuid(),
-                    canonical_iceberg_snapshot_id: command
-                        .canonical_iceberg_snapshot_id
-                        .as_str()
-                        .to_owned(),
-                });
-            }
-            let selection = carried.get(&unit.id).ok_or_else(|| {
-                CatalogError::InvalidVectorTileRuntimeManifest(format!(
-                    "publication unit {} has never published, so no complete manifest can be \
-                     assembled; activate it before switching {}",
-                    unit.unit_key, command.unit_key
-                ))
-            })?;
-            Ok(ManifestUnitSelection {
-                publication_unit_id: unit.id,
-                release_id: selection.release_id,
-                serving_generation: unit.serving_generation,
-                data_revision: selection.data_revision,
-                canonical_iceberg_snapshot_id: selection.canonical_iceberg_snapshot_id.clone(),
-            })
-        })
-        .collect()
-}
-
-/// Resolves the activated unit's next serving generation, refusing a stale observation.
-///
-/// The stored `serving_generation` is not on its own evidence of what the caller could have seen:
-/// the column defaults to 1, so a unit that has never published carries 1 while having no active
-/// release at all. Only `active_release_id` distinguishes the two states, which is why a first
-/// publication is exactly "both expectations absent" and anything else is compared against both.
-pub(super) fn next_serving_generation(
-    unit: &LockedPublicationUnit,
-    command: &MarkTileLayerDynamicCommand,
-) -> Result<i64, CatalogError> {
-    let expected_release = command
-        .expected_active_release_id
-        .map(|release_id| release_id.as_uuid());
-    let expected_generation = command
-        .expected_serving_generation
-        .map(ServingGeneration::value);
-
-    match unit.active_release_id {
-        None => {
-            if expected_release.is_some() || expected_generation.is_some() {
-                return Err(serving_state_conflict(
-                    unit,
-                    expected_release,
-                    expected_generation,
-                ));
-            }
-            Ok(1)
-        }
-        Some(active_release_id) => {
-            let observed = observed_serving_generation(unit)?;
-            if expected_release != Some(active_release_id) || expected_generation != Some(observed)
-            {
-                return Err(serving_state_conflict(
-                    unit,
-                    expected_release,
-                    expected_generation,
-                ));
-            }
-            advance_serving_generation(unit)
-        }
-    }
 }
 
 /// The next generation for a unit whose selected release changes.
@@ -360,56 +264,6 @@ pub(super) fn carried_release_ids(
         .collect()
 }
 
-pub(super) async fn insert_dynamic_release_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    release_id: Uuid,
-    publication_unit_id: Uuid,
-    command: &MarkTileLayerDynamicCommand,
-) -> Result<(), CatalogError> {
-    let source_file_asset_ids = command
-        .lineage
-        .source_file_asset_ids
-        .iter()
-        .map(FileAssetId::as_uuid)
-        .collect::<Vec<_>>();
-    let insert = sqlx::query(
-        "INSERT INTO catalog.vector_tile_release
-         (id, publication_unit_id, data_revision, canonical_iceberg_snapshot_id,
-          source_record_id, source_file_asset_ids, source_kind, martin_source_id,
-          tiles_url_template, postgis_projection_revision)
-         VALUES ($1, $2, $3, $4, $5, $6, 'dynamic_postgis', $7, $8, $9)",
-    )
-    .bind(release_id)
-    .bind(publication_unit_id)
-    .bind(command.data_revision.as_uuid())
-    .bind(command.canonical_iceberg_snapshot_id.as_str())
-    .bind(command.lineage.source_record_id.as_uuid())
-    .bind(&source_file_asset_ids)
-    .bind(&command.martin_source_id)
-    .bind(command.tiles_url_template.as_str())
-    .bind(command.postgis_projection_revision.as_uuid())
-    .execute(&mut **tx)
-    .await;
-
-    match insert {
-        Ok(_) => Ok(()),
-        // `vector_tile_release_unit_revision_snapshot_kind_key`. This is what a replayed activation
-        // hits: the unit already has a dynamic release for exactly this revision and snapshot, so
-        // the retry is refused instead of publishing a second one.
-        Err(sqlx::Error::Database(database))
-            if is_unique_violation_code(database.code().as_deref()) =>
-        {
-            Err(CatalogError::InvalidVectorTileRuntimeManifest(format!(
-                "publication unit {} already has a dynamic release for data revision {} at snapshot {}",
-                command.unit_key,
-                command.data_revision,
-                command.canonical_iceberg_snapshot_id.as_str()
-            )))
-        }
-        Err(error) => Err(map_sqlx(error)),
-    }
-}
-
 pub(super) async fn insert_release_layers_tx(
     tx: &mut Transaction<'_, Postgres>,
     release_id: Uuid,
@@ -438,50 +292,6 @@ pub(super) async fn insert_release_layers_tx(
         .await
         .map_err(map_sqlx)?;
     }
-    Ok(())
-}
-
-/// Writes the immutable manifest row and preallocates the `file_asset` identity of its projection.
-///
-/// The object key is derived, not supplied: `vector_tile_runtime_manifest_object_key` is the one
-/// definition of the create-only layout, so the row and the object that will later be written under
-/// it cannot disagree. Size zero and no checksum are the honest description of an identity reserved
-/// before the bytes exist.
-///
-/// The generation is derived under the pointer lock rather than read earlier and passed in — the
-/// gate refuses a generation that does not increase, and only a value taken while the pointer is
-/// held is still true when the gate compares it.
-pub(super) async fn insert_runtime_manifest_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    manifest_id: Uuid,
-    command: &MarkTileLayerDynamicCommand,
-) -> Result<(), CatalogError> {
-    let manifest_file_asset_id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO catalog.file_asset
-         (id, object_key, mime_type, size_bytes, source_record_id, visibility, version)
-         VALUES ($1, $2, 'application/json', 0, $3, 'public', 1)",
-    )
-    .bind(manifest_file_asset_id)
-    .bind(vector_tile_runtime_manifest_object_key(
-        VectorTileRuntimeManifestId::new(manifest_id),
-    ))
-    .bind(command.lineage.source_record_id.as_uuid())
-    .execute(&mut **tx)
-    .await
-    .map_err(map_sqlx)?;
-
-    sqlx::query(
-        "INSERT INTO catalog.vector_tile_runtime_manifest
-         (id, manifest_generation, manifest_file_asset_id)
-         SELECT $1, coalesce(max(manifest_generation), 0) + 1, $2
-         FROM catalog.vector_tile_runtime_manifest",
-    )
-    .bind(manifest_id)
-    .bind(manifest_file_asset_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(map_sqlx)?;
     Ok(())
 }
 

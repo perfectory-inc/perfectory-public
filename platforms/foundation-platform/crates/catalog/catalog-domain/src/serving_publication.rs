@@ -229,7 +229,7 @@ impl<'de> Deserialize<'de> for FeatureIdProperty {
     }
 }
 
-/// MVT layer metadata shared by both complete serving sources.
+/// MVT layer metadata.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuntimeTileLayer {
@@ -260,18 +260,6 @@ pub struct RuntimeTileLineage {
     pub source_file_asset_ids: Vec<FileAssetId>,
 }
 
-/// Dynamic Martin/PostGIS source.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DynamicPostgisSource {
-    /// Stable configured Martin source name.
-    pub martin_source_id: String,
-    /// Stable, query-free tile URL template selected by the Catalog pointer.
-    pub tiles_url_template: RuntimeTilesUrlTemplate,
-    /// Dynamic sources are never browser-cacheable.
-    pub cache_policy: String,
-}
-
 /// Immutable PMTiles/Martin source.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -290,28 +278,12 @@ pub struct StaticPmtilesSource {
     pub pmtiles_bytes: u64,
 }
 
-/// Closed union selecting exactly one complete Martin source.
+/// The complete source a unit serves, spelled with its `kind` in the published manifest.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ActiveTileSource {
-    /// Complete dynamic `PostGIS` source.
-    DynamicPostgis(DynamicPostgisSource),
     /// Immutable static `PMTiles` source.
     StaticPmtiles(StaticPmtilesSource),
-}
-
-impl ActiveTileSource {
-    /// Configured Martin source name, whichever complete source is selected.
-    ///
-    /// Manifest-wide uniqueness of this name is the one invariant a single unit cannot check, so
-    /// the check needs to read the name without re-matching on the variant.
-    #[must_use]
-    pub fn martin_source_id(&self) -> &str {
-        match self {
-            Self::DynamicPostgis(source) => &source.martin_source_id,
-            Self::StaticPmtiles(source) => &source.martin_source_id,
-        }
-    }
 }
 
 /// One atomically switched publication unit.
@@ -334,78 +306,27 @@ pub struct PublicationUnit {
     pub lineage: RuntimeTileLineage,
 }
 
-/// The source kind selected by one immutable publication release.
-///
-/// Spells `vector_tile_release_source_kind_check`, which
-/// `a_database_vocabulary_is_spelled_the_same_way_in_both_languages` reads out of the installed
-/// constraint and compares against [`ServingSourceKind::ALL`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ServingSourceKind {
-    /// Complete `PostGIS` projection served dynamically by Martin.
-    DynamicPostgis,
-    /// Immutable `PMTiles` release served through Martin.
-    StaticPmtiles,
-}
-
-impl ServingSourceKind {
-    /// Every source kind, so a caller can enumerate the vocabulary without restating it.
-    pub const ALL: [Self; 2] = [Self::DynamicPostgis, Self::StaticPmtiles];
-
-    /// Database spelling of this source kind.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::DynamicPostgis => "dynamic_postgis",
-            Self::StaticPmtiles => "static_pmtiles",
-        }
-    }
-
-    /// Parses the database spelling.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when `value` is not one of the two release source kinds.
-    pub fn parse(value: &str) -> Result<Self, String> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.as_str() == value)
-            .ok_or_else(|| format!("unknown source kind: {value}"))
-    }
-}
-
 /// Operation recorded in the static publication ledger.
-/// Mirrors `vector_tile_build_job_kind_check`; an ordinary bake still takes a dynamic input.
+/// Mirrors `vector_tile_build_job_kind_check`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VectorTileBuildKind {
-    /// Creates a new archive from the active dynamic projection.
-    Bake,
     /// Copies a validated static archive to a newly owned release address.
     Readdress,
     /// Bakes a new archive from a lakehouse snapshot of source plus admin edits, replacing the
-    /// active static release under a new data revision and leaving no fallback.
+    /// active static release under a new data revision.
     LakehouseBake,
 }
 
 impl VectorTileBuildKind {
     /// Closed database vocabulary.
-    pub const ALL: [Self; 3] = [Self::Bake, Self::Readdress, Self::LakehouseBake];
+    pub const ALL: [Self; 2] = [Self::Readdress, Self::LakehouseBake];
 
     /// Database spelling.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Bake => "bake",
             Self::Readdress => "readdress",
             Self::LakehouseBake => "lakehouse_bake",
-        }
-    }
-
-    /// Only this complete source kind is a valid input for the operation.
-    #[must_use]
-    pub const fn input_source_kind(self) -> ServingSourceKind {
-        match self {
-            Self::Bake => ServingSourceKind::DynamicPostgis,
-            Self::Readdress | Self::LakehouseBake => ServingSourceKind::StaticPmtiles,
         }
     }
 
@@ -683,30 +604,6 @@ pub fn validate_build_promotion(
     Ok(VectorTileBuildPromotionVerdict::Promotable)
 }
 
-/// Rejects a build whose claimed frozen snapshot is not the one on its input release.
-///
-/// The frozen snapshot is what makes a build reproducible. A build that claims a different
-/// snapshot from the release it names is either pointed at the wrong release or reporting the
-/// wrong snapshot, and neither can be told apart afterwards — so it is refused before any
-/// artifact is trusted.
-///
-/// # Errors
-///
-/// Returns an error when the two snapshot identifiers differ.
-pub fn validate_build_snapshot_binding(
-    claimed_frozen_snapshot: &CanonicalIcebergSnapshotId,
-    input_release_snapshot: &CanonicalIcebergSnapshotId,
-) -> Result<(), String> {
-    if claimed_frozen_snapshot != input_release_snapshot {
-        return Err(format!(
-            "build claims frozen snapshot {} but its input release is pinned to {}",
-            claimed_frozen_snapshot.as_str(),
-            input_release_snapshot.as_str()
-        ));
-    }
-    Ok(())
-}
-
 /// Foundation-owned v2 runtime manifest.
 #[derive(Clone, Debug, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -764,15 +661,9 @@ impl VectorTileRuntimeManifest {
         if self.publication_units.is_empty() {
             return Err("publication_units must not be empty".to_owned());
         }
-        let mut martin_source_ids = BTreeSet::new();
+        // Two units cannot share a source name: it is the unit's name and its release's id.
         for (unit_name, unit) in &self.publication_units {
             unit.validate(unit_name)?;
-            let martin_source_id = unit.source.martin_source_id().trim();
-            if !martin_source_ids.insert(martin_source_id.to_owned()) {
-                return Err(format!(
-                    "{unit_name}: Martin source id {martin_source_id} is already used by another publication unit"
-                ));
-            }
         }
         Ok(())
     }
@@ -836,43 +727,22 @@ impl PublicationUnit {
                 ));
             }
         }
-        match &self.source {
-            ActiveTileSource::DynamicPostgis(source) => {
-                if !is_martin_identifier(&source.martin_source_id)
-                    || source.cache_policy != "no_store"
-                    || source.tiles_url_template.as_str().contains('?')
-                    || source.tiles_url_template.as_str().contains('#')
-                    || !martin_route_matches_source_id(
-                        &source.tiles_url_template,
-                        &source.martin_source_id,
-                    )
-                {
-                    return Err(format!(
-                        "{unit_name}: dynamic source must use a stable Martin id, no_store, and a query-free URL"
-                    ));
-                }
-            }
-            ActiveTileSource::StaticPmtiles(source) => {
-                if !is_martin_identifier(&source.martin_source_id)
-                    || source.pmtiles_object_key.trim().is_empty()
-                    || source.pmtiles_bytes == 0
-                    || Sha256Hex::parse(&source.pmtiles_sha256).is_err()
-                    || !martin_route_matches_source_id(
-                        &source.tiles_url_template,
-                        &source.martin_source_id,
-                    )
-                    || !static_pmtiles_identity_matches(
-                        unit_name,
-                        self.active_release_id,
-                        &source.martin_source_id,
-                        &source.pmtiles_object_key,
-                    )
-                {
-                    return Err(format!(
-                        "{unit_name}: static PMTiles metadata or release-addressed Martin identity is invalid"
-                    ));
-                }
-            }
+        let ActiveTileSource::StaticPmtiles(source) = &self.source;
+        if !is_martin_identifier(&source.martin_source_id)
+            || source.pmtiles_object_key.trim().is_empty()
+            || source.pmtiles_bytes == 0
+            || Sha256Hex::parse(&source.pmtiles_sha256).is_err()
+            || !martin_route_matches_source_id(&source.tiles_url_template, &source.martin_source_id)
+            || !static_pmtiles_identity_matches(
+                unit_name,
+                self.active_release_id,
+                &source.martin_source_id,
+                &source.pmtiles_object_key,
+            )
+        {
+            return Err(format!(
+                "{unit_name}: static PMTiles metadata or release-addressed Martin identity is invalid"
+            ));
         }
         Ok(())
     }

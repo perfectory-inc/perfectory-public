@@ -40,3 +40,17 @@ fn gold_object_key_prefixes_reject_semantic_version_directories() {
     )
     .is_ok());
 }
+
+#[test]
+fn object_key_prefix_allows_a_directory_but_rejects_ambiguous_paths() {
+    assert!(ObjectKeyPrefix::parse("gold/vector-tiles/parcels/").is_ok());
+    assert!(ObjectKeyPrefix::parse("gold/vector-tiles/parcels").is_ok());
+    for ambiguous in [
+        "",
+        "/gold/vector-tiles/parcels/",
+        "gold/../parcels/",
+        "gold\\parcels\\",
+    ] {
+        assert!(ObjectKeyPrefix::parse(ambiguous).is_err(), "{ambiguous:?}");
+    }
+}

@@ -3,220 +3,20 @@
 //! Read-only queries are separated from mutation unit-of-work operations. Mutations that change
 //! canonical Catalog state must happen in a single transaction.
 
-use std::collections::BTreeMap;
-
 use crate::complex_search::{ComplexSearchQuery, ComplexSearchResult, SidoFacetEntry};
 use async_trait::async_trait;
 use catalog_domain::{
     BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError, CatalogMutationKind,
     IndustrialComplex, IndustrialComplexDevelopmentStage, IndustrialComplexKind,
     IndustrialComplexLotSalesStatus, IndustrialComplexStatus, RequestFingerprint,
-    RequestFingerprintBuilder, RuntimeTileLayer, RuntimeTileLineage, RuntimeTilesUrlTemplate,
-    ServingGeneration, ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileRuntimeManifest,
+    RequestFingerprintBuilder, RuntimeTileLayer, ServingGeneration, ValidatedPmtilesArtifact,
+    VectorTileBuildOutcome, VectorTileRuntimeManifest,
 };
 use chrono::NaiveDate;
 use foundation_shared_kernel::ids::{
-    ComplexId, PostgisProjectionRevisionId, StaffId, VectorTileBuildJobId,
-    VectorTileDataRevisionId, VectorTileReleaseId,
+    ComplexId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
 };
 use uuid::Uuid;
-
-/// Command for activating a complete dynamic `PostGIS` source for one publication unit.
-///
-/// This is the v2 publication entry point: every unit starts dynamic, and a static release may
-/// only ever replace a dynamic one built from the same data revision. The expectations are carried
-/// on the command rather than read inside the transaction so that two concurrent edits starting
-/// from the same observed state cannot both win — the loser sees a version conflict instead of
-/// silently overwriting.
-///
-/// The expectations are deliberately per-unit and there is no expected global manifest version.
-/// A global check would be stricter than the invariant requires: two edits to *different* units
-/// are not in conflict, and the guide requires both to commit with the global generation advancing
-/// twice in order. The global manifest is therefore rebuilt from the locked pointer at commit time
-/// rather than compared against a value the caller read earlier.
-#[derive(Clone, Debug)]
-pub struct MarkTileLayerDynamicCommand {
-    /// Publication unit being switched, for example `parcels`.
-    pub unit_key: String,
-    /// Release the caller observed as active, or `None` for a first publication.
-    ///
-    /// `None` is a claim that the unit has never published, not an instruction to skip the check.
-    /// The implementation refuses it when a release already exists.
-    pub expected_active_release_id: Option<VectorTileReleaseId>,
-    /// Serving generation the caller observed, or `None` for a first publication.
-    ///
-    /// Paired with `expected_active_release_id`: one present without the other describes a state
-    /// that cannot exist, so the use case refuses the mixed form rather than guessing.
-    ///
-    /// It is not redundant with the release id. A same-data rollback re-activates a *preserved*
-    /// dynamic release, so one release id can be the active one at two different generations; the
-    /// release alone would not tell those two states apart.
-    pub expected_serving_generation: Option<ServingGeneration>,
-    /// Logical content revision this activation publishes.
-    pub data_revision: VectorTileDataRevisionId,
-    /// Immutable Iceberg snapshot the projection was built from.
-    pub canonical_iceberg_snapshot_id: CanonicalIcebergSnapshotId,
-    /// Complete `PostGIS` projection revision backing the dynamic source.
-    pub postgis_projection_revision: PostgisProjectionRevisionId,
-    /// Configured Martin source name.
-    pub martin_source_id: String,
-    /// Query-free tile URL template the Catalog pointer publishes.
-    pub tiles_url_template: RuntimeTilesUrlTemplate,
-    /// Complete layer set for this unit, keyed exactly as the published manifest keys it.
-    ///
-    /// An empty set is refused: a unit that serves no layer is not a publication. `cache_policy`
-    /// is absent by design — a dynamic source is never browser-cacheable, so the use case writes
-    /// the single permitted value instead of accepting one.
-    pub layers: BTreeMap<String, RuntimeTileLayer>,
-    /// Audit lineage for the projection input.
-    pub lineage: RuntimeTileLineage,
-    /// Caller-chosen key that makes a retried activation return the first outcome.
-    pub idempotency_key: String,
-    /// Staff operator that requested the activation.
-    pub operator_staff_id: StaffId,
-}
-
-impl MarkTileLayerDynamicCommand {
-    /// Digests everything that makes this request the request it is.
-    ///
-    /// The field list is written out rather than derived, so adding a field to the command above does
-    /// not compile until someone decides whether it belongs to request identity. A derived encoding
-    /// would answer that question silently, and answer it wrong the moment a field is reordered.
-    ///
-    /// Two membership decisions are worth stating because the intuitive answer is the wrong one.
-    ///
-    /// `idempotency_key` is **excluded**: it is the ledger's key, so hashing it would make every
-    /// fingerprint trivially unique and the mismatch check dead code.
-    ///
-    /// `operator_staff_id` is **included**, even though it means a colleague re-sending the same body
-    /// is refused. The alternative is worse: the activation is recorded against the first operator,
-    /// so replaying that outcome to a second one reports a success they did not cause while the
-    /// ledger names someone else as the actor. A refusal is annoying and visible; a falsified audit
-    /// trail is neither.
-    ///
-    /// The `expected_*` pair is included for the same reason Stripe tells clients to mint a fresh key
-    /// when they change the request: a retry made on *new* observations is a new decision, not the
-    /// old one repeated.
-    #[must_use]
-    pub fn request_fingerprint(&self) -> RequestFingerprint {
-        let mut builder = RequestFingerprintBuilder::new(CatalogMutationKind::MarkTileLayerDynamic)
-            .text(&self.unit_key)
-            .optional_displayed(self.expected_active_release_id.as_ref())
-            .optional_integer(
-                self.expected_serving_generation
-                    .map(ServingGeneration::value),
-            )
-            .displayed(&self.data_revision)
-            .text(self.canonical_iceberg_snapshot_id.as_str())
-            .displayed(&self.postgis_projection_revision)
-            .text(&self.martin_source_id)
-            .text(self.tiles_url_template.as_str())
-            .count(self.layers.len());
-        // `BTreeMap` iteration is already sorted, and the count above means a shorter layer set can
-        // never encode as the prefix of a longer one.
-        for (layer_id, layer) in &self.layers {
-            builder = builder
-                .text(layer_id)
-                .text(&layer.source_layer)
-                .text(layer.feature_id_property.as_str())
-                .integer(u64::from(layer.tile_min_zoom))
-                .integer(u64::from(layer.tile_max_zoom))
-                .integer(u64::from(layer.render_min_zoom))
-                .integer(u64::from(layer.render_max_zoom))
-                .count(layer.feature_filter_properties.len());
-            for (property, value) in &layer.feature_filter_properties {
-                builder = builder.text(property).text(value);
-            }
-        }
-        builder = builder
-            .displayed(&self.lineage.source_record_id)
-            .count(self.lineage.source_file_asset_ids.len());
-        // In order, deliberately not sorted: the order lands in a Postgres array column, so a
-        // reordered lineage really is a different request.
-        for file_asset_id in &self.lineage.source_file_asset_ids {
-            builder = builder.displayed(file_asset_id);
-        }
-        builder.displayed(&self.operator_staff_id).finish()
-    }
-}
-
-/// A publication command's answer, and whether this call produced it.
-///
-/// An enum rather than a `(manifest, replayed: bool)` pair because a caller has to handle the
-/// difference: a replay returns the manifest the *first* call published, whose `manifest_generation`
-/// may be older than the pointer's, and clients compare generations to decide what to refetch. This
-/// repository already has the failure this prevents — `PgNormalizationUnitOfWork` returns a `created`
-/// flag that the route discards, so a deduplicated submission is reported as a fresh one.
-#[derive(Clone, Debug)]
-pub enum PublishedRuntimeManifest {
-    /// This call assembled and promoted the manifest.
-    Published(VectorTileRuntimeManifest),
-    /// A prior call with the same idempotency key published it; nothing was written now.
-    Replayed(VectorTileRuntimeManifest),
-}
-
-impl PublishedRuntimeManifest {
-    /// The manifest, for callers that genuinely do not distinguish the two cases.
-    #[must_use]
-    pub const fn manifest(&self) -> &VectorTileRuntimeManifest {
-        match self {
-            Self::Published(manifest) | Self::Replayed(manifest) => manifest,
-        }
-    }
-
-    /// Consumes this outcome and returns the manifest.
-    #[must_use]
-    pub fn into_manifest(self) -> VectorTileRuntimeManifest {
-        match self {
-            Self::Published(manifest) | Self::Replayed(manifest) => manifest,
-        }
-    }
-
-    /// Whether the ledger answered instead of the transaction.
-    #[must_use]
-    pub const fn was_replayed(&self) -> bool {
-        matches!(self, Self::Replayed(_))
-    }
-}
-
-/// Command for recording a static build attempt against one publication unit.
-///
-/// Starting a build is a ledger write, not a side effect of running one: the row fixes which
-/// release and which frozen snapshot the artifacts must correspond to, so a build that later
-/// reports different inputs can be refused instead of trusted.
-#[derive(Clone, Debug)]
-pub struct StartVectorTileBuildCommand {
-    /// Publication unit the build targets.
-    pub unit_key: String,
-    /// Release the build takes as its input.
-    pub input_release_id: VectorTileReleaseId,
-    /// Logical content revision that release represents.
-    pub input_data_revision: VectorTileDataRevisionId,
-    /// Immutable Iceberg snapshot the build freezes.
-    ///
-    /// The transaction checks it against the snapshot pinned on `input_release_id`. A build that
-    /// claims a different snapshot from the release it names is either pointed at the wrong release
-    /// or reporting the wrong snapshot, and afterwards the two cannot be told apart.
-    pub frozen_source_snapshot_id: CanonicalIcebergSnapshotId,
-    /// Caller-chosen key that makes a retried start return the first build rather than a second.
-    pub idempotency_key: String,
-    /// Staff operator that requested the build.
-    pub operator_staff_id: StaffId,
-}
-
-impl StartVectorTileBuildCommand {
-    /// Digests the immutable build inputs and actor; the idempotency key itself is excluded.
-    #[must_use]
-    pub fn request_fingerprint(&self) -> RequestFingerprint {
-        RequestFingerprintBuilder::new(CatalogMutationKind::StartVectorTileBuild)
-            .text(&self.unit_key)
-            .displayed(&self.input_release_id)
-            .displayed(&self.input_data_revision)
-            .text(self.frozen_source_snapshot_id.as_str())
-            .displayed(&self.operator_staff_id)
-            .finish()
-    }
-}
 
 /// Starts an address-only publication from the currently active validated static release.
 /// Revision, snapshot and the original CAS generation are read from the locked ledger rows.
@@ -418,28 +218,6 @@ impl RegisterLakehouseTileUnitCommand {
     }
 }
 
-/// Command for returning one publication unit to its preserved same-revision dynamic release.
-///
-/// There is no target release field. The unit records exactly one `fallback_release_id`, and the
-/// database constrains its data revision to equal the active one, so "roll back to the recorded
-/// fallback" cannot name a release from a different revision. A caller-supplied target would
-/// reintroduce that possibility and turn a structural guarantee back into a check.
-#[derive(Clone, Debug)]
-pub struct RollbackTileLayerSourceCommand {
-    /// Publication unit being returned to its fallback.
-    pub unit_key: String,
-    /// Release the caller observed as active.
-    pub expected_active_release_id: VectorTileReleaseId,
-    /// Serving generation the caller observed.
-    pub expected_serving_generation: ServingGeneration,
-    /// Operator-facing reason persisted for audit.
-    pub reason: String,
-    /// Caller-chosen key that makes a retried rollback return the first outcome.
-    pub idempotency_key: String,
-    /// Staff operator that requested the rollback.
-    pub operator_staff_id: StaffId,
-}
-
 /// Command for creating or updating a Catalog industrial complex by official source code.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UpsertIndustrialComplexCommand {
@@ -610,60 +388,10 @@ pub trait CatalogUnitOfWork: Send + Sync {
         ))
     }
 
-    /// Activates a complete dynamic `PostGIS` source for one publication unit.
-    ///
-    /// One transaction writes the projection rows, the immutable dynamic release, the unit's active
-    /// pointer and serving generation, and the new global manifest and its generation. A partial
-    /// activation is never visible: if any write fails the pointer does not move.
-    ///
-    /// The default is an error for the same reason the runtime-manifest promotion above is: a test
-    /// double that inherited a silent success would report a publication that never happened.
-    ///
-    /// A repeated `idempotency_key` carrying the same request returns the first outcome marked
-    /// [`PublishedRuntimeManifest::Replayed`] and writes nothing — no release and no
-    /// manifest. The same key carrying a *different* request is refused: it is a key reuse, not a
-    /// retry, and the earlier outcome does not answer it.
-    ///
-    /// # Errors
-    ///
-    /// Returns `CatalogError` when the observed release or generation is stale, when the unit is
-    /// absent, when the layer set is empty, when the idempotency key was already used for a different
-    /// request, or when persistence fails.
-    async fn mark_tile_layer_dynamic(
-        &self,
-        command: MarkTileLayerDynamicCommand,
-    ) -> Result<PublishedRuntimeManifest, CatalogError> {
-        let _ = command;
-        Err(CatalogError::InvalidVectorTileRuntimeManifest(
-            "dynamic tile layer activation is not implemented by this Catalog unit of work"
-                .to_owned(),
-        ))
-    }
-
-    /// Records a static build attempt and returns its ledger identity.
-    ///
-    /// The transaction refuses a build whose claimed frozen snapshot is not the one pinned on its
-    /// input release, and returns the existing build for a repeated idempotency key rather than
-    /// opening a second attempt against the same inputs.
-    ///
-    /// # Errors
-    ///
-    /// Returns `CatalogError` when the unit or release is absent, when the claimed snapshot does not
-    /// match the release, or when the write fails.
-    async fn start_vector_tile_build(
-        &self,
-        command: StartVectorTileBuildCommand,
-    ) -> Result<VectorTileBuildJobId, CatalogError> {
-        let _ = command;
-        Err(CatalogError::InvalidVectorTileRuntimeManifest(
-            "static build start is not implemented by this Catalog unit of work".to_owned(),
-        ))
-    }
-
     /// Starts or replays an address-only static publication.
     ///
     /// # Errors
-    /// Returns an error for a nonactive/nonstatic input or a conflicting idempotency claim.
+    /// Returns an error for an input that is not active or a conflicting idempotency claim.
     async fn start_static_release_readdress(
         &self,
         command: StartStaticReleaseReaddressCommand,
@@ -677,7 +405,7 @@ pub trait CatalogUnitOfWork: Send + Sync {
     /// Starts a lakehouse bake that replaces the active validated static release.
     ///
     /// # Errors
-    /// Returns an error for a nonactive/nonstatic input, a snapshot equal to the input's, or a
+    /// Returns an error for an input that is not active, a snapshot equal to the input's, or a
     /// conflicting idempotency claim.
     async fn start_lakehouse_bake(
         &self,
@@ -709,8 +437,7 @@ pub trait CatalogUnitOfWork: Send + Sync {
     /// Promotes a validated static build to the active serving source for one publication unit.
     ///
     /// One transaction writes the immutable static release and its layers copied from the input
-    /// release, moves the unit's active pointer while preserving the previous dynamic release as the
-    /// same-revision fallback, and advances the serving and manifest generations.
+    /// release, moves the unit's active pointer, and advances the serving and manifest generations.
     ///
     /// A build whose input release stopped being active is recorded `superseded` rather than
     /// promoted — see `catalog_domain::validate_build_promotion`. The distinction matters because a
@@ -728,24 +455,6 @@ pub trait CatalogUnitOfWork: Send + Sync {
         Err(CatalogError::InvalidVectorTileRuntimeManifest(
             "static tile layer promotion is not implemented by this Catalog unit of work"
                 .to_owned(),
-        ))
-    }
-
-    /// Returns one publication unit to its preserved same-revision dynamic release.
-    ///
-    /// The data revision does not change: a rollback undoes a source switch, not a publication.
-    ///
-    /// # Errors
-    ///
-    /// Returns `CatalogError` when the observed release or generation is stale, when the unit has no
-    /// recorded fallback, or when the writes fail.
-    async fn rollback_tile_layer_source(
-        &self,
-        command: RollbackTileLayerSourceCommand,
-    ) -> Result<VectorTileRuntimeManifest, CatalogError> {
-        let _ = command;
-        Err(CatalogError::InvalidVectorTileRuntimeManifest(
-            "tile layer source rollback is not implemented by this Catalog unit of work".to_owned(),
         ))
     }
 }

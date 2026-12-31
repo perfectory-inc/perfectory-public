@@ -2,18 +2,16 @@
 
 use super::*;
 use catalog_application::ports::StartStaticReleaseReaddressCommand;
-use foundation_shared_kernel::ids::VectorTileBuildJobId;
 use serde_json::json;
 
 const DESTINATION: &str = "https://relocated.example.test/tiles";
-const ARTIFACT_SIZE: u64 = 321_987;
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing() -> TestResult {
+async fn readdress_preserves_data_and_bytes_and_retries_write_nothing() -> TestResult {
     run_in_production_database("tile_readdress_publication", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let original_row = release_json(&pool, input.active_release_id).await?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
@@ -89,10 +87,7 @@ async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing()
             original.manifest_generation.value() + 1
         );
         let (ActiveTileSource::StaticPmtiles(before), ActiveTileSource::StaticPmtiles(after)) =
-            (&input.source, &selected.source)
-        else {
-            return Err("readdress must keep both releases static".into());
-        };
+            (&input.source, &selected.source);
         assert_eq!(after.pmtiles_sha256, before.pmtiles_sha256);
         assert_eq!(after.pmtiles_bytes, before.pmtiles_bytes);
         assert_ne!(after.pmtiles_object_key, before.pmtiles_object_key);
@@ -108,20 +103,16 @@ async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing()
             json!(input.active_release_id.as_uuid())
         );
         for field in [
-            "publication_unit_id", "data_revision", "canonical_iceberg_snapshot_id",
-            "source_record_id", "source_file_asset_ids", "pmtiles_sha256", "pmtiles_bytes",
+            "publication_unit_id",
+            "data_revision",
+            "canonical_iceberg_snapshot_id",
+            "source_record_id",
+            "source_file_asset_ids",
+            "pmtiles_sha256",
+            "pmtiles_bytes",
         ] {
             assert_eq!(row[field], original_row[field], "readdress changed {field}");
         }
-        let fallback: Uuid = sqlx::query_scalar(
-            "SELECT fallback_release_id FROM catalog.vector_tile_publication_unit WHERE unit_key = 'complex'",
-        )
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!(
-            fallback,
-            published_unit(&dynamic, "complex")?.active_release_id.as_uuid()
-        );
         assert_eq!(
             release_json(&pool, input.active_release_id).await?,
             original_row
@@ -129,8 +120,10 @@ async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing()
 
         let counts = ledger_counts(&pool).await?;
         assert_eq!(lifecycle.start_readdress(command).await?, build_job_id);
-        assert!(lifecycle.record_result(result.clone()).await.is_err(),
-            "promoted builds replay promotion, never result recording");
+        assert!(
+            lifecycle.record_result(result.clone()).await.is_err(),
+            "promoted builds replay promotion, never result recording"
+        );
         for report in [
             RecordVectorTileBuildResultCommand {
                 operator_staff_id: StaffId::new(Uuid::new_v4()),
@@ -156,12 +149,11 @@ async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing()
             active_pointer(&pool).await?,
             manifest.current_version.as_uuid()
         );
-        let status: String = sqlx::query_scalar(
-            "SELECT status FROM catalog.vector_tile_build_job WHERE id = $1",
-        )
-        .bind(build_job_id.as_uuid())
-        .fetch_one(&pool)
-        .await?;
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM catalog.vector_tile_build_job WHERE id = $1")
+                .bind(build_job_id.as_uuid())
+                .fetch_one(&pool)
+                .await?;
         assert_eq!(status, "promoted");
         Ok(())
     })
@@ -173,15 +165,15 @@ async fn readdress_preserves_data_bytes_and_fallback_and_retries_write_nothing()
 async fn readdress_refuses_wrong_input_unit_destination_and_changed_bytes() -> TestResult {
     run_in_production_database("tile_readdress_refusals", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (first, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
         let counts = ledger_counts(&pool).await?;
         for command in [
             readdress_command(
-                published_unit(&dynamic, "complex")?.active_release_id,
-                "readdress-dynamic",
+                published_unit(&first, "complex")?.active_release_id,
+                "readdress-replaced",
             ),
             readdress_command(
                 VectorTileReleaseId::new(Uuid::new_v4()),
@@ -259,7 +251,7 @@ async fn readdress_refuses_wrong_input_unit_destination_and_changed_bytes() -> T
 async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() -> TestResult {
     run_in_production_database("tile_readdress_stale_revision", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
@@ -272,18 +264,7 @@ async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() ->
         lifecycle
             .record_result(validated_result(build_job_id, DESTINATION)?)
             .await?;
-        let source_record_id = input.lineage.source_record_id.as_uuid();
-        let next_revision =
-            seed_data_revision(&admin, "complex", NEXT_SNAPSHOT, source_record_id).await?;
-        let current = use_case(&pool)
-            .execute(activation_command(
-                "complex",
-                next_revision,
-                NEXT_SNAPSHOT,
-                source_record_id,
-                Some((input.active_release_id, input.serving_generation)),
-            )?)
-            .await?;
+        let current = bake(&pool, "complex", input, NEXT_SNAPSHOT).await?;
         let counts = ledger_counts(&pool).await?;
         let error = PromoteTileLayerStatic::new(uow)
             .execute(promotion_command(
@@ -322,7 +303,7 @@ async fn a_readdress_build_cannot_promote_after_the_active_revision_changes() ->
 async fn reactivating_the_same_release_cannot_replace_a_builds_captured_generation() -> TestResult {
     run_in_production_database("tile_readdress_reactivation", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
         let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
@@ -378,7 +359,7 @@ async fn the_schema_preserves_bake_uniqueness_and_allows_multiple_readdress_dest
 ) -> TestResult {
     run_in_production_database("tile_readdress_uniqueness", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?.active_release_id;
         let error = clone_release(&pool, input, None, "https://duplicate.example.test", json!({})).await
             .expect_err("a second ordinary static release of this revision remains forbidden");
@@ -403,11 +384,11 @@ async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_
 ) -> TestResult {
     run_in_production_database("tile_readdress_schema_binding", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (dynamic, original) = seed_static_release(&admin, &pool).await?;
+        let (first, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
-        let dynamic_id = published_unit(&dynamic, "complex")?.active_release_id;
+        let first_id = published_unit(&first, "complex")?.active_release_id;
         for patch in [
-            json!({"readdressed_from_release_id": dynamic_id.as_uuid()}),
+            json!({"readdressed_from_release_id": first_id.as_uuid()}),
             json!({"readdressed_from_release_id": Uuid::new_v4()}),
             json!({"pmtiles_sha256": "e".repeat(64)}),
             json!({"pmtiles_bytes": ARTIFACT_SIZE + 1}),
@@ -428,10 +409,10 @@ async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_
 
         let source_record_id = input.lineage.source_record_id.as_uuid();
         let revision =
-            seed_data_revision(&admin, "complex", NEXT_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&pool, "complex", NEXT_SNAPSHOT, source_record_id).await?;
         let other_unit = seed_publication_unit(&pool, "other").await?;
         let other_revision =
-            seed_data_revision(&admin, "other", FOURTH_SNAPSHOT, source_record_id).await?;
+            seed_data_revision(&pool, "other", FOURTH_SNAPSHOT, source_record_id).await?;
         for patch in [
             json!({"data_revision": revision, "canonical_iceberg_snapshot_id": NEXT_SNAPSHOT}),
             json!({"publication_unit_id": other_unit, "data_revision": other_revision,
@@ -506,7 +487,7 @@ async fn a_readdress_build_freezes_its_source_selection_and_destination_in_the_d
 ) -> TestResult {
     run_in_production_database("tile_readdress_build_binding", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
-        let (_, original) = seed_static_release(&admin, &pool).await?;
+        let (_, original) = seed_static_release(&pool).await?;
         let input = published_unit(&original, "complex")?;
         let lifecycle =
             VectorTileBuildLifecycle::new(Arc::new(PgCatalogUnitOfWork::new(pool.clone())));
@@ -528,7 +509,7 @@ async fn a_readdress_build_freezes_its_source_selection_and_destination_in_the_d
             json!({"frozen_source_snapshot_id": NEXT_SNAPSHOT}),
             json!({"input_serving_generation": input.serving_generation.value() + 1}),
             json!({"readdress_tiles_base_url": "https://unclaimed.example.test"}),
-            json!({"kind": "bake"}),
+            json!({"kind": "lakehouse_bake"}),
         ] {
             let error = sqlx::query(
                 "UPDATE catalog.vector_tile_build_job AS build
@@ -559,58 +540,19 @@ async fn a_readdress_build_freezes_its_source_selection_and_destination_in_the_d
     .await
 }
 
-/// Creates S1 through the production bake path; the existing fixture owns revision/projection facts.
+/// `complex` as it was registered, and the release a bake replaced that one with.
 pub async fn seed_static_release(
-    admin: &PgPool,
     pool: &PgPool,
 ) -> TestResult<(VectorTileRuntimeManifest, VectorTileRuntimeManifest)> {
-    let source_record_id = seed_source_record(pool).await?;
-    seed_publication_unit(pool, "complex").await?;
-    let revision = seed_data_revision(admin, "complex", COMPLEX_SNAPSHOT, source_record_id).await?;
-    let dynamic = use_case(pool)
-        .execute(activation_command(
-            "complex",
-            revision,
-            COMPLEX_SNAPSHOT,
-            source_record_id,
-            None,
-        )?)
-        .await?;
-    let input = published_unit(&dynamic, "complex")?;
-    let uow = Arc::new(PgCatalogUnitOfWork::new(pool.clone()));
-    let lifecycle = VectorTileBuildLifecycle::new(uow.clone());
-    let build_job_id = lifecycle
-        .start(StartVectorTileBuildCommand {
-            unit_key: "complex".to_owned(),
-            input_release_id: input.active_release_id,
-            input_data_revision: input.data_revision,
-            frozen_source_snapshot_id: input.canonical_iceberg_snapshot_id.clone(),
-            idempotency_key: "bake-original-static".to_owned(),
-            operator_staff_id: StaffId::new(OPERATOR_STAFF_ID),
-        })
-        .await?;
-    lifecycle
-        .record_result(validated_result(
-            build_job_id,
-            "https://tiles.example.test",
-        )?)
-        .await?;
-    let original = PromoteTileLayerStatic::new(uow)
-        .execute(promotion_command(
-            build_job_id,
-            input,
-            "promote-original-static",
-        ))
-        .await?;
-    let bake: (String, Option<i64>, Option<String>) = sqlx::query_as(
-        "SELECT kind, input_serving_generation, readdress_tiles_base_url
-         FROM catalog.vector_tile_build_job WHERE id = $1",
+    let first = birth(pool, "complex", FIRST_SNAPSHOT).await?;
+    let original = bake(
+        pool,
+        "complex",
+        published_unit(&first, "complex")?,
+        COMPLEX_SNAPSHOT,
     )
-    .bind(build_job_id.as_uuid())
-    .fetch_one(pool)
     .await?;
-    assert_eq!(bake, ("bake".to_owned(), None, None));
-    Ok((dynamic, original))
+    Ok((first, original))
 }
 
 fn readdress_command(
@@ -630,40 +572,15 @@ pub fn validated_result(
     build_job_id: VectorTileBuildJobId,
     base_url: &str,
 ) -> TestResult<RecordVectorTileBuildResultCommand> {
-    let release_id = static_release_id_for_build(build_job_id);
-    let source_id = static_release_martin_source_id("complex", release_id);
-    Ok(RecordVectorTileBuildResultCommand {
-        build_job_id,
-        outcome: VectorTileBuildOutcome::Validated {
-            evidence: BuildEvidenceDigest::new("d".repeat(64))?,
-            artifact: ValidatedPmtilesArtifact {
-                release_id,
-                file_asset_id: static_file_asset_id_for_build(build_job_id),
-                object_key: static_release_pmtiles_object_key("complex", release_id),
-                tiles_url_template: RuntimeTilesUrlTemplate::new(format!(
-                    "{base_url}/{source_id}/{{z}}/{{x}}/{{y}}"
-                ))?,
-                checksum: PmtilesChecksum::new("c".repeat(64))?,
-                size_bytes: ARTIFACT_SIZE,
-            },
-        },
-        operator_staff_id: StaffId::new(OPERATOR_STAFF_ID),
-    })
+    unit_result("complex", build_job_id, base_url)
 }
 
 pub fn promotion_command(
     build_job_id: VectorTileBuildJobId,
-    input: &catalog_domain::PublicationUnit,
+    input: &PublicationUnit,
     key: &str,
 ) -> PromoteTileLayerStaticCommand {
-    PromoteTileLayerStaticCommand {
-        unit_key: "complex".to_owned(),
-        build_job_id,
-        expected_active_release_id: input.active_release_id,
-        expected_serving_generation: input.serving_generation,
-        idempotency_key: key.to_owned(),
-        operator_staff_id: StaffId::new(OPERATOR_STAFF_ID),
-    }
+    unit_promotion("complex", build_job_id, input, key)
 }
 
 pub async fn release_json(pool: &PgPool, id: VectorTileReleaseId) -> TestResult<serde_json::Value> {

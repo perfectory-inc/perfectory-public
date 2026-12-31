@@ -9,31 +9,30 @@ mod common;
 
 use std::sync::Arc;
 
-use catalog_application::ports::{RecordVectorTileBuildResultCommand, StartVectorTileBuildCommand};
+use catalog_application::ports::{
+    RecordVectorTileBuildResultCommand, StartStaticReleaseReaddressCommand,
+};
 use catalog_application::VectorTileBuildLifecycle;
 use catalog_domain::{
-    BuildEvidenceDigest, CanonicalIcebergSnapshotId, CatalogError, PmtilesChecksum,
-    RuntimeTilesUrlTemplate, ValidatedPmtilesArtifact, VectorTileBuildOutcome,
-    VectorTileBuildStatus,
+    BuildEvidenceDigest, CatalogError, PmtilesChecksum, RuntimeTilesUrlTemplate,
+    ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileBuildStatus,
 };
 use foundation_shared_kernel::ids::{
-    FileAssetId, StaffId, VectorTileBuildJobId, VectorTileDataRevisionId, VectorTileReleaseId,
+    FileAssetId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
 };
 use uuid::Uuid;
 
 use common::{unused, RecordingUnitOfWork, SilentUnitOfWork};
 
-/// A build start with padded text, so trimming is observable at the port.
-fn start_command() -> Result<StartVectorTileBuildCommand, CatalogError> {
-    Ok(StartVectorTileBuildCommand {
+/// An address correction with padded text and a trailing slash, so normalising is observable at the port.
+fn start_command() -> StartStaticReleaseReaddressCommand {
+    StartStaticReleaseReaddressCommand {
         unit_key: " parcels ".to_owned(),
         input_release_id: VectorTileReleaseId::new(Uuid::now_v7()),
-        input_data_revision: VectorTileDataRevisionId::new(Uuid::now_v7()),
-        frozen_source_snapshot_id: CanonicalIcebergSnapshotId::new("70000000000000001".to_owned())
-            .map_err(CatalogError::InvalidVectorTileRuntimeManifest)?,
+        public_tiles_base_url: " https://tiles.example.test/ ".to_owned(),
         idempotency_key: " build-1 ".to_owned(),
         operator_staff_id: StaffId::new(Uuid::now_v7()),
-    })
+    }
 }
 
 fn result_command(outcome: VectorTileBuildOutcome) -> RecordVectorTileBuildResultCommand {
@@ -74,24 +73,27 @@ fn lifecycle(uow: Arc<RecordingUnitOfWork>) -> VectorTileBuildLifecycle {
 async fn a_started_build_is_normalized_before_it_reaches_the_unit_of_work(
 ) -> Result<(), CatalogError> {
     let uow = Arc::new(RecordingUnitOfWork::default());
-    lifecycle(uow.clone()).start(start_command()?).await?;
+    lifecycle(uow.clone())
+        .start_readdress(start_command())
+        .await?;
 
-    let recorded = uow.started_builds()?;
+    let recorded = uow.started_readdresses()?;
     assert_eq!(recorded.len(), 1);
     let command = recorded.first().ok_or_else(|| unused("recorded start"))?;
     assert_eq!(command.unit_key, "parcels");
     assert_eq!(command.idempotency_key, "build-1");
+    assert_eq!(command.public_tiles_base_url, "https://tiles.example.test");
     Ok(())
 }
 
 #[tokio::test]
 async fn a_build_start_without_an_idempotency_key_is_refused() -> Result<(), CatalogError> {
     let uow = Arc::new(RecordingUnitOfWork::default());
-    let mut command = start_command()?;
+    let mut command = start_command();
     command.idempotency_key = "   ".to_owned();
 
     let message = lifecycle(uow.clone())
-        .start(command)
+        .start_readdress(command)
         .await
         .err()
         .map(|error| error.to_string())
@@ -102,7 +104,7 @@ async fn a_build_start_without_an_idempotency_key_is_refused() -> Result<(), Cat
         "got: {message}"
     );
     assert!(
-        uow.started_builds()?.is_empty(),
+        uow.started_readdresses()?.is_empty(),
         "a refused start must not reach the unit of work"
     );
     Ok(())
@@ -188,7 +190,7 @@ async fn a_unit_of_work_that_ignores_the_build_ledger_cannot_report_success(
     let use_case = VectorTileBuildLifecycle::new(Arc::new(SilentUnitOfWork));
 
     let start = use_case
-        .start(start_command()?)
+        .start_readdress(start_command())
         .await
         .err()
         .map(|error| error.to_string())
