@@ -110,7 +110,7 @@ class TheAiNode(unittest.TestCase):
         # A maintenance window's task and a change request run commands on a node as well.
         for call in ("ssm:SendCommand", "ssm:StartSession", "ssm:StartAutomationExecution", "ssm:UpdateDocument", "ssm:CreateDocument",
                      "ssm:RegisterTaskWithMaintenanceWindow", "ssm:UpdateMaintenanceWindowTask", "ssm:StartChangeRequestExecution"):
-            self.assertIn(call, shell["actions"])
+            self.assertTrue(any(fnmatch.fnmatchcase(call, refused) for refused in shell["actions"]), call)
         only = cap["AnAssociationRunsOnlyTheAiNodesDocument"]
         self.assertEqual(only["not_resources"][0], "${local.ai_node_document}")
         self.assertEqual({resource.rsplit(":", 1)[1] for resource in only["not_resources"][1:]}, {"managed-instance/*", "association/*"})
@@ -125,7 +125,7 @@ class TheAiNode(unittest.TestCase):
         keys = cap["NeverTheGatewayKeys"]
         self.assertEqual((keys["effect"], keys["resources"]), ("Deny", ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]))
         for call in ("ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory", "ssm:PutParameter"):
-            self.assertIn(call, keys["actions"])
+            self.assertTrue(any(fnmatch.fnmatchcase(call, refused) for refused in keys["actions"]), call)
         # And the other way round: no other role goes to Systems Manager, so no activation registers a machine with one.
         only_node = cap["SystemsManagerGetsOnlyTheAiNodeRole"]
         self.assertEqual((only_node["effect"], only_node["actions"], only_node["not_resources"]), ("Deny", ["iam:PassRole"], ["${local.ai_node_role}"]))

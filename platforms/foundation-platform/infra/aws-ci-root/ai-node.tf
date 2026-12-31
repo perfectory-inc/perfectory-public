@@ -204,7 +204,7 @@ data "aws_iam_policy_document" "ai_node_guard" {
     sid       = "NeverTheTrail"
     effect    = "Deny"
     actions   = ["cloudtrail:Delete*", "cloudtrail:Put*", "cloudtrail:Remove*", "cloudtrail:Stop*", "cloudtrail:Update*", "s3:Delete*", "s3:Put*", "s3:Replicate*", "s3:Restore*"]
-    resources = [local.trail_arn, local.trail_bucket, "${local.trail_bucket}/*"]
+    resources = [local.trail_arn, "${local.trail_bucket}*"]
   }
   # The database backups (infra/aws-base backup.tf): no CI role deletes one, shortens its life or lifts the vault's governance
   # lock, whatever a merged change of a CI stack grants it. A person's administrator SSO session may.
@@ -275,7 +275,7 @@ data "aws_iam_policy_document" "ai_node_guard" {
   statement {
     sid       = "NeverTheGatewayKeys"
     effect    = "Deny"
-    actions   = ["ssm:DeleteParameter", "ssm:DeleteParameters", "ssm:GetParameter", "ssm:GetParameterHistory", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:LabelParameterVersion", "ssm:PutParameter"]
+    actions   = ["ssm:DeleteParameter*", "ssm:GetParameter*", "ssm:LabelParameterVersion", "ssm:PutParameter"]
     resources = ["${local.ai_node_params}/keys", "${local.ai_node_params}/keys/*"]
   }
   # No CI role reads parameters by path: a recursive read is authorized on the path asked for, not on each parameter
@@ -304,12 +304,8 @@ data "aws_iam_policy_document" "ai_node_guard" {
       "ssm:StartAutomationExecution",
       "ssm:StartChangeRequestExecution",
       "ssm:StartSession",
-      "ssm:UpdateDocument",
-      "ssm:UpdateDocumentDefaultVersion",
-      "ssm:UpdateDocumentMetadata",
-      "ssm:UpdateMaintenanceWindow",
-      "ssm:UpdateMaintenanceWindowTarget",
-      "ssm:UpdateMaintenanceWindowTask",
+      "ssm:UpdateDocument*",
+      "ssm:UpdateMaintenanceWindow*",
     ]
     resources = ["*"]
   }

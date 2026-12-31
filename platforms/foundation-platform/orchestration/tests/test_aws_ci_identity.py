@@ -165,6 +165,8 @@ def resolve(text: str, stack_dir: pathlib.Path, environment: str | None = None) 
         node = roots.get(path[1])
         if node is None:
             local = aws_stack.stack(stack_dir)["locals"].get(path[1])
+            node = aws_stack.of_a_contract(local, stack_dir)
+        if node is None:
             # A local that names one part of a contract (`local.contract.by_pnu_function`): its keys are the contract's.
             part = re.fullmatch(r"\$\{(local(?:\.\w+)+)\}", local) if isinstance(local, str) else None
             if part and len(path) > 2:
@@ -333,6 +335,8 @@ class TheFixedLayer(unittest.TestCase):
         holders.update(dict.fromkeys([kind for kind in made if kind == "aws_cloudtrail" or kind.startswith("aws_s3_bucket")], []))
         # The production checks' runner, by the same guard (NeverTheCheckRunner, NeverTheCheckRunnersLog; test_aws_check_runner.py).
         holders.update(dict.fromkeys(["aws_cloudwatch_log_group", "aws_codebuild_project", "aws_codebuild_webhook", "aws_codeconnections_connection"], []))
+        # The tables' databases, by the same guard (keep.tf TheTablesHomeStaysAsMade; test_aws_tls_only.py).
+        holders["aws_glue_catalog_database"] = []
         self.assertEqual(set(made) - set(holders), set(), "a new kind in the fixed layer: hold it in the ceiling")
         for type_, names in holders.items():
             self.assertLessEqual(set(names), set(held), type_)
@@ -889,7 +893,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         for action in ("iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:UpdateAssumeRolePolicy", "iam:DeleteRolePermissionsBoundary", "iam:CreateAccessKey"):
             self.assertTrue(any(fnmatch.fnmatchcase(action, pattern) for pattern in writes), action)
         self.assertFalse(any(fnmatch.fnmatchcase("iam:PassRole", pattern) for pattern in writes))
-        self.assertEqual(boundary["NoState"]["resources"], ["${local.state_bucket}", "${local.state_bucket}/*"])
+        self.assertEqual(boundary["NoState"]["resources"], ["${local.state_bucket}*"])
         self.assertEqual(boundary["NoOrganizationOrAccount"]["actions"], ["account:*", "organizations:*"])
 
     def test_every_role_of_a_ci_stack_carries_the_boundary(self) -> None:

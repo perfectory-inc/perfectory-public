@@ -162,6 +162,17 @@ def _without_strings(text: str) -> str:
     return "".join(out)
 
 
+def of_a_contract(local: object, directory: pathlib.Path) -> object | None:
+    """What a local reads of a contract file, `jsondecode(file("${path.module}/<file>")).x.y`; `None` for any other local."""
+    read = re.fullmatch(r'\$\{jsondecode\(file\("\$\{path\.module\}/([^"]+)"\)\)((?:\.\w+)+)\}', local) if isinstance(local, str) else None
+    if read is None:
+        return None
+    node = json.loads((directory / read[1]).read_text(encoding="utf-8"))
+    for key in read[2].split(".")[1:]:
+        node = node[key]
+    return node
+
+
 def statements(policy_document: str, directory: pathlib.Path | None = None) -> dict[str, dict]:
     """The statements of a policy document data block, by sid."""
     return {statement.get("sid", ""): statement for statement in body(policy_document, directory)["statement"]}

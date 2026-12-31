@@ -60,14 +60,16 @@ class TheTrail(unittest.TestCase):
         # CI role may write (the ceiling refuses s3:PutBucketPolicy), on a bucket that is not the layer's; and the other
         # buckets' TLS rule for the same reason (tls-only.tf, test_aws_tls_only). The members' papers' bucket is made there
         # too, so it never stands without that rule or open to the public (keep.tf holds both); its other
-        # settings are infra/aws's. And the web's static files' bucket, whose policy lets the front read it (kept-static.tf).
+        # settings are infra/aws's. And the web's static files' bucket, whose policy lets the front read it (kept-static.tf);
+        # and the tables' bucket, whole (tables.tf).
         made = aws_stack.stack(ROOT_STACK)["resource"]
         for kind, blocks in made.items():
             if kind.startswith("aws_s3_bucket"):
                 beside = {"aws_s3_bucket_policy": {"member_keys_guard", "tls_only", "kept_static"},
-                          "aws_s3_bucket": {"member_papers", "kept_static"},
-                          "aws_s3_bucket_public_access_block": {"member_papers", "kept_static"},
-                          "aws_s3_bucket_lifecycle_configuration": {"kept_static"}}
+                          "aws_s3_bucket": {"member_papers", "kept_static", "tables"},
+                          "aws_s3_bucket_public_access_block": {"member_papers", "kept_static", "tables"},
+                          "aws_s3_bucket_versioning": {"tables"},
+                          "aws_s3_bucket_lifecycle_configuration": {"kept_static", "tables"}}
                 self.assertEqual(set(blocks), {"trail"} | beside.get(kind, set()), kind)
         self.assertEqual(set(made["aws_cloudtrail"]), {"management"})
 
@@ -78,7 +80,7 @@ class TheTrail(unittest.TestCase):
             self.assertIn(f"backup:{call}", backups["actions"])
         guard = statements("data.aws_iam_policy_document.ai_node_guard", ROOT_STACK)["NeverTheTrail"]
         self.assertEqual(guard["effect"], "Deny")
-        self.assertEqual(guard["resources"], ["${local.trail_arn}", "${local.trail_bucket}", "${local.trail_bucket}/*"])
+        self.assertEqual(guard["resources"], ["${local.trail_arn}", "${local.trail_bucket}*"])
         for action in ("cloudtrail:Stop*", "cloudtrail:Delete*", "cloudtrail:Update*", "cloudtrail:Put*", "s3:Put*", "s3:Delete*"):
             self.assertIn(action, guard["actions"])
         # And on every workload role, whose policies a CI stack writes (2026-12-15 security review).
