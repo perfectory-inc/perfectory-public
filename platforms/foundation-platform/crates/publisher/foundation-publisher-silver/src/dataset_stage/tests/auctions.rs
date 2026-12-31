@@ -566,6 +566,9 @@ fn a_court_auction_document_follows_the_sale_days() -> anyhow::Result<()> {
             .map(|(day, kind, result, price)| [json!(day), json!(kind), result, price])
             .collect();
         assert_eq!(found, expected, "{days}");
+        // The price the listing is shown at is the newest sale's, not that of one held before it.
+        let sale = found.iter().rfind(|day| day[1] == "01").context("a sale")?;
+        assert_eq!(own["rounds"][0]["minimum_bid_price_krw"], sale[3], "{days}");
         assert_eq!(item["spec"]["deposit_rate_percent"], rate, "{days}");
         assert_eq!(
             item["spec"]["sale_decision_place"], decision_place,
