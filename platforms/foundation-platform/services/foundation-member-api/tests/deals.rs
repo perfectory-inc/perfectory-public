@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use shared::{
     rows::{self, out},
     service::{ask, code, member, send, verified, written, Rig, Screen},
-    MemoryLedger,
+    MemoryLedger, TwoMails,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -48,6 +48,7 @@ impl Deals {
     async fn new(store: PgPool) -> TestResult<Self> {
         let rig = Rig::new(store, |state| {
             state.ledger = Arc::new(MemoryLedger::default());
+            state.mailbox = Some(Arc::new(TwoMails));
         })
         .await?;
         let load = rows::load(&rig.admin).await?;
@@ -301,7 +302,7 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
             (200, &json!(NAME), &json!("010-0000-0000"))
         );
         let looks: Vec<String> = sqlx::query_scalar(
-            "SELECT row_to_json(e)::text FROM audit.event e WHERE action = 'staff.deal_contact'",
+            "SELECT row_to_json(e)::text FROM audit.event e WHERE after->>'route' LIKE 'POST %/contact'",
         )
         .fetch_all(store)
         .await?;
@@ -854,20 +855,21 @@ async fn an_open_request_goes_on_under_new_terms_and_a_new_one_asks_them_first()
         let anew = asks(&deals.rig, &deals.theirs, Uuid::now_v7()).await?;
         assert_eq!(code(&anew), (403, "consent_required"));
 
-        // A write answers with the same words a read does, so it leaves the same record: a read above, the send, and
-        // `step` reads once and writes once.
+        // A write answers with the same words a read does, so it leaves the same record; `step` reads and writes.
         let (status, done) = deals
             .step(&deals.agent, request_id, json!({ "kind": "assigned" }))
             .await?;
         assert_eq!(status, 200);
         let by = |step: usize| &done["steps"][step]["actor"];
         assert_eq!((by(0), by(2)), (&json!("agent-1"), &json!("member")));
-        let reads: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM audit.event WHERE action = 'staff.deal_request_read'",
+        let looks: Vec<String> = sqlx::query_scalar(
+            "SELECT split_part(after->>'route', '}', 2) FROM audit.event \
+             WHERE action = 'staff.read' AND object_type = 'request' AND object_id = $1 ORDER BY event_id",
         )
-        .fetch_one(&deals.rig.admin)
+        .bind(request_id.to_string())
+        .fetch_all(&deals.rig.admin)
         .await?;
-        assert_eq!(reads, 4);
+        assert_eq!(looks, ["/contact", "", "/sends", "", "/steps"]);
 
         // Taking back the version they asked under ends it and closes what they said, though they agreed to the next.
         deals.agrees_to("third-party-next").await?;
@@ -1153,7 +1155,9 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         let store = &deals.rig.admin;
         let request_id = deals.ask().await?;
         let mine = deals.mine(request_id).await?;
-        let id = mine["request"]["conversation_id"].as_str().ok_or("no conversation")?;
+        let id = mine["request"]["conversation_id"]
+            .as_str()
+            .ok_or("no conversation")?;
         assert_eq!(deals.staff(request_id).await?["conversation_id"], id);
         let staff = "/v1/staff/conversations";
         let said = format!("{staff}/{id}/messages");
@@ -1167,7 +1171,12 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         };
         let listed = |query: &'static str| {
             let deals = &deals;
-            async move { deals.rig.get(&deals.agent, &format!("{staff}{query}")).await }
+            async move {
+                deals
+                    .rig
+                    .get(&deals.agent, &format!("{staff}{query}"))
+                    .await
+            }
         };
 
         // One nothing is written in waits for nobody.
@@ -1196,123 +1205,361 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         let (_, page) = listed("?unread=true").await?;
         let one = &page["items"][0];
         assert_eq!(one["last_message"]["text"], "합성 물음", "{page}");
-        assert_eq!((&one["unread"], &one["request"]["request_id"]), (&json!(1), &json!(request_id)));
+        assert_eq!(
+            (&one["unread"], &one["request"]["request_id"]),
+            (&json!(1), &json!(request_id))
+        );
         assert_eq!(one["other"]["kind"], "member");
         assert!(!page.to_string().contains(NAME));
         assert_eq!(listed("?mine=true").await?.1["items"], json!([]));
         // Found by the request's number, and by no other.
         let number = one["request"]["number"].to_string();
-        assert_eq!(deals.rig.get(&deals.agent, &format!("{staff}?q={number}")).await?.1["items"][0]["conversation_id"], id);
+        assert_eq!(
+            deals
+                .rig
+                .get(&deals.agent, &format!("{staff}?q={number}"))
+                .await?
+                .1["items"][0]["conversation_id"],
+            id
+        );
         assert_eq!(listed("?q=99999").await?.1["items"], json!([]));
 
         // An agent reads and answers as staff, on record; the administrator reads alone, and an office's member neither.
         assert_eq!(deals.rig.get(&deals.admin, &said).await?.0, 200);
         assert_eq!(say(&deals.admin, &said, "합성").await?.0, 403);
         let broker = deals.rig.member("sub-broker")?;
-        assert_eq!(code(&deals.rig.get(&broker, &theirs).await?), (404, "no_such_conversation"));
+        assert_eq!(
+            code(&deals.rig.get(&broker, &theirs).await?),
+            (404, "no_such_conversation")
+        );
         let (_, told) = deals.rig.get(&broker, "/v1/me/notifications").await?;
-        assert_eq!(told.to_string().matches("conversation_message").count(), 1, "told of it all the same");
+        assert_eq!(
+            told.to_string().matches("conversation_message").count(),
+            1,
+            "told of it all the same"
+        );
         let (status, answer) = say(&deals.agent, &said, "합성 답").await?;
-        assert_eq!((status, &answer["number"], &answer["mine"], &answer["by_me"]), (200, &json!(2), &json!(true), &json!(true)), "{answer}");
+        assert_eq!(
+            (status, &answer["number"], &answer["mine"], &answer["by_me"]),
+            (200, &json!(2), &json!(true), &json!(true)),
+            "{answer}"
+        );
         // What an agent finds in it is on record as what they read (below).
-        let (_, found) = deals.rig.get(&deals.agent, &format!("{said}/search?q=%ED%95%A9%EC%84%B1")).await?;
-        assert_eq!(found["messages"].as_array().map(Vec::len), Some(2), "{found}");
-        assert_eq!(deals.rig.get(&deals.agent, &format!("{said}/search?q=none")).await?.0, 200);
+        let (_, found) = deals
+            .rig
+            .get(&deals.agent, &format!("{said}/search?q=%ED%95%A9%EC%84%B1"))
+            .await?;
+        assert_eq!(
+            found["messages"].as_array().map(Vec::len),
+            Some(2),
+            "{found}"
+        );
+        assert_eq!(
+            deals
+                .rig
+                .get(&deals.agent, &format!("{said}/search?q=none"))
+                .await?
+                .0,
+            200
+        );
         let read = format!("{staff}/{id}/read");
-        assert_eq!(deals.rig.post(&deals.agent, &read, json!({ "number": 1 })).await?.0, 204);
+        assert_eq!(
+            deals
+                .rig
+                .post(&deals.agent, &read, json!({ "number": 1 }))
+                .await?
+                .0,
+            204
+        );
         assert_eq!(listed("?unread=true").await?.1["items"], json!([]));
         let (_, page) = deals.rig.get(&deals.theirs, &theirs).await?;
-        assert_eq!((&page["messages"][1]["text"], &page["other_read"]), (&json!("합성 답"), &json!(1)));
-        assert_eq!(page["messages"][1]["author"], Value::Null, "a token with no name says the office's alone");
+        assert_eq!(
+            (&page["messages"][1]["text"], &page["other_read"]),
+            (&json!("합성 답"), &json!(1))
+        );
+        assert_eq!(
+            page["messages"][1]["author"],
+            Value::Null,
+            "a token with no name says the office's alone"
+        );
 
         // What an agent writes says their name and what the roster has of it at the brokerage then: nothing when it holds
         // none so named, or people it says different things of.
         let load = rows::load(store).await?;
-        let people = [("합성 담당", "중개보조원"), ("합성동명", "공인중개사"), ("합성동명", "중개보조원"), ("합성동종", "공인중개사"), ("합성동종", "공인중개사")];
+        let people = [
+            ("합성 담당", "중개보조원"),
+            ("합성동명", "공인중개사"),
+            ("합성동명", "중개보조원"),
+            ("합성동종", "공인중개사"),
+            ("합성동종", "공인중개사"),
+        ];
         for (name, division) in people {
             rows::roster_person(store, load, OFFICE, (name, division, None)).await?;
         }
-        let names = [("합성담당", json!("중개보조원")), ("합성 동명", Value::Null), ("합성 동종", json!("공인중개사")), ("합성 없음", Value::Null)];
+        let names = [
+            ("합성담당", json!("중개보조원")),
+            ("합성 동명", Value::Null),
+            ("합성 동종", json!("공인중개사")),
+            ("합성 없음", Value::Null),
+        ];
         for (name, division) in &names {
-            let (status, answer) = say(&deals.rig.agent("agent-1", name)?, &said, "합성 답").await?;
-            assert_eq!((status, &answer["author"]), (200, &json!({ "name": name, "division": division })), "{answer}");
+            let (status, answer) =
+                say(&deals.rig.agent("agent-1", name)?, &said, "합성 답").await?;
+            assert_eq!(
+                (status, &answer["author"]),
+                (200, &json!({ "name": name, "division": division })),
+                "{answer}"
+            );
         }
-        assert_eq!(say(&deals.rig.agent("agent-1", " ")?, &said, "합성 답").await?.1["author"], Value::Null);
+        assert_eq!(
+            say(&deals.rig.agent("agent-1", " ")?, &said, "합성 답")
+                .await?
+                .1["author"],
+            Value::Null
+        );
         // Later the roster says another thing of them; the message what it said then.
         sqlx::query("UPDATE member.real_estate_broker_member SET retired_by_load_id = $1")
             .bind(rows::load(store).await?)
             .execute(store)
             .await?;
         let (_, page) = deals.rig.get(&deals.theirs, &theirs).await?;
-        assert_eq!(page["messages"][2]["author"], json!({ "name": "합성담당", "division": "중개보조원" }));
-        assert!(deals.told("sub-buyer").await?.contains(&"conversation_message".to_owned()));
-        let looks: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT action, count(*) FROM audit.event WHERE action LIKE 'staff.conversation%' GROUP BY 1 ORDER BY 1",
-        )
-        .fetch_all(store)
-        .await?;
-        let looked = [("staff.conversation_list".to_owned(), 2), ("staff.conversation_read".to_owned(), 2)];
-        assert_eq!(looks, looked, "a look that shows no one's words is none");
+        assert_eq!(
+            page["messages"][2]["author"],
+            json!({ "name": "합성담당", "division": "중개보조원" })
+        );
+        assert!(deals
+            .told("sub-buyer")
+            .await?
+            .contains(&"conversation_message".to_owned()));
+        let looks = rows::looks(store, "GET /v1/staff/conversations").await?;
+        let looks: Vec<(&Value, &Value)> = looks
+            .iter()
+            .map(|look| (&look["seen"], &look["member_ids"]))
+            .collect();
+        let (none, it) = (
+            (json!({}), json!([])),
+            (
+                json!({ "conversation_id": [id], "request_id": [request_id] }),
+                json!([deals.member_id]),
+            ),
+        );
+        assert_eq!(
+            looks,
+            [&none, &it, &none, &it, &none, &none].map(|(seen, whose)| (seen, whose))
+        );
+        let read = format!("GET {staff}/{{conversation_id}}");
+        for (route, times) in [("/messages", 1), ("/messages/search", 2)] {
+            let looks = rows::looks(store, &format!("{read}{route}")).await?;
+            assert_eq!(looks.len(), times, "{route}");
+            assert!(
+                looks
+                    .iter()
+                    .all(|look| look["member_ids"] == json!([deals.member_id])),
+                "{looks:?}"
+            );
+        }
 
         // One is read by its id as the list shows it, on record, and only of the brokerage's.
         let one = format!("{staff}/{id}");
         let (status, shown) = deals.rig.get(&deals.agent, &one).await?;
-        assert_eq!((status, &shown), (200, &listed("").await?.1["items"][0]), "{shown}");
+        assert_eq!(
+            (status, &shown),
+            (200, &listed("").await?.1["items"][0]),
+            "{shown}"
+        );
         let none = format!("{staff}/{}", Uuid::now_v7());
-        assert_eq!(code(&deals.rig.get(&deals.agent, &none).await?), (404, "no_such_conversation"));
-        let on_record: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM audit.event WHERE action = 'staff.conversation_list'",
-        )
-        .fetch_one(store)
-        .await?;
-        assert_eq!(on_record, 4, "each look at whose conversation it is");
+        assert_eq!(
+            code(&deals.rig.get(&deals.agent, &none).await?),
+            (404, "no_such_conversation")
+        );
+        let looks = rows::looks(store, &read).await?;
+        assert_eq!(looks.len(), 1, "one that is not theirs was not shown");
+        assert_eq!(
+            (&looks[0]["path"], &looks[0]["member_ids"]),
+            (&json!({ "conversation_id": id }), &json!([deals.member_id]))
+        );
 
         // The one who has the request finds it as theirs.
         let taken = json!({ "kind": "assigned" });
         assert_eq!(deals.step(&deals.agent, request_id, taken).await?.0, 200);
-        assert_eq!(listed("?mine=true").await?.1["items"][0]["conversation_id"], id);
+        assert_eq!(
+            listed("?mine=true").await?.1["items"][0]["conversation_id"],
+            id
+        );
 
         // What is written about a listing of the brokerage's own is the agents' too.
-        let own = out(store, (deals.brokerage, "brokerage"), "public", ("factory", 1)).await?;
+        let own = out(
+            store,
+            (deals.brokerage, "brokerage"),
+            "public",
+            ("factory", 1),
+        )
+        .await?;
         let new = json!({ "listing_id": own, "text": "합성 매물 물음" });
-        let write = (Method::POST, "/v1/me/conversations", None, Some(Uuid::now_v7()));
-        assert_eq!(written(&deals.rig, &deals.theirs, write, &new).await?.0, 200);
+        let write = (
+            Method::POST,
+            "/v1/me/conversations",
+            None,
+            Some(Uuid::now_v7()),
+        );
+        assert_eq!(
+            written(&deals.rig, &deals.theirs, write, &new).await?.0,
+            200
+        );
         let (_, page) = listed("?unread=true").await?;
         assert_eq!(page["items"][0]["listing"]["listing_id"], json!(own));
 
-        // An agent sends a photo, kept under the member it is sent to; a look at it as large as it is, is on record.
+        // An agent sends a photo, kept under the member it is sent to; each look at it is on record.
         let photos = format!("{staff}/{id}/photos");
         let file = || shared::photo(8, 4).map(|file| ("image/jpeg", file));
-        assert_eq!(send(&deals.rig.app, Method::POST, &photos, &deals.admin, file()?).await?.0, 403);
-        let (status, photo) = send(&deals.rig.app, Method::POST, &photos, &deals.agent, file()?).await?;
+        assert_eq!(
+            send(&deals.rig.app, Method::POST, &photos, &deals.admin, file()?)
+                .await?
+                .0,
+            403
+        );
+        let (status, photo) =
+            send(&deals.rig.app, Method::POST, &photos, &deals.agent, file()?).await?;
         assert_eq!(status, 200, "{photo}");
-        assert!(deals.rig.papers.names(Area::Said).iter().all(|(owner, _)| *owner == deals.member_id));
+        assert!(deals
+            .rig
+            .papers
+            .names(Area::Said)
+            .iter()
+            .all(|(owner, _)| *owner == deals.member_id));
         let new = json!({ "text": "합성 사진", "photo_ids": [photo["photo_id"]] });
         let write = (Method::POST, said.as_str(), None, Some(Uuid::now_v7()));
-        assert_eq!(written(&deals.rig, &deals.agent, write, &new).await?.1["photos"], json!([photo]));
+        assert_eq!(
+            written(&deals.rig, &deals.agent, write, &new).await?.1["photos"],
+            json!([photo])
+        );
         let photo_id = photo["photo_id"].as_str().ok_or("no photo")?;
         let seen = format!("/v1/me/conversations/{id}/photos/{photo_id}");
         assert_eq!(deals.rig.get(&deals.theirs, &seen).await?.0, 200);
         let looked_at = format!("{photos}/{photo_id}");
         for size in ["small", "large"] {
-            assert_eq!(deals.rig.get(&deals.admin, &format!("{looked_at}?size={size}")).await?.0, 200);
+            assert_eq!(
+                deals
+                    .rig
+                    .get(&deals.admin, &format!("{looked_at}?size={size}"))
+                    .await?
+                    .0,
+                200
+            );
         }
-        let on_record: Vec<Value> = sqlx::query_scalar(
-            "SELECT after - 'address' FROM audit.event WHERE action = 'staff.conversation_read' AND after ? 'photo_id'",
-        )
-        .fetch_all(store)
-        .await?;
-        assert_eq!(on_record, [json!({ "member_id": deals.member_id, "photo_id": photo_id })]);
+        let looks = rows::looks(store, &format!("{read}/photos/{{photo_id}}")).await?;
+        assert_eq!(looks.len(), 2);
+        for look in looks {
+            assert_eq!(
+                (&look["path"]["photo_id"], &look["member_ids"]),
+                (&json!(photo_id), &json!([deals.member_id]))
+            );
+        }
 
         // Once the consent is taken back nobody of the brokerage reads or writes there; the member still reads.
         deals.consent(false).await?;
-        assert_eq!(code(&deals.rig.get(&deals.agent, &said).await?), (403, "consent_required"));
-        assert_eq!(code(&say(&deals.agent, &said, "합성").await?), (403, "consent_required"));
-        assert_eq!(code(&deals.rig.get(&deals.agent, &looked_at).await?), (403, "consent_required"));
+        assert_eq!(
+            code(&deals.rig.get(&deals.agent, &said).await?),
+            (403, "consent_required")
+        );
+        assert_eq!(
+            code(&say(&deals.agent, &said, "합성").await?),
+            (403, "consent_required")
+        );
+        assert_eq!(
+            code(&deals.rig.get(&deals.agent, &looked_at).await?),
+            (403, "consent_required")
+        );
         let (_, page) = listed("").await?;
         assert!(!page.to_string().contains("합성 답"), "{page}");
-        assert_eq!(code(&say(&deals.theirs, &theirs, "합성").await?), (409, "conversation_paused"));
-        assert_eq!(deals.rig.get(&deals.theirs, &theirs).await?.1["messages"][1]["text"], "합성 답");
+        assert_eq!(
+            code(&say(&deals.theirs, &theirs, "합성").await?),
+            (409, "conversation_paused")
+        );
+        assert_eq!(
+            deals.rig.get(&deals.theirs, &theirs).await?.1["messages"][1]["text"],
+            "합성 답"
+        );
+        Ok(())
+    })
+    .await
+}
+
+/// Every read of staff the document names leaves one look, of ids alone, but for those that say why they leave none.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn every_read_of_staff_is_on_record_once() -> TestResult {
+    run_in_production_database("staff_looks", |admin| async move {
+        let deals = Deals::new(admin).await?;
+        let (rig, store) = (&deals.rig, &deals.rig.admin);
+        let request_id = deals.ask().await?;
+        let talk = deals.mine(request_id).await?["request"]["conversation_id"].take();
+        let talk: Uuid = serde_json::from_value(talk)?;
+        let said = format!("/v1/me/conversations/{talk}");
+        let file = ("image/jpeg", shared::photo(8, 4)?);
+        let (_, photo) = send(&rig.app, Method::POST, &format!("{said}/photos"), &deals.theirs, file).await?;
+        let (said, new) = (format!("{said}/messages"), json!({ "text": "합성 물음", "photo_ids": [photo["photo_id"]] }));
+        let write = (Method::POST, said.as_str(), None, Some(Uuid::now_v7()));
+        assert_eq!(written(rig, &deals.theirs, write, &new).await?.0, 200);
+        let paper = rows::paper(store, deals.member_id, "seal_certificate", Some("unread")).await?;
+        let (claim, report): (Uuid, Uuid) = sqlx::query_as(
+            "WITH claim AS (INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, state_reason, recorded_at) \
+                 VALUES (gen_random_uuid(), $1, 'brokerage', $3, 'waiting', 'delegated', now()) RETURNING claim_id), \
+             report AS (INSERT INTO member.conversation_report (report_id, conversation_id, message_id, number, reason, \
+                     reporter_member_id, side, writer_member_id) \
+                 SELECT gen_random_uuid(), conversation_id, message_id, number, 'other', $1, 'seeker', $1 \
+                   FROM member.conversation_message WHERE conversation_id = $2 RETURNING report_id) \
+             SELECT claim_id, report_id FROM claim, report",
+        )
+        .bind(deals.member_id)
+        .bind(talk)
+        .bind(OFFICE)
+        .fetch_one(store)
+        .await?;
+        let photo_id: Uuid = serde_json::from_value(photo["photo_id"].clone())?;
+        let ids = [
+            ("claim_id", claim),
+            ("conversation_id", talk),
+            ("document_id", paper),
+            ("listing_id", Uuid::now_v7()),
+            ("member_id", deals.member_id),
+            ("photo_id", photo_id),
+            ("report_id", report),
+            ("request_id", request_id),
+        ]
+        .map(|(name, id)| (name, id.to_string()));
+
+        let document = foundation_member_api::openapi_document()?;
+        let (mut reads, mut silent) = (0, Vec::new());
+        for (path, operations) in document["paths"].as_object().ok_or("no paths")? {
+            let read = &operations["get"];
+            let Some(roles) = read["security"][0]["staffToken"].as_array() else { continue };
+            if read["x-unrecorded-because"].is_string() {
+                silent.push(path.as_str());
+                continue;
+            }
+            let mut asked = path.replace("{inquiry_id}", "a");
+            for (name, id) in &ids {
+                asked = asked.replace(&format!("{{{name}}}"), id);
+            }
+            if path.ends_with("/search") {
+                asked.push_str("?q=%ED%95%A9%EC%84%B1");
+            } else if path.ends_with("/broker-offices") {
+                asked = format!("{asked}?registration_number={OFFICE}");
+            }
+            let token = rig.staff_as("staff-1", roles[0].as_str().ok_or("no role")?)?;
+            let (status, answer) = rig.get(&token, &asked).await?;
+            assert_eq!(status, 200, "{path}: {answer}");
+            assert_eq!(rows::looks(store, &format!("GET {path}")).await?.len(), 1, "{path}");
+            reads += 1;
+        }
+        assert_eq!(silent, ["/v1/staff/stream", "/v1/staff/waiting/members"]);
+        let (events, words): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE after::text ~ '합성|010-|example') FROM audit.event WHERE actor_kind = 'staff'",
+        )
+        .fetch_one(store)
+        .await?;
+        assert_eq!((events, words), (reads, 0), "one each, and nothing it says");
         Ok(())
     })
     .await

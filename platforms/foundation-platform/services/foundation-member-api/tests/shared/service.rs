@@ -32,6 +32,7 @@ use foundation_member_api::{
     roster::PgRealEstateBrokerRoster,
     router, schema,
     sign_in::{SignIn, ZitadelDirectory},
+    staff::StaffLooks,
     vault::{found_by, Vault},
     zitadel::Api,
     AppState, Queries, StoredMembers, GONGZZANG, LISTING,
@@ -80,7 +81,7 @@ impl Vault for TestVault {
     ) -> anyhow::Result<Vec<u8>> {
         Ok(sealed(member_id, column, id, value))
     }
-    async fn open(
+    async fn unseal(
         &self,
         member_id: Uuid,
         column: &str,
@@ -165,6 +166,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
             ]
             .into(),
         })),
+        looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
     };
     let records = Arc::new(pool.clone());
     let state = AppState {

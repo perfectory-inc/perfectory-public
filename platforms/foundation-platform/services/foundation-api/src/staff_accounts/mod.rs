@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 use chrono::{DateTime, TimeDelta, Utc};
-use foundation_shared_kernel::settings::non_blank;
+use foundation_shared_kernel::{settings::non_blank, staff_address};
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -228,9 +228,11 @@ impl StaffAccounts {
         reason: String,
     ) -> Result<Done, Refusal> {
         let accounts = Arc::clone(self);
-        tokio::spawn(async move { accounts.make(actor, change, reason).await })
-            .await
-            .map_err(|error| Refusal::Unavailable(error.to_string()))?
+        tokio::spawn(staff_address::carried(async move {
+            accounts.make(actor, change, reason).await
+        }))
+        .await
+        .map_err(|error| Refusal::Unavailable(error.to_string()))?
     }
 
     async fn make(&self, actor: Actor, change: Change, reason: String) -> Result<Done, Refusal> {

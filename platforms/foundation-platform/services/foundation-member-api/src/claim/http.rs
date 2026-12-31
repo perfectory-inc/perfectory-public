@@ -19,7 +19,7 @@ use crate::{
     membership::store::{self as places, By},
     organization::{Kind, Organization},
     refusal::Reason,
-    staff::{looked, names},
+    staff::names,
     Answer, AppState,
 };
 
@@ -499,27 +499,18 @@ pub(crate) async fn staff_list(
     Ok(Json(page.page(rows, |row| row.claim_id)))
 }
 
-/// The claim `claim_id` as staff see it, their look audited.
-async fn opened(state: &AppState, staff_id: &str, claim_id: Uuid) -> Answer<Json<StaffClaim>> {
+/// The claim `claim_id` as staff see it.
+async fn opened(state: &AppState, claim_id: Uuid) -> Answer<Json<StaffClaim>> {
     let mut reads = state.pool.acquire().await?;
     let mut claim = staff::one(&mut reads, claim_id).await?;
     drop(reads);
     let earlier = claim.representatives.iter().map(|one| one.member_id);
     let whose: BTreeSet<Uuid> = earlier.chain([claim.row.member_id]).collect();
-    let seen = serde_json::json!({ "claim_id": claim_id, "member_ids": whose });
     let names = names(&state.pool, state.vault.as_ref(), whose).await?;
     claim.member_name = names.get(&claim.row.member_id).cloned();
     for one in &mut claim.representatives {
         one.member_name = names.get(&one.member_id).cloned();
     }
-    looked(
-        &state.pool,
-        staff_id,
-        "staff.claim_view",
-        &claim.row.member_id.to_string(),
-        &seen,
-    )
-    .await?;
     Ok(Json(claim))
 }
 
@@ -535,10 +526,10 @@ async fn opened(state: &AppState, staff_id: &str, claim_id: Uuid) -> Answer<Json
 )]
 pub(crate) async fn staff_one(
     Extracted(state): Extracted<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(claim_id): Path<Uuid>,
 ) -> Answer<Json<StaffClaim>> {
-    opened(&state, &caller.staff_id, claim_id).await
+    opened(&state, claim_id).await
 }
 
 /// 앞 대표들이 여전히 대표인지 국세청에 다시 묻는다.
@@ -558,7 +549,7 @@ pub(crate) async fn staff_ask(
     Path(claim_id): Path<Uuid>,
 ) -> Answer<Json<StaffClaim>> {
     staff::ask_again(&state, &caller.staff_id, claim_id).await?;
-    opened(&state, &caller.staff_id, claim_id).await
+    opened(&state, claim_id).await
 }
 
 /// 직원이 기다리는 신청을 정한다. 회원과, 끝난 앞 대표에게 알림이 간다.
@@ -581,5 +572,5 @@ pub(crate) async fn staff_decide(
     Json(decision): Json<StaffDecision>,
 ) -> Answer<Json<StaffClaim>> {
     staff::decide(&state, &caller.staff_id, claim_id, &decision).await?;
-    opened(&state, &caller.staff_id, claim_id).await
+    opened(&state, claim_id).await
 }

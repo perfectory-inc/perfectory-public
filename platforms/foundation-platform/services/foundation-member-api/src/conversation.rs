@@ -603,7 +603,7 @@ async fn found(
     reader: Reader<'_>,
     conversation_id: Uuid,
     words: &str,
-) -> Answer<(store::Row, FoundMessages)> {
+) -> Answer<FoundMessages> {
     let words = words.trim().to_lowercase();
     let most = usize::try_from(MOST_MESSAGES).context("a page")?;
     let vault = state.vault.as_ref();
@@ -641,7 +641,7 @@ async fn found(
     let rows = store::messages_of(&mut reads, conversation_id, &numbers).await?;
     drop(reads);
     let messages = all_told(vault, (row.side, reader), rows).await?;
-    Ok((row, FoundMessages { messages, more }))
+    Ok(FoundMessages { messages, more })
 }
 
 /// The messages of `conversation_id` that `query` asks.
