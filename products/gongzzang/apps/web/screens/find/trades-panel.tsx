@@ -67,7 +67,7 @@ function Trades({
       <PanelSection title={here("dealsHere", counted)}>
         <Stack gap="16">
           {own.length > 0 ? (
-            <OwnDeals data={data} town={town.data} />
+            <OwnDeals pnu={pnu} data={data} town={town.data} />
           ) : (
             <Text as="p" typography="body-small" color="tertiary">
               {t("none")}

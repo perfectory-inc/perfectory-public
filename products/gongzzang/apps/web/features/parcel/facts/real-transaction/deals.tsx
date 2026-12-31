@@ -12,6 +12,7 @@ import type { TownDeals } from "@/lib/search/data-api";
 import { Dated, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
 import {
+  accuracyOf,
   type Deal,
   isInferred,
   isLandSale,
@@ -26,10 +27,12 @@ type Row = ComponentProps<typeof Dated>["of"][number];
 
 /** The deals settled on the parcel, newest contract first; a cancelled one stays and says so. */
 export function OwnDeals({
+  pnu,
   data,
   only,
   town,
 }: {
+  pnu: string;
   data: RealTransaction;
   only?: number;
   /** One kind of deal in its 법정동, once read: what its own of that kind are compared with. */
@@ -42,6 +45,13 @@ export function OwnDeals({
   const shown = own.slice(0, only);
   const inferred = own.filter(isInferred);
   const all = only === undefined;
+  const placed = (deal: Deal) => {
+    if (!isInferred(deal)) return false;
+    const percent = accuracyOf(deal, pnu);
+    return [say("inferred"), percent !== undefined && t("accuracy", { percent })]
+      .filter(Boolean)
+      .join(" · ");
+  };
   const priceIn = (deal: Deal) => {
     const kind = kindOf(deal);
     return kind && compared(deal, kind);
@@ -54,11 +64,12 @@ export function OwnDeals({
         )}
       <Dated
         of={shown.map((deal) => ({
-          ...dealRow(t, deal, isInferred(deal) && say("inferred")),
+          ...dealRow(t, deal, placed(deal)),
           against: priceIn(deal),
         }))}
       />
       {inferred.length > 0 && <Quiet>{t("inferredNote")}</Quiet>}
+      {shown.some((deal) => accuracyOf(deal, pnu)) && <Quiet>{t("accuracyNote")}</Quiet>}
       {inferred.some(isLandSale) && <Quiet>{t("landUnmeasured")}</Quiet>}
       {all && data.transactions_omitted > 0 && (
         <Quiet>{t("omitted", { count: data.transactions_omitted })}</Quiet>

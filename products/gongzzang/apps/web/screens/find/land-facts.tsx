@@ -146,7 +146,7 @@ function OwnFirst({ id, pnu, read, land }: DealsProps & { readonly read: RealTra
     >
       <Stack gap="16">
         {town.zone !== "all" && <TownChart town={town} own={ownPrices(read, land)} />}
-        <OwnDeals data={read} only={DEALS} town={town.data} />
+        <OwnDeals pnu={pnu} data={read} only={DEALS} town={town.data} />
         <MaybeDeals data={read} />
         <Button
           block
