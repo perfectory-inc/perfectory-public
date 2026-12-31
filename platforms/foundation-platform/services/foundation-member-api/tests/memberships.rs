@@ -172,9 +172,18 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         let word = |division: &str, role: &str| json!({ "division": division, "role": role });
         let (theirs, assists) = (word("공인중개사", "broker"), word("중개보조원", "assistant"));
         assert_eq!(on_roster, [&word("공인중개사", "representative"), &theirs, &assists, &Value::Null]);
+        let can = |role: &str| match role {
+            "representative" => json!(["manage_people", "write_listings", "take_charge", "answer", "offer"]),
+            "broker" => json!(["write_listings", "take_charge", "answer", "offer"]),
+            _ => json!(["write_listings"]),
+        };
+        let given = |role: &str| json!({ "role": role, "can": can(role) });
+        assert_eq!(seen[0]["may_be"], json!([]), "no one sets a representative's role");
+        assert_eq!(seen[2]["may_be"], json!([given("broker"), given("assistant")]));
+        assert_eq!(rig.get(&broker, "/v1/me/memberships").await?.1[0]["can"], can("broker"));
         // Whoever is there reads who the others are, and no more of them; no one else does.
         let colleagues = format!("/v1/organizations/{organization}/colleagues");
-        let one = |id: Uuid, name: &str, role: &str| json!({ "member_id": id, "name": name, "role": role });
+        let one = |id: Uuid, name: &str, role: &str| json!({ "member_id": id, "name": name, "role": role, "can": can(role) });
         let everyone = json!([
             one(head_id, HEAD, "representative"),
             one(broker_id, BROKER, "broker"),

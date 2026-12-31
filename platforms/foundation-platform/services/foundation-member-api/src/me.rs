@@ -12,6 +12,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    claim::ClaimPapers,
     erasure, identity,
     refusal::Reason,
     suspension::{self, Suspension},
@@ -45,6 +46,10 @@ pub struct MyStanding {
     /// 탈퇴한 회원이 이 때까지 본인확인을 하고 돌아올 수 있다. 탈퇴하지 않았으면 null.
     #[schema(required = true)]
     pub may_return_until: Option<DateTime<Utc>>,
+    /// 탈퇴하면 이 날수 안에 다시 로그인해 본인인증하고 돌아올 수 있다. 탈퇴할 때 본인인증이 없던 회원은 돌아오지 못한다. 그동안 혼자 맡은 매물은 안 보이고, 돌아오면 다시 보이며, 날수가 지나면 내려가고 되돌릴 수 없다. 사무소나 사업자에 이어 맡을 사람이 남은 매물은 그대로 보이고 그 사람이 맡는다.
+    pub return_within_days: i64,
+    /// 사업자나 중개사무소를 인증할 때 내는 서류. 누구에게나 같다.
+    pub claim_papers: ClaimPapers,
 }
 
 /// 돌아오는 회원의 본인확인.
@@ -130,6 +135,8 @@ pub(crate) async fn standing(
         may_return_until: known
             .and_then(|known| known.left_at)
             .map(|left_at| left_at + days),
+        return_within_days: state.queries.after_leave_days,
+        claim_papers: ClaimPapers::asked(),
     }))
 }
 
