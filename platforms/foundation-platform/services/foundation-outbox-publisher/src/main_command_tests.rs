@@ -405,6 +405,23 @@ fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
 }
 
 #[test]
+fn copy_lakehouse_tables_names_its_tables_and_the_region_they_go_to() -> anyhow::Result<()> {
+    let (program, command) = ("foundation-outbox-publisher", "copy-lakehouse-tables");
+    let to = ["--answers", "answers.jsonl", "--region", "xx-fixture-1"];
+    let [answers, file, region, name] = to;
+    assert_eq!(
+        parse_command([program, command, answers, file, region, name, "silver.a", "gold.b"])?,
+        Command::CopyLakehouseTables(crate::lakehouse_table_copy::Asked {
+            answers: crate::answers_file::AnswersFile { path: file.into() },
+            region: name.to_owned(),
+            tables: vec!["silver.a".to_owned(), "gold.b".to_owned()],
+        })
+    );
+    assert!(parse_command([program, command, answers, file, region, name]).is_err());
+    Ok(())
+}
+
+#[test]
 fn import_provider_acquisition_landing_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([

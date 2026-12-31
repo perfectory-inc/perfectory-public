@@ -71,6 +71,7 @@ mod lakehouse_catalog_writes_check;
 mod lakehouse_query;
 mod lakehouse_reader;
 mod lakehouse_rebuild_publish;
+mod lakehouse_table_copy;
 #[cfg(test)]
 mod test_crosswalk;
 use foundation_publisher_silver::land_use_silver_export;
@@ -339,6 +340,8 @@ enum Command {
     ReadSourceDelivery,
     #[command(name = "lakehouse-query")]
     LakehouseQuery(answers_file::AnswersFile),
+    #[command(name = "copy-lakehouse-tables")]
+    CopyLakehouseTables(lakehouse_table_copy::Asked),
     #[command(name = "lakehouse-candidate-publish")]
     LakehouseCandidatePublish,
     #[command(name = "lakehouse-candidate-discard")]
@@ -721,6 +724,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReadSourceDelivery => Box::pin(source_delivery::run()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
+        Command::CopyLakehouseTables(asked) => Box::pin(lakehouse_table_copy::run(asked)),
         Command::LakehouseCandidatePublish => Box::pin(lakehouse_candidate::publish()),
         Command::LakehouseCandidateDiscard => Box::pin(lakehouse_candidate::discard()),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
