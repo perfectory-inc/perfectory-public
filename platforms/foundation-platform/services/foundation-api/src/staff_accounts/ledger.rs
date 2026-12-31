@@ -183,6 +183,17 @@ impl Ledger {
         .await?)
     }
 
+    /// Whether rows this database had lost were put back from the record's copy since `last`: it is an earlier database, and
+    /// Zitadel's beside it is as old.
+    pub async fn put_back_since(&self, last: DateTime<Utc>) -> anyhow::Result<bool> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT FROM audit.chain_move WHERE moved_at > $1)")
+                .bind(last)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
     /// Writes that the record was held against Zitadel: how many accounts, and how many of them differed.
     pub async fn looked(&self, accounts: usize, differed: usize) -> anyhow::Result<()> {
         let event_id = Uuid::now_v7();
@@ -237,6 +248,7 @@ fn said(
 
 #[cfg(test)]
 mod tests {
+    use chrono::DateTime;
     use foundation_disposable_database::{login, run_in_production_database, TestResult};
     use serde_json::json;
     use uuid::Uuid;
@@ -278,6 +290,8 @@ mod tests {
             }
             let recorded: Vec<_> = ledger.recorded().await?.into_values().collect();
             assert_eq!(recorded, [Recorded::Known(held)]);
+            // A record that never lost a row was never put back.
+            assert!(!ledger.put_back_since(DateTime::UNIX_EPOCH).await?);
             Ok(())
         })
         .await

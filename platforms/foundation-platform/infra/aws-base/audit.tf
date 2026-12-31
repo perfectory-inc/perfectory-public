@@ -3,7 +3,7 @@
 # the contract's audit.enabled (the audit tables come to RDS in W130's staff-plane window).
 
 # The GitHub events (merged pull requests and aws-apply runs) the workflow audit-events writes as the apply role and
-# audit/import reads. Inputs, not the record: the chain (audit.event) is the record and its digests are witnessed. Kept
+# audit/import reads: inputs, not the record. The chain (audit.event) is the record, and its copy is here too. Kept
 # versioned so a rewritten object keeps its first version; no bucket policy (the CI may make none):
 # only the apply role's and the import role's IAM policies name it.
 resource "aws_s3_bucket" "audit" {
@@ -33,6 +33,14 @@ resource "aws_s3_bucket_versioning" "audit" {
   versioning_configuration {
     status = "Enabled"
   }
+}
+
+# On, with no rule for the bucket: each object of the record's copy (contract audit.copy) is locked as it is written, and
+# nothing else here is.
+resource "aws_s3_bucket_object_lock_configuration" "audit" {
+  bucket              = aws_s3_bucket.audit.id
+  object_lock_enabled = "Enabled"
+  depends_on          = [aws_s3_bucket_versioning.audit]
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "audit" {
@@ -165,6 +173,31 @@ data "aws_iam_policy_document" "audit_digest" {
     sid       = "SignWithTheWitnessKey"
     actions   = ["kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"]
     resources = [aws_kms_key.audit_witness.arn]
+  }
+  statement {
+    sid       = "ListTheCopy"
+    actions   = ["s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.audit.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.contract.audit.copy.prefix}*"]
+    }
+  }
+  statement {
+    sid       = "AddToTheCopy"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.audit.arn}/${local.contract.audit.copy.prefix}*"]
+    condition {
+      test     = "Null"
+      variable = "s3:if-none-match"
+      values   = ["false"]
+    }
+  }
+  statement {
+    sid       = "LockWhatItAdds"
+    actions   = ["s3:PutObjectRetention"]
+    resources = ["${aws_s3_bucket.audit.arn}/${local.contract.audit.copy.prefix}*"]
   }
 }
 
