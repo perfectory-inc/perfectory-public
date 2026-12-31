@@ -321,10 +321,16 @@ SELECT draft_id, revision, 'approved', 'e2e' FROM member.consent_terms_draft WHE
 INSERT INTO member.consent_terms (terms_id, kind, effective_from, body)
 SELECT terms_id, kind, effective_from, body FROM member.consent_terms_draft WHERE written_by = 'e2e';
 SQL
+steps() {
+  local load
+  load="$(jq -cn --arg site "https://$WEB_HOST" --arg member "$2" \
+    '{site: $site, members: [$member], password: env.PASSWORD, access: {client_id: "e2e", client_secret: "e2e"}}')"
+  MEMBER_STEPS="$1" GONGZZANG_LOAD="$load" once member-steps | jq -e '.metrics.step_ok.values.rate == 1'
+}
 # Another load member than the browsers': the member service makes one at its first look.
-GONGZZANG_LOAD="$(jq -cn --arg site "https://$WEB_HOST" --arg member "${MEMBER_LOGIN%1}2" \
-  '{site: $site, members: [$member], password: env.PASSWORD, access: {client_id: "e2e", client_secret: "e2e"}}')"; export GONGZZANG_LOAD
-once member-steps | jq -e '.metrics.step_ok.values.rate == 1'
+steps gongzzang_walk "${MEMBER_LOGIN%1}2"
+check_login="$(contract .identity.synthetic_members.check)"
+steps gongzzang_smoke "$check_login"
 echo "== staff rights"
 # Every change has its two rows and none failed, and no link's code or staff member's name is in a row or a log.
 staff_rows="$(old_members -d foundation <<'SQL'

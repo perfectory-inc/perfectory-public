@@ -314,13 +314,14 @@ services:
       ZITADEL_URL: http://zitadel:8080
       ISSUER_HOST: ${ISSUER_HOST}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?run.sh sets it}
-  # What a deploy asks last, by the same script (infra/aws gongzzang_sign_in_proof): a load member signs in, answers the
-  # terms, reads, uploads a photo, is refused a listing and signs out. Its times are the runner's, so no threshold holds.
+  # The steps of a member at the site: a load member signs in, answers the terms, reads, uploads a photo, is refused a
+  # listing and signs out (MEMBER_STEPS gongzzang_walk), and what a deploy asks last (gongzzang_smoke, infra/aws
+  # gongzzang_sign_in_proof). Its times are the runner's, so no threshold holds.
   member-steps:
     <<: *service
     profiles: [once]
     image: e2e-code-location:local
-    command: [k6, run, --quiet, --no-color, --no-usage-report, --no-thresholds, -e, SCENARIO=gongzzang_smoke, -e, SUMMARY_PATH=stdout, orchestration/load/services.js]
+    command: [k6, run, --quiet, --no-color, --no-usage-report, --no-thresholds, -e, "SCENARIO=${MEMBER_STEPS:-gongzzang_smoke}", -e, SUMMARY_PATH=stdout, orchestration/load/services.js]
     environment:
       <<: *trust
       GONGZZANG_LOAD: ${GONGZZANG_LOAD:-}

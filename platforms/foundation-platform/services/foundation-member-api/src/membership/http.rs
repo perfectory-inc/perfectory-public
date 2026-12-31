@@ -616,7 +616,7 @@ pub(crate) async fn join(
     };
     let name = identity::verified_name(&state.pool, state.vault.as_ref(), member_id).await?;
     let (number, sigungu_code) = (&office.registration_number, office.sigungu_code.as_deref());
-    let found = match name.flatten() {
+    let found = match name {
         Some(name) => at_office(&state.broker, &name, number, sigungu_code)
             .await
             .map_err(Problem::unavailable)?,
