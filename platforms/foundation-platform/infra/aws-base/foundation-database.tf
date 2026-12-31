@@ -18,10 +18,7 @@ locals {
   identity   = local.contract.identity
   # The bootstrap task's environment names for the database secret's keys (identity-bootstrap.sql reads them).
   identity_database_passwords = {
-    zitadel     = "ZITADEL_PASSWORD"
-    migrator    = "IDENTITY_MIGRATOR_PASSWORD"
-    api         = "IDENTITY_API_PASSWORD"
-    provisioner = "IDENTITY_PROVISIONER_PASSWORD"
+    zitadel = "ZITADEL_PASSWORD"
   }
   # Read first by every bootstrap that sets passwords.
   role_password_sql = file("${path.module}/role-password.sql")
@@ -765,7 +762,7 @@ output "foundation_database" {
 resource "aws_secretsmanager_secret" "identity_database" {
   provider    = aws.shared
   name        = local.identity.secrets.database
-  description = "The passwords of Zitadel's database login and the identity ledger's logins (not the RDS master user)."
+  description = "Zitadel's database login's password (not the RDS master user's)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "identity_database" {
