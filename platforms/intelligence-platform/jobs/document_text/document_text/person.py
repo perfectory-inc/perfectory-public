@@ -66,14 +66,16 @@ NEAR_LINES = 3
 
 
 def of_company(first: str, rest: str) -> bool:
-    """A company's registration number has the shape of a person's, and says what kind it is where a person's says the day.
-    Its last digit checks the others. Masked, only the kind nearly every company is, 11, is taken for one, after a registry
-    office of 11 to 22, where a person's would say born before 1923."""
+    """A company's registration number has the shape of a person's. Where a person's says the year it says which registry
+    office gave it, 11 to 23, and where the day what kind of company it is. Its last digit checks the others; masked, only
+    the kind nearly every company is, 11, is taken for one."""
+    if not "11" <= first[:2] <= "23":
+        return False
     if len(rest) == 7 and rest.isdigit():
         digits = [int(digit) for digit in first + rest]
         check = (10 - sum(digit * weight for digit, weight in zip(digits[:12], WEIGHTS, strict=True)) % 10) % 10
         return first[4:] in KINDS_OF_A_COMPANY and (rest[0] in "09" or check == digits[12])
-    return rest[0] in "1256" and first[4:] == "11" and "11" <= first[:2] <= "22"
+    return rest[0] in "1256" and first[4:] == "11"
 
 
 def named(text: str) -> bool:

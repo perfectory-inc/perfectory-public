@@ -19,6 +19,7 @@ class PersonTest(unittest.TestCase):
             "990101-1234568",
             # Its last digit checks the others as a company's would, by chance.
             "990101-1234566",
+            "990111-1234565",
             "합성인(1999. 1. 1.생)",
             "생년월일: 990101",
             # Where birth dates are spoken of anywhere, any day may be one.
@@ -30,6 +31,7 @@ class PersonTest(unittest.TestCase):
         for text in (
             "법인등록번호 110111-0999999",
             "합성주식회사 110111-1234569",
+            "합성중공업주식회사 230111-0123453",
             "합성신탁 110111-1******",
             "계좌 990-990101-12-345",
             "문서번호 999999-9999999",
