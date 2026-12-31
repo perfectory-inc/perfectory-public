@@ -77,7 +77,7 @@ class TheReconcilersStep(unittest.TestCase):
             # Renamed by an earlier deploy, the entry still there: nothing to judge.
             self.assertEqual(check.refusals(head, head, {}, {}, {table}, set(), renamed=named), [])
 
-    def test_an_optional_column_is_removed_when_nothing_reads_it_and_no_layout_holds_it(self):
+    def test_a_column_is_removed_when_nothing_reads_it_and_no_layout_holds_it(self):
         # 2026-12-18 addendum 6: Iceberg's deleteColumn (the real transaction Gold's 본번 group column).
         nothing, still = (lambda column, table: []), (lambda column, table: ["reader.rs"])
         removed = contract(("key", True))
@@ -88,8 +88,9 @@ class TheReconcilersStep(unittest.TestCase):
         self.assertEqual(check.refusals(BASE, renamed, {}, {}, {TABLE}, set(), read=nothing), [])
         laid_out = {TABLE: {**BASE[TABLE], "partition_spec": ["truncate(2, price)"]}}
         self.assertEqual(len(check.refusals(laid_out, removed, {}, {}, {TABLE}, set(), read=nothing)), 1)
-        required = contract(("price", False))
-        self.assertEqual(len(check.refusals(BASE, required, {}, {}, {TABLE}, set(), read=nothing)), 1)
+        without_key = contract(("price", False))
+        self.assertEqual(check.refusals(BASE, without_key, {}, {}, {TABLE}, set(), read=nothing), [])
+        self.assertEqual(len(check.refusals(BASE, without_key, {}, {}, {TABLE}, set(), read=still)), 1)
         self.assertEqual(len(check.refusals(BASE, contract(("price", False), ("key", True)), {}, {}, {TABLE}, set(),
                                             read=nothing)), 1)
 

@@ -24,7 +24,7 @@ fn the_hub_feed_placeholder_composes_no_pnu() -> anyhow::Result<()> {
 }
 
 #[test]
-fn exclusive_unit_stream_preserves_labels_raw_fields_and_invalid_pnus() -> anyhow::Result<()> {
+fn exclusive_unit_stream_preserves_labels_and_invalid_pnus() -> anyhow::Result<()> {
     let text = format!(
         "{}\r\n{}\n{}\n{}",
         row("0"),
@@ -47,18 +47,6 @@ fn exclusive_unit_stream_preserves_labels_raw_fields_and_invalid_pnus() -> anyho
     assert!(rows[2]["pnu"].is_null());
     assert!(rows[3]["pnu"].is_null());
     for (index, emitted) in rows.iter().enumerate() {
-        let source_line = text.lines().nth(index).context("expected source line")?;
-        assert_eq!(
-            emitted["raw_columns"],
-            json!(source_line.split('|').collect::<Vec<_>>())
-        );
-        assert_eq!(
-            emitted["raw_columns"]
-                .as_array()
-                .context("expected array")?
-                .len(),
-            27
-        );
         assert_eq!(emitted["mgmt_key"], "synthetic-unit");
         assert_eq!(emitted["dong_name"], "102동");
         assert_eq!(emitted["ho_name"], "628호");

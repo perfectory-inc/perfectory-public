@@ -49,10 +49,10 @@ fn every_family_lane_converts_its_own_rows() -> anyhow::Result<()> {
         assert_eq!(rows[0]["pnu"], "9999900101100120003", "{}", lane.id);
         assert_eq!(rows[1]["pnu"], "9999900101200120003", "{}", lane.id);
         assert!(rows[2]["pnu"].is_null(), "{}", lane.id);
-        let raw = rows[0]["raw_columns"].as_array().context("raw")?;
-        assert_eq!(raw.len(), layout.column_count, "{}", lane.id);
+        let line = row(&layout, "SYNTHETIC-1", "0");
+        let fields = line.split('|').collect::<Vec<_>>();
         for (name, column) in &layout.columns {
-            assert_eq!(rows[0][name], raw[column.index], "{}: {name}", lane.id);
+            assert_eq!(rows[0][name], fields[column.index], "{}: {name}", lane.id);
         }
         let key = |index: usize| rows[index]["mgmt_key"].as_str().map(str::to_owned);
         let expected = if layout.row_key.is_none() {
@@ -106,8 +106,12 @@ fn a_row_a_line_break_cut_is_joined_and_an_overfull_join_is_refused() -> anyhow:
     let rows = report["decoded_rows"].as_array().context("expected rows")?;
     assert_eq!(rows[0]["source_line_number"], 1);
     assert_eq!(rows[1]["source_line_number"], 3);
-    let raw = rows[0]["raw_columns"].as_array().context("raw")?;
-    let joined = raw[layout.column_count - 2]
+    let (name, _) = layout
+        .columns
+        .iter()
+        .find(|(_, column)| column.index == layout.column_count - 2)
+        .context("the cut column is one the lane reads")?;
+    let joined = rows[0][name]
         .as_str()
         .context("the joined row's cut column")?;
     assert!(joined.ends_with("가\n나"), "{joined:?}");

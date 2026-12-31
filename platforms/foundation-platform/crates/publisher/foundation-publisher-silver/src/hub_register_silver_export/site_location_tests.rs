@@ -51,7 +51,5 @@ fn a_site_row_composes_its_pnu_from_the_legal_dong_not_the_administrative_one() 
     assert!(rows[2]["pnu"].is_null());
     assert_eq!(rows[0]["representative_flag"], "1");
     assert_eq!(rows[0]["land_category_name"], "공장용지");
-    assert_eq!(rows[0]["raw_columns"][4], "가상 대지위치");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 20);
     Ok(())
 }

@@ -5,7 +5,7 @@ use crate::{
     lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const COLUMNS: [LakehouseColumn; 32] = hub_release_columns([
+const COLUMNS: [LakehouseColumn; 31] = hub_release_columns([
     // 관리동별개요PK: filled and distinct on every row of the 2026-10 edition.
     "mgmt_key",
     "permit_mgmt_key",

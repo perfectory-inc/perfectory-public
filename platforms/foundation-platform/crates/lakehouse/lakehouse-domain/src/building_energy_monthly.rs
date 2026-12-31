@@ -5,7 +5,7 @@ use crate::{
     lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const COLUMNS: [LakehouseColumn; 17] = hub_release_columns([
+const COLUMNS: [LakehouseColumn; 16] = hub_release_columns([
     // `use_ym|시군구|법정동|대지구분|번|지`: the provider names no key; a 지번's rows of a month are
     // one version (its 순번 is not stable between publications).
     "mgmt_key",

@@ -40,8 +40,6 @@ fn a_row_without_a_provider_key_is_keyed_by_its_own_content() -> anyhow::Result<
     assert_eq!(rows[0]["pnu"], "9999900101100120003");
     assert_eq!(rows[0]["main_purpose_name"], "공장");
     assert_eq!(rows[0]["demolition_kind_name"], "철거");
-    assert_eq!(rows[0]["raw_columns"][0], "");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 34);
     Ok(())
 }
 

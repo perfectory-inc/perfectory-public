@@ -41,6 +41,5 @@ fn a_permit_with_several_rows_keys_each_row_by_its_own_content() -> anyhow::Resu
     assert_eq!(rows[0]["pnu"], "9999900101100120003");
     assert_eq!(rows[0]["major_repair_kind_name"], "내력벽");
     assert_eq!(rows[0]["major_repair_change_name"], "변경");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 16);
     Ok(())
 }

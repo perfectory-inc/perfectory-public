@@ -5,7 +5,7 @@ use crate::{
     lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const COLUMNS: [LakehouseColumn; 19] = hub_release_columns([
+const COLUMNS: [LakehouseColumn; 18] = hub_release_columns([
     // The SHA-256 of the row: one permit holds several annex rows, so 관리허가대장PK does not part
     // them.
     "mgmt_key",

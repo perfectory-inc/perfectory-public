@@ -49,6 +49,5 @@ fn annex_rows_of_one_permit_are_keyed_by_their_own_content() -> anyhow::Result<(
     assert_eq!(rows[0]["pnu"], "9999900101100120003");
     assert_eq!(rows[0]["land_category_name"], "대");
     assert_eq!(rows[1]["related_jibun_name"], "2-1");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 12);
     Ok(())
 }

@@ -31,11 +31,6 @@ const COLUMNS: &[LakehouseColumn] = &[
     // The parcel the building also stands on: the second 지번 of the row.
     text("sub_pnu"),
     LakehouseColumn {
-        name: "raw_columns",
-        logical_type: "array<string>",
-        required: true,
-    },
-    LakehouseColumn {
         name: "vintage",
         logical_type: "string",
         required: true,

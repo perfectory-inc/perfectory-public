@@ -49,6 +49,5 @@ fn a_permit_with_several_rows_keys_each_row_by_its_own_content() -> anyhow::Resu
     assert_eq!(rows[0]["facility_kind_name"], "굴뚝");
     assert_eq!(rows[0]["land_category_name"], "공장용지");
     assert_eq!(rows[0]["height"], "30");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 28);
     Ok(())
 }

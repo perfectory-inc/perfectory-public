@@ -5,7 +5,7 @@ use crate::{
     lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const COLUMNS: [LakehouseColumn; 26] = hub_release_columns([
+const COLUMNS: [LakehouseColumn; 25] = hub_release_columns([
     // The SHA-256 of the row: the provider's 관리번호 column is empty on every row.
     "mgmt_key",
     "sigungu_cd",

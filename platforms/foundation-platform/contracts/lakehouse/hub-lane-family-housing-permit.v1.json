@@ -29,7 +29,7 @@
   "lanes": {
     "housing-permit-act-outline": {
       "title": "주택인허가 행위개요",
-      "description": "주택인허가 행위개요: 원문 42칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 37개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 행위개요: 원문 42칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 37개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_12.txt",
       "column_count": 42,
       "key": "sha256_of_row",
@@ -77,11 +77,18 @@
         "fc_nm": [38, "시설명 원문 (OpenAPI fcNm)"],
         "act_bef_etc_purps": [39, "행위이전기타용도 원문 (OpenAPI actBefEtcPurps)"],
         "act_aft_etc_purps": [40, "행위이후기타용도 원문 (OpenAPI actAftEtcPurps)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [7, "특수지명"],
+        [8, "블록"],
+        [9, "로트"],
+        [41, "생성일자"]
+      ]
     },
     "housing-permit-act-unit-exclusive-common-area": {
       "title": "주택인허가 행위호전유공용면적",
-      "description": "주택인허가 행위호전유공용면적: 원문 26칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 21개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 행위호전유공용면적: 원문 26칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 21개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_08.txt",
       "column_count": 26,
       "key": "column",
@@ -113,11 +120,18 @@
         "main_purps_cd_nm": [22, "주용도코드명 원문 (OpenAPI mainPurpsCdNm)"],
         "etc_purps": [23, "기타용도 원문 (OpenAPI etcPurps)"],
         "area": [24, "면적(㎡) 원문 (OpenAPI area)"]
-      }
+      },
+      "unused": [
+        [2, "대지위치"],
+        [8, "특수지명"],
+        [9, "블록"],
+        [10, "로트"],
+        [25, "생성일자"]
+      ]
     },
     "housing-permit-ancillary-facility": {
       "title": "주택인허가 부대시설",
-      "description": "주택인허가 부대시설: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 18개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 부대시설: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 18개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_05.txt",
       "column_count": 24,
       "key": "sha256_of_row",
@@ -146,11 +160,19 @@
         "bef_sbsd_kind_cd": [20, "전부대종류코드 원문 (OpenAPI befSbsdKindCd)"],
         "bef_sbsd_kind_cd_nm": [21, "전부대종류코드명 원문 (OpenAPI befSbsdKindCdNm)"],
         "bef_etc_fc_kind": [22, "전기타시설종류 원문 (OpenAPI befEtcFcKind)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [2, "건물명(개인 이름이 들어 있을 수 있다)"],
+        [8, "특수지명"],
+        [9, "블록"],
+        [10, "로트"],
+        [23, "생성일자"]
+      ]
     },
     "housing-permit-annex-parking": {
       "title": "주택인허가 부설주차장",
-      "description": "주택인허가 부설주차장: 원문 15칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 10개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 부설주차장: 원문 15칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 10개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_09.txt",
       "column_count": 15,
       "key": "sha256_of_row",
@@ -171,11 +193,18 @@
         "jimok_cd": [11, "지목코드 원문 (OpenAPI jimokCd)"],
         "jimok_cd_nm": [12, "지목코드명 원문 (OpenAPI jimokCdNm)"],
         "rel_jibun_nm": [13, "관련지번명 원문 (OpenAPI relJibunNm)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [8, "특수지명"],
+        [9, "블록"],
+        [10, "로트"],
+        [14, "생성일자"]
+      ]
     },
     "housing-permit-building-outline": {
       "title": "주택인허가 동별개요",
-      "description": "주택인허가 동별개요: 원문 47칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 41개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 동별개요: 원문 47칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 41개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_02.txt",
       "column_count": 47,
       "key": "column",
@@ -228,13 +257,21 @@
         "ouwl_thick": [44, "외벽두께 원문 (OpenAPI ouwlThick)"],
         "adj_hhld_wall_thick": [45, "인접세대벽두께 원문 (OpenAPI adjHhldWallThick)"]
       },
+      "unused": [
+        [2, "대지위치"],
+        [3, "건물명(개인 이름이 들어 있을 수 있다)"],
+        [9, "특수지명"],
+        [10, "블록"],
+        [11, "로트"],
+        [46, "생성일자"]
+      ],
       "broken_lines": {
         "measured_rows": 24
       }
     },
     "housing-permit-district-zone": {
       "title": "주택인허가 지역지구구역",
-      "description": "주택인허가 지역지구구역: 원문 19칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 지역지구구역: 원문 19칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_14.txt",
       "column_count": 19,
       "key": "sha256_of_row",
@@ -259,16 +296,23 @@
         "jijigu_nm": [15, "지역지구구역명 원문 (OpenAPI jijiguNm)"],
         "dong_rel_gb": [16, "동별관계구분 원문 (OpenAPI dongRelGb)"],
         "dong_rel_gb_nm": [17, "동별관계구분명 원문 (OpenAPI dongRelGbNm)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [7, "특수지명"],
+        [8, "블록"],
+        [9, "로트"],
+        [18, "생성일자"]
+      ]
     },
     "housing-permit-exclusive-common-area": {
       "title": "주택인허가 전유공용면적",
-      "description": "주택인허가 전유공용면적: 원문 25칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 7개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 전유공용면적: 원문 25칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 7개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_13.txt",
       "column_count": 25,
       "key": "column",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 16,491,187 바이트, 멤버 mart_jty_13.txt 256,813,160 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 1,099,965 줄, 25칸 1,099,965 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 1,099,965. 칸 0 채움 1,099,965·서로 다른 값 1,099,965 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 860,858. 칸 배치는 OpenAPI getHpExposPubuseAreaInfo 의 항목 25개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(25)가 명세 항목 수와 달라 모양이 확인한 칸 7개만 이름을 붙이고 나머지는 raw_columns 로 둔다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 16,491,187 바이트, 멤버 mart_jty_13.txt 256,813,160 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 1,099,965 줄, 25칸 1,099,965 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 1,099,965. 칸 0 채움 1,099,965·서로 다른 값 1,099,965 → 키는 칸 0(mgmt_key). PNU 입력(칸 4–8) 다섯 칸이 모두 채워진 행 하한 860,858. 칸 배치는 OpenAPI getHpExposPubuseAreaInfo 의 항목 25개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(25)가 명세 항목 수와 달라 모양이 확인한 칸 7개만 이름을 붙였다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 16.5 MB in the Bronze ledger (2026-11-12)"
@@ -281,11 +325,31 @@
         "san_gubun": [6, "HUB 대지구분코드; 표준 PNU 대지구분과 구별한다 (OpenAPI platGbCd)"],
         "bonbeon": [7, "번 원문 (OpenAPI bun)"],
         "bubeon": [8, "지 원문 (OpenAPI ji)"]
-      }
+      },
+      "unused": [
+        [2, "대지위치"],
+        [3, "건물명(개인 이름이 들어 있을 수 있다)"],
+        [9, "특수지명"],
+        [10, "블록"],
+        [11, "로트"],
+        [12, "뜻 모름"],
+        [13, "뜻 모름"],
+        [14, "뜻 모름"],
+        [15, "뜻 모름"],
+        [16, "뜻 모름"],
+        [17, "뜻 모름"],
+        [18, "뜻 모름"],
+        [19, "뜻 모름"],
+        [20, "뜻 모름"],
+        [21, "뜻 모름"],
+        [22, "뜻 모름"],
+        [23, "뜻 모름"],
+        [24, "뜻 모름"]
+      ]
     },
     "housing-permit-floor-overview": {
       "title": "주택인허가 층별개요",
-      "description": "주택인허가 층별개요: 원문 20칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 층별개요: 원문 20칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 14개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_03.txt",
       "column_count": 20,
       "key": "column",
@@ -311,13 +375,21 @@
         "purps_cd": [17, "용도코드 원문 (OpenAPI purpsCd)"],
         "purps_cd_nm": [18, "용도코드명 원문 (OpenAPI purpsCdNm)"]
       },
+      "unused": [
+        [2, "대지위치"],
+        [3, "건물명(개인 이름이 들어 있을 수 있다)"],
+        [9, "특수지명"],
+        [10, "블록"],
+        [11, "로트"],
+        [19, "생성일자"]
+      ],
       "broken_lines": {
         "measured_rows": 52
       }
     },
     "housing-permit-managed-communal-ancillary-welfare-facility": {
       "title": "주택인허가 관리공동부대복리시설",
-      "description": "주택인허가 관리공동부대복리시설: 원문 30칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 25개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 관리공동부대복리시설: 원문 30칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 25개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_11.txt",
       "column_count": 30,
       "key": "sha256_of_row",
@@ -353,16 +425,23 @@
         "kgt_purps": [26, "유치원용도 원문 (OpenAPI kgtPurps)"],
         "medi_fc_area": [27, "의료시설면적(㎡) 원문 (OpenAPI mediFcArea)"],
         "plgnd_cnt": [28, "놀이터개소 원문 (OpenAPI plgndCnt)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [7, "특수지명"],
+        [8, "블록"],
+        [9, "로트"],
+        [29, "생성일자"]
+      ]
     },
     "housing-permit-managed-communal-type-outline": {
       "title": "주택인허가 관리공동형별개요",
-      "description": "주택인허가 관리공동형별개요: 원문 44칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 11개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 관리공동형별개요: 원문 44칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 11개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_10.txt",
       "column_count": 44,
       "key": "sha256_of_row",
       "bucket_prefix_length": 0,
-      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,226,540 바이트, 멤버 mart_jty_10.txt 85,161,172 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 290,488 줄, 44칸 290,488 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 290,060. 칸 0 채움 290,488·서로 다른 값 18,980 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 286,912. 칸 배치는 OpenAPI getHpMgmCoopTpOulnInfo 의 항목 44개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(44)가 명세 항목 수와 달라 모양이 확인한 칸 11개만 이름을 붙이고 나머지는 raw_columns 로 둔다",
+      "how_measured": "운영 장부의 최신 판 ZIP(2026-10, 4,226,540 바이트, 멤버 mart_jty_10.txt 85,161,172 바이트)을 R2 읽기 전용 키로 받아 끝까지 읽었다(2026-11-12): 290,488 줄, 44칸 290,488 행, UTF-8, `|` 구분, 머리줄 없음. 서로 다른 행 290,060. 칸 0 채움 290,488·서로 다른 값 18,980 → 키는 행 글자의 SHA-256(row_key). PNU 입력(칸 2–6) 다섯 칸이 모두 채워진 행 하한 286,912. 칸 배치는 OpenAPI getHpMgmCoopTpOulnInfo 의 항목 44개를 대용량 파일 순서 규칙으로 놓고 칸마다 실측 모양(숫자 자리수·날짜 8자리·소수)과 맞췄다; 칸 수(44)가 명세 항목 수와 달라 모양이 확인한 칸 11개만 이름을 붙였다",
       "first_run": {
         "estimate_seconds": 600,
         "release": "this lane's newest release is 4.2 MB in the Bronze ledger (2026-11-12)"
@@ -379,11 +458,46 @@
         "exuse_area": [12, "전용면적(㎡) 원문 (OpenAPI exuseArea)"],
         "biz_apprv_day": [14, "사업승인일 원문 (OpenAPI bizApprvDay)"],
         "use_inspt_day": [15, "사용검사일 원문 (OpenAPI useInsptDay)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [7, "특수지명"],
+        [8, "블록"],
+        [9, "로트"],
+        [13, "뜻 모름"],
+        [16, "뜻 모름"],
+        [17, "뜻 모름"],
+        [18, "뜻 모름"],
+        [19, "뜻 모름"],
+        [20, "뜻 모름"],
+        [21, "뜻 모름"],
+        [22, "뜻 모름"],
+        [23, "뜻 모름"],
+        [24, "뜻 모름"],
+        [25, "뜻 모름"],
+        [26, "뜻 모름"],
+        [27, "뜻 모름"],
+        [28, "뜻 모름"],
+        [29, "뜻 모름"],
+        [30, "뜻 모름"],
+        [31, "뜻 모름"],
+        [32, "뜻 모름"],
+        [33, "뜻 모름"],
+        [34, "뜻 모름"],
+        [35, "뜻 모름"],
+        [36, "뜻 모름"],
+        [37, "뜻 모름"],
+        [38, "뜻 모름"],
+        [39, "뜻 모름"],
+        [40, "뜻 모름"],
+        [41, "뜻 모름"],
+        [42, "뜻 모름"],
+        [43, "뜻 모름"]
+      ]
     },
     "housing-permit-parking": {
       "title": "주택인허가 주차장",
-      "description": "주택인허가 주차장: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 19개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 주차장: 원문 24칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 19개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_07.txt",
       "column_count": 24,
       "key": "sha256_of_row",
@@ -413,11 +527,18 @@
         "neig_mech_utcnt": [20, "인근기계식대수(대) 원문 (OpenAPI neigMechUtcnt)"],
         "neig_mech_area": [21, "인근기계식면적(㎡) 원문 (OpenAPI neigMechArea)"],
         "exmpt_utcnt": [22, "면제대수(대) 원문 (OpenAPI exmptUtcnt)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [7, "특수지명"],
+        [8, "블록"],
+        [9, "로트"],
+        [23, "생성일자"]
+      ]
     },
     "housing-permit-sewage-facility": {
       "title": "주택인허가 오수정화시설",
-      "description": "주택인허가 오수정화시설: 원문 20칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 15개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 오수정화시설: 원문 20칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 15개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_06.txt",
       "column_count": 20,
       "key": "sha256_of_row",
@@ -443,11 +564,18 @@
         "capa_lube": [16, "용량(루베) 원문 (OpenAPI capaLube)"],
         "dong_rel_gb": [17, "동별관계구분 원문 (OpenAPI dongRelGb)"],
         "dong_rel_gb_nm": [18, "동별관계구분명 원문 (OpenAPI dongRelGbNm)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [8, "특수지명"],
+        [9, "블록"],
+        [10, "로트"],
+        [19, "생성일자"]
+      ]
     },
     "housing-permit-site-location": {
       "title": "주택인허가 대지위치",
-      "description": "주택인허가 대지위치: 원문 21칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 대지위치: 원문 21칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_15.txt",
       "column_count": 21,
       "key": "sha256_of_row",
@@ -474,11 +602,18 @@
         "max_plat_width": [17, "최고대지폭 원문 (OpenAPI maxPlatWidth)"],
         "dong_rel_gb": [18, "동별관계구분 원문 (OpenAPI dongRelGb)"],
         "dong_rel_gb_nm": [19, "동별관계구분명 원문 (OpenAPI dongRelGbNm)"]
-      }
+      },
+      "unused": [
+        [2, "대지위치"],
+        [9, "특수지명"],
+        [10, "블록"],
+        [11, "로트"],
+        [20, "생성일자"]
+      ]
     },
     "housing-permit-unit-outline": {
       "title": "주택인허가 호별개요",
-      "description": "주택인허가 호별개요: 원문 22칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 호별개요: 원문 22칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_04.txt",
       "column_count": 22,
       "key": "column",
@@ -506,13 +641,21 @@
         "chang_gb_cd": [19, "변경구분코드 원문 (OpenAPI changGbCd)"],
         "chang_gb_cd_nm": [20, "변경구분코드명 원문 (OpenAPI changGbCdNm)"]
       },
+      "unused": [
+        [2, "대지위치"],
+        [3, "건물명(개인 이름이 들어 있을 수 있다)"],
+        [9, "특수지명"],
+        [10, "블록"],
+        [11, "로트"],
+        [21, "생성일자"]
+      ],
       "broken_lines": {
         "measured_rows": 4
       }
     },
     "housing-permit-welfare-sale-facility": {
       "title": "주택인허가 복리분양시설",
-      "description": "주택인허가 복리분양시설: 원문 29칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 23개는 OpenAPI 항목명 그대로, 대지위치·건물명·특수지명·블록·로트·생성일자는 raw_columns 의 원래 index 로 남긴다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
+      "description": "주택인허가 복리분양시설: 원문 29칸을 행 글자의 SHA-256마다 바뀐 행만 쌓는다. 이름 붙인 칸 23개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다.",
       "inner_file": "mart_jty_16.txt",
       "column_count": 29,
       "key": "sha256_of_row",
@@ -546,7 +689,15 @@
         "bef_wlfar_fc_kind_cd": [25, "전복리시설종류코드 원문 (OpenAPI befWlfarFcKindCd)"],
         "bef_wlfar_fc_kind_cd_nm": [26, "전복리시설종류코드명 원문 (OpenAPI befWlfarFcKindCdNm)"],
         "bef_etc_fc": [27, "전기타시설 원문 (OpenAPI befEtcFc)"]
-      }
+      },
+      "unused": [
+        [1, "대지위치"],
+        [2, "건물명(개인 이름이 들어 있을 수 있다)"],
+        [8, "특수지명"],
+        [9, "블록"],
+        [10, "로트"],
+        [28, "생성일자"]
+      ]
     }
   }
 }

@@ -73,9 +73,8 @@ pub use layout::Layout;
 /// Every HUB handoff part is Parquet (W138).
 const HANDOFF_SUFFIX: &str = ".parquet";
 
-const GENERATED_COLUMNS: [&str; 8] = [
+const GENERATED_COLUMNS: [&str; 7] = [
     "pnu",
-    "raw_columns",
     "vintage",
     "source_record_id",
     "source_part_id",
@@ -571,7 +570,7 @@ fn valid_width(
 const PRIMARY_PNU: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
 
 /// The `SELECT` that maps `staged` to the handoff's rows of the part `part_key`. A field is the row
-/// split on every `|`, as the provider writes it; `raw_columns` is the whole split.
+/// split on every `|`, as the provider writes it.
 fn mapping_select(
     layout: &Layout,
     config: &Config,
@@ -642,7 +641,6 @@ fn mapping_select(
         columns.push(format!("{} AS {name}", compose(inputs.names())?));
     }
     columns.extend([
-        "f AS raw_columns".to_owned(),
         format!("{} AS vintage", literal(&config.vintage)),
         format!("{} AS source_record_id", literal(&config.input_object_key)),
         format!("{} AS source_part_id", literal(part_key)),

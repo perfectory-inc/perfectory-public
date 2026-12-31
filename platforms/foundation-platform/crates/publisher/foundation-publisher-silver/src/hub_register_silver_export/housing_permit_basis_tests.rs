@@ -54,7 +54,5 @@ fn an_approval_keeps_its_own_key_its_dates_and_a_pnu_only_on_a_land_lot() -> any
     assert_eq!(rows[0]["use_inspection_scheduled_date"], "20270301");
     // Values stay the provider's text: a project not yet inspected keeps the empty cell.
     assert_eq!(rows[0]["use_inspection_date"], "");
-    assert_eq!(rows[0]["raw_columns"][28], "20261020");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 29);
     Ok(())
 }
