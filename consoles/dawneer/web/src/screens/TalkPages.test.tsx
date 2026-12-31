@@ -454,3 +454,25 @@ it("opens a conversation beside the listing it is about", async () => {
   expect(screen.getByText(/^매물을 올린 분/)).toBeTruthy();
   expect(screen.getByText(/12월 24일에 상대 쪽의 담당하는 분이 바뀌었습니다/)).toBeTruthy();
 });
+
+it("reads again the one conversation that changed, and the whole list when it was picked by something", async () => {
+  const news = new TransformStream<string, string>();
+  const said = news.writable.getWriter();
+  const changed = (n: number) => said.write(`event: conversation\ndata: ${JSON.stringify({ conversation_id: id(n) })}\nid: ${n}\n\n`);
+  const other = talked({ conversation_id: id(71), other: { kind: "member", name: "빠른거북", changed_at: null, changed_to: null } });
+  const conversations = vi.fn(async () => ({ items: [talked({}), other], next_page_token: null }));
+  const last = other.last_message;
+  const conversation = vi.fn(async () => ({ ...other, unread: 2, last_message: last && { ...last, text: "토요일도 되나요", sent_at: "2026-12-24T02:00:00Z" } }));
+  const { user } = show((client) => <TalksPage client={client} me={ME} />, { conversations, conversation, conversationNews: async () => new Response(news.readable.pipeThrough(new TextEncoderStream())) });
+  await screen.findByText("빠른거북");
+  await changed(71);
+  expect(await screen.findByText("토요일도 되나요")).toBeTruthy();
+  expect(screen.getAllByRole("rowheader").map((each) => each.textContent)).toEqual([expect.stringContaining("빠른거북"), expect.stringContaining("느린고래")]);
+  expect([conversations.mock.calls.length, conversation.mock.calls]).toEqual([1, [[id(71)]]]);
+
+  await user.type(screen.getByRole("searchbox"), "거북{Enter}");
+  await waitFor(() => expect(conversations).toHaveBeenCalledTimes(2));
+  await changed(71);
+  await waitFor(() => expect(conversations).toHaveBeenCalledTimes(3));
+  expect(conversation).toHaveBeenCalledTimes(1);
+});

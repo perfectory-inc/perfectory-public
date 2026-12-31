@@ -30,19 +30,22 @@ export interface Flow {
 /** Two tabs on the left, and beside them the dataset or lane the address names. */
 export function FlowPage({ client, tab, focus }: { client: DawneerClient; tab: FlowTab; focus: FlowFocus | null }) {
   const router = useRouter();
-  const read = useQuery({
-    queryKey: ["flow"],
-    queryFn: async () => {
-      const [graph, { lanes }] = await Promise.all([client.pipelineGraph(), client.lanes()]);
-      return { graph, lanes };
-    },
+  const lanesRead = useQuery({ queryKey: ["lanes"], queryFn: () => client.lanes(), staleTime: 300_000 });
+  // The states are read without the graph, the largest answer there is.
+  const graphRead = useQuery({
+    queryKey: ["pipeline-graph"],
+    queryFn: () => client.pipelineGraph(),
+    enabled: tab === "catalog" || focus !== null,
     staleTime: 300_000,
   });
-  const flow = useMemo<Flow | undefined>(() => read.data && { ...read.data, datasets: datasetsOf(read.data.graph, read.data.lanes) }, [read.data]);
+  const lanes = lanesRead.data?.lanes;
+  const graph = graphRead.data;
+  const flow = useMemo<Flow | undefined>(() => graph && lanes && { graph, lanes, datasets: datasetsOf(graph, lanes) }, [graph, lanes]);
   const status = useDataStatus(client);
   const states = status.data?.current && !status.isError ? status.data.datasets : undefined;
-  const failed = read.isError && (
-    <Failed title="데이터 흐름을 불러오지 못했습니다" why={refusal(read.error, { 403: noRight("데이터 흐름을 볼") })} query={read} />
+  const unread = [graphRead, lanesRead].find((read) => read.isError);
+  const failed = unread?.error && (
+    <Failed title="데이터 흐름을 불러오지 못했습니다" why={refusal(unread.error, { 403: noRight("데이터 흐름을 볼") })} query={unread} />
   );
   return (
     <ListAndOne
@@ -67,7 +70,7 @@ export function FlowPage({ client, tab, focus }: { client: DawneerClient; tab: F
             />
           </Stack>
           {tab === "status" ? (
-            <DataStatusTab read={status} lanes={flow?.lanes} openedId={focus?.id} />
+            <DataStatusTab read={status} lanes={lanes} openedId={focus?.id} />
           ) : (
             <Card gap="16">{failed || <DatasetTable datasets={flow?.datasets} states={states} openedId={focus?.id} />}</Card>
           )}

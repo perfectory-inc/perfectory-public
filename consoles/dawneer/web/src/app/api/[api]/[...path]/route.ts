@@ -12,7 +12,9 @@ const BODY_LIMIT = 64 * 1024;
 const PHOTO_LIMIT = 10 * 1024 * 1024;
 const PHOTO_WITHIN_MS = 60_000;
 const PHOTO = /^staff\/conversations\/[^/]+\/photos$/;
-const PASSED_IN = ["content-type", "if-match", "idempotency-key"];
+const PASSED_IN = ["content-type", "if-match", "if-none-match", "idempotency-key"];
+/** How long an answer may be kept, and by what it is asked again, is its service's to say. One that says nothing is not kept. */
+const PASSED_OUT = ["content-type", "cache-control", "etag"];
 
 /** After these a person is signed out of every browser. Roles need no such thing: each request goes by what they are now. */
 const ENDS_SESSIONS = /^staff-accounts\/(\d+)\/(deactivate|password-link)$/;
@@ -43,9 +45,9 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
   const { method, nextUrl } = request;
   const { api } = await params;
   const cookie = request.cookies.get(staff().cookieName)?.value;
-  const session = await staff().read(cookie);
-  if (!session) return CLOSED["signed-out"]();
-  if (method !== "GET" && !staff().isOwnWrite(request, session))
+  let opened = await staff().open(cookie);
+  if (opened.state !== "open") return CLOSED[opened.state]();
+  if (method !== "GET" && !staff().isOwnWrite(request, opened.session))
     return refuse(403, "이 화면에서 보낸 것이 아닙니다. 새로 고친 뒤 다시 하세요.");
   // The path as it was sent: a decoded one could name another route than the list was asked about.
   const path = nextUrl.pathname.slice(`/api/${api}/`.length);
@@ -74,8 +76,6 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
     }
   };
 
-  let opened = await staff().open(cookie);
-  if (opened.state !== "open") return CLOSED[opened.state]();
   try {
     let answer = await ask(opened.session.accessToken);
     if (answer.status === 401) {
@@ -89,10 +89,12 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
     const person = api === "identity" && answer.ok && ENDS_SESSIONS.exec(path)?.[1];
     if (person) await staff().endAll(person);
     const headers = new Headers({ "cache-control": "no-store" });
-    const type = answer.headers.get("content-type");
-    if (type) headers.set("content-type", type);
+    for (const name of PASSED_OUT) {
+      const value = answer.headers.get(name);
+      if (value) headers.set(name, value);
+    }
     // Squeezed, news would wait for more of it.
-    if (type?.startsWith("text/event-stream")) headers.set("cache-control", "no-store, no-transform");
+    if (headers.get("content-type")?.startsWith("text/event-stream")) headers.set("cache-control", "no-store, no-transform");
     return new Response(answer.body, { status: answer.status, headers });
   } catch (error) {
     if (!request.signal.aborted) console.warn(`[relay] ${method} ${api} was not answered:`, error);
