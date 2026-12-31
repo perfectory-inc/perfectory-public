@@ -7,10 +7,6 @@ use crate::{parse_command, Command, KindVersions, Table};
 fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
     for (name, command) in [
         ("build-place-id-versions", Command::BuildPlaceIdVersions),
-        (
-            "build-unit-official-price-versions",
-            Command::BuildUnitOfficialPriceVersions,
-        ),
         ("export-scoring-pairs", Command::ExportScoringPairs),
         ("run-tile-step", Command::RunTileStep),
         ("run-map-edit-fold", Command::RunMapEditFold),

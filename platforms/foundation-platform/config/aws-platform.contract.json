@@ -558,7 +558,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_real_transaction_versions_build", "gold_place_id_versions_build", "gold_search_name_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "parcel_boundaries_silver", "parcel_places_sync", "parcel_registry", "search_name_index_sync", "serving_edition_switch", "silver_unit_official_price_versions_build"],
+      "ledgerless_lanes": ["complex_document_facts", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_real_transaction_versions_build", "gold_place_id_versions_build", "gold_search_name_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "parcel_boundaries_silver", "parcel_places_sync", "parcel_registry", "search_name_index_sync", "serving_edition_switch"],
       "reason": "What every lane's run at once holds of the database: each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run holds maintenance_connections (its Spark task talks to the catalog, not to this database). max_concurrent_runs in orchestration/deploy/dagster.yaml stays where the worst case of that many runs (the costliest lanes' runs, the maintenance among them) fits within database.max_connections beside database.reserved_connections and every other client at its most (database.connection_budget; orchestration/tests/test_dagster_aws_connection_budget.py holds it). It is 8, below what fits: 8 lanes at the same moment is what the catalog's authorizer was measured to answer at its size (lakekeeper-prod contract authz.reason), and the most runs seen at once in production were 6 (2026-12-10, 12-16), when this database's CPU averaged 25-31 % of a 20 % baseline. A further run waits in the queue."
     },
     "reason": "Owner approval 2026-11-25: Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest, given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -907,13 +907,12 @@
     "size": "xlarge",
     "task": {"cpu": 2048, "memory": 8192},
     "stays": [
-      "silver.building_register_exclusive_unit", "silver.building_register_exclusive_unit__current", "silver.court_auction_appraisal_report_fetch_attempt",
+      "silver.court_auction_appraisal_report_fetch_attempt",
       "silver.court_auction_appraisal_report_fetch_attempt__current", "silver.court_auction_case_document_fetch_attempt",
       "silver.court_auction_case_document_fetch_attempt__current", "silver.court_auction_dividend_property",
       "silver.court_auction_dividend_property__current", "silver.court_auction_item_detail",
       "silver.court_auction_item_detail__current", "silver.court_auction_sale_specification_fetch_attempt",
-      "silver.court_auction_sale_specification_fetch_attempt__current", "silver.unit_official_price",
-      "silver.unit_official_price__current"
+      "silver.court_auction_sale_specification_fetch_attempt__current"
     ],
     "reason": "The tables' one move to AWS Glue's catalog, by hand (orchestration/foundation_dagster/table_move.py), gone with this block once the lanes are switched. `stays` names what is not copied: the tables a land's documents are no longer made from, and those nothing reads. Its role, under the run path, reads the client of checks.catalog_principal, which writes nothing, and writes the tables at AWS Glue (infra/aws/table-move.tf). size is a collect size class; task is the Spark task of the reshape, the maintenance's (lakehouse-maintenance.contract.json aws.run), which prices a run."
   },
@@ -1327,21 +1326,6 @@
             "description": "No edit of either unit became stale in this run: an edit whose source state moved is served as the official polygon, so staff redraw it from gold.map_edit_stale. A failure reaches the alarm channel once through the shared check route (alerts.py)."
           }
         }
-      },
-      "silver_unit_official_price_versions_build": {
-        "$comment": "The unit prices: each vintage the apartment prices record and this table does not, composed in DuckDB with the exclusive units as they stood at it and compared into silver.unit_official_price, oldest first. It replaced the Spark join and the one-time migration; the readers (the building panel, the unit price panel) read the contract's current rows.",
-        "role": "silver-unit-official-price",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-unit-official-price-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
       },
       "gold_administrative_boundary_versions_build": {
         "role": "gold-administrative-boundary-versions",
@@ -1994,20 +1978,6 @@
         "secrets": [],
         "environment": {
           "LANE": "building-register-apartment-price"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
-      "silver_refresh_building_register_exclusive_unit": {
-        "role": "silver-building-register-exclusive-unit",
-        "command": "run-silver-refresh",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "building-register-exclusive-unit"
         },
         "work_dirs": [
           "DUCKDB_ROOT"
