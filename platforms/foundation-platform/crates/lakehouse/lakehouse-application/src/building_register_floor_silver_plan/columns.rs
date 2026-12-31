@@ -4,6 +4,7 @@ pub(super) fn building_register_floor_transport_columns() -> Vec<String> {
     [
         "floor_row_id",
         "mgm_bldrgst_pk",
+        "pnu",
         "floor_type_code_raw",
         "floor_type_name_raw",
         "floor_number_raw",

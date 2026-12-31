@@ -16,6 +16,11 @@ pub(super) const SILVER_BUILDING_REGISTER_FLOORS_COLUMNS: &[LakehouseColumn] = &
         required: true,
     },
     LakehouseColumn {
+        name: "pnu",
+        logical_type: "string",
+        required: false,
+    },
+    LakehouseColumn {
         name: "floor_type_code_raw",
         logical_type: "string",
         required: false,
