@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use service_shell::{commit, Caller, Json, Path, Problem, Query, Staff};
 use sqlx::{FromRow, PgExecutor, PgPool};
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 use crate::{audit, contract, erasure::s3_at, refusal::Reason, Answer, AppState};
 
@@ -26,6 +27,8 @@ const PAGE: usize = 30;
 const HEAD_BYTES: u64 = 64 * 1024;
 /// The text shown of a mail, in characters.
 const MAX_TEXT: usize = 200_000;
+/// What stands before a place's id in a subject: the contract's `x-member.inquiry_mail.of_place`, as a test holds it.
+const OF_PLACE: &str = "장소 번호";
 /// The object SES writes to a rule's prefix when the rule is made; it is no mail.
 const SETUP_OBJECT: &str = "AMAZON_SES_SETUP_NOTIFICATION";
 
@@ -231,6 +234,13 @@ fn verdicts(message: Option<&Message<'_>>) -> (bool, bool) {
     )
 }
 
+/// The place whose values a mail says are wrong: the id after the contract's words (`x-member.inquiry_mail.of_place`) in
+/// its subject, as the product's screen begins such a mail.
+fn place_of(subject: &str) -> Option<Uuid> {
+    let (_, after) = subject.split_once(OF_PLACE)?;
+    after.trim_start().get(..36)?.parse().ok()
+}
+
 /// The mail `id` as the list shows it (`StaffInquiry` without its text), `ended` when staff are done with it. One of more
 /// than `most` bytes is not opened.
 fn listed(
@@ -243,6 +253,7 @@ fn listed(
     let from = message
         .and_then(Message::from)
         .and_then(|from| from.first());
+    let subject = message.and_then(|message| message.subject());
     let (spam, virus) = verdicts(message);
     let blocked = if virus {
         Some("virus")
@@ -255,7 +266,7 @@ fn listed(
         "inquiry_id": id, "received_at": mail.at, "size_bytes": mail.size, "spam": spam, "blocked": blocked,
         "from_name": from.and_then(|from| from.name()),
         "from_address": from.and_then(|from| from.address()),
-        "subject": message.and_then(|message| message.subject()),
+        "subject": subject, "place_id": subject.and_then(place_of),
         "done_at": ended.map(|ended| ended.recorded_at),
         "done_by_staff_id": ended.map(|ended| &ended.staff_id),
     })
@@ -577,6 +588,23 @@ mod tests {
             opened("m", &mail(b"\r\nhi\r\n", 9), None, 9)["blocked"],
             "virus"
         );
+    }
+
+    #[test]
+    fn a_subject_names_the_place_whose_values_are_wrong() -> anyhow::Result<()> {
+        assert_eq!(
+            crate::schema()?["x-member"]["inquiry_mail"]["of_place"],
+            OF_PLACE
+        );
+        let place = "00000000-0000-4000-8000-000000000001";
+        let named = |subject: String| place_of(&subject).map(|id| id.to_string());
+        assert_eq!(
+            named(format!("Re: 가상동 603 정보가 달라요 ({OF_PLACE} {place})")).as_deref(),
+            Some(place)
+        );
+        assert_eq!(named(format!("내려간 매물 문의 ({place})")), None);
+        assert_eq!(named(format!("{OF_PLACE} 가나다라")), None);
+        Ok(())
     }
 
     #[test]

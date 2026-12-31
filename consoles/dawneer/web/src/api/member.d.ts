@@ -5085,6 +5085,11 @@ export interface components {
             /** @description 메일 id (SES 가 붙인 것). */
             inquiry_id: string;
             /**
+             * Format: uuid
+             * @description 값이 틀렸다고 알린 땅의 장소 번호: 제목에 적힌 「장소 번호 <번호>」. 그런 문의가 아니면 null.
+             */
+            place_id: string | null;
+            /**
              * Format: date-time
              * @description 받은 때.
              */
@@ -5118,6 +5123,11 @@ export interface components {
             from_name: string | null;
             /** @description 메일 id (SES 가 붙인 것). */
             inquiry_id: string;
+            /**
+             * Format: uuid
+             * @description 값이 틀렸다고 알린 땅의 장소 번호: 제목에 적힌 「장소 번호 <번호>」. 그런 문의가 아니면 null.
+             */
+            place_id: string | null;
             /**
              * Format: date-time
              * @description 받은 때.
