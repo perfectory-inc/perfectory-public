@@ -51,7 +51,10 @@ class TheApiEdge(unittest.TestCase):
     def test_no_other_door_takes_a_path_the_edge_answers(self) -> None:
         # CloudFront asks the first door whose pattern takes the address, and the edge's is the one asked last.
         front = json.loads((PLATFORM / "config" / "cdn-front-door.contract.json").read_text(encoding="utf-8"))
-        taken = {pattern: name for name, door in front["doors"].items() if door["front"] == "api" for pattern in door["paths"]}
+        # A door on the edge's own origin asks the edge too, and only keeps the answers.
+        edge = front["doors"][front["fronts"]["api"]["default_door"]]["origin_hostname"]
+        taken = {pattern: name for name, door in front["doors"].items()
+                 if door["front"] == "api" and door["origin_hostname"] != edge for pattern in door["paths"]}
         for document in CONTRACT["api_edge"]["apis"].values():
             for route in json.loads((PLATFORM / document).read_text(encoding="utf-8"))["paths"]:
                 path = re.sub(r"\{[^}]+\}", "one", route)
