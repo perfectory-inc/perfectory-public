@@ -1,7 +1,9 @@
-"""Every bucket of the platform refuses a request without TLS (infra/aws-ci-root tls-only.tf)."""
+"""Every bucket of the platform refuses a request without TLS (infra/aws-ci-root tls-only.tf), and one that keeps old
+versions says for how long."""
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -10,6 +12,7 @@ import aws_stack
 from aws_stack import BASE, STACK, body, contract, statements
 
 ROOT_STACK = Path(STACK).parent / "aws-ci-root"
+LEDGER = json.loads((Path(STACK).parents[1] / "config" / "privacy-retention.contract.json").read_text(encoding="utf-8"))["ledger"]
 # The buckets whose own policy says it, and that policy's document.
 OWN_POLICY = {
     contract()["state"]["bucket"]: ("data.aws_iam_policy_document.state", BASE),
@@ -51,6 +54,23 @@ class TlsOnly(unittest.TestCase):
         self.assertEqual(read["condition"], [{"test": "ArnLike", "variable": "aws:SourceArn", "values": ["arn:aws:cloudfront::${local.account}:distribution/*"]}])
         block = body("aws_s3_bucket_public_access_block.kept_static", ROOT_STACK)
         self.assertEqual({value for key, value in block.items() if key != "bucket"}, {True})
+
+    def test_a_bucket_that_keeps_old_versions_ends_them(self) -> None:
+        # Without a deadline a deleted file stays, unseen and paid for.
+        versioned = {(name, directory) for directory in (BASE, STACK, ROOT_STACK)
+                     for name in aws_stack.stack(directory)["resource"].get("aws_s3_bucket_versioning", {})}
+        self.assertTrue(versioned)
+        for name, directory in versioned:
+            bucket = value(body(f"aws_s3_bucket.{name}", directory)["bucket"], directory)
+            if LEDGER["days"] is None and bucket == value(f"local.contract.{LEDGER['bucket_from']}", directory):
+                continue  # Kept for good: test_privacy_retention refuses it any rule.
+            with self.subTest(bucket=name):
+                rules = aws_stack.stack(directory)["resource"]["aws_s3_bucket_lifecycle_configuration"][name]["rule"]
+                whole = [rule for rule in rules if rule["status"] == "Enabled" and rule["filter"] == [{}]]
+                self.assertTrue(any("noncurrent_version_expiration" in rule for rule in whole))
+                self.assertTrue(any("abort_incomplete_multipart_upload" in rule for rule in whole))
+                # The states' few keys are written again and again, so a delete's mark is soon an old version itself.
+                self.assertTrue(name == "state" or any("expiration" in rule for rule in whole))
 
 
 if __name__ == "__main__":
