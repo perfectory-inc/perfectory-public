@@ -4,7 +4,8 @@ import { toast } from "@perfectory/ui";
 import { shrink, withoutHeic } from "@perfectory/ui/photo";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
-import { refusalDetail } from "@/lib/api/refusal";
+import { notDone } from "@/lib/api/not-done";
+import { detailOf } from "@/lib/api/refusal";
 import { uploadPhoto } from "@/lib/listings/photos";
 import type { Writing } from "./writing";
 
@@ -44,7 +45,6 @@ export function useUploads({ draft, change, uploading }: Writing): Uploads {
   /** 여는 줄은 올리는 줄을 기다리지 않아요: 열리지 않는 사진은 앞 사진이 올라가는 동안에 말해요. */
   const opening = useRef<Promise<unknown>>(Promise.resolve());
   const sending = useRef(Promise.resolve());
-  const say = (text: string) => toast(text, { done: false });
   const done = (id: string) => {
     setWaiting((now) => now.filter((photo) => photo.id !== id));
     uploading((now) => now - 1);
@@ -55,7 +55,7 @@ export function useUploads({ draft, change, uploading }: Writing): Uploads {
       const { src } = opened;
       setWaiting((now) => now.map((photo) => (photo.id === id ? { id, src } : photo)));
     } else {
-      say(common("notPhoto", { name: picked.name }));
+      toast(common("notPhoto", { name: picked.name }), { done: false });
       done(id);
     }
     return opened;
@@ -69,7 +69,9 @@ export function useUploads({ draft, change, uploading }: Writing): Uploads {
           : { ...now, photos: [...now.photos, { key, src }] },
       );
     } catch (error) {
-      say(t("failedOf", { name, why: refusalDetail(error, t("failed")) }));
+      const words = (why: string) => t("failedOf", { name, why });
+      const why = detailOf(error);
+      toast(notDone(error, words(t("failed")), why && words(why)), { done: false });
     }
     done(id);
   };

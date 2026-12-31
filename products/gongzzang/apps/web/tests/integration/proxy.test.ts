@@ -55,6 +55,17 @@ describe("proxy", () => {
     expect(res.headers.get(`x-middleware-request-${HERE_HEADER}`)).toBe("/listings?p=listing.l1");
   });
 
+  it("answers with the edge's number for the request, whatever number the browser says", async () => {
+    const numbered = async (headers: Record<string, string>) => {
+      const address = "http://localhost:3000/api/auth/withdraw";
+      const res = await proxy(new NextRequest(address, { method: "POST", headers }));
+      return res.headers.get("x-request-id");
+    };
+    const made = { "x-request-id": "made-up" };
+    expect(await numbered({ ...made, "cf-ray": "8f1c2ab-ICN" })).toBe("8f1c2ab-ICN");
+    expect(await numbered(made)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   it.each(["/invite/K7QM2XRD", "/identity-return?web_transaction_id=a"])(
     "opens %s to one who is not signed in",
     async (path) => {

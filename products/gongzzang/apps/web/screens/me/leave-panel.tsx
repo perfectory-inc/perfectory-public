@@ -7,6 +7,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { leave } from "@/lib/auth/account";
 import { returnDaysOf } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
@@ -50,7 +51,7 @@ export function LeavePanel(): React.ReactElement {
                 <Stack gap="8">
                   {leaving.isError && (
                     <Text as="p" typography="body-small" color="danger" role="alert">
-                      {t("failed")}
+                      {notDone(leaving.error, t("failed"))}
                     </Text>
                   )}
                   <Button

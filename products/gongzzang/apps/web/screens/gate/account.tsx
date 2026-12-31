@@ -12,7 +12,7 @@ import { findAccount, setSignIn, startAccountIdentity } from "@/lib/auth/account
 import { chosenOf } from "@/lib/data/membership";
 import { usePostPage } from "@/lib/http/post-page";
 import { identityToken, verifyIdentity } from "@/lib/members/identity";
-import { useRefusal } from "@/lib/members/use-refusal";
+import { useWhy } from "@/lib/members/use-refusal";
 import { API, ROUTES } from "@/lib/routes";
 import { Inquiry } from "../inquiry";
 import { Agree } from "./agree";
@@ -112,7 +112,7 @@ function SignInFields({
   readonly onExpired: (error: unknown) => void;
 }): React.ReactElement {
   const t = useTranslations("gate.account");
-  const refusal = useRefusal();
+  const why = useWhy();
   const { sending, post } = usePostPage();
   const [email, setEmail] = useState(account.email ?? "");
   const [password, setPassword] = useState("");
@@ -122,11 +122,10 @@ function SignInFields({
       if (codeOf(error) === "identity_refused") onExpired(error);
     },
   });
-  const [field] = /^(password|email)_/.exec(codeOf(set.error)) ?? [];
-  const errors = useMemo(
-    () => (field ? { [field.slice(0, -1)]: refusal(set.error, "") } : undefined),
-    [field, set.error, refusal],
-  );
+  // 한 칸을 두고 거절한 말은 그 칸 밑에 보여요.
+  const said = why(set.error);
+  const field = said && /^(password|email)_/.exec(codeOf(set.error))?.[1];
+  const errors = useMemo(() => (field ? { [field]: said } : undefined), [field, said]);
   const taken = codeOf(set.error) === "email_taken";
   const logIn = () => post(API.auth.login, { returnTo });
 

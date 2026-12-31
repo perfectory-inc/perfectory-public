@@ -1,0 +1,32 @@
+# A Gongzzang screen that says something was not done says it with the error: notDone, refusalDetail or useRefusal.
+#
+# Prevents: a member who can only write "it does not save". The error holds the number our logs have the request under;
+# a sentence written without looking at the error leaves it out, and nobody can find what went wrong.
+rules:
+  - id: gongzzang-failures-give-their-number
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      This says that something was not done without the number to ask us about it. Take the error and say it with
+      `notDone(error, words)` (@/lib/api/not-done), or with `useRefusal` or `refusalDetail` when the service says why.
+    paths:
+      include:
+        - /products/gongzzang/apps/web/screens/**
+        - /products/gongzzang/apps/web/features/**
+        - /tools/semgrep/rules/gongzzang-failures-give-their-number.tsx
+      exclude:
+        - "*.test.ts"
+        - "*.test.tsx"
+    pattern-either:
+      - pattern: "({..., onError: () => <... toast(...) ...>, ...})"
+      - pattern: "({..., onError: () => { ... toast(...); ... }, ...})"
+      - patterns:
+          - pattern-either:
+              - pattern: $SENT.isError && $SAID
+              - pattern: "$SENT.isError ? $SAID : $ELSE"
+          - pattern-not: $SENT.isError && <... $SENT.error ...>
+          - pattern-not: "$SENT.isError ? <... $SENT.error ...> : $ELSE"
+      # What the browser itself did not do, a copy or a share, has no request behind it.
+      - patterns:
+          - pattern: $SENT.catch(() => <... toast(...) ...>)
+          - pattern-not: "navigator.$A.$B(...).then(...).catch(...)"

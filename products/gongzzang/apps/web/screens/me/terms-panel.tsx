@@ -18,6 +18,7 @@ import { useRead } from "@perfectory/ui/read";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { answerTerms, type MyTerms, myTermsOptions } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
 import { ReadSections } from "../frame/read-panel";
@@ -112,7 +113,7 @@ function Free({
       />
       {answer.isError && (
         <Text as="p" typography="body-small" color="danger" role="alert">
-          {t("saveFailed")}
+          {notDone(answer.error, t("saveFailed"))}
         </Text>
       )}
       <TextButton size="caption" color="neutral" underline onPress={() => onRead(version)}>

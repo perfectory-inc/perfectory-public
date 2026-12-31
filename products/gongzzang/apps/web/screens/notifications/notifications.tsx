@@ -18,6 +18,7 @@ import { useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { notDone } from "@/lib/api/not-done";
 import { useReadNotifications } from "@/lib/data/notifications";
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
@@ -48,7 +49,9 @@ function NotificationsPanel() {
   const news = useRead(notificationsOptions({ query: { limit: MOST } }));
   const read = useReadNotifications();
   const readAll = () =>
-    read.mutate(null, { onError: () => toast(t("readFailed"), { done: false }) });
+    read.mutate(null, {
+      onError: (error) => toast(notDone(error, t("readFailed")), { done: false }),
+    });
   const now = Date.now();
   const { fresh, ...cards } = news.match<{
     fresh: boolean;

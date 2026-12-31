@@ -19,6 +19,7 @@ import {
 import { mayUnsend, TALK_LIMITS } from "@perfectory/ui/talk";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { refusalOf } from "@/lib/api/refusal";
 import { useReport, useUnsay } from "@/lib/data/talks";
 import { wordOf } from "@/lib/i18n/word-of";
@@ -43,7 +44,8 @@ export function useActs(talk: Conversation, block: Block) {
   const unsay = useUnsay(talk.conversation_id);
   const failed = (error: unknown, of: "unsay" | "report") => {
     const why = `${of}.refused.${refusalOf(error).code}`;
-    toast(wordOf(t, why, { hours: TALK_LIMITS.unsendHours }) ?? t(`${of}.failed`), { done: false });
+    const known = wordOf(t, why, { hours: TALK_LIMITS.unsendHours });
+    toast(notDone(error, t(`${of}.failed`), known), { done: false });
   };
 
   const actsOf = (said: ConversationMessage): NonNullable<ChatBubble["acts"]> => {

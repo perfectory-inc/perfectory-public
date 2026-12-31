@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
+import { REQUEST_ID } from "@perfectory/web-session/request-id";
 import { type NextRequest, NextResponse } from "next/server";
 import { readDataOrigins } from "@/lib/browser-data-origins";
 import { env } from "@/lib/env";
 import { clientAddress } from "@/lib/http/client-address";
 import { problem } from "@/lib/http/problem";
 import { tStatic } from "@/lib/i18n/static";
+import { numberOf } from "@/lib/platform/request-number";
 import { checkRate } from "@/lib/ratelimit";
 import { API, AUTH_PATH_PREFIX, INVITE_PATH_PREFIX, ROUTES } from "@/lib/routes";
 import { members } from "@/lib/session/members";
@@ -161,6 +163,8 @@ function buildCspHeader(nonce: string): string {
 function nextWithSecurityHeaders(reqHeaders: Headers, cspHeader: string): NextResponse {
   const res = NextResponse.next({ request: { headers: reqHeaders } });
   res.headers.set("Content-Security-Policy", cspHeader);
+  // What a screen gives for a step of signing in or out that failed (lib/api/not-done.tsx).
+  res.headers.set(REQUEST_ID, numberOf(reqHeaders));
   return res;
 }
 

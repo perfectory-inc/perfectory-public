@@ -27,7 +27,7 @@ export type ConfirmDialogProps = {
   danger?: boolean;
   loading?: boolean;
   /** 실패한 까닭. 창은 열린 채로 있는다. */
-  error?: string | undefined;
+  error?: ReactNode;
 };
 
 /** 되돌릴 수 없거나 밖으로 나가는 일 앞에서 한 번 묻는다. */

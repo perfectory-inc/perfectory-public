@@ -8,6 +8,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { answerTerms, chosenOf, type ReturnDays } from "@/lib/data/membership";
 import { Agree } from "./agree";
 import { Leave } from "./leave";
@@ -41,7 +42,7 @@ export function Renew({
       {answer.isError && (
         <div role="alert">
           <Alert color="red" icon="warning">
-            {t("failed")}
+            {notDone(answer.error, t("failed"))}
           </Alert>
         </div>
       )}

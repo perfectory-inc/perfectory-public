@@ -17,6 +17,7 @@ import { useRead } from "@perfectory/ui/read";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { usePostPage } from "@/lib/http/post-page";
 import { listingQuery } from "@/lib/listings/platform";
@@ -140,7 +141,7 @@ function Tell({
         note={
           send.isError && (
             <Alert color="red" icon="warning" title={t("failed")}>
-              {t("failedWhat")}
+              {notDone(send.error, t("failedWhat"))}
             </Alert>
           )
         }

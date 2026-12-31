@@ -20,6 +20,7 @@ import { usePages, useRead } from "@perfectory/ui/read";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { useSavedReplies } from "@/lib/data/saved-replies";
 import { type MyListing, type MyListingsScope, myListingsQuery } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
@@ -172,7 +173,7 @@ function Had({ texts, save, onPick, onWrite }: Saved & Picking) {
       </Stack>
       {save.isError && (
         <Alert color="red" icon="warning">
-          {t("failed")}
+          {notDone(save.error, t("failed"))}
         </Alert>
       )}
       {texts.length < TALK_LIMITS.replies ? (
@@ -221,7 +222,7 @@ function One({ texts, save, at, onDone }: Saved & Writing) {
         />
         {save.isError && (
           <Alert color="red" icon="warning">
-            {t("failed")}
+            {notDone(save.error, t("failed"))}
           </Alert>
         )}
         <Button block size="l" type="submit" loading={save.isPending}>

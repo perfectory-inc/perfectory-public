@@ -8,7 +8,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { refusalDetail } from "@/lib/api/refusal";
+import { refusalDetail } from "@/lib/api/not-done";
 import { fits, usePropose } from "@/lib/data/leads";
 import { type MyListing, myListingsQuery } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";

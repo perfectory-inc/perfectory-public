@@ -19,6 +19,7 @@ import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { refusalOf } from "@/lib/api/refusal";
 import { useAside } from "@/lib/aside";
 import { talkOfQuery } from "@/lib/data/talks";
@@ -189,7 +190,7 @@ function NotStarted({ of: error }: { readonly of: unknown }) {
   if (!why) {
     return (
       <Alert color="red" icon="warning" title={t("failed")}>
-        {t("failedWhat")}
+        {notDone(error, t("failedWhat"))}
       </Alert>
     );
   }

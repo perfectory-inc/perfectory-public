@@ -3,6 +3,8 @@
  * `/v1/sign-in/<step>` 을 웹의 비밀로 불러요. server-only (BFF).
  */
 
+import { headers } from "next/headers";
+import { numberOf } from "@/lib/platform/request-number";
 import { SERVICE_ORIGIN, sendAsWeb } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
 
@@ -39,8 +41,9 @@ export async function signInStep(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-  }).catch((err: unknown) => {
-    console.error("[auth/sign-in] the member service did not answer:", err);
+  }).catch(async (err: unknown) => {
+    const number = numberOf(await headers());
+    console.error("[auth/sign-in] %s the member service did not answer:", number, err);
     return new Response(null, { status: 502 });
   });
   const json = (await res.json().catch(() => ({}))) as SignInAnswer["body"];

@@ -26,6 +26,7 @@ import { useRead } from "@perfectory/ui/read";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { Activity, type ReactNode, useRef, useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { refusalOf } from "@/lib/api/refusal";
 import { photoOf } from "@/lib/data/talk-photos";
 import { type Line, type Turn, talkQuery, useSaid, useTurn } from "@/lib/data/talks";
@@ -250,7 +251,7 @@ function useFind(reach: ReturnType<typeof useSaid>["reach"], lines: readonly Lin
           setNumber(number);
           setFinding(false);
         },
-        onError: () => toast(t("failed"), { done: false }),
+        onError: (error) => toast(notDone(error, t("failed")), { done: false }),
       }),
   };
 }
@@ -298,7 +299,7 @@ function useTurning(talk: Conversation, state: Conversation["state"], mine: bool
   const act = (to: Turn) =>
     turn.mutate(to, {
       onSuccess: () => toast(t(`did.${to}`)),
-      onError: () => toast(t("turnFailed"), { done: false }),
+      onError: (error) => toast(notDone(error, t("turnFailed")), { done: false }),
       onSettled: () => setAsking(false),
     });
   // 의뢰의 담당자는 차단하지 않고, 의뢰를 그만둬요.

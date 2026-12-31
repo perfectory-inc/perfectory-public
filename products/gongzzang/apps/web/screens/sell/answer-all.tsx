@@ -21,7 +21,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { refusalDetail } from "@/lib/api/refusal";
+import { refusalDetail } from "@/lib/api/not-done";
 import { type MyListing, rereadListings } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { ReadPanel } from "../frame/read-panel";

@@ -10,7 +10,7 @@ export function refusalOf(error: unknown): Readonly<Record<string, unknown>> {
   return typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
 }
 
-function statusOf(error: unknown): number | undefined {
+export function statusOf(error: unknown): number | undefined {
   if (error instanceof PlatformError) return error.status;
   return isHTTPError(error) ? error.response.status : undefined;
 }
@@ -35,11 +35,12 @@ export class PaperRefused extends Error {
 }
 
 /**
- * Why the platform's listing service refused, in the words it says to a person; `fallback` when it was not that, or when
- * the service itself failed (`internal`): it then says only that it did, and `fallback` says what to do.
+ * Why the platform's listing service refused, in the words it says to a person; none when it was not that, or when the
+ * service itself failed (`internal`): it then says only that it did, and not what to do.
  */
-export function refusalDetail(error: unknown, fallback: string): string {
+export function detailOf(error: unknown): string | undefined {
   const { code, detail } = refusalOf(error);
-  if (typeof code !== "string" || code === "internal") return fallback;
-  return typeof detail === "string" ? detail : fallback;
+  return typeof code === "string" && code !== "internal" && typeof detail === "string"
+    ? detail
+    : undefined;
 }

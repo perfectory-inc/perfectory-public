@@ -21,6 +21,7 @@ import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { notDone } from "@/lib/api/not-done";
 import { useAside } from "@/lib/aside";
 import { signOutEverywhere } from "@/lib/auth/account";
 import { useLogOut } from "@/lib/auth/log-out";
@@ -183,7 +184,7 @@ function Ways(): React.ReactElement {
         cancel={t("ask.close")}
         onConfirm={() => everywhere.mutate()}
         loading={everywhere.isPending || everywhere.isSuccess}
-        error={everywhere.isError ? t("ask.failed") : undefined}
+        error={everywhere.isError && notDone(everywhere.error, t("ask.failed"))}
       />
     </Stack>
   );

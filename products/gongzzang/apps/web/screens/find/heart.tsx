@@ -3,6 +3,7 @@
 
 import { IconButton, toast } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
+import { notDone } from "@/lib/api/not-done";
 import { useInterest } from "@/lib/data/interests";
 import { usePostPage } from "@/lib/http/post-page";
 import { API } from "@/lib/routes";
@@ -43,7 +44,7 @@ export function Heart({
   const turn = (on: boolean) =>
     toggle.mutate(!on, {
       onSuccess: () => toast(t(on ? "removed" : "kept")),
-      onError: () => toast(t("failed"), { done: false }),
+      onError: (error) => toast(notDone(error, t("failed")), { done: false }),
     });
   const heart = (on: boolean, onPress: () => void): Shown => ({
     icon: "heart",
