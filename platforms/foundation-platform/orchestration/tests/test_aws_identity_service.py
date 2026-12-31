@@ -317,9 +317,13 @@ class IdentityOnAws(unittest.TestCase):
                     for host in re.findall(r'(?:_URL: &str = |endpoint: format!\()"https://([a-z0-9.-]+)', path.read_text(encoding="utf-8"))}
         for path, hosts in ((f"{services}/foundation-member-api", {login} | named("foundation-member-api")),
                             (f"{services}/foundation-listing-api", {login, edge} | named("foundation-listing-api")),
+                            (f"{services}/foundation-api", {login, edge}),
                             ("products/gongzzang/apps/web", {login, edge})):
             outside = [called for called in json.loads(read(f"{path}/service.json"))["calls"] if "." in called]
             self.assertEqual(sorted(outside), sorted(hosts), path)
+        # The staff service's edits go where the public edge is (staff.tf staff_map_edit_url).
+        gateway = json.loads(read("platforms/foundation-platform/config/r2-connections.contract.json"))["map_edit_gateway"]
+        self.assertEqual(gateway["public_hostname"], edge)
 
     def test_a_caller_shows_the_member_api_the_role_it_runs_as(self) -> None:
         # The role may ask AWS for a token for the member API alone, for as long as the callers ask (role_token.rs,

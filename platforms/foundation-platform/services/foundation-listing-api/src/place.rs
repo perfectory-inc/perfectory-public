@@ -20,7 +20,7 @@ use std::{
 use anyhow::Context as _;
 use foundation_shared_kernel::pnu::is_pnu;
 use futures_util::future::join_all;
-use reqwest::{header::LOCATION, redirect::Policy, StatusCode};
+use reqwest::{header::LOCATION, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -137,8 +137,7 @@ impl Places {
         };
         Ok(Self {
             // The lookup answers 303 with the place in Location: read, not followed.
-            client: reqwest::Client::builder()
-                .redirect(Policy::none())
+            client: service_shell::outward(crate::SERVICE)?
                 .timeout(IN_BACKGROUND)
                 .user_agent("perfectory-listing-api")
                 .build()

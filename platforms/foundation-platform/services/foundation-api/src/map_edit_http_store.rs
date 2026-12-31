@@ -42,10 +42,9 @@ impl HttpMapEditStore {
             "{} must be at least {MIN_WRITE_TOKEN_LENGTH} characters",
             names::MAP_EDIT_WRITE_TOKEN
         );
-        let client = Client::builder()
+        let client = service_shell::outward(crate::SERVICE)?
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
             .build()?;
         Ok(Self {
             client,

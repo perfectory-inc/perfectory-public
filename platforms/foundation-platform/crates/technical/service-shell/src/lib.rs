@@ -2,7 +2,7 @@
 //!
 //! A service writes its routes, each with the [`Door`] its callers come through, and its handlers; the rest is here
 //! once: who the caller is ([`access`]), the one error every refusal is ([`problem`]), one log line a request
-//! ([`request`]), the one door to the audit log ([`audit`]), the limits and the start ([`run`]). A route without a door,
+//! ([`request`]), the one door to the audit log ([`audit`]), the one way out ([`outward`]), the limits and the start ([`run`]). A route without a door,
 //! and a handler that takes a caller its door does not let in, do not compile.
 //!
 //! ```compile_fail
@@ -32,6 +32,7 @@
 pub mod access;
 pub mod api;
 pub mod audit;
+pub mod outward;
 pub mod page;
 pub mod problem;
 pub mod request;
@@ -43,6 +44,7 @@ pub use access::{
     Services, SignedIn, Staff, Standing, Tokens,
 };
 pub use api::{Api, At, Behind};
+pub use outward::outward;
 pub use page::{Page, PageQuery};
 pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
 pub use request::RequestId;
