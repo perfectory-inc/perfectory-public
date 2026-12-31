@@ -1,5 +1,5 @@
+import { type MediaStore, mediaFileSrc, type StoredFile } from "@perfectory/ui/photo-src";
 import { env } from "@/lib/public-env";
-import { type MediaStore, mediaFileSrc, type StoredFile } from "./photo-src";
 
 /**
  * The catalog edge serves each onbid media object content-addressed by its sha256,

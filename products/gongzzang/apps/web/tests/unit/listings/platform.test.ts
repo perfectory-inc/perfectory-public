@@ -1,8 +1,9 @@
 // @vitest-environment node
+
+import { storedPhoto } from "@perfectory/ui/photo-src";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyFiltersPatch, DEFAULT_LISTING_FILTERS, toCql2 } from "@/lib/listings/filters";
 import { listingTilesUrl } from "@/lib/listings/platform";
-import { storedPhoto } from "@/lib/media/photo-src";
 
 const FILTERED = applyFiltersPatch(DEFAULT_LISTING_FILTERS, { deal_type: ["sale"] });
 const signedIn = vi.hoisted(() => vi.fn(() => false));
