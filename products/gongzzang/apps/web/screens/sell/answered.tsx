@@ -141,7 +141,7 @@ function usePrice({ deal_type, ...answers }: Answers): string {
     return words("card.leasePrice", { deposit: first.price, rent: second.price });
   }
   return said
-    .map(({ field, won, price }) => `${words(`filter.${field}`)} ${won === 0 ? t("free") : price}`)
+    .map(({ field, won, price }) => `${words(`fields.${field}`)} ${won === 0 ? t("free") : price}`)
     .join(" · ");
 }
 

@@ -1,5 +1,5 @@
 {
-  "$comment": "The one definition of a listing's fields. A JSON Schema 2020-12 document: generated/openapi/listing.v1.json publishes it as components.schemas.Listing with every x- key left out, the service checks every member's write with it, and the listing filters are generated from the properties that carry x-listing.filter and from x-listing.computed. x-listing.filter makes a property a filter of the list and the map (op: in | range | eq; a range's slider: scale linear | log, min, max, steps, unit, or its stops; the slider's ends mean unbounded): GET /v1/listings/queryables publishes them with the place attributes of config/filter-catalog.contract.json's places section (a name is a listing filter or a place attribute, never both) and a CQL2 filter may name no other property, and the web's filter bar is drawn from them (scripts/catalog/declared_definitions.py LISTING_FILTERS: in -> chips over the values, range -> one slider, eq over values -> one select). x-listing.set_by names who sets a property when it is not the lister: service. A field is absent when nothing is said of it, never null. A listing holds no person: names, phones and e-mails live in the members-and-customers domain, which a listing names by id only; the contract test refuses a property that looks like one. Nor does a listing copy an official fact (a parcel's area, land category or zoning, an address, a legal-dong name, a building register's areas and floors): a parcel names its place by place_id, the one link of a location (its pnu is only the resolver's input), and a reader joins the newest official values through it. Only what is the listing's own (prices, the deal, the description, what the seller states of the building) is declared here. What a step of a listing's life is, is not declared here but written once in src/listing/state.rs.",
+  "$comment": "The one definition of a listing's fields. A JSON Schema 2020-12 document: generated/openapi/listing.v1.json publishes it as components.schemas.Listing with every x- key left out, the service checks every member's write with it, and the listing filters are generated from the properties that carry x-listing.filter and from x-listing.computed. x-listing.filter makes a property a filter of the list and the map (op: in | range | eq; a range's slider: scale linear | log, min, max, steps, unit, or its stops; the slider's ends mean unbounded): GET /v1/listings/queryables publishes them with the place attributes of config/filter-catalog.contract.json's places section (a name is a listing filter or a place attribute, never both) and a CQL2 filter may name no other property, and the web's filter bar is drawn from them (scripts/catalog/declared_definitions.py LISTING_FILTERS: in -> chips over the values, range -> one slider, eq over values -> one select). x-listing.set_by names who sets a property when it is not the lister: service. A field is absent when nothing is said of it, never null. A listing holds no person: names, phones and e-mails live in the members-and-customers domain, which a listing names by id only; the contract test refuses a property that looks like one. Nor does a listing copy an official fact (a parcel's area, land category or zoning, an address, a legal-dong name, a building register's areas and floors): a parcel names its place by place_id, the one link of a location (its pnu is only the resolver's input), and a reader joins the newest official values through it. Only what is the listing's own (prices, the deal, the description, what the seller states of the building) is declared here. A title is the name a screen shows of a property or of a code (oneOf const and title), published with the document; Gongzzang's words are generated from them (LISTING_WORDS) and written nowhere else. What a step of a listing's life is, is not declared here but written once in src/listing/state.rs.",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://api.perfectory.io/schemas/listing.v1.json",
   "x-listing": {
@@ -17,7 +17,10 @@
     ],
     "advertised_reason": "What only the lister can say of a building and an office's advertisement on the internet must say (공인중개사법 제18조의2 제2항, 국토교통부고시 중개대상물의 표시·광고 명시사항 세부기준 제6조). The rest it must say is a listing's anyway (the price, the deal, the kind) or read from the registers when it is shown (the location, the area, the floors, the day of its approval, the parking) and from the broker roster (the office); of a building that is no home the rooms and the management fee may stay unsaid, and of land nothing here is asked (제5조). Of a list, one line that says it is enough. An office's listing goes out, is taken over from its owner or is answered for as offered still only when none of these is missing, and one that is out does not lose one it had; one put out before this was asked stays out until then (src/fields.rs Contract::missing).",
     "computed": {
-      "form": { "description": "형태: 건물을 통째로 내놓나(whole_building), 호실이나 건물 일부인가(unit_or_part). 내놓은 줄에서 셈한다. 건물을 적지 않은 매물에는 없다.", "enum": ["whole_building", "unit_or_part"], "x-listing": { "filter": { "op": "in" } } },
+      "form": { "description": "형태: 건물을 통째로 내놓나(whole_building), 호실이나 건물 일부인가(unit_or_part). 내놓은 줄에서 셈한다. 건물을 적지 않은 매물에는 없다.", "oneOf": [
+        { "const": "whole_building", "title": "건물 통째" },
+        { "const": "unit_or_part", "title": "호실·일부" }
+      ], "x-listing": { "filter": { "op": "in" } } },
       "floor_area_m2": { "description": "건물 면적 (㎡): 통째로 내놓은 건물은 대장의 연면적, 호실은 대장의 전용면적, 대장이 나누지 않은 일부는 적은 넓이의 합. 하나라도 모르면 없다.", "type": "number", "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 100, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 5000, 7000, 10000, 20000, 30000, 50000, 100000], "unit": "m2" } } } },
       "enclosing_complex_id": { "description": "맨 앞 필지의 점을 경계 안에 둔 산업단지. 구역으로 나눠 그린 단지면 그 구역의 번호이니, 단지 전체를 찾으려면 단지 목록의 part_complex_ids 를 함께 묻는다.", "type": "string", "x-listing": { "filter": { "op": "in" } } }
     },
@@ -63,20 +66,37 @@
     "version": { "description": "판 번호. 바뀔 때마다 1 씩 는다.", "type": "integer", "minimum": 1, "x-listing": { "set_by": "service" } },
     "published_at": { "description": "마지막으로 공개를 시작한 때. 공개된 적이 없으면 없다.", "type": "string", "format": "date-time", "x-listing": { "set_by": "service" } },
     "updated_at": { "description": "올린 사람이나 직원이 마지막으로 바꾼 때.", "type": "string", "format": "date-time", "x-listing": { "set_by": "service" } },
-    "category": { "description": "매물 분류. 새 매물에는 꼭 있다.", "enum": ["factory", "warehouse", "land"], "x-listing": { "filter": { "op": "in" } } },
-    "transaction_method": { "description": "직거래인가 중개인가. 올린 조직의 갈래가 정한다.", "enum": ["direct", "brokerage"], "x-listing": { "set_by": "service", "filter": { "op": "in" } } },
+    "category": { "title": "매물 분류", "description": "매물 분류. 새 매물에는 꼭 있다.", "oneOf": [
+      { "const": "factory", "title": "공장" },
+      { "const": "warehouse", "title": "창고" },
+      { "const": "land", "title": "토지" }
+    ], "x-listing": { "filter": { "op": "in" } } },
+    "transaction_method": { "description": "직거래인가 중개인가. 올린 조직의 갈래가 정한다.", "oneOf": [
+      { "const": "direct", "title": "직거래" },
+      { "const": "brokerage", "title": "중개" }
+    ], "x-listing": { "set_by": "service", "filter": { "op": "in" } } },
     "listing_source": { "description": "어디서 왔나.", "enum": ["member", "admin", "crm", "import"], "x-listing": { "set_by": "service" } },
-    "deal_type": { "description": "거래 종류: sale 은 매매가, lease 는 보증금과 월세.", "enum": ["sale", "lease"], "x-listing": { "filter": { "op": "in" } } },
-    "sale_price_krw": { "description": "매매가 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 100000000, 200000000, 300000000, 500000000, 700000000, 1000000000, 1500000000, 2000000000, 3000000000, 5000000000, 7000000000, 10000000000, 15000000000, 20000000000], "unit": "krw" } } } },
-    "deposit_krw": { "description": "보증금 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 5000000, 10000000, 20000000, 30000000, 50000000, 70000000, 100000000, 200000000, 300000000, 500000000, 700000000, 1000000000, 2000000000, 3000000000, 5000000000, 10000000000], "unit": "krw" } } } },
-    "monthly_rent_krw": { "description": "월세 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 500000, 1000000, 1500000, 2000000, 3000000, 5000000, 7000000, 10000000, 15000000, 20000000, 30000000, 50000000, 70000000, 100000000], "unit": "krw" } } } },
+    "deal_type": { "title": "거래 종류", "description": "거래 종류: sale 은 매매가, lease 는 보증금과 월세.", "oneOf": [
+      { "const": "sale", "title": "매매" },
+      { "const": "lease", "title": "임대" }
+    ], "x-listing": { "filter": { "op": "in" } } },
+    "sale_price_krw": { "title": "매매가", "description": "매매가 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 100000000, 200000000, 300000000, 500000000, 700000000, 1000000000, 1500000000, 2000000000, 3000000000, 5000000000, 7000000000, 10000000000, 15000000000, 20000000000], "unit": "krw" } } } },
+    "deposit_krw": { "title": "보증금", "description": "보증금 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 5000000, 10000000, 20000000, 30000000, 50000000, 70000000, 100000000, 200000000, 300000000, 500000000, 700000000, 1000000000, 2000000000, 3000000000, 5000000000, 10000000000], "unit": "krw" } } } },
+    "monthly_rent_krw": { "title": "월세", "description": "월세 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 500000, 1000000, 1500000, 2000000, 3000000, 5000000, 7000000, 10000000, 15000000, 20000000, 30000000, 50000000, 70000000, 100000000], "unit": "krw" } } } },
     "price_negotiable": { "description": "가격 협의 가능.", "type": "boolean", "x-listing": { "filter": { "op": "eq" } } },
     "management_fee_krw": { "description": "관리비 (원/월).", "type": "integer", "minimum": 0 },
     "occupancy": { "$ref": "#/$defs/Occupancy" },
-    "move_in_type": { "description": "입주 시기의 종류.", "enum": ["immediate", "date_specified"] },
+    "move_in_type": { "description": "입주 시기의 종류.", "oneOf": [
+      { "const": "immediate", "title": "바로 입주할 수 있어요" },
+      { "const": "date_specified", "title": "날짜를 정할게요" }
+    ] },
     "available_from": { "description": "입주 가능한 날.", "type": "string", "format": "date" },
     "move_in_negotiable": { "description": "입주 시기 협의 가능.", "type": "boolean" },
-    "visibility": { "description": "누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다.", "enum": ["private", "verified_business", "public"] },
+    "visibility": { "description": "누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다.", "oneOf": [
+      { "const": "private", "title": "비공개" },
+      { "const": "verified_business", "title": "인증 사업자만" },
+      { "const": "public", "title": "전체 공개" }
+    ] },
     "real_ownership_verified": { "description": "실소유 확인됨: 직원이 이 매물에 올린 등기부를 심사에서 열어 보고 공개했다.", "type": "boolean", "x-listing": { "set_by": "service" } },
     "description": { "description": "설명 (서식 있는 문서, ProseMirror JSON).", "type": "object" },
     "photos": { "description": "사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키.", "type": "array", "items": { "type": "string", "pattern": "^media/listing-photo/sha256/[0-9a-f]{64}\\.[a-z0-9]+$" } },
@@ -90,7 +110,16 @@
     "spaces": { "description": "내놓은 건물·호·층. 토지 매물이면 비고, 건물을 적지 않은 옮겨 온 매물도 비어 있을 수 있다.", "type": "array", "maxItems": 300, "items": { "$ref": "#/$defs/Space" } }
   },
   "$defs": {
-    "Direction": { "enum": ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"] },
+    "Direction": { "oneOf": [
+      { "const": "north", "title": "북" },
+      { "const": "northeast", "title": "북동" },
+      { "const": "east", "title": "동" },
+      { "const": "southeast", "title": "남동" },
+      { "const": "south", "title": "남" },
+      { "const": "southwest", "title": "남서" },
+      { "const": "west", "title": "서" },
+      { "const": "northwest", "title": "북서" }
+    ] },
     "Occupancy": {
       "description": "지금 누가 쓰고 있나. 보증금·월세·끝나는 날은 세입자가 있거나 일부를 쓰는 사람이 있을 때만 적는다.",
       "type": "object",
@@ -99,7 +128,12 @@
       "if": { "properties": { "kind": { "enum": ["owner_occupied", "vacant"] } } },
       "then": { "properties": { "deposit_krw": false, "monthly_rent_krw": false, "ends_on": false } },
       "properties": {
-        "kind": { "description": "직접 사용·세입자 있음·부분 점유(쓰는 사람과 빈 곳이 함께 있음)·비어 있음.", "enum": ["owner_occupied", "tenant_occupied", "partly_occupied", "vacant"] },
+        "kind": { "description": "직접 사용·세입자 있음·부분 점유(쓰는 사람과 빈 곳이 함께 있음)·비어 있음.", "oneOf": [
+          { "const": "owner_occupied", "title": "주인이 쓰고 있어요" },
+          { "const": "tenant_occupied", "title": "세입자가 쓰고 있어요" },
+          { "const": "partly_occupied", "title": "일부는 쓰고 있고 일부는 비어 있어요" },
+          { "const": "vacant", "title": "비어 있어요" }
+        ] },
         "deposit_krw": { "description": "세입자의 보증금 (원).", "type": "integer", "minimum": 0 },
         "monthly_rent_krw": { "description": "세입자의 월세 (원).", "type": "integer", "minimum": 0 },
         "ends_on": { "description": "임대차가 끝나는 날.", "type": "string", "format": "date" }
@@ -123,12 +157,12 @@
         "pnu": { "description": "필지의 PNU (19자리), 입력된 그대로. 장소 해석기의 입력일 뿐 조인에는 쓰지 않는다.", "type": "string", "pattern": "^[0-9]{19}$" },
         "place_id": { "description": "필지의 장소 id: 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 쓸 때 데이터 API 의 장소 조회(GET /v1/places:lookup)가 정하고, 그 전에는 없다.", "type": "string", "x-listing": { "set_by": "service" } },
         "place_unresolved_reason": { "description": "place_id 가 없는 까닭: pending(장소 조회의 답을 아직 못 받음, 서비스가 몇 분마다 다시 묻는다) 또는 no_place_id(그 PNU 를 가진 장소가 없음, 하루에 한 번 다시 묻는다). 장소가 있으면 없다.", "enum": ["pending", "no_place_id"], "x-listing": { "set_by": "service" } },
-        "electricity_available": { "description": "전기를 끌 수 있다.", "type": "boolean" },
-        "electricity_connected": { "description": "전기가 들어와 있다.", "type": "boolean" },
-        "gas_available": { "description": "가스를 끌 수 있다.", "type": "boolean" },
-        "gas_connected": { "description": "가스가 들어와 있다.", "type": "boolean" },
-        "water_available": { "description": "수도를 끌 수 있다.", "type": "boolean" },
-        "water_connected": { "description": "수도가 들어와 있다.", "type": "boolean" }
+        "electricity_available": { "title": "전기 공급 가능", "description": "전기를 끌 수 있다.", "type": "boolean" },
+        "electricity_connected": { "title": "전기 인입", "description": "전기가 들어와 있다.", "type": "boolean" },
+        "gas_available": { "title": "가스 공급 가능", "description": "가스를 끌 수 있다.", "type": "boolean" },
+        "gas_connected": { "title": "가스 인입", "description": "가스가 들어와 있다.", "type": "boolean" },
+        "water_available": { "title": "상수도 공급 가능", "description": "수도를 끌 수 있다.", "type": "boolean" },
+        "water_connected": { "title": "상수도 인입", "description": "수도가 들어와 있다.", "type": "boolean" }
       }
     },
     "Space": {
@@ -158,7 +192,11 @@
           }
         },
         "area_m2": { "description": "대장이 호로 나누지 않은 일부의 넓이 (㎡), 적은 그대로.", "type": "number", "exclusiveMinimum": 0 },
-        "facility_type": { "description": "시설 종류.", "enum": ["manufacturing", "warehouse", "other"] },
+        "facility_type": { "description": "시설 종류.", "oneOf": [
+          { "const": "manufacturing", "title": "제조" },
+          { "const": "warehouse", "title": "창고" },
+          { "const": "other", "title": "기타" }
+        ] },
         "violation_on_register": { "description": "건축물대장에 위반건축물로 적혀 있다. 중개 매물이면 그렇다고 보여야 한다. 적지 않은 것은 아니라는 뜻이 아니다.", "type": "boolean" },
         "facilities": { "$ref": "#/$defs/Facilities" }
       }
@@ -168,7 +206,10 @@
       "additionalProperties": false,
       "properties": {
         "order_number": { "type": "integer", "minimum": 0 },
-        "lifting_type": { "description": "호이스트인가 크레인인가.", "enum": ["hoist", "crane"] },
+        "lifting_type": { "description": "호이스트인가 크레인인가.", "oneOf": [
+          { "const": "hoist", "title": "호이스트" },
+          { "const": "crane", "title": "크레인" }
+        ] },
         "installation_type": { "description": "설치 방식.", "enum": ["rail", "bracket"] },
         "operation_type": { "description": "조작 방식.", "enum": ["two_point", "six_point"] },
         "structure_type": { "description": "구조.", "enum": ["single", "double"] },
@@ -181,53 +222,86 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "directions": { "description": "방향, 주된 출입구를 기준으로.", "type": "array", "items": { "$ref": "#/$defs/Direction" } },
-        "toilet_count": { "description": "화장실 수. 없으면 0.", "type": "integer", "minimum": 0 },
-        "industry_codes": { "description": "한국표준산업분류의 업종 코드. 이름은 답의 `industries` 에 있다.", "type": "array", "items": { "type": "string" } },
-        "warehouse_purposes": { "description": "창고 용도.", "type": "array", "items": { "enum": ["general_storage", "distribution_center", "frozen_storage", "refrigerated_storage", "warehouse_type_store", "warehouse_type_factory"] } },
-        "has_floor_height": { "type": "boolean" },
-        "floor_height_m": { "description": "층고 (m).", "type": "number", "minimum": 0 },
-        "door_height_m": { "description": "출입문 높이 (m).", "type": "number", "minimum": 0 },
-        "entrance_height_m": { "description": "진입구 높이 (m).", "type": "number", "minimum": 0 },
-        "has_floor_load": { "type": "boolean" },
-        "floor_load_kg_m2": { "description": "바닥 하중 (kg/㎡).", "type": "number", "minimum": 0 },
-        "has_elevator": { "type": "boolean" },
-        "has_hoist_crane": { "type": "boolean" },
-        "hoist_cranes": { "type": "array", "items": { "$ref": "#/$defs/HoistCrane" } },
-        "has_dock": { "type": "boolean" },
-        "dock_count": { "type": "integer", "minimum": 0 },
-        "dock_height_m": { "type": "number", "minimum": 0 },
-        "has_clean_room": { "type": "boolean" },
-        "has_insulation_ventilation": { "type": "boolean" },
-        "insulation_ventilation_cooling": { "type": "array", "items": { "enum": ["insulation", "heating_cooling", "ventilation_system", "sprinkler"] } },
-        "contract_power_kw": { "description": "계약 전력 (kW).", "type": "number", "minimum": 0 },
-        "daily_power_usage_kwh": { "type": "number", "minimum": 0 },
-        "power_expansion_possible": { "type": "boolean" },
-        "has_parking": { "type": "boolean" },
-        "parking_indoor": { "type": "integer", "minimum": 0 },
-        "parking_outdoor": { "type": "integer", "minimum": 0 },
-        "has_vehicle_access": { "type": "boolean" },
-        "vehicle_access_types": { "description": "진입 가능한 차량.", "type": "array", "items": { "enum": ["one_ton_or_less", "five_ton", "eleven_ton", "twenty_five_ton"] } },
-        "access_road_width_m": { "description": "진입로 폭 (m).", "type": "number", "minimum": 0 },
-        "has_water_supply": { "type": "boolean" },
-        "water_supply_usage_ton": { "type": "number", "minimum": 0 },
-        "industrial_water_usage_ton": { "type": "number", "minimum": 0 },
-        "groundwater_usage_ton": { "type": "number", "minimum": 0 },
-        "has_sewage_treatment": { "type": "boolean" },
-        "sewage_treatment_methods": { "type": "array", "items": { "enum": ["sewage_treatment_plant", "septic_tank", "public_sewer", "self_treatment"] } },
-        "sewage_treatment_capacity_ton": { "type": "number", "minimum": 0 },
-        "wastewater_treatment_facility": { "type": "boolean" },
-        "wastewater_treatment_facility_capacity_ton": { "type": "number", "minimum": 0 },
-        "wastewater_treatment_outsourced": { "type": "boolean" },
-        "wastewater_treatment_outsourced_capacity_ton": { "type": "number", "minimum": 0 },
-        "wastewater_treatment_self": { "type": "boolean" },
-        "wastewater_treatment_self_capacity_ton": { "type": "number", "minimum": 0 },
-        "elevator_count": { "description": "승강기 수.", "type": "integer", "minimum": 0 },
-        "has_freight_elevator": { "description": "화물 승강기가 있다.", "type": "boolean" },
-        "has_drive_in": { "description": "차가 호 앞까지 들어온다.", "type": "boolean" },
-        "drive_in_structure": { "enum": ["ramp", "lift"] },
-        "drive_in_vehicle_type": { "enum": ["ton_1", "ton_5", "ton_11", "ton_25"] },
-        "power_rate_type": { "description": "전기 요금의 종류.", "enum": ["industrial", "general"] }
+        "directions": { "title": "주된 출입구 기준 방향", "description": "방향, 주된 출입구를 기준으로.", "type": "array", "items": { "$ref": "#/$defs/Direction" } },
+        "toilet_count": { "title": "화장실 (개)", "description": "화장실 수. 없으면 0.", "type": "integer", "minimum": 0 },
+        "industry_codes": { "title": "업종", "description": "한국표준산업분류의 업종 코드. 이름은 답의 `industries` 에 있다.", "type": "array", "items": { "type": "string" } },
+        "warehouse_purposes": { "title": "창고 용도", "description": "창고 용도.", "type": "array", "items": { "oneOf": [
+          { "const": "general_storage", "title": "일반 보관" },
+          { "const": "distribution_center", "title": "물류센터" },
+          { "const": "frozen_storage", "title": "냉동창고" },
+          { "const": "refrigerated_storage", "title": "냉장창고" },
+          { "const": "warehouse_type_store", "title": "창고형 매장" },
+          { "const": "warehouse_type_factory", "title": "창고형 공장" }
+        ] } },
+        "has_floor_height": { "title": "층고", "type": "boolean" },
+        "floor_height_m": { "title": "층고 (m)", "description": "층고 (m).", "type": "number", "minimum": 0 },
+        "door_height_m": { "title": "출입문 높이 (m)", "description": "출입문 높이 (m).", "type": "number", "minimum": 0 },
+        "entrance_height_m": { "title": "진입구 높이 (m)", "description": "진입구 높이 (m).", "type": "number", "minimum": 0 },
+        "has_floor_load": { "title": "바닥 하중", "type": "boolean" },
+        "floor_load_kg_m2": { "title": "바닥 하중 (kg/㎡)", "description": "바닥 하중 (kg/㎡).", "type": "number", "minimum": 0 },
+        "has_elevator": { "title": "엘리베이터", "type": "boolean" },
+        "has_hoist_crane": { "title": "호이스트·크레인", "type": "boolean" },
+        "hoist_cranes": { "title": "호이스트·크레인", "type": "array", "items": { "$ref": "#/$defs/HoistCrane" } },
+        "has_dock": { "title": "도크", "type": "boolean" },
+        "dock_count": { "title": "도크 수", "type": "integer", "minimum": 0 },
+        "dock_height_m": { "title": "도크 높이 (m)", "type": "number", "minimum": 0 },
+        "has_clean_room": { "title": "클린룸", "type": "boolean" },
+        "has_insulation_ventilation": { "title": "단열·냉난방·환기", "type": "boolean" },
+        "insulation_ventilation_cooling": { "title": "단열·냉난방·환기", "type": "array", "items": { "oneOf": [
+          { "const": "insulation", "title": "단열" },
+          { "const": "heating_cooling", "title": "냉난방" },
+          { "const": "ventilation_system", "title": "환기 설비" },
+          { "const": "sprinkler", "title": "스프링클러" }
+        ] } },
+        "contract_power_kw": { "title": "계약 전력 (kW)", "description": "계약 전력 (kW).", "type": "number", "minimum": 0 },
+        "daily_power_usage_kwh": { "title": "하루 전력 사용량 (kWh)", "type": "number", "minimum": 0 },
+        "power_expansion_possible": { "title": "전력 증설 가능", "type": "boolean" },
+        "has_parking": { "title": "주차", "type": "boolean" },
+        "parking_indoor": { "title": "옥내 주차 (대)", "type": "integer", "minimum": 0 },
+        "parking_outdoor": { "title": "옥외 주차 (대)", "type": "integer", "minimum": 0 },
+        "has_vehicle_access": { "title": "차량 진입", "type": "boolean" },
+        "vehicle_access_types": { "title": "진입 가능 차량", "description": "진입 가능한 차량.", "type": "array", "items": { "oneOf": [
+          { "const": "one_ton_or_less", "title": "1톤 이하" },
+          { "const": "five_ton", "title": "5톤" },
+          { "const": "eleven_ton", "title": "11톤" },
+          { "const": "twenty_five_ton", "title": "25톤" }
+        ] } },
+        "access_road_width_m": { "title": "진입로 폭 (m)", "description": "진입로 폭 (m).", "type": "number", "minimum": 0 },
+        "has_water_supply": { "title": "용수", "type": "boolean" },
+        "water_supply_usage_ton": { "title": "상수도 사용량 (톤)", "type": "number", "minimum": 0 },
+        "industrial_water_usage_ton": { "title": "공업용수 사용량 (톤)", "type": "number", "minimum": 0 },
+        "groundwater_usage_ton": { "title": "지하수 사용량 (톤)", "type": "number", "minimum": 0 },
+        "has_sewage_treatment": { "title": "오수 처리", "type": "boolean" },
+        "sewage_treatment_methods": { "title": "오수 처리 방식", "type": "array", "items": { "oneOf": [
+          { "const": "sewage_treatment_plant", "title": "오수처리시설" },
+          { "const": "septic_tank", "title": "정화조" },
+          { "const": "public_sewer", "title": "공공하수도" },
+          { "const": "self_treatment", "title": "자체 처리" }
+        ] } },
+        "sewage_treatment_capacity_ton": { "title": "오수 처리 용량 (톤)", "type": "number", "minimum": 0 },
+        "wastewater_treatment_facility": { "title": "폐수 처리시설", "type": "boolean" },
+        "wastewater_treatment_facility_capacity_ton": { "title": "폐수 처리시설 용량 (톤)", "type": "number", "minimum": 0 },
+        "wastewater_treatment_outsourced": { "title": "폐수 위탁 처리", "type": "boolean" },
+        "wastewater_treatment_outsourced_capacity_ton": { "title": "폐수 위탁 처리량 (톤)", "type": "number", "minimum": 0 },
+        "wastewater_treatment_self": { "title": "폐수 자체 처리", "type": "boolean" },
+        "wastewater_treatment_self_capacity_ton": { "title": "폐수 자체 처리량 (톤)", "type": "number", "minimum": 0 },
+        "elevator_count": { "title": "엘리베이터 (대)", "description": "승강기 수.", "type": "integer", "minimum": 0 },
+        "has_freight_elevator": { "title": "화물용 엘리베이터", "description": "화물 승강기가 있다.", "type": "boolean" },
+        "has_drive_in": { "title": "드라이브인", "description": "차가 호 앞까지 들어온다.", "type": "boolean" },
+        "drive_in_structure": { "title": "드라이브인 구조", "oneOf": [
+          { "const": "ramp", "title": "램프" },
+          { "const": "lift", "title": "리프트" }
+        ] },
+        "drive_in_vehicle_type": { "title": "드라이브인 차량", "oneOf": [
+          { "const": "ton_1", "title": "1톤" },
+          { "const": "ton_5", "title": "5톤" },
+          { "const": "ton_11", "title": "11톤" },
+          { "const": "ton_25", "title": "25톤" }
+        ] },
+        "power_rate_type": { "title": "전기 요금제", "description": "전기 요금의 종류.", "oneOf": [
+          { "const": "industrial", "title": "산업용" },
+          { "const": "general", "title": "일반용" }
+        ] }
       }
     }
   }
