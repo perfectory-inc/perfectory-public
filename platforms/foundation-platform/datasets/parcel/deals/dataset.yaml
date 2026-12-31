@@ -1,0 +1,81 @@
+# 실거래가. 거래를 땅에 놓는 셈은 표가 한 번만 한다. 여기서는 문서가 쓰는 칸만 편다.
+title: 실거래가
+file: daily
+reads:
+  deals:
+    table: gold.parcel_real_transaction
+    columns: [real_transaction_json, transaction_total]
+value:
+  type: object
+  properties:
+    records:
+      title: 거래
+      description: 새 계약부터. 문서 하나에 실을 만큼만 싣는다. 실은 것이 total 보다 적으면 오래된 거래가 빠진 것이다.
+      type: array
+      items:
+        type: object
+        properties:
+          dataset_slug:
+            title: 거래 종류
+            type: string
+            x-open-enum:
+              - real_transaction_industrial_trade
+              - real_transaction_land_trade
+              - real_transaction_commercial_trade
+              - real_transaction_apartment_trade
+              - real_transaction_apartment_rent
+              - real_transaction_apartment_presale
+              - real_transaction_officetel_trade
+              - real_transaction_officetel_rent
+              - real_transaction_row_house_trade
+              - real_transaction_row_house_rent
+              - real_transaction_detached_house_trade
+              - real_transaction_detached_house_rent
+          deal_date: {title: 계약일, type: [string, "null"]}
+          deal_amount_10k_krw: {title: 거래금액, type: [integer, "null"], x-unit: 만원}
+          deposit_10k_krw: {title: 보증금, type: [integer, "null"], x-unit: 만원}
+          monthly_rent_10k_krw:
+            title: 월세금
+            description: 전세는 0.
+            type: [integer, "null"]
+            x-unit: 만원
+          building_area_m2: {title: 건물 면적, type: [number, "null"], x-unit: ㎡}
+          building_area_kind:
+            title: 건물 면적의 종류
+            description: exclusive 전용면적, total_floor 연면적, exclusive_or_total_floor 전용/연면적, contract 계약면적.
+            type: [string, "null"]
+            x-open-enum: [exclusive, total_floor, exclusive_or_total_floor, contract]
+          land_area_m2: {title: 땅 면적, type: [number, "null"], x-unit: ㎡}
+          land_area_kind:
+            title: 땅 면적의 종류
+            description: plottage 대지면적, land_right 대지권면적, deal 계약면적.
+            type: [string, "null"]
+            x-open-enum: [plottage, land_right, deal]
+          floor: {title: 층, type: [string, "null"]}
+          build_year: {title: 건축년도, type: [integer, "null"]}
+          share_dealing_type: {title: 지분구분, type: [string, "null"]}
+          cancelled: {title: 해제됨, type: [boolean, "null"]}
+          cancel_date: {title: 해제사유발생일, type: [string, "null"]}
+          placed:
+            title: 이 땅에 놓은 근거
+            description: >-
+              exact 원천이 적은 지번, linked 확인된 추정, sole 그 동에 맞는 땅이 이 땅뿐, candidate 여러 곳 가운데 하나.
+            type: string
+            enum: [exact, linked, sole, candidate]
+          place_candidate_count: {title: 후보 땅 수, type: [integer, "null"], x-unit: 곳}
+          place_lots:
+            title: 함께 거래된 땅의 번호
+            type: [array, "null"]
+            items: {type: string}
+          sold:
+            title: 판 것
+            description: whole 땅과 건물 전부, unit 건물의 호실, share 지분, unknown 원천이 말하지 않음. 주택은 비어 있다.
+            type: [string, "null"]
+            enum: [whole, unit, share, unknown, null]
+          price_10k_krw_per_m2: {title: ㎡당 가격, type: [number, "null"], x-unit: 만원/㎡}
+          price_basis:
+            title: 가격을 나눈 면적
+            description: land 땅 면적, building 건물 면적.
+            type: [string, "null"]
+            enum: [land, building, null]
+    total: {title: 거래 수, type: integer, x-unit: 건}
