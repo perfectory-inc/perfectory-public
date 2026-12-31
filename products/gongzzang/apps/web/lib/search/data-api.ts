@@ -1,5 +1,5 @@
 import type { components } from "@/lib/api/foundation-data.generated";
-import { publicRead } from "@/lib/http/public-read";
+import { publicRead, ReadError } from "@/lib/http/public-read";
 import {
   LAKEHOUSE_COMPLEX_ID_PATTERN,
   PARCEL_NAME_PATTERN,
@@ -43,24 +43,14 @@ export async function fetchSearch(q: string, signal?: AbortSignal): Promise<Sear
   const url = new URL(`${base()}/v1/search`);
   url.searchParams.set("q", q);
   const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
-  if (!response.ok) throw new Error(`search failed: ${response.status}`);
+  if (!response.ok) throw new ReadError("search", response.status);
   return (await response.json()) as SearchResponse;
-}
-
-/** The data API did not say. `503`: it is not there yet, which is no answer of none. */
-class DataReadError extends Error {
-  constructor(
-    path: string,
-    readonly status: number,
-  ) {
-    super(`${path} failed: ${status}`);
-  }
 }
 
 async function readData<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
   const url = new URL(`${base()}/v1/${path}`);
   const response = await publicRead(url, { signal, headers: { accept: "application/json" } });
-  if (!response.ok) throw new DataReadError(url.pathname, response.status);
+  if (!response.ok) throw new ReadError(url.pathname, response.status);
   return response.json();
 }
 
@@ -70,7 +60,7 @@ export const fetchPlace = (name: string, signal?: AbortSignal): Promise<Place | 
     PNU_PATTERN.test(name) ? `places:lookup?pnu=${name}` : `places/${encodeURIComponent(name)}`,
     signal,
   ).catch((error: unknown) => {
-    if (error instanceof DataReadError && error.status === 404) return null;
+    if (error instanceof ReadError && error.status === 404) return null;
     throw error;
   });
 

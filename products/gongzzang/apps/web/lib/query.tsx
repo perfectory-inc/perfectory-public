@@ -3,6 +3,15 @@
 import { PlatformError } from "@perfectory/platform";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
+import { ReadError } from "@/lib/http/public-read";
+
+/** 고쳐 묻지 않으면 답이 같아요(4xx). 너무 잦다는 답(429)과 늦었다는 답(408)은 다시 물어볼 만해요. */
+const refused = (error: unknown): boolean =>
+  (error instanceof PlatformError || error instanceof ReadError) &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  error.status !== 408 &&
+  error.status !== 429;
 
 /**
  * 읽지 못하면 한 번 더 읽어 봐요. 이미 오래 기다린 것은 다시 기다리지 않고 못 읽었다고 말해요.
@@ -20,7 +29,7 @@ export function makeQueryClient(): QueryClient {
       queries: {
         staleTime: 30 * 1000,
         refetchOnWindowFocus: false,
-        retry: (failures, error) => failures < 1 && !waitedLong(error),
+        retry: (failures, error) => failures < 1 && !refused(error) && !waitedLong(error),
         networkMode: "always",
         refetchOnReconnect: true,
       },
