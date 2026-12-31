@@ -1338,7 +1338,8 @@ context = param("DAGSTER_PIPES_CONTEXT")
 context = json.loads(open(context["path"], encoding="utf-8").read()) if "path" in context else context["data"]
 assert not context["extras"], context["extras"]
 files = os.environ[os.environ["FAKE_PREFIX"] + "_FILE_IDS"].split(",")
-summary = {"files": {file: {"status": "succeeded", "checksum_sha256": "sha-" + file} for file in files},
+summary = {"files": {file: {"status": "succeeded", "object_key": "bronze/source=x__one/" + file,
+                             "checksum_sha256": "sha-" + file} for file in files},
            "measured": {"failed": 0}}
 
 
@@ -1465,6 +1466,68 @@ class FilesAreTheLanesPartitions(unittest.TestCase):
                     for record in instance.fetch_materializations(dagster.AssetRecordsFilter(asset_key=key), limit=5).records}
         expected = module.files_version({"F1": summary["files"]["F1"], "F2": summary["files"]["F2"]}).value
         self.assertEqual(versions, {"F1": expected, "F2": expected}, "the files that landed, at their checksums' digest")
+
+    def test_a_load_reads_the_sources_it_is_granted_of_a_files_lane_and_not_all_its_files(self):
+        module, collect_lane = load()
+        lanes = collect_lane.contract()["collect"]["lanes"]
+        graph = module.defs.get_repository_def().asset_graph
+        files = {module.files_key(job_id) for job_id, lane in lanes.items() if "files" in lane}
+        landed = {source for lane in lanes.values() if "files" in lane for source in collect_lane.bronze_written(lane)}
+        for source in landed:
+            parents = set(graph.get(module.bronze_key(source)).parent_keys)
+            self.assertTrue(parents and parents <= files, source)
+        read = set()
+        for each in module.defs.assets:
+            name = getattr(getattr(each, "node_def", None), "name", None)
+            if name not in lanes or not collect_lane.started_by_inputs(lanes[name]):
+                continue
+            deps = {dep.asset_key for spec in each.specs for dep in spec.deps}
+            self.assertFalse(deps & files, name)
+            sources = {f"bronze/source={key.path[1]}/" for key in deps if key.path[0] == module.BRONZE}
+            for source in sources:
+                self.assertTrue(source.startswith(tuple(lanes[name]["read_prefixes"])), (name, source))
+            read |= sources
+        self.assertTrue(read)
+
+    def test_a_source_s_files_start_its_loads_alone_once_the_files_run_has_ended(self):
+        module, _ = load()
+        instance, state, asked = dagster.DagsterInstance.ephemeral(), {}, []
+        files, one, other = (module.files_key("x_sweep"), module.bronze_key("bronze/source=x__one"),
+                             module.bronze_key("bronze/source=x__other"))
+        landed = {"F1": {"checksum_sha256": "c1", "object_key": "bronze/source=x__one/F1--sha256-c1.zip"}}
+        loads = {name: dagster.AssetKey(name) for name in ("of_one", "of_other")}
+
+        def load_of(name, source):
+            @dagster.asset(name=name, deps=[source], automation_condition=module.once_received(
+                module.start_condition({"started_by": "inputs"}), [source]))
+            def table():
+                pass
+            return table
+
+        def ask():
+            result = dagster.evaluate_automation_conditions(
+                defs=dagster.Definitions(assets=assets), instance=instance, cursor=state.get("cursor"),
+                asset_selection=dagster.AssetSelection.assets(*loads.values()))
+            state["cursor"] = result.cursor
+            asked.append([name for name, key in loads.items() if result.get_num_requested(key)])
+
+        @dagster.asset(key=files, partitions_def=dagster.DynamicPartitionsDefinition(name="x_sweep_files"))
+        def received(context):
+            for each in module.bronze_landed(landed):
+                context.log_event(each)
+            ask()
+
+        assets = [received, dagster.AssetSpec(one, deps=[files]), dagster.AssetSpec(other, deps=[files]),
+                  load_of("of_one", one), load_of("of_other", other)]
+        instance.add_dynamic_partitions("x_sweep_files", ["F1"])
+        ask()
+        ask()
+        for _ in range(2):  # the second run lands the same file again
+            self.assertTrue(dagster.materialize(assets, selection=[files], instance=instance, partition_key="F1").success)
+            ask()
+            ask()
+        # New loads start; the files' run in progress holds; its end starts the load of its source alone, once.
+        self.assertEqual(asked, [["of_one", "of_other"], [], [], ["of_one"], [], [], [], []])
 
     def test_new_files_start_once_and_a_failed_one_is_not_started_again(self):
         module, _ = load()
