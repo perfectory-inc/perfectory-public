@@ -1,5 +1,6 @@
 //! Every address of the member's API that names a thing by its number, read from the API's own document: what one member
-//! holds answers another exactly as a number nobody holds does, and stays as it was.
+//! holds answers another exactly as a number nobody holds does, and stays as it was. So with the conversations the staff
+//! ask for: those of the brokerage alone are theirs.
 
 mod shared;
 
@@ -45,21 +46,22 @@ const NOT_THEIRS: [&str; 7] = [
     "not_representative",
 ];
 
-/// An address of the member's API that names a thing.
+/// An address of the API that names a thing.
 struct Operation {
     id: String,
     method: Method,
     path: String,
 }
 
-fn addressed() -> TestResult<Vec<Operation>> {
+/// The addresses that name a thing, for the callers of `token`.
+fn addressed(token: &str) -> TestResult<Vec<Operation>> {
     let document = openapi_document()?;
     let mut found = Vec::new();
     for (path, operations) in document["paths"].as_object().ok_or("no paths")? {
         for (method, operation) in operations.as_object().ok_or("no operations")? {
             let id = operation["operationId"].as_str().unwrap_or_default();
-            let members = operation["security"].to_string().contains("memberToken");
-            if members && path.contains('{') && OF_NO_ONE.iter().all(|(of, _)| *of != id) {
+            let theirs = operation["security"].to_string().contains(token);
+            if theirs && path.contains('{') && OF_NO_ONE.iter().all(|(of, _)| *of != id) {
                 found.push(Operation {
                     id: id.to_owned(),
                     method: method.to_uppercase().parse()?,
@@ -75,10 +77,10 @@ fn addressed() -> TestResult<Vec<Operation>> {
 fn body(operation: &str) -> Value {
     match operation {
         "replaceClaimPapers" => json!({ "power_of_attorney_id": Uuid::now_v7() }),
-        "sendMessage" => json!({ "text": "합성 남의 글" }),
+        "sendMessage" | "staffSendMessage" => json!({ "text": "합성 남의 글" }),
         "reportMessage" => json!({ "reason": "other" }),
-        "readConversation" => json!({ "number": 1 }),
-        "proposeVisit" => {
+        "readConversation" | "staffReadConversation" => json!({ "number": 1 }),
+        "proposeVisit" | "staffProposeVisit" => {
             json!({ "place": "합성 다른 곳", "starts_at": Utc::now() + TimeDelta::days(3) })
         }
         "changeDealRequest" => json!({ "purpose": "own_use", "conditions": {}, "note": null }),
@@ -115,11 +117,11 @@ async fn asked(
     }
     let method = operation.method.clone();
     match operation.id.as_str() {
-        "uploadConversationPhoto" => {
+        "uploadConversationPhoto" | "staffUploadConversationPhoto" => {
             let file = ("image/jpeg", photo(600, 300)?);
             return send(&rig.app, method, &path, who, file).await;
         }
-        "searchMyConversation" => path.push_str("?q=x"),
+        "searchMyConversation" | "staffSearchConversation" => path.push_str("?q=x"),
         _ => {}
     }
     let write = (method, path.as_str(), Some("1"), Some(Uuid::now_v7()));
@@ -290,7 +292,7 @@ async fn what_a_member_holds_is_no_ones_to_another_at_every_address() -> TestRes
         rows::place(&rig.admin, held.office, former_id, Role::Broker, "roster").await?;
         rows::end(&rig.admin, held.office, former_id).await?;
 
-        let operations = addressed()?;
+        let operations = addressed("memberToken")?;
         assert!(operations.len() > 30, "{} addresses", operations.len());
         let nobodys: Numbers = held
             .numbers
@@ -330,6 +332,72 @@ async fn what_a_member_holds_is_no_ones_to_another_at_every_address() -> TestRes
             }
         }
         assert_eq!(held.read(&operations).await?, before);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn staff_reach_the_brokerages_conversations_alone_and_take_back_their_own_words() -> TestResult
+{
+    run_in_production_database("staff_whose", |admin| async move {
+        let mut held = Held::new(admin).await?;
+        let agent = held.rig.staff_as("agent-1", "DealAgent")?;
+        let colleague = held.rig.staff_as("agent-2", "DealAgent")?;
+        let administrator = held.rig.staff_as("admin-1", "Admin")?;
+
+        // Both agents answer in one of the brokerage's; what one wrote or uploaded is not the other's to undo or send.
+        let list = "/v1/staff/conversations";
+        let messages = format!("{list}/{}/messages", held.numbers["conversation_id"]);
+        let answer = json!({ "text": "합성 안내" });
+        let said = held.done(&agent, &messages, &answer).await?;
+        held.done(&colleague, &messages, &answer).await?;
+        let one = format!("{messages}/{}", said["number"]);
+        let take_back = || (Method::DELETE, one.as_str(), None, None);
+        let refused = written(&held.rig, &colleague, take_back(), &json!({})).await?;
+        assert_eq!(code(&refused), (404, "no_such_message"));
+        let photos = format!("{list}/{}/photos", held.numbers["conversation_id"]);
+        let file = ("image/jpeg", photo(600, 300)?);
+        let (status, sent) = send(&held.rig.app, Method::POST, &photos, &agent, file).await?;
+        assert_eq!(status, 200, "{sent}");
+        let picture = json!({ "text": "", "photo_ids": [sent["photo_id"]] });
+        let write = (Method::POST, messages.as_str(), None, Some(Uuid::now_v7()));
+        let refused = written(&held.rig, &colleague, write, &picture).await?;
+        assert_eq!(code(&refused), (422, "photo_not_ready"));
+        held.done(&agent, &messages, &picture).await?;
+        let taken = written(&held.rig, &agent, take_back(), &json!({})).await?;
+        assert_eq!(taken.0, 204, "{taken:?}");
+
+        // The buyer writes to another office: no staff member reads or answers there.
+        held.office = open(&held.rig, "99999-2099-00002", "sub-rival").await?;
+        held.broker = held.rig.member("sub-rival")?;
+        held.write().await?;
+        let talks = |token| -> TestResult<Vec<Operation>> {
+            let mut operations = addressed(token)?;
+            operations.retain(|one| one.path.contains("{conversation_id}"));
+            Ok(operations)
+        };
+        let (theirs, staffs) = (talks("memberToken")?, talks("staffToken")?);
+        assert!(staffs.len() > 10, "{} addresses", staffs.len());
+        let before = held.read(&theirs).await?;
+        for operation in &staffs {
+            let answer = asked(&held.rig, &agent, operation, &held.numbers).await?;
+            let none = (404, "no_such_conversation");
+            assert_eq!(code(&answer), none, "{}: {answer:?}", operation.id);
+            let answer = asked(&held.rig, &administrator, operation, &held.numbers).await?;
+            let reads = operation.method == Method::GET;
+            let expected = if reads { none } else { (403, "role_missing") };
+            assert_eq!(code(&answer), expected, "{}: {answer:?}", operation.id);
+        }
+        for who in [&agent, &administrator] {
+            let (status, listed) = held.rig.get(who, list).await?;
+            assert_eq!(status, 200, "{listed}");
+            assert!(!listed
+                .to_string()
+                .contains(&held.numbers["conversation_id"]));
+        }
+        assert_eq!(held.read(&theirs).await?, before);
         Ok(())
     })
     .await
