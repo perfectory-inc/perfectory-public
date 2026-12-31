@@ -10,7 +10,9 @@
 //! tag. The same append with a wrong static key must fail: a key set beside a vending catalog wins over
 //! the vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's static key would set. Then
 //! what a lane that checks before it publishes does to two tables, one of them new: append to a branch the
-//! append itself makes, and publish both. Last, several appends to one table at once: none is lost.
+//! append itself makes, and publish both. Then several appends to one table at once: none is lost. Last, what a
+//! changed contract does to a table, twice over: the reconciler starts its rebuild and gives it its columns,
+//! partitioning and order, and the lane's rebuild of it is appended and published.
 //!
 //! With no client set the catalog is AWS Glue's and the writer is the task's role. It is no rig that goes with
 //! the run, so what the check made there it removes.
@@ -46,11 +48,13 @@ use lakehouse_domain::{
     TableName,
 };
 use lakehouse_infrastructure::{
-    iceberg_rest_catalog::CandidateBranches, IcebergRestCatalog, LakehouseCatalogClient,
-    LakehouseCatalogConfig, LakehouseCatalogProvider,
+    iceberg_rest_catalog::{rebuild_branch, CandidateBranches, RebuildBranches},
+    IcebergRestCatalog, LakehouseCatalogClient, LakehouseCatalogConfig, LakehouseCatalogProvider,
 };
 use parquet::arrow::{ArrowWriter, PARQUET_FIELD_ID_META_KEY};
 use serde_json::{json, Value};
+
+use crate::lakehouse_catalog_reconcile::{brought, rebuild};
 
 const CATALOG_URI_ENV: &str = "LAKEHOUSE_CHECK_CATALOG_URI";
 const WAREHOUSE_ENV: &str = "LAKEHOUSE_CHECK_WAREHOUSE";
@@ -114,6 +118,30 @@ pub(crate) const SMOKE: LakehouseTableContract = LakehouseTableContract {
     write_distribution: LakehouseWriteDistribution::Hash,
     quality_gates: &[],
     load: LakehouseLoadUnit::Derived,
+};
+
+/// The table's contract changed: one more column, its rows divided by batch and in another order.
+const DIVIDED: LakehouseTableContract = LakehouseTableContract {
+    columns: &[
+        COLUMNS[0],
+        COLUMNS[1],
+        COLUMNS[2],
+        LakehouseColumn {
+            name: "kind",
+            logical_type: "string",
+            required: false,
+        },
+    ],
+    partition_spec: &["batch"],
+    sort_order: &["name"],
+    ..SMOKE
+};
+
+/// Changed again: the same column divides the rows by another transform.
+const DIVIDED_OTHERWISE: LakehouseTableContract = LakehouseTableContract {
+    partition_spec: &["truncate(2, batch)"],
+    sort_order: &["name", "id"],
+    ..DIVIDED
 };
 
 struct Settings {
@@ -240,6 +268,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let run_id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let staging = tempfile::tempdir()?;
     let table = contract_table(&settings.table)?;
+    let smoke = named(&SMOKE, table);
 
     let committer = match settings.open().await {
         Ok(catalog) => LakehouseDataCommitter::new(catalog),
@@ -264,7 +293,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let first = append(
         &committer,
         staging.path(),
-        contract_table(&table)?,
+        &smoke,
         &format!("t8-{run_id}-1"),
         0,
     )
@@ -293,7 +322,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let second = append(
         &committer,
         staging.path(),
-        contract_table(&table)?,
+        &smoke,
         &format!("t8-{run_id}-2"),
         ROWS,
     )
@@ -322,7 +351,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             Ok(catalog) => append(
                 &LakehouseDataCommitter::new(catalog),
                 staging.path(),
-                contract_table(&table)?,
+                &smoke,
                 &format!("t8-{run_id}-3"),
                 2 * ROWS,
             )
@@ -358,10 +387,21 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         &committer,
         &rest,
         staging.path(),
-        table,
+        &smoke,
         run_id,
     )
     .await?;
+    for (change, contract) in [DIVIDED, DIVIDED_OTHERWISE].iter().enumerate() {
+        rebuilt(
+            &settings,
+            &mut checks,
+            &rest,
+            staging.path(),
+            &named(contract, table),
+            &format!("t8-{run_id}-{change}"),
+        )
+        .await?;
+    }
     if settings.client.is_none() {
         let catalog = settings.open().await?;
         for made in [table, new] {
@@ -394,14 +434,14 @@ async fn candidates(
     run_id: u128,
 ) -> anyhow::Result<()> {
     let branch = format!("candidate-{run_id}");
-    let named: Vec<String> = tables
+    let branches: Vec<String> = tables
         .iter()
         .map(|table| format!("{table}={branch}"))
         .collect();
     // `rest` reads each table as its readers do, `writer` as the run that writes the candidates.
     let writer = rest
         .clone()
-        .with_candidates(CandidateBranches::parse(Some(&named.join(",")))?);
+        .with_candidates(CandidateBranches::parse(Some(&branches.join(",")))?);
     let committer = LakehouseDataCommitter::with_candidates(settings.open().await?, writer.clone());
     let batch = format!("t8-{run_id}-candidate");
     let mut heads = Vec::new();
@@ -410,7 +450,7 @@ async fn candidates(
             .create_table_if_absent_named(&SMOKE, table)
             .await?;
         let main = refs_of(rest, table).await?.remove("main");
-        let appended = append(&committer, staging, table, &batch, 3 * ROWS).await;
+        let appended = append(&committer, staging, &named(&SMOKE, table), &batch, 3 * ROWS).await;
         let Some(head) =
             checks_snapshot(checks, "append to a candidate the append makes", appended)
         else {
@@ -452,7 +492,7 @@ async fn at_once(
     committer: &LakehouseDataCommitter,
     rest: &IcebergRestCatalog,
     staging: &Path,
-    table: TableName,
+    contract: &LakehouseTableContract,
     run_id: u128,
 ) -> anyhow::Result<()> {
     let batches: Vec<String> = (0..WRITERS)
@@ -460,7 +500,7 @@ async fn at_once(
         .collect();
     let appends: Vec<_> = batches
         .iter()
-        .map(|batch| append(committer, staging, table, batch, 4 * ROWS))
+        .map(|batch| append(committer, staging, contract, batch, 4 * ROWS))
         .collect();
     let mut landed = Vec::new();
     for outcome in join_all(appends).await {
@@ -470,7 +510,7 @@ async fn at_once(
             outcome,
         ));
     }
-    let history = rest.load_main_snapshot_history(table).await?;
+    let history = rest.load_main_snapshot_history(contract.table_name).await?;
     let kept = history
         .unwrap_or_default()
         .iter()
@@ -482,6 +522,92 @@ async fn at_once(
         json!({"writers": WRITERS, "kept": kept}),
     );
     Ok(())
+}
+
+/// What the table's changed `contract` does to it, rebuild `id`: the reconciler's commits, then the lane's rows on the
+/// rebuild's branch and the branch made `main`.
+async fn rebuilt(
+    settings: &Settings,
+    checks: &mut Checks,
+    rest: &IcebergRestCatalog,
+    staging: &Path,
+    contract: &LakehouseTableContract,
+    id: &str,
+) -> anyhow::Result<()> {
+    let table = contract.table_name;
+    let branch = rebuild_branch(id);
+    let catalog = settings.open().await?;
+    let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
+    let live = catalog.load_table(&table_ident(table)?).await?;
+    let started = rebuild(rest, &committer, catalog.as_ref(), contract, live, id).await;
+    checks.record(
+        "start a rebuild on a branch without a row",
+        started.is_ok(),
+        json!(started.as_ref().map_err(told).err()),
+    );
+    let live = brought(
+        rest,
+        catalog.as_ref(),
+        contract,
+        None,
+        Some(&branch),
+        started?,
+    )
+    .await;
+    checks.record(
+        "give the table its contract's columns, partitioning and order",
+        live.is_ok(),
+        json!(live.as_ref().map_err(told).err()),
+    );
+    let live = live?;
+    let mut divided = BTreeMap::new();
+    let one_each = live
+        .metadata()
+        .partition_specs_iter()
+        .flat_map(|spec| spec.fields())
+        .all(|field| {
+            let by = (field.source_id, field.transform);
+            *divided.entry(field.field_id).or_insert(by) == by
+        });
+    checks.record(
+        "a partition field keeps its id over every partitioning the table had",
+        one_each,
+        json!(live
+            .metadata()
+            .partition_specs_iter()
+            .map(|spec| spec.fields())
+            .collect::<Vec<_>>()),
+    );
+
+    let writer = rest
+        .clone()
+        .with_rebuilds(RebuildBranches::parse(Some(&format!("{table}={branch}")))?);
+    let lane = LakehouseDataCommitter::with_candidates(settings.open().await?, writer.clone());
+    let appended = append(&lane, staging, contract, id, 5 * ROWS).await;
+    let Some(head) = checks_snapshot(checks, "append to a rebuild's branch", appended) else {
+        bail!("failed checks: {:?}", checks.failed);
+    };
+    let published = writer.publish_rebuild(table, &branch).await;
+    checks.record(
+        "publish_rebuild",
+        matches!(&published, Ok(Some(published)) if published.head == head),
+        json!(published.as_ref().map_err(ToString::to_string)),
+    );
+    let refs = refs_of(rest, table).await?;
+    checks.record(
+        "the rebuild is main and its branch is gone",
+        refs.len() == 1 && refs.get("main") == Some(&(head, "branch".to_owned())),
+        json!(refs),
+    );
+    Ok(())
+}
+
+/// `contract` under the name of the table the check was given.
+const fn named(contract: &LakehouseTableContract, table: TableName) -> LakehouseTableContract {
+    LakehouseTableContract {
+        table_name: table,
+        ..*contract
+    }
 }
 
 /// Takes `table` out of the catalog and its files out of the bucket.
@@ -525,32 +651,40 @@ fn checks_snapshot(
     }
 }
 
-/// One staged file of `ROWS` synthetic rows, appended in a batch of its own.
+/// One staged file of `ROWS` synthetic rows, appended to `contract`'s table in a batch of its own.
 pub(crate) async fn append(
     committer: &LakehouseDataCommitter,
     staging: &Path,
-    table: TableName,
+    contract: &LakehouseTableContract,
     batch: &str,
     start: i64,
 ) -> anyhow::Result<AppendOutcome> {
-    let field = |id: i32, name: &str, kind: DataType| {
-        Field::new(name, kind, true).with_metadata(HashMap::from([(
-            PARQUET_FIELD_ID_META_KEY.to_owned(),
-            id.to_string(),
-        )]))
-    };
-    let schema = Arc::new(Schema::new(vec![
-        field(1, "id", DataType::Int64),
-        field(2, "name", DataType::Utf8),
-        field(3, "batch", DataType::Utf8),
-    ]));
     let ids: Vec<i64> = (start..start + ROWS).collect();
-    let names: Vec<String> = ids.iter().map(|id| format!("synthetic-{id}")).collect();
-    let columns: Vec<ArrayRef> = vec![
-        Arc::new(Int64Array::from(ids.clone())),
-        Arc::new(StringArray::from(names)),
-        Arc::new(StringArray::from(vec![batch; ids.len()])),
-    ];
+    let mut fields = Vec::new();
+    let mut columns: Vec<ArrayRef> = Vec::new();
+    for (index, column) in contract.columns.iter().enumerate() {
+        let (kind, values): (DataType, ArrayRef) = match column.name {
+            "id" => (DataType::Int64, Arc::new(Int64Array::from(ids.clone()))),
+            "batch" => (
+                DataType::Utf8,
+                Arc::new(StringArray::from(vec![batch; ids.len()])),
+            ),
+            name => (
+                DataType::Utf8,
+                Arc::new(StringArray::from_iter_values(
+                    ids.iter().map(|id| format!("synthetic-{name}-{id}")),
+                )),
+            ),
+        };
+        fields.push(
+            Field::new(column.name, kind, true).with_metadata(HashMap::from([(
+                PARQUET_FIELD_ID_META_KEY.to_owned(),
+                (index + 1).to_string(),
+            )])),
+        );
+        columns.push(values);
+    }
+    let schema = Arc::new(Schema::new(fields));
     let records = RecordBatch::try_new(Arc::clone(&schema), columns)?;
     let local_path = staging.join(format!("{batch}.parquet"));
     let mut writer = ArrowWriter::try_new(File::create(&local_path)?, schema, None)?;
@@ -561,14 +695,14 @@ pub(crate) async fn append(
         name: batch.to_owned(),
     }];
     // The probe's table keeps every row: its synthetic rows are read and kept, none replaced.
-    let mut account = RowAccount::changing_of(Unit::Rows, &SMOKE);
+    let mut account = RowAccount::changing_of(Unit::Rows, contract);
     account.read(WHOLE, u64::try_from(ROWS)?);
     let batch = [batch.to_owned()];
     let already_ingested = BTreeSet::new();
     committer
         .append(DataAppend {
-            table_name: table,
-            contract: &SMOKE,
+            table_name: contract.table_name,
+            contract,
             files: &files,
             batch: &batch,
             already_ingested: &already_ingested,
