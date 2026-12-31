@@ -7,6 +7,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import type { Restriction } from "@/lib/listings/mutations";
 import { heldFor } from "@/lib/listings/report";
 import { ROUTES } from "@/lib/routes";
 import { Inquiry } from "../inquiry";
@@ -28,13 +29,7 @@ export function CannotYet({
   held,
 }: {
   readonly memberships: readonly Membership[];
-  readonly held:
-    | {
-        readonly until: string;
-        readonly reasons: readonly string[];
-        readonly told: readonly string[];
-      }
-    | undefined;
+  readonly held: Restriction | undefined;
 }): React.ReactElement {
   const t = useTranslations("sell");
   const why = held ? "restricted" : whyOf(memberships);

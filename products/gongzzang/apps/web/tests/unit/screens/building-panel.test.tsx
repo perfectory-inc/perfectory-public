@@ -165,15 +165,14 @@ it("shows the document's own prices when the lane fails or has none for the unit
   show(BUILDING, [
     building([unit(101, { official_price_history: [price("20090101", 30_000_000)] })]),
   ]);
-  await waitFor(() => expect(fetchUnitPrices).toHaveBeenCalled());
+  expect(await screen.findByText("불러오지 못한 것: 호별 가격")).toBeVisible();
   expect(folds()[0]?.[1]).toContain("공시 3,000만");
-  expect(screen.queryByText("공시가격을 불러오지 못했어요")).toBeNull();
 });
 
 it("says the prices could not be loaded when the lane fails and the document has none", async () => {
   fetchUnitPrices.mockRejectedValue(new Error("unit price edge fetch failed: 503"));
   show(BUILDING, [building([unit(101)])]);
-  expect(await screen.findByText("공시가격을 불러오지 못했어요")).toBeVisible();
+  expect(await screen.findByText("불러오지 못한 것: 호별 가격")).toBeVisible();
 });
 
 it("shows the units whose building the register does not say, and asks their prices", async () => {

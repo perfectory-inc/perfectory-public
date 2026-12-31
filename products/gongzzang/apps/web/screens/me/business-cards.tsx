@@ -9,8 +9,6 @@ import {
   Icon,
   PanelSection,
   PressCard,
-  Result,
-  Skeleton,
   Stack,
   Text,
 } from "@perfectory/ui";
@@ -21,7 +19,8 @@ import { organizationName } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
 import { ROUTES } from "@/lib/routes";
 import { useMembership } from "../frame/member";
-import { useBusiness } from "./use-business";
+import { ReadPart } from "../frame/read-panel";
+import { type Business, useBusiness } from "./use-business";
 
 const STANDING: Record<Organization["standing"], BadgeColor> = {
   open: "blue",
@@ -38,42 +37,28 @@ const CLAIM: Record<Claim["state"], BadgeColor> = {
 /** 내 소속과 하던 인증. 아래에 단추가 없는 줄은 화살표가 갈 곳이 있다고 말해요. 둘 다 없으면 인증하러 가는 단추가 있고, 정지된 동안에는 그것도 없어요. */
 export function BusinessCards(): React.ReactElement | null {
   const suspended = useMembership()?.state === "suspended";
-  const { loading, failed, memberships, claims } = useBusiness();
-  if (suspended && !loading && !failed && memberships.length + claims.length === 0) return null;
+  const business = useBusiness();
+  const unsure = () => false;
+  const nothing = business.match({
+    waiting: unsure,
+    lost: unsure,
+    read: ({ memberships, claims }) => memberships.length + claims.length === 0,
+  });
+  if (suspended && nothing) return null;
   return (
     <PanelSection>
-      <Cards />
+      <ReadPart read={business} lines={2}>
+        {(mine) => <Cards {...mine} />}
+      </ReadPart>
     </PanelSection>
   );
 }
 
-function Cards(): React.ReactElement {
+function Cards({ memberships, claims }: Business): React.ReactElement {
   const t = useTranslations("me.card");
   const role = useTranslations("business.role");
   const path = usePathname();
   const router = useRouter();
-  const { loading, failed, again, memberships, claims } = useBusiness();
-  if (loading) {
-    return (
-      <Stack gap="4">
-        <Skeleton />
-        <Skeleton />
-      </Stack>
-    );
-  }
-  if (failed) {
-    return (
-      <Result
-        failed
-        title={t("failed")}
-        action={
-          <Button size="s" color="neutral" variant="weak" onPress={again}>
-            {t("reload")}
-          </Button>
-        }
-      />
-    );
-  }
   const verify = memberships.length > 0 ? ROUTES.me.anotherBusiness : ROUTES.me.business;
   if (memberships.length === 0 && claims.length === 0) {
     return (

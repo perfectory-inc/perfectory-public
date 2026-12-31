@@ -4,24 +4,23 @@
 import { formatDay } from "@perfectory/korean";
 import type { ConsentTerms } from "@perfectory/platform/member";
 import {
-  Button,
   List,
   ListRow,
   Panel,
   PanelSection,
-  Result,
-  Skeleton,
   Stack,
   Switch,
   Text,
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { answerTerms, type MyTerms, myTermsOptions } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
+import { ReadSections } from "../frame/read-panel";
 import { TermsText } from "../gate/agree";
 import { useWayOut } from "./way-out";
 
@@ -30,35 +29,28 @@ export function TermsPanel(): React.ReactElement {
   const t = useTranslations("me.terms");
   const wayOut = useWayOut();
   const [reading, setReading] = useState<ConsentTerms | null>(null);
-  const terms = useQuery(myTermsOptions());
-  const must = terms.data?.filter(({ leaveOnly }) => leaveOnly) ?? [];
-  const free = terms.data?.filter(({ leaveOnly }) => !leaveOnly) ?? [];
   return (
     <Panel title={t("title")} {...wayOut}>
-      {terms.isPending && (
-        <PanelSection>
-          <Skeleton size="block" />
-        </PanelSection>
-      )}
-      {terms.isLoadingError && (
-        <PanelSection>
-          <Result
-            failed
-            title={t("loadFailed")}
-            action={
-              <Button
-                size="s"
-                color="neutral"
-                variant="weak"
-                loading={terms.isFetching}
-                onPress={() => void terms.refetch()}
-              >
-                {t("reload")}
-              </Button>
-            }
-          />
-        </PanelSection>
-      )}
+      <ReadSections read={useRead(myTermsOptions())}>
+        {(terms) => <Sections terms={terms} onRead={setReading} />}
+      </ReadSections>
+      <TermsText of={reading} onClose={() => setReading(null)} />
+    </Panel>
+  );
+}
+
+function Sections({
+  terms,
+  onRead,
+}: {
+  readonly terms: readonly MyTerms[];
+  readonly onRead: (version: ConsentTerms) => void;
+}): React.ReactElement {
+  const t = useTranslations("me.terms");
+  const must = terms.filter(({ leaveOnly }) => leaveOnly);
+  const free = terms.filter(({ leaveOnly }) => !leaveOnly);
+  return (
+    <>
       {must.length > 0 && (
         <PanelSection title={t("must")}>
           <List>
@@ -68,7 +60,7 @@ export function TermsPanel(): React.ReactElement {
                 icon="document"
                 title={version.title}
                 note={t("read", { day: formatDay(version.effective_from) })}
-                onPress={() => setReading(version)}
+                onPress={() => onRead(version)}
               />
             ))}
           </List>
@@ -84,13 +76,12 @@ export function TermsPanel(): React.ReactElement {
         <PanelSection title={t("free")}>
           <Stack gap="24">
             {free.map((mine) => (
-              <Free key={mine.version.terms_id} mine={mine} onRead={setReading} />
+              <Free key={mine.version.terms_id} mine={mine} onRead={onRead} />
             ))}
           </Stack>
         </PanelSection>
       )}
-      <TermsText of={reading} onClose={() => setReading(null)} />
-    </Panel>
+    </>
   );
 }
 

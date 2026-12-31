@@ -2,8 +2,6 @@
   "me": {
     "title": "내 정보",
     "notifications": "알림",
-    "loadFailed": "내 정보를 불러오지 못했어요",
-    "reload": "다시 불러오기",
     "noName": "이름을 아직 확인하지 않았어요",
     "inquiry": "문의하기",
     "signIn": {
@@ -18,8 +16,6 @@
       "failed": "본인인증하지 못했어요. 잠시 후 다시 해 주세요."
     },
     "card": {
-      "failed": "내 소속을 불러오지 못했어요",
-      "reload": "다시 불러오기",
       "again": "다시 확인하기",
       "none": {
         "title": "사업자 인증",
@@ -51,8 +47,6 @@
     },
     "terms": {
       "title": "약관과 동의",
-      "loadFailed": "약관을 불러오지 못했어요",
-      "reload": "다시 불러오기",
       "must": "동의한 약관",
       "read": "{day}부터 · 전문 보기",
       "leaveOnly": "꼭 필요한 약관이라 탈퇴할 때만 거둘 수 있어요.",

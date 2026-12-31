@@ -1,12 +1,9 @@
 import { Panel } from "@perfectory/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { act, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import ko from "@/lib/i18n/ko.json";
-import find from "@/lib/i18n/messages/find.ko.json";
 import { useComplexCards } from "@/screens/find/complex-list";
 import { useMapStore } from "@/stores/map";
+import { show } from "@/tests/show";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/listings",
@@ -52,20 +49,12 @@ function List() {
   return <Panel title="목록" cards={useComplexCards().cards} />;
 }
 const names = () => screen.queryAllByRole("button").map((it) => it.getAttribute("aria-label"));
-const show = () =>
-  render(
-    <NextIntlClientProvider locale="ko" messages={{ ...ko, ...find }}>
-      <QueryClientProvider client={new QueryClient()}>
-        <List />
-      </QueryClientProvider>
-    </NextIntlClientProvider>,
-  );
 
 beforeEach(() => useMapStore.setState({ box: "1,1,2,2", complexes: undefined }));
 
 it("lists what the map draws, widest first: the parts where only they are drawn, the whole once", async () => {
   useMapStore.setState({ complexes: ["id-900011", "id-900012"] });
-  show();
+  show(<List />);
   expect(await screen.findByText("산업단지 2곳")).toBeTruthy();
   await screen.findByText("매물 9개");
   expect(names()).toEqual(["가상단지(나지구), 매물 9개", "가상단지(가지구), 매물 3개"]);
@@ -79,6 +68,6 @@ it("lists what the map draws, widest first: the parts where only they are drawn,
 
 it("lists every complex when the map draws none", async () => {
   useMapStore.setState({ complexes: null });
-  show();
+  show(<List />);
   expect(await screen.findByText("산업단지 2곳")).toBeTruthy();
 });

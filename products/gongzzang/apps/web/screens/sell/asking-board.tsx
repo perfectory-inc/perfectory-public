@@ -8,6 +8,13 @@ import { Drawer } from "@/parts/drawer";
 import { OpenBoard } from "../find/open-board";
 import { MapArea, MapBoard } from "../frame/map-board";
 
+/** 묻기 전의 판이 서는 자리. 읽는 동안에도, 물을 수 없을 때도 지도는 없어요. */
+export const BeforeAsking = ({
+  children,
+}: {
+  readonly children: ReactNode;
+}): React.ReactElement => <AskingBoard onMap={false}>{children}</AskingBoard>;
+
 /** 묻는 판의 자리. 휴대폰에서 주소를 물을 때(`onMap`)는 땅을 누를 수 있게 지도를 남기고 반만 올라와요. */
 export function AskingBoard({
   onMap,

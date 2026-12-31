@@ -2,7 +2,8 @@
 
 import { changeSavedReplies } from "@perfectory/platform/member";
 import { mySavedRepliesOptions } from "@perfectory/platform/member/query";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 /** 같은 말은 한 번만. */
 const once = (texts: readonly string[] = []) => [...new Set(texts)];
@@ -11,11 +12,11 @@ const once = (texts: readonly string[] = []) => [...new Set(texts)];
 export function useSavedReplies() {
   const client = useQueryClient();
   const options = mySavedRepliesOptions();
-  const read = useQuery(options);
+  const texts = useRead(options).map((had) => once(had.texts));
   const save = useMutation({
     mutationFn: async (texts: readonly string[]) =>
       (await changeSavedReplies({ body: { texts: once(texts) } })).data,
     onSuccess: (now) => client.setQueryData(options.queryKey, now),
   });
-  return { read, texts: once(read.data?.texts), save };
+  return { texts, save };
 }

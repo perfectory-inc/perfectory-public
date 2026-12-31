@@ -2,6 +2,7 @@
 "use client";
 
 import { Button, Panel, PanelSection } from "@perfectory/ui";
+import { LostReads } from "@perfectory/ui/read";
 import { type ReactNode, useState } from "react";
 import { AskingBoard } from "./asking-board";
 
@@ -27,7 +28,8 @@ export function Resume<Draft>({
 }): ReactNode {
   const [left, setLeft] = useState(() => (sessionStorage.getItem(name) ? null : find()));
   const [start, setStart] = useState<Draft>();
-  if (!left) return children(start);
+  // 물음들은 제 자리를 스스로 정해서, 못 읽은 것을 말할 자리는 그 바깥에 있어요.
+  if (!left) return <LostReads>{children(start)}</LostReads>;
   return (
     <AskingBoard onMap={false}>
       <Panel

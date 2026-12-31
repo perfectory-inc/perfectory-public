@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueries } from "@tanstack/react-query";
+import { isWaiting, Read, useReads } from "@perfectory/ui/read";
 import { useCallback } from "react";
 import { parcelBuildingsQuery } from "@/features/parcel";
 import type { BuildingsResponse } from "@/lib/api/buildings";
@@ -31,7 +31,7 @@ export interface Writing {
   readonly renew: () => void;
 }
 
-const NO_REGISTER: BuildingsResponse = { buildings: [], unlinked_units: [] };
+export const NO_REGISTER: BuildingsResponse = { buildings: [], unlinked_units: [] };
 
 /** 대장의 건물 가운데 `scope` 로 내놓는 것을 채운 주소. */
 function filled(place: Place, scope: Answers["scope"], register: BuildingsResponse): Place {
@@ -42,26 +42,21 @@ function filled(place: Place, scope: Answers["scope"], register: BuildingsRespon
   return { ...place, spaces: offeredAt(pnu, scope, { keys, divided }, before) };
 }
 
+const nothing = () => {};
+
 export function useWriting(name: string, start: () => Draft, lasts = false): Writing {
   const { draft, setDraft, forget, renew } = useDraft(name, start, lasts);
   const { places, scope } = draft.answers;
-  const waits = isUnread(draft.answers);
-  const reads = useQueries({
-    queries: places.map(({ pnu, spaces }) => ({
-      ...parcelBuildingsQuery(pnu),
-      enabled: waits && spaces === null,
-    })),
-  });
-  const answers = {
-    ...draft.answers,
-    places: waits
-      ? places.map((place, at) => {
-          const register = reads[at]?.data;
-          return register ? filled(place, scope, register) : place;
-        })
-      : places,
-  };
-  const unread = reads.filter((_, at) => waits && answers.places[at]?.spaces === null);
+  const blank = isUnread(draft.answers) ? places.filter(({ spaces }) => spaces === null) : [];
+  const registers = useReads(blank.map(({ pnu }) => parcelBuildingsQuery(pnu)));
+  const written = (place: Place) =>
+    registers[blank.indexOf(place)]?.match({
+      waiting: () => place,
+      lost: () => place,
+      read: (register) => filled(place, scope, register),
+    }) ?? place;
+  const answers = { ...draft.answers, places: places.map(written) };
+  const busy = registers.some(isWaiting);
   const change: Change = useCallback(
     (to) =>
       setDraft((now) => ({
@@ -77,9 +72,11 @@ export function useWriting(name: string, start: () => Draft, lasts = false): Wri
     change,
     go: (step, fixing = false) => setDraft((now) => ({ ...now, step, fixing })),
     register: {
-      loading: unread.some(({ isError }) => !isError),
-      failed: unread.length > 0 && unread.every(({ isError }) => isError),
-      again: () => void Promise.all(unread.map(({ refetch }) => refetch())),
+      ...Read.all(registers).match<Pick<Writing["register"], "loading" | "failed" | "again">>({
+        waiting: () => ({ loading: true, failed: false, again: nothing }),
+        lost: ({ again }) => ({ loading: busy, failed: !busy, again }),
+        read: () => ({ loading: false, failed: false, again: nothing }),
+      }),
       without: () =>
         change((now) => ({
           ...now,

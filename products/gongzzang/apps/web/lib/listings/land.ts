@@ -1,6 +1,7 @@
-import { useQueries } from "@tanstack/react-query";
+import { isWaiting, useReads } from "@perfectory/ui/read";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
+import { useAsides } from "@/lib/aside";
 import type { Listing } from "@/lib/listings/platform";
 import { parcelPlaceQuery } from "@/lib/parcels/place";
 import type { BuildingSites } from "@/lib/search/data-api";
@@ -100,39 +101,34 @@ function sum(areas: readonly (number | null)[]): number | null {
   return total;
 }
 
-/** The land of a listing's parcels and the reads it is made of: `land` is null until they all answered. */
-export function useListingLand(
-  listing: Pick<Listing, "parcels" | "spaces" | "excluded_place_ids"> | null,
-) {
-  const pnus = (listing?.parcels ?? []).map(({ pnu }) => pnu);
-  const parcels = useQueries({ queries: pnus.map(parcelQuery) });
+/** The land of a listing's parcels; undefined until all it is made of has answered. What could not be read, the panel says. */
+export function useListingLand({
+  parcels,
+  spaces,
+  excluded_place_ids: kept,
+}: Pick<Listing, "parcels" | "spaces" | "excluded_place_ids">): Land | undefined {
   // Land is offered as it is written: only a building or a unit brings the rest of its land.
-  const built = pnus.filter((at) => listing?.spaces.some(({ pnu }) => pnu === at));
-  const sites = useQueries({ queries: built.map(parcelBuildingSitesQuery) });
+  const built = parcels.filter(({ pnu: at }) => spaces.some(({ pnu }) => pnu === at));
   // A listing just written has no place for a few minutes.
-  const lookups = useQueries({
-    queries: (listing?.parcels ?? []).map(({ pnu, place_id }) => ({
-      ...parcelPlaceQuery(pnu),
-      enabled: !place_id,
-    })),
-  });
-  const reads = [...parcels, ...sites];
-  return {
-    reads,
-    parcels: pnus.length,
-    land:
-      reads.some(({ isPending }) => isPending) || lookups.some(({ isLoading }) => isLoading)
-        ? null
-        : landOf(
-            pnus.map((pnu, at) => ({
-              pnu,
-              place_id: listing?.parcels[at]?.place_id ?? lookups[at]?.data?.place_id,
-              area_m2: parcels[at]?.data?.characteristics?.area_m2,
-              sites: sites[built.indexOf(pnu)]?.data,
-            })),
-            { kept: listing?.excluded_place_ids },
-          ),
-    /** Whether a building's land could not be read: there may be more of it than `land` says. */
-    unread: sites.some(({ isError }) => isError),
+  const unplaced = parcels.filter(({ place_id }) => !place_id);
+  const reads = {
+    parcels: useReads(parcels.map(({ pnu }) => parcelQuery(pnu))),
+    sites: useReads(built.map(({ pnu }) => parcelBuildingSitesQuery(pnu))),
+    places: useReads(unplaced.map(({ pnu }) => parcelPlaceQuery(pnu))),
   };
+  const read = useAsides(reads.parcels, "landArea");
+  const sites = useAsides(reads.sites, "landArea");
+  const places = useAsides(reads.places, "landArea");
+  if (Object.values(reads).some((some) => some.some(isWaiting))) return undefined;
+  const land = landOf(
+    parcels.map((lot, at) => ({
+      pnu: lot.pnu,
+      place_id: lot.place_id ?? places[unplaced.indexOf(lot)]?.place_id,
+      area_m2: read[at]?.characteristics?.area_m2,
+      sites: sites[built.indexOf(lot)],
+    })),
+    { kept },
+  );
+  // There may be more of it than what was read.
+  return sites.includes(undefined) ? { ...land, total_m2: null } : land;
 }

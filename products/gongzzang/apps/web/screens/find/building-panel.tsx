@@ -4,7 +4,6 @@
 import { formatArea, formatAreaM2, formatPrice } from "@perfectory/korean";
 import {
   Accordion,
-  Alert,
   Button,
   InfoList,
   Panel,
@@ -14,7 +13,7 @@ import {
   Stack,
   Text,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { parcelBuildingsQuery } from "@/features/parcel";
@@ -24,10 +23,11 @@ import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building } from "@/lib/api/buildings";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { useAside } from "@/lib/aside";
 import { useUnitWords } from "@/lib/listings/units";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
-import type { OfParcel } from "@/lib/parcels/place";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { foundAt, type OfParcel } from "@/lib/parcels/place";
+import { ReadPanel } from "../frame/read-panel";
 
 const PNU_LENGTH = 19;
 /** 한 번에 보여 주는 호실. */
@@ -39,22 +39,22 @@ export default function BuildingPanel({ id, place }: OfParcel): React.ReactEleme
   const pnu = id.slice(0, PNU_LENGTH);
   const key = id.slice(PNU_LENGTH + 1);
   const way = usePanelWay();
-  const read = useQuery(parcelBuildingsQuery(pnu));
-  const [address = ""] = useAddresses([place?.current_code ?? pnu]);
   const loose = key === "loose";
-  const building = read.data?.buildings.find((one) => one.id === key);
+  const read = useRead(parcelBuildingsQuery(pnu)).map(({ buildings, unlinked_units }) => {
+    const building = buildings.find((one) => one.id === key);
+    return building || loose ? { building, units: building?.units ?? unlinked_units } : null;
+  });
+  const [address = ""] = useAddresses([place?.current_code ?? pnu]);
   const title = t(loose ? "looseTitle" : "title");
-  if (!read.data || (!building && !loose))
-    return <WaitingPanel title={title} way={way} read={waitOn(read, place === undefined)} />;
   return (
-    <Panel title={title} {...way}>
-      {building ? <About of={building} address={address} /> : <Loose address={address} />}
-      <Units
-        pnu={pnu}
-        building={building?.id ?? NO_BUILDING}
-        units={building?.units ?? read.data.unlinked_units}
-      />
-    </Panel>
+    <ReadPanel title={title} way={way} read={foundAt(read, place)}>
+      {({ building, units }) => (
+        <Panel title={title} {...way}>
+          {building ? <About of={building} address={address} /> : <Loose address={address} />}
+          <Units pnu={pnu} building={building?.id ?? NO_BUILDING} units={units} />
+        </Panel>
+      )}
+    </ReadPanel>
   );
 }
 
@@ -162,9 +162,12 @@ function Units({
   const [floor, setFloor] = useState<string>();
   const [many, setMany] = useState(UNITS);
   // 공시가격은 건물마다 따로 받는 문서예요. 답이 올 때까지, 그리고 못 받으면 건물 문서에 적힌 것을 보여요.
-  const prices = useQuery({ ...unitPricesQuery(pnu, building), enabled: units.length > 0 });
+  const prices = useAside(
+    useRead(units.length > 0 ? unitPricesQuery(pnu, building) : null),
+    "unitPrices",
+  );
   const historyOf = (unit: BuildingUnit) =>
-    prices.data?.get(unit.id) ?? unit.official_price_history ?? [];
+    prices?.get(unit.id) ?? unit.official_price_history ?? [];
   if (units.length === 0) {
     return (
       <PanelSection title={t("units")}>
@@ -183,7 +186,6 @@ function Units({
   );
   const levels = [...new Set(inOrder.map(floorOf))].filter((level) => level !== null);
   const shown = floor ? inOrder.filter((unit) => floorOf(unit) === floor) : inOrder;
-  const lost = prices.isError && !units.some((unit) => historyOf(unit).length > 0);
   const itemOf = (unit: BuildingUnit) => {
     const history = historyOf(unit);
     const [latest] = history;
@@ -235,11 +237,6 @@ function Units({
       }
     >
       <Stack gap="12">
-        {lost && (
-          <Alert color="red" icon="warning" title={t("pricesFailed")}>
-            {t("pricesFailedWhat")}
-          </Alert>
-        )}
         <Accordion items={shown.slice(0, many).map(itemOf)} />
         {shown.length > many && (
           <Button block color="neutral" variant="weak" onPress={() => setMany(many + UNITS)}>

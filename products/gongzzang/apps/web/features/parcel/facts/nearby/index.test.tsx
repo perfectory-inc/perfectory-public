@@ -81,7 +81,6 @@ describe("what is near a parcel", () => {
 
   it("names itself among what could not be read when the copy does not answer", async () => {
     renderParcel(parcel(), { nearby: undefined }, async () => new Response(null, { status: 503 }));
-    expect(await screen.findByText("불러오지 못한 것이 있어요")).toBeVisible();
-    expect(screen.getByText(/주변/)).toBeVisible();
+    expect(await screen.findByText(/^불러오지 못한 것: .*주변/)).toBeVisible();
   });
 });

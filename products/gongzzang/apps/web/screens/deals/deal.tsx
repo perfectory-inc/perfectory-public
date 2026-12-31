@@ -25,17 +25,18 @@ import {
   Text,
   TextButton,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useAside } from "@/lib/aside";
 import { dealNoticeQuery, dealQuery, useDealAct, useSeeDeal } from "@/lib/data/deals";
 import type { MyListing } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { ROUTES } from "@/lib/routes";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ReadPanel } from "../frame/read-panel";
 import { useWayOut } from "../me/way-out";
 import { useDay } from "../notifications/when";
 import { Lines, Photo } from "../talks/about";
@@ -56,18 +57,16 @@ const Again = dynamic(() => import("./agree-again").then((loaded) => loaded.Agai
 export function Deal({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("deals.deal");
   const way = useWayOut(undefined, ROUTES.me.deals);
-  const read = useQuery(dealQuery(id));
-  if (!read.data) {
-    return (
-      <WaitingPanel
-        title={t("label")}
-        way={way}
-        read={waitOn(read)}
-        none={{ title: t("gone"), what: t("goneWhat") }}
-      />
-    );
-  }
-  return <Open key={id} of={read.data} way={way} />;
+  return (
+    <ReadPanel
+      title={t("label")}
+      way={way}
+      read={useRead(dealQuery(id))}
+      none={{ title: t("gone"), what: t("goneWhat") }}
+    >
+      {(deal) => <Open key={id} of={deal} way={way} />}
+    </ReadPanel>
+  );
 }
 
 const STEPS = ["received", "working", "settling", "ended"] as const;
@@ -90,7 +89,7 @@ function Open({
   const buy = side === "buy";
   const live = status !== "ended";
   const open = isOpen(request);
-  const notice = useQuery(dealNoticeQuery()).data;
+  const notice = useAside(useRead(dealNoticeQuery()), "firm");
   const act = useDealAct(id);
   const rows = useDealRows(request, note);
   const sold = useSold(request);

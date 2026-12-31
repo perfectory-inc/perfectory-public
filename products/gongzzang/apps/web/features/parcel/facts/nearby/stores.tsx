@@ -2,7 +2,8 @@
 "use client";
 
 import { Button, Form, SegmentedControl, Skeleton, Stack, Text, TextField } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { Read, useRead } from "@perfectory/ui/read";
+import { queryOptions } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { placeOf } from "@/lib/parcels/place";
@@ -23,21 +24,26 @@ export function Stores({ pnu, around }: { pnu: string; around: Nearby["stores"] 
   const [written, setWritten] = useState("");
   const [asked, setAsked] = useState<number>();
   const own = picked === OWN;
-  const read = useQuery({
-    queryKey: ["panel", "parcel", "nearby", pnu, asked],
-    queryFn: async ({ client, signal }) => {
-      const { stores } = await fetchNearby((await placeOf(client, pnu)).place_id, asked, signal);
-      const counted = stores.find(({ reach_m }) => reach_m === asked);
-      // A server that does not know the question yet answers its own distances.
-      if (!counted) throw new Error(`stores were not counted within ${asked}m`);
-      return counted;
-    },
-    staleTime: 60 * 60_000,
-    enabled: own && asked !== undefined,
-  });
-  const within = own ? read.data : around.find(({ reach_m }) => String(reach_m) === picked);
+  const read = useRead(
+    own && asked !== undefined
+      ? queryOptions({
+          queryKey: ["panel", "parcel", "nearby", pnu, asked],
+          queryFn: async ({ client, signal }) => {
+            const { place_id } = await placeOf(client, pnu);
+            const { stores } = await fetchNearby(place_id, asked, signal);
+            const counted = stores.find(({ reach_m }) => reach_m === asked);
+            // A server that does not know the question yet answers its own distances.
+            if (!counted) throw new Error(`stores were not counted within ${asked}m`);
+            return counted;
+          },
+          staleTime: 60 * 60_000,
+        })
+      : null,
+  );
+  const within = own ? read : Read.of(around.find(({ reach_m }) => String(reach_m) === picked));
   const metres = /^\d+$/.test(written.trim()) ? Number(written) : 0;
   const allowed = metres >= 1 && metres <= FARTHEST;
+  const ask = () => setAsked(metres);
   return (
     <Group title={t("stores")}>
       <Stack gap="16">
@@ -57,7 +63,13 @@ export function Stores({ pnu, around }: { pnu: string; around: Nearby["stores"] 
         </Stack>
         {own && (
           <Form
-            onSubmit={() => (read.isError && asked === metres ? read.refetch() : setAsked(metres))}
+            onSubmit={() =>
+              read.match({
+                waiting: ask,
+                lost: ({ again }) => (asked === metres ? again() : ask()),
+                read: ask,
+              })
+            }
           >
             <TextField
               label={t("reach")}
@@ -74,16 +86,19 @@ export function Stores({ pnu, around }: { pnu: string; around: Nearby["stores"] 
             />
           </Form>
         )}
-        {own && read.isLoading && <Skeleton />}
-        {own && read.isError && <Quiet>{t("countFailed")}</Quiet>}
-        {within && (
-          <Stack gap="4">
-            <Text as="p" typography="body" strong>
-              {t("storesWithin", { reach: reachLabel(within.reach_m), count: within.count })}
-            </Text>
-            <Quiet>{t("straight")}</Quiet>
-          </Stack>
-        )}
+        {within.match({
+          waiting: () => <Skeleton />,
+          lost: () => <Quiet>{t("countFailed")}</Quiet>,
+          read: (counted) =>
+            counted && (
+              <Stack gap="4">
+                <Text as="p" typography="body" strong>
+                  {t("storesWithin", { reach: reachLabel(counted.reach_m), count: counted.count })}
+                </Text>
+                <Quiet>{t("straight")}</Quiet>
+              </Stack>
+            ),
+        })}
       </Stack>
     </Group>
   );

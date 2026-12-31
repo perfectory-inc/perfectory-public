@@ -1,4 +1,5 @@
-import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type Read, useRead, useReads } from "@perfectory/ui/read";
+import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
 import { complexQuery } from "@/lib/api/complexes";
 import { dongQuery } from "@/lib/api/parcels";
@@ -9,6 +10,14 @@ import type { PanelStackEntry } from "@/lib/panel/types";
 import { parcelPlaceQuery } from "@/lib/parcels/place";
 import { complexPointKey, fetchSearch, type Place, standingAt } from "@/lib/search/data-api";
 import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
+
+/** Where to go, once known. What could not be read moves nothing: the panel over the map reads it too and says so. */
+const known = <T>(read: Read<T> | undefined): T | undefined =>
+  read?.match<T | undefined>({
+    waiting: () => undefined,
+    lost: () => undefined,
+    read: (value) => value,
+  });
 
 /** Close enough to see a parcel's shape: a 1,000㎡ one is some 70 pixels wide. */
 const PARCEL_ZOOM = 18;
@@ -25,13 +34,11 @@ export function useOpenedParcel(
 ): RefObject<string | null> {
   const client = useQueryClient();
   const pressed = useRef<string | null>(null);
-  const places = useQueries({
-    queries: names.map((name) => ({ ...parcelPlaceQuery(name), enabled: mapbox !== null })),
-  });
+  const places = useReads((mapbox ? names : []).map(parcelPlaceQuery)).map(known);
   // The tiles may still carry a number the parcel had before.
   const codes = [
     ...names,
-    ...places.flatMap(({ data }) => (data?.history ?? []).map(({ code }) => code)),
+    ...places.flatMap((place) => (place?.history ?? []).map(({ code }) => code)),
   ]
     .filter((code) => typeof code === "string")
     .join();
@@ -39,7 +46,7 @@ export function useOpenedParcel(
     if (mapbox) markOpened(mapbox, "parcels", codes ? codes.split(",") : []);
   }, [mapbox, codes]);
   const name = names.at(-1);
-  const { place_id, lat, lon } = places.at(-1)?.data ?? {};
+  const { place_id, lat, lon } = places.at(-1) ?? {};
   useEffect(() => {
     // The panel reads the place too, and of a link it has it before there is a map to move.
     if (!mapbox) return;
@@ -81,11 +88,9 @@ export function useOpenedRegion(
   bring: (at: { lat: number; lon: number }, zoom: number) => void,
 ): void {
   const { kind, id = "" } = first ?? {};
-  const complex = useQuery({ ...complexPointQuery(id), enabled: kind === "complex" });
-  const town = useQuery({ ...dongQuery(id.padEnd(10, "0")), enabled: kind === "town" });
-  // Not asked for is not unknown: the 읍면동 of a parcel opened by its number is read by its panel.
-  const region = kind === "town" ? town.data : undefined;
-  const { lat, lon } = (kind === "complex" ? complex.data : region) ?? {};
+  const complex = known(useRead(kind === "complex" ? complexPointQuery(id) : null));
+  const town = known(useRead(kind === "town" ? dongQuery(id.padEnd(10, "0")) : null));
+  const { lat, lon } = complex ?? town ?? {};
   const pressed = useRef(false);
   useEffect(() => {
     pressed.current = useMapStore.getState().pressed?.id === id;

@@ -14,12 +14,14 @@ import {
   TextField,
   toast,
 } from "@perfectory/ui";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isWaiting, type Read, useRead, useReads } from "@perfectory/ui/read";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect } from "react";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
-import { parcelQuery } from "@/lib/api/parcels";
+import { type ParcelDocument, parcelQuery } from "@/lib/api/parcels";
 import { useAddresses } from "@/lib/api/use-addresses";
+import { useAsides } from "@/lib/aside";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { countedIn, type Land, type Lot, landOf, parcelKey } from "@/lib/listings/land";
 import { keepsLand, newPlace, type Place } from "@/lib/listings/schema";
@@ -49,6 +51,14 @@ const hitsOf = (found: SearchResponse) =>
       ? [{ ...hit, parcel: target.panel.id }]
       : [],
   );
+
+type Found = {
+  readonly hits: ReturnType<typeof hitsOf>;
+  /** 찾은 것이 없을 때의 말. */
+  readonly none: "none" | "failed";
+};
+
+const nothing = () => undefined;
 
 /** 주소를 적어 찾거나 지도에서 땅을 눌러 골라요. 첫 주소가 매물의 주소예요. */
 export function AddressStep({ answers, change }: Asked): React.ReactElement {
@@ -94,20 +104,27 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
   );
   useEffect(() => () => useMapStore.setState({ picking: null }), []);
 
-  const sites = useQueries({
-    queries: places.map(({ pnu }) => ({ ...parcelBuildingSitesQuery(pnu), enabled: !land })),
-  });
-  const sitesAt = (at: number) => (land ? undefined : sites[at]?.data);
-  const lookups = useQueries({ queries: places.map(({ pnu }) => parcelPlaceQuery(pnu)) });
+  const sites = useReads(land ? [] : places.map(({ pnu }) => parcelBuildingSitesQuery(pnu)));
+  const sitesAt = (at: number) =>
+    sites[at]?.match<BuildingSites | undefined>({
+      waiting: nothing,
+      lost: nothing,
+      read: (read) => read,
+    });
+  const lookups = useAsides(useReads(places.map(({ pnu }) => parcelPlaceQuery(pnu))), "landArea");
   const named = (at: number) => ({
     pnu: places[at]?.pnu ?? "",
-    place_id: lookups[at]?.data?.place_id ?? sitesAt(at)?.place_id,
+    place_id: lookups[at]?.place_id ?? sitesAt(at)?.place_id,
   });
   /** 앞의 주소들이 이미 센 땅. */
   const countedBefore = (at: number) =>
     places.slice(0, at).flatMap((_, before) => countedIn(sitesAt(before), keeps ? kept : []));
 
-  const hits = search.found ? hitsOf(search.found) : [];
+  const { hits, none } = search.found.match<Found>({
+    waiting: () => ({ hits: [], none: "none" }),
+    lost: () => ({ hits: [], none: "failed" }),
+    read: (found) => ({ hits: found ? hitsOf(found) : [], none: "none" }),
+  });
   const searched = search.text.trim() !== "" && !search.loading;
   return (
     <Stack gap="16">
@@ -136,7 +153,7 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
       )}
       {searched && hits.length === 0 && (
         <Text as="p" typography="body-small" color="tertiary" role="status">
-          {t(search.failed ? "failed" : "none")}
+          {t(none)}
         </Text>
       )}
       {places.map((place, at) => (
@@ -144,7 +161,7 @@ export function AddressStep({ answers, change }: Asked): React.ReactElement {
           key={place.pnu}
           place={place}
           main={at === 0 && places.length > 1}
-          sites={land ? undefined : sites[at]}
+          sites={sites[at]}
           within={countedBefore(at).includes(parcelKey(named(at)))}
           landAt={(area_m2) =>
             landOf([{ ...named(at), area_m2, sites: sitesAt(at) }], {
@@ -185,6 +202,12 @@ const area = (m2: number | null) => (m2 ? formatArea(m2) : null);
 
 type Keep = (place_id: string, keep: boolean) => void;
 
+/** 대장이 말한 것과, 면적을 모를 때의 말. */
+type Told = {
+  readonly said: "loading" | "unread" | "missing";
+  readonly ledger?: ParcelDocument["characteristics"];
+};
+
 /** 고른 주소 하나: 면적과, 그 건물이 함께 서 있는 다른 필지. */
 function Chosen({
   place: { pnu, label },
@@ -198,9 +221,8 @@ function Chosen({
 }: {
   readonly place: Place;
   readonly main: boolean;
-  readonly sites:
-    | { readonly data?: BuildingSites | undefined; isPending: boolean; isError: boolean }
-    | undefined;
+  /** 땅으로 내놓으면 건물을 묻지 않아요. */
+  readonly sites: Read<BuildingSites> | undefined;
   /** 앞 주소의 땅에 이미 들어 있어요. */
   readonly within: boolean;
   readonly landAt: (area_m2: number | null | undefined) => Land;
@@ -209,14 +231,17 @@ function Chosen({
   readonly onRemove: () => void;
 }) {
   const t = useTranslations("sell.address");
-  const parcel = useQuery(parcelQuery(pnu));
-  const ledger = parcel.data?.characteristics;
+  const { said, ledger } = useRead(parcelQuery(pnu)).match<Told>({
+    waiting: () => ({ said: "loading" }),
+    lost: () => ({ said: "unread" }),
+    read: (parcel) => ({ said: "missing", ledger: parcel?.characteristics }),
+  });
   const [address = ""] = useAddresses([{ pnu, label }]);
   const land = landAt(ledger?.area_m2);
-  const loading = parcel.isPending || sites?.isPending;
+  const loading = said === "loading" || (sites && isWaiting(sites));
   const alone = area(land.named_m2);
   const notes = [
-    loading ? t("loading") : (alone ?? t(parcel.isError ? "unread" : "missing")),
+    loading ? t("loading") : (alone ?? t(said)),
     ledger?.land_category,
     main && t("main"),
   ];
@@ -234,7 +259,11 @@ function Chosen({
         <IconButton icon="close" size="s" label={t("remove", { address })} onPress={onRemove} />
       </Stack>
       {within && <Note>{t("within")}</Note>}
-      {sites?.isError && <Note>{t("othersUnread")}</Note>}
+      {sites?.match<ReactNode>({
+        waiting: nothing,
+        lost: () => <Note>{t("othersUnread")}</Note>,
+        read: nothing,
+      })}
       {onMain && (
         <TextButton size="body-small" onPress={onMain}>
           {t("makeMain")}

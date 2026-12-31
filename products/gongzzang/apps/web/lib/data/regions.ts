@@ -37,9 +37,10 @@ export const areasQuery = queryOptions({
 /** 지역 서비스가 한 번에 받는 번호의 수. */
 const ASKED = 200;
 
-/** 지역들의 지금 이름, 물은 번호로. 없어진 번호는 빠져요. */
+/** 지역들의 지금 이름, 물은 번호로. 없어진 번호는 빠져요. 물을 번호가 없으면 물음도 없어요. */
 export const areaNamesQuery = (codes: readonly string[]) => {
   const asked = [...new Set(codes)].toSorted();
+  if (asked.length === 0) return null;
   return queryOptions({
     queryKey: ["region", "names", ...asked],
     queryFn: async ({ signal }) => {
@@ -57,7 +58,6 @@ export const areaNamesQuery = (codes: readonly string[]) => {
       return names;
     },
     staleTime: 60 * 60_000,
-    enabled: asked.length > 0,
   });
 };
 

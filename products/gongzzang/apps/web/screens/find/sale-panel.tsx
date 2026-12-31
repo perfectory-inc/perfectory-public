@@ -15,7 +15,7 @@ import {
   TextButton,
   toast,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { courtAuction } from "@/features/parcel/facts/court-auction";
 import { useCourtDetails } from "@/features/parcel/facts/court-auction/details";
@@ -34,9 +34,9 @@ import {
 import { useAddresses } from "@/lib/api/use-addresses";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
-import type { OfParcel } from "@/lib/parcels/place";
+import { foundAt, type OfParcel } from "@/lib/parcels/place";
 import { Photos } from "@/parts/photos";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ReadPanel } from "../frame/read-panel";
 import { ShareButton } from "./share";
 
 const PNU_LENGTH = 19;
@@ -48,16 +48,15 @@ export default function SalePanel(of: OfParcel): React.ReactElement {
 
 function Court({ id, place }: OfParcel) {
   const t = useTranslations("find.sale");
-  const way = usePanelWay();
   const pnu = id.slice(0, PNU_LENGTH);
-  const read = useQuery(courtAuction.query(pnu));
-  const sale = courtSales(pnu, read.data ?? null).find((one) => one.id === id);
-  if (!sale) {
-    const wait = waitOn(read, place === undefined);
-    return <WaitingPanel title={t("way.court")} way={way} read={wait} />;
-  }
+  const read = useRead(courtAuction.query(pnu)).map((all) => {
+    const sale = courtSales(pnu, all).find((one) => one.id === id);
+    return sale ? { sale, receivedOn: all?.receivedOn } : null;
+  });
   return (
-    <CourtSheet sale={sale} pnu={place?.current_code ?? pnu} receivedOn={read.data?.receivedOn} />
+    <ReadPanel title={t("way.court")} way={usePanelWay()} read={foundAt(read, place)}>
+      {(found) => <CourtSheet {...found} pnu={place?.current_code ?? pnu} />}
+    </ReadPanel>
   );
 }
 
@@ -75,16 +74,15 @@ function CourtSheet({ sale, ...rest }: SheetProps<CourtSale>) {
 
 function Onbid({ id, place }: OfParcel) {
   const t = useTranslations("find.sale");
-  const way = usePanelWay();
   const pnu = id.slice(0, PNU_LENGTH);
-  const read = useQuery(publicAuction.query(pnu));
-  const sale = onbidSales(pnu, read.data).find((one) => one.id === id);
-  if (!sale) {
-    const wait = waitOn(read, place === undefined);
-    return <WaitingPanel title={t("way.onbid")} way={way} read={wait} />;
-  }
+  const read = useRead(publicAuction.query(pnu)).map((all) => {
+    const sale = onbidSales(pnu, all).find((one) => one.id === id);
+    return sale ? { sale, receivedOn: all?.receivedOn } : null;
+  });
   return (
-    <OnbidSheet sale={sale} pnu={place?.current_code ?? pnu} receivedOn={read.data?.receivedOn} />
+    <ReadPanel title={t("way.onbid")} way={usePanelWay()} read={foundAt(read, place)}>
+      {(found) => <OnbidSheet {...found} pnu={place?.current_code ?? pnu} />}
+    </ReadPanel>
   );
 }
 

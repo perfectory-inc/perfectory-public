@@ -3,26 +3,25 @@
 
 import { meOptions } from "@perfectory/platform/member/query";
 import {
-  Button,
   ConfirmDialog,
   IconButton,
   List,
   ListRow,
   Panel,
   PanelSection,
-  Result,
-  Skeleton,
   Stack,
   Text,
   TextButton,
   toast,
   useNarrow,
 } from "@perfectory/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
+import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { useAside } from "@/lib/aside";
 import { signOutEverywhere } from "@/lib/auth/account";
 import { useLogOut } from "@/lib/auth/log-out";
 import { useInquiryAddress } from "@/lib/inquiry";
@@ -30,6 +29,7 @@ import { phoneText } from "@/lib/members/phone-text";
 import { ROUTES } from "@/lib/routes";
 import { HeldNote } from "../frame/held";
 import { useMembership } from "../frame/member";
+import { ReadPart } from "../frame/read-panel";
 import { Failure } from "../gate/pieces";
 import { BusinessCards } from "./business-cards";
 import { useIdentityAgain } from "./identity-again";
@@ -41,10 +41,14 @@ export function MePanel(): React.ReactElement {
   const t = useTranslations("me");
   const router = useRouter();
   const narrow = useNarrow();
-  const office = useOffice();
+  // 사무소 사람은 의뢰를 하지 않고 받아요. 어디 소속인지 모르는 동안에는 어느 쪽 줄도 없어요.
+  const guest = useAside(
+    useOffice().map((office) => !office),
+    "memberships",
+  );
   const identity = useIdentityAgain(() => toast(t("identity.done")));
   // 사무소 사람은 사무소 이름으로 대화해요.
-  const alias = useAlias("mine", !office);
+  const alias = useAlias("mine", guest === true);
   return (
     <Panel
       title={t("title")}
@@ -63,7 +67,7 @@ export function MePanel(): React.ReactElement {
       <Contact />
       <HeldNote />
       <BusinessCards />
-      {narrow && !office && (
+      {narrow && guest && (
         <PanelSection>
           <List>
             <ListRow
@@ -90,49 +94,22 @@ export function MePanel(): React.ReactElement {
 
 function Contact(): React.ReactElement {
   const t = useTranslations("me");
-  const mine = useQuery(meOptions());
-  if (mine.isLoadingError) {
-    return (
-      <PanelSection>
-        <Result
-          failed
-          title={t("loadFailed")}
-          action={
-            <Button
-              size="s"
-              color="neutral"
-              variant="weak"
-              loading={mine.isFetching}
-              onPress={() => void mine.refetch()}
-            >
-              {t("reload")}
-            </Button>
-          }
-        />
-      </PanelSection>
-    );
-  }
-  const contact = mine.data?.contact;
   return (
     <PanelSection>
-      {mine.isPending ? (
-        <Stack gap="4">
-          <Skeleton />
-          <Skeleton />
-          <Skeleton />
-        </Stack>
-      ) : (
-        <Stack>
-          <Text as="h3" typography="title">
-            {contact?.name ?? t("noName")}
-          </Text>
-          {[contact?.email, phoneText(contact?.phone)].filter(Boolean).map((line) => (
-            <Text key={line} as="p" typography="body-small" color="tertiary">
-              {line}
+      <ReadPart read={useRead(meOptions())} lines={3}>
+        {({ contact }) => (
+          <Stack>
+            <Text as="h3" typography="title">
+              {contact?.name ?? t("noName")}
             </Text>
-          ))}
-        </Stack>
-      )}
+            {[contact?.email, phoneText(contact?.phone)].filter(Boolean).map((line) => (
+              <Text key={line} as="p" typography="body-small" color="tertiary">
+                {line}
+              </Text>
+            ))}
+          </Stack>
+        )}
+      </ReadPart>
     </PanelSection>
   );
 }

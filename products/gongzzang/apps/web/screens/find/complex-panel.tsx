@@ -16,7 +16,7 @@ import {
   TextButton,
 } from "@perfectory/ui";
 import { mediaFileSrc } from "@perfectory/ui/photo-src";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { type ComplexDocumentFacts, type ComplexInfo, complexQuery } from "@/lib/api/complexes";
@@ -32,29 +32,40 @@ import { countText } from "@/lib/listings/use-listings";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { useMapStore } from "@/stores/map";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ReadPanel } from "../frame/read-panel";
 import { ComplexListings, useComplexListingCount } from "./complex-listings";
 import { Heart } from "./heart";
 import { ShareButton } from "./share";
-import { landPriceOf, TownDealsOf, useTown, useTownDeals } from "./town-deals";
+import { landPriceOf, TownDealsOf, townDealsQuery, useTown } from "./town-deals";
 
-/** 산업단지 하나. 원천이 말하지 않은 칸은 줄도 없어요. 조성률 0% 는 아직 시작하지 않았다는 답이에요. */
+/** 산업단지 하나. */
 export default function ComplexPanel({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("find.complex");
-  const tValues = useTranslations(COMPLEX_VALUES_NAMESPACE);
   const way = usePanelWay();
-  const read = useQuery(complexQuery(id));
-  const of = read.data;
-  if (!of) {
-    return (
-      <WaitingPanel
-        title={t("title")}
-        way={way}
-        read={waitOn(read)}
-        none={{ title: t("none"), what: t("noneWhat") }}
-      />
-    );
-  }
+  return (
+    <ReadPanel
+      title={t("title")}
+      way={way}
+      read={useRead(complexQuery(id))}
+      none={{ title: t("none"), what: t("noneWhat") }}
+    >
+      {(of) => <Sheet id={id} of={of} way={way} />}
+    </ReadPanel>
+  );
+}
+
+/** 원천이 말하지 않은 칸은 줄도 없어요. 조성률 0% 는 아직 시작하지 않았다는 답이에요. */
+function Sheet({
+  id,
+  of,
+  way,
+}: {
+  readonly id: string;
+  readonly of: ComplexInfo;
+  readonly way: ReturnType<typeof usePanelWay>;
+}) {
+  const t = useTranslations("find.complex");
+  const tValues = useTranslations(COMPLEX_VALUES_NAMESPACE);
   const stage = developmentStageLabel(tValues, of.development_stage);
   const lotSales = lotSalesStatusLabel(tValues, of.lot_sales_status);
   const { land_use, management_zones, industries } = of.document_facts?.kinds ?? {};
@@ -156,20 +167,26 @@ function Facts({
 }) {
   const t = useTranslations("find.complex");
   const pyeong = useMapStore((state) => state.pyeong);
-  const deals = useTownDeals({ complexes: ids }, { kind: "factory" });
-  const land = landPriceOf(deals.data);
-  const unknown = deals.isPending ? "waiting" : deals.isLoadingError ? "lost" : "unsaid";
+  const cell = (value: string, title = t("landPrice")): [string, string] => [title, value];
+  // 못 읽었으면 아래의 「실거래」도 그렇다고 말해요.
+  const landPrice = useRead(townDealsQuery({ complexes: ids }, { kind: "factory" })).match({
+    waiting: () => cell(t("waiting")),
+    lost: () => cell(t("lost")),
+    read: (deals) => {
+      const land = landPriceOf(deals);
+      if (!land) return cell(t("unsaid"));
+      const title = land.town
+        ? t("landPriceOf", { town: land.town })
+        : t(land.inside ? "landPriceInside" : "landPrice");
+      return cell(t("perPyeong", { price: land.price }), title);
+    },
+  });
   const count = useComplexListingCount(ids);
   return (
     <InfoList
       look="cells"
       rows={[
-        [
-          land?.town
-            ? t("landPriceOf", { town: land.town })
-            : t(land?.inside ? "landPriceInside" : "landPrice"),
-          land ? t("perPyeong", { price: land.price }) : t(unknown),
-        ],
+        landPrice,
         [t("area"), area == null ? t("unsaid") : formatAreaWide(area, pyeong)],
         count && [t("listings.title"), t("listings.some", { count: countText(count) })],
       ]}

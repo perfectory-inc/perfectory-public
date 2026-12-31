@@ -1,5 +1,6 @@
 /** The panels of a parcel's place (`screens/find/`), each read already answered or answered by a stand-in. */
 
+import { LostReads } from "@perfectory/ui/read";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -12,6 +13,7 @@ import {
   parcelQuery,
   parseParcelDocument,
 } from "@/lib/api/parcels";
+import { useAside } from "@/lib/aside";
 import { useParcel } from "@/lib/parcels/place";
 import BuildingPanel from "@/screens/find/building-panel";
 import ParcelPanel from "@/screens/find/parcel-panel";
@@ -63,7 +65,7 @@ const PANELS = {
 /** The panel as its door opens it (`screens/find/opened.tsx`): its place read beside it. */
 function Opened({ panel, id }: { panel: keyof typeof PANELS; id: string }) {
   const One = PANELS[panel];
-  return <One id={id} place={useParcel(PNU).place} />;
+  return <One id={id} place={useAside(useParcel(PNU).place, "place")} />;
 }
 
 type Fetcher = (url: string) => Promise<Response>;
@@ -105,7 +107,9 @@ export function renderFound(
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="ko" timeZone="Asia/Seoul" messages={words}>
         <FactWords>
-          <Opened panel={panel} id={id} />
+          <LostReads>
+            <Opened panel={panel} id={id} />
+          </LostReads>
         </FactWords>
       </NextIntlClientProvider>
     </QueryClientProvider>,

@@ -1,9 +1,9 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { meOptions } from "@perfectory/platform/member/query";
+import { meQueryKey } from "@perfectory/platform/member/query";
 import { Button, type PanelProps } from "@perfectory/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useLogOut } from "@/lib/auth/log-out";
@@ -21,13 +21,13 @@ export function useIdentityAgain(onDone: () => void): {
   const t = useTranslations("gate.linked");
   const { sending, logOut } = useLogOut();
   const router = useRouter();
-  const mine = useQuery(meOptions());
+  const queryClient = useQueryClient();
   const record = useMutation({
     mutationFn: async (verification: Promise<string | null>) =>
       recordIdentity(await identityToken(verification)),
     onSuccess: async (result) => {
       if (result === "linked") return;
-      await mine.refetch();
+      await queryClient.invalidateQueries({ queryKey: meQueryKey() });
       // 머리의 이름도 다시 읽어요.
       router.refresh();
       onDone();

@@ -1,12 +1,13 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatNumber } from "@perfectory/korean";
 import { Panel, PanelSection, PressCard, SegmentedControl, useNarrow } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
-import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
+import { listingQuery } from "@/lib/listings/platform";
 import { townOf } from "@/lib/listings/said";
 import { changeFind, useFind } from "@/lib/listings/use-find";
 import { countText, useListings } from "@/lib/listings/use-listings";
@@ -18,7 +19,7 @@ import { Drawer } from "@/parts/drawer";
 import { CountPill } from "@/parts/ground";
 import { startOf, useMapStore } from "@/stores/map";
 import { MapArea } from "../frame/map-board";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ReadPanel } from "../frame/read-panel";
 import { useComplexCards, useComplexesInSight } from "./complex-list";
 import { useListingCard } from "./listing-card";
 import { useListingCards } from "./listing-list";
@@ -146,31 +147,24 @@ function Picked({ id }: { readonly id: string }) {
   const { open } = usePanelStack();
   const cardOf = useListingCard();
   const close = () => useMapStore.setState({ picked: null });
-  const read = useQuery({
-    queryKey: listingPanelKey(id),
-    queryFn: ({ signal }) => fetchListing(id, signal),
-    staleTime: 60_000,
-  });
-  if (!read.data) {
-    return (
-      <WaitingPanel
-        title={t("title")}
-        way={{ onClose: close }}
-        read={waitOn(read)}
-        none={{ title: t("none"), what: t("noneWhat") }}
-      />
-    );
-  }
-  const { address } = read.data;
-  const card = cardOf(read.data, {
-    onPress: () => open({ kind: "listing", id, view: "summary" }),
-  });
   return (
-    <Panel title={address ? townOf(address) : t("title")} onClose={close}>
-      <PanelSection>
-        <PressCard {...card} flat />
-      </PanelSection>
-    </Panel>
+    <ReadPanel
+      title={t("title")}
+      way={{ onClose: close }}
+      read={useRead(listingQuery(id))}
+      none={{ title: t("none"), what: t("noneWhat") }}
+    >
+      {(view) => (
+        <Panel title={view.address ? townOf(view.address) : t("title")} onClose={close}>
+          <PanelSection>
+            <PressCard
+              {...cardOf(view, { onPress: () => open({ kind: "listing", id, view: "summary" }) })}
+              flat
+            />
+          </PanelSection>
+        </Panel>
+      )}
+    </ReadPanel>
   );
 }
 
@@ -178,14 +172,25 @@ function Picked({ id }: { readonly id: string }) {
 function Pill({ onOpen }: { readonly onOpen: () => void }) {
   const t = useTranslations("find.list");
   const { count } = useListings();
-  const { complexes } = useComplexesInSight();
+  const complexes = useComplexesInSight();
+  const unsaid = () => "";
   return (
     <CountPill
       label={t("open")}
       onPress={onOpen}
       counts={[
-        { name: t("listings"), count: count ? countText(count) : "" },
-        { name: t("complexes"), count: complexes ? complexes.length.toLocaleString("ko-KR") : "" },
+        {
+          name: t("listings"),
+          count: count.match({ waiting: unsaid, lost: unsaid, read: (all) => countText(all) }),
+        },
+        {
+          name: t("complexes"),
+          count: complexes.match({
+            waiting: unsaid,
+            lost: unsaid,
+            read: ({ length }) => formatNumber(length),
+          }),
+        },
       ]}
     />
   );

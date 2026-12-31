@@ -27,7 +27,7 @@ export function Seen({
     updated_at: "",
     photos: [],
   } as unknown as Listing;
-  const { land } = useListingLand(listing);
+  const land = useListingLand(listing);
   const whole = answers.category === "land" || keepsLand(answers);
   const [photo] = answers.photos;
   return (

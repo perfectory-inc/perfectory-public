@@ -60,7 +60,7 @@ export function Filters(): React.ReactElement {
   const words = useTranslations("listings.values");
   const { filters } = useFind();
   const pyeong = useMapStore((state) => state.pyeong);
-  const count = useListings().count;
+  const { count } = useListings();
   const change = (patch: Parameters<typeof applyFiltersPatch>[1]) =>
     changeFind({ filters: applyFiltersPatch(filters, patch) });
 
@@ -126,7 +126,11 @@ export function Filters(): React.ReactElement {
     );
   };
 
-  const show = count ? t("show", { count: countText(count) }) : t("showAny");
+  const show = count.match({
+    waiting: () => t("showAny"),
+    lost: () => t("showAny"),
+    read: (all) => t("show", { count: countText(all) }),
+  });
   const footer = (on: boolean, reset: () => void) => (close: () => void) => (
     <>
       {on && (

@@ -78,6 +78,12 @@ export function listingTilesUrl(filters: ListingFilters): string {
 /** The key of a listing's read, the one its panel's view has: whoever reads it shares the answer. */
 export const listingPanelKey = (id: string) => ["panel", "listing", "summary", id] as const;
 
+export const listingQuery = (id: string) => ({
+  queryKey: listingPanelKey(id),
+  queryFn: ({ signal }: { signal: AbortSignal }) => fetchListing(id, signal),
+  staleTime: 60_000,
+});
+
 /**
  * One published listing as its reader sees it (as the list, unless `as` says who reads); one that is not published (or
  * never was), or that the reader may not see, is `null`, the panel's "not found".

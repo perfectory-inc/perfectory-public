@@ -12,50 +12,22 @@ import {
   MultilineTextField,
   PressCard,
   Result,
-  Skeleton,
   Stack,
   Text,
   toast,
 } from "@perfectory/ui";
+import { usePages, useRead } from "@perfectory/ui/read";
 import { TALK_LIMITS } from "@perfectory/ui/talk";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useSavedReplies } from "@/lib/data/saved-replies";
-import type { MyListing } from "@/lib/listings/mutations";
+import { type MyListing, type MyListingsScope, myListingsQuery } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { phoneText } from "@/lib/members/phone-text";
-import { Seen } from "@/parts/card";
+import { ReadList, ReadPart } from "../frame/read-panel";
 import { useOffice } from "../me/use-business";
-import { useMyListings } from "../sell/use-my-listings";
 import { Lines, Photo } from "./about";
 import { useShortName } from "./who";
-
-/** 읽는 동안과 읽지 못했을 때. 읽었으면 null. */
-function Waits({
-  read,
-}: {
-  readonly read: {
-    readonly isPending: boolean;
-    readonly isError: boolean;
-    readonly refetch: () => unknown;
-  };
-}) {
-  const t = useTranslations("frame.waiting");
-  if (read.isPending) return <Skeleton size="block" />;
-  if (!read.isError) return null;
-  return (
-    <Result
-      failed
-      title={t("failed")}
-      action={
-        <Button size="s" color="neutral" variant="weak" onPress={() => void read.refetch()}>
-          {t("reload")}
-        </Button>
-      }
-    />
-  );
-}
 
 /** 대화의 답이 싣는 모양으로: 보내는 동안에도 같은 카드가 보여요. */
 const offeredOf = ({ listing, address }: MyListing): ConversationListing => ({
@@ -66,52 +38,54 @@ const offeredOf = ({ listing, address }: MyListing): ConversationListing => ({
   published: true,
 });
 
-/** 공개된 내 매물 가운데 하나를 골라 보내요. */
-export function Offers({
-  but,
-  onPick,
-}: {
+interface Offering {
   /** 이 대화가 이야기하는 매물. */
   readonly but: string | undefined;
   readonly onPick: (listing: ConversationListing) => void;
-}): React.ReactElement {
+}
+
+/** 공개된 내 매물 가운데 하나를 골라 보내요. 사무소 사람은 사무소의 매물이에요. */
+export const Offers = (offering: Offering): React.ReactElement => (
+  <ReadPart read={useOffice()}>
+    {(office) => <OffersOf scope={office ? "office" : "own"} {...offering} />}
+  </ReadPart>
+);
+
+function OffersOf({ scope, but, onPick }: Offering & { readonly scope: MyListingsScope }) {
   const t = useTranslations("talks.offer");
   const priceOf = useDealPrice();
   const nameOf = useShortName();
-  const read = useMyListings(useOffice() ? "office" : "own");
-  const mine = (read.data?.pages.flatMap(({ items }) => items) ?? []).filter(
-    ({ listing, state }) =>
-      state.publication === "published" &&
-      listing.visibility === "public" &&
-      listing.listing_id !== but,
-  );
-  if (!read.data) return <Waits read={read} />;
+  const card = (view: MyListing) => {
+    const { listing } = view;
+    const offered = offeredOf(view);
+    const what = nameOf(offered);
+    return (
+      <PressCard
+        key={listing.listing_id}
+        lined
+        label={t("send", { what })}
+        onPress={() => onPick(offered)}
+      >
+        <Lines small={what} big={priceOf(listing)} photo={<Photo of={offered} />} />
+      </PressCard>
+    );
+  };
   return (
-    <Stack gap="8">
-      {mine.map((view) => {
-        const { listing } = view;
-        const offered = offeredOf(view);
-        const what = nameOf(offered);
-        return (
-          <PressCard
-            key={listing.listing_id}
-            lined
-            label={t("send", { what })}
-            onPress={() => onPick(offered)}
-          >
-            <Lines small={what} big={priceOf(listing)} photo={<Photo of={offered} />} />
-          </PressCard>
-        );
-      })}
-      {read.hasNextPage && (
-        <Seen key={read.data.pages.length} onSeen={() => void read.fetchNextPage()}>
-          <Skeleton size="block" />
-        </Seen>
-      )}
-      {mine.length === 0 && !read.hasNextPage && (
-        <Result title={t("none")} description={t("noneWhat")} />
-      )}
-    </Stack>
+    <ReadList
+      read={usePages(myListingsQuery(scope))}
+      none={<Result title={t("none")} description={t("noneWhat")} />}
+    >
+      {(mine) =>
+        mine
+          .filter(
+            ({ listing, state }) =>
+              state.publication === "published" &&
+              listing.visibility === "public" &&
+              listing.listing_id !== but,
+          )
+          .map(card)
+      }
+    </ReadList>
   );
 }
 
@@ -122,32 +96,45 @@ export function MyPhone({
   readonly onSend: (phone: string) => void;
 }): React.ReactElement {
   const t = useTranslations("talks.phone");
-  const read = useQuery(meOptions());
-  if (!read.data) return <Waits read={read} />;
-  const phone = phoneText(read.data.contact?.phone);
-  if (!phone) return <Result title={t("none")} description={t("noneWhat")} />;
   return (
-    <Stack gap="16">
-      <Text typography="title">{phone}</Text>
-      <Button block size="l" onPress={() => onSend(phone)}>
-        {t("send")}
-      </Button>
-    </Stack>
+    <ReadPart read={useRead(meOptions())}>
+      {({ contact }) => {
+        const phone = phoneText(contact?.phone);
+        return phone ? (
+          <Stack gap="16">
+            <Text typography="title">{phone}</Text>
+            <Button block size="l" onPress={() => onSend(phone)}>
+              {t("send")}
+            </Button>
+          </Stack>
+        ) : (
+          <Result title={t("none")} description={t("noneWhat")} />
+        );
+      }}
+    </ReadPart>
   );
 }
 
-/** 적어 둔 말들. 누르면 적는 칸에 들어가요. */
-export function Replies({
-  onPick,
-  onWrite,
-}: {
+interface Picking {
   readonly onPick: (text: string) => void;
   /** 하나를 고치거나(`at`) 새로 적어요. */
   readonly onWrite: (at?: number) => void;
-}): React.ReactElement {
+}
+
+/** 적어 둔 말들과, 그것을 통째로 다시 적는 일. */
+interface Saved {
+  readonly texts: readonly string[];
+  readonly save: ReturnType<typeof useSavedReplies>["save"];
+}
+
+/** 적어 둔 말들. 누르면 적는 칸에 들어가요. */
+export function Replies(picking: Picking): React.ReactElement {
+  const { texts, save } = useSavedReplies();
+  return <ReadPart read={texts}>{(had) => <Had texts={had} save={save} {...picking} />}</ReadPart>;
+}
+
+function Had({ texts, save, onPick, onWrite }: Saved & Picking) {
   const t = useTranslations("talks.replies");
-  const { read, texts, save } = useSavedReplies();
-  if (!read.data) return <Waits read={read} />;
   const remove = (at: number) =>
     save.mutate(texts.toSpliced(at, 1), {
       onSuccess: () => toast(t("removed")),
@@ -201,17 +188,20 @@ export function Replies({
   );
 }
 
-/** 자주 쓰는 말 하나를 적어요. */
-export function Reply({
-  at,
-  onDone,
-}: {
+interface Writing {
   /** 고치는 말의 자리. 없으면 새로 적어요. */
   readonly at: number | undefined;
   readonly onDone: () => void;
-}): React.ReactElement {
-  const t = useTranslations("talks.replies");
+}
+
+/** 자주 쓰는 말 하나를 적어요. 통째로 다시 적으니, 적어 둔 것을 읽기 전에는 적지 않아요. */
+export function Reply(writing: Writing): React.ReactElement {
   const { texts, save } = useSavedReplies();
+  return <ReadPart read={texts}>{(had) => <One texts={had} save={save} {...writing} />}</ReadPart>;
+}
+
+function One({ texts, save, at, onDone }: Saved & Writing) {
+  const t = useTranslations("talks.replies");
   const [text, setText] = useState(at === undefined ? "" : (texts[at] ?? ""));
   const send = () => {
     const said = text.trim();

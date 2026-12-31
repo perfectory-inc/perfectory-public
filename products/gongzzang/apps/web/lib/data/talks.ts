@@ -26,6 +26,7 @@ import {
 } from "@perfectory/platform/member";
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
 import { useConversationNews } from "@perfectory/ui/news";
+import { readOf } from "@perfectory/ui/read";
 import {
   HEARD_MS,
   saidKey,
@@ -39,10 +40,10 @@ import {
 import { type Typed, useTyped } from "@perfectory/ui/typing";
 import {
   type InfiniteData,
+  infiniteQueryOptions,
   keepPreviousData,
   type QueryClient,
   queryOptions,
-  useInfiniteQuery,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -137,9 +138,9 @@ export function useTalkNews(): Heard {
   return { heard: useConversationNews(openNews, onNews, hearTyping, KEPT_MS), typed };
 }
 
-/** 나와 내 소속의 대화들, 마지막 글이 새것부터 한 쪽씩. `q` 를 주면 상대 이름, 매물 주소, 의뢰 번호로 찾아요. */
-export const useTalks = (enabled = true, q = "") =>
-  useInfiniteQuery({
+/** 나와 내 소속의 대화들, 마지막 글이 새것부터 한 쪽씩. `q` 를 주면 상대 이름, 매물 주소, 의뢰 번호로 찾아요. 신호를 듣는 동안(`heard`)에는 드물게 물어요. */
+export const talksQuery = (heard: boolean, q: string) =>
+  infiniteQueryOptions({
     queryKey: [...TALKS_KEY, q],
     queryFn: async ({ pageParam, signal }) => {
       const query = { ...(q && { q }), ...(pageParam && { page_token: pageParam }) };
@@ -149,9 +150,8 @@ export const useTalks = (enabled = true, q = "") =>
     placeholderData: keepPreviousData,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_page_token,
-    refetchInterval: useContext(TalksHeard).heard ? HEARD_MS : TALKS_MS,
+    refetchInterval: heard ? HEARD_MS : TALKS_MS,
     refetchOnWindowFocus: true,
-    enabled,
   });
 
 /** 대화 하나. 내 것이 아니거나 없으면 null. */
@@ -223,7 +223,10 @@ const WAYS: TalkWays<ConversationMessage, ConversationMessages, With> = {
 };
 
 /** 대화의 글을 읽고, 쓰고, 읽은 것을 알려요. 못 보낸 글은 다른 화면에 다녀와도 남아 있어요. */
-export const useSaid = (id: string) => useTalk(WAYS, id, useContext(TalksHeard));
+export function useSaid(id: string) {
+  const { read, ...said } = useTalk(WAYS, id, useContext(TalksHeard));
+  return { ...said, read: readOf(read) };
+}
 
 /** 보낸 글을 지워요. 상대에게서도 사라져요. */
 export const useUnsay = (id: string) => useTakesBack(WAYS, id);

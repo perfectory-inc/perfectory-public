@@ -5,7 +5,7 @@ import {
   handOverListingsMutation,
   listingsInChargeOptions,
 } from "@perfectory/platform/listing/query";
-import type { Organization } from "@perfectory/platform/member";
+import type { Membership, Organization } from "@perfectory/platform/member";
 import {
   Alert,
   Button,
@@ -18,21 +18,23 @@ import {
   Text,
   toast,
 } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Read, useRead } from "@perfectory/ui/read";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalDetail } from "@/lib/api/refusal";
-import { colleaguesQuery, organizationName } from "@/lib/data/business";
+import { useAside } from "@/lib/aside";
+import { organizationName } from "@/lib/data/business";
 import { type MyListing, rereadListings } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { Split } from "@/parts/card";
 import { OwnThumb } from "@/parts/photos";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
-import { useBusiness } from "../me/use-business";
+import { ReadPanel } from "../frame/read-panel";
+import { useMemberships } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
-import { type InCharge, usePeople, useRepresented } from "./in-charge";
+import { type InCharge, representedIn, usePeople } from "./in-charge";
 import { isOf, Pick, useEveryListing, useLine } from "./pick";
 import { photosOf } from "./use-act";
 
@@ -42,33 +44,58 @@ import { photosOf } from "./use-act";
  */
 export function HandOver({ held }: { readonly held?: MyListing }): React.ReactElement {
   const t = useTranslations("sell.handOver");
-  const way = useWay(held);
-  const business = useBusiness();
-  const mine = useRepresented();
   const [picked, setPicked] = useState<string>();
-  const at = (of?: string | null) => mine.find(({ organization_id }) => organization_id === of);
-  const now = held ? at(held.state.organization_id) : (at(picked) ?? mine[0]);
-  const people = useQuery({
-    ...colleaguesQuery(now?.organization_id ?? ""),
-    enabled: now !== undefined,
+  const read = useMemberships().map((memberships) => {
+    const mine = representedIn(memberships);
+    const at = (id: string | null | undefined) =>
+      mine.find(({ organization }) => organization.organization_id === id);
+    const of = held ? at(held.state.organization_id) : (at(picked) ?? mine[0]);
+    const among = held || mine.length < 2 ? [] : mine.map(({ organization }) => organization);
+    return of && { of, among };
   });
-  if (!now) {
-    const none = { title: t("notMine"), what: t("notMineWhat") };
-    return <WaitingPanel title={t("title")} way={way} read={business} none={none} />;
-  }
-  if (!people.data) return <WaitingPanel title={t("title")} way={way} read={waitOn(people)} />;
   return (
-    <Handing
-      key={now.organization_id}
-      of={now}
-      {...(held && { held })}
-      {...(!held && mine.length > 1 && { among: mine, onAmong: setPicked })}
-    />
+    <ReadPanel
+      title={t("title")}
+      way={useWay(held)}
+      read={read}
+      none={{ title: t("notMine"), what: t("notMineWhat") }}
+    >
+      {({ of, among }) => (
+        <At
+          key={of.organization.organization_id}
+          of={of}
+          held={held}
+          among={among}
+          onAmong={setPicked}
+        />
+      )}
+    </ReadPanel>
+  );
+}
+
+interface Among {
+  /** 내가 대표인 곳이 여럿이면 어디의 매물인지부터 골라요. */
+  readonly among: readonly Organization[];
+  readonly onAmong: (id: string) => void;
+}
+
+function At({
+  of,
+  held,
+  ...among
+}: Among & { readonly of: Membership; readonly held: MyListing | undefined }) {
+  const t = useTranslations("sell.handOver");
+  const [people = Read.waiting] = usePeople([of]);
+  const open = useEveryListing(held ? null : of.organization.organization_id, isOpen);
+  return (
+    <ReadPanel title={t("title")} way={useWay(held)} read={Read.all({ people, open })}>
+      {(read) => <Handing of={of.organization} held={held} {...among} {...read} />}
+    </ReadPanel>
   );
 }
 
 /** 하나를 바꾸러 왔으면 그 매물로 돌아가요. */
-const useWay = (held?: MyListing) =>
+const useWay = (held: MyListing | undefined) =>
   useWayOut(held && ROUTES.me.listing(held.listing.listing_id), ROUTES.me.listings);
 
 /** 끝난 매물에는 맡을 일이 없어요. */
@@ -80,12 +107,14 @@ function Handing({
   held,
   among,
   onAmong,
-}: {
+  people: all,
+  open,
+}: Among & {
   readonly of: Organization;
-  readonly held?: MyListing;
-  /** 내가 대표인 곳이 여럿이면 어디의 매물인지부터 골라요. */
-  readonly among?: readonly Organization[];
-  readonly onAmong?: (id: string) => void;
+  readonly held: MyListing | undefined;
+  readonly people: readonly InCharge[];
+  /** 넘길 수 있는 매물들. */
+  readonly open: readonly MyListing[];
 }) {
   const t = useTranslations("sell.handOver");
   const router = useRouter();
@@ -93,14 +122,13 @@ function Handing({
   const way = useWay(held);
   const { organization_id, kind } = of;
   const path = { organization_id };
-  const people = [...usePeople([of]).values()].filter(({ can }) => can.includes("take_charge"));
+  const people = all.filter(({ can }) => can.includes("take_charge"));
   const noteOf = useNote(organization_id);
-  const open = useEveryListing(organization_id, "office", isOpen, !held);
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const [to, setTo] = useState<string>();
   const [pressed, setPressed] = useState(false);
 
-  const picked = held ? [held] : open.listings.filter(({ listing }) => ids.has(listing.listing_id));
+  const picked = held ? [held] : open.filter(({ listing }) => ids.has(listing.listing_id));
   // 고른 매물을 이미 모두 맡은 사람에게는 넘길 것이 없어요.
   const takers = people.filter(
     ({ member_id }) => picked.length === 0 || !picked.every(isOf(member_id)),
@@ -152,7 +180,7 @@ function Handing({
           </Button>
         }
       >
-        {among && onAmong && (
+        {among.length > 0 && (
           <PanelSection look="question" title={t("among")}>
             <RadioCards
               label={t("among")}
@@ -175,7 +203,7 @@ function Handing({
             lack={pressed && picked.length === 0 && t("whichLack")}
             none={t("noListings")}
             people={people}
-            read={open}
+            listings={open}
             ids={ids}
             onIds={setIds}
           />
@@ -204,13 +232,16 @@ function Handing({
   );
 }
 
-/** 받을 사람 아래의 말: 직위와 지금 맡은 매물 수. 수를 못 읽어도 고를 수는 있어요. */
+/** 받을 사람 아래의 말: 직위와 지금 맡은 매물 수. */
 function useNote(organization_id: string) {
   const t = useTranslations("sell.handOver");
-  const { data } = useQuery(listingsInChargeOptions({ path: { organization_id } }));
+  const held = useAside(
+    useRead(listingsInChargeOptions({ path: { organization_id } })),
+    "inCharge",
+  );
   return ({ member_id, does }: InCharge) => {
-    const count = data?.find((each) => each.member_id === member_id)?.count ?? 0;
-    return [does, data && t("holds", { count })].filter(Boolean).join(" · ");
+    const count = held?.find((each) => each.member_id === member_id)?.count ?? 0;
+    return [does, held && t("holds", { count })].filter(Boolean).join(" · ");
   };
 }
 

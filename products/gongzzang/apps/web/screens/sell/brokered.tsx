@@ -1,13 +1,15 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import type { DealRequest } from "@perfectory/platform/member";
 import { Alert, Button, List, ListRow, PanelSection, Stack, Switch, toast } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { refusalDetail } from "@/lib/api/refusal";
-import { useDeals } from "@/lib/data/deals";
+import { useAside } from "@/lib/aside";
+import { useMyDeal } from "@/lib/data/deals";
 import { agreeToShare, type MyListing, sayStillOffered } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
 import { isEntrustable } from "../deals/entrustable";
@@ -16,11 +18,12 @@ import { lacksAdvertised, useMissing } from "./missing";
 import { isAsked, standingOf } from "./standing";
 import { useReread } from "./use-act";
 
-/** 이 매물을 맡긴, 아직 끝나지 않은 내 의뢰. */
-export const useDealOf = (listing: string, enabled: boolean) =>
-  useDeals(enabled)
-    .data?.pages.flatMap(({ items }) => items)
-    .find(({ listing_id, status }) => listing_id === listing && status !== "ended");
+/** 이 매물을 맡긴, 아직 끝나지 않은 내 의뢰. `asked` 가 아니면 묻지 않아요. */
+export const useDealOf = (listing: string, asked: boolean): DealRequest | undefined =>
+  useAside(
+    useMyDeal(({ listing_id, status }) => listing_id === listing && status !== "ended", asked),
+    "deals",
+  );
 
 /** 사무소의 보이는 매매를 우리 중개법인과 공동중개할지. 누르면 바로 바뀌어요. */
 export function CoBrokerage({ held }: { readonly held: MyListing }) {

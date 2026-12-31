@@ -41,7 +41,7 @@ type Asked = Draft | { readonly cancel: number };
 export function useVisits(
   talk: Conversation,
   lines: readonly Line[],
-  visits: ConversationMessages["visits"] = [],
+  visits: ConversationMessages["visits"],
   /** 답할 수 있는 대화인가. */
   open: boolean,
 ) {

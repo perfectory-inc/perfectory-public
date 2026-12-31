@@ -2,7 +2,7 @@
 "use client";
 
 import { formatPrice } from "@perfectory/korean";
-import type { DealLead, LeadProposal } from "@perfectory/platform/member";
+import type { DealLead, LeadProposal, Membership } from "@perfectory/platform/member";
 import {
   Button,
   InfoList,
@@ -14,17 +14,17 @@ import {
   Stack,
   Text,
 } from "@perfectory/ui";
+import { useWhole } from "@perfectory/ui/read";
 import type { Route } from "next";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
-import { useLeads, useSeeLead } from "@/lib/data/leads";
+import { leadsQuery, useSeeLead } from "@/lib/data/leads";
 import { ROUTES } from "@/lib/routes";
 import { useSaidConditions } from "../deals/said";
 import { Points, useFirmName } from "../deals/terms";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
-import { useBusiness, useOffice } from "../me/use-business";
+import { ReadPanel } from "../frame/read-panel";
+import { useOffice } from "../me/use-business";
 import { useWayOut } from "../me/way-out";
 import { useShortName } from "../talks/who";
 import { useCame } from "./labels";
@@ -33,54 +33,67 @@ const Propose = dynamic(() => import("./propose").then((loaded) => loaded.Propos
   loading: () => null,
 });
 
-/** 받은 의뢰에 매물을 제안하고 활동지역을 정할 수 있는 사람. */
-export const useActs = (office: string | undefined): boolean =>
-  useBusiness().memberships.some(
-    ({ organization, can }) => organization.organization_id === office && can.includes("offer"),
-  );
-
 /** `/me/leads/<번호>`: 찾는 분의 조건 하나와 우리가 제안한 매물. `?propose` 는 제안하기. */
 export function Lead({ id }: { readonly id: string }): React.ReactElement {
-  const t = useTranslations("leads.lead");
+  const title = useTranslations("leads.lead")("title");
   const way = useWayOut(undefined, ROUTES.me.leads);
-  const office = useOffice()?.organization_id;
-  const proposing = useSearchParams().has("propose");
-  const read = useLeads(office);
-  const { hasNextPage, isFetching, isError, fetchNextPage } = read;
-  const lead = read.data?.pages.flatMap(({ items }) => items).find(({ lead_id }) => lead_id === id);
-  // 알림에서 온 오래된 의뢰는 뒤의 쪽에 있어요.
-  const further = !lead && hasNextPage && !isError;
-  useEffect(() => {
-    if (further && !isFetching) void fetchNextPage();
-  }, [further, isFetching, fetchNextPage]);
-  if (!lead) {
-    return (
-      <WaitingPanel
-        title={t("title")}
-        way={way}
-        read={{ ...waitOn(read), loading: read.isPending || further }}
-        none={{ title: t("gone"), what: t("goneWhat") }}
-      />
-    );
-  }
-  return proposing && !lead.ended ? (
-    <Propose key={id} lead={lead} office={office} />
-  ) : (
-    <One key={id} lead={lead} office={office} />
+  return (
+    <ReadPanel title={title} way={way} read={useOffice()}>
+      {(office) => <Found id={id} office={office} title={title} way={way} />}
+    </ReadPanel>
   );
 }
 
-function One({ lead, office }: { readonly lead: DealLead; readonly office: string | undefined }) {
+function Found({
+  id,
+  office,
+  title,
+  way,
+}: {
+  readonly id: string;
+  readonly office: Membership;
+  readonly title: string;
+  readonly way: ReturnType<typeof useWayOut>;
+}) {
+  const t = useTranslations("leads.lead");
+  const proposing = useSearchParams().has("propose");
+  const { organization_id } = office.organization;
+  const isIt = ({ lead_id }: DealLead) => lead_id === id;
+  // 알림에서 온 오래된 의뢰는 뒤의 쪽에 있어요.
+  const read = useWhole(leadsQuery(organization_id), (pages) =>
+    pages.some(({ items }) => items.some(isIt)),
+  ).map((pages) => pages.flatMap(({ items }) => items).find(isIt));
+  return (
+    <ReadPanel title={title} way={way} read={read} none={{ title: t("gone"), what: t("goneWhat") }}>
+      {(lead) =>
+        proposing && !lead.ended ? (
+          <Propose key={id} lead={lead} office={organization_id} />
+        ) : (
+          <One key={id} lead={lead} office={office} />
+        )
+      }
+    </ReadPanel>
+  );
+}
+
+function One({
+  lead,
+  office: { organization, can },
+}: {
+  readonly lead: DealLead;
+  readonly office: Membership;
+}) {
   const t = useTranslations("leads.lead");
   const came = useCame()(lead.told_at);
   const deals = useTranslations("deals");
   const router = useRouter();
   const way = useWayOut(undefined, ROUTES.me.leads);
-  const acts = useActs(office);
+  // 제안은 대표와 소속공인중개사가 해요.
+  const acts = can.includes("offer");
   const firm = useFirmName();
   const { conditions, ended, proposals, purpose, lead_id } = lead;
   const { rows, name } = useSaidConditions(conditions.regions ?? []);
-  useSeeLead(office, lead);
+  useSeeLead(organization.organization_id, lead);
   return (
     <Panel
       title={t("title")}

@@ -1,15 +1,17 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import type { CertificateReading } from "@perfectory/platform/member";
+import type { CertificateReading, MyDocument } from "@perfectory/platform/member";
 import { Alert, Button, List, ListRow } from "@perfectory/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { type Lost, useRead } from "@perfectory/ui/read";
+import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { isBeingRead, paperOptions, uploadPaper } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { useMembership } from "../frame/member";
+import { Failed } from "../frame/read-panel";
 import { Inquiry } from "../inquiry";
 import { CertificatePaper } from "./certificate-paper";
 import { PaperUpload } from "./paper-upload";
@@ -32,18 +34,26 @@ export function useCertificate() {
       setId(document_id);
     },
   });
-  const document = useQuery({ ...paperOptions(id ?? ""), enabled: id !== null });
-  // 찾지 못한 등록증(지워졌거나 다른 회원의 것)은 올리지 않은 것과 같아요.
-  const paper = document.isError ? undefined : document.data;
+  const uploaded = useRead(id === null ? null : paperOptions(id)).match<{
+    readonly paper?: MyDocument | null | undefined;
+    readonly busy?: true;
+    readonly lost?: Lost;
+  }>({
+    waiting: () => ({ busy: true }),
+    lost: (lost) => ({ lost }),
+    read: (paper) => ({ paper }),
+  });
+  const { paper, lost } = uploaded;
   return {
     /** 인증과 함께 낼 등록증의 번호. */
     id: paper ? paper.document_id : null,
+    /** 올린 등록증을 불러오지 못했어요. */
+    lost,
     /** 새로 고르는 동안과 고른 파일이 열리지 않은 뒤에는 `undefined`: 앞서 올리지 못한 이유를 지워요. */
     upload: (file: File | undefined) => (file ? upload.mutate(file) : upload.reset()),
     uploadError: upload.error,
     /** 올리거나 읽는 중. */
-    busy:
-      upload.isPending || (id !== null && document.isPending) || (!!paper && isBeingRead(paper)),
+    busy: upload.isPending || uploaded.busy || (!!paper && isBeingRead(paper)),
     reading: paper?.certificate ?? null,
     /** 다 읽었지만 값을 얻지 못했어요. */
     unread:
@@ -55,7 +65,7 @@ export function useCertificate() {
 
 /** 등록증을 올리면 칸을 저희가 채워요. 사진이 없거나 읽지 못하면 직접 적어요. */
 export function CertificateStep({
-  certificate: { id, upload, uploadError, busy, reading, unread },
+  certificate: { id, lost, upload, uploadError, busy, reading, unread },
   taken,
   onRead,
   onByHand,
@@ -123,7 +133,7 @@ export function CertificateStep({
         </>
       }
     >
-      {pick(t("name"))}
+      {lost ? <Failed lost={lost} /> : pick(t("name"))}
       {uploadError && (
         <div role="alert">
           <Alert color="red" icon="warning">

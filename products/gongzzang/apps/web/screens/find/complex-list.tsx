@@ -3,10 +3,12 @@
 
 import { formatNumber } from "@perfectory/korean";
 import { type PanelCard, type PanelProps, Result, Skeleton, Stack, Text } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { Read, useRead } from "@perfectory/ui/read";
+import { queryOptions } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { type ComplexIndex, complexIndexQuery, wholeSquareMetres } from "@/lib/api/complexes";
+import { useAside } from "@/lib/aside";
 import {
   COMPLEX_VALUES_NAMESPACE,
   complexKindLabel,
@@ -18,7 +20,7 @@ import { fetchComplexCounts } from "@/lib/listings/platform";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { HeartRoom, Seen, Split } from "@/parts/card";
 import { useMapStore } from "@/stores/map";
-import { Failed } from "./listing-list";
+import { lostCard } from "../frame/read-panel";
 
 type Complex = ComplexIndex["complexes"][number];
 type Cards = NonNullable<PanelProps["cards"]>;
@@ -30,9 +32,8 @@ const areaOf = (one: Complex) => wholeSquareMetres(one.official_area_sqm);
 const STEP = 30;
 
 /** 지도에 보이는 산업단지, 넓은 것부터. 단지와 그 안의 구역이 같이 보이면 단지 하나로 세고, 지도에 못 그리면 전국이에요. */
-export function useComplexesInSight() {
+export function useComplexesInSight(): Read<readonly Complex[]> {
   const seen = useMapStore((state) => state.complexes);
-  const read = useQuery(complexIndexQuery);
   const inSight = (complexes: readonly Complex[]) => {
     const ids = seen && new Set(seen);
     const shown = ids ? complexes.filter((one) => ids.has(one.complex_id)) : complexes;
@@ -41,21 +42,23 @@ export function useComplexesInSight() {
       .filter(({ parent_official_complex_code: parent }) => !parent || !codes.has(parent))
       .sort((a, b) => (areaOf(b) ?? -1) - (areaOf(a) ?? -1));
   };
-  return {
-    read,
-    complexes: seen !== undefined && read.data ? inSight(read.data.complexes) : undefined,
-  };
+  // 무엇이 보이는지는 지도가 말해요.
+  return useRead(complexIndexQuery).flatMap(({ complexes }) =>
+    seen === undefined ? Read.waiting : Read.of(inSight(complexes)),
+  );
 }
+
+const countsQuery = queryOptions({
+  queryKey: ["listing-count", "complexes"],
+  queryFn: ({ signal }) => fetchComplexCounts(signal),
+  staleTime: 60_000,
+});
 
 /** 단지에 나온 매물의 수. 구역으로 나눠 그린 단지는 구역의 것을 더해요. 아직 모르면 null. */
 export function useComplexCounts(): (
   one: Pick<Complex, "complex_id" | "part_complex_ids">,
 ) => number | null {
-  const counts = useQuery({
-    queryKey: ["listing-count", "complexes"],
-    queryFn: ({ signal }) => fetchComplexCounts(signal),
-    staleTime: 60_000,
-  }).data;
+  const counts = useAside(useRead(countsQuery), "count");
   return ({ complex_id, part_complex_ids }) =>
     counts
       ? [complex_id, ...(part_complex_ids ?? [])].reduce(
@@ -128,13 +131,8 @@ export function useComplexCard(): (one: Complex, more?: CardMore) => PanelCard {
 export function useComplexCards(): { readonly cards: Cards; readonly failed: boolean } {
   const t = useTranslations("find.list");
   const cardOf = useComplexCard();
-  const { read, complexes } = useComplexesInSight();
   const [shown, setShown] = useState(STEP);
-  const failed = read.isLoadingError;
-
-  const items = ((): PanelCard[] => {
-    if (failed) return [{ id: "failed", children: <Failed again={() => void read.refetch()} /> }];
-    if (!complexes) return [];
+  const itemsOf = (complexes: readonly Complex[]): PanelCard[] => {
     if (complexes.length === 0) {
       const none = <Result title={t("noComplexes")} description={t("noComplexesWhat")} />;
       return [{ id: "none", children: none }];
@@ -150,13 +148,16 @@ export function useComplexCards(): { readonly cards: Cards; readonly failed: boo
       </Seen>
     );
     return [...cards, { id: "more", children: more }];
-  })();
-  return {
-    failed,
-    cards: {
-      title: complexes ? t("complexCount", { count: complexes.length }) : t("complexes"),
-      loading: !failed && !complexes,
-      items,
-    },
   };
+  return useComplexesInSight().match<{ cards: Cards; failed: boolean }>({
+    waiting: () => ({
+      failed: false,
+      cards: { title: t("complexes"), loading: true, items: [] },
+    }),
+    lost: (lost) => ({ failed: true, cards: { title: t("complexes"), items: [lostCard(lost)] } }),
+    read: (complexes) => ({
+      failed: false,
+      cards: { title: t("complexCount", { count: complexes.length }), items: itemsOf(complexes) },
+    }),
+  });
 }

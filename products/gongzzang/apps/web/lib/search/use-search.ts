@@ -1,6 +1,7 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { type Read, useRead } from "@perfectory/ui/read";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { debounce } from "es-toolkit";
 import { useEffect, useMemo, useState } from "react";
 import { fetchSearch, isUnfinished, SEARCH_PAUSE_MS, type SearchResponse } from "./data-api";
@@ -10,9 +11,9 @@ export function useSearch(): {
   readonly text: string;
   readonly setText: (text: string) => void;
   /** 지금 적힌 글로 찾은 것. 지운 칸에는 앞의 것이 남지 않아요. */
-  readonly found: SearchResponse | undefined;
+  readonly found: Read<SearchResponse | undefined>;
+  /** 적힌 글의 답이 아직 안 왔어요. */
   readonly loading: boolean;
-  readonly failed: boolean;
 } {
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
@@ -21,12 +22,16 @@ export function useSearch(): {
     [],
   );
   useEffect(() => () => settle.cancel(), [settle]);
-  const results = useQuery({
-    queryKey: ["data-api-search", query],
-    queryFn: ({ signal }) => fetchSearch(query, signal),
-    placeholderData: keepPreviousData,
-    enabled: query !== "",
-  });
+  const asked = useRead(
+    query === ""
+      ? null
+      : queryOptions({
+          queryKey: ["data-api-search", query],
+          queryFn: async ({ signal }) => ({ of: query, answer: await fetchSearch(query, signal) }),
+          placeholderData: keepPreviousData,
+        }),
+  );
+  const said = text.trim();
   return {
     text,
     setText: (next) => {
@@ -34,8 +39,13 @@ export function useSearch(): {
       settle(next);
       if (!next.trim()) setQuery("");
     },
-    found: query ? results.data : undefined,
-    loading: results.isFetching || text.trim() !== query,
-    failed: results.isError,
+    found: asked.map((read) => read?.answer),
+    loading:
+      said !== query ||
+      asked.match({
+        waiting: () => true,
+        lost: () => false,
+        read: (read) => (read?.of ?? "") !== said,
+      }),
   };
 }

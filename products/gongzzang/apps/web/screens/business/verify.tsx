@@ -3,6 +3,7 @@
 
 import { type Claim, claimOrganization, type NewClaim } from "@perfectory/platform/member";
 import { toast } from "@perfectory/ui";
+import { Read } from "@perfectory/ui/read";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
@@ -12,8 +13,8 @@ import { type BusinessValues, businessChanged, valuesOf } from "@/lib/data/busin
 import { ROUTES } from "@/lib/routes";
 import { Slot } from "@/parts/board";
 import { MapBoard } from "../frame/map-board";
-import { useBusiness } from "../me/use-business";
-import { WaitingPanel } from "../me/waiting-panel";
+import { ReadPanel } from "../me/read-panel";
+import { type Business, useBusiness } from "../me/use-business";
 import { Answer } from "./answer";
 import { CertificateStep, useCertificate } from "./certificate-step";
 import { OfficeStep } from "./office-step";
@@ -29,20 +30,23 @@ export function Verify({ more }: { readonly more: boolean }): React.ReactElement
   const t = useTranslations("business");
   const router = useRouter();
   const business = useBusiness();
-  const { loading, failed, memberships, claims } = business;
-  const first = memberships[0]?.organization.organization_id;
-  const settled = !more && first !== undefined && claims.length === 0;
+  const settledAt = ({ memberships, claims }: Business) =>
+    more || claims.length > 0 ? undefined : memberships[0]?.organization.organization_id;
+  const unsure = () => undefined;
+  const settled = business.match({ waiting: unsure, lost: unsure, read: settledAt });
   useEffect(() => {
-    if (settled && first) router.replace(ROUTES.me.organization(first) as Route);
-  }, [settled, first, router]);
+    if (settled) router.replace(ROUTES.me.organization(settled) as Route);
+  }, [settled, router]);
   return (
     <MapBoard>
       <Slot>
-        {loading || failed || settled ? (
-          <WaitingPanel title={t("title")} read={{ ...business, loading: loading || settled }} />
-        ) : (
-          <Steps business={business} />
-        )}
+        <ReadPanel
+          title={t("title")}
+          // 소속의 판으로 가는 동안에도 기다려요.
+          read={business.flatMap((now) => (settledAt(now) ? Read.waiting : Read.of(now)))}
+        >
+          {(now) => <Steps business={now} />}
+        </ReadPanel>
       </Slot>
     </MapBoard>
   );
@@ -52,7 +56,7 @@ export function Verify({ more }: { readonly more: boolean }): React.ReactElement
 function Steps({
   business: { memberships, claims, every },
 }: {
-  readonly business: ReturnType<typeof useBusiness>;
+  readonly business: Business;
 }): React.ReactElement {
   const t = useTranslations("business");
   const router = useRouter();

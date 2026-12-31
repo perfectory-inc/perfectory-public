@@ -18,6 +18,9 @@ function statusOf(error: unknown): number | undefined {
 /** The size limit stands before the service: its answer carries no code of the service's. */
 export const isTooLarge = (error: unknown): boolean => statusOf(error) === 413;
 
+/** The service has no such thing: asking again does not help. */
+export const isMissing = (error: unknown): boolean => statusOf(error) === 404;
+
 /** The session is over: only signing in again helps, trying again does not. */
 export const isSignedOut = (error: unknown): boolean => statusOf(error) === 401;
 

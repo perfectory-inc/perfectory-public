@@ -21,10 +21,11 @@ import {
   Result,
   Text,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useAside } from "@/lib/aside";
 import { dealNoticeQuery } from "@/lib/data/deals";
 import { ROUTES } from "@/lib/routes";
 import { Named } from "../sell/named";
@@ -92,7 +93,7 @@ export const Who = ({ of }: { readonly of: readonly SeenBy[] }): React.ReactElem
 /** 의뢰를 받는 중개법인을 부르는 말. */
 export function useFirmName(): string {
   const ours = useTranslations("deals.firm")("ours");
-  return useQuery(dealNoticeQuery()).data?.brokerage.name ?? ours;
+  return useAside(useRead(dealNoticeQuery()), "firm")?.brokerage.name ?? ours;
 }
 
 /** 의뢰를 맡는 중개법인. */

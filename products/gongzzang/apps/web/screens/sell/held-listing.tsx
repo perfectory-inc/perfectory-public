@@ -1,23 +1,22 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { STEPS } from "@/lib/listings/answers";
-import { fetchNewestListing, newestListingKey } from "@/lib/listings/mutations";
+import { type MyListing, newestListingQuery } from "@/lib/listings/mutations";
 import { ROUTES } from "@/lib/routes";
-import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { ComingPanel, ReadPanel } from "../frame/read-panel";
 import { useWayOut } from "../me/way-out";
 
+const useWay = () => useWayOut(undefined, ROUTES.me.listings);
+
 /** 판의 코드를 받는 동안에도 판은 제자리에 서 있어요. */
-function Opening() {
-  const t = useTranslations("sell.manage");
-  const way = useWayOut(undefined, ROUTES.me.listings);
-  const read = { loading: true, failed: false, again: () => {} };
-  return <WaitingPanel title={t("title")} way={way} read={read} />;
-}
+const Opening = () => (
+  <ComingPanel title={useTranslations("sell.manage")("title")} way={useWay()} />
+);
 
 // 매물을 읽는 동안에는 목록만 있으면 돼요.
 const Manage = dynamic(() => import("./manage").then((loaded) => loaded.Manage), {
@@ -39,23 +38,20 @@ const Papers = dynamic(() => import("./papers").then((loaded) => loaded.Papers),
  */
 export function HeldListing({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("sell.manage");
+  return (
+    <ReadPanel
+      title={t("title")}
+      way={useWay()}
+      read={useRead(newestListingQuery(id))}
+      none={{ title: t("gone"), what: t("goneWhat") }}
+    >
+      {(held) => <Newest held={held} />}
+    </ReadPanel>
+  );
+}
+
+function Newest({ held }: { readonly held: MyListing }) {
   const asked = useSearchParams();
-  const way = useWayOut(undefined, ROUTES.me.listings);
-  const newest = useQuery({
-    queryKey: newestListingKey(id),
-    queryFn: () => fetchNewestListing(id),
-  });
-  const held = newest.data;
-  if (!held) {
-    return (
-      <WaitingPanel
-        title={t("title")}
-        way={way}
-        read={waitOn(newest)}
-        none={{ title: t("gone"), what: t("goneWhat") }}
-      />
-    );
-  }
   const step = STEPS.find((each) => each !== "check" && each === asked.get("edit"));
   // 저장하면 새 판이 되고, 그 판에서 다시 시작해요.
   if (!held.state.can_edit) return <Manage held={held} />;

@@ -3,7 +3,6 @@
 
 import type { ConversationMessage } from "@perfectory/platform/member";
 import {
-  Button,
   List,
   ListRow,
   Panel,
@@ -14,10 +13,11 @@ import {
   Stack,
   Text,
 } from "@perfectory/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { foundQuery } from "@/lib/data/talks";
+import { ReadPart } from "../frame/read-panel";
 import { useLastWhen } from "./who";
 
 /** 긴 글은 찾은 말의 둘레만. */
@@ -48,14 +48,14 @@ export function FindIn({
   const t = useTranslations("talks");
   const whenOf = useLastWhen();
   const [q, setQ] = useState("");
-  const read = useQuery({ ...foundQuery(id, q), enabled: q !== "" });
-  const found = read.data?.messages ?? [];
+  const read = useRead(q === "" ? null : foundQuery(id, q));
+  const now = Date.now();
   const row = (said: ConversationMessage) => (
     <ListRow
       key={said.number}
       title={around(said.text, q)}
       note={said.author?.name ?? (said.mine ? t("me") : name)}
-      side={whenOf(said.sent_at, read.dataUpdatedAt)}
+      side={whenOf(said.sent_at, now)}
       onPress={() => going || onGo(said.number)}
     />
   );
@@ -64,26 +64,27 @@ export function FindIn({
       <PanelSection>
         <Stack gap="16">
           <SearchField wide label={t("findIn.label")} value={q} onSearch={setQ} />
-          {(going || (q !== "" && read.isPending)) && <Skeleton size="block" />}
-          {read.isError && (
-            <Result
-              failed
-              title={t("findIn.failed")}
-              action={
-                <Button size="s" color="neutral" variant="weak" onPress={() => void read.refetch()}>
-                  {t("findIn.again")}
-                </Button>
+          {going ? (
+            <Skeleton size="block" />
+          ) : (
+            <ReadPart read={read}>
+              {(found) =>
+                found && (
+                  <>
+                    {found.messages.length > 0 ? (
+                      <List>{found.messages.map(row)}</List>
+                    ) : (
+                      <Result title={t("findIn.none")} description={t("findIn.noneWhat")} />
+                    )}
+                    {found.more && (
+                      <Text as="p" typography="caption" color="tertiary">
+                        {t("findIn.more", { count: found.messages.length })}
+                      </Text>
+                    )}
+                  </>
+                )
               }
-            />
-          )}
-          {read.data && found.length === 0 && (
-            <Result title={t("findIn.none")} description={t("findIn.noneWhat")} />
-          )}
-          {!going && found.length > 0 && <List>{found.map(row)}</List>}
-          {!going && read.data?.more && (
-            <Text as="p" typography="caption" color="tertiary">
-              {t("findIn.more", { count: found.length })}
-            </Text>
+            </ReadPart>
           )}
         </Stack>
       </PanelSection>

@@ -174,7 +174,7 @@ function useSaid(answers: Answers): Said {
     parcels: places.map(({ pnu }) => ({ pnu })),
     spaces: category === "land" ? [] : spaces,
     excluded_place_ids: [...answers.kept],
-  }).land;
+  });
   const [part = "", ...parts] = useOfferedParts(spaces)(spaces).map(({ name }) => name);
   const landToo = category === "land" || keepsLand(answers);
   const price = usePrice(answers);

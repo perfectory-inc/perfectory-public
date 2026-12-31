@@ -31,6 +31,7 @@ vi.mock("@/lib/data/membership", async (original) => ({
 vi.mock("@perfectory/platform/member", async (original) => ({
   ...(await original<object>()),
   me: async () => ({ data: {} }),
+  myMemberships: async () => ({ data: [] }),
 }));
 vi.mock("@/lib/auth/sign-in", async (original) => ({
   ...(await original<object>()),

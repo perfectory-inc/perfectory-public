@@ -20,6 +20,7 @@ import {
 } from "@/lib/data/membership";
 import { notificationsRead, unreadOptions } from "@/lib/data/notifications";
 import { verifyIdentity } from "@/lib/members/identity";
+import { said } from "../../show";
 
 vi.mock("@/lib/members/identity", () => ({ verifyIdentity: vi.fn() }));
 vi.mock("@/lib/session/signed-in", () => ({ useSignedIn: () => true }));
@@ -176,15 +177,19 @@ describe("a heart", () => {
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
       ),
     });
-    return { ...hook, kept: () => queryClient.getQueryData<unknown[]>(key)?.length };
+    return {
+      ...hook,
+      on: () => said(hook.result.current.on),
+      kept: () => queryClient.getQueryData<unknown[]>(key)?.length,
+    };
   }
 
   it("changes at once and goes back when the service refuses", async () => {
     relay.mockImplementation((call) =>
       call.startsWith("GET") ? Response.json([]) : refusal(404, "no_such_target"),
     );
-    const { result, kept } = heart();
-    await waitFor(() => expect(result.current.on).toBe(false));
+    const { result, on, kept } = heart();
+    await waitFor(() => expect(on()).toBe(false));
     let refused: (() => void) | undefined;
     vi.stubGlobal("fetch", (_: string, init: RequestInit = {}) =>
       init.method === "PUT"
@@ -194,7 +199,7 @@ describe("a heart", () => {
         : Promise.resolve(Response.json([])),
     );
     act(() => result.current.toggle.mutate(true));
-    await waitFor(() => expect(result.current.on).toBe(true));
+    await waitFor(() => expect(on()).toBe(true));
     act(() => refused?.());
     await waitFor(() => expect(result.current.toggle.isError).toBe(true));
     expect(kept()).toBe(0);
@@ -202,8 +207,7 @@ describe("a heart", () => {
 
   it("does not say it is not kept when nobody knows", async () => {
     relay.mockReturnValue(refusal(503, "unavailable"));
-    const { result } = heart();
-    await waitFor(() => expect(result.current.readAgain).toBeDefined());
-    expect(result.current.on).toBeUndefined();
+    const { on } = heart();
+    await waitFor(() => expect(on()).toBe("lost"));
   });
 });
