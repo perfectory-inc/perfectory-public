@@ -4,6 +4,7 @@ file: slow
 reads:
   factories:
     table: silver.registered_factory
+    source: 등록공장
     columns: [company_name, complex_name, products, pnu_basis]
 value:
   type: object
