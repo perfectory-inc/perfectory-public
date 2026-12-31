@@ -67,6 +67,8 @@
       "platforms/foundation-platform/orchestration/redaction/redact.py"
     ],
     "infra": [
+      "products/gongzzang/apps/web/service.json",
+      "platforms/foundation-platform/services/*/service.json",
       "packages/web-session/session.sql",
       "products/gongzzang/apps/web/db/limits.sql",
       ".github/workflows/aws-apply.yml",

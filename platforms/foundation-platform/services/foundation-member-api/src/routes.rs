@@ -19,10 +19,10 @@ use crate::{
     suspension, AppState,
 };
 
-/// The product's API, which signs members in on its own screens.
-pub const GONGZZANG: &str = "gongzzang";
+/// The product's web, which signs members in on its own screens.
+pub const GONGZZANG: &str = "gongzzang-web";
 /// The listing service, which asks what a member may list as before it writes a listing.
-pub const LISTING: &str = "listing";
+pub const LISTING: &str = "listing-api";
 
 /// For work that waits on others: the verification agency, the tax office, Zitadel, a mailbox. Longer than they are
 /// waited for, so what they answered is not dropped.

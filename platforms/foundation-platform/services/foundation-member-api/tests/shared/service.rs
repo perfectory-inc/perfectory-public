@@ -38,7 +38,7 @@ use foundation_member_api::{
 };
 use futures_util::StreamExt as _;
 use serde_json::{json, Value};
-use service_shell::Identities;
+use service_shell::{Identities, Services};
 use sqlx::PgPool;
 use tokio::time::timeout;
 use tower::ServiceExt as _;
@@ -52,6 +52,12 @@ pub const STAFF: &str = "staff-project";
 pub const ORGANIZATION: &str = "members-organization";
 pub const GONGZZANG_SECRET: &str = "a synthetic secret of the product's API";
 pub const LISTING_SECRET: &str = "a synthetic secret of the listing service";
+/// The audience of the tokens our services show this one.
+pub const ITSELF: &str = "member-api";
+/// The role the product's web runs as.
+pub const GONGZZANG_ROLE: &str = "arn:aws:iam::000000000000:role/the-web";
+/// The role the listing service runs as.
+pub const LISTING_ROLE: &str = "arn:aws:iam::000000000000:role/the-listing-service";
 
 /// A vault without KMS: a value sealed to its member, column and id (its bytes flipped, so the store never holds the
 /// plaintext), which opens only for those.
@@ -118,7 +124,7 @@ impl ErasureLedger for NoLedger {
 
 /// The service's state on `pool`, its sign-in directory `zitadel`, and who it takes a token of `issuer`'s for.
 pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState, Identities)> {
-    let verifier = |audience: &str| {
+    let verifier = |issuer: &str, audience: &str| {
         IdentityTokenVerifier::new(
             issuer,
             audience,
@@ -143,14 +149,22 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
     contract["x-member"]["claims"]["failures_per_day"] = 5.into();
     let queries = Arc::new(Queries::from_contract(&contract)?);
     let identities = Identities {
-        member_tokens: Some(Arc::new(verifier(MEMBERS)?)),
-        staff_tokens: Some(Arc::new(verifier(STAFF)?)),
+        member_tokens: Some(Arc::new(verifier(issuer, MEMBERS)?)),
+        staff_tokens: Some(Arc::new(verifier(issuer, STAFF)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
-        services: [
-            (GONGZZANG, GONGZZANG_SECRET.to_owned()),
-            (LISTING, LISTING_SECRET.to_owned()),
-        ]
-        .into(),
+        services: Some(Arc::new(Services {
+            tokens: Arc::new(verifier(issuer, ITSELF)?),
+            roles: [
+                (GONGZZANG.to_owned(), GONGZZANG_ROLE.to_owned()),
+                (LISTING.to_owned(), LISTING_ROLE.to_owned()),
+            ]
+            .into(),
+            secrets: [
+                (GONGZZANG.to_owned(), GONGZZANG_SECRET.to_owned()),
+                (LISTING.to_owned(), LISTING_SECRET.to_owned()),
+            ]
+            .into(),
+        })),
     };
     let records = Arc::new(pool.clone());
     let state = AppState {

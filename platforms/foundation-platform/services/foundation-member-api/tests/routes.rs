@@ -1,5 +1,5 @@
 //! The whole router by address, on the migrated store with a stand-in token issuer: no route answers a caller who names
-//! no one but the few the public reads, a route of our own services' takes the one service's secret alone, a member
+//! no one but the few the public reads, a route of our own services' takes the one service alone, a member
 //! suspended or a staff member without the role is refused at the next request, and one who left comes back alone.
 
 mod shared;
@@ -13,7 +13,7 @@ use axum::{
     Router,
 };
 use foundation_disposable_database::{
-    issuer::{issuer, token},
+    issuer::{issuer, role_token, token},
     login, run_in_production_database, TestResult,
 };
 use foundation_member_api::{
@@ -22,7 +22,10 @@ use foundation_member_api::{
 };
 use serde_json::{json, Value};
 use shared::{
-    service::{ask, member, parts, person, verified, NoLogins, GONGZZANG_SECRET, MEMBERS, STAFF},
+    service::{
+        ask, member, parts, person, verified, NoLogins, GONGZZANG_ROLE, GONGZZANG_SECRET, ITSELF,
+        LISTING_ROLE, MEMBERS, STAFF,
+    },
     MemoryLedger,
 };
 use sqlx::PgPool;
@@ -197,13 +200,22 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 
-    // The routes only the listing service asks are in no public document. They take its secret and nobody else's.
+    // The routes only the listing service asks are in no public document. They take its role and nobody else's.
     let ours: Vec<&String> = served.difference(&described).collect();
     assert!(!ours.is_empty(), "the listing service's routes are served");
     let member = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
     let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Admin"])?;
+    let web = role_token(&issuer.uri(), ITSELF, GONGZZANG_ROLE, 300)?;
+    let listing = role_token(&issuer.uri(), ITSELF, LISTING_ROLE, 300)?;
     for path in ours {
-        for named in [None, Some(&*member), Some(&*staff), Some(GONGZZANG_SECRET)] {
+        for (named, comes_in) in [
+            (None, false),
+            (Some(&*member), false),
+            (Some(&*staff), false),
+            (Some(GONGZZANG_SECRET), false),
+            (Some(&*web), false),
+            (Some(&*listing), true),
+        ] {
             let mut request = unsigned(&document, &Method::GET, path)?;
             if let Some(named) = named {
                 request
@@ -211,7 +223,7 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
                     .insert(header::AUTHORIZATION, format!("Bearer {named}").parse()?);
             }
             let answered = app.clone().oneshot(request).await?.status();
-            assert_eq!(answered, StatusCode::UNAUTHORIZED, "{path}");
+            assert_eq!(answered != StatusCode::UNAUTHORIZED, comes_in, "{path}");
         }
     }
     Ok(())
