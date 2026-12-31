@@ -37,6 +37,7 @@ iceberg = { workspace = true }
 lakehouse-domain = { workspace = true }
 lakehouse-infrastructure = { workspace = true }
 foundation-publisher-silver = { workspace = true }
+foundation-serving-files = { workspace = true }
 flate2 = { workspace = true }
 parquet = { workspace = true }
 serde = { workspace = true }
@@ -68,5 +69,6 @@ lakehouse-domain = { workspace = true, features = ["fixtures"] }
 foundation-normalization-domain = { workspace = true }
 foundation-publisher-collection = { workspace = true, features = ["test-fixtures"] }
 foundation-publisher-core = { workspace = true, features = ["test-fixtures"] }
+foundation-serving-files = { workspace = true, features = ["test-fixtures"] }
 foundation-disposable-database = { workspace = true }
 wiremock = { workspace = true }
