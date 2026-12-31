@@ -35,13 +35,9 @@ locals {
   # (lane_work), and which are on R2.
   in_work_store = { for prefix in distinct(flatten([values(local.lane_writes), [for lane in values(local.lane_prefixes) : lane.read_prefixes]])) :
   prefix => anytrue([for stored in local.collect.work_store.prefixes : startswith(prefix, stored)]) }
-  # shortcut: the documents' one copy from R2 to the work store (by_pnu_rollback.py COPY_SERVED), which the lane that
-  # switches the edition makes of every lane's; goes with that word once the front door reads the work store.
-  served_copy = { for id, lane in local.collect.lanes : id => [for prefix in local.collect.work_store.prefixes : prefix
-  if id == local.collect.serving_edition_lane && endswith(prefix, "/") && prefix != local.collect.work_store.expiring_prefix] }
   vendor_lanes = merge({ for id, lane in local.collect.lanes : id => {
     write_prefixes     = [for prefix in local.lane_writes[id] : prefix if !local.in_work_store[prefix] || contains(local.collect.work_store.copied_to_r2, prefix)]
-    read_prefixes      = concat([for prefix in local.lane_prefixes[id].read_prefixes : prefix if !local.in_work_store[prefix]], local.served_copy[id])
+    read_prefixes      = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if !local.in_work_store[prefix]]
     tile_prefixes      = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])
     tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []
     basin_reads        = local.basin_on && lane.command == "run-by-pnu-bake"
@@ -76,7 +72,7 @@ locals {
   # ones it only reads.
   work_bucket = "arn:aws:s3:::${local.contract.collect.work_store.bucket}"
   lane_work = { for id, lane in local.collect.lanes : id => {
-    write = concat([for prefix in local.lane_writes[id] : prefix if local.in_work_store[prefix]], try([lane.tiles.work_prefix], []), local.served_copy[id])
+    write = concat([for prefix in local.lane_writes[id] : prefix if local.in_work_store[prefix]], try([lane.tiles.work_prefix], []))
     read  = [for prefix in local.lane_prefixes[id].read_prefixes : prefix if local.in_work_store[prefix] && !contains(local.lane_writes[id], prefix)]
   } }
   # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda

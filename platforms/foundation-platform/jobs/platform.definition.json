@@ -213,9 +213,7 @@
           "parcel-court-auction",
           "parcel-public-auction"
         ],
-        "lanes_that_wait_reason": "The lanes whose documents name people: where a Worker never read the file and cannot now, these and the public files answer 503, and every other lane is served.",
-        "file_required_binding": "FOUNDATION_PLATFORM_CLOSED_FILE_REQUIRED",
-        "file_required_reason": "The function that answers the by-PNU documents (infra/aws by-pnu-function.tf) is given it: there every lane answers 503 while the file is not there or was never read, since the lane always leaves one in the work store. The Workers are not: R2 has none before that lane first ran since it writes one always."
+        "lanes_that_wait_reason": "The lanes whose documents name people: where a Worker never read the file and cannot now, these and the public files answer 503, and every other lane is served."
       },
       "industrial_complex_documents": {
         "purpose": "산업단지 문서를 프로필 Worker(profile_gateway, api.perfectory.io/v1/industrial-complexes/)에서 서빙한다. 제품 API 의 Postgres 사본을 거치지 않는다 — 레이크하우스가 중심이다. 목록 = index_object 한 장(모든 단지의 목록 칸과 그 단지 프로필의 키), 상세 = 단지마다의 Gold 프로필(profile_gateway.object_key 가 키·형식의 정본, create-only·immutable). 내보내기는 부분이다: 내용이 같은 단지는 지난 프로필을 그대로 가리키고, 바뀐 단지만 새 프로필을 쓴다. index_object 는 유일하게 덮어쓰는 객체이고, 쓰기 전에 같은 바이트를 index_history_dir/<generation>.json 에 create-only 로 남긴다(append-only 이력, by-PNU manifest·manifest-history 와 같은 모양). 읽기만 한다 — Worker 는 이 키들만 get 한다. 자리는 serving/industrial_complex/ 다(2026-11-28 까지 gold/industrial-complex/).",

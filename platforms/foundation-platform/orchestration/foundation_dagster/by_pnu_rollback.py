@@ -18,10 +18,7 @@ compares every table of the last release as it stands now, as the switch will, w
 size, and is asked again before the next edition's documents are baked), and `to` the edition before the one in service,
 which a dry run to previous_edition names, puts that one back in service for every door at once. The lane then ends held
 in the same way, and leaves the edition it was taken back from alone until the next release of the places, or until `to`
-release_edition: its next run compares that edition again and puts it in service.
-
-Until the front door reads the work store, that job also copies the documents in service there from R2, once: `to`
-copy_served, whose dry run counts what is still to copy and, after the copy, holds every file to the one it is of."""
+release_edition: its next run compares that edition again and puts it in service."""
 
 import re
 
@@ -36,17 +33,14 @@ RELEASE = "release"
 # release of the places it is built from.
 FIRST_EDITION, PREVIOUS_EDITION, RELEASE_EDITION = "first_edition", "previous_edition", "release_edition"
 EDITION = re.compile(r"[0-9]{6}-[0-9]+\Z")
-# shortcut: the documents' one copy to the work store (served_copy.rs); goes once the front door reads there.
-COPY_SERVED = "copy_served"
 # The summary field, and the materialization's, that says why a held lane's run baked nothing.
 ROLLED_BACK = "rolled_back"
 ARGUMENTS = {"lane", "job", "reason", "to", "dry_run"}
 
 
 def of_the_edition(to):
-    """Whether `to` is of the edition file, or of what every lane serves, not of the lane's own manifest."""
-    return isinstance(to, str) and (to in (FIRST_EDITION, PREVIOUS_EDITION, RELEASE_EDITION, COPY_SERVED)
-                                    or EDITION.match(to) is not None)
+    """Whether `to` is of the edition file, not of the lane's own manifest."""
+    return isinstance(to, str) and (to in (FIRST_EDITION, PREVIOUS_EDITION, RELEASE_EDITION) or EDITION.match(to) is not None)
 
 
 def launch_entry(lane, args, platform):
@@ -117,8 +111,7 @@ def rollback_job(job_id, lane, platform, job_list, launcher, ready):
         except (ValueError, collect_lane.NotReady, collect_lane.RunFailed) as error:
             raise collect_lane.deterministic_failure(context, f"{job_id} rollback: {error}") from None
         # The first edition file changes nothing a run would do now: each lane builds its part when it is next asked for.
-        # Nor does the copy: every list says what it said.
-        if not context.op_config["dry_run"] and context.op_config["to"] not in (FIRST_EDITION, COPY_SERVED):
+        if not context.op_config["dry_run"] and context.op_config["to"] != FIRST_EDITION:
             context.instance.report_runless_asset_event(AssetCheckEvaluation(
                 asset_key=ready.asset_key, check_name=ready.name, passed=False,
                 metadata={"waits for": f"the run after what it serves was moved by hand (run {context.run.run_id})"}))

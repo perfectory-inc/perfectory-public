@@ -77,7 +77,6 @@ use foundation_shared_kernel::settings;
 
 mod follow;
 mod plan;
-mod served_copy;
 mod switch;
 
 use plan::{Bake, Change, ChangeSet, LaneState, Mode, Progress, Served, Shard};
