@@ -22,6 +22,7 @@ fn a_page_lists_its_posts_and_a_post_names_its_files() -> anyhow::Result<()> {
     );
     assert_eq!((listed.total, listed.last), (Some(1013), false));
     assert!(page(LIST, 102, 10)?.last, "1,020 rows cover 1,013 posts");
+    assert!(page(POST, 1, 10).is_err(), "a page that is not the list");
 
     // The views do not change a post.
     let (spec, _) = sources::named("kicox")?;
