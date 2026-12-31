@@ -129,13 +129,50 @@ pub struct Section {
     pub title: String,
     /// The file it goes to.
     pub file: DocumentFile,
-    /// The inputs a value is from when its row says `other_source`.
-    pub other_sources: Vec<String>,
+    /// The sources every value is from, by the official name: the table whose as-of day is the source's.
+    pub sources: BTreeMap<String, String>,
+    /// Those a value is from when its row says `other_source`.
+    pub other_sources: BTreeMap<String, String>,
     /// Whether the source has a row of every lot.
     pub every_parcel: bool,
     /// The JSON Schema of the value.
     value: Value,
     schema: jsonschema::Validator,
+}
+
+/// [`Section::sources`] and [`Section::other_sources`] of a folder, from what its inputs and its steps' name.
+fn sources_of(
+    definition: &Definition,
+) -> anyhow::Result<(BTreeMap<String, String>, BTreeMap<String, String>)> {
+    let (mut sources, mut other_sources) = (BTreeMap::new(), BTreeMap::new());
+    let own = definition
+        .reads
+        .iter()
+        .map(|(name, read)| (definition.other_sources.contains(name), read));
+    let of_steps = definition
+        .steps
+        .values()
+        .flat_map(|step| step.reads.values());
+    for (other, read) in own.chain(of_steps.map(|read| (false, read))) {
+        let (Some(source), Some(table)) = (&read.source, &read.table) else {
+            ensure!(!other, "an input of another source names it");
+            continue;
+        };
+        let held = if other {
+            &mut other_sources
+        } else {
+            &mut sources
+        };
+        ensure!(
+            held.insert(source.clone(), table.clone()).is_none(),
+            "{source} is the source of two inputs: one of them has its as-of day"
+        );
+    }
+    ensure!(
+        !sources.is_empty(),
+        "no input names the source of the values"
+    );
+    Ok((sources, other_sources))
 }
 
 /// What a 시도 of a section came to.
@@ -159,7 +196,8 @@ fn has_field(schema: &Value, name: &str) -> bool {
 
 impl Section {
     /// # Errors
-    /// The definition names what only a table has, an other source that is no input, or a `value` that is no JSON Schema.
+    /// The definition names what only a table has, no source, an other source that is no input, or a `value` that is no
+    /// JSON Schema.
     pub(super) fn of(definition: &Definition) -> anyhow::Result<Self> {
         let title = definition.title.clone().context("a section has a title")?;
         let file = definition.file.context("a section goes to a file")?;
@@ -176,12 +214,14 @@ impl Section {
                 "{title}: the other source {name} is no input"
             );
         }
+        let (sources, other_sources) = sources_of(definition).with_context(|| title.clone())?;
         let schema = jsonschema::validator_for(value)
             .map_err(|error| anyhow::anyhow!("{title}: its value is no JSON Schema: {error}"))?;
         Ok(Self {
             title,
             file,
-            other_sources: definition.other_sources.clone(),
+            sources,
+            other_sources,
             every_parcel: definition.every_parcel,
             value: value.clone(),
             schema,

@@ -6,6 +6,7 @@ reads:
     table: gold.place_id_registry
   prices:
     table: silver.land_individual_price
+    source: 개별공시지가
     columns: [pnu, base_year, base_month, price_per_m2, announced_date]
   ledgers:
     table: silver.land_forest_ledger

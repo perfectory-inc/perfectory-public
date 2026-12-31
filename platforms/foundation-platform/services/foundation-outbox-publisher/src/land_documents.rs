@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::Context as _;
 use foundation_publisher_silver::{dataset_folders, dataset_stage::DocumentFile};
 use foundation_serving_files::{
     datasets::PARCEL,
@@ -28,14 +27,12 @@ pub fn sections(file: DocumentFile) -> anyhow::Result<BTreeMap<String, Section>>
         sections.insert(PLACE.to_owned(), map);
     }
     for (name, stage) in dataset_folders::sections(PARCEL)? {
-        let section = stage
-            .section()
-            .with_context(|| format!("{name} is no section"))?;
+        let section = stage.section();
         if section.file == file {
             let section = Section {
-                other_sources: section.other_sources.clone(),
+                sources: section.sources.keys().cloned().collect(),
+                other_sources: section.other_sources.keys().cloned().collect(),
                 every_parcel: section.every_parcel,
-                ..Section::default()
             };
             sections.insert(name.to_owned(), section);
         }

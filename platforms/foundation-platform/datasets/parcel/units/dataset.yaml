@@ -11,6 +11,7 @@ steps:
         columns: [pnu, mgm_bldrgst_pk]
       register_units:
         table: silver.building_register_unit
+        source: 건축물대장
         columns:
           - pnu
           - mgm_bldrgst_pk
