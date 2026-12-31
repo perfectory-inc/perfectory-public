@@ -121,7 +121,7 @@ artifact, where a worker reads them with gh.
   current snapshot and schema, then its snapshots newest first with their summaries. Nothing reads a row.
 - r2-list (W134d): the objects and bytes under one prefix of one of its areas (`prefix`, under an area's prefix,
   config/naming.contract.json; contract checks.r2_list areas: serving first, the default, then Bronze and the tables), grouped by its first `depth` path segments past the prefix
-  (1-6, default 2), the `limit` largest groups (1-1000, default 200) and then their total. Its R2 credentials are the
+  (1-6, default 2), the `limit` largest groups (1-1000, default 200) and then their total with the objects of each storage class. Its R2 credentials are the
   credential vendor's, through its one read-only alias for the checks (object-read-only on the areas' prefixes, no
   writer); they stay in the task, and a row holds key prefixes, counts and bytes alone.
 - load-test: one instance of a load test scenario of config/load-test.contract.json (`scenario`; the
@@ -139,6 +139,7 @@ artifact, where a worker reads them with gh.
 """
 
 import base64
+import collections
 import datetime
 import json
 import os
@@ -1510,9 +1511,10 @@ def r2_list(args, context):
     depth = bounded(args, "depth", 1, 6, 2)
     limit = bounded(args, "limit", 1, 1000, 200)
     bucket, s3 = r2_reader(context)
-    groups = {}
+    groups, classes = {}, collections.Counter()
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
         for item in page.get("Contents", []):
+            classes[item.get("StorageClass", "unsaid")] += 1
             rest = item["Key"][len(prefix):].split("/")
             group = prefix + "/".join(rest[:depth]) + ("/" if len(rest) > depth else "")
             count, size = groups.get(group, (0, 0))
@@ -1520,7 +1522,7 @@ def r2_list(args, context):
     for group, (count, size) in sorted(groups.items(), key=lambda entry: (-entry[1][1], entry[0]))[:limit]:
         yield {"prefix": group, "objects": count, "bytes": size}
     yield {"prefix": prefix, "total": True, "groups": len(groups), "objects": sum(count for count, _ in groups.values()),
-           "bytes": sum(size for _, size in groups.values())}
+           "bytes": sum(size for _, size in groups.values()), "classes": dict(classes)}
 
 
 def segment(instance, instances):

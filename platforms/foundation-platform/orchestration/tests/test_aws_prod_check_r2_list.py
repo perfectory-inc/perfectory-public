@@ -49,7 +49,7 @@ VENDED = {"account_id": "acct", "bucket": "lake", "expiration": "x", "writer": N
 class R2ListCountsTheServingArea(unittest.TestCase):
     PAGES = [{"Contents": [{"Key": "serving/a/v1/p/1.json", "Size": 10}, {"Key": "serving/a/v1/p/2.json", "Size": 5},
                            {"Key": "serving/a/v2/x.json", "Size": 7}]},
-             {"Contents": [{"Key": "serving/b/index.json", "Size": 1}]}, {}]
+             {"Contents": [{"Key": "serving/b/index.json", "Size": 1, "StorageClass": "STANDARD_IA"}]}, {}]
 
     def test_it_groups_the_objects_largest_first_then_the_total_and_prints_no_credential(self):
         vendor, r2 = Lambda(VENDED), R2(self.PAGES)
@@ -58,7 +58,8 @@ class R2ListCountsTheServingArea(unittest.TestCase):
         self.assertEqual(lines[:-1], [{"prefix": "serving/a/v1/", "objects": 2, "bytes": 15},
                                       {"prefix": "serving/a/v2/", "objects": 1, "bytes": 7},
                                       {"prefix": "serving/b/index.json", "objects": 1, "bytes": 1},
-                                      {"prefix": "serving/", "total": True, "groups": 3, "objects": 4, "bytes": 23}])
+                                      {"prefix": "serving/", "total": True, "groups": 3, "objects": 4, "bytes": 23,
+                                       "classes": {"unsaid": 3, "STANDARD_IA": 1}}])
         self.assertEqual(lines[-1], {"check": "r2-list", "ok": True, "rows": 4})
         alias = CHECKS["r2_list"]["vend_alias"]
         (asked,) = vendor.asked
