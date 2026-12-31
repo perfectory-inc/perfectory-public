@@ -18,6 +18,10 @@ fn app() -> Router {
     Router::new()
         .route("/page", get(|| async { "{\"listings\":[]}" }))
         .route("/gone", get(|| async { StatusCode::SERVICE_UNAVAILABLE }))
+        .route(
+            "/minute",
+            get(|| async { ([(header::CACHE_CONTROL, "max-age=60")], "slow to change") }),
+        )
         .layer(from_fn(validate))
 }
 
@@ -52,6 +56,18 @@ async fn a_page_carries_its_tag_and_the_same_tag_asked_again_is_a_bodiless_304(
         ask("/page", Some("\"stale\"")).await?.status(),
         StatusCode::OK
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_answer_that_says_how_long_it_may_be_kept_says_so_unchanged_too() -> anyhow::Result<()> {
+    let first = ask("/minute", None).await?;
+    assert_eq!(first.headers()[header::CACHE_CONTROL], "max-age=60");
+    let tag = first.headers()[header::ETAG].to_str()?.to_owned();
+
+    let again = ask("/minute", Some(&tag)).await?;
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(again.headers()[header::CACHE_CONTROL], "max-age=60");
     Ok(())
 }
 

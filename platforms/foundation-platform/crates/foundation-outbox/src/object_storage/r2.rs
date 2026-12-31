@@ -344,6 +344,18 @@ impl R2ObjectStorage {
         }
     }
 
+    /// This adapter, asking once for each read: for one whose own reader asks again, sooner than a batch would, because
+    /// someone waits for the answer (`foundation_serving_files::read`).
+    #[must_use]
+    pub fn asked_once(self) -> Self {
+        let config = self.client.config().to_builder();
+        Self {
+            client: Client::from_conf(config.retry_config(RetryConfig::disabled()).build()),
+            read_policy: read_retry::R2ReadPolicy::ONCE,
+            ..self
+        }
+    }
+
     /// The S3 client, for a caller that presigns, reads the head of or copies an object itself.
     #[must_use]
     pub const fn client(&self) -> &Client {

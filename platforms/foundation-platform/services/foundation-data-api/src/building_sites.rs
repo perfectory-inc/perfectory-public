@@ -25,7 +25,7 @@ use utoipa::ToSchema;
 
 use crate::{
     places::{legal_dong_of, parcel_of, registered_codes, registered_numbers, with_copy},
-    search::Refusal,
+    refusal::Refusal,
     AppState,
 };
 

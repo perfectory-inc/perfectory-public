@@ -18,7 +18,7 @@ use foundation_shared_kernel::pnu::{is_pnu, sido_range};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::{copy::Copy, search::Refusal, AppState};
+use crate::{copy::Copy, refusal::Refusal, AppState};
 
 /// Why a lookup found no place: the one reason every reader of the rule records.
 pub const NO_PLACE_ID: &str = "no_place_id";

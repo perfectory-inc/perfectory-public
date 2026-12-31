@@ -6,26 +6,33 @@
 //! volume (`config/search-index.contract.json`'s `serving_files`).
 
 mod building_sites;
+mod closed;
 mod complex_deals;
+mod complexes;
 mod copy;
 mod deal_map;
 mod deal_regions;
 mod deals;
+mod edition;
 mod editions;
 mod factory_points;
+mod limits;
 pub mod lot;
 mod nearby;
+mod parcel;
 pub mod places;
 mod queryables;
+mod refusal;
 pub mod regions;
 mod search;
+mod serving;
 
-use std::{collections::BTreeMap, net::SocketAddr, path::Path, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, net::SocketAddr, path::Path, sync::Arc};
 
 use anyhow::Context;
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderName, HeaderValue, StatusCode},
+    http::{HeaderName, HeaderValue},
     middleware::{from_fn, from_fn_with_state, map_response, Next},
     response::Response,
     routing::get,
@@ -38,11 +45,11 @@ use foundation_outbox::object_storage::{
 use foundation_publisher_core::serving_edition::{self, Edition};
 use foundation_shared_kernel::{
     industry_codes::{industry_codes, IndustryCodes},
+    panics::in_background,
     settings::non_blank,
 };
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
-use tower_http::{catch_panic::CatchPanicLayer, timeout::TimeoutLayer};
 use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
@@ -68,9 +75,6 @@ pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
 /// The edge contract: where a parcel's baked document is served.
 const CONNECTIONS_CONTRACT: &str = include_str!("../../../config/r2-connections.contract.json");
-
-/// The longest a request takes, its wait for a turn included; the read it waits on is stopped (`copy::Opened::read`).
-const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 
 /// What the service reads of the index contract.
 #[derive(Debug, Deserialize)]
@@ -557,7 +561,7 @@ async fn unless_changed(State(state): State<AppState>, request: Request, next: N
 /// The routes, answered from one edition.
 pub fn router(state: AppState) -> Router {
     let (edition, named): (Arc<str>, _) = (state.edition_name().into(), state.named.clone());
-    Router::new()
+    let routes = Router::new()
         // Above the layer, the routes the copies alone answer; below it, those that ask something else too.
         .route("/v1/places/{place_id}", get(places::place))
         .route("/v1/places/{place_id}/nearby", get(nearby::nearby))
@@ -581,20 +585,8 @@ pub fn router(state: AppState) -> Router {
             "/v1/places/{place_id}/building-sites",
             get(building_sites::building_sites),
         )
-        .with_state(state)
-        .layer(CatchPanicLayer::new())
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::SERVICE_UNAVAILABLE,
-            REQUEST_LIMIT,
-        ))
-        // A 503 says when to ask again.
-        .layer(map_response(|mut response: Response| async move {
-            if response.status() == StatusCode::SERVICE_UNAVAILABLE {
-                let after = HeaderValue::from_static("2");
-                response.headers_mut().insert(header::RETRY_AFTER, after);
-            }
-            response
-        }))
+        .with_state(state);
+    limits::within_limits(routes)
         // The edge keeps each body and asks again with its tag (foundation_http_validators).
         .layer(from_fn(move |request: Request, next: Next| {
             let edition = Arc::clone(&edition);
@@ -615,6 +607,9 @@ pub fn router(state: AppState) -> Router {
     info(title = "Perfectory data API", version = "1"),
     paths(
         search::search,
+        parcel::route::parcel,
+        parcel::route::units,
+        edition::edition,
         places::place,
         places::lookup,
         building_sites::building_sites,
@@ -683,6 +678,15 @@ pub fn openapi_document() -> utoipa::openapi::OpenApi {
     DataApiDocument::openapi()
 }
 
+/// The parcel's routes, answered from the serving files in the work store and kept on the edition in service.
+async fn parcel_routes(work_store: &WorkStoreSettings) -> anyhow::Result<Router> {
+    let bucket = serving::Bucket::open(work_store).await?;
+    let (keeper, serving) = serving::Keeper::new(bucket, closed::object_key()?);
+    in_background(keeper.keep());
+    let named = HeaderName::from_bytes(serving_edition::policy()?.header.as_bytes())?;
+    Ok(parcel::route::router(serving, named))
+}
+
 /// Serves until a stop signal.
 ///
 /// # Errors
@@ -695,7 +699,12 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the data API listens");
-    axum::serve(listener, editions::follow(state, settings.store())?)
+    let store = settings.store();
+    let mut app = editions::follow(state, store.clone())?;
+    if let Some(store) = store {
+        app = parcel_routes(&store.settings).await?.fallback_service(app);
+    }
+    axum::serve(listener, app)
         .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
         .await?;
     Ok(())

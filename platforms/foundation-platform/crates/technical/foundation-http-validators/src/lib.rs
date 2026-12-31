@@ -1,7 +1,8 @@
 //! Conditional GET for the public APIs (RFC 9110 §8.8.3 `ETag`, §13.1.2 `If-None-Match`).
 //!
-//! Every `200` to a `GET` carries a strong `ETag` of its body and `Cache-Control: no-cache`; a `GET`
-//! whose `If-None-Match` names that tag is answered `304 Not Modified` with no body. The API edge
+//! Every `200` to a `GET` carries a strong `ETag` of its body and, unless the handler said how long it may be
+//! kept, `Cache-Control: no-cache`; a `GET` whose `If-None-Match` names that tag is answered `304 Not Modified`
+//! with the same headers and no body. The API edge
 //! (`infra/identity-edge/api-edge.mjs`) keeps each body in Cloudflare's cache and asks again with its
 //! tag, so the service sends only headers while the answer is unchanged, and a changed answer (a new
 //! publish) is a new tag at the next request: nothing to purge, nothing stale. Any other status is
@@ -56,7 +57,10 @@ pub async fn validate_in(edition: &str, request: Request, next: Next) -> Respons
         .map_or_else(|| tag(edition, &bytes), str::to_owned);
     set(&mut parts.headers, &tag);
     if asked.as_ref().is_some_and(|asked| names(asked, &tag)) {
-        return not_modified(&tag);
+        parts.status = StatusCode::NOT_MODIFIED;
+        parts.headers.remove(header::CONTENT_TYPE);
+        parts.headers.remove(header::CONTENT_LENGTH);
+        return Response::from_parts(parts, Body::empty());
     }
     Response::from_parts(parts, Body::from(bytes))
 }
@@ -72,20 +76,14 @@ pub async fn validate_edition(edition: &str, request: Request, next: Next) -> Re
     }
     let tag = tag(edition, format!("\n{}", request.uri()).as_bytes());
     let asked = request.headers().get(header::IF_NONE_MATCH);
-    if asked.is_some_and(|asked| names(asked, &tag)) {
-        return not_modified(&tag);
-    }
-    let mut response = next.run(request).await;
-    if response.status() == StatusCode::OK {
+    let mut response = if asked.is_some_and(|asked| names(asked, &tag)) {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        next.run(request).await
+    };
+    if matches!(response.status(), StatusCode::OK | StatusCode::NOT_MODIFIED) {
         set(response.headers_mut(), &tag);
     }
-    response
-}
-
-fn not_modified(tag: &str) -> Response {
-    let mut response = Response::new(Body::empty());
-    *response.status_mut() = StatusCode::NOT_MODIFIED;
-    set(response.headers_mut(), tag);
     response
 }
 
@@ -107,7 +105,9 @@ fn set(headers: &mut HeaderMap, tag: &str) {
     if let Ok(value) = HeaderValue::from_str(tag) {
         headers.insert(header::ETAG, value);
     }
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-cache"));
 }
 
 /// Whether `If-None-Match` names `tag`: the weak comparison GET uses (§13.1.2), so a tag the edge
