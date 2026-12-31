@@ -35,9 +35,12 @@ if [ -z "$base" ]; then
   echo "foundation-dagster-aws: no final python base in $dagster_dir/Dockerfile.aws" >&2
   exit 1
 fi
+# The code server's health check, run by its test: the copy Dockerfile.aws makes.
+probe="$(grep '^COPY --from=ghcr.io/grpc-ecosystem/grpc-health-probe:' "$dagster_dir/Dockerfile.aws")"
 SECONDS=0
 cat >"$work/Dockerfile" <<DOCKERFILE
 FROM $base
+$probe
 COPY requirements-ci.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt && rm /tmp/requirements.txt
 DOCKERFILE
