@@ -13,6 +13,73 @@ pub mod store;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use crate::document::{self, upload};
+
+/// 신청하는 사람. `brokerage_representative` 중개사무소의 대표, `business_representative` 사업자의 대표, `business_agent` 사업자의 대표를 대신하는 직원.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Claimant {
+    /// 중개사무소의 대표.
+    BrokerageRepresentative,
+    /// 사업자의 대표.
+    BusinessRepresentative,
+    /// 사업자의 대표를 대신하는 직원.
+    BusinessAgent,
+}
+
+/// 신청에 내는 서류 하나.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema)]
+pub struct PaperAsked {
+    /// 갈래.
+    pub kind: document::Kind,
+    /// 없으면 신청하지 못한다. false 면 내지 않고 값을 직접 적어도 된다.
+    pub required: bool,
+    /// 올리는 날부터 이 달수 안에 뗀 것이어야 한다. 정해 둔 것이 없으면 null.
+    #[schema(required = true)]
+    pub issued_within_months: Option<u32>,
+}
+
+/// 신청하는 사람마다 내는 서류.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ClaimantPapers {
+    /// 신청하는 사람.
+    pub claimant: Claimant,
+    /// 내는 서류들. 빈 배열이면 서류 없이 등록번호와 이름으로 신청한다.
+    pub papers: Vec<PaperAsked>,
+}
+
+/// 사업자나 중개사무소를 인증하는 신청에 내는 서류.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ClaimPapers {
+    /// 신청하는 사람마다.
+    pub by_claimant: Vec<ClaimantPapers>,
+    /// 파일 하나의 가장 큰 크기.
+    pub max_bytes: usize,
+    /// 받는 파일의 `Content-Type` 들.
+    pub media_types: Vec<&'static str>,
+}
+
+impl ClaimPapers {
+    /// What every claim is asked for.
+    #[must_use]
+    pub fn asked() -> Self {
+        Self {
+            by_claimant: [
+                Claimant::BrokerageRepresentative,
+                Claimant::BusinessRepresentative,
+                Claimant::BusinessAgent,
+            ]
+            .map(|claimant| ClaimantPapers {
+                claimant,
+                papers: rules::papers(claimant).to_vec(),
+            })
+            .into(),
+            max_bytes: upload::MAX_BYTES,
+            media_types: upload::MEDIA_TYPES.to_vec(),
+        }
+    }
+}
+
 /// 신청의 상태. 회원에게는 이 넷만 보인다.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]

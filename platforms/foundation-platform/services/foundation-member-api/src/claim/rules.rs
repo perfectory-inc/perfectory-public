@@ -1,6 +1,37 @@
 //! What a claim comes to. No store and no request is known here: what was found out goes in, one outcome comes out.
 
-use super::{EndReason, RefusalReason, State, StillRepresents, WaitReason};
+use super::{Claimant, EndReason, PaperAsked, RefusalReason, State, StillRepresents, WaitReason};
+use crate::document::Kind;
+
+/// How many months before its upload a seal certificate may be issued.
+pub const SEAL_ISSUED_WITHIN_MONTHS: u32 = 3;
+
+/// The papers a claim of `claimant` is asked for.
+#[must_use]
+pub const fn papers(claimant: Claimant) -> &'static [PaperAsked] {
+    const CERTIFICATE: PaperAsked = PaperAsked {
+        kind: Kind::BusinessCertificate,
+        required: false,
+        issued_within_months: None,
+    };
+    match claimant {
+        Claimant::BrokerageRepresentative => &[],
+        Claimant::BusinessRepresentative => &[CERTIFICATE],
+        Claimant::BusinessAgent => &[
+            CERTIFICATE,
+            PaperAsked {
+                kind: Kind::PowerOfAttorney,
+                required: true,
+                issued_within_months: None,
+            },
+            PaperAsked {
+                kind: Kind::SealCertificate,
+                required: true,
+                issued_within_months: Some(SEAL_ISSUED_WITHIN_MONTHS),
+            },
+        ],
+    }
+}
 
 /// What the roster says of the building a business claim's address is in.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
