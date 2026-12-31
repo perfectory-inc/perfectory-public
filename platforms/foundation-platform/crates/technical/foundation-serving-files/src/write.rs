@@ -98,7 +98,9 @@ pub struct Part {
     /// All of its rows, not those that changed alone: a place that is not among them has it no more.
     pub whole: bool,
     /// A Parquet file of `key`, `value` and `other_source` in the order of the keys, a row for each place. No `value` is a
-    /// place that has it no more. Of [whole files](Writer::files), the folder they lie in.
+    /// place that has it no more. A row speaks for every document whose key begins with its own: where a land has one of
+    /// each of its buildings, the land's row and those after it are all there is of them. Of
+    /// [whole files](Writer::files), the folder they lie in.
     pub rows: PathBuf,
     /// What the rows were built from. How many places have the section is the writer's to say.
     pub built: Built,
@@ -818,12 +820,16 @@ impl Work {
                     let key = key.context("a row has no key")?;
                     ensure!(last < Some(key), "{section} tells of {key} twice");
                     last = Some(key);
-                    let document = documents.entry(key).or_default();
-                    document.sections.remove(section);
-                    document.other_source.remove(section);
+                    // What is told of a land after its own row is new: the rows are in the order of their keys.
+                    let under = documents.range_mut(key..);
+                    for (_, document) in under.take_while(|(other, _)| other.starts_with(key)) {
+                        document.sections.remove(section);
+                        document.other_source.remove(section);
+                    }
                     let Some(value) = value else {
                         continue;
                     };
+                    let document = documents.entry(key).or_default();
                     ensure!(
                         !placed || section == PLACE || document.sections.contains_key(PLACE),
                         "{section} tells of {key}, which has no place"
