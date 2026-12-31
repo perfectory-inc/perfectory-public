@@ -26,8 +26,8 @@ const EVENT_COLUMNS: &str = "seq, event_id, occurred_at, recorded_at, source, so
 const DIGEST_COLUMNS: &str = "d.digest_no, d.from_snapshot::text AS from_snapshot,
     d.to_snapshot::text AS to_snapshot, d.row_count, encode(d.rows_sha256, 'hex') AS rows_sha256,
     encode(d.previous_digest_sha256, 'hex') AS previous_digest_sha256,
-    encode(d.digest_sha256, 'hex') AS digest_sha256, w.rekor_log_index, d.made_at
-    FROM audit.digest d LEFT JOIN audit.digest_witness w USING (digest_no)";
+    encode(d.digest_sha256, 'hex') AS digest_sha256, d.made_at
+    FROM audit.digest d";
 
 /// Appends an event in `tx` through `audit.append`: the call the ledger trigger's sibling rows and
 /// the API's own events share. A staff event says where they did it from, as every service's does.
@@ -217,7 +217,6 @@ fn digest_from(row: &PgRow) -> Result<AuditDigest, sqlx::Error> {
         rows_sha256: row.try_get("rows_sha256")?,
         previous_digest_sha256: row.try_get("previous_digest_sha256")?,
         digest_sha256: row.try_get("digest_sha256")?,
-        rekor_log_index: row.try_get("rekor_log_index")?,
         made_at: row.try_get("made_at")?,
     })
 }

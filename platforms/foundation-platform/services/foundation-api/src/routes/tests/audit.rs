@@ -50,7 +50,6 @@ fn digest(rows: i64) -> AuditDigest {
         rows_sha256: "cd".repeat(32),
         previous_digest_sha256: None,
         digest_sha256: "ab".repeat(32),
-        rekor_log_index: Some(42),
         made_at: chrono::DateTime::from_timestamp(1_763_510_400, 0).unwrap_or_default(),
     }
 }
@@ -270,7 +269,6 @@ async fn an_export_is_oldest_first_ends_with_its_digests_and_cursor_and_is_recor
     assert_eq!(lines[0]["request_id"], "request-1");
     assert_eq!(lines[1_199]["seq"], 1_200);
     assert_eq!(lines[1_200]["digest"]["row_count"], 1_200);
-    assert_eq!(lines[1_200]["digest"]["rekor_log_index"], 42);
     assert_eq!(lines[1_201]["cursor"], "2201:2201:");
     assert_eq!(lines[1_201]["uncovered"], 0);
     assert_eq!(

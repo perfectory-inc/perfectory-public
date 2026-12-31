@@ -565,7 +565,7 @@ pub struct AuditImportStatus {
     pub advanced_at: chrono::DateTime<chrono::Utc>,
 }
 
-/// One digest of the record and its public witness: it covers the rows its
+/// One digest of the record: it covers the rows its
 /// `to_snapshot` sees and its `from_snapshot` did not.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuditDigest {
@@ -581,10 +581,8 @@ pub struct AuditDigest {
     pub rows_sha256: String,
     /// The digest before's `digest_sha256`; none for the first.
     pub previous_digest_sha256: Option<String>,
-    /// The digest's SHA-256, lowercase hex: what the public log holds.
+    /// The digest's SHA-256, lowercase hex.
     pub digest_sha256: String,
-    /// Its entry in the public Rekor log, once witnessed.
-    pub rekor_log_index: Option<i64>,
     /// When it was made.
     pub made_at: chrono::DateTime<chrono::Utc>,
 }

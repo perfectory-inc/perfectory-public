@@ -4137,11 +4137,9 @@
   },
   "audit": {
     "enabled": true,
-    "enabled_reason": "the audit chain's two assets (audit/import, audit/digest) run on AWS once audit.* is in the platform RDS (W130's staff-plane window, W127 P3). On since 2026-12-11 (W136): the host's audit_import (#2284) and audit_digest (#2317) stopped, the host's chain was dumped once and restored in the RDS, whose audit.record_move opened its epoch (W130c), and these two continue from the moved cursor. The host's witness key is retired to config/audit-witness-keys/host.pub (every one of the host's 260 witnessed digests carries it, read from their Rekor entries), so the weekly check still verifies the host's bundles.",
+    "enabled_reason": "the audit chain's two assets (audit/import, audit/digest) run on AWS once audit.* is in the platform RDS (W130's staff-plane window, W127 P3). On since 2026-12-11 (W136): the host's audit_import (#2284) and audit_digest (#2317) stopped, the host's chain was dumped once and restored in the RDS, whose audit.record_move opened its epoch (W130c), and these two continue from the moved cursor.",
     "bucket": "perfectory-platform-audit-091109217099",
     "github_prefix": "github/",
-    "witness_key_alias": "alias/perfectory-platform-audit-witness",
-    "witness_key_spec": "ECC_NIST_P256",
     "import": {
       "role": "audit-import",
       "size": "small",
@@ -4182,6 +4180,6 @@
       ],
       "reason": "CloudTrail's event history (LookupEvents, the last 90 days, no trail) read for write events (ReadOnly false) made by a person (an SSO role, the organization's access role, an IAM user, the root user) or by CI (the roles under ci.path and ci.root.path); a sign-in is access, not a change. Measured 2026-12-08 in Seoul: 1,896 write events in two days, 420 of them by people and CI (about 210 a day), the rest by AWS services and the platform's own run roles, which Dagster's run records already hold. Each run reads from its last event time less the overlap, since an event can appear in the history some minutes after the call."
     },
-    "reason": "the audit chain on AWS. audit/import (daily) imports CloudTrail's changes and the GitHub events the workflow audit-events writes under github_prefix of the bucket (merged pull requests and aws-apply runs, written as the apply role through GitHub's OIDC, no stored credential), through the publisher's import-audit-events; audit/digest (hourly) keeps the digest, signs its hash with the KMS witness key through the pinned cosign (awskms://, the key never leaves KMS) into the public Rekor log, and keeps the bundle. The bucket is versioned and private; its GitHub events are inputs, the chain is the record, and copy is the record outside the database. Each run role reads the database role's secret and only its own source or key."
+    "reason": "the audit chain on AWS. audit/import (daily) imports CloudTrail's changes and the GitHub events the workflow audit-events writes under github_prefix of the bucket (merged pull requests and aws-apply runs, written as the apply role through GitHub's OIDC, no stored credential), through the publisher's import-audit-events; audit/digest (hourly) keeps the digest and puts it with its rows in copy. The bucket is versioned and private; its GitHub events are inputs, the chain is the record, and copy is the record outside the database. Each run role reads the database role's secret and only its own source or place."
   }
 }

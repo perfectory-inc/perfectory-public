@@ -1,11 +1,9 @@
 """The audit chain's AWS assets (orchestration/foundation_dagster/audit.py): what a CloudTrail record and a
-GitHub event become, that the platform's own work is left out, and that a digest the witness could not sign stays
-pending.
+GitHub event become, that the platform's own work is left out, and that each digest goes to the record's copy once.
 
 What failing this prevents: a chain that records every ENI an AWS service attached (noise that hides a
 person's change), a person's change left out because their role has no path, the request parameters of a call (which
-can carry a value nobody should keep) written into a record that cannot forget, and a digest marked witnessed whose
-signature failed. Synthetic identities only (99999).
+can carry a value nobody should keep) written into a record that cannot forget, and a record rewritten unnoticed. Synthetic identities only (99999).
 """
 
 import datetime
@@ -13,7 +11,6 @@ import hashlib
 import json
 import pathlib
 import re
-import tempfile
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
@@ -188,7 +185,7 @@ class TheRecordsCopy(unittest.TestCase):
             self.run_hour()
 
 
-class TheWindowAndTheWitness(unittest.TestCase):
+class TheRuns(unittest.TestCase):
     def test_the_first_run_reads_the_history_and_the_next_from_its_end_less_the_overlap(self):
         now = datetime.datetime(2026, 12, 8, tzinfo=datetime.timezone.utc)
         cloudtrail = CONTRACT["audit"]["cloudtrail"]
@@ -198,36 +195,6 @@ class TheWindowAndTheWitness(unittest.TestCase):
         since, until = audit.window("2026-12-07T00:00:00+00:00", now, cloudtrail)
         self.assertEqual(since, datetime.datetime(2026, 12, 6, 23, 45, tzinfo=datetime.timezone.utc))
         self.assertEqual(until, now - lag)
-
-    def test_a_digest_the_witness_could_not_sign_stays_pending_and_the_rest_wait_for_it(self):
-        calls = []
-
-        def cosign(argv, **_):
-            calls.append(argv)
-            failed = argv[1] == "sign-blob" and argv[-1].endswith("2.txt")
-            if not failed and argv[1] == "sign-blob":
-                pathlib.Path(argv[argv.index("--bundle") + 1]).write_text("{}", encoding="utf-8")
-            return type("Done", (), {"returncode": 1 if failed else 0})()
-
-        with tempfile.TemporaryDirectory() as scratch:
-            pending = pathlib.Path(scratch) / "pending"
-            pending.mkdir()
-            for number in (3, 1, 2):
-                (pending / f"{number}.txt").write_text("synthetic", encoding="utf-8")
-            outcome = audit.witness(pathlib.Path(scratch), CONTRACT, lambda line: None, cosign="cosign", run=cosign)
-            self.assertEqual(outcome, {"verified": 0, "witnessed": 1, "pending": 3})
-            self.assertEqual(sorted(path.name for path in pending.glob("*.bundle.json")), ["1.bundle.json"])
-        self.assertEqual([argv[-1].rsplit("/", 1)[-1].rsplit("\\", 1)[-1] for argv in calls], ["1.txt", "2.txt"])
-        self.assertEqual(calls[0][calls[0].index("--key") + 1], "awskms:///" + CONTRACT["audit"]["witness_key_alias"])
-
-    def test_the_weekly_check_fails_when_no_declared_key_verifies_a_bundle(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            verify = pathlib.Path(scratch) / "verify"
-            verify.mkdir()
-            (verify / "1.txt").write_text("synthetic", encoding="utf-8")
-            refuse = lambda argv, **_: type("Done", (), {"returncode": 1})()  # noqa: E731
-            with self.assertRaises(RuntimeError):
-                audit.witness(pathlib.Path(scratch), CONTRACT, lambda line: None, cosign="cosign", run=refuse)
 
     def test_the_days_staff_access_is_reviewed_and_what_is_wrong_is_said_without_names(self):
         there = {"address": "192.0.2.7", "through": "198.51.100.9"}
@@ -251,13 +218,6 @@ class TheWindowAndTheWitness(unittest.TestCase):
         self.assertTrue(json.loads(tags["ecs/task_overrides"])["taskRoleArn"].endswith(
             f"{CONTRACT['ecs']['run_role_path']}{CONTRACT['tags']['project']}-{CONTRACT['audit']['digest']['role']}"))
 
-    def test_the_code_location_image_carries_the_pinned_cosign_where_the_digest_runs_it(self):
-        root = PLATFORM.parents[1]
-        dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
-        self.assertIn(f"COPY --from=foundation-cosign:local --chmod=0755 /cosign {audit.COSIGN}", dockerfile)
-        bake = json.loads((root / "docker-bake.json").read_text(encoding="utf-8"))
-        self.assertEqual(bake["target"]["code-location"]["contexts"]["foundation-cosign:local"], ".build/cosign")
-
     def test_the_two_assets_are_defined_only_while_the_contract_turns_them_on(self):
         try:
             import dagster  # noqa: F401
@@ -272,15 +232,6 @@ class TheWindowAndTheWitness(unittest.TestCase):
 
         self.assertEqual(keys(False), set())
         self.assertEqual(keys(True), {"audit/import", "audit/digest"})
-
-    def test_the_host_s_retired_witness_key_still_verifies_the_host_s_bundles(self):
-        # The host's 260 digests were witnessed with its cosign key (W130c, 2026-12-11): the weekly check holds it.
-        declared = audit.declared_keys(CONTRACT)
-        self.assertEqual(declared[0], f"awskms:///{CONTRACT['audit']['witness_key_alias']}")
-        host = audit.RETIRED_KEYS / "host.pub"
-        self.assertIn(str(host), declared)
-        text = host.read_text(encoding="ascii")
-        self.assertTrue(text.startswith("-----BEGIN PUBLIC KEY-----\n") and text.endswith("-----END PUBLIC KEY-----\n"))
 
 
 if __name__ == "__main__":

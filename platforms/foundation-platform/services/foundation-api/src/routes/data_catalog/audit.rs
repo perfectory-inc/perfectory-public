@@ -216,7 +216,6 @@ fn digest_view(digest: AuditDigest) -> AuditDigestView {
         rows_sha256: digest.rows_sha256,
         previous_digest_sha256: digest.previous_digest_sha256,
         digest_sha256: digest.digest_sha256,
-        rekor_log_index: digest.rekor_log_index,
         made_at: digest.made_at,
     }
 }
@@ -315,7 +314,7 @@ fn csv_fields(event: &AuditEventView) -> [String; 26] {
 }
 
 // Each row carries its `seq` and `txid`. A JSON Lines export ends with one `{"digest": ...}` line
-// for each digest whose range reaches the rows' transactions (with its Rekor entry), then one
+// for each digest whose range reaches the rows' transactions, then one
 // `{"cursor": ..., "uncovered": n}` line: the snapshot the rows were read in, to pass as `after` to
 // the next export, and how many rows no digest covers yet. A CSV export carries the cursor and the
 // count in the `X-Audit-Cursor` and `X-Audit-Uncovered` headers. The export itself is recorded as
@@ -524,7 +523,7 @@ fn export_body(
     })
 }
 
-/// Each importer's cursor and the newest digest: whether the chain is being fed and witnessed.
+/// Each importer's cursor and the newest digest: whether the record is being fed and kept.
 #[utoipa::path(
     get,
     path = "/data-catalog/v1/audit/import-status",
