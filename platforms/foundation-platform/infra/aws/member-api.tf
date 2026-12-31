@@ -7,7 +7,7 @@
 #                A contact's columns are sealed with their member's data key, which one KMS key wraps and member-keys.tf
 #                keeps, and a phone found by the HMAC of another (keys).
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
-# The tunnel is the public's one way in; the contract's internal callers reach the port. It reads no lakehouse table, so it has no catalog client.
+# The tunnel is the public's one way in; the services that call it reach the port (internal-apis.tf). It reads no lakehouse table, so it has no catalog client.
 
 locals {
   member_api         = local.contract.member_api
@@ -66,6 +66,8 @@ resource "aws_secretsmanager_secret_policy" "member_api_identity_agency" {
   block_public_policy = true
 }
 
+# shortcut: this secret and the listing API's below are the way in of a caller whose role's token is not taken
+# (service-callers.tf); both go once the log has said for a day that no service came by its secret.
 # The member sign-in routes' caller (contract member_api.sign_in_caller_secret): Gongzzang's web sends it as its
 # bearer, the member API answers no one else on those routes. Minted here; a new version only needs both tasks to start
 # again. Only the two tasks' execution roles read it.
@@ -461,6 +463,9 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", value = local.identity_internal_url },
         # A verification's window sends the person back to the Gongzzang web alone: its https origins of the one browser list.
         { name = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_RETURN_ORIGINS", value = join(",", [for origin in local.browser_origins : origin if startswith(origin, "https://")]) },
+        # Our services that call it, each by its task's role, and who signs their tokens (service-callers.tf).
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_CALLERS", value = jsonencode({ for name, role in local.member_callers : name => role.arn }) },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_CALLERS_ISSUER", value = data.aws_iam_outbound_web_identity_federation.account.issuer_identifier },
         { name = "AWS_REGION", value = local.contract.region },
       ]
       secrets = [

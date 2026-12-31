@@ -1,11 +1,11 @@
-//! A stand-in for the token issuer: its discovery document and keys, and the sign-in tokens it signs.
+//! A stand-in for the token issuer: its discovery document and keys, and the tokens it signs, of people and of roles.
 
 use std::sync::OnceLock;
 
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde_json::{json, Value};
 use wiremock::{
-    matchers::{method, path},
+    matchers::{body_string_contains, method, path},
     Mock, MockServer, ResponseTemplate,
 };
 
@@ -66,19 +66,77 @@ pub fn named(
     roles: &[&str],
     staff_name: Option<&str>,
 ) -> TestResult<String> {
-    let mut header = Header::new(Algorithm::RS256);
-    header.kid = Some(KID.to_owned());
-    let now = chrono::Utc::now().timestamp();
     let roles: serde_json::Map<String, Value> = roles
         .iter()
         .map(|role| ((*role).to_owned(), json!({ "1": "example.test" })))
         .collect();
-    Ok(encode(
-        &header,
-        &json!({ "jti": "synthetic", "sub": subject, "iss": issuer, "aud": audience, "iat": now, "exp": now + 300,
-                 "urn:zitadel:iam:org:project:roles": roles, "staff_name": staff_name }),
-        &key().encoding,
-    )?)
+    signed(
+        issuer,
+        audience,
+        subject,
+        300,
+        json!({ "urn:zitadel:iam:org:project:roles": roles, "staff_name": staff_name }),
+    )
+}
+
+/// The token AWS, standing in as `issuer`, signs for `role` to show `audience`; it ends in `lasts_s` seconds.
+///
+/// # Errors
+/// The token cannot be signed.
+pub fn role_token(issuer: &str, audience: &str, role: &str, lasts_s: i64) -> TestResult<String> {
+    signed(issuer, audience, role, lasts_s, json!({}))
+}
+
+fn signed(
+    issuer: &str,
+    audience: &str,
+    subject: &str,
+    lasts_s: i64,
+    mut claims: Value,
+) -> TestResult<String> {
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some(KID.to_owned());
+    let now = chrono::Utc::now().timestamp();
+    for (name, value) in [
+        ("jti", json!("synthetic")),
+        ("sub", json!(subject)),
+        ("iss", json!(issuer)),
+        ("aud", json!(audience)),
+        ("iat", json!(now.min(now + lasts_s))),
+        ("exp", json!(now + lasts_s)),
+    ] {
+        claims[name] = value;
+    }
+    Ok(encode(&header, &claims, &key().encoding)?)
+}
+
+/// A client of the AWS that `server` stands in for, which gives this service's role `token` for `lasts_s` seconds.
+pub async fn role_tokens(server: &MockServer, token: &str, lasts_s: i64) -> aws_sdk_sts::Client {
+    let until = (chrono::Utc::now() + chrono::Duration::seconds(lasts_s)).to_rfc3339();
+    Mock::given(method("POST"))
+        .and(path("/"))
+        .and(body_string_contains("Action=GetWebIdentityToken"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(format!(
+            "<GetWebIdentityTokenResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><GetWebIdentityTokenResult>\
+             <WebIdentityToken>{token}</WebIdentityToken><Expiration>{until}</Expiration>\
+             </GetWebIdentityTokenResult></GetWebIdentityTokenResponse>"
+        )))
+        .mount(server)
+        .await;
+    aws_sdk_sts::Client::from_conf(
+        aws_sdk_sts::Config::builder()
+            .behavior_version(aws_sdk_sts::config::BehaviorVersion::latest())
+            .region(aws_sdk_sts::config::Region::new("ap-northeast-2"))
+            .endpoint_url(server.uri())
+            .credentials_provider(aws_sdk_sts::config::Credentials::new(
+                "synthetic",
+                "synthetic",
+                None,
+                None,
+                "test",
+            ))
+            .build(),
+    )
 }
 
 /// The issuer, answering until it is dropped.

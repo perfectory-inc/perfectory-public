@@ -12,7 +12,7 @@ use axum::{
     Router,
 };
 use foundation_disposable_database::{
-    issuer::{issuer, token},
+    issuer::{issuer, role_tokens, token},
     login, TestResult,
 };
 use foundation_identity_token::IdentityTokenVerifier;
@@ -25,7 +25,7 @@ use foundation_listing_api::{
 };
 use foundation_shared_kernel::industry_codes::industry_codes;
 use serde_json::{json, Value};
-use service_shell::Identities;
+use service_shell::{Identities, RoleToken};
 use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -43,8 +43,8 @@ pub const HOLDER: &str = "foundation_listing_holder";
 
 const MEMBERS: &str = "synthetic-members";
 const STAFF: &str = "synthetic-staff";
-/// The secret the member service knows this one by.
-const SECRET: &str = "synthetic-secret-of-the-listing-service";
+/// The token AWS gives this service's role, by which the member service knows it.
+const ROLE_TOKEN: &str = "synthetic-role-token";
 /// The one reviewer.
 pub const REVIEWER: &str = "staff-1";
 /// The brokerage's agent.
@@ -128,7 +128,11 @@ impl Stage {
                 contract: Arc::new(Contract::load()?),
                 industries: Arc::new(industry_codes()?),
                 properties: Arc::new(Properties::declared(&schema()?)?),
-                members: Arc::new(MemberService::new(&others.uri(), SECRET.to_owned())?),
+                members: Arc::new(MemberService::new(
+                    &others.uri(),
+                    RoleToken::new(role_tokens(&others, ROLE_TOKEN, 300).await, "member-api"),
+                    "synthetic-secret-of-the-listing-service".to_owned(),
+                )?),
                 places: Some(Arc::new(Places::new(&others.uri(), Some(&others.uri()))?)),
                 photos: None,
             },
@@ -160,7 +164,7 @@ impl Stage {
             .and(path_regex("^/v1/listings/[0-9a-f-]{36}/ownership/opened$"))
             .and(with_header(
                 "authorization",
-                format!("Bearer {SECRET}").as_str(),
+                format!("Bearer {ROLE_TOKEN}").as_str(),
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(said))
             .with_priority(priority)

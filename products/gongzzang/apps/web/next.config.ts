@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
     "@perfectory/ui",
     "@perfectory/web-session",
   ],
+  // 서버에서만 쓰는 AWS 부품. 묶으면 모듈 번호가 한 자리 길어져 모든 화면이 1KB 넘게 커져요.
+  serverExternalPackages: ["@aws-sdk/client-sts"],
   typedRoutes: true,
   // 인터넷이 끊긴 사이에 누른 메뉴가 화면을 통째로 브라우저의 오류로 바꾸지 않고, 이어지면 열려요.
   experimental: { useOffline: true },
