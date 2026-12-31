@@ -10,10 +10,7 @@
 //! The host's takeover verdict does not move: every lane that moves serves its versions table
 //! already.
 
-use std::{
-    ffi::OsString,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{code_change, pipes};
@@ -38,23 +35,17 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
         "{PREFIX}_BUILD is {build:?}: not a build-*-versions command"
     );
     let work = PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?);
-    built(&build, &work, &[])?.map_or(Ok(()), |summary| report(&build, with_findings(summary)))
+    built(&build, &work)?.map_or(Ok(()), |summary| report(&build, with_findings(summary)))
 }
 
-/// Runs `build` in `work`, `env` over this run's environment: its summary, or `None` once it is
-/// reported as waiting for an input that is not loaded yet.
+/// Runs `build` in `work`: its summary, or `None` once it is reported as waiting for an input that is
+/// not loaded yet.
 ///
 /// # Errors
 /// The build fails, or its summary cannot be read.
-pub(crate) fn built(
-    build: &str,
-    work: &Path,
-    env: &[(&str, OsString)],
-) -> anyhow::Result<Option<Value>> {
+fn built(build: &str, work: &Path) -> anyhow::Result<Option<Value>> {
     let summary_path = work.join("summary.json");
-    let mut env = env.to_vec();
-    env.push((SUMMARY_ENV, summary_path.clone().into()));
-    publisher(build, &env)?;
+    publisher(build, &[(SUMMARY_ENV, summary_path.clone().into())])?;
     let summary = read_json(&summary_path)?;
     if summary["outcome"] == "waiting" {
         // An input is not loaded yet: not ready, as a Silver load whose input has not loaded.
@@ -74,7 +65,7 @@ pub(crate) fn built(
 ///
 /// # Errors
 /// The summary names no outcome.
-pub(crate) fn report(build: &str, summary: Value) -> anyhow::Result<()> {
+fn report(build: &str, summary: Value) -> anyhow::Result<()> {
     let word = outcome_word(&summary)?;
     println!("gold-versions-lane {build} {}", summary_line(&summary));
     // `unchanged`: what the build would make is at the run's code version already. A rehearsal left the table as it was.

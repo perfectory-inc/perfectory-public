@@ -211,7 +211,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         first.account(commit.versions).to_json()["groups"],
         serde_json::json!({"99": {"read": 3, "dropped": {}, "replaced": 0}})
     );
-    let ((rows, _), current) = after(&connection, &commit, &first)?;
+    let ((rows, _), current) = after_digests(&commit, &first, digests(&connection, &commit)?)?;
     assert_eq!((rows, current), (3, 3));
 
     // A later commit over a head whose current rows are a (1), b (2), c (3): `diff` reads the head
@@ -266,7 +266,7 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         current_in_range: 3,
         by_group: BTreeMap::from([("99".to_owned(), [3, 3])]),
     };
-    let ((rows, sum), current) = after(&connection, &commit, &counted)?;
+    let ((rows, sum), current) = after_digests(&commit, &counted, digests(&connection, &commit)?)?;
     // a (1) stays, b 2 -> 9, c (3) leaves, d (4) arrives: 1 + 9 + 4.
     assert_eq!((rows, sum, current), (3, 14, 3));
     assert_eq!(fingerprint_text((rows, sum)), "rows:3;digest_sum:14");
@@ -380,15 +380,16 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
     Ok(())
 }
 
-/// A Gold outside the by-PNU lanes (the steward queue): a key of two columns and the `row_digest`
+/// A Gold outside the by-PNU lanes (the place registry): a key of three columns and the `row_digest`
 /// its versions table adds, which the producer computes over the content but the stamps, so a row
 /// that differs only in its stamp is not appended again.
 #[test]
 fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow::Result<()> {
+    let table = lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
     let versions = industrial_complex_lakehouse_contracts()
         .iter()
-        .find(|contract| contract.table_name == "gold.lineage_review_queue")
-        .context("the steward queue's versions table")?;
+        .find(|contract| contract.table_name == table)
+        .context("the place registry's versions table")?;
     let content: Vec<&'static str> = versions
         .columns
         .iter()
@@ -396,51 +397,30 @@ fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow
         .filter(|name| !["version_seq", "row_state"].contains(name))
         .collect();
     assert!(content.contains(&"row_digest"));
-    let row = |unit: &str, subject: &str, id: &str, status: &str, digest: &str, day: u32| {
+    let row = |unit: &str, place: &str, status: &str, digest: &str, day: u32| {
         format!(
-            "('{unit}', '{subject}', '{id}', '{status}', '[]', 'e', NULL, NULL, \
+            "('{unit}', '99', '{place}', '{status}', NULL, NULL, NULL, NULL, NULL, 'r{day}', \
              TIMESTAMPTZ '2099-01-0{day} 00:00:00+00', '{digest}')"
         )
     };
     let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
     connection.execute_batch(&format!(
-        "CREATE TABLE built (unit VARCHAR, subject_code VARCHAR, item_id VARCHAR, status VARCHAR, \
-           candidates_json VARCHAR, evidence_etag VARCHAR, from_snapshot_id VARCHAR, \
-           to_snapshot_id VARCHAR, published_at_utc TIMESTAMPTZ, row_digest VARCHAR); \
+        "CREATE TABLE built (unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, \
+           current_code VARCHAR, redirect_to VARCHAR, last_lon DOUBLE, last_lat DOUBLE, \
+           now_at VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMPTZ, row_digest VARCHAR); \
          CREATE TABLE current_rows AS SELECT * FROM built WHERE FALSE; \
          INSERT INTO current_rows VALUES {}, {}, {}; \
          INSERT INTO built VALUES {}, {}, {};",
-        row("parcel", "9999910100100010000", "i1", "pending", "d1", 1),
-        row("parcel", "9999910100100020000", "i2", "pending", "d2", 1),
-        row(
-            "place_reference",
-            "9999910100100010000",
-            "i3",
-            "steward",
-            "d3",
-            1
-        ),
-        // i1 differs only in its stamp: the same digest.
-        row("parcel", "9999910100100010000", "i1", "pending", "d1", 2),
-        row(
-            "parcel",
-            "9999910100100020000",
-            "i2",
-            "needs_review",
-            "d9",
-            2
-        ),
-        row(
-            "place_reference",
-            "9999910100100020000",
-            "i4",
-            "steward",
-            "d4",
-            2
-        ),
+        row("parcel", "a", "current", "d1", 1),
+        row("parcel", "b", "current", "d2", 1),
+        row("admin", "a", "current", "d3", 1),
+        // The first differs only in its stamps: the same digest.
+        row("parcel", "a", "current", "d1", 2),
+        row("parcel", "b", "historic", "d9", 2),
+        row("admin", "b", "current", "d4", 2),
     ))?;
     let commit = Commit {
-        table: lakehouse_domain::GOLD_LINEAGE_REVIEW_QUEUE.table_name,
+        table,
         versions,
         content_columns: content,
         head: None,
@@ -450,39 +430,27 @@ fn a_table_outside_the_lanes_appends_by_its_digest_and_its_whole_key() -> anyhow
         published_at_utc: "2099-01-02T00:00:00Z".to_owned(),
         appended_columns: None,
     };
-    assert_eq!(commit.key()?, ["unit", "subject_code"]);
+    assert_eq!(commit.key()?, ["unit", "scope", "place_id"]);
     connection.execute_batch(&appended_sql(&commit)?)?;
     let changes = connection
         .prepare(
-            "SELECT unit, subject_code, change, CAST(published_at_utc AS VARCHAR) FROM appended \
-             ORDER BY unit, subject_code",
+            "SELECT unit || ' ' || place_id || ' ' || change, CAST(published_at_utc AS VARCHAR) \
+             FROM appended ORDER BY 1",
         )?
         .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    // i1 is not appended; the same PNU under another unit is another key.
-    assert_eq!(changes.len(), 3);
-    let (changed, removed, added) = (&changes[0], &changes[1], &changes[2]);
+    // The same place id under another unit is another key.
     assert_eq!(
-        (changed.1.as_str(), changed.2.as_str()),
-        ("9999910100100020000", "changed")
-    );
-    assert_eq!(
-        (removed.0.as_str(), removed.1.as_str(), removed.2.as_str()),
-        ("place_reference", "9999910100100010000", "removed")
-    );
-    assert_eq!(
-        (added.0.as_str(), added.1.as_str(), added.2.as_str()),
-        ("place_reference", "9999910100100020000", "added")
+        changes
+            .iter()
+            .map(|(change, _)| change.as_str())
+            .collect::<Vec<_>>(),
+        ["admin a removed", "admin b added", "parcel b changed"]
     );
     // The removal marker carries this commit's stamp as the column's type.
-    assert!(removed.3.starts_with("2099-01-02"));
+    assert!(changes[0].1.starts_with("2099-01-02"));
     Ok(())
 }
 

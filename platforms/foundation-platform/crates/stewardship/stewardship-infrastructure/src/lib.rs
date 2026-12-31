@@ -5,7 +5,7 @@
 //! future caller skips this crate: decisions, approvals and folds are append-only, and the approver
 //! of a decision cannot be its decider (`20260930120000_lineage_stewardship.sql`).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -183,10 +183,11 @@ impl PgLineageStewardshipStore {
         Ok(inserted.rows_affected())
     }
 
-    /// Replaces a unit's review items with the queue the lakehouse handed off.
+    /// Replaces a list's review items with the whole list a run handed off.
     ///
-    /// One transaction: the unit's items are deleted and the handoff's inserted, so a reader sees
-    /// the old queue or the new one, never half of each. Claims on items that left the queue go
+    /// One transaction: the list's items are deleted and the handoff's inserted, so a reader sees
+    /// the old list or the new one, never half of each. A `place_reference` list is one source's:
+    /// every other source's items stay. Claims on items that left the queue go
     /// with them; decisions stay (they are history, keyed by item id, not by queue membership).
     /// A handoff older than the one loaded is refused — the projection never moves back in time.
     ///
@@ -203,11 +204,12 @@ impl PgLineageStewardshipStore {
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-        let loaded = sqlx::query(
+        let loaded = sqlx::query(&format!(
             "SELECT max(queue_published_at) AS published, array_agg(item_id) AS ids
-             FROM catalog.lineage_review_item WHERE unit = $1",
-        )
+             FROM catalog.lineage_review_item WHERE {OF_THE_LIST}"
+        ))
         .bind(&handoff.unit)
+        .bind(&handoff.source)
         .fetch_one(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -234,11 +236,14 @@ impl PgLineageStewardshipStore {
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-        sqlx::query("DELETE FROM catalog.lineage_review_item WHERE unit = $1")
-            .bind(&handoff.unit)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_sqlx)?;
+        sqlx::query(&format!(
+            "DELETE FROM catalog.lineage_review_item WHERE {OF_THE_LIST}"
+        ))
+        .bind(&handoff.unit)
+        .bind(&handoff.source)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
         let items = &handoff.items;
         sqlx::query(
             "INSERT INTO catalog.lineage_review_item
@@ -271,6 +276,25 @@ impl PgLineageStewardshipStore {
             removed: removed.len(),
         })
     }
+
+    /// The sources whose `place_reference` lists hold an item, each with the snapshot every item of its
+    /// list was read at; `None` where they were not read at one.
+    ///
+    /// # Errors
+    /// Returns a persistence failure.
+    pub async fn sources_read(&self) -> Result<BTreeMap<String, Option<String>>, StewardshipError> {
+        let read: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT split_part(subject_code, '|', 1),
+                    CASE WHEN count(*) = count(to_snapshot_id)
+                          AND min(to_snapshot_id) = max(to_snapshot_id) THEN min(to_snapshot_id) END
+             FROM catalog.lineage_review_item WHERE unit = $1 GROUP BY 1",
+        )
+        .bind(ItemKind::PlaceReference.wire())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(read.into_iter().collect())
+    }
 }
 
 /// What a load changed.
@@ -294,6 +318,10 @@ fn map_sqlx(error: sqlx::Error) -> StewardshipError {
 const DECISION_COLUMNS: &str = "d.decision_id, d.item_id, d.subject_code, d.outcome, \
      d.predecessor_code, d.reason_code, d.note, d.decided_by, d.decided_at, d.requires_approval, \
      d.supersedes_decision_id, a.verdict";
+
+/// The items of one list: a unit's (`$1`), or of `place_reference` one source's (`$2`).
+const OF_THE_LIST: &str =
+    "unit = $1 AND ($2::text IS NULL OR split_part(subject_code, '|', 1) = $2)";
 
 const ITEM_COLUMNS: &str =
     "i.item_id, i.unit, i.subject_code, i.status, i.candidates_json, i.evidence_json";
