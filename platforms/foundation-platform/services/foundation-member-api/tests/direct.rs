@@ -1346,6 +1346,36 @@ async fn what_is_written_for_a_buyer_rings_the_owner_and_the_agents_alone() -> T
             screens[0].reads(rig, &direct.seller, id).await?;
             screens[1].hears("conversation", &changed).await?;
         }
+        // What a side read is no news of a message: staff's screen, which asks for those itself, is told so.
+        for (who, path, mine) in [
+            (
+                &direct.seller,
+                format!("/v1/me/conversations/{id}/read"),
+                false,
+            ),
+            (
+                &direct.agent,
+                format!("/v1/staff/conversations/{id}/read"),
+                true,
+            ),
+        ] {
+            if mine {
+                let messages = format!("/v1/me/conversations/{id}/messages");
+                let write = (Method::POST, messages.as_str(), None, Some(Uuid::now_v7()));
+                let new = json!({ "text": "합성 답" });
+                assert_eq!(written(rig, &direct.seller, write, &new).await?.0, 200);
+                screens[0].reads(rig, &direct.seller, id).await?;
+                screens[1].hears("conversation", &changed).await?;
+            }
+            let number = if mine { 2 } else { 1 };
+            assert_eq!(
+                rig.post(who, &path, json!({ "number": number })).await?.0,
+                204
+            );
+            screens[0].reads(rig, &direct.seller, id).await?;
+            let read = json!({ "conversation_id": id, "read": { "mine": mine, "number": number } });
+            screens[1].hears("conversation", &read).await?;
+        }
         for screen in &mut screens {
             assert_eq!(
                 screen.rung(Duration::from_secs(1)).await?,
