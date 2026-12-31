@@ -208,7 +208,7 @@ async fn a_member_who_came_back_stays_and_their_next_leaving_counts_its_own_days
             "nothing brings an erased member back"
         );
         let events: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM member.audit_event WHERE object_id = $1 ORDER BY event_id",
+            "SELECT action FROM audit.event WHERE object_id = $1 ORDER BY event_id",
         )
         .bind(WAITING.to_string())
         .fetch_all(&world.admin)
@@ -301,7 +301,7 @@ async fn one_who_asked_not_to_wait_is_erased_by_an_order_the_audit_record_names(
         let lines = world.run(&[WAITING], Some(order)).await?;
         assert_eq!(lines[0]["deleted"]["contact_version"], json!(1));
         let orders: Vec<(String, String, Option<String>)> = sqlx::query_as(
-            "SELECT object_id, actor_external, reason FROM member.audit_event WHERE action = 'member.erase'",
+            "SELECT object_id, actor_external, reason FROM audit.event WHERE action = 'member.erase'",
         )
         .fetch_all(&world.admin)
         .await?;

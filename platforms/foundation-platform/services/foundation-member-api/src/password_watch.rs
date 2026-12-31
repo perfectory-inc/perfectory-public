@@ -60,15 +60,11 @@ impl PasswordWatch {
             return Ok((0, BTreeSet::new()));
         }
         let mut told: BTreeMap<String, Vec<DateTime<Utc>>> = BTreeMap::new();
-        let rows: Vec<(String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT m.zitadel_sub, e.occurred_at FROM member.audit_event e \
-             JOIN member.member m ON m.member_id::text = e.object_id \
-             WHERE e.action = 'member.sign_in_set' AND e.after->'attributes' @> '\"password\"' \
-               AND e.occurred_at >= $1",
-        )
-        .bind(since - APART)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<(String, DateTime<Utc>)> =
+            sqlx::query_as("SELECT zitadel_sub, set_at FROM member.passwords_set($1)")
+                .bind(since - APART)
+                .fetch_all(&self.pool)
+                .await?;
         for (user, at) in rows {
             told.entry(user).or_default().push(at);
         }

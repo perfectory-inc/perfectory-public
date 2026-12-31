@@ -1,7 +1,7 @@
 //! The listing service's audit events: who wrote or looked at what, in the same transaction as what they did.
 
-use foundation_shared_kernel::staff_address;
 use serde_json::{json, Value};
+use service_shell::audit::{record, By, Event};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -38,42 +38,28 @@ pub async fn audit_object(
     before: Option<&Value>,
     after: &Value,
 ) -> Result<(), sqlx::Error> {
-    let event_id = Uuid::now_v7();
     let operation = match (actor, before) {
         (Actor::Looking(_), _) => "access",
         (_, None) => "create",
         (_, Some(_)) => "modify",
     };
-    let staff = matches!(actor, Actor::Staff(_) | Actor::Looking(_));
-    let noted = staff.then(|| staff_address::noted(after));
-    let after = noted.as_ref().unwrap_or(after);
-    let (source, kind, subject, verified) = match actor {
-        Actor::Member(subject) | Actor::Staff(subject) | Actor::Looking(subject) => {
-            ("listing", "unlinked", subject, true)
-        }
-        Actor::Erasure => ("erasure", "system", "erase-owner", false),
-        Actor::Standing => ("standing", "system", "wind_up", false),
-        Actor::System => ("listing", "system", "place", false),
+    let (source, by) = match actor {
+        Actor::Member(subject) => ("listing", By::Caller(subject)),
+        Actor::Staff(subject) | Actor::Looking(subject) => ("listing", By::Staff(subject)),
+        Actor::Erasure => ("erasure", By::Program("erase-owner")),
+        Actor::Standing => ("standing", By::Program("wind_up")),
+        Actor::System => ("listing", By::Program("place")),
     };
-    sqlx::query(
-        "SELECT listing.audit($1, now(), $9, $2, $3, $4, $10, NULL, $5, NULL, \
-         $11, NULL, $12, $6, $7, $8, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
-    )
-    .bind(event_id)
-    .bind(event_id.to_string())
-    .bind(action)
-    .bind(operation)
-    .bind(subject)
-    .bind(object_id)
-    .bind(before)
-    .bind(after)
-    .bind(source)
-    .bind(kind)
-    .bind(verified)
-    .bind(object_type)
-    .execute(&mut *tx)
-    .await
-    .map(|_| ())
+    let event = Event {
+        source,
+        action,
+        operation,
+        by,
+        to: (object_type, object_id),
+        before,
+        after: Some(after),
+    };
+    record(tx, &event).await
 }
 
 /// Records that the `staff` member looked at the `ids` an answer shows, before it is given: a look that cannot be recorded
