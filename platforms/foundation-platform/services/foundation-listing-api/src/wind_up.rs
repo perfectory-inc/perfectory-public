@@ -107,29 +107,33 @@ async fn settle(
 ) -> anyhow::Result<(WoundUp, BTreeMap<Uuid, i64>)> {
     let mut done = WoundUp::default();
     let mut ended = BTreeMap::new();
+    // Each organization is asked about once, and no listing asks again: the view reads the roster and who is there.
     let over: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT e.listing_id FROM listing.entrusted e JOIN listing.listing l USING (listing_id) \
-           LEFT JOIN member.organization_ending o ON o.organization_id = e.organization_id \
-          WHERE (l.publication = 'published' OR (e.from_version IS NOT NULL AND l.closed_reason = 'withdrawn')) \
-            AND (l.contract_ends_on < listing.today() \
-                 OR (e.from_version IS NOT NULL AND (o.closed OR o.empty_since < now() - make_interval(days => $1)))) \
-          ORDER BY e.listing_id",
+        "SELECT organization_id FROM member.organization_ending \
+          WHERE closed OR empty_since < now() - make_interval(days => $1)",
     )
     .bind(i32::from(after_leave_days))
     .fetch_all(&mut *store)
     .await?;
-    for listing_id in over {
+    let theirs_again: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT e.listing_id FROM listing.entrusted e JOIN listing.listing l USING (listing_id) \
+          WHERE (l.publication = 'published' OR (e.from_version IS NOT NULL AND l.closed_reason = 'withdrawn')) \
+            AND (l.contract_ends_on < listing.today() OR (e.from_version IS NOT NULL AND e.organization_id = ANY($1))) \
+          ORDER BY e.listing_id",
+    )
+    .bind(&over)
+    .fetch_all(&mut *store)
+    .await?;
+    for listing_id in theirs_again {
         if released_by_program(&mut *store, contract, listing_id).await? {
             done.released += 1;
         }
     }
     let listings: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT l.listing_id, organization_id FROM listing.listing l JOIN member.organization_ending e USING (organization_id) \
-         WHERE (e.closed OR e.empty_since < now() - make_interval(days => $1) OR organization_id = ANY($2)) \
-           AND NOT (l.publication = 'closed' AND l.revision = 'none') ORDER BY l.listing_id",
+        "SELECT listing_id, organization_id FROM listing.listing WHERE organization_id = ANY($1) \
+           AND NOT (publication = 'closed' AND revision = 'none') ORDER BY listing_id",
     )
-    .bind(i32::from(after_leave_days))
-    .bind(closing)
+    .bind([&over[..], closing].concat())
     .fetch_all(&mut *store)
     .await?;
     for (listing_id, organization_id) in listings {
