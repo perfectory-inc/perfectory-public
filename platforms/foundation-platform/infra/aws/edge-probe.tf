@@ -217,10 +217,30 @@ resource "aws_scheduler_schedule" "edge_probe_sign_in" {
   }
 }
 
+# Each way a person comes in (edge-probe/walk.py), that failed or that nothing was heard of.
+resource "aws_cloudwatch_metric_alarm" "edge_probe_journey" {
+  for_each = { for way, broken in {
+    browse  = "Visitors cannot look around: the first screen, the map's tile, a search, a parcel, a listing or its photo did not open."
+    sign_in = "Members cannot sign in: the sign-in did not reach the page that asks for the password within ${local.edge_probe.sign_in.within_seconds} s."
+    staff   = "Staff cannot sign in: the console's address did not reach the login page."
+  } : way => broken if local.identity_runs }
+  alarm_name          = "${local.edge_probe_name}-journey-${each.key}"
+  alarm_description   = "${each.value} ${local.edge_probe.sign_in.failing_periods} runs in a row, or no run told. Log group ${aws_cloudwatch_log_group.edge_probe.name} names the address and what it answered."
+  namespace           = local.edge_probe.namespace
+  metric_name         = "ServiceFailed"
+  dimensions          = { Service = "journey.${each.key}" }
+  statistic           = "Maximum"
+  period              = local.edge_probe.sign_in.period_seconds
+  evaluation_periods  = local.edge_probe.sign_in.failing_periods
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "breaching"
+}
+
 # A sign-in that failed or was slow, or a check that stopped putting anything, in failing_periods periods in a row.
 resource "aws_cloudwatch_metric_alarm" "edge_probe_sign_in" {
   alarm_name          = "${local.edge_probe_name}-identity-sign-in"
-  alarm_description   = "A web app's sign-in did not reach the login page within ${local.edge_probe.sign_in.within_seconds} s, or a screen of the member site did not open (or neither was checked), for ${local.edge_probe.sign_in.failing_periods} runs in a row: someone cannot sign in or sees a broken page. Log group ${aws_cloudwatch_log_group.edge_probe.name} names the address and what it answered."
+  alarm_description   = "A web app's sign-in did not reach the login page within ${local.edge_probe.sign_in.within_seconds} s (or was not checked) for ${local.edge_probe.sign_in.failing_periods} runs in a row: members or staff cannot sign in. Log group ${aws_cloudwatch_log_group.edge_probe.name} names the app."
   namespace           = local.edge_probe.namespace
   metric_name         = "ServiceFailed"
   dimensions          = { Service = "identity.sign_in" }
