@@ -2,7 +2,6 @@
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { COOKIE, signedInAs } from "../web-session";
 
 vi.mock("@/lib/ratelimit", () => ({
   checkRate: vi.fn(),
@@ -62,18 +61,7 @@ describe("proxy public map access", () => {
 
       expect(res.status, path).toBe(307);
       expect(new URL(res.headers.get("location") ?? "").pathname, path).toBe("/login");
-      expect(res.headers.get("clear-site-data"), path).toBeNull();
     }
-  });
-
-  it("wipes what the browser kept for a session ended elsewhere", async () => {
-    signedInAs(null);
-    const res = await proxy(
-      new NextRequest("http://localhost:3000/admin", { headers: { cookie: COOKIE } }),
-    );
-
-    expect(res.status).toBe(307);
-    expect(res.headers.get("clear-site-data")).toBe('"cache"');
   });
 
   it("allows foundation-platform vector tile manifest origin in production CSP", async () => {

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use axum::extract::State;
+use axum::{extract::State, http::HeaderName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{
     all_told,
-    photo::{self, PhotoQuery, PhotoSize, Picture},
+    photo::{self, PhotoQuery, PhotoSize},
     store, theirs, ConversationMessage, Reader, Side,
 };
 use crate::{audit, contract, refusal::Reason, staff::looked, Answer, AppState};
@@ -355,7 +355,7 @@ pub(crate) async fn picture(
     caller: Caller<Staff>,
     Path((report_id, photo_id)): Path<(Uuid, Uuid)>,
     Query(PhotoQuery { size }): Query<PhotoQuery>,
-) -> Answer<Picture> {
+) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     let owner: Option<Uuid> = sqlx::query_scalar(
         "SELECT coalesce(p.member_id, c.seeker_member_id) FROM member.conversation_report r \
          JOIN member.conversation c USING (conversation_id) JOIN member.conversation_message m USING (conversation_id) \

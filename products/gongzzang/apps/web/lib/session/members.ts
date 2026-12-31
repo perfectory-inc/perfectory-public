@@ -2,7 +2,6 @@
 
 import { type Opened, type Session, webSession } from "@perfectory/web-session";
 import { cookies } from "next/headers";
-import type { NextRequest } from "next/server";
 import { env } from "@/lib/env";
 import { siteOrigin } from "@/lib/site-origin";
 import { getDb } from "./db";
@@ -27,16 +26,6 @@ export const members = webSession({
   lifetimeSeconds: 30 * 24 * 60 * 60,
   db: { query: (text, values) => getDb().query(text, values) },
 });
-
-/** 로그아웃의 답에 실어요. 브라우저가 보관하던 대화의 사진을 지워요: 사무소의 컴퓨터는 여럿이 써요. */
-export const FORGETS = { "Clear-Site-Data": '"cache"' };
-
-/** `req` 의 세션이 없다고 답할 때 실어요. 다른 기기에서 끝낸 세션이면 이 브라우저가 보관한 것도 지워요. */
-export function signOutHere(req: NextRequest, headers: Headers): void {
-  headers.append("Set-Cookie", members.signedOutCookie);
-  if (!req.cookies.has(members.cookieName)) return;
-  for (const [name, value] of Object.entries(FORGETS)) headers.set(name, value);
-}
 
 /** 로그인한 회원 한 사람: 브라우저의 쿠키 값과 그 세션. */
 export interface Member {

@@ -9,10 +9,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use axum::{
     extract::State,
-    http::{
-        header::{CACHE_CONTROL, CONTENT_TYPE},
-        HeaderName,
-    },
+    http::{header::CONTENT_TYPE, HeaderName},
 };
 use image::{imageops::FilterType, DynamicImage};
 use serde::{Deserialize, Serialize};
@@ -39,11 +36,6 @@ pub const MOST_PHOTOS: usize = 30;
 const UPLOADED_A_DAY: i64 = 1000;
 /// The longer side of the small one: twice what a screen shows in the conversation.
 const SMALL_SIDE: u32 = 800;
-/// A small one never changes, so its reader's browser keeps it 12 hours, or until they sign out. Each look at a large
-/// one is asked for: staff's are on record.
-const SMALL_KEPT: &str = "private, max-age=43200, immutable";
-/// The file of a photo, as it is answered.
-pub(super) type Picture = ([(HeaderName, &'static str); 2], Vec<u8>);
 /// How long one may take to open.
 const OPENS_WITHIN: Duration = Duration::from_secs(60);
 
@@ -230,7 +222,7 @@ async fn picture(
     reader: Reader<'_>,
     (conversation_id, photo_id): (Uuid, Uuid),
     size: PhotoSize,
-) -> Answer<Picture> {
+) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     let mut reads = state.pool.acquire().await?;
     let row = theirs(&mut reads, reader, conversation_id).await?;
     if matches!(reader, Reader::Staff(_)) && row.undisclosed {
@@ -267,7 +259,7 @@ pub(super) async fn file(
     owner: Option<Uuid>,
     photo_id: Uuid,
     size: PhotoSize,
-) -> Answer<Picture> {
+) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     let owner = owner.ok_or(Reason::NoSuchPhoto)?;
     let picture = state
         .papers
@@ -276,14 +268,7 @@ pub(super) async fn file(
         .await
         .map_err(Problem::unavailable)?
         .ok_or(Reason::NoSuchPhoto)?;
-    let kept = match size {
-        PhotoSize::Small => SMALL_KEPT,
-        PhotoSize::Large => "private, no-store",
-    };
-    Ok((
-        [(CONTENT_TYPE, "image/jpeg"), (CACHE_CONTROL, kept)],
-        picture,
-    ))
+    Ok(([(CONTENT_TYPE, "image/jpeg")], picture))
 }
 
 /// 보낼 사진 한 장을 올린다. 아직 아무에게도 보이지 않고, 글을 보낼 때 `photo_ids` 에 적으면 그 글에 붙는다. 여러 장이면 한 장씩 올린다. 12시간 안에 보내지 않으면 지워진다. 서버는 사진을 다시 그려 찍은 곳과 때를 지우고, 올린 파일은 두지 않는다.
@@ -337,7 +322,7 @@ pub(crate) async fn mine(
     caller: Caller<MemberEvenSuspended>,
     Path(photo): Path<(Uuid, Uuid)>,
     Query(PhotoQuery { size }): Query<PhotoQuery>,
-) -> Answer<Picture> {
+) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     picture(&state, Reader::Member(caller.member_id), photo, size).await
 }
 
@@ -392,6 +377,6 @@ pub(crate) async fn staffs(
     caller: Caller<Staff>,
     Path(photo): Path<(Uuid, Uuid)>,
     Query(PhotoQuery { size }): Query<PhotoQuery>,
-) -> Answer<Picture> {
+) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     picture(&state, Reader::Staff(&caller), photo, size).await
 }
