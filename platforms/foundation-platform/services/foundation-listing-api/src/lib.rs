@@ -40,6 +40,7 @@ pub mod report;
 mod restore;
 mod review;
 mod routes;
+mod staff_waiting;
 pub mod validity;
 pub mod visible;
 pub mod wind_up;

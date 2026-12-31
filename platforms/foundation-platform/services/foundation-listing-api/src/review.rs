@@ -37,7 +37,7 @@ use crate::{
     refusal::Reason,
     report::rules::{Effect, OTHER},
     restore::{self, Before, RemovalRecord, Restored, TakenBack},
-    visible, Answer, AppState,
+    Answer, AppState,
 };
 
 /// The longest reason or note: what the review screens let one type.
@@ -91,15 +91,16 @@ pub async fn waiting_listings(
         ")) AS head, CASE WHEN v.body #>> '{parcels,0,place_id}' IS NOT DISTINCT FROM l.place_id THEN l.address END \
            AS address, coalesce(v.body #>> '{parcels,0,pnu}', '') AS pnu, coalesce(jsonb_array_length(v.body->'parcels'), 0) AS parcels \
          FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) \
-         WHERE l.revision = 'in_review' AND ",
+         JOIN (SELECT w.item::uuid AS listing_id, w.since FROM listing.staff_waiting w WHERE w.queue = 'listing_review') waits \
+             ON waits.listing_id = l.listing_id",
     );
-    sql.push(visible::LISTED_BY_SOMEONE);
     if let Some(after) = page.after()? {
-        sql.push(" AND (l.updated_at, l.listing_id) > (SELECT a.updated_at, a.listing_id FROM listing.listing a WHERE a.listing_id = ")
+        // Of the row the page before ended at, which may have been decided on since.
+        sql.push(" WHERE (waits.since, l.listing_id) > (SELECT s.since, s.listing_id FROM listing.sent_to_review s WHERE s.listing_id = ")
             .push_bind(after)
             .push(")");
     }
-    sql.push(" ORDER BY l.updated_at, l.listing_id LIMIT ")
+    sql.push(" ORDER BY waits.since, l.listing_id LIMIT ")
         .push_bind(page.read());
     let rows: Vec<WaitingRow> = sql.build_query_as().fetch_all(&state.pool).await?;
     let Page {
@@ -277,7 +278,9 @@ pub async fn waiting_reports(
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<Report>>> {
     let mut sql = QueryBuilder::new(REPORT);
-    sql.push("WHERE d.report_id IS NULL");
+    sql.push(
+        "WHERE r.report_id IN (SELECT w.item::uuid FROM listing.staff_waiting w WHERE w.queue = 'listing_report')",
+    );
     if let Some(after) = page.after()? {
         sql.push(" AND (r.reported_at, r.report_id) > (SELECT a.reported_at, a.report_id FROM listing.listing_report a WHERE a.report_id = ")
             .push_bind(after)

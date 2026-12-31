@@ -255,6 +255,10 @@ async fn no_route_tells_or_changes_what_is_anothers() -> TestResult {
             }
             assert_eq!(routes.ask(others, (how, uri, body), 1).await?.refused(), (403, "role_missing"), "{how} {uri}");
         }
+        // How much waits is told to any staff, of the lists they may open (`staff_waiting`), and to no member.
+        for who in [As::Guest, As::Member(owner), As::Member(other)] {
+            assert_eq!(routes.get(who, "/v1/staff/waiting/listings").await?.status, StatusCode::UNAUTHORIZED, "{who:?}");
+        }
 
         assert_eq!(routes.written().await?, before, "nothing was written");
         assert_eq!(routes.asked, routes.all, "a route no one asked");
