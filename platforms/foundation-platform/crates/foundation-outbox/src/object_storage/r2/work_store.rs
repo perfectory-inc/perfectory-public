@@ -73,10 +73,12 @@ impl WorkStoreSettings {
     }
 }
 
-async fn credentials_provider(settings: &WorkStoreSettings) -> SharedCredentialsProvider {
+/// The credentials of the role this process runs as: the SDK's default chain, which in a task is its task role's.
+/// Nothing is kept: each asking asks the task's credential address.
+pub async fn task_role_credentials(region: &str) -> SharedCredentialsProvider {
     SharedCredentialsProvider::new(
         DefaultCredentialsChain::builder()
-            .region(Region::new(settings.region.clone()))
+            .region(Region::new(region.to_owned()))
             .build()
             .await,
     )
@@ -94,7 +96,7 @@ impl R2ObjectStorage {
         let config = aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(settings.region.clone()))
-            .credentials_provider(credentials_provider(settings).await)
+            .credentials_provider(task_role_credentials(&settings.region).await)
             .retry_config(RetryConfig::standard().with_max_attempts(8))
             .timeout_config(request_timeouts(Some(R2_FIRST_BYTE_TIMEOUT)))
             .interceptor(namespace::R2NamespaceInterceptor::new(

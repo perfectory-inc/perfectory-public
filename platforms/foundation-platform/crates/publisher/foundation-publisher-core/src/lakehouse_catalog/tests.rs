@@ -141,6 +141,55 @@ fn lakekeeper_mode_refuses_a_static_key_a_token_or_another_provider() {
     assert!(CatalogSettings::checked(basin, Some(client()), nothing_set).is_err());
 }
 
+fn glue() -> LakehouseCatalogConfig {
+    LakehouseCatalogConfig {
+        provider: LakehouseCatalogProvider::AwsGlue,
+        catalog_uri: "https://glue.ap-northeast-2.amazonaws.com/iceberg".to_owned(),
+        warehouse: "000000000000".to_owned(),
+        catalog_token: None,
+    }
+}
+
+#[test]
+fn a_run_on_aws_glue_is_known_by_its_role_and_holds_no_key() -> anyhow::Result<()> {
+    let settings = CatalogSettings::checked(glue(), None, nothing_set)?;
+    let storage = [(
+        "s3.access-key-id".to_owned(),
+        "fixture-static-key".to_owned(),
+    )];
+    let mut properties: Vec<_> = settings.properties(&storage).into_iter().collect();
+    properties.sort();
+    let expected = [
+        ("client.region", "ap-northeast-2"),
+        ("rest.signing-name", "glue"),
+        ("rest.signing-region", "ap-northeast-2"),
+        ("rest.sigv4-enabled", "true"),
+        ("uri", "https://glue.ap-northeast-2.amazonaws.com/iceberg"),
+        ("warehouse", "000000000000"),
+    ];
+    assert_eq!(
+        properties,
+        expected.map(|(name, value)| (name.to_owned(), value.to_owned()))
+    );
+
+    for name in SDK_KEYS {
+        assert!(CatalogSettings::checked(glue(), None, |set| set == *name).is_err());
+    }
+    let elsewhere = LakehouseCatalogConfig {
+        catalog_uri: "https://catalog.invalid/iceberg".to_owned(),
+        ..glue()
+    };
+    let with_token = LakehouseCatalogConfig {
+        catalog_token: Some("fixture-token".to_owned()),
+        ..glue()
+    };
+    for refused in [elsewhere, with_token] {
+        assert!(CatalogSettings::checked(refused, None, nothing_set).is_err());
+    }
+    assert!(CatalogSettings::checked(glue(), Some(client()), nothing_set).is_err());
+    Ok(())
+}
+
 #[test]
 fn a_static_key_on_the_current_catalog_is_its_business() -> anyhow::Result<()> {
     let config = LakehouseCatalogConfig {
@@ -213,10 +262,12 @@ impl TableMetadataSource for Loaded {
         Ok((table_name == "silver.fixture_reads").then(|| self.0.clone()))
     }
 
-    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
-        Ok(reqwest::header::HeaderValue::from_static(
-            "Bearer fixture-session",
-        ))
+    async fn authorize(&self, request: &mut reqwest::Request) -> Result<(), LakehouseError> {
+        request.headers_mut().insert(
+            reqwest::header::AUTHORIZATION,
+            reqwest::header::HeaderValue::from_static("Bearer fixture-session"),
+        );
+        Ok(())
     }
 }
 
