@@ -156,11 +156,11 @@
           "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/release_compare_stage.rs"
         ],
         "tables": [
-          "silver.unit_official_price"
+          "silver.building_register_apartment_price"
         ],
         "keyedBy": "table",
         "thresholds": {
-          "silver.unit_official_price": {
+          "silver.building_register_apartment_price": {
             "measure": "the share of the units with current rows that would keep fewer price records",
             "mustBeLessOrEqualTo": 0.001,
             "unit": "share",

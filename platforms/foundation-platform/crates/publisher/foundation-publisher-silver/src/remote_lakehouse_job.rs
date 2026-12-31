@@ -12,11 +12,6 @@ pub const CODE_VERSION: &str = "2";
 
 mod silver_refresh;
 
-/// The compare append a lane's release takes, for a job that composes its release from other
-/// tables (the unit prices).
-pub use silver_refresh::duckdb_release::{
-    append_release, CompareTarget, Release as CompareRelease, ReleaseAppend,
-};
 pub use silver_refresh::export_commands as silver_refresh_export_commands;
 
 /// A Silver lane's AWS run: refresh one Silver lane from the newest complete release in the Bronze
