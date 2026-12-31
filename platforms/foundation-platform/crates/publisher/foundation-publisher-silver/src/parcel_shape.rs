@@ -9,11 +9,11 @@
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
-use foundation_shared_kernel::pnu::{sido_range, sidos_range};
+use foundation_shared_kernel::pnu::sido_range;
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 
 use crate::input_source::Source;
-use crate::kind_versions_stage::{is_plain, sidos_of};
+use crate::kind_versions_stage::{is_plain, range_of, sidos_of};
 use crate::place_door::{CODES_SOURCE, DOOR, NUMBERS_SOURCE, SERVED};
 use crate::place_id_join::PLACES_SOURCE;
 
@@ -130,14 +130,7 @@ pub fn leave_elsewhere(
 /// # Errors
 /// Returns an error when a number of `served` begins with no 시도 or `DuckDB` refuses the statement.
 pub fn leave_shown_sidos(connection: &Connection, served: &str) -> anyhow::Result<()> {
-    let sidos = sidos_of(connection, served)?
-        .into_iter()
-        .collect::<Vec<_>>();
-    let range = if sidos.is_empty() {
-        "FALSE".to_owned()
-    } else {
-        sidos_range("pnu", &sidos).with_context(|| format!("{sidos:?} are no 시도"))?
-    };
+    let range = range_of(connection, "pnu", served)?;
     Ok(connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP MACRO in_shown_sido(pnu) AS {range};"
     ))?)

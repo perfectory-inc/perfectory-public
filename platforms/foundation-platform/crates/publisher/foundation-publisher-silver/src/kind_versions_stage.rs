@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
+use foundation_shared_kernel::pnu::sidos_range;
 use lakehouse_domain::LakehouseRowVersions;
 
 use crate::duckdb_parquet_stage::with_contract_columns;
@@ -425,11 +426,40 @@ pub(crate) fn sidos_of(connection: &Connection, rows: &str) -> anyhow::Result<BT
         .collect::<Result<_, _>>()?)
 }
 
+/// The key range on the text `column` of the 시도 the numbers of `rows` begin with ([`sidos_of`]): literals a scan skips
+/// files by. `FALSE` of no number.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read `rows` or a number begins with no 시도.
+pub(crate) fn range_of(
+    connection: &Connection,
+    column: &str,
+    rows: &str,
+) -> anyhow::Result<String> {
+    let sidos: Vec<_> = sidos_of(connection, rows)?.into_iter().collect();
+    if sidos.is_empty() {
+        return Ok("FALSE".to_owned());
+    }
+    sidos_range(column, &sidos).with_context(|| format!("{sidos:?} are no 시도"))
+}
+
+/// One side of a read: the new pins' (no suffix) or the base's ([`BASE_SUFFIX`]).
+struct Side<'a> {
+    suffix: &'a str,
+    dir: &'a Path,
+    /// The predicate on `m.pnu` of the rows it takes: those written under a number the places read for may have had.
+    numbers: String,
+}
+
 /// Reads every input of `stage` at `source` once, for the served `edition`, into `dir`.
 ///
 /// It writes the standing places and their numbers by the 시도 each place was born in (`served<suffix>`,
 /// `numbers<suffix>`) and each row set by the 시도 of the number its source wrote (`<name><suffix>/sido=<시도>`).
 /// `suffix` (`_old`) reads the base's pins beside the new ones for a partial run.
+///
+/// Of the row sets it takes the rows of the places born in `born` alone when that names some: of a table in the order of
+/// its numbers it reads their files and no other. The places and their numbers are read whole either way: they say which
+/// numbers those are ([`place_door::written_range`]).
 ///
 /// The read is national, so it runs in any order (`duckdb_parquet_stage::in_any_order`): what it
 /// leaves are spools split by 시도 and tables a 시도's load reads again, and every statement that
@@ -444,11 +474,12 @@ pub fn spool(
     connection: &Connection,
     source: &Source<'_>,
     edition: &str,
+    born: Option<&BTreeSet<String>>,
     suffix: &str,
     dir: &Path,
 ) -> anyhow::Result<Spooled> {
     crate::duckdb_parquet_stage::in_any_order(connection, || {
-        spool_in_any_order(stage, connection, source, edition, suffix, dir)
+        spool_in_any_order(stage, connection, source, edition, born, suffix, dir)
     })
 }
 
@@ -458,6 +489,7 @@ fn spool_in_any_order(
     connection: &Connection,
     source: &Source<'_>,
     edition: &str,
+    born: Option<&BTreeSet<String>>,
     suffix: &str,
     dir: &Path,
 ) -> anyhow::Result<Spooled> {
@@ -489,14 +521,18 @@ fn spool_in_any_order(
 
     // What the row sets read beside their Silver, then each row set, once.
     let sets = stage.row_sets();
+    let side = Side {
+        suffix,
+        dir,
+        numbers: place_door::written_range(connection, dir, suffix, born)?,
+    };
     read_millis.extend(spool_row_sets(
         stage,
         connection,
         source,
         &sets.iter().collect::<Vec<_>>(),
         true,
-        suffix,
-        dir,
+        &side,
     )?);
     read_millis.extend(stage.spool_more(connection, source, edition, suffix, &dir_text)?);
     let spools: Vec<_> = stage
@@ -519,11 +555,10 @@ fn spool_row_sets(
     source: &Source<'_>,
     sets: &[&RowSet],
     prepares: bool,
-    suffix: &str,
-    dir: &Path,
+    side: &Side<'_>,
 ) -> anyhow::Result<BTreeMap<String, u64>> {
-    let dir_text = sql_dir(dir)?;
-    let shared = dir.join(format!("shared{suffix}"));
+    let suffix = side.suffix;
+    let shared = side.dir.join(format!("shared{suffix}"));
     std::fs::create_dir_all(&shared)?;
     let mut read_millis = BTreeMap::new();
     if prepares {
@@ -538,7 +573,7 @@ fn spool_row_sets(
     }
     for set in sets {
         let at = Instant::now();
-        spool_row_set(connection, source, set, suffix, &dir_text)?;
+        spool_row_set(connection, source, set, side)?;
         // Two sets may read one table.
         *read_millis.entry(set.source.to_owned()).or_default() += elapsed(at);
     }
@@ -579,6 +614,7 @@ pub fn spool_base(
     connection: &Connection,
     source: &Source<'_>,
     edition: &str,
+    born: Option<&BTreeSet<String>>,
     dir: &Path,
     moved: &BTreeSet<String>,
 ) -> anyhow::Result<BaseSpool> {
@@ -594,7 +630,7 @@ pub fn spool_base(
                 .any(|set| set.inputs().contains(&input.as_str()))
         });
     if !narrow {
-        let read = spool(stage, connection, source, edition, BASE_SUFFIX, dir)?;
+        let read = spool(stage, connection, source, edition, born, BASE_SUFFIX, dir)?;
         return Ok(BaseSpool {
             compared: every_spool(stage),
             sidos: read.sidos,
@@ -607,12 +643,16 @@ pub fn spool_base(
         door = place_door::DOOR
     ))?;
     let mut base = BaseSpool::default();
+    let side = Side {
+        suffix: BASE_SUFFIX,
+        dir,
+        numbers: place_door::written_range(connection, dir, "", born)?,
+    };
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         let of_moved = |set: &&RowSet| set.inputs().iter().any(|input| moved.contains(*input));
         let read: Vec<_> = sets.iter().filter(of_moved).collect();
         let prepares = read.iter().any(|set| set.prepared.is_some());
-        base.read_millis =
-            spool_row_sets(stage, connection, source, &read, prepares, BASE_SUFFIX, dir)?;
+        base.read_millis = spool_row_sets(stage, connection, source, &read, prepares, &side)?;
         base.compared = read.iter().map(|set| set.name.to_owned()).collect();
         // A row that is gone still names its place by the number it was written under.
         let spools: Vec<_> = read
@@ -855,9 +895,9 @@ fn spool_row_set(
     connection: &Connection,
     source: &Source<'_>,
     set: &RowSet,
-    suffix: &str,
-    dir_text: &str,
+    side: &Side<'_>,
 ) -> anyhow::Result<()> {
+    let (suffix, dir_text) = (side.suffix, sql_dir(side.dir)?);
     let mut projected: Vec<&str> = vec!["pnu"];
     projected.extend(set.reads.iter().copied().filter(|name| *name != "pnu"));
     // A prepared table is already the rows: the stage read its inputs by their current-row rule.
@@ -905,11 +945,15 @@ fn spool_row_set(
         .collect::<Vec<_>>()
         .join(", ");
     let name = format!("{}{suffix}", set.name);
-    // The number its source wrote: the door is where it becomes the place.
+    // The number its source wrote: the door is where it becomes the place. The rows a rule of the table's or a step
+    // chose are chosen before one is left out by its number.
     spool_by_sido(
         connection,
-        &format!("SELECT m.pnu, {kept} FROM ({rows}) m WHERE m.pnu IS NOT NULL"),
-        dir_text,
+        &format!(
+            "SELECT m.pnu, {kept} FROM ({rows}) m WHERE m.pnu IS NOT NULL AND {}",
+            side.numbers
+        ),
+        &dir_text,
         &name,
     )?;
     if let Some(rule) = rule.as_ref().filter(|rule| !rule.carried.is_empty()) {
