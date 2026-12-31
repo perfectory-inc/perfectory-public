@@ -113,7 +113,6 @@ pub(crate) async fn file(
         &report_id.to_string(),
         None,
         &json!({ "report_id": report_id, "listing_id": listing_id, "listing_version": seen.version, "reason": new.reason }),
-        None,
     )
     .await?;
     tx.commit().await?;

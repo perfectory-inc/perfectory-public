@@ -114,6 +114,7 @@ async fn a_listing_a_report_took_down_comes_back_as_it_was() -> TestResult {
         for action in ["listing.restore", "listing.restore_draft", "listing_report.undo"] {
             assert!(audited.iter().any(|one| one == action), "{action} is on record");
         }
+        stage.keeps_no_word(&["다른 땅입니다", "메모", REASON]).await?;
         // What came back from a review is no approval to its owner.
         let news: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM listing.review_news n JOIN listing.listing_version v USING (listing_id, version) \
@@ -199,6 +200,7 @@ async fn what_its_lister_did_since_or_before_is_kept() -> TestResult {
             )
         );
         assert!(!stage.sees(As::Guest, sold).await?);
+        stage.keeps_no_word(&[why, "직원끼리", REASON]).await?;
         Ok(())
     })
     .await

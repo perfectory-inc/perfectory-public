@@ -297,16 +297,15 @@ async fn one_who_asked_not_to_wait_is_erased_by_an_order_the_audit_record_names(
         let order = Order {
             members: &[WAITING],
             by: "github:99999",
-            reason: "they asked",
         };
         let lines = world.run(&[WAITING], Some(order)).await?;
         assert_eq!(lines[0]["deleted"]["contact_version"], json!(1));
-        let orders: Vec<(String, String, String)> = sqlx::query_as(
+        let orders: Vec<(String, String, Option<String>)> = sqlx::query_as(
             "SELECT object_id, actor_external, reason FROM member.audit_event WHERE action = 'member.erase'",
         )
         .fetch_all(&world.admin)
         .await?;
-        assert_eq!(orders, [(WAITING.to_string(), "github:99999".to_owned(), "they asked".to_owned())]);
+        assert_eq!(orders, [(WAITING.to_string(), "github:99999".to_owned(), None)]);
         Ok(())
     })
     .await

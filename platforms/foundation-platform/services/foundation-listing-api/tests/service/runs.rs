@@ -326,6 +326,8 @@ async fn no_listing_role_rewrites_or_deletes_a_version_or_reads_a_person() -> Te
                 "DELETE FROM listing.listing_version",
                 "DELETE FROM listing.listing",
                 "DELETE FROM listing.audit_event",
+                "UPDATE listing.staff_act SET reason = NULL",
+                "DELETE FROM listing.staff_act",
                 "DELETE FROM listing.listing_report",
                 "UPDATE listing.photo_upload SET asked_at = now()",
                 "DELETE FROM listing.photo_upload",

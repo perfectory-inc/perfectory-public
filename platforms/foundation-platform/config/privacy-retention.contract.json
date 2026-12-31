@@ -70,7 +70,7 @@
       "on_leave": "keep",
       "days": 183,
       "basis": "전자상거래법 제6조, 시행령 제6조: records of display and advertising, 6 months. Counted from the day a listing closed, by its organization, by that organization's end, or, of one of no organization, by its owner's erasing.",
-      "stores": ["listing.listing", "listing.listing_version", "listing.entrustment", "listing.validity_answer", "listing.validity_notice", "media.listing_photo"]
+      "stores": ["listing.listing", "listing.listing_version", "listing.staff_act", "listing.entrustment", "listing.validity_answer", "listing.validity_notice", "media.listing_photo"]
     },
     {
       "kind": "dispute_record",
@@ -104,7 +104,6 @@
   "not_personal": {
     "member.organization": "A broker office or a business by its registration number, and a corporation's own, alone, which the public registries confirm to anyone who asks; who is in it is in its membership versions.",
     "member.stream_pass": "The hash of a pass that opens a member's news once, beside the member's id: used, taken back by a sign-out or over in a minute, it is deleted.",
-    "member.wrong_password": "How many wrong passwords one name gave within a minute, by the name's hash alone: the next sign-in deletes what is older, and no backup has it.",
     "member.workplace": "A workplace of a business by its registration number alone, which the National Tax Service confirms to anyone who asks.",
     "member.workplace_standing": "What the National Tax Service said of a workplace's standing (open, paused, closed, merged) on the day it changed: the business's, never a person's.",
     "member.brokerage_refusal": "Which businesses want no more from the brokerage that writes to them for its buyers: two organizations, whether, and when, and not who of them said it.",
