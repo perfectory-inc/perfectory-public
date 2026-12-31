@@ -2834,6 +2834,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "aws-config",
+ "aws-sdk-s3",
  "axum",
  "base64 0.22.1",
  "catalog-application",
