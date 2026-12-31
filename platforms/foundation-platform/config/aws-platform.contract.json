@@ -906,14 +906,7 @@
     "role": "table-move",
     "size": "xlarge",
     "task": {"cpu": 2048, "memory": 8192},
-    "stays": [
-      "silver.court_auction_appraisal_report_fetch_attempt",
-      "silver.court_auction_appraisal_report_fetch_attempt__current", "silver.court_auction_case_document_fetch_attempt",
-      "silver.court_auction_case_document_fetch_attempt__current", "silver.court_auction_dividend_property",
-      "silver.court_auction_dividend_property__current", "silver.court_auction_item_detail",
-      "silver.court_auction_item_detail__current", "silver.court_auction_sale_specification_fetch_attempt",
-      "silver.court_auction_sale_specification_fetch_attempt__current"
-    ],
+    "stays": ["silver.court_auction_dividend_property", "silver.court_auction_dividend_property__current"],
     "reason": "The tables' one move to AWS Glue's catalog, by hand (orchestration/foundation_dagster/table_move.py), gone with this block once the lanes are switched. `stays` names what is not copied: the tables a land's documents are no longer made from, and those nothing reads. Its role, under the run path, reads the client of checks.catalog_principal, which writes nothing, and writes the tables at AWS Glue (infra/aws/table-move.tf). size is a collect size class; task is the Spark task of the reshape, the maintenance's (lakehouse-maintenance.contract.json aws.run), which prices a run."
   },
   "staff": {
