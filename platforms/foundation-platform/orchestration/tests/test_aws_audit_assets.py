@@ -174,11 +174,15 @@ class TheWindowAndTheWitness(unittest.TestCase):
         rows = [("staff:one", "staff.sign_in", "one", there), ("staff:one", "staff.sign_out_idle", "one", there),
                 ("staff:one", "staff.member_lookup", "lookup", {**there, "member_ids": ["a", "b"]}),
                 ("staff:one", "staff.member_read", "a", {**there, "seen": "businesses"}),
-                ("one", "listing.review_read", "review", {**there, "seen": ["x", "y"]})]
-        counts = {"staff": 1, "sign_ins": 1, "events": 5, "most_seen_by_one": 4}
-        self.assertEqual(audit.reviewed(rows, 4), ([], counts))
+                ("one", "listing.review_read", "review", {**there, "seen": ["x", "y"]}),
+                ("one", "listing.staff_list", "/v1/staff/reports",
+                 {**there, "seen": {"listing_id": ["x"], "report_id": ["y", "z"]}, "member_ids": []}),
+                ("one", "staff.read", "z", {**there, "seen": {}, "member_ids": ["b"]}),
+                ("one", "staff.read", "z", {**there, "seen": {}, "member_ids": []})]
+        counts = {"staff": 1, "sign_ins": 1, "events": 8, "most_seen_by_one": 5}
+        self.assertEqual(audit.reviewed(rows, 5), ([], counts))
         self.assertEqual(audit.reviewed([], 4), ([], {"staff": 0, "sign_ins": 0, "events": 0, "most_seen_by_one": 0}))
-        findings, _ = audit.reviewed([*rows, ("staff:two", "staff.member_read", "c", {"address": None})], 3)
+        findings, _ = audit.reviewed([*rows, ("staff:two", "staff.member_read", "c", {"address": None})], 4)
         self.assertEqual(len(findings), 3)
         self.assertNotRegex(" ".join(findings), r"192|198|one\b.*two|staff:")
 

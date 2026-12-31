@@ -228,6 +228,8 @@ def reviewed(rows, most_seen):
         sign_ins += action == "staff.sign_in"
         if not action.startswith("staff.sign_"):
             many = after.get("member_ids") or after.get("seen")
+            if isinstance(many, dict):  # the ids of the rows an answer listed, by what they are of
+                many = max(many.values(), key=len, default=None)
             person.update(many if isinstance(many, list) else [object_id])
     most = max(map(len, seen.values()), default=0)
     findings = [text for wrong, text in (

@@ -1,6 +1,6 @@
-//! One line in the log for each request, and the number that ties it to the edge's.
+//! One line in the log for each request, the number that ties it to the edge's, and whom its answer shows.
 
-use std::time::Instant;
+use std::{collections::BTreeSet, sync::Mutex, time::Instant};
 
 use axum::{
     extract::{FromRequestParts, MatchedPath, Request},
@@ -25,6 +25,7 @@ const READ_FROM: [HeaderName; 3] = [
 
 tokio::task_local! {
     static ANSWERING: RequestId;
+    static MET: Mutex<BTreeSet<Uuid>>;
 }
 
 /// The number of the request being answered, for its audit events; none in a run of a program.
@@ -33,6 +34,23 @@ pub fn answering() -> Option<String> {
     ANSWERING
         .try_with(|id| id.0.to_str().unwrap_or_default().to_owned())
         .ok()
+}
+
+/// Notes that the request being answered opened something of `member`'s, or found them by their contact: whom staff saw is
+/// told by it. Where a member's values are opened says it, once for every route.
+pub fn met(member: Uuid) {
+    // A run of a program shows no one anything.
+    let _ = MET.try_with(|met| {
+        if let Ok(mut met) = met.lock() {
+            met.insert(member);
+        }
+    });
+}
+
+/// Whom the request being answered met so far.
+pub(crate) fn those_met() -> BTreeSet<Uuid> {
+    MET.try_with(|met| met.lock().map(|met| met.clone()).unwrap_or_default())
+        .unwrap_or_default()
 }
 
 /// The request's number: a handler passes it on, in [`HEADER`], to the services it asks.
@@ -89,7 +107,8 @@ pub(crate) async fn logged(mut request: Request, next: Next) -> Response {
     let route = route.as_ref().map_or("-", MatchedPath::as_str);
     request.extensions_mut().insert(id.clone());
 
-    let mut response = ANSWERING.scope(id.clone(), next.run(request)).await;
+    let answer = MET.scope(Mutex::default(), next.run(request));
+    let mut response = ANSWERING.scope(id.clone(), answer).await;
 
     let status = response.status();
     let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);

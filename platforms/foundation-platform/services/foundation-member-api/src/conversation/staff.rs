@@ -3,24 +3,20 @@
 //! They are every one the brokerage that takes requests holds, about a member's request or about a listing of its own,
 //! and those it began for a buyer with who lists a listing themselves.
 //!
-//! A `deal_staff` role reads and only a `deal_agents` role writes, as of the requests. Every answer that shows a person's
-//! words is on record.
-
-use std::collections::BTreeSet;
+//! A `deal_staff` role reads and only a `deal_agents` role writes, as of the requests.
 
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
 };
 use serde::Deserialize;
-use serde_json::json;
 use service_shell::{Caller, Json, Page, PageQuery, Path, Query, Staff};
 use utoipa::IntoParams;
 use uuid::Uuid;
 
 use super::{
     all_shown, as_written, found,
-    http::{at, mark, place, whose, NewConversation, StartedConversation},
+    http::{at, mark, one, place, NewConversation, StartedConversation},
     read, sealed, send,
     store::{self, Listed},
     unsend, words, write, Attached, Conversation, ConversationMessage, ConversationMessages,
@@ -29,7 +25,6 @@ use super::{
 use crate::{
     deal::{self, http::key, seller::entrusted},
     refusal::Reason,
-    staff::looked,
     Answer, AppState,
 };
 
@@ -70,23 +65,7 @@ pub(crate) async fn list(
     let rows = store::of_brokerage(&mut reads, &caller, listed, named, after, page.read()).await?;
     drop(reads);
     let rows = page.page(rows, at);
-    let members: BTreeSet<Uuid> = rows
-        .items
-        .iter()
-        .flat_map(|row| row.members.clone())
-        .collect();
     let items = all_shown(state.vault.as_ref(), Reader::Staff(&caller), rows.items).await?;
-    if !items.is_empty() {
-        let ids: Vec<Uuid> = items.iter().map(|item| item.conversation_id).collect();
-        looked(
-            &state.pool,
-            &caller.staff_id,
-            "staff.conversation_list",
-            "conversations",
-            &json!({ "conversation_ids": ids, "member_ids": members }),
-        )
-        .await?;
-    }
     Ok(Json(Page {
         items,
         next_page_token: rows.next_page_token,
@@ -109,19 +88,10 @@ pub(crate) async fn shown(
     caller: Caller<Staff>,
     Path(conversation_id): Path<Uuid>,
 ) -> Answer<Json<Conversation>> {
-    let (members, conversation) = whose(&state, Reader::Staff(&caller), conversation_id).await?;
-    looked(
-        &state.pool,
-        &caller.staff_id,
-        "staff.conversation_list",
-        "conversations",
-        &json!({ "conversation_ids": [conversation_id], "member_ids": members }),
-    )
-    .await?;
-    Ok(Json(conversation))
+    one(&state, Reader::Staff(&caller), conversation_id).await
 }
 
-/// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다.
+/// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 볼 때마다 감사 기록이 남는다.
 #[utoipa::path(
     get,
     path = "/v1/staff/conversations/{conversation_id}/messages",
@@ -139,32 +109,11 @@ pub(crate) async fn messages(
     Path(conversation_id): Path<Uuid>,
     Query(query): Query<MessagesQuery>,
 ) -> Answer<Json<ConversationMessages>> {
-    let (row, answer) = read(&state, Reader::Staff(&caller), conversation_id, query).await?;
-    was_read(&state, &caller.staff_id, &row, &answer.messages).await?;
+    let (_, answer) = read(&state, Reader::Staff(&caller), conversation_id, query).await?;
     Ok(Json(answer))
 }
 
-/// Records that `staff_id` read `messages` of the conversation `row`: a look that finds none shows no one's words.
-async fn was_read(
-    state: &AppState,
-    staff_id: &str,
-    row: &store::Row,
-    messages: &[ConversationMessage],
-) -> anyhow::Result<()> {
-    if messages.is_empty() {
-        return Ok(());
-    }
-    looked(
-        &state.pool,
-        staff_id,
-        "staff.conversation_read",
-        &row.conversation_id.to_string(),
-        &json!({ "member_ids": row.members }),
-    )
-    .await
-}
-
-/// 이 대화에서 이 말이 든 글을 찾는다. 찾은 답마다 감사 기록이 남는다.
+/// 이 대화에서 이 말이 든 글을 찾는다. 볼 때마다 감사 기록이 남는다.
 #[utoipa::path(
     get,
     path = "/v1/staff/conversations/{conversation_id}/messages/search",

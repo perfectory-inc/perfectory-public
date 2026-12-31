@@ -9,6 +9,8 @@ use catalog_application::ports::{
     AuditAppend, AuditDigest, AuditEvent, AuditEventFilter, AuditEventStore, AuditExport,
     AuditImportStatus, AuditStoreError,
 };
+use foundation_shared_kernel::staff_address;
+use serde_json::json;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
@@ -28,7 +30,7 @@ const DIGEST_COLUMNS: &str = "d.digest_no, d.from_snapshot::text AS from_snapsho
     FROM audit.digest d LEFT JOIN audit.digest_witness w USING (digest_no)";
 
 /// Appends an event in `tx` through `audit.append`: the call the ledger trigger's sibling rows and
-/// the API's own events share.
+/// the API's own events share. A staff event says where they did it from, as every service's does.
 ///
 /// # Errors
 ///
@@ -43,6 +45,14 @@ pub async fn append_in(
         .map_or((None, None), |(kind, id)| {
             (Some(kind.as_str()), Some(id.as_str()))
         });
+    let staff = event.actor_kind == "staff";
+    let after = if staff {
+        Some(staff_address::noted(
+            event.after.as_ref().unwrap_or(&json!({})),
+        ))
+    } else {
+        event.after.clone()
+    };
     sqlx::query_scalar(
         "SELECT audit.append($1, $2, $3, $4, $5, $6, $7, NULL, $8, NULL, $9, NULL, $10, $11,
                              $12, $13, $14, $15, $16, $17, $18, $19, $20)",
@@ -55,11 +65,11 @@ pub async fn append_in(
     .bind(&event.operation)
     .bind(&event.actor_kind)
     .bind(&event.actor_subject)
-    .bind(event.actor_kind == "staff")
+    .bind(staff)
     .bind(&event.object_type)
     .bind(&event.object_id)
     .bind(&event.before)
-    .bind(&event.after)
+    .bind(after)
     .bind(&event.reason)
     .bind(via_kind)
     .bind(via_ref)

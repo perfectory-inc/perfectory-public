@@ -4,7 +4,7 @@ use std::{
     collections::BTreeSet,
     io::{BufRead as _, BufReader, Write as _},
     net::TcpListener,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -17,12 +17,15 @@ use axum::{
     Router,
 };
 use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
+use foundation_shared_kernel::staff_address::noted;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{
+    audit::{Look, Looks},
+    request::met,
     routes, Api, At, Behind, Caller, GuestOrMember, Identities, Json, Limits, Member,
-    MemberEvenSuspended, Members, Problem, Public, Query, RequestId, Service, Services, SignedIn,
-    Staff, Standing, Tokens,
+    MemberEvenSuspended, Members, Path, Problem, Public, Query, RequestId, Service, Services,
+    SignedIn, Staff, Standing, Tokens,
 };
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -63,6 +66,21 @@ impl Members for TestMembers {
             _ => return Ok(None),
         };
         Ok(Some((MEMBER, standing)))
+    }
+}
+
+/// Keeps staff's looks, or none.
+struct TestLooks(Option<Arc<Mutex<Vec<Look>>>>);
+
+#[async_trait]
+impl Looks for TestLooks {
+    async fn keep(&self, look: &Look) -> anyhow::Result<()> {
+        let kept = self.0.as_ref();
+        let kept = kept.ok_or_else(|| anyhow::anyhow!("the synthetic log is shut"))?;
+        kept.lock()
+            .map_err(|_| anyhow::anyhow!("a test failed"))?
+            .push(look.clone());
+        Ok(())
     }
 }
 
@@ -192,6 +210,7 @@ fn identities_of(service: &str, secret: &str) -> Identities {
             roles: [(service.to_owned(), ROLE.to_owned())].into(),
             secrets: [(service.to_owned(), secret.to_owned())].into(),
         })),
+        looks: Some(Arc::new(TestLooks(Some(Arc::default())))),
     }
 }
 
@@ -305,13 +324,127 @@ async fn a_service_does_not_start_without_what_its_doors_ask() -> anyhow::Result
     assert!(without(|known| known.staff_tokens = None));
     assert!(without(|known| known.members = None));
     assert!(without(|known| known.services = None));
+    assert!(without(|known| known.looks = None));
     assert!(without(|known| *known = identities_of("another", SECRET)));
     assert!(without(|known| *known = identities_of("web", "short")));
+    // A door that keeps no look says why.
+    let mut silent = identities();
+    silent.looks = None;
+    let unrecorded = |because| Api::new().route(Staff::any().unrecorded(because), routes!(reviews));
+    assert!(unrecorded("a test's route")
+        .router(&app, silent.clone(), Limits::default())
+        .is_ok());
+    assert!(unrecorded(" ")
+        .router(&app, silent, Limits::default())
+        .is_err());
     // Two paths in one `routes!`.
     assert!(Api::new()
         .route(ANYONE, routes!(broken, set_word))
         .router(&app, identities(), Limits::default())
         .is_err());
+    Ok(())
+}
+
+#[utoipa::path(get, path = "/v1/cases", responses((status = 200)))]
+async fn cases(_: Caller<Staff>) -> Json<Value> {
+    met(MEMBER);
+    let rows = json!([{ "case_id": "b", "note": "synthetic" }, { "case_id": "a", "of": { "case_id": "c" } }]);
+    Json(json!({ "items": rows, "more": false }))
+}
+
+#[utoipa::path(get, path = "/v1/cases/{case_id}", responses((status = 200)))]
+async fn case(_: Caller<Staff>, Path(case_id): Path<String>) -> Result<Json<Value>, Problem> {
+    met(MEMBER);
+    if case_id == "gone" {
+        return Err(anyhow::anyhow!("the synthetic cause").into());
+    }
+    Ok(Json(json!({ "case_id": case_id, "note": "synthetic" })))
+}
+
+/// Writes its own event, as `noted` tells, and opens a member's values for `shown`.
+#[utoipa::path(post, path = "/v1/cases/{case_id}/end", responses((status = 200)))]
+async fn end_case(_: Caller<Staff>, Path(case_id): Path<String>) -> &'static str {
+    noted(&json!({}));
+    if case_id == "shown" {
+        met(MEMBER);
+    }
+    "ended"
+}
+
+#[utoipa::path(get, path = "/v1/counts", responses((status = 200)))]
+async fn counts(_: Caller<Staff>) -> &'static str {
+    "2"
+}
+
+/// Whatever staff are answered is on record once: by the handler that says more of it, or by the door.
+#[tokio::test]
+async fn staff_are_answered_once_it_is_on_record() -> anyhow::Result<()> {
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let service = |log: Option<Arc<Mutex<Vec<Look>>>>| {
+        let mut identities = identities();
+        identities.looks = Some(Arc::new(TestLooks(log)));
+        Api::new()
+            .route(Staff::any(), routes!(cases))
+            .route(Staff::any(), routes!(case))
+            .route(Staff::any(), routes!(end_case))
+            .route(Staff::any().unrecorded("a number alone"), routes!(counts))
+            .router(&App { word: "hello" }, identities, Limits::default())
+    };
+    let open = service(Some(kept.clone()))?;
+    for (path, status) in [
+        ("/v1/cases", 200),
+        ("/v1/cases/one", 200),
+        ("/v1/cases/gone", 500),
+        ("/v1/counts", 200),
+    ] {
+        let answer = get(&open, path, Some("reviewer")).await?;
+        assert_eq!(answer.status().as_u16(), status, "{path}");
+        if path == "/v1/cases/one" {
+            let answer: Value = serde_json::from_str(&text(answer).await?)?;
+            assert_eq!(answer, json!({ "case_id": "one", "note": "synthetic" }));
+        }
+    }
+    for case_id in ["one", "shown"] {
+        let end = Request::post(format!("/v1/cases/{case_id}/end"))
+            .header("authorization", "Bearer reviewer");
+        let ended = ask(&open, end.body(Body::empty())?).await?;
+        assert_eq!(ended.status(), StatusCode::OK);
+    }
+    assert_eq!(get(&open, "/v1/cases", None).await?.status(), 401);
+
+    let said: Vec<Value> = kept
+        .lock()
+        .map_err(|_| anyhow::anyhow!("a test failed"))?
+        .iter()
+        .map(|look| {
+            assert_eq!(look.members, BTreeSet::from([MEMBER]));
+            json!([look.staff, look.route, look.path, look.seen, look.listed()])
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            json!(["reviewer", "GET /v1/cases", [], { "case_id": ["a", "b"] }, true]),
+            json!([
+                "reviewer",
+                "GET /v1/cases/{case_id}",
+                [["case_id", "one"]],
+                {},
+                false
+            ]),
+            json!([
+                "reviewer",
+                "POST /v1/cases/{case_id}/end",
+                [["case_id", "shown"]],
+                {},
+                false
+            ]),
+        ]
+    );
+
+    // What cannot be put on record is not shown.
+    let shut = get(&service(None)?, "/v1/cases", Some("reviewer")).await?;
+    assert_eq!(problem(shut, 500).await?["code"], "internal");
     Ok(())
 }
 
@@ -443,6 +576,13 @@ fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> 
     assert_eq!(
         operation("/v1/reviews")["security"],
         json!([{"staffToken": ["reviewer"]}])
+    );
+    let silent =
+        Api::<App>::new().route(Staff::any().unrecorded("a number alone"), routes!(counts));
+    let silent = serde_json::to_value(silent.openapi(At::Edge))?;
+    assert_eq!(
+        silent["paths"]["/v1/counts"]["get"]["x-unrecorded-because"],
+        "a number alone"
     );
     assert_eq!(
         operation("/v1/inside")["security"],
