@@ -143,13 +143,13 @@ def pause(platform):
     if not automation["paused"]:
         return None
     return (day(automation["paused_from"]).timestamp(),
-            f"{said(automation['paused_from'])}부터 멈춰 두었습니다. 다시 켤 날은 아직 정하지 않았습니다.")
+            f"받기는 돌고, 계산은 {said(automation['paused_from'])}부터 멈춰 두었습니다. 계산을 다시 켤 날은 아직 정하지 않았습니다.")
 
 
 def of_the_pause(lane, since, paused):
-    """Whether contract lane `lane` is late since `since` only because of the pause. What keeps the platform itself does
-    not wait with the data (instigators.lane_status)."""
-    return paused is not None and not lane.get("management") and since >= paused[0]
+    """Whether contract lane `lane` is late since `since` only because of the pause, which holds what builds data alone
+    (instigators.lane_status)."""
+    return paused is not None and collect_lane.builds(lane) and since >= paused[0]
 
 
 def lane_states(facts, lanes, paused):
@@ -167,7 +167,7 @@ def lane_states(facts, lanes, paused):
             states[name] = PAUSED, facts["held"][name]
         elif late:
             states[name] = LATE, late[0]
-        elif paused is not None and not lane.get("management"):
+        elif paused is not None and collect_lane.builds(lane):
             states[name] = PAUSED, paused[1]
         elif lane.get("paused"):
             states[name] = PAUSED, "멈춰 두었습니다."

@@ -48,17 +48,20 @@ class WhatEachSourceSays(unittest.TestCase):
     def test_a_failure_shows_through_the_pause_and_the_rest_is_paused(self):
         states, answer = self.judged(PAUSED, failed={"y_collect": "r1"})
         self.assertEqual(states, {"x__port": "paused", "x__station": "paused", "y__case": "failed", "x__api": "not_collected"})
-        self.assertEqual(answer["paused"], "12월 19일부터 멈춰 두었습니다. 다시 켤 날은 아직 정하지 않았습니다.")
+        self.assertEqual(answer["paused"], "받기는 돌고, 계산은 12월 19일부터 멈춰 두었습니다. "
+                                           "계산을 다시 켤 날은 아직 정하지 않았습니다.")
 
-    def test_what_keeps_the_platform_itself_is_not_paused_with_the_data(self):
-        kept = {"w_copy": {"management": True}, "v_copy": {"management": True, "paused": True}}
-        states = data_status.lane_states(facts(stale={"w_copy": AFTER}), kept, (BEFORE, "멈춤"))
-        self.assertEqual([states[name][0] for name in kept], ["late", "paused"])
+    def test_only_what_builds_data_is_paused_with_it(self):
+        kept = {"w_copy": {"started_by": "inputs", "management": True}, "x_collect": {"beat": {"every": "day"}},
+                "v_copy": {"started_by": "inputs", "management": True, "paused": True},
+                "y_collect": {"beat": {"every": "day"}}, "x_load": {"started_by": "inputs"}}
+        states = data_status.lane_states(facts(stale={"w_copy": AFTER, "x_collect": AFTER}), kept, (BEFORE, "멈춤"))
+        self.assertEqual([states[name][0] for name in kept], ["late", "late", "paused", "ok", "paused"])
 
-    def test_only_what_was_late_before_the_pause_is_late_under_it(self):
-        self.assertEqual(self.judged(PAUSED, stale={"x_collect": AFTER, "y_collect": BEFORE})[0]["x__port"], "paused")
-        self.assertEqual(self.judged(PAUSED, stale={"x_collect": AFTER, "y_collect": BEFORE})[0]["y__case"], "late")
+    def test_only_a_load_late_since_the_pause_is_the_pause_s(self):
+        self.assertEqual(self.judged(PAUSED, behind={"x_load": AFTER})[0]["x__port"], "paused")
         self.assertEqual(self.judged(PAUSED, behind={"x_load": BEFORE})[0]["x__station"], "late")
+        self.assertEqual(self.judged(PAUSED, stale={"y_collect": AFTER})[0]["y__case"], "late")
         self.assertEqual(self.judged(stale={"x_collect": AFTER})[0]["x__port"], "late")
         self.assertEqual(self.judged(PAUSED, silent={"x__port"})[0]["x__port"], "late")
 
