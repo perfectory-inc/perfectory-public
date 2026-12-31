@@ -3,7 +3,7 @@
 //! No fact lives in a catalog store of its own: a dataset is a node of the pipeline graph, its columns are its Iceberg
 //! table's contract, and a lane's runs and their checks are Dagster's own screen.
 
-use service_shell::{routes, Api};
+use service_shell::{routes, Api, At};
 use utoipa::OpenApi;
 
 use super::door;
@@ -37,5 +37,5 @@ struct Document;
 /// The deterministic `OpenAPI` document of the staff data catalog API.
 #[must_use]
 pub fn data_catalog_openapi_document() -> utoipa::openapi::OpenApi {
-    Document::openapi().merge_from(api().openapi())
+    Document::openapi().merge_from(api().openapi(At::Console))
 }

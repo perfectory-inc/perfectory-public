@@ -14,7 +14,7 @@ use axum::{
     Router,
 };
 use serde_json::Value;
-use service_shell::{routes, Api, Behind, GuestOrMember, Identities, Limits, Member, Staff};
+use service_shell::{routes, Api, At, Behind, GuestOrMember, Identities, Limits, Member, Staff};
 
 use crate::{
     charge, co_brokerage, entrust,
@@ -103,7 +103,7 @@ async fn cached(request: Request, next: Next) -> Response {
 /// # Errors
 /// The contract is not one, or defines no resource a route names.
 pub fn openapi_document() -> anyhow::Result<Value> {
-    let document = serde_json::to_value(api(&Contract::load()?).openapi())
+    let document = serde_json::to_value(api(&Contract::load()?).openapi(At::Edge))
         .context("the routes' document is not JSON")?;
     openapi::document(document, &schema()?)
 }

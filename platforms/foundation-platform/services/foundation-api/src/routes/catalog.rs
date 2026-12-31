@@ -22,7 +22,7 @@ use foundation_contracts::catalog::{
 };
 use foundation_shared_kernel::ids::ComplexId;
 use lakehouse_domain::IndustrialComplexGoldPointer;
-use service_shell::{routes, Api, Json, Path, Problem};
+use service_shell::{routes, Api, At, Json, Path, Problem};
 use utoipa::OpenApi;
 use uuid::Uuid;
 
@@ -88,7 +88,7 @@ struct Document;
 /// The deterministic Catalog v1 `OpenAPI` document.
 #[must_use]
 pub fn catalog_openapi_document() -> utoipa::openapi::OpenApi {
-    Document::openapi().merge_from(api().openapi())
+    Document::openapi().merge_from(api().openapi(At::Console))
 }
 
 /// The pipeline graph the release ships (`docs/catalog/pipeline-graph.v1.json`).
