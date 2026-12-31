@@ -1,0 +1,13 @@
+mgmt_key,permit_mgmt_key,building_mgmt_key,pnu,floor_kind_name,floor_no,main_purpose_name,structure_name,floor_area_m2,arch_kind_name,row_state
+f1,p1,b1,,지상,1,공장,일반철골구조,1000,신축,active
+f2,p2,b2,,지상,2,공장,일반철골구조,500.25,증축,active
+f3,p2,b2,,지하,1,공장,일반철골구조,99.75,증축,active
+f4,p2,b2,,옥탑,1,공장,일반철골구조,50,증축,active
+f5,p2,b2,,지상,1,공장,일반철골구조,25,증축,active
+f6,p2,b2,,지상,1,공장,일반철골구조,25,증축,active
+df1,d2,db2,,지상,1,공장,일반철골구조,300,증축,active
+df2,d2,db2,,지상,2,공장,일반철골구조,0,증축,active
+df3,d3,gone,,지상,1,공장,일반철골구조,300,증축,active
+lf1,l1,,9999910100100110000,지상,1,공장,일반철골구조,100,증축,active
+lf2,l1,lb9,,지상,2,공장,일반철골구조,50,증축,active
+lf3,nobody,lb2,,지상,1,공장,일반철골구조,9,증축,active

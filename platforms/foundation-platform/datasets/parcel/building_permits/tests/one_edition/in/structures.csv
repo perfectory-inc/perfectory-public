@@ -1,0 +1,3 @@
+permit_mgmt_key,pnu,facility_kind_name,structure_name,length,height,area_m2,building_coverage_ratio,zone_name,district_name,precinct_name,row_state
+p2c,9999910100100010000,옹벽,철근콘크리트구조,30,2.5,75,1.5,일반공업지역,방화지구,도시개발구역,active
+u1,9999910100100040000,담장,,a,b,c,d,,,,active
