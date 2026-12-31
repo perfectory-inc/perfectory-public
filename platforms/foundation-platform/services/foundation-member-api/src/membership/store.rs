@@ -388,8 +388,8 @@ pub async fn people(
                      THEN c.name END AS name \
          FROM member.membership m \
          JOIN member.membership_version v USING (organization_id, member_id, version) \
-         JOIN member.member_current w ON w.member_id = m.member_id AND w.left_at IS NULL \
-         JOIN member.contact_current c ON c.contact_id = w.contact_id \
+         JOIN member.member w ON w.member_id = m.member_id AND w.left_at IS NULL \
+         JOIN member.contact c ON c.contact_id = w.contact_id \
          LEFT JOIN LATERAL ({}) listed ON true \
          WHERE m.organization_id = $1 AND m.active AND ($2::uuid IS NULL OR m.member_id = $2) \
          ORDER BY m.role <> 'representative', m.joined_at, m.member_id",

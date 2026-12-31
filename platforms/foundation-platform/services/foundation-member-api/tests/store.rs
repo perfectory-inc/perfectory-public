@@ -465,6 +465,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         canary::make(&pool, &TestVault).await?;
         canary::make(&pool, &TestVault).await?;
         canary::check(&admin, &TestVault).await?;
+        assert_eq!(rows::not_the_newest(&admin).await?, 0);
         let the_canary = canary::id(&pool).await?;
         let canaries: i64 = sqlx::query_scalar("SELECT count(*) FROM member.contact_version WHERE member_id = $1")
             .bind(the_canary)
@@ -800,10 +801,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         assert_eq!(kept, [(leaving, "ab".repeat(32))], "the leaving's CI HMAC stays for the rejoin check");
 
         // A restored store forgot the leaving: the run appends it again, and deletes nothing more the second time.
-        sqlx::query("DELETE FROM member.member_version WHERE member_id = $1 AND version = 2")
-            .bind(leaving)
-            .execute(&admin)
-            .await?;
+        rows::forget(&admin, leaving).await?;
         let lines = erasure::settle(&stores, &[leaving], &terms).await?;
         assert_eq!(ledger.steps(leaving), [Step::Left, Step::Erasing], "its erasing is recorded once");
         assert_eq!(keys.taken(), [leaving], "a key a restore could not bring back is deleted again all the same");
@@ -818,6 +816,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .fetch_all(&admin)
         .await?;
         assert_eq!(events, ["member member.withdraw", "erasure member.leave"]);
+        assert_eq!(rows::not_the_newest(&admin).await?, 0, "a contact goes with its history");
 
         // The staying one's photo, uploaded and never sent, stays a day and then goes with its files.
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30), ("access_record", 730), ("dispute_record", 1095)]
@@ -1085,6 +1084,7 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             // The mark of a test member, no person's.
             "synthetic_member",
             // They go with the newest version or answer they are.
+            "contact",
             "membership",
             "interest",
             "consent_answer",
