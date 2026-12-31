@@ -153,7 +153,7 @@
         },
         "$max_source_pixels": "받은 이미지를 디코딩하기 전에 거부하는 픽셀 상한(압축 폭탄; 실측 최대 원본 4000×3000 = 12 MP). 저장소가 BMP·TIFF 의 PNG 표시 원본을 만들 때 쓴다. 예전에는 renditions 안에 있었다.",
         "max_source_pixels": 50000000,
-        "$display": "화면의 사진 크기는 볼 때 엣지에서 원본으로부터 만든다: Cloudflare 이미지 변환의 URL 꼴 `/cdn-cgi/image/width=<폭>,fit=scale-down,format=<형식>,metadata=none/media/display/sha256/<해시>.<확장자>`, 존 perfectory.io 의 사진 호스트(앞문의 원천 catalog-origin.perfectory.io 와 미리보기 호스트)에서. 이 목록이 셋을 정한다: 웹의 URL 만들기 하나(photo-src.ts, edge-contract.test.ts 가 대조), infra/cdn 의 존 설정(변환 켜기·허용 원천)과 WAF 규칙(이 폭 × 형식의 옵션 접두사만 /cdn-cgi/image/ 를 지난다: 한 달의 고유 변환 ≤ 본 원본 × 폭). metadata 는 줄인 사진에 파일의 부가 정보를 싣지 않는다는 뜻으로 URL 이 이름한다(기본값에 기대지 않는다). 고객 매물 사진은 marked 의 길로 낸다. 형식은 URL 이 이름한다: 앞문 CloudFront 의 캐시 키에 Accept 가 없어 format=auto 는 형식 하나로 굳는다; 화면의 <picture> 가 AVIF 다음 WebP 를 낸다. max_width 는 형식의 한계다(Cloudflare 의 AVIF 1,200 px: https://developers.cloudflare.com/images/get-started/limits/). monthly_budget_usd 는 계정의 예산 알림 문턱에서 지금의 사용량 지출 위에 얹는 이미지 몫이다(대시보드 설정 하나). 폭을 바꾸면 그달부터 새 고유 변환이다.",
+        "$display": "화면의 사진 크기는 볼 때 엣지에서 원본으로부터 만든다: Cloudflare 이미지 변환의 URL 꼴 `/cdn-cgi/image/width=<폭>,fit=scale-down,format=<형식>,metadata=none/media/display/sha256/<해시>.<확장자>`, 존 perfectory.io 의 사진 호스트(앞문의 원천 catalog-origin.perfectory.io 와 미리보기 호스트)에서. 이 목록이 셋을 정한다: 웹의 URL 만들기 하나(photo-src.ts, edge-contract.test.ts 가 대조), infra/cdn 의 존 설정(변환 켜기·허용 원천)과 WAF 규칙(이 폭 × 형식의 옵션 접두사만 /cdn-cgi/image/ 를 지난다: 한 달의 고유 변환 ≤ 본 원본 × 폭). metadata 는 줄인 사진에 파일의 부가 정보를 싣지 않는다는 뜻으로 URL 이 이름한다(기본값에 기대지 않는다). 고객 매물 사진은 marked 의 길로 낸다. 형식은 URL 이 이름한다: 앞문 CloudFront 의 캐시 키에 Accept 가 없어 format=auto 는 형식 하나로 굳는다; 화면의 <picture> 가 AVIF 다음 WebP 를 낸다. JPEG 는 링크를 보내면 뜨는 미리보기의 것이다: 미리보기를 그리는 쪽은 AVIF 와 WebP 를 읽지 않는다. max_width 는 형식의 한계다(Cloudflare 의 AVIF 1,200 px: https://developers.cloudflare.com/images/get-started/limits/; 미리보기는 960 이면 된다). monthly_budget_usd 는 계정의 예산 알림 문턱에서 지금의 사용량 지출 위에 얹는 이미지 몫이다(대시보드 설정 하나). 폭을 바꾸면 그달부터 새 고유 변환이다.",
         "display": {
           "widths": [
             400,
@@ -169,6 +169,10 @@
             },
             {
               "format": "webp"
+            },
+            {
+              "format": "jpeg",
+              "max_width": 960
             }
           ],
           "$source_formats": "The stored formats the edge transforms: Cloudflare reads JPEG, PNG, GIF and WebP sources on every plan, AVIF only on Enterprise (https://developers.cloudflare.com/images/get-started/limits/); a BMP or TIFF is stored as its PNG display master. A photo of another stored format is shown as stored.",

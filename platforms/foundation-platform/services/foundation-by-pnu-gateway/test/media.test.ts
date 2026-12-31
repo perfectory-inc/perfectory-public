@@ -284,13 +284,14 @@ describe("a listing photo", () => {
 			expect((await get(path, { headers })).status, path).toBe(404);
 			expect((await get(path, { headers, method: "HEAD" })).status, path).toBe(404);
 		}
-		// A size nobody may ask for: another width, another option, the metadata kept, a query.
+		// A size nobody may ask for: another width, another format, another option, the metadata kept, a query.
 		for (const named of [
 			options(401),
 			options(1920, "avif"),
 			options(400).replace(",metadata=none", ""),
 			options(400).replace("metadata=none", "metadata=keep"),
-			options(400).replace("webp", "jpeg"),
+			options(1920, "jpeg"),
+			options(400, "png"),
 		]) {
 			expect((await get(sized(named))).status, named).toBe(404);
 		}
