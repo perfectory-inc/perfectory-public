@@ -18,10 +18,10 @@ locals {
   identity   = local.contract.identity
   # The bootstrap task's environment names for the database secret's keys (identity-bootstrap.sql reads them).
   identity_database_passwords = {
-    zitadel       = "ZITADEL_PASSWORD"
-    migrator      = "IDENTITY_MIGRATOR_PASSWORD"
-    api           = "IDENTITY_API_PASSWORD"
-    provisioner   = "IDENTITY_PROVISIONER_PASSWORD"
+    zitadel     = "ZITADEL_PASSWORD"
+    migrator    = "IDENTITY_MIGRATOR_PASSWORD"
+    api         = "IDENTITY_API_PASSWORD"
+    provisioner = "IDENTITY_PROVISIONER_PASSWORD"
   }
   # Read first by every bootstrap that sets passwords.
   role_password_sql = file("${path.module}/role-password.sql")

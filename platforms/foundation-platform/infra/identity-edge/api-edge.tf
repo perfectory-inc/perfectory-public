@@ -97,8 +97,8 @@ resource "cloudflare_zero_trust_access_policy" "api_edge" {
 
 # The state keeps its secret_text bindings: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_workers_script" "api_edge" {
-  account_id         = var.account_id
-  script_name        = local.api_edge.worker
+  account_id  = var.account_id
+  script_name = local.api_edge.worker
   content = replace(replace(local.api_edge_source,
     local.api_edge_routes_tag, "const ROUTES = ${jsonencode(local.api_edge_routes)};"),
   local.api_edge_keys_tag, "const KEYS = ${jsonencode(local.api_edge_keys)};")

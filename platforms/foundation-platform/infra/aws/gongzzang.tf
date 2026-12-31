@@ -88,7 +88,7 @@ data "aws_iam_policy_document" "gongzzang_execution" {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [local.gongzzang_secret, local.gongzzang_placed, data.aws_secretsmanager_secret.gongzzang_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn,
+      aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn,
     aws_secretsmanager_secret.member_sign_in_caller.arn]
   }
 }
