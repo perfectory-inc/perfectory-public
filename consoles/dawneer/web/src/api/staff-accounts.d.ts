@@ -11,9 +11,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["list"];
+        get: operations["listStaffAccounts"];
         put?: never;
-        post: operations["invite"];
+        post: operations["inviteStaff"];
         delete?: never;
         options?: never;
         head?: never;
@@ -29,7 +29,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["deactivate"];
+        post: operations["deactivateStaff"];
         delete?: never;
         options?: never;
         head?: never;
@@ -44,7 +44,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["rename"];
+        put: operations["renameStaff"];
         post?: never;
         delete?: never;
         options?: never;
@@ -61,7 +61,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["password_link"];
+        post: operations["makeStaffPasswordLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -76,7 +76,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put: operations["change_roles"];
+        put: operations["changeStaffRoles"];
         post?: never;
         delete?: never;
         options?: never;
@@ -91,7 +91,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["names"];
+        get: operations["staffNames"];
         put?: never;
         post?: never;
         delete?: never;
@@ -107,7 +107,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["password"];
+        get: operations["staffPasswordChangedAt"];
         put?: never;
         post?: never;
         delete?: never;
@@ -247,7 +247,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    list: {
+    listStaffAccounts: {
         parameters: {
             query?: never;
             header?: never;
@@ -276,7 +276,7 @@ export interface operations {
             };
         };
     };
-    invite: {
+    inviteStaff: {
         parameters: {
             query?: never;
             header?: never;
@@ -309,7 +309,7 @@ export interface operations {
             };
         };
     };
-    deactivate: {
+    deactivateStaff: {
         parameters: {
             query?: never;
             header?: never;
@@ -345,7 +345,7 @@ export interface operations {
             };
         };
     };
-    rename: {
+    renameStaff: {
         parameters: {
             query?: never;
             header?: never;
@@ -381,7 +381,7 @@ export interface operations {
             };
         };
     };
-    password_link: {
+    makeStaffPasswordLink: {
         parameters: {
             query?: never;
             header?: never;
@@ -417,7 +417,7 @@ export interface operations {
             };
         };
     };
-    change_roles: {
+    changeStaffRoles: {
         parameters: {
             query?: never;
             header?: never;
@@ -453,7 +453,7 @@ export interface operations {
             };
         };
     };
-    names: {
+    staffNames: {
         parameters: {
             query: {
                 /** @description Staff numbers, by commas: 100 at most. */
@@ -485,7 +485,7 @@ export interface operations {
             };
         };
     };
-    password: {
+    staffPasswordChangedAt: {
         parameters: {
             query?: never;
             header?: never;

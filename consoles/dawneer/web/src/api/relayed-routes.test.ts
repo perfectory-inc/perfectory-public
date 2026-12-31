@@ -8,6 +8,7 @@ const SESSION: SessionInfo = {
 	name: "Synthetic",
 	email: "s@example.test",
 	roles: [],
+	can: [],
 	csrf: "csrf-value",
 	gongzzang: "https://site.example.test",
 	ends_in_seconds: 1800,
