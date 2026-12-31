@@ -39,31 +39,25 @@ fn refusal(headers: &[(&'static str, &str)], body: Vec<u8>) -> anyhow::Result<an
 }
 
 #[test]
-fn the_catalog_s_twelve_are_asked_by_five_codes() -> anyhow::Result<()> {
+fn each_code_is_asked_for_one_dataset() -> anyhow::Result<()> {
     let (spec, _) = sources::named("juso-electronic-map-bulk")?;
     assert_eq!(spec.windows()?.days, 10);
-    let mut codes = std::collections::BTreeMap::<_, Vec<_>>::new();
+    let mut asked = Vec::new();
     for (slug, dataset) in &spec.datasets {
-        let asked = dataset.windows()?;
-        assert_eq!(asked.operation, format!("juso_{slug}"));
-        let how = (&asked.code, &asked.change, asked.settles_in_days);
-        codes.entry(how).or_default().push(slug);
+        let how = dataset.windows()?;
+        assert_eq!(how.operation, format!("juso_{slug}"));
+        let (code, change) = (how.code.as_str(), how.change.as_str());
+        asked.push((code, change, how.settles_in_days, slug.as_str()));
     }
-    let count: Vec<_> = codes
-        .iter()
-        .map(|((code, change, settles), kinds)| {
-            (code.as_str(), change.as_str(), *settles, kinds.len())
-        })
-        .collect();
-    let daily = |code, kinds| (code, "D", 0, kinds);
+    asked.sort_unstable();
     assert_eq!(
-        count,
+        asked,
         [
-            daily("100001", 1),
-            daily("300001", 2),
-            daily("300002", 1),
-            daily("300003", 3),
-            ("300006", "M", 62, 5)
+            ("100001", "D", 0, "road_address_korean"),
+            ("300001", "D", 0, "building"),
+            ("300002", "D", 0, "building_group"),
+            ("300003", "D", 0, "road_section"),
+            ("300006", "M", 62, "area"),
         ]
     );
     Ok(())

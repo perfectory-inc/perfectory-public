@@ -85,7 +85,7 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
         checked += 1;
     }
 
-    // Guardrail: the in-scope / out-of-scope split must stay as authored (187 in-scope).
+    // Guardrail: the in-scope / out-of-scope split must stay as authored (180 in-scope).
     // The three ILIS entries joined when the industrial-complex address source got a collector;
     // the 124th is the data.go.kr getStanReginCdList 법정동코드 endpoint; the
     // 125th is the code.go.kr 법정동 full table (the notice board was dropped); the
@@ -120,8 +120,9 @@ fn catalog_source_slug_is_derived_from_generator() -> TestResult {
     // registers the data.go.kr file collector lands with every earlier edition; the 184th is
     // VWorld 토지이동정리전/후 (MK/30588), the before and after of each land movement, Bronze only (W134);
     // the 185th is VWorld 개별주택가격 (NA/7); the 186th is the juso.go.kr 도로명주소 한글 daily change;
-    // the 187th is its monthly whole file.
-    assert_eq!(checked, 187, "expected 187 in-scope catalog entries");
+    // the 187th is its monthly whole file. The juso.go.kr 전자지도 is one entry a file since then: its twelve
+    // names were five files, so 180.
+    assert_eq!(checked, 180, "expected 180 in-scope catalog entries");
     assert_eq!(
         skipped, 0,
         "expected no skipped mixed_public_source entries"
