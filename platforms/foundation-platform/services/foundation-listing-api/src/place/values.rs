@@ -19,12 +19,14 @@ use std::{
 use anyhow::Context as _;
 use foundation_shared_kernel::ids::PlaceId;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::PgPool;
+use tokio::time::Instant;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{Edition, Place, Places};
+use super::{Edition, Place, Places, ON_READ};
 use crate::{
     fields::{lines, Fields},
     AppState,
@@ -32,6 +34,8 @@ use crate::{
 
 /// The parcels read at once.
 const AT_ONCE: usize = 4;
+/// The parcels left out read at once, while one who opens the listing waits.
+const LEFT_OUT_AT_ONCE: usize = 16;
 /// The most listings one round reads: about what a minute reads, so all that are out follow a new edition together.
 const MOST_A_ROUND: i64 = 1000;
 /// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
@@ -88,6 +92,16 @@ struct ParcelDocument {
     #[serde(default)]
     zonings: Option<Vec<Zoning>>,
     price: Option<Price>,
+}
+
+impl ParcelDocument {
+    /// The parcel's area by the land ledger, or the forest ledger where there is none.
+    fn area_m2(&self) -> Option<f64> {
+        [&self.characteristics, &self.forest_ledger]
+            .into_iter()
+            .flatten()
+            .find_map(|ledger| ledger.area_m2.filter(|area| *area > 0.0))
+    }
 }
 
 #[derive(Deserialize)]
@@ -440,7 +454,82 @@ fn together(parcels: &[Parcel], whole: bool, land_offered: bool) -> Values {
     }
 }
 
+/// The places of the parcels under its buildings that the listing of `fields` leaves out. They are a member's own words,
+/// and each becomes a part of the registry's address: a text that is no place's id leaves nothing out.
+fn excluded(fields: &Fields) -> impl Iterator<Item = &str> {
+    let places = fields.get("excluded_place_ids").and_then(Value::as_array);
+    let ids = places.into_iter().flatten().filter_map(Value::as_str);
+    ids.filter(|id| PlaceId::parse(id).is_some())
+}
+
+/// 건물이 함께 서 있는데 내놓지 않는 필지 하나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct LeftOut {
+    /// 그 필지의 장소.
+    pub place_id: String,
+    /// 지금의 필지 번호. 지금 없는 필지이거나 제때 읽지 못했으면 null.
+    #[schema(required = true)]
+    pub pnu: Option<String>,
+    /// 대장의 면적 (㎡). 모르면 null.
+    #[schema(required = true)]
+    pub area_m2: Option<f64>,
+}
+
+/// The parcels the listing of `fields` leaves out, as they are today; one not told within [`ON_READ`] has no number.
+pub async fn left_out(places: Option<&Places>, fields: &Fields) -> Vec<LeftOut> {
+    let ids: Vec<String> = excluded(fields).map(str::to_owned).collect();
+    let (by, edition) = (Instant::now() + ON_READ, &Edition::new());
+    let told = |place_id: String| async move {
+        let asked = async {
+            match places {
+                Some(places) => places.numbered(&place_id, edition).await,
+                None => Ok(None),
+            }
+        };
+        let found = match tokio::time::timeout_at(by, asked).await {
+            Ok(Ok(found)) => found,
+            Ok(Err(error)) => {
+                tracing::info!(
+                    error = format!("{error:#}"),
+                    "a parcel left out was not read"
+                );
+                None
+            }
+            Err(_) => None,
+        };
+        let (pnu, area_m2) = found.map_or((None, None), |(pnu, area)| (Some(pnu), area));
+        LeftOut {
+            place_id,
+            pnu,
+            area_m2,
+        }
+    };
+    stream::iter(ids)
+        .map(told)
+        .buffered(LEFT_OUT_AT_ONCE)
+        .collect()
+        .await
+}
+
 impl Places {
+    /// The number the parcel at `place_id` has today, with its area; none when no parcel stands there.
+    async fn numbered(
+        &self,
+        place_id: &str,
+        edition: &Edition,
+    ) -> anyhow::Result<Option<(String, Option<f64>)>> {
+        let place = self.today(place_id, edition).await?;
+        let Some(pnu) = place.as_ref().and_then(Place::number) else {
+            return Ok(None);
+        };
+        let url = format!("{}{pnu}", self.parcels);
+        let document = self.read::<ParcelDocument>(&url, edition).await?;
+        Ok(Some((
+            pnu,
+            document.and_then(|document| document.area_m2()),
+        )))
+    }
+
     /// The land of a listing that says `fields`.
     async fn land(&self, fields: &Fields, edition: &Edition) -> anyhow::Result<Land> {
         let mut land = Land {
@@ -451,18 +540,10 @@ impl Places {
         let text =
             |line: &Fields, name: &str| line.get(name).and_then(Value::as_str).map(str::to_owned);
         let builds = lines(fields, "spaces").next().is_some();
-        let left_out = fields
-            .get("excluded_place_ids")
-            .and_then(Value::as_array)
-            .filter(|_| builds);
-        let mut excluded = BTreeSet::new();
-        for id in left_out.into_iter().flatten().filter_map(Value::as_str) {
-            // A member's own words: nothing but a place's id goes into an address.
-            if PlaceId::parse(id).is_none() {
-                continue;
-            }
+        let mut left_out = BTreeSet::new();
+        for id in excluded(fields).filter(|_| builds) {
             let place = self.today(id, edition).await?;
-            excluded.insert(place.map_or_else(|| id.to_owned(), |place| place.id));
+            left_out.insert(place.map_or_else(|| id.to_owned(), |place| place.id));
         }
         for (at, parcel) in lines(fields, "parcels").enumerate() {
             let Some(place_id) = text(parcel, "place_id") else {
@@ -502,11 +583,11 @@ impl Places {
                     .land_area_unknown_reason
                     .is_none_or(|reason| reason == "lot_without_area");
                 for lot in site.lots {
-                    let left_out = lot
+                    let stays_out = lot
                         .place_id
                         .as_deref()
-                        .is_some_and(|place| excluded.contains(place));
-                    if lot.state == "live" && !left_out {
+                        .is_some_and(|place| left_out.contains(place));
+                    if lot.state == "live" && !stays_out {
                         land.pnus.insert(lot.pnu);
                     }
                 }
@@ -614,6 +695,7 @@ impl Places {
             _ => BTreeMap::new(),
         };
         let document = document.unwrap_or_default();
+        let area_m2 = document.area_m2();
         let zones: BTreeMap<String, Option<String>> = document
             .zonings
             .unwrap_or_default()
@@ -621,10 +703,6 @@ impl Places {
             .filter(|zoning| zoning.inclusion_code.as_deref() == Some("1"))
             .filter_map(|zoning| Some((zoning.zone_code?, zoning.zone_name)))
             .collect();
-        let area_m2 = [&document.characteristics, &document.forest_ledger]
-            .into_iter()
-            .flatten()
-            .find_map(|ledger| ledger.area_m2.filter(|area| *area > 0.0));
         Ok(Parcel {
             land_category_code: document
                 .characteristics

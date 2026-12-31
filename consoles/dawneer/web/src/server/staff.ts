@@ -67,6 +67,7 @@ function known(session: Session): SessionInfo {
     roles: [...rolesOf(session.claims)],
     csrf: session.csrf,
     gongzzang: settings().gongzzang,
+    photos: settings().photoOrigin,
     ends_in_seconds: Math.max(0, Math.floor((session.endsAt.getTime() - Date.now()) / 1000)),
   };
 }

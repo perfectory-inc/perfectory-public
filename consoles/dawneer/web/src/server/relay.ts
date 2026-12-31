@@ -12,6 +12,8 @@ const IDS: Record<string, string> = {
   mail: "[A-Za-z0-9-]{1,128}",
   // A message's place in its conversation.
   number: "[0-9]{1,10}",
+  // A terms version's, as the member contract's `terms_id` is written.
+  terms: "[a-z0-9][a-z0-9-]{0,62}",
 };
 
 const ROUTES = relayed.routes.map(({ method, api, path }) => ({

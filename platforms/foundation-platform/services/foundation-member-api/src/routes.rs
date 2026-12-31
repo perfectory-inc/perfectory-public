@@ -304,6 +304,10 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             routes!(consent::terms_versions),
         )
         .route(
+            public("지난 약관도 누구나 본다"),
+            routes!(consent::terms_version),
+        )
+        .route(
             public("가입 화면이 회원이 되기 전에 읽는다"),
             routes!(consent::action_terms),
         )
@@ -317,6 +321,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.terms.clone(),
             routes!(consent::drafts, consent::new_draft),
         )
+        .route(staff_doors.terms.clone(), routes!(consent::one_draft))
         .route(staff_doors.terms.clone(), routes!(consent::revise))
         .route(staff_doors.terms, routes!(consent::decide))
         .route(staff_doors.lookup.clone(), routes!(staff::lookup))

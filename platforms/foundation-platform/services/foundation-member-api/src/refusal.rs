@@ -50,6 +50,8 @@ pub enum Reason {
     TermsNotReady(&'static str),
     /// No such draft.
     NoSuchDraft,
+    /// No such published terms version.
+    NoSuchTerms,
     /// The member's claims were refused too often in the last day.
     TooManyFailures,
     /// Another claim of the member's is being answered.
@@ -308,6 +310,7 @@ impl Reason {
             Self::TermsConflict(why) => (CONFLICT, "terms_conflict", why),
             Self::TermsNotReady(why) => (INVALID, "terms_not_ready", why),
             Self::NoSuchDraft => (MISSING, "no_such_draft", "그런 초안이 없습니다."),
+            Self::NoSuchTerms => (MISSING, "no_such_terms", "그런 약관이 없습니다."),
             Self::TooManyFailures => (
                 TOO_MANY,
                 "too_many_failures",

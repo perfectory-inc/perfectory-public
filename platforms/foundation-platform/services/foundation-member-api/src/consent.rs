@@ -206,6 +206,11 @@ const DRAFT: &str = "jsonb_build_object('draft_id', r.draft_id, 'revision', r.re
      'written_by', r.written_by, 'written_at', r.recorded_at, 'decision', d.decision, 'decided_by', d.decided_by, \
      'decided_at', d.recorded_at)";
 
+/// What a version `b` says in a list: all but its wording, in the contract's `ConsentTermsRow` shape.
+fn row(b: &str) -> String {
+    format!("({b} - '{{body,recipients,refusal_right,refusal_consequence}}'::text[])")
+}
+
 /// `draft_id` as it now stands, in `tx`.
 async fn draft(tx: &mut PgConnection, draft_id: Uuid) -> sqlx::Result<Option<Value>> {
     sqlx::query_scalar(&format!(
@@ -254,18 +259,34 @@ impl Queries {
         .await
     }
 
-    /// Every published version, the latest effective first: the past ones, the current ones and those announced for
-    /// a later day.
+    /// Every published version without its wording (`ConsentTermsRow`), the latest effective first: the past ones, the
+    /// current ones and those announced for a later day.
     ///
     /// # Errors
     /// The store cannot be read.
     pub async fn terms_versions(&self, pool: &PgPool) -> sqlx::Result<Value> {
-        sqlx::query_scalar(
-            "SELECT COALESCE(jsonb_agg(t.body ORDER BY t.effective_from DESC, t.recorded_at DESC, t.terms_id), '[]'::jsonb) \
+        sqlx::query_scalar(&format!(
+            "SELECT COALESCE(jsonb_agg({} ORDER BY t.effective_from DESC, t.recorded_at DESC, t.terms_id), '[]'::jsonb) \
              FROM member.consent_terms t",
-        )
+            row("t.body")
+        ))
         .fetch_one(pool)
         .await
+    }
+
+    /// The published version `terms_id`, or `None` for no such one.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn terms_version(
+        &self,
+        pool: &PgPool,
+        terms_id: &str,
+    ) -> sqlx::Result<Option<Value>> {
+        sqlx::query_scalar("SELECT body FROM member.consent_terms WHERE terms_id = $1")
+            .bind(terms_id)
+            .fetch_optional(pool)
+            .await
     }
 
     /// `action`'s current versions (`ConsentAction` but `identity_ready`), or `None` for no such action. With `member_id`, only those the
@@ -382,13 +403,22 @@ impl Queries {
         Ok(Consented::Recorded(consent))
     }
 
-    /// Every draft as it now stands, the latest written first: open ones, approved ones and withdrawn ones.
+    /// The draft `draft_id` as it now stands, or `None` for no such one.
+    ///
+    /// # Errors
+    /// The store cannot be read.
+    pub async fn terms_draft(&self, pool: &PgPool, draft_id: Uuid) -> sqlx::Result<Option<Value>> {
+        draft(&mut *pool.acquire().await?, draft_id).await
+    }
+
+    /// Every draft as it now stands, without its wording (`TermsDraftRow`), the latest written first: open ones,
+    /// approved ones and withdrawn ones.
     ///
     /// # Errors
     /// The store cannot be read.
     pub async fn terms_drafts(&self, pool: &PgPool) -> sqlx::Result<Value> {
         sqlx::query_scalar(&format!(
-            "SELECT COALESCE(jsonb_agg({DRAFT} || jsonb_build_object('members', \
+            "SELECT COALESCE(jsonb_agg({DRAFT} || jsonb_build_object('version', {}, 'members', \
                  (SELECT count(*) FROM member.member_current m WHERE m.left_at IS NULL \
                   AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id)), \
                  'deal_requests', \
@@ -400,7 +430,8 @@ impl Queries {
                        AND member.gives_no_more(draft.given, a.line) \
                       WHERE draft.given->>'recipient_id' = b.recipient_id))) \
                  ORDER BY r.recorded_at DESC, r.draft_id), '[]'::jsonb) \
-             FROM member.consent_terms_draft_current r LEFT JOIN member.consent_terms_decision d USING (draft_id)"
+             FROM member.consent_terms_draft_current r LEFT JOIN member.consent_terms_decision d USING (draft_id)",
+            row("r.body")
         ))
         .fetch_one(pool)
         .await
@@ -628,17 +659,33 @@ pub async fn current_terms(State(state): State<AppState>) -> Answer {
     Ok(Json(state.queries.current_terms(&state.pool).await?))
 }
 
-/// 낸 판 전부, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판.
+/// 낸 판 전부의 제목, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판. 글은 `consentTermsVersion` 이 답한다.
 #[utoipa::path(
     get,
     path = "/v1/terms/versions",
     operation_id = "consentTermsVersions",
     responses(
-        (status = 200, description = "낸 판들.", body = [contract::ConsentTerms]),
+        (status = 200, description = "낸 판들.", body = [contract::ConsentTermsRow]),
     )
 )]
 pub async fn terms_versions(State(state): State<AppState>) -> Answer {
     Ok(Json(state.queries.terms_versions(&state.pool).await?))
+}
+
+/// 낸 판 하나의 전문. 한 번 낸 판은 바뀌지 않는다.
+#[utoipa::path(
+    get,
+    path = "/v1/terms/versions/{terms_id}",
+    operation_id = "consentTermsVersion",
+    params(("terms_id" = String, Path, pattern = "^[a-z0-9][a-z0-9-]{0,62}$")),
+    responses(
+        (status = 200, description = "그 판.", body = contract::ConsentTerms),
+        (status = 404, description = "그런 판을 낸 적이 없다."),
+    )
+)]
+pub async fn terms_version(State(state): State<AppState>, Path(terms_id): Path<String>) -> Answer {
+    let version = state.queries.terms_version(&state.pool, &terms_id).await?;
+    Ok(Json(version.ok_or(Reason::NoSuchTerms)?))
 }
 
 /// What a screen reads before an action: its `terms`, and whether an identity can be verified now.
@@ -738,17 +785,32 @@ pub async fn consent(
     }
 }
 
-/// 직원: 약관 초안마다 마지막 개정과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다.
+/// 직원: 약관 초안마다 마지막 개정의 제목과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다. 글은 `termsDraft` 가 답한다.
 #[utoipa::path(
     get,
     path = "/v1/staff/terms",
     operation_id = "termsDrafts",
     responses(
-        (status = 200, description = "초안들, 마지막에 쓴 것부터.", body = [contract::TermsDraft]),
+        (status = 200, description = "초안들, 마지막에 쓴 것부터.", body = [contract::TermsDraftRow]),
     )
 )]
 pub async fn drafts(State(state): State<AppState>) -> Answer {
     Ok(Json(state.queries.terms_drafts(&state.pool).await?))
+}
+
+/// 직원: 약관 초안 하나의 마지막 개정, 글까지.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/terms/{draft_id}",
+    operation_id = "termsDraft",
+    responses(
+        (status = 200, description = "그 초안.", body = contract::TermsDraft),
+        (status = 404, description = "그런 초안이 없다."),
+    )
+)]
+pub async fn one_draft(State(state): State<AppState>, Path(draft_id): Path<Uuid>) -> Answer {
+    let draft = state.queries.terms_draft(&state.pool, draft_id).await?;
+    Ok(Json(draft.ok_or(Reason::NoSuchDraft)?))
 }
 
 /// 직원: 새 약관 초안(개정 1). 판은 승인되기 전까지 회원에게 보이지 않는다.

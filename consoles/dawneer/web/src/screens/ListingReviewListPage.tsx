@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
-import { listingRefusal, listingTitle, scopeText, whereText } from "../lib/listingReview";
+import { listingRefusal, listingTitle, placeText, scopeText } from "../lib/listingReview";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 
@@ -46,7 +46,7 @@ export function ListingReviewListPage({ client }: { client: DawneerClient }) {
                 ),
               },
               { title: "내놓는 것", nowrap: true, cell: ({ listing }) => scopeText(listing) },
-              { title: "주소", nowrap: true, cell: whereText },
+              { title: "주소", nowrap: true, cell: placeText },
               { title: "낸 때", nowrap: true, cell: ({ listing }) => formatTime(listing.updated_at) },
             ]}
           />
