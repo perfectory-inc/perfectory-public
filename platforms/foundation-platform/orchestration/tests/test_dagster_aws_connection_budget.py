@@ -13,7 +13,7 @@ from test_dagster_aws_run_queue import aws_concurrency
 
 def client_most(platform):
     """{client: its most connections}: its pool times its most tasks, a number or the contract path of its autoscaling
-    max_tasks (database.connection_budget)."""
+    max_tasks (database.connection_budget); or, of a client that is a service's folder's, that file's own two."""
     def tasks(value):
         if isinstance(value, int):
             return value
@@ -21,8 +21,12 @@ def client_most(platform):
         for key in value.split("."):
             node = node[key]
         return node
-    return {name: client["per_task"] * tasks(client["tasks"])
-            for name, client in platform["database"]["connection_budget"]["clients"].items()}
+    def most(client):
+        if isinstance(client, str):
+            service = json.loads((PLATFORM / client).read_text(encoding="utf-8"))
+            return service["database"]["connections"] * service["scaling"]["max_tasks"]
+        return client["per_task"] * tasks(client["tasks"])
+    return {name: most(client) for name, client in platform["database"]["connection_budget"]["clients"].items()}
 
 
 @unittest.skipIf(dagster is None, "Dagster is not installed here")
@@ -82,18 +86,19 @@ class EveryLoginInOneBudget(unittest.TestCase):
         # The services whose pool their task sets read the budget itself.
         for name, variable, stack in (("zitadel", "ZITADEL_DATABASE_POSTGRES_MAXOPENCONNS", "identity.tf"),
                                       ("staff_foundation_api", "FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS", "staff.tf"),
-                                      ("gongzzang_web", "DB_POOL_MAX", "gongzzang.tf"),
-                                      ("listing_api", "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", "listing-api.tf")):
+                                      ("gongzzang_web", "DB_POOL_MAX", "gongzzang.tf")):
             self.assertIn(f'{{ name = "{variable}", value = tostring(local.contract.database.connection_budget.clients.'
                           f'{name}.per_task) }}', (PLATFORM / "infra" / "aws" / stack).read_text(encoding="utf-8"), name)
+        # A service made of the module has the pool its folder says, which its budget reads.
+        self.assertIn('_CONNECTIONS" = tostring(var.service.database.connections)',
+                      (PLATFORM / "infra" / "service" / "main.tf").read_text(encoding="utf-8"))
         # A client counted at one task runs as one: no autoscaling entry gives it more.
         platform = load()[1].contract()
         for name in ("member_api", "staff"):
             self.assertNotIn("scaling", platform[name].get("service", {}), name)
         # A client that scales is counted at its scaling's most.
         clients = platform["database"]["connection_budget"]["clients"]
-        for name, block in (("gongzzang_web", "gongzzang_app"), ("listing_api", "listing_api")):
-            self.assertEqual(clients[name]["tasks"], f"{block}.service.scaling.max_tasks", name)
+        self.assertEqual(clients["gongzzang_web"]["tasks"], "gongzzang_app.service.scaling.max_tasks")
 
 
 if __name__ == "__main__":

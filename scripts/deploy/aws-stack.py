@@ -290,6 +290,8 @@ def recorded_source(stack_dir: pathlib.Path, env: dict, inputs: pathlib.Path) ->
 
 # A local that is a path under the stack (`x = "${path.module}/..."`), written out where it is used.
 PATH_LOCAL = re.compile(r'^\s*(\w+)\s*=\s*"\$\{path\.module\}/([^"$]*)"\s*$', re.MULTILINE)
+# A module of ours beside the stack (`source = "../<it>"`), which counts whole as the stack's own directory does.
+SHARED_MODULE = re.compile(r'^\s*source\s*=\s*"(\.\./[^"]+)"', re.MULTILINE)
 MODULE_PATH = re.compile(r'"\$\{path\.module\}/([^"]*)"')
 # A local holding the platform contract, whose top-level keys the stack reads (`local.<it>.<key>`).
 CONTRACT_LOCAL = re.compile(r'^\s*(\w+)\s*=\s*jsondecode\(file\("\$\{path\.module\}/[^"]*/aws-platform\.contract\.json"\)\)',
@@ -304,12 +306,14 @@ def posix(path: pathlib.Path | str) -> str:
 def stack_reads(c: dict, name: str, stack: dict) -> tuple[set[str], set[str] | None, set[str]]:
     """What stack `name`'s plan reads, besides its variables: (repository paths, globs among them; the platform
     contract's top-level keys it reads, None for all of it; the paths its .tf files build at plan time and leave its
-    directory with no declaration in ci.stack_inputs.dynamic, which a test holds empty). Its directory counts whole."""
+    directory with no declaration in ci.stack_inputs.dynamic, which a test holds empty). Its directory counts whole, and
+    each module of ours it calls."""
     declared = c["ci"]["stack_inputs"]["dynamic"].get(name, {})
     base = PLATFORM / stack["dir"]
-    paths, keys, undeclared = {posix(base), *c["ci"]["stack_inputs"]["shared"]}, set(), set()
+    modules = {posix(base / source) for tf in base.glob("*.tf") for source in SHARED_MODULE.findall(tf.read_text(encoding="utf-8"))}
+    paths, keys, undeclared = {posix(base), *modules, *c["ci"]["stack_inputs"]["shared"]}, set(), set()
     by_directory: dict[pathlib.Path, list[str]] = {}
-    for tf in (ROOT / each for each in files_under(posix(base), ROOT) if each.endswith(".tf")):
+    for tf in (ROOT / each for top in (posix(base), *sorted(modules)) for each in files_under(top, ROOT) if each.endswith(".tf")):
         by_directory.setdefault(tf.parent, []).append(tf.read_text(encoding="utf-8"))
     for directory, texts in by_directory.items():
         path_locals = {local: value for text in texts for local, value in PATH_LOCAL.findall(text)}
@@ -537,6 +541,25 @@ def variables(c: dict, stack: dict, commit: str | None) -> dict[str, object]:
 # --- the plan's names ----------------------------------------------------------------------------------
 
 
+def container_parts(before: object, after: object) -> list[str]:
+    """The parts of a task definition's containers that differ, by name and never by value (`api.image`,
+    `api.environment.PORT`): a release makes every task again for its new image, and nothing else may hide beside it."""
+    def parts(definitions: object) -> dict[str, object]:
+        found = {}
+        for container in json.loads(definitions):
+            for key, value in container.items():
+                if isinstance(value, list) and all(isinstance(each, dict) and "name" in each for each in value):
+                    found |= {f"{container['name']}.{key}.{each['name']}": each for each in value}
+                elif value not in (None, 0, "", {}):  # what ECS answers for a part no one wrote
+                    found[f"{container['name']}.{key}"] = value
+        return found
+    try:
+        held, wanted = parts(before), parts(after)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return []  # known only at the apply
+    return sorted(part for part in held.keys() | wanted.keys() if held.get(part) != wanted.get(part))
+
+
 def changes(plan: dict) -> list[dict]:
     """Each resource the plan changes: its address, actions and the names (never the values) of what changes."""
     found = []
@@ -552,6 +575,8 @@ def changes(plan: dict) -> list[dict]:
             attributes = sorted(key for key in set(before) | set(after) | set(unknown)
                                 if before.get(key) != after.get(key) or unknown.get(key) is True)
         forcing = sorted({str(path[0]) for path in change["change"].get("replace_paths", []) if path})
+        if "container_definitions" in forcing:
+            forcing += container_parts(before.get("container_definitions"), after.get("container_definitions"))
         found.append({"address": change["address"], "actions": actions, "attributes": attributes, "forces_replacement": forcing})
     return found
 
@@ -1192,10 +1217,12 @@ def plan_every_stack(sso_empty: bool = False, scoped: bool = False) -> tuple[str
 
 def task_roots() -> list[str]:
     """The OpenTofu roots no stack names: applied inside a task (infra/identity-zitadel, by the identity config task).
-    No plan ever reads them, so their validation and tests run on every event."""
-    named = {stack["dir"] for stack in stacks(contract()).values()}
-    found = sorted({str(path.parent.relative_to(PLATFORM)).replace("\\", "/") for path in (PLATFORM / "infra").glob("*/*.tf")})
-    return [directory for directory in found if directory not in named]
+    No plan ever reads them, so their validation and tests run on every event. A module of ours is no root: it is
+    validated in each stack that calls it, with that stack's providers."""
+    named = {posix(PLATFORM / stack["dir"]) for stack in stacks(contract()).values()}
+    files = sorted((PLATFORM / "infra").glob("*/*.tf"))
+    named |= {posix(path.parent / source) for path in files for source in SHARED_MODULE.findall(path.read_text(encoding="utf-8"))}
+    return sorted({path.parent.relative_to(PLATFORM).as_posix() for path in files if posix(path.parent) not in named})
 
 
 def validate_every_stack(edge_only: bool = False) -> bool:

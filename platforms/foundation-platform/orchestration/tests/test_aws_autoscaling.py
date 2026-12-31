@@ -14,15 +14,18 @@ step never grows a task to absorb traffic the count should take.
 - the account's Compute Optimizer enrollment is the contract's.
 """
 
+import json
 import unittest
 
 import aws_stack
 from aws_stack import body, references
 
 CONTRACT = aws_stack.contract()
+LISTING = json.loads((aws_stack.PLATFORM / "services" / "foundation-listing-api" / "service.json").read_text(encoding="utf-8"))
 SCALED = {process["name"]: process["scaling"] for process in CONTRACT["dagster"]["services"].values() if "scaling" in process}
-for block in ("identity", "gongzzang_app", "data_api", "listing_api"):
+for block in ("identity", "gongzzang_app", "data_api"):
     SCALED[CONTRACT[block]["service"]["name"]] = CONTRACT[block]["service"]["scaling"]
+SCALED[f"{CONTRACT['tags']['project']}-listing-api"] = LISTING["scaling"]
 
 
 class CountFollowsTheLoad(unittest.TestCase):

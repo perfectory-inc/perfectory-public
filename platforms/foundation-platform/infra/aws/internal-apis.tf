@@ -3,13 +3,13 @@
 # routes are the public document's; every route keeps its own door, whichever way it is asked.
 
 locals {
-  internal_apis = { for api in ["data_api", "listing_api", "member_api"] : api => merge(local.contract[api].internal, { port = local.contract[api].service.api_port }) }
+  internal_apis = { for api, port in { data_api = local.data_api_service.api_port, listing_api = local.listing_api_service.port, member_api = local.member_api_service.api_port } : api => merge(local.contract[api].internal, { port = port }) }
   internal_urls = { for api, internal in local.internal_apis : api => "http://${internal.name}.${local.dagster.namespace}:${internal.port}" }
   # Each task by its own group; a caller without one here fails the plan, so no group is opened by hand.
   internal_groups = {
     data_api      = aws_security_group.data_api.id
     gongzzang_app = aws_security_group.gongzzang.id
-    listing_api   = aws_security_group.listing_api.id
+    listing_api   = module.listing_api.security_group
     member_api    = aws_security_group.member_api.id
     # A Dagster run's, which is no service: collect.serving_edition_lane asks every data API task for its next edition.
     runs = data.aws_security_group.tasks.id

@@ -40,7 +40,7 @@ class Unknown(Exception):
 
 @functools.cache
 def stack(name: str) -> dict:
-    return aws_stack.files_of(sorted((INFRA / name).glob("*.tf")))
+    return aws_stack.whole(INFRA / name)
 
 
 def _walk(value, path: str, env: dict):

@@ -356,7 +356,7 @@ resource "terraform_data" "gongzzang_migrate" {
 resource "terraform_data" "gongzzang_sign_in_proof" {
   count = length(aws_ecs_service.gongzzang)
   triggers_replace = [
-    aws_ecs_service.gongzzang[0].task_definition, aws_ecs_service.listing_api.task_definition,
+    aws_ecs_service.gongzzang[0].task_definition, module.listing_api.service.task_definition,
     aws_ecs_service.member_api.task_definition, aws_ecs_service.identity.task_definition, terraform_data.identity_config.id,
   ]
   provisioner "local-exec" {

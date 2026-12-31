@@ -298,11 +298,15 @@ class IdentityOnAws(unittest.TestCase):
                               and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"])
             self.assertEqual(json.dumps(body(f"aws_ecs_service.{api}")["service_registries"]).replace('\\"', '"'),
                              f'[{{"registry_arn": "${{aws_service_discovery_service.internal["{api}"].arn}}"}}]')
-            self.assertIn(f"0.0.0.0:${{local.{api}_service.api_port}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
+            port = "port" if api == "listing_api" else "api_port"  # a service's own folder says it without the prefix
+            self.assertIn(f"0.0.0.0:${{local.{api}_service.{port}}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
         # Each caller asks by the private name, never through the public edge, which counts a task as one visitor.
         for caller, task in (("gongzzang_app", "gongzzang"), ("listing_api", "listing_api")):
             definitions = body(f"aws_ecs_task_definition.{task}")["container_definitions"]
             asked = {api for api in ("data_api", "listing_api", "member_api") if re.search(rf'local\.internal_urls\[\\*"{api}', definitions)}
+            if "local.listing_api_service.calls" in definitions:
+                folder = aws_stack.PLATFORM / "services" / "foundation-listing-api" / "service.json"
+                asked = {called.replace("-", "_") for called in json.loads(folder.read_text(encoding="utf-8"))["calls"]}
             self.assertEqual(asked, {api for api in ("data_api", "listing_api", "member_api") if api in calls[caller]})
             self.assertNotIn("api_edge.hostname", definitions)
 
@@ -339,8 +343,8 @@ class IdentityOnAws(unittest.TestCase):
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         self.assertIn("for name, role in local.member_callers : name => role.arn", api)
         self.assertIn("data.aws_iam_outbound_web_identity_federation.account.issuer_identifier", api)
-        for name in ("gongzzang", "listing_api"):
-            self.assertEqual(body(f"aws_ecs_task_definition.{name}")["task_role_arn"], f"${{aws_iam_role.{name}.arn}}")
+        for name, role in (("gongzzang", "gongzzang"), ("listing_api", "listing_api_task")):
+            self.assertEqual(body(f"aws_ecs_task_definition.{name}")["task_role_arn"], f"${{aws_iam_role.{role}.arn}}")
 
     def test_the_listing_api_s_old_secret_is_the_two_s_alone(self) -> None:
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
@@ -473,7 +477,8 @@ class IdentityOnAws(unittest.TestCase):
         checks, web, login = contract["ecs"]["health_checks"], contract["gongzzang_app"]["service"], contract["identity"]["service"]
         self.assertIn(f"/127.0.0.1/{web['web_port']} ", checks["gongzzang-web"][-1])
         self.assertIn(f"/127.0.0.1/{contract['staff']['service']['console_port']} ", checks["console"][-1])
-        self.assertIn(f"/127.0.0.1/{contract['listing_api']['service']['api_port']} ", checks["listing-api"][-1])
+        listing = json.loads((aws_stack.PLATFORM / "services" / "foundation-listing-api" / "service.json").read_text(encoding="utf-8"))
+        self.assertIn(f"/127.0.0.1/{listing['port']} ", checks["listing-api"][-1])
         self.assertEqual(f"http://localhost:{login['login_port']}{login['login_path']}/healthy", checks["login"][-1])
 
     def test_a_copy_takes_traffic_only_after_its_own_sign_in_walked(self) -> None:
