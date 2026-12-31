@@ -384,7 +384,6 @@ pub async fn ask_again(
             actor: Some(Actor::System),
             member: None,
             written_as: "system",
-            reason: None,
             beside: None,
         };
         commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;

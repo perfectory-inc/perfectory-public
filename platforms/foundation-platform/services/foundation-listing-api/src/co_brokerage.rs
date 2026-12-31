@@ -93,7 +93,6 @@ async fn share(
         actor: Some(Actor::Member(&caller.subject)),
         member: Some(caller.member_id),
         written_as,
-        reason: None,
         beside: Some(&beside),
     };
     commit_in(tx, &state.contract, Some(listing), &next, None, &write).await?;
