@@ -17,14 +17,20 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - run: lscpu | grep "Model name"; cargo build --release --manifest-path measure/floor/Cargo.toml 2>&1 | tail -40
+      - run: lscpu | grep "Model name"; cargo build --release --manifest-path measure/floor/Cargo.toml
+      - run: bash measure/data-api/edge.sh "$RUNNER_TEMP/edge"
       - run: python3 -m pip install --quiet --break-system-packages duckdb==2.0.0 pyarrow==27.0.0
       - run: python3 measure/data-api/nation.py "$RUNNER_TEMP/nation" 1.0
       - run: python3 measure/floor/asks.py "$RUNNER_TEMP/nation" "$RUNNER_TEMP/asks.json"
       - run: |
-          for shape in "1024 lz4" "1024 none" "4096 lz4" "256 lz4" "1024 zstd"; do
-            echo "== rows a block and codec: $shape"
+          for shape in "arrow 1024 lz4" "parquet 1024 zstd" "parquet 1024 lz4" "parquet 256 zstd" "arrow 1024 zstd"; do
+            echo "== format, rows a block and codec: $shape"
             python3 measure/floor/blocks.py "$RUNNER_TEMP/nation" "$RUNNER_TEMP/blocks" $shape
-            measure/floor/target/release/floor "$RUNNER_TEMP/blocks" "$RUNNER_TEMP/asks.json" 4000
+            measure/floor/target/release/floor "$RUNNER_TEMP/blocks" "$RUNNER_TEMP/asks.json" 4000 "${shape%% *}"
+            if [ "$shape" = "parquet 1024 zstd" ]; then
+              ln "$RUNNER_TEMP/blocks/whole.parquet" "$RUNNER_TEMP/edge/work/whole.parquet"
+              measure/floor/target/release/remote bench-work whole.parquet "$(stat -c %s "$RUNNER_TEMP/blocks/whole.parquet")" 2000
+              rm -f "$RUNNER_TEMP/edge/work/whole.parquet"
+            fi
             rm -r "$RUNNER_TEMP/blocks"
           done

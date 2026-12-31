@@ -9,9 +9,13 @@ publish = false
 
 [dependencies]
 arrow = { version = "60", default-features = false, features = ["ipc", "ipc_compression"] }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
+bytes = "1"
 libc = "0.2"
+parquet = { version = "60", default-features = false, features = ["arrow", "lz4", "zstd"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
 
 [profile.release]
 debug = 1
