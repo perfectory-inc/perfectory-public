@@ -605,12 +605,12 @@ export interface components {
             decided_at: string;
             /** @description 결정한 직원의 로그인 번호. */
             decided_by: string;
-            /** @description 결정(매물 계약의 `x-listing.report.decisions`). */
-            decision: string;
+            /** @description 결정. */
+            decision: components["schemas"]["ReportDecision"];
             /** @description 직원끼리의 메모. */
             note: string | null;
             /** @description 올리기를 막으며 직원이 고른, 회원에게 보이는 까닭의 코드. 막지 않았거나 직원이 고르기 전의 결정이면 null. */
-            reasons: string[] | null;
+            reasons: components["schemas"]["ReportReason"][] | null;
             /**
              * Format: date-time
              * @description 올리기를 막은 끝 날. 막았을 때만.
@@ -643,15 +643,11 @@ export interface components {
         } | {
             /** @enum {string} */
             action: "decide_report";
-            /**
-             * Format: int64
-             * @description 올리기를 막는 날수. 막는 결정에만.
-             */
-            days?: number | null;
-            /** @description 결정(매물 계약의 `x-listing.report.decisions`). */
-            decision: string;
-            /** @description 회원에게 보이는 까닭의 코드(매물 계약의 `x-listing.report.reasons`). 막는 결정에만, 하나 이상. 신고한 사람이 고른 것이 아니라 직원이 확인한 것을 적는다. */
-            reasons?: string[];
+            days?: null | components["schemas"]["RestrictDays"];
+            /** @description 결정. */
+            decision: components["schemas"]["ReportDecision"];
+            /** @description 회원에게 보이는 까닭. 막는 결정에만, 하나 이상. 신고한 사람이 고른 것이 아니라 직원이 확인한 것을 적는다. */
+            reasons?: components["schemas"]["ReportReason"][];
             /**
              * Format: uuid
              * @description 신고.
@@ -1090,6 +1086,47 @@ export interface components {
             /** @description 회사째 넘긴다. 매매만. */
             whole_company?: boolean;
         } & (unknown & unknown & unknown & unknown & unknown);
+        /**
+         * ListingQueryables
+         * @description 매물의 목록·개수·지도가 `filter` 로 거르는 매물의 칸.
+         */
+        ListingQueryables: {
+            /**
+             * 매물 분류
+             * @description 매물 분류. 새 매물에는 꼭 있다.
+             */
+            category?: "factory" | "warehouse" | "land";
+            /**
+             * 거래 종류
+             * @description 거래 종류: sale 은 매매가, lease 는 보증금과 월세.
+             */
+            deal_type?: "sale" | "lease";
+            /**
+             * 보증금
+             * @description 보증금 (원).
+             */
+            deposit_krw?: number;
+            /** @description 맨 앞 필지의 점을 경계 안에 둔 산업단지. 구역으로 나눠 그린 단지면 그 구역의 번호이니, 단지 전체를 찾으려면 단지 목록의 part_complex_ids 를 함께 묻는다. */
+            enclosing_complex_id?: string;
+            /** @description 건물 면적 (㎡): 통째로 내놓은 건물은 대장의 연면적, 호실은 대장의 전용면적, 대장이 나누지 않은 일부는 적은 넓이의 합. 하나라도 모르면 없다. */
+            floor_area_m2?: number;
+            /** @description 형태: 건물을 통째로 내놓나(whole_building), 호실이나 건물 일부인가(unit_or_part). 내놓은 줄에서 셈한다. 건물을 적지 않은 매물에는 없다. */
+            form?: "whole_building" | "unit_or_part";
+            /**
+             * 월세
+             * @description 월세 (원).
+             */
+            monthly_rent_krw?: number;
+            /** @description 가격 협의 가능. */
+            price_negotiable?: boolean;
+            /**
+             * 매매가
+             * @description 매매가 (원).
+             */
+            sale_price_krw?: number;
+            /** @description 직거래인가 중개인가. 올린 조직의 갈래가 정한다. */
+            transaction_method?: "direct" | "brokerage";
+        };
         /** @description 매물이 지금 어디까지 왔나. */
         ListingState: {
             /**
@@ -1216,18 +1253,18 @@ export interface components {
         NewReport: {
             /** @description 덧붙이는 말. 직원만 본다. */
             memo?: string | null;
-            /** @description 까닭의 코드(매물 계약의 `x-listing.report.reasons`). */
-            reason: string;
+            /** @description 까닭. */
+            reason: components["schemas"]["ReportReason"];
         };
         /** @description 올릴 사진 파일. */
         NewUpload: {
-            /** @description 파일 형식 (매물 계약의 `x-listing.photo_upload.media_types`). */
-            media_type: string;
+            /** @description 파일의 형식. */
+            media_type: components["schemas"]["PhotoType"];
             /** @description 파일 바이트의 SHA-256 (소문자 hex). */
             sha256: string;
             /**
              * Format: int64
-             * @description 파일의 바이트 수. 매물 계약의 `x-listing.photo_upload.max_bytes` 까지.
+             * @description 파일의 바이트 수.
              */
             size_bytes: number;
         };
@@ -1327,8 +1364,8 @@ export interface components {
                  * @description 그때 매물을 담당하던 회원.
                  */
                 owner_member_id: string | null;
-                /** @description 까닭의 코드(매물 계약의 `x-listing.report.reasons`). */
-                reason: string;
+                /** @description 까닭. */
+                reason: components["schemas"]["ReportReason"];
                 /**
                  * Format: uuid
                  * @description 신고.
@@ -1412,6 +1449,11 @@ export interface components {
             /** @description 사진의 키. 매물의 `photos` 에 적는다. */
             key: string;
         };
+        /**
+         * @description 사진 파일의 형식.
+         * @enum {string}
+         */
+        PhotoType: "image/jpeg" | "image/png" | "image/webp";
         /** @description 사진 한 장을 올릴 곳. */
         PhotoUpload: {
             /**
@@ -1473,8 +1515,7 @@ export interface components {
              * @description 내린 때.
              */
             removed_at: string;
-            /** @description 신고의 까닭 코드(매물 계약의 `x-listing.report.reasons`). 신고한 사람과 신고에 덧붙인 말은 싣지 않는다. */
-            report_reason: string | null;
+            report_reason: null | components["schemas"]["ReportReason"];
         };
         /** @description 직원이 매물을 내린 일을 직원이 보는 대로. */
         RemovalRecord: {
@@ -1491,8 +1532,7 @@ export interface components {
             removed_at: string;
             /** @description 내린 직원의 로그인 번호. */
             removed_by: string | null;
-            /** @description 신고의 까닭 코드(매물 계약의 `x-listing.report.reasons`). */
-            report_reason: string | null;
+            report_reason: null | components["schemas"]["ReportReason"];
             undone: null | components["schemas"]["TakenBack"];
         };
         /** @description 매물의 신고 하나. */
@@ -1520,8 +1560,8 @@ export interface components {
              * @description 그때 매물을 담당하던 회원.
              */
             owner_member_id: string | null;
-            /** @description 까닭의 코드(매물 계약의 `x-listing.report.reasons`). */
-            reason: string;
+            /** @description 까닭. */
+            reason: components["schemas"]["ReportReason"];
             /**
              * Format: uuid
              * @description 신고.
@@ -1543,6 +1583,15 @@ export interface components {
              */
             reports_of_listing: number;
         };
+        /** @description 신고에 내리는 결정. */
+        ReportDecision: "dismiss" | "take_down" | "warn" | "restrict";
+        /** @description 매물을 신고하는 까닭. */
+        ReportReason: "fake_listing" | "already_traded" | "wrong_price" | "wrong_location" | "wrong_details" | "wrong_lister" | "disguised_broker" | "inappropriate_content" | "other";
+        /**
+         * @description 올리기를 막는 날수.
+         * @enum {integer}
+         */
+        RestrictDays: 7 | 30 | 90;
         /** @description 신고 결정으로 올리기를 막은 일. */
         Restriction: {
             /**
@@ -1717,7 +1766,7 @@ export interface operations {
                  *     필지에 있다.
                  */
                 pnu?: string;
-                /** @description CQL2-JSON. 매물의 칸(계약의 `x-listing.filter`)과 땅의 칸(필터 목록의 `places`)을 쓴다. */
+                /** @description CQL2-JSON. 매물의 칸은 이 글의 `ListingQueryables`, 땅의 칸은 자료 API 의 `GET /v1/queryables` 에 있다. */
                 filter?: string;
                 /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
                 page_size?: number;

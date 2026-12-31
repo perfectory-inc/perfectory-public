@@ -1,7 +1,7 @@
 import catalog from "./listing-filters.json";
 
 /**
- * One listing filter as declared_definitions.py writes it: a listing contract property with `x-listing.filter`, or a
+ * One listing filter as declared_definitions.py writes it: a field of the listing API's `ListingQueryables`, or a
  * place attribute of the filter catalog (`prefix`: a code prefix). `slider.stops`: the amounts its handles stop at.
  */
 export type ListingFilterSpec = {
@@ -12,7 +12,7 @@ export type ListingFilterSpec = {
   slider?: { stops?: readonly number[] };
 };
 
-/** The listing filters, in the contract's order: the ones the platform's list takes in a CQL2 filter. */
+/** The listing filters: the ones the platform's list takes in a CQL2 filter. */
 export const LISTING_FILTERS = catalog.filters as readonly ListingFilterSpec[];
 
 /** The amounts a range filter's slider stops at. */

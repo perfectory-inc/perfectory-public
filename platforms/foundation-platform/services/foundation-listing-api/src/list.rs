@@ -136,7 +136,7 @@ pub(crate) struct Asked {
     /// 필지에 있다.
     #[param(pattern = "^[0-9]{19}$")]
     pnu: Option<String>,
-    /// CQL2-JSON. 매물의 칸(계약의 `x-listing.filter`)과 땅의 칸(필터 목록의 `places`)을 쓴다.
+    /// CQL2-JSON. 매물의 칸은 이 글의 `ListingQueryables`, 땅의 칸은 자료 API 의 `GET /v1/queryables` 에 있다.
     filter: Option<String>,
 }
 

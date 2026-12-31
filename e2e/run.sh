@@ -210,9 +210,9 @@ MEMBER_LOGIN="$(contract .identity.synthetic_members.load.username_prefix)1"; ex
 at() { curl --silent --show-error --fail --cacert "$RUN/ca.pem" --resolve "$1:443:127.0.0.1" --max-time 10 "${@:3}" "https://$1$2"; }
 subject="$(at "$ISSUER_HOST" /v2/users --header "Authorization: Bearer $TF_VAR_admin_token" --json \
   "{\"queries\":[{\"userNameQuery\":{\"userName\":\"$MEMBER_LOGIN\"}}]}" | jq -er '.result | if length == 1 then .[0].userId else error end')"
-uploads() { jq -er ".[\"x-listing\"].photo_upload.$1" "$platform/config/listing.contract.json"; }
-PHOTO_MAX_BYTES="$(uploads max_bytes)"
-PHOTOS_A_DAY="$(uploads per_member_per_day)"
+listing_api() { jq -er "$1" "$platform/generated/openapi/listing.v1.json"; }
+PHOTO_MAX_BYTES="$(listing_api .components.schemas.NewUpload.properties.size_bytes.maximum)"
+PHOTOS_A_DAY="$(listing_api '.paths["/v1/listings/photos"].post["x-per-member-per-day"]')"
 export PHOTO_MAX_BYTES PHOTOS_A_DAY
 sql "$DB_ADMIN" foundation --set subject="$subject" --set photos_a_day="$PHOTOS_A_DAY" <"$here/seed.sql"
 compose up --detach --wait login {identity-api,foundation-api,console}{,-2} member-api listing-api gongzzang-web launcher

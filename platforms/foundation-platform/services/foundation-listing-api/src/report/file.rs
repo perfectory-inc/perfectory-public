@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     audit::{audit_object, Actor},
     listing::{store, view},
+    openapi,
     refusal::Reason,
     Answer, AppState,
 };
@@ -18,10 +19,10 @@ use crate::{
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NewReport {
-    /// 까닭의 코드(매물 계약의 `x-listing.report.reasons`).
+    /// 까닭.
+    #[schema(value_type = openapi::ReportReason)]
     reason: String,
     /// 덧붙이는 말. 직원만 본다.
-    #[schema(max_length = 1000)]
     memo: Option<String>,
 }
 

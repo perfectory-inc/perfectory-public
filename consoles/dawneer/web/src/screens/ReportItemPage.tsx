@@ -17,7 +17,9 @@ import {
   REPORT_REASONS,
   reasonText,
   type ReportDecision,
+  type ReportReason,
   RESTRICT_DAYS,
+  type RestrictDays,
   restrictsUntil,
   staffOnly,
   toldLister,
@@ -58,7 +60,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
   const view = useQuery({ queryKey: ["listing-case", listingId], queryFn: () => client.staffListingCase(listingId) });
   const [days, setDays] = useState(RESTRICT_DAYS[0] ?? 7);
   // What staff restrict for: what the report says until they change it.
-  const [changed, setChanged] = useState<string[] | null>(null);
+  const [changed, setChanged] = useState<ReportReason[] | null>(null);
   const [told, setTold] = useState("");
   const [outcome, setOutcome] = useState<string | null>(null);
 
@@ -271,7 +273,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
                             size="m"
                             value={String(days)}
                             items={RESTRICT_DAYS.map((d) => ({ value: String(d), label: `${d}일` }))}
-                            onChange={(value) => setDays(Number(value))}
+                            onChange={(value) => setDays(Number(value) as RestrictDays)}
                           />
                         </Stack>
                         <Stack gap="4">

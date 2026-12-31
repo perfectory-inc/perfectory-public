@@ -57,9 +57,8 @@ docs/superpowers/
 /products/gongzzang/apps/web/lib/deals/deal-filters.json
 /products/gongzzang/apps/web/lib/deals/deal-price-cases.json
 /products/gongzzang/apps/web/lib/listings/listing-filters.json
-/products/gongzzang/apps/web/lib/listings/listing-report.json
+/packages/ui/generated/listing-report.json
 /products/gongzzang/apps/web/lib/listings/listing-words.json
-/consoles/dawneer/web/src/lib/listing-report.json
 /consoles/dawneer/web/src/lib/sido-lanes.json
 /platforms/foundation-platform/contracts/schema-registry/registry.json
 /platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json

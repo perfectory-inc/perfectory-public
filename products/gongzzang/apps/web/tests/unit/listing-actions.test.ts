@@ -114,8 +114,9 @@ it("a new listing is an office's, made once under its key", async () => {
 });
 
 it("a report carries its reason", async () => {
-  await reportListing(ID, { reason: "sold", memo: "합성" });
-  expect(sent()).toEqual({ call: `POST /${ID}/reports`, body: { reason: "sold", memo: "합성" } });
+  const body = { reason: "already_traded", memo: "합성" } as const;
+  await reportListing(ID, body);
+  expect(sent()).toEqual({ call: `POST /${ID}/reports`, body });
 });
 
 describe("a member's own listings", () => {

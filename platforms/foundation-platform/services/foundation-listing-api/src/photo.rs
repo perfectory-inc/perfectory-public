@@ -39,6 +39,7 @@ use uuid::Uuid;
 
 use crate::{
     fields::{schema, Fields},
+    openapi,
     refusal::Reason,
     visible, Answer, AppState,
 };
@@ -277,9 +278,10 @@ pub struct NewUpload {
     /// 파일 바이트의 SHA-256 (소문자 hex).
     #[schema(pattern = "^[0-9a-f]{64}$")]
     sha256: String,
-    /// 파일 형식 (매물 계약의 `x-listing.photo_upload.media_types`).
+    /// 파일의 형식.
+    #[schema(value_type = openapi::PhotoType)]
     media_type: String,
-    /// 파일의 바이트 수. 매물 계약의 `x-listing.photo_upload.max_bytes` 까지.
+    /// 파일의 바이트 수.
     #[schema(minimum = 1)]
     size_bytes: i64,
 }
