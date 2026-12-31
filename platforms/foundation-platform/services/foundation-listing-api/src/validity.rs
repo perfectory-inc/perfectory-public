@@ -166,7 +166,6 @@ async fn answer(
         &listing_id.to_string(),
         None,
         &json!({ "ask_next_on": ask_next_on }),
-        None,
     )
     .await
 }

@@ -74,7 +74,7 @@ def expiry_of(store, kind, platform):
     if store in ("listing.listing", "listing.listing_version"):
         return ("listing.listings_past_retention via erase-owner"
                 if listing_expiry() == name and listing_function_deletes(store) else None)
-    if store == "listing.entrustment":
+    if store in ("listing.entrustment", "listing.staff_act"):
         return ("listing.listings_past_retention with its version"
                 if listing_expiry() == name and goes_with(store, "listing.listing_version") else None)
     if store in ("listing.validity_answer", "listing.validity_notice"):

@@ -140,7 +140,6 @@ pub async fn hand_over(
         actor: Some(Actor::Member(&caller.subject)),
         member: Some(caller.member_id),
         written_as: seat.written_as(),
-        reason: None,
         beside: None,
     };
     let mut count = 0;
