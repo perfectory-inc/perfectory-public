@@ -1,7 +1,7 @@
-//! Loads the parcel-lineage review queue the lakehouse handed off into the steward database.
+//! Loads the list of 법정동 codes no rule paired, which the pairing run wrote, into the steward database.
 //!
 //! The rules live in the stewardship crates: `parse_handoff` refuses a partial or inconsistent
-//! file, and `replace_review_items` swaps the unit's items in one transaction and refuses to go
+//! file, and `replace_review_items` swaps the list's items in one transaction and refuses to go
 //! back in time. This command only reads the file and reports what changed.
 
 use anyhow::{bail, Context};

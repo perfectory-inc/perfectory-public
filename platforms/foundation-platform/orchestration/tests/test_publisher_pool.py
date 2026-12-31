@@ -25,7 +25,7 @@ LANE_COMMANDS = {
     # Its children open the steward database one step at a time.
     "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
                                 f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},
-    "run-lineage-review-queue": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"}},
+    "run-lineage-review-queue": {f"{SERVICE}/lineage_review_queue_lane.rs": {"connect"}},
     # The engine's own landing, one step at a time.
     "collect-vworld-parcel-edition": {f"{SERVICE}/vworld_parcel_edition_collect.rs": {"connect"}},
     # A lane by release: its plan and its landings one step at a time, then its member measurement (config.concurrency).

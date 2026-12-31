@@ -47,8 +47,7 @@ fn a_declared_table_resolves_to_its_contract() -> anyhow::Result<()> {
 /// The declaration the Lakekeeper stack hands the reconciler (infra/aws-lakekeeper/reconciler.tf: the prod
 /// contract's warehouse, the generated declaration's tables and lanes) passes the reconciler's own checks (names,
 /// namespaces, grants and each table's layout, `validate`), so what it would refuse fails a pull request, not a
-/// release's apply. 2026-12-03: after the root switch every aws-apply stopped at
-/// `gold.lineage_review_queue_versions`; 2026-12-04: a declared table's
+/// release's apply. 2026-12-04: a declared table's
 /// `bucket(32, mgm_bldrgst_pk)` failed the prod reconcile. The declaration is generated before the tests run
 /// (scripts/catalog/declared_definitions.py, CI's generate-declared step).
 #[test]

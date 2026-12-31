@@ -93,7 +93,6 @@ mod industrial_complex_silver_load;
 mod kind_versions_build;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
-mod lineage_review_queue_versions_build;
 mod lineage_steward_fold;
 mod map_edit_fold_lane;
 mod map_edit_handoff_export;
@@ -293,8 +292,6 @@ enum Command {
     /// in `kind_versions_build::KIND_BUILDS` (SSOT item 35).
     #[command(flatten)]
     KindVersions(Table<KindVersions>),
-    #[command(name = "build-lineage-review-queue-versions")]
-    BuildLineageReviewQueueVersions,
     #[command(name = "build-place-id-versions")]
     BuildPlaceIdVersions,
     #[command(name = "sync-search-names")]
@@ -687,9 +684,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::KindVersions(Table(KindVersions(job))) => {
             Box::pin(kind_versions_build::run_named(job))
         }
-        Command::BuildLineageReviewQueueVersions => {
-            Box::pin(lineage_review_queue_versions_build::run())
-        }
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
         Command::SyncDeals => Box::pin(deals_sync::run()),
@@ -734,7 +728,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunAdministrativeBoundary => Box::pin(administrative_boundary_load::run()),
         Command::RunComplexBoundaryRelease => Box::pin(industrial_complex_boundary_load::run()),
         Command::RunLineageStewardship => Box::pin(lineage_stewardship_lane::run_lane()),
-        Command::RunLineageReviewQueue => Box::pin(async { lineage_review_queue_lane::run_lane() }),
+        Command::RunLineageReviewQueue => Box::pin(lineage_review_queue_lane::run_lane()),
         Command::RunComputedCurrentTable => Box::pin(computed_current_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
         Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),

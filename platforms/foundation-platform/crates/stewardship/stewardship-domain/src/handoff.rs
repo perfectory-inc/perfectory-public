@@ -1,9 +1,9 @@
-//! The review queue as the lakehouse hands it to the steward database.
+//! The review queue as a run hands it to the steward database.
 //!
-//! `lineage_review_queue.handoff_document` writes it, for parcels (the lineage queue job) and for
-//! 법정동 codes (the pairing run); this module decides whether a file is a whole,
-//! well-formed queue before anything is loaded. The database is a projection: a load replaces the
-//! unit's items, so a file that is partial, reordered in time, or inconsistent must be refused here.
+//! A handoff is one whole list: the parcels the lineage left open, the rows of one source no lot was
+//! found for, or the 법정동 codes no rule paired (the pairing run writes that one as a file). The
+//! database is a projection: a load replaces the list's items, so one that is partial, reordered in
+//! time, or inconsistent must be refused here.
 
 use std::collections::HashSet;
 
@@ -42,8 +42,7 @@ pub struct HandoffItem {
     pub evidence_json: Option<String>,
 }
 
-/// A whole queue for one unit: what the publisher writes from the queue's current rows and the steward
-/// database loads (one type for both ends).
+/// One whole list: what a run computed and the steward database loads (one type for both ends).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewHandoff {
@@ -51,6 +50,10 @@ pub struct ReviewHandoff {
     pub schema_version: String,
     /// `parcel`, `legal_dong` or `place_reference`.
     pub unit: String,
+    /// The source table a `place_reference` list is of; absent for the other units. A load replaces that
+    /// source's items alone, so a source no run read keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     /// When the queue job published it.
     pub published_at_utc: DateTime<Utc>,
     /// How many items the writer wrote.
@@ -59,95 +62,132 @@ pub struct ReviewHandoff {
     pub items: Vec<HandoffItem>,
 }
 
+impl ReviewHandoff {
+    /// The whole list `items` makes, held to the checks a file is held to.
+    ///
+    /// # Errors
+    /// Returns [`StewardshipError::InvalidInput`] naming the first thing wrong with it.
+    pub fn of(
+        unit: ItemKind,
+        source: Option<&str>,
+        published_at_utc: DateTime<Utc>,
+        items: Vec<HandoffItem>,
+    ) -> Result<Self, StewardshipError> {
+        Self {
+            schema_version: HANDOFF_SCHEMA_VERSION.to_owned(),
+            unit: unit.wire().to_owned(),
+            source: source.map(str::to_owned),
+            published_at_utc,
+            item_count: items.len(),
+            items,
+        }
+        .checked()
+    }
+
+    fn checked(self) -> Result<Self, StewardshipError> {
+        let invalid = |message: String| StewardshipError::InvalidInput(message);
+        if self.schema_version != HANDOFF_SCHEMA_VERSION {
+            return Err(invalid(format!(
+                "unknown handoff schema {}",
+                self.schema_version
+            )));
+        }
+        let kind = ItemKind::from_wire(&self.unit)
+            .map_err(|_| invalid(format!("unknown unit {}", self.unit)))?;
+        if self.source.is_some() != (kind == ItemKind::PlaceReference) {
+            return Err(invalid(
+                "a place_reference list names its source table, and no other list does".to_owned(),
+            ));
+        }
+        if self.item_count != self.items.len() {
+            return Err(invalid(format!(
+                "handoff says {} items but holds {}",
+                self.item_count,
+                self.items.len()
+            )));
+        }
+        let mut ids = HashSet::new();
+        let mut subjects = HashSet::new();
+        for item in &self.items {
+            let code = &item.subject_code;
+            if !kind.is_code(code) {
+                return Err(invalid(format!("{code} is not a {} code", kind.wire())));
+            }
+            if !kind.has_status(item.status) {
+                return Err(invalid(format!(
+                    "{code}: {} is not a {} status",
+                    item.status,
+                    kind.wire()
+                )));
+            }
+            if !ids.insert(item.item_id) || !subjects.insert(code.as_str()) {
+                return Err(invalid(format!("{code} appears twice")));
+            }
+            match kind {
+                ItemKind::Parcel => {
+                    serde_json::from_str::<Vec<Candidate>>(&item.candidates_json).map_err(
+                        |error| invalid(format!("{code}: candidates do not parse: {error}")),
+                    )?;
+                }
+                ItemKind::LegalDong => {
+                    let offered =
+                        serde_json::from_str::<Vec<LegalDongCandidate>>(&item.candidates_json)
+                            .map_err(|error| {
+                                invalid(format!("{code}: candidates do not parse: {error}"))
+                            })?;
+                    if let Some(bad) = offered
+                        .iter()
+                        .find(|c| !kind.is_code(&c.code) || c.code == *code)
+                    {
+                        return Err(invalid(format!(
+                            "{code}: {} is not a candidate code",
+                            bad.code
+                        )));
+                    }
+                }
+                ItemKind::PlaceReference => {
+                    let evidence =
+                        serde_json::from_str::<PlaceReferenceEvidence>(&item.candidates_json)
+                            .map_err(|error| {
+                                invalid(format!("{code}: evidence does not parse: {error}"))
+                            })?;
+                    if evidence.subject_code() != *code
+                        || self.source.as_ref() != Some(&evidence.source)
+                    {
+                        return Err(invalid(format!(
+                            "{code}: its evidence names {}",
+                            evidence.subject_code()
+                        )));
+                    }
+                }
+            }
+            let evidence = item
+                .evidence_json
+                .as_deref()
+                .map(|text| serde_json::from_str::<LegalDongEvidence>(text).is_ok());
+            if evidence != (kind == ItemKind::LegalDong).then_some(true) {
+                return Err(invalid(format!(
+                    "{code}: evidence_json is the pairing run's evidence on legal_dong items and absent otherwise"
+                )));
+            }
+            if item.evidence_etag != evidence_etag(item.status, &item.candidates_json) {
+                return Err(invalid(format!(
+                    "{code}: evidence_etag does not match its candidates"
+                )));
+            }
+        }
+        Ok(self)
+    }
+}
+
 /// Parses and checks a handoff file.
 ///
 /// # Errors
 /// Returns [`StewardshipError::InvalidInput`] naming the first thing wrong with it.
 pub fn parse_handoff(text: &str) -> Result<ReviewHandoff, StewardshipError> {
-    let invalid = |message: String| StewardshipError::InvalidInput(message);
-    let handoff: ReviewHandoff = serde_json::from_str(text)
-        .map_err(|error| invalid(format!("handoff does not parse: {error}")))?;
-    if handoff.schema_version != HANDOFF_SCHEMA_VERSION {
-        return Err(invalid(format!(
-            "unknown handoff schema {}",
-            handoff.schema_version
-        )));
-    }
-    let kind = ItemKind::from_wire(&handoff.unit)
-        .map_err(|_| invalid(format!("unknown unit {}", handoff.unit)))?;
-    if handoff.item_count != handoff.items.len() {
-        return Err(invalid(format!(
-            "handoff says {} items but holds {}",
-            handoff.item_count,
-            handoff.items.len()
-        )));
-    }
-    let mut ids = HashSet::new();
-    let mut subjects = HashSet::new();
-    for item in &handoff.items {
-        let code = &item.subject_code;
-        if !kind.is_code(code) {
-            return Err(invalid(format!("{code} is not a {} code", kind.wire())));
-        }
-        if !kind.has_status(item.status) {
-            return Err(invalid(format!(
-                "{code}: {} is not a {} status",
-                item.status,
-                kind.wire()
-            )));
-        }
-        if !ids.insert(item.item_id) || !subjects.insert(code.as_str()) {
-            return Err(invalid(format!("{code} appears twice")));
-        }
-        match kind {
-            ItemKind::Parcel => {
-                serde_json::from_str::<Vec<Candidate>>(&item.candidates_json).map_err(|error| {
-                    invalid(format!("{code}: candidates do not parse: {error}"))
-                })?;
-            }
-            ItemKind::LegalDong => {
-                let offered =
-                    serde_json::from_str::<Vec<LegalDongCandidate>>(&item.candidates_json)
-                        .map_err(|error| {
-                            invalid(format!("{code}: candidates do not parse: {error}"))
-                        })?;
-                if let Some(bad) = offered
-                    .iter()
-                    .find(|c| !kind.is_code(&c.code) || c.code == *code)
-                {
-                    return Err(invalid(format!(
-                        "{code}: {} is not a candidate code",
-                        bad.code
-                    )));
-                }
-            }
-            ItemKind::PlaceReference => {
-                let evidence = serde_json::from_str::<PlaceReferenceEvidence>(
-                    &item.candidates_json,
-                )
-                .map_err(|error| invalid(format!("{code}: evidence does not parse: {error}")))?;
-                if evidence.subject_code() != *code {
-                    return Err(invalid(format!(
-                        "{code}: its evidence names {}",
-                        evidence.subject_code()
-                    )));
-                }
-            }
-        }
-        let evidence = item
-            .evidence_json
-            .as_deref()
-            .map(|text| serde_json::from_str::<LegalDongEvidence>(text).is_ok());
-        if evidence != (kind == ItemKind::LegalDong).then_some(true) {
-            return Err(invalid(format!(
-                "{code}: evidence_json is the pairing run's evidence on legal_dong items and absent otherwise"
-            )));
-        }
-        if item.evidence_etag != evidence_etag(item.status, &item.candidates_json) {
-            return Err(invalid(format!(
-                "{code}: evidence_etag does not match its candidates"
-            )));
-        }
-    }
-    Ok(handoff)
+    serde_json::from_str::<ReviewHandoff>(text)
+        .map_err(|error| {
+            StewardshipError::InvalidInput(format!("handoff does not parse: {error}"))
+        })?
+        .checked()
 }

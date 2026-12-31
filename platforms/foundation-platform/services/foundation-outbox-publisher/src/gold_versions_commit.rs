@@ -823,15 +823,6 @@ pub(crate) fn after_digests(
     Ok(((rows, total), rows))
 }
 
-/// [`after_digests`] of one range: the fingerprint and the current rows after the commit.
-pub(crate) fn after(
-    connection: &Connection,
-    commit: &Commit<'_>,
-    diff: &Diff,
-) -> anyhow::Result<((u64, u128), u64)> {
-    after_digests(commit, diff, digests(connection, commit)?)
-}
-
 /// The SQL a partition entry of a versions table splits rows by: the 시도 of a table keyed by PNU
 /// (`truncate(2, pnu)`), or an identity column of any other.
 fn partition_expression(spec: &str) -> anyhow::Result<String> {
