@@ -236,8 +236,8 @@ services:
   member-api:
     <<: *service
     deploy: *two
-    image: e2e-code-location:local
-    command: [/opt/foundation-platform/release/foundation-member-api]
+    image: e2e-member-api:local
+    command: [foundation-member-api]
     networks: { default: { aliases: [member-api.e2e.internal] } }
     environment:
       <<: [*trust, *aws]
@@ -265,8 +265,8 @@ services:
   member-import:
     <<: *service
     profiles: [once]
-    image: e2e-code-location:local
-    command: [/opt/foundation-platform/release/foundation-member-api, import-gongzzang]
+    image: e2e-member-api:local
+    command: [foundation-member-api, import-gongzzang]
     environment:
       <<: [*trust, *aws]
       ZITADEL_URL: http://zitadel:8080
@@ -286,8 +286,8 @@ services:
   listing-api:
     <<: *service
     deploy: *two
-    image: e2e-code-location:local
-    command: [/opt/foundation-platform/release/foundation-listing-api]
+    image: e2e-listing-api:local
+    command: [foundation-listing-api]
     networks: { default: { aliases: [listing-api.e2e.internal] } }
     environment:
       <<: [*trust, *aws]

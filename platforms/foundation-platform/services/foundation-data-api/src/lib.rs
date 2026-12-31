@@ -16,6 +16,7 @@ mod deals;
 mod edition;
 mod editions;
 mod factory_points;
+mod init;
 mod limits;
 pub mod lot;
 mod nearby;
@@ -40,8 +41,8 @@ use axum::{
     Router,
 };
 use foundation_outbox::object_storage::{
-    names_index, ServingFileKind, WorkStoreSettings, DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY,
-    PARCEL_COPY,
+    names_index, SaidNames, ServingFileKind, WorkStoreSettings, DEAL_YEARS, FACTORY_POINTS,
+    NEARBY_COPY, PARCEL_COPY,
 };
 use foundation_publisher_core::serving_edition::{self, Edition};
 use foundation_shared_kernel::{
@@ -67,6 +68,7 @@ pub use factory_points::{
     FactoryPoints, IndustriesResponse, Industry, IndustryDivision, IndustryRegion,
     IndustryRegionsResponse, PopularIndustry,
 };
+pub use init::{init, InitSettings};
 pub use nearby::{HighwayAccessPoint, HighwayAccessPoints, Nearby, NearestFacility, StoresWithin};
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
 pub use regions::{FoundRegion, Level, Region, RegionLookupResponse, RegionsResponse};
@@ -81,6 +83,7 @@ const CONNECTIONS_CONTRACT: &str = include_str!("../../../config/r2-connections.
 #[derive(Debug, Deserialize)]
 struct IndexContract {
     index: String,
+    search_only_uid: String,
     kinds: Vec<String>,
     serving_files: ServingFiles,
     parcels: ParcelCopy,
@@ -94,6 +97,11 @@ struct IndexContract {
 }
 
 impl IndexContract {
+    fn read() -> anyhow::Result<Self> {
+        serde_json::from_str(INDEX_CONTRACT)
+            .context("config/search-index.contract.json is not the index's shape")
+    }
+
     /// Every table of the copy the service reads: a copy without one is not served.
     fn copy_tables(&self) -> [&str; 7] {
         [
@@ -232,9 +240,6 @@ pub struct DataApiSettings {
     pub release: Option<String>,
 }
 
-/// The words said for a region's names, by the name.
-type SaidNames = BTreeMap<String, Vec<String>>;
-
 /// Where the copies that hold a parcel's number come from: places of its own for each edition of the parcels.
 #[derive(Debug)]
 struct Places {
@@ -255,6 +260,35 @@ impl Places {
             deal_years: place(DEAL_YEARS)?,
             factory_points: place(FACTORY_POINTS)?,
         })
+    }
+
+    /// Where each of their copies comes from and lies in `dir`, no table of it named: the registry's of `scope`, the
+    /// deals' by year, the facilities' and the factory points' of every 시도.
+    fn sources(&self, files: &ServingFiles, dir: &Path, scope: &[String]) -> [copy::Source; 4] {
+        let source = |kind: &ServingFileKind, first: String| copy::Source {
+            scope: Vec::new(),
+            kind: kind.clone(),
+            first: dir.join(first),
+            in_parts: false,
+            tables: Vec::new(),
+        };
+        let registry = self.parcels.file_as(&PARCEL_COPY, &files.parcels);
+        let deals = self.deal_years.file_as(&DEAL_YEARS, &files.deals_by_year);
+        let points = self
+            .factory_points
+            .file_as(&FACTORY_POINTS, &files.factory_points);
+        [
+            copy::Source {
+                scope: scope.to_vec(),
+                ..source(&self.parcels, registry)
+            },
+            copy::Source {
+                in_parts: true,
+                ..source(&self.deal_years, deals)
+            },
+            source(&NEARBY_COPY, files.nearby.clone()),
+            source(&self.factory_points, points),
+        ]
     }
 }
 
@@ -288,6 +322,14 @@ impl DataApiSettings {
             },
             prefix: self.copy_prefix.clone()?,
         })
+    }
+
+    /// The 시도 of the registry's copy, as its lane names them; none for every one.
+    fn scope(&self) -> Vec<String> {
+        let mut scope = self.sido.clone();
+        scope.sort();
+        scope.dedup();
+        scope
     }
 }
 
@@ -346,8 +388,7 @@ impl AppState {
     /// The contract does not read, the key file is missing, or the engine's address or the parcel
     /// copy is unusable.
     pub fn open(settings: &DataApiSettings) -> anyhow::Result<Self> {
-        let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)
-            .context("config/search-index.contract.json is not the index's shape")?;
+        let contract = IndexContract::read()?;
         let dir = Path::new(&settings.serving_dir);
         let left = |file: &str| {
             let path = dir.join(file);
@@ -375,9 +416,6 @@ impl AppState {
         let copies_from = Places::of(edition.as_ref())?;
         let (index, synonyms) = names.of(&copies_from)?;
         let copy = copy::Copy::open()?;
-        let mut scope = settings.sido.clone();
-        scope.sort();
-        scope.dedup();
         let connections: ConnectionsContract = serde_json::from_str(CONNECTIONS_CONTRACT)
             .context("config/r2-connections.contract.json has no parcel gateway")?;
         let gateway = connections.parcel_by_pnu_gateway;
@@ -401,7 +439,7 @@ impl AppState {
             copy_tables: copy_tables.into(),
             dir: dir.into(),
             files: Arc::new(files),
-            scope: scope.into(),
+            scope: settings.scope().into(),
             release: settings.release.as_deref().map(Into::into),
             parcel_table: contract.parcels.table.into(),
             road_kind: contract.roads.kind.into(),
@@ -493,56 +531,25 @@ impl AppState {
         self.copy.serve(path, &tables)
     }
 
-    /// Each copy it answers from with where that comes from and lies: the registry's of its 시도, the deals' by year, the
-    /// facilities' and the factory points' of every one.
+    /// Each copy it answers from with where that comes from and lies, and the tables it reads of it.
     fn copies(&self) -> [(copy::Copy, copy::Source); 4] {
-        let Places {
-            parcels,
-            deal_years,
-            factory_points,
-        } = &*self.copies_from;
-        let files = &self.files;
-        let source = |kind: &ServingFileKind, first: String, tables: Vec<String>| copy::Source {
-            scope: Vec::new(),
-            kind: kind.clone(),
-            first: self.dir.join(first),
-            in_parts: false,
-            tables,
+        let [registry, deals, nearby, points] =
+            self.copies_from
+                .sources(&self.files, &self.dir, &self.scope);
+        let read = |copy: &copy::Copy, source: copy::Source, tables: Vec<String>| {
+            (copy.clone(), copy::Source { tables, ..source })
         };
-        let registry = copy::Source {
-            scope: self.scope.to_vec(),
-            ..source(
-                parcels,
-                parcels.file_as(&PARCEL_COPY, &files.parcels),
-                self.copy_tables.to_vec(),
-            )
-        };
-        let deals = copy::Source {
-            in_parts: true,
-            ..source(
-                deal_years,
-                deal_years.file_as(&DEAL_YEARS, &files.deals_by_year),
-                self.deal_kinds.to_vec(),
-            )
-        };
-        let nearby = source(
-            &NEARBY_COPY,
-            files.nearby.clone(),
-            self.nearby_tables.tables().map(str::to_owned).to_vec(),
-        );
-        let points = source(
-            factory_points,
-            factory_points.file_as(&FACTORY_POINTS, &files.factory_points),
-            self.factory_point_tables
-                .tables()
-                .map(str::to_owned)
-                .to_vec(),
-        );
+        let near = self.nearby_tables.tables().map(str::to_owned).to_vec();
+        let made = self.factory_point_tables.tables();
         [
-            (self.copy.clone(), registry),
-            (self.deal_years.clone(), deals),
-            (self.nearby.clone(), nearby),
-            (self.factory_points.clone(), points),
+            read(&self.copy, registry, self.copy_tables.to_vec()),
+            read(&self.deal_years, deals, self.deal_kinds.to_vec()),
+            read(&self.nearby, nearby, near),
+            read(
+                &self.factory_points,
+                points,
+                made.map(str::to_owned).to_vec(),
+            ),
         ]
     }
 }
