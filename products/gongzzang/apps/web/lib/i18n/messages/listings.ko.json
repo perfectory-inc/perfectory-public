@@ -1,111 +1,13 @@
 {
   "listings": {
-    "filter": {
-      "category": "매물 분류",
-      "deal_type": "거래 종류",
-      "sale_price_krw": "매매가",
-      "deposit_krw": "보증금",
-      "monthly_rent_krw": "월세"
-    },
     "values": {
-      "Category": {
-        "factory": "공장",
-        "warehouse": "창고",
-        "land": "토지"
-      },
       "AssetType": {
         "building": "건물",
         "land": "토지",
         "unit": "호실"
       },
-      "DealType": {
-        "sale": "매매",
-        "lease": "임대"
-      },
-      "Form": {
-        "whole_building": "건물 통째",
-        "unit_or_part": "호실·일부"
-      },
-      "Visibility": {
-        "public": "전체 공개",
-        "verified_business": "인증 사업자만",
-        "private": "비공개"
-      },
-      "TransactionMethod": {
-        "direct": "직거래",
-        "brokerage": "중개"
-      },
-      "OccupancyKind": {
-        "owner_occupied": "주인이 쓰고 있어요",
-        "tenant_occupied": "세입자가 쓰고 있어요",
-        "partly_occupied": "일부는 쓰고 있고 일부는 비어 있어요",
-        "vacant": "비어 있어요"
-      },
-      "MoveInType": {
-        "immediate": "바로 입주할 수 있어요",
-        "date_specified": "날짜를 정할게요"
-      },
-      "FacilityType": {
-        "manufacturing": "제조",
-        "warehouse": "창고",
-        "other": "기타"
-      },
-      "directions": {
-        "north": "북",
-        "northeast": "북동",
-        "east": "동",
-        "southeast": "남동",
-        "south": "남",
-        "southwest": "남서",
-        "west": "서",
-        "northwest": "북서"
-      },
       "toilet_count": {
         "0": "없음"
-      },
-      "warehouse_purposes": {
-        "general_storage": "일반 보관",
-        "distribution_center": "물류센터",
-        "frozen_storage": "냉동창고",
-        "refrigerated_storage": "냉장창고",
-        "warehouse_type_store": "창고형 매장",
-        "warehouse_type_factory": "창고형 공장"
-      },
-      "insulation_ventilation_cooling": {
-        "insulation": "단열",
-        "heating_cooling": "냉난방",
-        "ventilation_system": "환기 설비",
-        "sprinkler": "스프링클러"
-      },
-      "vehicle_access_types": {
-        "one_ton_or_less": "1톤 이하",
-        "five_ton": "5톤",
-        "eleven_ton": "11톤",
-        "twenty_five_ton": "25톤"
-      },
-      "sewage_treatment_methods": {
-        "sewage_treatment_plant": "오수처리시설",
-        "septic_tank": "정화조",
-        "public_sewer": "공공하수도",
-        "self_treatment": "자체 처리"
-      },
-      "drive_in_structure": {
-        "ramp": "램프",
-        "lift": "리프트"
-      },
-      "drive_in_vehicle_type": {
-        "ton_1": "1톤",
-        "ton_5": "5톤",
-        "ton_11": "11톤",
-        "ton_25": "25톤"
-      },
-      "power_rate_type": {
-        "industrial": "산업용",
-        "general": "일반용"
-      },
-      "lifting_type": {
-        "hoist": "호이스트",
-        "crane": "크레인"
       }
     },
     "card": {
@@ -113,61 +15,6 @@
       "jeonse": "전세",
       "negotiable": "협의 가능",
       "noBuilding": "건물은 적지 않음"
-    },
-    "fields": {
-      "directions": "주된 출입구 기준 방향",
-      "toilet_count": "화장실 (개)",
-      "industry_codes": "업종",
-      "warehouse_purposes": "창고 용도",
-      "has_floor_height": "층고",
-      "floor_height_m": "층고 (m)",
-      "door_height_m": "출입문 높이 (m)",
-      "entrance_height_m": "진입구 높이 (m)",
-      "has_floor_load": "바닥 하중",
-      "floor_load_kg_m2": "바닥 하중 (kg/㎡)",
-      "has_elevator": "엘리베이터",
-      "has_hoist_crane": "호이스트·크레인",
-      "hoist_cranes": "호이스트·크레인",
-      "has_dock": "도크",
-      "dock_count": "도크 수",
-      "dock_height_m": "도크 높이 (m)",
-      "has_clean_room": "클린룸",
-      "has_insulation_ventilation": "단열·냉난방·환기",
-      "insulation_ventilation_cooling": "단열·냉난방·환기",
-      "contract_power_kw": "계약 전력 (kW)",
-      "daily_power_usage_kwh": "하루 전력 사용량 (kWh)",
-      "power_expansion_possible": "전력 증설 가능",
-      "has_parking": "주차",
-      "parking_indoor": "옥내 주차 (대)",
-      "parking_outdoor": "옥외 주차 (대)",
-      "has_vehicle_access": "차량 진입",
-      "vehicle_access_types": "진입 가능 차량",
-      "access_road_width_m": "진입로 폭 (m)",
-      "has_water_supply": "용수",
-      "water_supply_usage_ton": "상수도 사용량 (톤)",
-      "industrial_water_usage_ton": "공업용수 사용량 (톤)",
-      "groundwater_usage_ton": "지하수 사용량 (톤)",
-      "has_sewage_treatment": "오수 처리",
-      "sewage_treatment_methods": "오수 처리 방식",
-      "sewage_treatment_capacity_ton": "오수 처리 용량 (톤)",
-      "wastewater_treatment_facility": "폐수 처리시설",
-      "wastewater_treatment_facility_capacity_ton": "폐수 처리시설 용량 (톤)",
-      "wastewater_treatment_outsourced": "폐수 위탁 처리",
-      "wastewater_treatment_outsourced_capacity_ton": "폐수 위탁 처리량 (톤)",
-      "wastewater_treatment_self": "폐수 자체 처리",
-      "wastewater_treatment_self_capacity_ton": "폐수 자체 처리량 (톤)",
-      "electricity_available": "전기 공급 가능",
-      "electricity_connected": "전기 인입",
-      "gas_available": "가스 공급 가능",
-      "gas_connected": "가스 인입",
-      "water_available": "상수도 공급 가능",
-      "water_connected": "상수도 인입",
-      "elevator_count": "엘리베이터 (대)",
-      "has_freight_elevator": "화물용 엘리베이터",
-      "has_drive_in": "드라이브인",
-      "drive_in_structure": "드라이브인 구조",
-      "drive_in_vehicle_type": "드라이브인 차량",
-      "power_rate_type": "전기 요금제"
     },
     "offered": {
       "ho": "{ho}호",

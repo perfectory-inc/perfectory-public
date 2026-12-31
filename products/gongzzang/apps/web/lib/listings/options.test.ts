@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import messages from "@/lib/i18n/messages/listings.ko.json";
 import { optionRows } from "./options";
+import { listings } from "./words";
 
 function label(key: string): string | null {
   const found = key
     .split(".")
     .reduce<unknown>(
       (node, part) => (node as Record<string, unknown> | undefined)?.[part],
-      messages.listings,
+      listings,
     );
   return typeof found === "string" ? found : null;
 }
