@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/catalog/v1/pipeline-graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every dataset and what feeds it. */
+        get: operations["pipelineGraph"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/data-catalog/v1/audit/events": {
         parameters: {
             query?: never;
@@ -411,6 +428,39 @@ export interface components {
             /** @description Why, in one sentence. */
             why: string;
         };
+        /** @description Every dataset of the pipeline graph and what feeds it: what a screen draws, none of the registry's own notes. */
+        PipelineGraph: {
+            /** @description Which feeds which. */
+            edges: components["schemas"]["PipelineGraphEdge"][];
+            /** @description The datasets, the services and what they are kept in. */
+            nodes: components["schemas"]["PipelineGraphNode"][];
+        };
+        /** @description One dataset made from another. */
+        PipelineGraphEdge: {
+            /** @description The node it is made from. */
+            from: string;
+            /** @description Its id, which the lanes name. */
+            id: string;
+            /** @description The node that is made. */
+            to: string;
+        };
+        /** @description A dataset, a service or a source. */
+        PipelineGraphNode: {
+            /** @description What it is. */
+            description: string;
+            /** @description Its id, which the edges name. */
+            id: string;
+            /** @description `implemented`, `planned`, `waiting` or another of the registry's words. */
+            status: string;
+            /** @description What kind of service it is (`tiles`, `r2_baked_documents`, …). */
+            surface_kind?: string | null;
+            /** @description A table's own name in the lakehouse. */
+            table_name?: string | null;
+            /** @description The name people know it by. */
+            title: string;
+            /** @description `source_group`, `silver_table`, `reference_table`, `gold_table`, `serving_surface` or `serving_group`. */
+            type: string;
+        };
         /** @description An answer that is not the one asked for. */
         Problem: {
             /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
@@ -470,6 +520,34 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    pipelineGraph: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineGraph"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listAuditEvents: {
         parameters: {
             query?: {

@@ -153,7 +153,7 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
       {back}
       <Stack row wrap gap="8">
         <Text as="h1" typography="title">
-          {[formatCode(data.kind, data.subject_code), subjectName(data, nameOf)].filter(Boolean).join(" ")}
+          {[formatCode(data.kind, data.subject_code), subjectName(data, data.legal_dong?.name, nameOf)].filter(Boolean).join(" ")}
         </Text>
         <Text typography="body-small" color="secondary">
           {KIND_LABEL[data.kind]}
@@ -270,7 +270,7 @@ function DecideAction({
       label={label}
       title={`「${label}」, 이대로 적을까요?`}
       now={[
-        ["대상", [formatCode(item.kind, item.subject_code), subjectName(item, nameOf)].filter(Boolean).join(" ")],
+        ["대상", [formatCode(item.kind, item.subject_code), subjectName(item, item.legal_dong?.name, nameOf)].filter(Boolean).join(" ")],
         outcome === "link" && [
           item.kind === "legal_dong" ? "새 코드" : "옛 번호",
           [formatCode(item.kind, chosen), item.kind === "parcel" && nameOf(chosen)].filter(Boolean).join(" "),

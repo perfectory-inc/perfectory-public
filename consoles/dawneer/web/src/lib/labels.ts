@@ -194,9 +194,13 @@ export function formatCode(kind: S["LineageReviewKind"], code: string): string {
   return kind === "parcel" ? formatPnu(code) : code;
 }
 
-/** The name of the place an item is about: the run's own for a 법정동 pair, today's name of the region for a parcel. */
-export function subjectName(item: S["LineageReviewItem"], nameOf: (code: string) => string | undefined): string | undefined {
-  return item.kind === "parcel" ? nameOf(item.subject_code) : item.legal_dong?.name;
+/** The name of the place an item is about: `dong`, the run's own, for a 법정동 pair, today's name of the region for a parcel. */
+export function subjectName(
+  item: Pick<S["LineageReviewRow"], "kind" | "subject_code">,
+  dong: string | null | undefined,
+  nameOf: (code: string) => string | undefined,
+): string | null | undefined {
+  return item.kind === "parcel" ? nameOf(item.subject_code) : dong;
 }
 
 /** What a refused or failed call of the review means to staff. */

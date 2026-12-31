@@ -39,7 +39,6 @@ pub(super) fn api() -> Api<AppState> {
     Api::new()
         .route(door::any_staff(), routes!(complex_search::list_complexes))
         .route(door::any_staff(), routes!(get_complex))
-        .route(door::any_staff(), routes!(pipeline_graph))
         .route_within(
             ASKS_THE_EDIT_STORE,
             door::map_edit(),
@@ -89,17 +88,6 @@ struct Document;
 #[must_use]
 pub fn catalog_openapi_document() -> utoipa::openapi::OpenApi {
     Document::openapi().merge_from(api().openapi(At::Console))
-}
-
-/// The pipeline graph the release ships (`docs/catalog/pipeline-graph.v1.json`).
-#[utoipa::path(
-    get,
-    path = "/catalog/v1/pipeline-graph",
-    operation_id = "pipelineGraph",
-    responses((status = 200, body = Object))
-)]
-async fn pipeline_graph(State(state): State<AppState>) -> Json<serde_json::Value> {
-    Json(state.release.graph.clone())
 }
 
 #[utoipa::path(

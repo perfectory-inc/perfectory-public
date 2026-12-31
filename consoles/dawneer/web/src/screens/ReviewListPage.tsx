@@ -4,7 +4,7 @@ import { Badge, Card, Checkbox, Result, SearchField, Select, Stack, Table, Text,
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, ReviewItem, ReviewKind, ReviewStatus } from "../api/client";
+import type { DawneerClient, ReviewKind, ReviewRow, ReviewStatus } from "../api/client";
 import { formatCode, KIND_LABEL, lineageRefusal, STATUS_LABEL, subjectName } from "../lib/labels";
 import { type NameOf, useRegionNames } from "../lib/regions";
 import { Failed } from "../parts/Failed";
@@ -96,7 +96,7 @@ export function ReviewListPage({ client }: { client: DawneerClient }) {
 }
 
 /** One row per item, whatever its kind; the subject reads as a PNU or a 법정동 code, and the name of the place. */
-export function ReviewTable({ items, nameOf }: { items: ReviewItem[] | undefined; nameOf: NameOf }) {
+export function ReviewTable({ items, nameOf }: { items: ReviewRow[] | undefined; nameOf: NameOf }) {
   return (
     <Table
       label="검토할 것"
@@ -110,7 +110,7 @@ export function ReviewTable({ items, nameOf }: { items: ReviewItem[] | undefined
           cell: (item) => (
             <Stack row wrap gap="8">
               <TextButton href={`/lineage/${item.item_id}`}>{formatCode(item.kind, item.subject_code)}</TextButton>
-              {subjectName(item, nameOf)}
+              {subjectName(item, item.name, nameOf)}
             </Stack>
           ),
         },
@@ -119,16 +119,13 @@ export function ReviewTable({ items, nameOf }: { items: ReviewItem[] | undefined
         {
           title: "살펴볼 것",
           nowrap: true,
-          cell: (item) =>
-            item.place_reference
-              ? `자료 ${formatNumber(item.place_reference.rows)}건`
-              : `후보 ${formatNumber((item.legal_dong ?? item).candidates.length)}개`,
+          cell: (item) => (item.rows == null ? `후보 ${formatNumber(item.candidates)}개` : `자료 ${formatNumber(item.rows)}건`),
         },
-        { title: "맡음", nowrap: true, cell: (item) => item.claim && <Badge color="blue">맡은 직원 있음</Badge> },
+        { title: "맡음", nowrap: true, cell: (item) => item.claimed && <Badge color="blue">맡은 직원 있음</Badge> },
         {
           title: "결정",
           nowrap: true,
-          cell: (item) => (item.decisions.length ? `${formatNumber(item.decisions.length)}건` : "아직 없음"),
+          cell: (item) => (item.decisions ? `${formatNumber(item.decisions)}건` : "아직 없음"),
         },
       ]}
     />

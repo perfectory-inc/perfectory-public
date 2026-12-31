@@ -15,7 +15,8 @@ use foundation_contracts::lineage_review::{
     LineageDecisionOutcome, LineageDecisionRequest, LineageDecisionResponse,
     LineageLegalDongCandidate, LineageLegalDongEvidence, LineagePlaceReferenceEvidence,
     LineageReasonCode, LineageReviewCandidate, LineageReviewClaim, LineageReviewItem,
-    LineageReviewItemPage, LineageReviewKind, LineageReviewStatus, LineageStewardDecision,
+    LineageReviewItemPage, LineageReviewKind, LineageReviewRow, LineageReviewStatus,
+    LineageStewardDecision,
 };
 use serde::Deserialize;
 use service_shell::{routes, Api, At, Caller, Json, Path, Problem, Query, Staff};
@@ -130,7 +131,7 @@ async fn list_items(
     let full_page = views.len() == limit as usize;
     let items = views
         .into_iter()
-        .map(item_response)
+        .map(row_response)
         .collect::<Result<Vec<_>, _>>()?;
     let next_after = if full_page {
         items.last().map(|item| item.subject_code.clone())
@@ -319,6 +320,26 @@ fn is_code(value: &str) -> bool {
     ]
     .iter()
     .any(|kind| kind.is_code(value))
+}
+
+fn row_response(view: ReviewItemView) -> Answer<LineageReviewRow> {
+    let item = view.item;
+    let legal_dong = legal_dong_response(&item).map_err(refusal)?;
+    let offered = item.candidates().map_err(refusal)?.len();
+    let rows = item.place_reference().map_err(refusal)?;
+    Ok(LineageReviewRow {
+        item_id: item.item_id.to_string(),
+        kind: contract_kind(item.kind),
+        subject_code: item.subject_code,
+        status: contract_status(item.status),
+        candidates: legal_dong
+            .as_ref()
+            .map_or(offered, |evidence| evidence.candidates.len()),
+        name: legal_dong.map(|evidence| evidence.name),
+        rows: rows.map(|evidence| evidence.rows),
+        claimed: view.claim.is_some(),
+        decisions: view.decisions.len(),
+    })
 }
 
 fn item_response(view: ReviewItemView) -> Answer<LineageReviewItem> {

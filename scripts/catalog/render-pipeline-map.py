@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Korean dataset map and the full API example from graph SSOT."""
+"""Render the Korean dataset map from graph SSOT."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from pipeline_graph import ROOT, GRAPH, EXAMPLE, ENDPOINTS, COLLECTION_CLASSES, collection_classes, load, reconcile
+from pipeline_graph import ROOT, GRAPH, ENDPOINTS, COLLECTION_CLASSES, collection_classes, load, reconcile
 import declared_definitions
 
 OUTPUT = Path('docs/data-pipeline-map.md')
@@ -132,7 +132,7 @@ def render(graph: dict, catalog: dict) -> str:
     lines += ['', '## 갱신 방법', '',
               '원천 카탈로그·레이크하우스 계약·마이그레이션을 변경하면 그래프도 함께 갱신합니다.',
               '`scripts/catalog/pipeline_graph.py`가 세 집합과 중복·엣지 끝점을 대조하고,',
-              '`render-pipeline-map.py --check`가 이 문서와 API 예제가 정본에서 생성된 바이트인지 확인합니다.', '']
+              '`render-pipeline-map.py --check`가 이 문서가 정본에서 생성된 바이트인지 확인합니다.', '']
     return '\n'.join(line.rstrip() for line in lines)
 
 
@@ -142,30 +142,26 @@ def main() -> int:
     parser.add_argument('--root', type=Path, default=ROOT)
     args = parser.parse_args()
     try:
-        # The graph, and so the map and the example, are generated from the declared definitions where
+        # The graph, and so the map, is generated from the declared definitions where
         # they exist: read from them, and a missing copy is only not generated yet.
         declared = (args.root / declared_definitions.JOB_DEFINITIONS).is_dir()
         if declared:
             graph = declared_definitions.generate(
                 *declared_definitions.read_definitions(args.root))[GRAPH.as_posix()]
-            example = declared_definitions.dump(graph).encode('utf-8')
         else:
             graph = load(args.root, GRAPH)
-            example = (args.root / GRAPH).read_bytes()
         reconcile(args.root, graph)
-        artifacts = {OUTPUT: render(graph, load(args.root, ENDPOINTS)).encode('utf-8'), EXAMPLE: example}
-        for path, content in artifacts.items():
-            target = args.root / path
-            if args.check:
-                if declared and not target.exists():
-                    continue
-                if not target.exists() or target.read_bytes() != content:
-                    print(f'stale pipeline map artifact: {path}', file=sys.stderr)
-                    return 1
-            else:
-                with target.open('w', encoding='utf-8', newline='') as out:
-                    out.write(content.decode('utf-8'))
-                print(path.as_posix())
+        content = render(graph, load(args.root, ENDPOINTS)).encode('utf-8')
+        target = args.root / OUTPUT
+        if args.check:
+            if declared and not target.exists():
+                return 0
+            if not target.exists() or target.read_bytes() != content:
+                print(f'stale pipeline map artifact: {OUTPUT}', file=sys.stderr)
+                return 1
+        else:
+            target.write_bytes(content)
+            print(OUTPUT.as_posix())
     except (ValueError, KeyError, TypeError, OSError) as exc:
         print(f'pipeline map: {exc}', file=sys.stderr)
         return 1

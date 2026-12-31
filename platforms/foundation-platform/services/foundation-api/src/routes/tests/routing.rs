@@ -1,5 +1,8 @@
 //! What is served, to whom, and what is not.
 
+use anyhow::Context as _;
+use axum::http::HeaderValue;
+
 use super::*;
 
 /// The login server's configuration is the only place a role is made: a door naming one it does not have would open to
@@ -32,11 +35,32 @@ async fn the_pipeline_graph_is_served_to_any_of_staff() -> anyhow::Result<()> {
     assert_eq!(get(uri, None).await?.0, StatusCode::UNAUTHORIZED);
     let (status, graph) = get(uri, Some("1:BrokerVerifier")).await?;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(graph["schema_version"], 2);
-    assert_eq!(
-        graph["viewer_policy"]["canonical_store"],
-        "foundation-platform"
-    );
+    let edge = graph["edges"][0].as_object().context("an edge")?;
+    assert_eq!(edge.len(), 3, "{edge:?}");
+    assert!(graph["nodes"][0]["title"].is_string());
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_pipeline_graph_a_browser_has_is_not_sent_again() -> anyhow::Result<()> {
+    let router = app(&AppState::for_test()?)?;
+    let ask = |token: Option<&str>, has: Option<&HeaderValue>| {
+        let mut request = Request::builder().uri("/catalog/v1/pipeline-graph");
+        if let Some(token) = token {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        if let Some(has) = has {
+            request = request.header(header::IF_NONE_MATCH, has);
+        }
+        let router = router.clone();
+        async move { anyhow::Ok(router.oneshot(request.body(Body::empty())?).await?) }
+    };
+    let first = ask(Some("1:BrokerVerifier"), None).await?;
+    let tag = first.headers()[header::ETAG].clone();
+    let again = ask(Some("1:BrokerVerifier"), Some(&tag)).await?;
+    assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
+    let stranger = ask(None, Some(&tag)).await?;
+    assert_eq!(stranger.status(), StatusCode::UNAUTHORIZED);
     Ok(())
 }
 

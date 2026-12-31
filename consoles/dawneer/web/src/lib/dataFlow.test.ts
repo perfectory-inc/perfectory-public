@@ -7,12 +7,12 @@ import { datasetsOf, findDatasets, laneWork, madeBy, placeOf } from "./dataFlow"
 // files. One edge, from Gold to a panel, is carried by no lane.
 const graph: PipelineGraph = {
   nodes: [
-    { id: "files", type: "serving_surface", surface_kind: "r2_baked_documents", title: "구운 문서" },
-    { id: "gold", type: "gold_table", title: "합친 보기", table_name: "gold.sample" },
-    { id: "silver-b", type: "silver_table", title: "나 보기", table_name: "silver.b", description: "보기 원천을 쌓는다" },
-    { id: "silver-a", type: "silver_table", title: "가 보기", table_name: "silver.a" },
-    { id: "panel", type: "serving_surface", surface_kind: "panel", title: "보기 화면" },
-    { id: "source", type: "source_group", title: "보기 원천" },
+    { id: "files", type: "serving_surface", surface_kind: "r2_baked_documents", title: "구운 문서", description: "", status: "implemented" },
+    { id: "gold", type: "gold_table", title: "합친 보기", table_name: "gold.sample", description: "", status: "implemented" },
+    { id: "silver-b", type: "silver_table", title: "나 보기", table_name: "silver.b", description: "보기 원천을 쌓는다", status: "implemented" },
+    { id: "silver-a", type: "silver_table", title: "가 보기", table_name: "silver.a", description: "", status: "implemented" },
+    { id: "panel", type: "serving_surface", surface_kind: "panel", title: "보기 화면", description: "", status: "implemented" },
+    { id: "source", type: "source_group", title: "보기 원천", description: "", status: "implemented" },
   ],
   edges: [
     { id: "e-source-a", from: "source", to: "silver-a" },
@@ -64,11 +64,11 @@ describe("the datasets", () => {
 
 describe("what makes a dataset", () => {
   it("says there is no automatic job only for one that should have a lane", () => {
-    expect(madeBy({ id: "x", type: "silver_table", status: "implemented" }, [])).toBe("자동 작업 없음");
-    expect(madeBy({ id: "x", type: "serving_surface", surface_kind: "tiles" }, [])).toBe("자동 작업 없음");
-    expect(madeBy({ id: "x", type: "silver_table", status: "contract_only" }, [])).toBe("아직 안 만듦");
-    expect(madeBy({ id: "x", type: "source_group", status: "disabled" }, [])).toBe("꺼 둠");
-    expect(madeBy({ id: "x", type: "serving_group", status: "schema_defined" }, [])).toBe("해당 없음");
+    expect(madeBy({ type: "silver_table", status: "implemented" }, [])).toBe("자동 작업 없음");
+    expect(madeBy({ type: "serving_surface", surface_kind: "tiles", status: "implemented" }, [])).toBe("자동 작업 없음");
+    expect(madeBy({ type: "silver_table", status: "contract_only" }, [])).toBe("아직 안 만듦");
+    expect(madeBy({ type: "source_group", status: "disabled" }, [])).toBe("꺼 둠");
+    expect(madeBy({ type: "serving_group", status: "schema_defined" }, [])).toBe("해당 없음");
   });
 });
 

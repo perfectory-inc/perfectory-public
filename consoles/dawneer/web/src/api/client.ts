@@ -14,6 +14,7 @@ import { type DocumentFilter, documentQuery } from "../lib/documents";
 
 type Schemas = components["schemas"];
 export type ReviewItem = Schemas["LineageReviewItem"];
+export type ReviewRow = Schemas["LineageReviewRow"];
 export type ReviewItemPage = Schemas["LineageReviewItemPage"];
 export type ReviewStatus = Schemas["LineageReviewStatus"];
 export type ReviewKind = Schemas["LineageReviewKind"];
@@ -27,6 +28,7 @@ export type Complex = CatalogSchemas["IndustrialComplexResponse"];
 export type ComplexPage = CatalogSchemas["IndustrialComplexListResponse"];
 
 type DataCatalogSchemas = DataCatalogComponents["schemas"];
+export type PipelineGraph = DataCatalogSchemas["PipelineGraph"];
 export type CatalogNeighbourhood =
 	DataCatalogSchemas["DataCatalogNeighbourhood"];
 export type AwsLane = DataCatalogSchemas["AwsLane"];
@@ -145,27 +147,6 @@ export type StaffAccount = StaffSchemas["StaffAccount"];
 /** What inviting is made of, each done or not; asking again does what is not. */
 export type InviteSteps = StaffSchemas["InviteSteps"];
 export type StaffInvited = StaffSchemas["InviteStaffResponse"];
-
-/**
- * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
- * schema: it is the registry `docs/catalog/pipeline-graph.v1.json`, so only the fields read here
- * are named, optional where the registry may leave them out.
- */
-export interface PipelineGraph {
-	nodes: {
-		id: string;
-		/** `source_group`, `silver_table`, `reference_table`, `gold_table`, `serving_surface`, `serving_group`. */
-		type?: string;
-		title?: string;
-		description?: string;
-		table_name?: string;
-		/** For a serving surface, what kind (`tiles`, `r2_baked_documents`, …). */
-		surface_kind?: string;
-		/** The registry's own status (`implemented`, `planned`, `waiting`, …). */
-		status?: string;
-	}[];
-	edges?: { id: string; from: string; to: string }[];
-}
 
 /** The complex list's filters, as Foundation names them. */
 export interface ComplexFilter {
