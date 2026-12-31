@@ -1,33 +1,15 @@
-//! Which roles of the platform's project (identity-platform `config/member-applications.v1.json`) open what. The
-//! documents publish them, and the console shows a menu by them. `Admin` opens every door.
+//! Which roles open what. The documents publish them, and the console shows a menu by them. `Admin` opens every door.
 
 use service_shell::Staff;
 
-const ADMIN: &str = "Admin";
-const DATA_READER: &str = "DataReader";
-const MAP_EDITOR: &str = "MapEditor";
-const LINEAGE_STEWARD: &str = "LineageSteward";
-const LINEAGE_ADJUDICATOR: &str = "LineageAdjudicator";
-const LANE_OPERATOR: &str = "LaneOperator";
-const AUDIT_READER: &str = "AuditReader";
-
-/// Every role of the project.
-pub(super) const ROLES: [&str; 10] = [
-    ADMIN,
-    "Operator",
-    "BrokerVerifier",
-    "DealAgent",
-    DATA_READER,
+use crate::roles::{
+    ADMIN, ALL, AUDIT_READER, DATA_READER, LANE_OPERATOR, LINEAGE_ADJUDICATOR, LINEAGE_STEWARD,
     MAP_EDITOR,
-    LINEAGE_STEWARD,
-    LINEAGE_ADJUDICATOR,
-    LANE_OPERATOR,
-    AUDIT_READER,
-];
+};
 
-/// What every one of staff reads: the industrial complexes and the flow of the data.
+/// What every one of staff reads: the industrial complexes, the flow of the data and each other's names.
 pub(super) fn any_staff() -> Staff {
-    Staff::any_of(ROLES)
+    Staff::any_of(ALL.map(|role| role.key))
 }
 
 /// The data catalog: whoever works on data finds it there.
@@ -65,4 +47,9 @@ pub(super) fn run_lane() -> Staff {
 /// Who changed what of the platform, when and why.
 pub(super) fn audit() -> Staff {
     Staff::any_of([ADMIN, AUDIT_READER])
+}
+
+/// Who works here and what each may do.
+pub(super) fn staff_accounts() -> Staff {
+    Staff::any_of([ADMIN])
 }

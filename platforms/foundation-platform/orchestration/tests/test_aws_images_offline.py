@@ -174,14 +174,6 @@ TREE = "platforms/foundation-platform"
 
 class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
     def test_the_service_images_inputs_are_outside_the_platform_tree_and_normalized(self) -> None:
-        # W130: the context of the identity runtime is platforms/identity-platform.
-        _, dockerfile, context, args = self.module.identity_build()
-        # Relative to the platform tree, as every build of the release is; checked as monorepo-root paths.
-        self.assertEqual((posixpath.normpath(f"{TREE}/{dockerfile}"), posixpath.basename(context), args),
-                         ("platforms/identity-platform/services/identity-api/Dockerfile", "identity-platform", {}))
-        identity = self.module.dockerfile_inputs(dockerfile, context)
-        self.assertIn("platforms/identity-platform/services/identity-api/Dockerfile", identity)
-        self.assertTrue(all(".." not in path.split("/") for path in identity), identity)
         # The webs build from the repository root: their inputs are repository paths, the root's ignore file too.
         for name, (_, dockerfile, context, _) in self.module.WEB_BUILDS.items():
             with self.subTest(image=name):

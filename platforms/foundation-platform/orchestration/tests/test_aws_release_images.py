@@ -107,9 +107,9 @@ class AnApplyTakesOnlyVerifiedImages(unittest.TestCase):
                                    "raon_image": f"{self.images['repository']}@{digest(f'{COMMIT}-raon')}",
                                    "tiles_image": f"{self.images['repository']}@{digest(f'{COMMIT}-tiles')}",
                                    "documents_image": f"{self.images['repository']}@{digest(f'{COMMIT}-documents')}",
-                                   # W130: a record before the service images names neither; the stack defines nothing then.
+                                   # W130: a record before the console's image does not name it; the stack defines nothing then.
                                    # Likewise before the matching image.
-                                   "console_image": None, "identity_image": None, "matching_image": None,
+                                   "console_image": None, "matching_image": None,
                                    "gongzzang_web_image": None,
                                    "identity_config_image": None})
         targets = [call[3] for call in gh.calls]

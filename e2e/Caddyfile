@@ -26,7 +26,7 @@ https://{$WEB_HOST} {
 
 https://{$CONSOLE_HOST} {
 	import tls
-	reverse_proxy identity-api:3120
+	reverse_proxy foundation-api:3120
 }
 
 https://{$API_HOST} {

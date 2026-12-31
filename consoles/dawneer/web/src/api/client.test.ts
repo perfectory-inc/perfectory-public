@@ -106,7 +106,7 @@ describe("DawneerClient", () => {
     await expect(refused).rejects.toMatchObject({ status: 409, message: "the evidence changed since it was read" });
   });
 
-  it("sends a reason written on several lines as the one line the identity service takes", async () => {
+  it("sends a reason written on several lines as the one line the staff service takes", async () => {
     const { fetchImpl, calls } = recording(200, {});
     await new DawneerClient(SESSION, fetchImpl).renameStaff("1", "보기", " 잘못 적음\n다시 확인함 ");
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ name: "보기", reason: "잘못 적음 다시 확인함" });

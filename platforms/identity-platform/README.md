@@ -7,36 +7,13 @@ last_reviewed: 2026-12-23
 
 # Identity Platform
 
-직원(Staff)·서비스 신원의 인증과 policy decision API 를 담당하는 수평 플랫폼.
-Staff 로그인/세션, workload(service) identity 발급·검증, 그리고 다른 영역이
-소비하는 인가 정책 결정(policy decision)을 이 영역이 소유한다. B2C 회원은
-여기 것이 아니다 — 플랫폼의 회원 API(`foundation-member-api`)가 가진다.
+직원과 회원이 로그인하는 Zitadel 의 설정과 운영 안내입니다. 실행하는 프로그램은 없습니다.
 
-구성: `services/identity-api` (세션·정책 결정 API), `crates/{staff-identity, service-identity, authorization, ...}`,
-`tools/{identity-database-migrator, identity-service-provisioner}`. Cargo workspace 멤버의 정본은
-[`Cargo.toml`](./Cargo.toml)이다.
-
-## 책임 트리
-
-```text
-identity-platform/
-├── crates/staff-identity/       직원 세션·ZITADEL subject 연결
-├── crates/service-identity/     workload 자격 검증·서비스 호출 인가
-├── crates/authorization/        role·정책 결정
-├── services/identity-api        HTTP API
-└── tools/                       DB 마이그레이터·workload 주체 프로비저너
-```
-
-## 띄우기
-
-운영과 같은 이미지·역할·권한으로 Zitadel, 이 API, 그 옆의 서비스를 함께 띄우는 것은 저장소 루트의
-[`e2e/run.sh`](../../e2e/run.sh) 하나다. `docker-compose.yml` 은 이미지를 굽는 정의만 가진다.
-
-## API
-
-- OpenAPI 스펙: [generated/openapi/identity.v1.json](./generated/openapi/identity.v1.json)
-- 모든 경로는 `/identity/v1/...` 네임스페이스를 사용한다.
-- 헬스체크: `/healthz` (liveness) · `/readyz` (readiness)
+- [`config/`](./config) — 콘솔과 공짱의 OIDC 앱, 직원·회원 조직의 로그인 정책, 첫 관리자, 발급자 주소
+- [`infra/zitadel/actions/`](./infra/zitadel/actions) — 토큰에 직원 이름과 주체 종류를 싣는 Zitadel action
+- 이 설정을 Zitadel 에 넣는 것은 [`infra/identity-zitadel`](../foundation-platform/infra/identity-zitadel), 띄우는 것은 [`infra/aws/identity.tf`](../foundation-platform/infra/aws/identity.tf) 입니다.
+- 토큰 확인은 [`foundation-identity-token`](../foundation-platform/crates/technical/foundation-identity-token), 직원 계정과 역할을 바꾸는 API(`/identity/v1`)는 [`foundation-api`](../foundation-platform/services/foundation-api/README.md) 가 가집니다. 회원은 회원 API(`foundation-member-api`)가 가집니다.
+- 운영과 같은 이미지·역할·권한으로 Zitadel 과 서비스를 함께 띄우는 것은 저장소 루트의 [`e2e/run.sh`](../../e2e/run.sh) 하나입니다.
 
 ## 직원 로그인 아이디
 

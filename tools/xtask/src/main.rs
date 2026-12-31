@@ -288,25 +288,6 @@ const AREAS: &[Area] = &[
             required_env: &["DATABASE_URL"],
         }],
     },
-    Area {
-        slug: "identity",
-        dir: "platforms/identity-platform",
-        python_tests: &[],
-        node_tests: &[],
-
-        // One variable per target, each the one that target actually reads. The
-        // first table required IDENTITY_TEST_DATABASE_URL — which no test in the
-        // repository has ever read — and omitted the provisioner URL that
-        // `live_provisioning` does read, so the lane's promised refusal could
-        // not fire for the target that needed it most.
-        live_lanes: &[LiveLane {
-            name: "postgres",
-            required_env: &[
-                "IDENTITY_ROLE_GRANT_TEST_DATABASE_URL",
-                "IDENTITY_PROVISIONER_TEST_DATABASE_URL",
-            ],
-        }],
-    },
     // The harness itself. Of this repository's Cargo workspaces this
     // was the one no area declared, so `verify` never entered it and its ten unit
     // tests ran nowhere — among them the tests proving that a lane which selects
