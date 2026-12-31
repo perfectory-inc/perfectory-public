@@ -1,10 +1,10 @@
-//! `read-source-delivery`: how long each source has delivered nothing new, read from the Bronze ledger, and the objects
+//! `read-source-delivery`: when each source last delivered something new, read from the Bronze ledger, and the objects
 //! Bronze holds that the ledger does not name, which no lane reads: a load takes what the ledger lists.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Context as _;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use collection_domain::{
     bronze_content_object_key_checksum, renamed_source_slugs, BRONZE_CONTENT_KEY_SEPARATOR,
 };
@@ -34,8 +34,14 @@ pub(super) async fn run() -> anyhow::Result<()> {
     let pool = PgPool::connect(&settings::required("DATABASE_URL")?)
         .await
         .context("failed to connect to database")?;
+    let delivered = deliveries(&pool).await?;
+    let days: BTreeMap<&str, i64> = delivered
+        .iter()
+        .map(|(source, delivery)| (source.as_str(), delivery.days_since))
+        .collect();
     let summary = serde_json::json!({
-        "days_since_delivery": days_since_delivery(&pool).await?,
+        "days_since_delivery": days,
+        "newest": delivered,
         "unledgered": unledgered(
             listing.objects(),
             &ledgered(&pool).await?,
@@ -48,26 +54,48 @@ pub(super) async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Every source the Bronze ledger holds and how many days since its newest object some source delivered one: 0 for one
-/// that delivered on the newest day. The command runs after each collector, so its asset judges every source
-/// (`orchestration/foundation_dagster/source_delivery.py`).
-async fn days_since_delivery(pool: &PgPool) -> anyhow::Result<BTreeMap<String, i64>> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(DAYS_SINCE_DELIVERY_SQL)
+/// What the Bronze ledger holds of one source.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct Delivery {
+    /// How many days since its newest object some source delivered one: 0 for one that delivered on the newest day.
+    #[serde(skip)]
+    days_since: i64,
+    newest_at: DateTime<Utc>,
+    /// The newest day its provider said the data is of: a day taken from when we asked is not one.
+    as_of: Option<NaiveDate>,
+}
+
+/// Every source the ledger holds. The command runs after each collector, so its asset judges every source and the
+/// console shows these dates (`orchestration/foundation_dagster/source_delivery.py`, `data_status.py`).
+async fn deliveries(pool: &PgPool) -> anyhow::Result<BTreeMap<String, Delivery>> {
+    let rows: Vec<(String, i64, DateTime<Utc>, Option<NaiveDate>)> = sqlx::query_as(DELIVERIES_SQL)
         .fetch_all(pool)
         .await
         .context("failed to read each source's newest Bronze object")?;
-    Ok(rows.into_iter().collect())
+    Ok(rows
+        .into_iter()
+        .map(|(source, days_since, newest_at, as_of)| {
+            let delivery = Delivery {
+                days_since,
+                newest_at,
+                as_of,
+            };
+            (source, delivery)
+        })
+        .collect())
 }
 
-const DAYS_SINCE_DELIVERY_SQL: &str = "WITH landed AS (
-         SELECT DISTINCT source_catalog_id, (collected_at AT TIME ZONE 'Asia/Seoul')::date AS day
-         FROM catalog.bronze_object
+const DELIVERIES_SQL: &str = "WITH landed AS (
+         SELECT source_catalog_id, (collected_at AT TIME ZONE 'Asia/Seoul')::date AS day, max(collected_at) AS at,
+                max(snapshot_date) FILTER (WHERE snapshot_basis IN
+                    ('provider_snapshot_date', 'provider_file_period', 'provider_updated_at')) AS as_of
+         FROM catalog.bronze_object GROUP BY 1, 2
      ), days AS (
          SELECT DISTINCT day FROM landed
      ), newest AS (
-         SELECT source_catalog_id, max(day) AS day FROM landed GROUP BY source_catalog_id
+         SELECT source_catalog_id, max(day) AS day, max(at) AS at, max(as_of) AS as_of FROM landed GROUP BY 1
      )
-     SELECT source.slug, (SELECT count(*) FROM days WHERE days.day > newest.day)
+     SELECT source.slug, (SELECT count(*) FROM days WHERE days.day > newest.day), newest.at, newest.as_of
      FROM newest
      JOIN catalog.source_catalog source ON source.id = newest.source_catalog_id";
 
@@ -159,8 +187,8 @@ fn file_of(key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        days_since_delivery, ledgered, unledgered, BTreeMap, DateTime, R2InventoryObject,
-        Unledgered, Utc,
+        deliveries, ledgered, unledgered, BTreeMap, DateTime, Delivery, NaiveDate,
+        R2InventoryObject, Unledgered, Utc,
     };
 
     #[test]
@@ -226,19 +254,36 @@ mod tests {
                           snapshot_granularity, snapshot_basis)
                      SELECT gen_random_uuid(), source.id, run.id, landed.at::text, 'bronze/source=' || source.slug || '/' || landed.day,
                             repeat('a', 64), 'application/json', 1, landed.at, landed.at::text, landed.day,
-                            'day', 'collected_at_fallback'
-                     FROM (SELECT slug, day::date AS day, day::timestamptz AS at FROM (VALUES
-                             ('synthetic_silent', '2099-01-01'), ('synthetic_moving', '2099-01-01'),
-                             ('synthetic_moving', '2099-01-02'), ('synthetic_moving', '2099-01-20')
-                           ) AS given (slug, day)) AS landed
+                            'day', landed.basis
+                     FROM (SELECT slug, day::date AS day, (day || ' 12:00+00')::timestamptz AS at, basis FROM (VALUES
+                             ('synthetic_silent', '2099-01-01', 'collected_at_fallback'),
+                             ('synthetic_moving', '2099-01-01', 'provider_snapshot_date'),
+                             ('synthetic_moving', '2099-01-02', 'provider_updated_at'),
+                             ('synthetic_moving', '2099-01-20', 'collected_at_fallback')
+                           ) AS given (slug, day, basis)) AS landed
                      JOIN catalog.source_catalog source USING (slug)
                      JOIN catalog.ingestion_run run ON run.source_catalog_id = source.id;",
                 )
                 .execute(&admin)
                 .await?;
-                let expected = [("synthetic_moving", 0), ("synthetic_silent", 2)]
-                    .map(|(slug, days)| (slug.to_owned(), days));
-                assert_eq!(days_since_delivery(&pool).await?, BTreeMap::from(expected));
+                let expected = [
+                    ("synthetic_moving", 0, 20, NaiveDate::from_ymd_opt(2099, 1, 2)),
+                    ("synthetic_silent", 2, 1, None),
+                ]
+                .map(|(slug, days_since, day, as_of)| {
+                    let newest_at = format!("2099-01-{day:02}T12:00:00Z").parse()?;
+                    Ok((
+                        slug.to_owned(),
+                        Delivery {
+                            days_since,
+                            newest_at,
+                            as_of,
+                        },
+                    ))
+                });
+                let expected: Result<BTreeMap<_, _>, chrono::ParseError> =
+                    expected.into_iter().collect();
+                assert_eq!(deliveries(&pool).await?, expected?);
                 // The object a replaced row named is still in Bronze.
                 sqlx::raw_sql(
                     "UPDATE catalog.bronze_object SET object_key = object_key || '-again'

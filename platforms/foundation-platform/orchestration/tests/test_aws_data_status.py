@@ -24,7 +24,7 @@ CATALOG = [{"bronze": {"source_slug": slug}, "display_name_ko": slug, "expected_
 
 def facts(**changed):
     return {"failed": {}, "check_failed": {}, "named": {}, "stale": {}, "behind": {}, "unread": set(), "silent": set(), "held": {},
-            "unowned": set(), **changed}
+            "unowned": set(), "delivered": {}, **changed}
 
 
 class WhatEachSourceSays(unittest.TestCase):
@@ -38,6 +38,12 @@ class WhatEachSourceSays(unittest.TestCase):
         states, answer = self.judged()
         self.assertEqual(states, {"x__port": "ok", "x__station": "ok", "y__case": "ok", "x__api": "not_collected"})
         self.assertEqual(answer["sources"]["x__api"]["why"], "같은 파일이 있다.")
+
+    def test_a_source_carries_what_the_ledger_was_last_read_to_hold_of_it(self):
+        newest = {"newest_at": "2099-01-02T00:00:00Z", "as_of": None}
+        sources = self.judged(delivered={"x__port": newest, "x__api": newest, "gone": newest})[1]["sources"]
+        self.assertEqual({slug for slug, each in sources.items() if newest.items() <= each.items()}, {"x__port", "x__api"})
+        self.assertNotIn("newest_at", sources["y__case"])
 
     def test_a_failure_shows_through_the_pause_and_the_rest_is_paused(self):
         states, answer = self.judged(PAUSED, failed={"y_collect": "r1"})
