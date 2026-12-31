@@ -194,6 +194,18 @@
       "main_only": true,
       "database_tests": "platforms/foundation-platform"
     },
+    "foundation-db-before": {
+      "workflow": "ci.yml",
+      "paths": [
+        "platforms/foundation-platform/migrations/**",
+        "platforms/foundation-platform/infra/aws-base/*.sql",
+        "platforms/foundation-platform/infra/compose/*.sql",
+        "tools/xtask/**",
+        ".cargo/config.toml",
+        "rust-toolchain.toml"
+      ],
+      "branch_only": true
+    },
     "foundation-dagster": {
       "workflow": "ci.yml",
       "paths": [

@@ -234,7 +234,7 @@ jobs:
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'foundation-db') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    services:
+    services: &foundation_postgres
       postgres:
         image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
         ports: ["5432:5432"]
@@ -247,7 +247,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
+    env: &foundation_database
       DATABASE_URL: postgres://foundation_platform:foundation_platform_dev_2026@localhost:5432/foundation_platform
     steps:
       - *checkout
@@ -269,6 +269,51 @@ jobs:
           FOUNDATION_PLATFORM_RUNTIME_ENV: ci
           FOUNDATION_PLATFORM_EXECUTION_CONTEXT: ci
         run: cargo xtask integration foundation --affected
+
+  # The release production runs, on the database this change makes: the rollout migrates under it, and going back returns to
+  # it. A branch alone, before the push: on main the release may be this commit already.
+  foundation-db-before:
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'foundation-db-before') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services: *foundation_postgres
+    env: *foundation_database
+    steps:
+      - *checkout
+      - name: Check out the release production runs, with this change's database
+        id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/release_before.py >>"$GITHUB_OUTPUT"
+      - name: Generate the release's declared artifacts
+        if: ${{ steps.before.outputs.commit }}
+        run: bash scripts/ci/generate-declared.sh
+      - name: Restore the release's pinned binaries
+        if: ${{ steps.before.outputs.commit }}
+        uses: ./.github/actions/pinned-cache
+        with:
+          mode: restore
+      - name: Set up the release's Rust
+        if: ${{ steps.before.outputs.commit }}
+        uses: ./.github/actions/rust-setup
+        with:
+          workspaces: |
+            platforms/foundation-platform
+            tools/xtask
+          shared-key: rust-quality-dependencies
+          save: never
+      - name: Run this change's migrations
+        if: ${{ steps.before.outputs.commit }}
+        working-directory: platforms/foundation-platform
+        run: FOUNDATION_MIGRATOR_DATABASE_URL="$DATABASE_URL" cargo run --locked --quiet -p foundation-api --bin foundation-migrate
+      - name: Run the release's tests that need a database
+        if: ${{ steps.before.outputs.commit }}
+        env:
+          FOUNDATION_PLATFORM_RUNTIME_ENV: ci
+          FOUNDATION_PLATFORM_EXECUTION_CONTEXT: ci
+          NEXTEST_PROFILE: before
+        run: cargo xtask integration foundation
 
   # The images main's release would build, by hand on a branch that changes one (tools/ci/change-scope.json `by_hand`): built
   # from main's caches, read-only, with the release's own checks, and one member's way through them (e2e/run.sh). Nothing is
@@ -618,10 +663,10 @@ jobs:
       - name: Secrets in every commit
         if: ${{ !cancelled() }}
         run: bash scripts/ci/gitleaks-scan.sh
-      # squawk publishes no Windows binary, so it runs here alone: a migration this branch adds breaks nothing the
-      # running release reads (.squawk.toml). A merged migration is never edited, so it is not judged again. A Worker's
-      # own (services/) are SQLite's, for D1.
-      - name: Migrations only add
+      # squawk publishes no Windows binary, so it runs here alone: no row production holds stops a migration this branch
+      # adds (.squawk.toml). A merged migration is never edited, so it is not judged again. A Worker's own (services/) are
+      # SQLite's, for D1.
+      - name: Migrations take the rows production holds
         if: ${{ !cancelled() }}
         run: |
           git diff --name-only -M100% --diff-filter=AM origin/main... -- ':(glob)**/migrations/*.sql' ':!*/services/*' \
@@ -676,7 +721,7 @@ jobs:
   # The one result a merge waits for. A job `plan` named must have succeeded, so a cancelled job, a failed plan, or a
   # named job that was skipped is red; only a job `plan` did not name may be skipped.
   required:
-    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, aws-images-check, aws-raon-check, foundation-dagster, gongzzang-web, identity, dawneer, infra-plan, repo]
+    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, foundation-db-before, aws-images-check, aws-raon-check, foundation-dagster, gongzzang-web, identity, dawneer, infra-plan, repo]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
