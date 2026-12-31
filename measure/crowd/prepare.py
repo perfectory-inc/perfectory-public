@@ -27,6 +27,11 @@ before, rest = flow.split(start)
 after = rest.split(end)[1]
 flow = before + """sql "$DB_ADMIN" foundation --set many=10000 <"$measure/listings.sql"
 compose up --detach --wait --no-recreate --scale listing-api=2 listing-api
-sudo --preserve-env python3 "$root/measure/crowd/crowd.py" caches said
+echo "== the released one"
+sudo --preserve-env python3 "$root/measure/crowd/crowd.py" writes mixed crowds said
+echo "== the fix: its migrations, its grants, its build"
+for migration in 20270101275000 20270101276000 20270101281000; do sql foundation_migrator foundation --single-transaction <"$(ls "$platform/migrations/$migration"_*.sql)"; done
+cat "$platform/infra/compose/grant-foundation-runtime.sql" "$base/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation
+sudo --preserve-env python3 "$root/measure/crowd/crowd.py" fixed writes mixed crowds overlaps said
 """ + after
 path.write_text(flow, encoding="utf-8", newline="\n")

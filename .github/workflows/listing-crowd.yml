@@ -11,7 +11,7 @@ concurrency:
 jobs:
   ask:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -23,6 +23,12 @@ jobs:
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
         with:
           node-version: "24.24.0"
+      # The base the release builds in (services/foundation-api/Dockerfile): its glibc is the image's.
+      - run: |
+          docker run --rm --volume "$PWD/platforms/foundation-platform:/workspace" --workdir /workspace \
+            "$(grep -oE 'rust:[^ ]+' platforms/foundation-platform/services/foundation-api/Dockerfile | head -1)" \
+            cargo build --locked --release -p foundation-listing-api --bin foundation-listing-api 2>&1 | tail -3
+          ls -la platforms/foundation-platform/target/release/foundation-listing-api
       - run: python3 measure/crowd/prepare.py "$RUNNER_TEMP/images.json"
       - run: bash e2e/measured.sh "$RUNNER_TEMP/images.json"
       - if: failure()

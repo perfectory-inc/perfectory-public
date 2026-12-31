@@ -693,14 +693,16 @@ def varied(among):
     return urllib.parse.quote(json.dumps(asked[0] if len(asked) == 1 else {"op": "and", "args": asked}))
 
 
-def again(copy, statements):
-    """`copy` anew, each of its connections keeping at most this many statements."""
+def again(copy, statements=None, binary=None):
+    """`copy` anew, each of its connections keeping at most this many statements, or running this `binary`."""
     was = json.loads(run("docker", "inspect", named(copy)))[0]
     assert not any("\n" in each for each in was["Config"]["Env"])
     env = pathlib.Path(os.environ["RUNNER_TEMP"], f"{copy}.env")
-    env.write_text("".join((re.sub(r"(&statement-cache-capacity=\d+)?$", f"&statement-cache-capacity={statements}", each)
+    env.write_text("".join((re.sub(r"(&statement-cache-capacity=\d+)?$", f"&statement-cache-capacity={statements}" if statements else "", each)
                             if each.startswith("FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL=") else each) + "\n" for each in was["Config"]["Env"]))
     mounts = [part for one in was["Mounts"] for part in ("--volume", f"{one.get('Name') or one['Source']}:{one['Destination']}" + ("" if one["RW"] else ":ro"))]
+    if binary:
+        mounts += ["--volume", f"{binary}:{was['Config']['Cmd'][0]}:ro"]
     run("docker", "rm", "--force", named(copy))
     run("docker", "run", "--detach", "--name", named(copy), "--network", next(iter(was["NetworkSettings"]["Networks"])), "--env-file", str(env), *mounts, was["Config"]["Image"], *was["Config"]["Cmd"])
     GROUPS[copy], ADDRESS[copy] = group_of(copy), address_of(copy)
@@ -767,6 +769,35 @@ def caches():
         print(f"\n#### each connection keeps at most {statements} statements", flush=True)
         crowd(COPIES, 100, 10, theirs, 5, 25)
         at_production_size(False)
+
+
+def fixed():
+    """From here on both copies are the build of the fix."""
+    binary = pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/target/release/foundation-listing-api"
+    for copy in COPIES:
+        again(copy, binary=binary)
+        # As compose starts them: a photo is confirmed at each.
+        print(copy, "is the fix, healthy:", ask(copy, "/healthz").status)
+
+
+def mixed():
+    """What a connection holds after a crowd's many kinds of questions, and what one costs then."""
+    global filtered
+    filtered = varied
+    run("docker", "pause", named(COPIES[1]))
+    listing = published(1)[0]
+    newest(COPIES[0], BROKER, listing)
+    among = random.Random(77)
+    fresh()
+    asked_by_many(among, listing, 900)
+    fresh()
+    before, at = {name: cpu(name) for name in ALL}, time.monotonic()
+    answers = asked_by_many(among, listing, 700)
+    took = time.monotonic() - at
+    used = {name: (cpu(name) - before[name] - idle[name] * took) / 700 for name in ALL}
+    sizes = sorted(map(holds, connections()), reverse=True)
+    print(f"{dict(answers)}: connections {', '.join(f'{size:.1f}' for size in sizes)} MB; listing {used[COPIES[0]]:.2f} ms, database {used[DB]:.2f} ms a question", flush=True)
+    run("docker", "unpause", named(COPIES[1]))
 
 
 def said():
