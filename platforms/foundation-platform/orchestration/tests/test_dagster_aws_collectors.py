@@ -1290,6 +1290,23 @@ class TheContractHoldsTheLoad(unittest.TestCase):
                          if each.check_name == module.findings.LOAD_ON_TIME]
             self.assertEqual((on_time.passed, on_time.severity.value), (passed, "WARN"))
 
+    def test_a_load_that_left_more_cells_without_a_value_publishes_and_says_so(self):
+        module, _ = load()
+        instance = dagster.DagsterInstance.ephemeral()
+
+        def warned(unread):
+            account = {"unread_values": {"provider_file_size": {"written": 100, "unread": unread}}}
+            result = ran("changed", committed=self.tables())
+            said = [dagster.MaterializeResult(asset_key=each.asset_key, metadata={**each.metadata, module.ROW_ACCOUNT: account})
+                    for each in result["report"].record.get_results()]
+            result["report"] = result["report"]._replace(record=mock.Mock(get_results=lambda **_named: said))
+            run, _, calls = ran_through_its_contract(self.LOAD, lambda *a, **k: result, instance=instance)
+            self.assertEqual((run.success, [step for step, _ in calls]), (True, ["judged", "published"]))
+            [read] = [each for each in run.get_asset_check_evaluations() if each.check_name == module.findings.VALUES_READ]
+            return not read.passed
+
+        self.assertEqual([warned(2), warned(3), warned(40)], [False, False, True])
+
     def test_a_table_s_row_account_is_this_run_s_commits_of_it(self):
         # W121g, coordinator 2026-12-16: the rows check holds a table to what this run's commits said became of the
         # rows they read (the shared commit's row_account on its materialization); a table the run did not commit,

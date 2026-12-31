@@ -21,13 +21,15 @@ use anyhow::Context;
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::code_change::{self, recorded_as};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Unit,
+    row_account::WHOLE, AppendOutcome, Cells, DataAppend, LakehouseDataCommitter, Reason,
+    RowAccount, Unit,
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::DuckDbParquetStage,
     row_account_count::{rows_by_group, staged_account},
     silver_changes::ResultChecks,
     silver_load_pass::{rows_at_head, HeadRows, PassRows},
+    silver_load_plan::day_of_snapshot,
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
@@ -155,8 +157,8 @@ pub(crate) struct TablePass {
     derivation: Option<String>,
     /// The table's rows at the head, read only by the commit's row account.
     head_rows: Option<HeadRows>,
-    /// The rows the units read and did not pass on, each under its reason ([`Self::unkept`]).
-    unkept: RowAccount,
+    /// What the units say of the rows they read ([`Self::said`]).
+    said: RowAccount,
 }
 
 /// What one table's commit of a pass did.
@@ -248,15 +250,31 @@ impl TablePass {
             objects: Vec::new(),
             derivation: code_change::rebuild()?,
             head_rows,
-            unkept: RowAccount::changing_of(Unit::Rows, contract),
+            said: RowAccount::changing_of(Unit::Rows, contract),
         })
     }
 
     /// Where a unit counts the rows it read and did not pass on, each under its reason
     /// (`read(group, rows).dropped(group, reason, rows)`): the table's row account adds them to the
     /// rows the commit appends.
-    pub(crate) fn unkept(&mut self) -> &mut RowAccount {
-        &mut self.unkept
+    pub(crate) fn said(&mut self) -> &mut RowAccount {
+        &mut self.said
+    }
+
+    /// Says a unit's rows, all it read and not only the changed ones the pass appends: the day they were asked for and
+    /// their cells. A document that finds no day of its 시도 on the table reads this one.
+    ///
+    /// # Errors
+    /// Another text than a snapshot id.
+    pub(crate) fn asked(
+        &mut self,
+        source_snapshot_id: &str,
+        cells: &BTreeMap<String, Cells>,
+    ) -> anyhow::Result<()> {
+        self.said
+            .cells(cells)
+            .as_of(WHOLE, &day_of_snapshot(source_snapshot_id)?);
+        Ok(())
     }
 
     /// The relation a unit's rows are compared with (`PassRows::current`).
@@ -333,8 +351,8 @@ impl TablePass {
             // Rows two objects of the pass gave one key at one load instant: one stays, the others
             // are read and dropped as duplicate keys in the account.
             if let Some(folded) = self.rows.fold(stage)? {
-                let counts = rows_by_group(stage.connection(), &folded, &self.unkept)?;
-                self.unkept
+                let counts = rows_by_group(stage.connection(), &folded, &self.said)?;
+                self.said
                     .read_all(&counts)
                     .dropped_all(Reason::DUPLICATE_KEY, &counts);
             }
@@ -352,7 +370,7 @@ impl TablePass {
             &files,
             self.head_rows(),
         )?;
-        account.absorb(&self.unkept)?;
+        account.absorb(&self.said)?;
         let outcome = committer
             .append_at_head_keeping_record(
                 DataAppend {

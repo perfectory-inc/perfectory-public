@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::{acceptance_gates, pipes};
+use foundation_publisher_core::{acceptance_gates, lakehouse_data_commit::Cells, pipes};
 use lakehouse_domain::LakehouseTableContract;
 use serde_json::{json, Value};
 
@@ -460,6 +460,8 @@ pub struct Staged {
     pub rows: u64,
     /// Of them, cancelled deals.
     pub cancelled: u64,
+    /// Of each column a number or a day is read into, the cells written and those that gave none.
+    pub cells: BTreeMap<String, Cells>,
     /// The lines not loaded (with the quarantine marker, when the export is quarantined).
     pub rejected: u64,
     /// The reasons of the rejected lines, up to their first `:`.
@@ -591,10 +593,16 @@ pub fn stage_export(
         [],
         |row| row.get(0),
     )?;
+    let cells = if quarantined.is_some() {
+        BTreeMap::new()
+    } else {
+        read_cells(connection, &columns, index)?
+    };
     drop_read_tables(connection, index)?;
     Ok(Staged {
         rows: if quarantined.is_some() { 0 } else { rows },
         cancelled: u64::try_from(cancelled)?,
+        cells,
         rejected: u64::try_from(rejected)?,
         rejected_reasons: reasons
             .unwrap_or_default()
@@ -606,6 +614,41 @@ pub fn stage_export(
         refused: refused.is_some(),
         quarantined,
     })
+}
+
+/// Of each of `columns` a number or a day is read into, the cells of export `index`'s rows written and those that
+/// gave none, read as `names.sql` reads them.
+fn read_cells(
+    connection: &duckdb::Connection,
+    columns: &[(&str, &str)],
+    index: usize,
+) -> anyhow::Result<BTreeMap<String, Cells>> {
+    let read = columns
+        .iter()
+        .filter(|(_, kind)| !matches!(*kind, "VARCHAR" | "BOOLEAN"))
+        .map(|(name, kind)| format!("('{name}', '{kind}')"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut statement = connection.prepare(&format!(
+        "SELECT r.name, count(m.value), count(m.value) FILTER (WHERE CASE r.kind WHEN 'DATE' THEN rt_day(m.value) IS NULL \
+           WHEN 'DOUBLE' THEN rt_decimal(m.value) IS NULL ELSE rt_whole(m.value) IS NULL END) \
+         FROM (VALUES {read}) r(name, kind) SEMI JOIN rt_csv_columns c ON c.target = r.name \
+         LEFT JOIN (SELECT target, rt_text(value) AS value FROM rt_mapped_{index}) m ON m.target = r.name \
+         GROUP BY r.name \
+         UNION ALL SELECT 'deal_date', count(*), count(*) FILTER (WHERE deal_date IS NULL) FROM rt_days_{index}"
+    ))?;
+    let mut cells = BTreeMap::new();
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        cells.insert(
+            row.get(0)?,
+            Cells {
+                written: u64::try_from(row.get::<_, i64>(1)?)?,
+                unread: u64::try_from(row.get::<_, i64>(2)?)?,
+            },
+        );
+    }
+    Ok(cells)
 }
 
 /// Drops what the reader left for object `index`, once it is staged.
@@ -621,6 +664,7 @@ fn drop_read_tables(connection: &duckdb::Connection, index: usize) -> anyhow::Re
         "rt_kept",
         "rt_named",
         "rt_mapped",
+        "rt_days",
         "rt_parsed",
     ] {
         connection.execute_batch(&format!("DROP TABLE IF EXISTS {table}_{index};"))?;

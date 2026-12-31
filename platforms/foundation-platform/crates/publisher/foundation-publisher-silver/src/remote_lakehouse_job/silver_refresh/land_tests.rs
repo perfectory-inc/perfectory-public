@@ -1347,7 +1347,8 @@ fn a_land_run_takes_the_step_dagster_names() -> anyhow::Result<()> {
             ("FOUNDATION_PLATFORM_SILVER_REFRESH_STEP", "commit"),
             (
                 "FOUNDATION_PLATFORM_SILVER_REFRESH_EXPORTED",
-                r#"{"20990101": {"rows": 7, "rejected_row_reasons": {"pnu_length_17": 2}}, "20990201": {"rows": null}}"#
+                r#"{"20990101": {"rows": 7, "rejected_row_reasons": {"pnu_length_17": 2},
+                    "unread_values": {"area_m2": {"written": 9, "unread": 1}}}, "20990201": {"rows": null}}"#
             ),
         ]))?,
         super::LandStep::Commit(
@@ -1356,7 +1357,15 @@ fn a_land_run_takes_the_step_dagster_names() -> anyhow::Result<()> {
                     "20990101".to_owned(),
                     super::Exported {
                         rows: Some(7),
-                        rejected_row_reasons: [("pnu_length_17".to_owned(), 2)].into()
+                        rejected_row_reasons: [("pnu_length_17".to_owned(), 2)].into(),
+                        unread_values: [(
+                            "area_m2".to_owned(),
+                            Cells {
+                                written: 9,
+                                unread: 1
+                            }
+                        )]
+                        .into()
                     }
                 ),
                 ("20990201".to_owned(), super::Exported::default())

@@ -3,7 +3,7 @@ WITH answers_read AS (
          py_text(json_extract(request, '$.*.csNo')[1]) AS case_no, court_data(read_outcome, body) AS data
   FROM answers
 ), latest AS (
-  SELECT *, json_extract(data, '$.dma_ordTsIndvdAeeWevlInf') AS info, court_whole(json_extract(data, '$.dma_ordTsIndvdAeeWevlInf.ordTsCnt')) AS round_seq FROM answers_read
+  SELECT *, json_extract(data, '$.dma_ordTsIndvdAeeWevlInf') AS info, court_whole(json_extract(data, '$.dma_ordTsIndvdAeeWevlInf.ordTsCnt')).value AS round_seq FROM answers_read
   WHERE round_seq IS NOT NULL AND json_type(info) = 'OBJECT'
   QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, round_seq ORDER BY line_number DESC) = 1
 )

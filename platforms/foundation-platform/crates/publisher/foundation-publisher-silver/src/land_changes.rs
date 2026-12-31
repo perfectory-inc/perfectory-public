@@ -9,8 +9,8 @@ use chrono::{NaiveDate, Utc};
 use duckdb::Connection;
 
 use super::{
-    cell, mapping_select, member_as_utf8, provider_csv, sql_path, write_handoff, ExportConfig,
-    ExportReport, HandoffSink, Lane, SeekableSource, READ_WIDTH, REASON,
+    cell, cells_of, mapping_select, member_as_utf8, provider_csv, sql_path, write_handoff,
+    ExportConfig, ExportReport, HandoffSink, Lane, SeekableSource, READ_WIDTH, REASON,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 use crate::silver_changes::{self, REMOVED};
@@ -259,12 +259,15 @@ fn write_last(
              ORDER BY {key}) TO '{handoff}' (FORMAT parquet, COMPRESSION zstd)"
         ))
         .with_context(|| format!("DuckDB failed to write the changes of {table}"))?;
-    account(connection, handoff)
+    account(connection, lane, handoff)
 }
 
 /// What became of the lines: a handoff row, a reason, or an earlier change of a key changed again.
-fn account(connection: &Connection, handoff: &str) -> anyhow::Result<ExportReport> {
-    let mut report = ExportReport::default();
+fn account(connection: &Connection, lane: &Lane, handoff: &str) -> anyhow::Result<ExportReport> {
+    let mut report = ExportReport {
+        unread_values: cells_of(connection, lane, "changed WHERE outcome = 'stands'")?,
+        ..ExportReport::default()
+    };
     let mut statement = connection.prepare(&format!(
         "SELECT CASE WHEN outcome = 'refused' THEN coalesce({REASON}, 'change_without_key') \
            WHEN outcome = 'ended' AND change_kind <> 'D' THEN {REASON} END, count(*), count(*) FILTER (outcome <> 'refused') \

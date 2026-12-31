@@ -126,6 +126,7 @@ impl Run {
             (linked, changes, removed, result)
         };
         let taken = pass.add(stage, units, Some("rt_changes"))?;
+        pass.asked(&object.source_snapshot_id, &staged.cells)?;
         checks
             .entry(TABLE.as_str())
             .or_default()

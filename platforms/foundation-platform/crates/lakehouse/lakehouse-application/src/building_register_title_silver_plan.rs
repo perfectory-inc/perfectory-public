@@ -321,6 +321,90 @@ pub fn normalize_building_register_title_silver_rows(
         .collect()
 }
 
+/// Each column of `row` a number is read into: its name, the card's text, and whether a number was read from it.
+///
+/// A measure's 0 was read: the register writes it where it states nothing, and the row carries none.
+#[must_use]
+pub fn number_cells<'a>(
+    card: &'a BuildingRegisterTitleSourceRow,
+    row: &BuildingRegisterTitleSilverRow,
+) -> [(&'static str, &'a str, bool); 15] {
+    let measure = |name, text: &'a str, value: Option<f64>| {
+        let zero = || text.parse::<f64>().is_ok_and(|stated| stated == 0.0);
+        (name, text, value.is_some() || zero())
+    };
+    let count = |name, text: &'a str, value: Option<u32>| (name, text, value.is_some());
+    [
+        measure(
+            "building_area_m2",
+            &card.building_area_raw,
+            row.building_area_m2,
+        ),
+        measure("floor_area_m2", &card.floor_area_raw, row.floor_area_m2),
+        measure(
+            "building_coverage_ratio",
+            &card.building_coverage_ratio_raw,
+            row.building_coverage_ratio,
+        ),
+        measure(
+            "floor_area_ratio",
+            &card.floor_area_ratio_raw,
+            row.floor_area_ratio,
+        ),
+        measure("height_m", &card.height_raw, row.height_m),
+        count(
+            "ground_floor_count",
+            &card.ground_floor_raw,
+            row.ground_floor_count.map(u32::from),
+        ),
+        count(
+            "basement_floor_count",
+            &card.basement_floor_raw,
+            row.basement_floor_count.map(u32::from),
+        ),
+        count(
+            "passenger_elevator_count",
+            &card.passenger_elevator_raw,
+            row.passenger_elevator_count,
+        ),
+        count(
+            "emergency_elevator_count",
+            &card.emergency_elevator_raw,
+            row.emergency_elevator_count,
+        ),
+        count(
+            "title_unit_count",
+            &card.title_unit_count_raw,
+            row.title_unit_count,
+        ),
+        count(
+            "indoor_mechanical_parking_count",
+            &card.indoor_mechanical_parking_raw,
+            row.indoor_mechanical_parking_count,
+        ),
+        count(
+            "outdoor_mechanical_parking_count",
+            &card.outdoor_mechanical_parking_raw,
+            row.outdoor_mechanical_parking_count,
+        ),
+        count(
+            "indoor_self_parking_count",
+            &card.indoor_self_parking_raw,
+            row.indoor_self_parking_count,
+        ),
+        count(
+            "outdoor_self_parking_count",
+            &card.outdoor_self_parking_raw,
+            row.outdoor_self_parking_count,
+        ),
+        (
+            "approval_year",
+            card.approval_date_raw.as_str(),
+            row.approval_year.is_some(),
+        ),
+    ]
+}
+
 /// Serializes one Silver 표제부 row into its canonical JSONL line.
 ///
 /// # Errors
@@ -497,6 +581,34 @@ mod tests {
     }
 
     type TestResult = Result<(), BuildingRegisterTitleSilverPlanError>;
+
+    #[test]
+    fn a_number_that_cannot_be_read_is_told_from_one_not_written_and_from_a_0() -> TestResult {
+        let line = line_with(&[
+            (BUILDING_AREA_INDEX, "팔십"),
+            (FLOOR_AREA_INDEX, "0"),
+            (HEIGHT_INDEX, ""),
+            (BASEMENT_FLOOR_COUNT_INDEX, "지하1"),
+            (APPROVAL_DATE_INDEX, "미상"),
+        ]);
+        let card = parse_building_register_title_source_row_from_hub_bulk_text_line(
+            &line,
+            "bronze/source=hubgokr__building_register_main/OPN20990720SYNTHETIC.zip",
+            1,
+        )?;
+        let rows =
+            normalize_building_register_title_silver_rows(&input(std::slice::from_ref(&card)))?;
+        let unread: Vec<&str> = number_cells(&card, &rows[0])
+            .into_iter()
+            .filter(|(_, text, read)| !text.is_empty() && !read)
+            .map(|(column, ..)| column)
+            .collect();
+        assert_eq!(
+            unread,
+            ["building_area_m2", "basement_floor_count", "approval_year"]
+        );
+        Ok(())
+    }
 
     fn input(
         records: &[BuildingRegisterTitleSourceRow],

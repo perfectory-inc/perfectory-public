@@ -24,11 +24,11 @@
 //! moves a link appends the edition again ([`keeps_editions`]). A file whose entry names an
 //! `own_job` runs in that job's lane ([`FileDataSource::compiled_for`]).
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::{acceptance_gates, pipes};
+use foundation_publisher_core::{acceptance_gates, lakehouse_data_commit::Cells, pipes};
 use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -37,6 +37,7 @@ use crate::{
     duckdb_parquet_stage::{column_names, count, epoch, literal, DuckDbParquetStage},
     place_follow::PlacedBy,
     place_identity_stage::{self, PlacePins},
+    row_account_count::read_cells,
     silver_changes::{self, REMOVED},
     silver_load_plan::PLAN_SCHEMA,
 };
@@ -819,10 +820,16 @@ fn rows_with(header: &[String], made: &[(String, String)]) -> anyhow::Result<Str
 /// `file_keyed(_row, row_key, provider_fields_json, source_line_number)` of `file_rows`, or, for a
 /// file that declares `silver_columns`, `file_keyed(_row, source_line_number, <each column>)`.
 ///
+/// Returns, of each column whose SQL gives its value beside the text it was read from (`{value, text}`), the cells
+/// written and those that gave none.
+///
 /// # Errors
 /// A provider key is empty or repeats, the key names a column the header lacks, a made column has no
 /// value, or `DuckDB` fails.
-pub fn keyed(stage: &DuckDbParquetStage, file: &FileEntry) -> anyhow::Result<()> {
+pub fn keyed(
+    stage: &DuckDbParquetStage,
+    file: &FileEntry,
+) -> anyhow::Result<BTreeMap<String, Cells>> {
     let mut header = file.header()?;
     if let Some(made) = file.silver_columns()? {
         let cells = named_cells(&header)?;
@@ -843,14 +850,15 @@ pub fn keyed(stage: &DuckDbParquetStage, file: &FileEntry) -> anyhow::Result<()>
         } else {
             ("file_rows", "")
         };
-        return stage
+        stage
             .connection()
             .execute_batch(&format!(
                 "CREATE OR REPLACE TEMP TABLE file_keyed AS SELECT _row, source_line_number, {columns} FROM (\
                  SELECT _row, source_line_number{counted}, {cells} FROM (\
                  SELECT _row, source_line_number{counted}, from_json(cells, '[\"VARCHAR\"]') AS c FROM {rows}))"
             ))
-            .with_context(|| format!("DuckDB failed to make the columns of {}", file.slug));
+            .with_context(|| format!("DuckDB failed to make the columns of {}", file.slug))?;
+        return read_cells(stage.connection(), "file_keyed");
     }
     let made = file.made_columns()?;
     let rows = rows_with(&header, &made)?;
@@ -917,7 +925,7 @@ pub fn keyed(stage: &DuckDbParquetStage, file: &FileEntry) -> anyhow::Result<()>
             file.slug
         );
     }
-    Ok(())
+    Ok(BTreeMap::new())
 }
 
 /// The field `name` of a row's `provider_fields_json`.

@@ -330,6 +330,7 @@ async fn load(
         // Recorded with the pass even when it holds no row; an object the table records already
         // is not taken, its rows are at the head.
         let appended = pass.add(&stage, &[object.object_key.to_owned()], Some(CHANGES))?;
+        pass.asked(object.source_snapshot_id, &read.cells)?;
         loaded.push(json!({
             "object": object.object_key, "table": table,
             "lines": read.lines, "lines_with_rows": read.lines_with_rows, "rows": read.rows, "whole": read.whole,

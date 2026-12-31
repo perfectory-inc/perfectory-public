@@ -10,4 +10,5 @@ functions:
   court_data: datasets/functions/court_data.sql
   court_items: datasets/functions/court_items.sql
   court_whole: datasets/functions/court_whole.sql
+  court_blank_zero: datasets/functions/court_blank_zero.sql
 sql: rows.sql

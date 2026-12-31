@@ -68,7 +68,7 @@ schema:
       - name: "area_m2"
         physicalType: "double"
         logicalType: "number"
-        required: true
+        required: false
       - name: "zone_code_1"
         physicalType: "string"
         logicalType: "string"
@@ -140,8 +140,6 @@ schema:
     quality:
       - type: "text"
         description: "pnu_not_null"
-      - type: "text"
-        description: "area_m2_not_null"
       - type: "library"
         metric: "duplicateValues"
         arguments:

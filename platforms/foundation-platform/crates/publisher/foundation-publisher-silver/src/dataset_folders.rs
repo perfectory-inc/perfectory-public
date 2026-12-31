@@ -915,6 +915,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/functions/court_decimal.sql"),
             ),
             (
+                "datasets/functions/court_blank_zero.sql",
+                include_str!("../../../../datasets/functions/court_blank_zero.sql"),
+            ),
+            (
                 "datasets/functions/court_lot_pnu.sql",
                 include_str!("../../../../datasets/functions/court_lot_pnu.sql"),
             ),
@@ -997,6 +1001,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/functions/court_decimal.sql"),
             ),
             (
+                "datasets/functions/court_blank_zero.sql",
+                include_str!("../../../../datasets/functions/court_blank_zero.sql"),
+            ),
+            (
                 "datasets/functions/court_dong_code.sql",
                 include_str!("../../../../datasets/functions/court_dong_code.sql"),
             ),
@@ -1025,6 +1033,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/functions/court_whole.sql",
                 include_str!("../../../../datasets/functions/court_whole.sql"),
+            ),
+            (
+                "datasets/functions/court_blank_zero.sql",
+                include_str!("../../../../datasets/functions/court_blank_zero.sql"),
             ),
         ],
     ),
@@ -1155,6 +1167,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/functions/court_decimal.sql",
                 include_str!("../../../../datasets/functions/court_decimal.sql"),
+            ),
+            (
+                "datasets/functions/court_blank_zero.sql",
+                include_str!("../../../../datasets/functions/court_blank_zero.sql"),
             ),
             (
                 "datasets/functions/court_addresses.sql",

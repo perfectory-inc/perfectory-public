@@ -8,7 +8,7 @@ WITH conditions AS (
   FROM court
 ), pages AS (
   SELECT line_number, json_extract(request, '$.*')[1] AS asked, coalesce(len(page.dlt_srchResult), 0) AS items,
-         court_whole(page.dma_pageInfo.totalCnt) AS total
+         court_whole(page.dma_pageInfo.totalCnt).value AS total
   FROM (SELECT line_number, request, court_search(http_status, body) AS page FROM answers)
   WHERE page IS NOT NULL
 ), counted AS (

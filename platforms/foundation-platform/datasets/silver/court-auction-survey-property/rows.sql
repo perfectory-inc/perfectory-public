@@ -3,12 +3,12 @@ WITH answers_read AS (
          py_text(json_extract(request, '$.*.csNo')[1]) AS case_no, court_data(read_outcome, body) AS data
   FROM answers
 ), latest AS (
-  SELECT *, json_extract(data, '$.dma_ordTsCurstExmnMngInf') AS info, court_whole(json_extract(data, '$.dma_ordTsCurstExmnMngInf.ordTsCnt')) AS round_seq FROM answers_read
+  SELECT *, json_extract(data, '$.dma_ordTsCurstExmnMngInf') AS info, court_whole(json_extract(data, '$.dma_ordTsCurstExmnMngInf.ordTsCnt')).value AS round_seq FROM answers_read
   WHERE round_seq IS NOT NULL AND json_type(info) = 'OBJECT'
   QUALIFY row_number() OVER (PARTITION BY court_office_code, case_no, round_seq ORDER BY line_number DESC) = 1
 )
 SELECT court_office_code, case_no, round_seq,
-  court_whole(json_extract(item, '$.objctSeq')) AS object_seq,
+  court_whole(json_extract(item, '$.objctSeq')).value AS object_seq,
   court_whole(json_extract(item, '$.dspslObjctSeq')) AS sale_object_seq,
   py_text(json_extract(item, '$.auctnLstDvsCd')) AS list_kind_code,
   py_text(json_extract(item, '$.auctnPossRltnCd')) AS possession_code,

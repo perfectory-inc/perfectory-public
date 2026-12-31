@@ -6,16 +6,24 @@
 //! table contract's to say ([`crate::silver_changes`]). Whether an object is the whole of its list, so that a key it does
 //! not hold has left the source, is the folder's to say (`removed_when`).
 //!
+//! A function that reads a number, a day or a time gives its `value` beside the `text` it read it from: the table keeps
+//! the value, and the texts that gave none are counted here once ([`ObjectRows::cells`]). A column the SQL tells rows
+//! apart by is the `.value` alone, for a row without it is no row.
+//!
 //! A row's parcel is not the SQL's to find: a second statement (`parcel`) tells the code and the addresses of each row
 //! from the table's own columns, so a row the table holds is asked about as one just read is, and the rows go through the
 //! one place-identity resolver. The resolver holds the parcels asked about alone, so a load asks for all of its objects
 //! first ([`ObjectDataset::ask`]).
 
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::Connection;
+use foundation_publisher_core::lakehouse_data_commit::Cells;
 use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
 use serde::Serialize;
 
@@ -28,6 +36,7 @@ use crate::{
     duckdb_parquet_stage::{duckdb_type, sql_path, DuckDbParquetStage, PYTHON_VALUES_SQL},
     kind_versions_stage::is_plain,
     place_identity_stage,
+    row_account_count::read_cells,
     silver_changes::{
         changed_editions_of, changed_of, content_columns, is_load_column, removal_changes_of,
         removal_column, removed, same, table_key,
@@ -78,7 +87,7 @@ pub struct LandedObject<'a> {
 }
 
 /// What one object holds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ObjectRows {
     /// Its lines.
     pub lines: u64,
@@ -88,6 +97,8 @@ pub struct ObjectRows {
     pub rows: u64,
     /// Whether it is the whole list: a current key of the table it does not hold has left the source.
     pub whole: bool,
+    /// Of each column of its rows read from a text, the cells written and those that gave no value.
+    pub cells: BTreeMap<String, Cells>,
 }
 
 /// What of an object its table does not hold yet.
@@ -316,7 +327,7 @@ impl ObjectDataset {
     ) -> anyhow::Result<ObjectRows> {
         let connection = stage.connection();
         let object_key = object.object_key;
-        let given = self.shaped(stage, object)?;
+        let (given, cells) = self.shaped(stage, object)?;
         let (rows, lines_with_rows) = self.checked(connection, object_key)?;
         self.placed(stage).with_context(|| {
             format!(
@@ -348,16 +359,17 @@ impl ObjectDataset {
             lines_with_rows,
             rows,
             whole,
+            cells,
         })
     }
 
     /// Leaves [`ROWS`], the rows of `object` in the table's columns but for their parcels, and returns the `WITH` entries
-    /// the folder's SQL reads its lines by.
+    /// the folder's SQL reads its lines by, and the cells of the rows read from a text.
     fn shaped(
         &self,
         stage: &DuckDbParquetStage,
         object: &LandedObject<'_>,
-    ) -> anyhow::Result<String> {
+    ) -> anyhow::Result<(String, BTreeMap<String, Cells>)> {
         let LandedObject {
             object_key,
             source_snapshot_id,
@@ -402,13 +414,14 @@ impl ObjectDataset {
                 )
             })?;
         self.owns(&returned(connection)?)?;
+        let cells = read_cells(connection, "document")?;
         let columns = self.columns(object_key, source_snapshot_id, ingested_at.timestamp())?;
         connection
             .execute_batch(&format!(
                 "CREATE OR REPLACE TEMP TABLE {ROWS} AS SELECT {columns} FROM document; DROP TABLE document;"
             ))
             .with_context(|| format!("the columns of {}", self.contract.table_name))?;
-        Ok(given)
+        Ok((given, cells))
     }
 
     /// Puts what the rows of `objects` tell of their parcels where the resolver reads what it is asked about, all of a

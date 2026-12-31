@@ -42,6 +42,7 @@ use foundation_publisher_core::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     industrial_complex_silver_stage::{stage_export, CHANGED_ROWS, TABLE},
+    row_account_count::add_held,
 };
 use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
 use serde_json::{json, Value};
@@ -359,6 +360,12 @@ async fn load_from(work: &Path, export: &Path, live: bool) -> anyhow::Result<u64
     let staged = {
         let stage = locked(&stage)?;
         let staged = stage_export(&stage, &SILVER_INDUSTRIAL_COMPLEXES, export, pass.current())?;
+        add_held(
+            stage.connection(),
+            &SILVER_INDUSTRIAL_COMPLEXES,
+            "complex_rows",
+            pass.said(),
+        )?;
         if committer.is_none() {
             let target = work.join("verdict-rows.parquet");
             let text = target

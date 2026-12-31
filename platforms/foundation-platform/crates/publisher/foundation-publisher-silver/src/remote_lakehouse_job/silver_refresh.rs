@@ -29,7 +29,8 @@ use anyhow::{ensure, Context};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde::Deserialize;
 
-use crate::row_account_count::unkept_of_summary;
+use crate::row_account_count::said_of_summary;
+use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells, Said};
 
 pub(in crate::remote_lakehouse_job) mod duckdb_release;
 mod execute;
@@ -388,27 +389,28 @@ pub(super) enum LandStep {
 }
 
 /// What Dagster recorded of an edition's export (`edition_lane.exported`): the rows it converted (none: its handoffs
-/// were in the work store already) and the rows its regions read and rejected, by reason.
+/// were in the work store already), the rows its regions read and rejected, by reason, and the cells they read.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 pub(super) struct Exported {
     pub rows: Option<u64>,
     #[serde(default)]
     pub rejected_row_reasons: std::collections::BTreeMap<String, u64>,
+    #[serde(default)]
+    pub unread_values: std::collections::BTreeMap<String, Cells>,
 }
 
 impl Exported {
-    fn unkept(
-        &self,
-    ) -> anyhow::Result<Vec<foundation_publisher_core::lakehouse_data_commit::Unkept>> {
-        unkept_of_summary(&serde_json::json!({
+    fn said(&self) -> anyhow::Result<Said> {
+        said_of_summary(&serde_json::json!({
             "rejected_row_reasons": self.rejected_row_reasons,
             "rejected_row_count": self.rejected_row_reasons.values().sum::<u64>(),
+            UNREAD_VALUES: self.unread_values,
         }))
     }
 }
 
 /// The step of a land lane's run: `<prefix>_STEP`, an export's `<prefix>_EDITION`, a commit's `<prefix>_EXPORTED`
-/// (`{edition: {rows, rejected_row_reasons}}`).
+/// (`{edition: {rows, rejected_row_reasons, unread_values}}`).
 pub(super) fn land_step(
     lookup: &mut impl FnMut(&str) -> Option<String>,
 ) -> anyhow::Result<LandStep> {
@@ -571,23 +573,27 @@ async fn refresh_land(
             let identity = release.source_snapshot_id(rule)?;
             let handoffs = land::export_edition(contract, rule, release, runtime, sido.as_ref())?;
             let rows: Option<u64> = handoffs.iter().map(|(_, rows, _)| *rows).sum();
-            // What the regions read and rejected, by reason: Dagster keeps it on the export and gives it to the
-            // commit with the rows (edition_lane.exported), for the release's row account.
-            let mut unkept: std::collections::BTreeMap<String, u64> =
+            let keys: Vec<String> = handoffs.iter().map(|(key, _, _)| key.clone()).collect();
+            // What the regions read and rejected, by reason, and the cells they read: Dagster keeps it on the export
+            // and gives it to the commit with the rows (edition_lane.exported), for the release's row account.
+            let mut said = Said::default();
+            for (_, _, region) in handoffs {
+                said.add(region);
+            }
+            let mut unkept: std::collections::BTreeMap<&str, u64> =
                 std::collections::BTreeMap::new();
-            for rows in handoffs.iter().flat_map(|(_, _, unkept)| unkept) {
-                *unkept.entry(rows.reason.name().to_owned()).or_default() += rows.rows;
+            for rows in &said.unkept {
+                *unkept.entry(rows.reason.name()).or_default() += rows.rows;
             }
             let line = format!(
                 "silver-refresh-outcome lane={lane} outcome=changed reason=exported release={edition} identity={identity} rows={}",
                 rows.map_or_else(|| "-".to_owned(), |rows| rows.to_string())
             );
-            let keys: Vec<&str> = handoffs.iter().map(|(key, _, _)| key.as_str()).collect();
             Ok((
                 line.clone(),
                 serde_json::json!({
                     "line": line, "edition": edition, "rows": rows, "handoffs": keys,
-                    "rejected_row_reasons": unkept,
+                    "rejected_row_reasons": unkept, UNREAD_VALUES: said.cells,
                 }),
             ))
         }
@@ -879,7 +885,7 @@ async fn refresh_run(
             .with_context(|| format!("the export left no {}", summary.display()))?,
     )
     .context("the export summary is not JSON")?;
-    let unkept = unkept_of_summary(&summary)?;
+    let said = said_of_summary(&summary)?;
     let rows = append_on_duckdb(
         contract,
         runtime,
@@ -890,7 +896,7 @@ async fn refresh_run(
             handoffs: &handoffs,
             expected_rows: None,
             work_store: None,
-            unkept: &unkept,
+            said: &said,
             rebuild: runtime.rebuild.as_deref(),
             changes: false,
             named_by: &[],
@@ -1160,7 +1166,7 @@ async fn refresh_parts(
             .collect::<Vec<_>>(),
         runtime,
     );
-    let unkept = unkept_of_summary(&serde_json::json!({
+    let said = said_of_summary(&serde_json::json!({
         "rejected_row_reasons": manifest.rejected_row_reasons,
         "rejected_rows": manifest.rejected_rows,
     }))?;
@@ -1174,7 +1180,7 @@ async fn refresh_parts(
             handoffs: &urls,
             expected_rows: Some(manifest.parts.iter().map(|part| part.rows).sum()),
             work_store: Some(&work_store),
-            unkept: &unkept,
+            said: &said,
             rebuild: runtime.rebuild.as_deref(),
             changes: false,
             named_by: &[],

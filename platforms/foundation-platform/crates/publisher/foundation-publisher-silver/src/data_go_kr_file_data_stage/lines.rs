@@ -9,12 +9,17 @@
 //! them to each table's pass, commits the other tables, then the read record, once per pass
 //! (`silver_load_pass`).
 
+use std::collections::BTreeMap;
+
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
+use foundation_publisher_core::lakehouse_data_commit::Cells;
 use lakehouse_domain::LakehouseTableContract;
 
 use super::{count, text, texts, FileEntry, PlannedFile};
-use crate::{duckdb_parquet_stage::DuckDbParquetStage, silver_changes};
+use crate::{
+    duckdb_parquet_stage::DuckDbParquetStage, row_account_count::read_cells, silver_changes,
+};
 
 /// The relation an object's lines are read into: `(line_number BIGINT, line VARCHAR)`, its non-blank
 /// lines numbered from 1.
@@ -145,12 +150,14 @@ pub fn changed_relation(relation: &str) -> String {
 }
 
 /// What one relation of an object holds and appends.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RelationRows {
     /// Rows the object made.
     pub rows: u64,
     /// Of those, the rows its table appends.
     pub appended: u64,
+    /// Of each column of its rows read from a text, the cells written and those that gave no value.
+    pub cells: BTreeMap<String, Cells>,
 }
 
 /// [`changed_relation`]: the rows of `relation` whose key is new or whose content differs.
@@ -186,6 +193,7 @@ pub fn changed(
         "{}'s key must be among its compared columns",
         contract.table_name
     );
+    let cells = read_cells(stage.connection(), relation)?;
     let key = latest.key.join(", ");
     let same_row = compared
         .iter()
@@ -208,6 +216,7 @@ pub fn changed(
     Ok(RelationRows {
         rows: count(stage, relation)?,
         appended: count(stage, &changed_relation(relation))?,
+        cells,
     })
 }
 

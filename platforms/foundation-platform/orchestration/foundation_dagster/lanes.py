@@ -1581,7 +1581,8 @@ def contract_definitions(job_id, lane, platform, declaration):
     @multi_asset_check(name=f"{job_id}_contract", can_subset=True, retry_policy=step_retry_policy(platform), specs=[
         AssetCheckSpec(check, asset=table_key(table), blocking=True,
                        description=f"{check} of the data contract of {table} (contract_rules.py), in each run of its lane.")
-        for table, check in pairs] + findings.load_specs(load_key, lane["command"], collect_lane.cut_into_sido(job_id, lane)))
+        for table, check in pairs] + findings.load_specs(load_key, lane["command"], collect_lane.cut_into_sido(job_id, lane))
+        + findings.value_specs(load_key, lane["command"]))
     def contract(context):
         import boto3
 
@@ -1620,6 +1621,8 @@ def contract_definitions(job_id, lane, platform, declaration):
         judged = [(table, check, *found.get((table, check), (
             False, "ERROR", {"reason": "the catalog has no such table, though the load just materialized it"})))
             for table, check in pairs]
+        if lane["command"] in findings.VALUE_COMMANDS:
+            judged.append(findings.values_read(tables[0], accounts, latest_evaluations(context.instance)))
         failed = [(table, check, metadata) for table, check, passed, severity, metadata in judged
                   if not passed and severity == "ERROR"]
         if failed:

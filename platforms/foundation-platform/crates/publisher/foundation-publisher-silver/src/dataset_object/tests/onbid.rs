@@ -5,7 +5,10 @@
 //! digits, not as the job's `strptime` misread a 12-digit minute (09:30 as 09:03:00), and the lists keep the names of the
 //! people in them, which the job left out.
 
+use std::collections::BTreeMap;
+
 use anyhow::Context;
+use foundation_publisher_core::lakehouse_data_commit::Cells;
 use serde_json::{json, Value};
 
 use super::{answer, item, items, landed, load_places, load_reference, of_run, parcels, read};
@@ -187,12 +190,23 @@ fn a_bid_result_is_an_item_of_an_answer_that_succeeded() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let path = landed(stage.directory(), &lines.join("\n\n"))?;
-    let found = read(&stage, object("silver/onbid-item-bid-result")?, &path)?;
+    let mut found = read(&stage, object("silver/onbid-item-bid-result")?, &path)?;
+    found.cells.retain(|_, cells| cells.written > 0);
+    // Of the rows alone: the first fee of the item answered twice is in none.
+    let cells = [
+        ("bid_begins_at", 1, 1),
+        ("fee_rate", 2, 0),
+        ("opbd_bgng_dt", 1, 0),
+        ("opened_at", 1, 1),
+        ("winning_bid_amount_krw", 1, 1),
+    ]
+    .map(|(name, written, unread)| (name.to_owned(), Cells { written, unread }));
     let expected = ObjectRows {
         lines: 16,
         lines_with_rows: 5,
         rows: 5,
         whole: false,
+        cells: BTreeMap::from(cells),
     };
     assert_eq!(found, expected);
     assert_eq!(

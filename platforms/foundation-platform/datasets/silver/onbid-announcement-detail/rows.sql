@@ -1,7 +1,7 @@
 -- 온비드 공고의 본문과 첨부 파일. 열쇠가 없는 줄은 싣지 않는다. 한 저장본이 같은 열쇠를 두 번 답하면 뒤에 온 답이 새 답이다.
 SELECT
   py_text(item['pbancMngNo']) AS pbanc_mng_no,
-  onbid_whole(item['pbctNo']) AS pbct_no,
+  onbid_whole(item['pbctNo']).value AS pbct_no,
   onbid_whole(item['onbidPbancNo']) AS onbid_pbanc_no,
   py_text(item['pbancKindCd']) AS pbanc_kind_cd,
   py_text(item['pbancKindNm']) AS pbanc_kind_nm,

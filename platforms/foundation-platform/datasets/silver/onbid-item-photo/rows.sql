@@ -15,9 +15,9 @@ WITH media AS (
   WHERE NOT starts_with(field, '$')
 ), items AS (
   SELECT line_number, ordinal, item,
-         CASE WHEN py_text(item['cltrMngNo']) IS NULL OR onbid_whole(item['pbctCdtnNo']) IS NULL
+         CASE WHEN py_text(item['cltrMngNo']) IS NULL OR onbid_whole(item['pbctCdtnNo']).value IS NULL
               THEN error('줄 ' || line_number || ': cltrMngNo 나 pbctCdtnNo 가 없는 물건') ELSE py_text(item['cltrMngNo']) END AS cltr_mng_no,
-         onbid_whole(item['pbctCdtnNo']) AS pbct_cdtn_no
+         onbid_whole(item['pbctCdtnNo']).value AS pbct_cdtn_no
   FROM (SELECT line_number, unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)
 ), files AS (
   SELECT items.* EXCLUDE (item), field_order, media_kind,
@@ -29,7 +29,7 @@ SELECT cltr_mng_no, pbct_cdtn_no,
   py_text(json_extract(file, '$.sha256')) AS sha256,
   media_kind,
   -- 원본은 제 썸네일의 차례를 갖고 온다. 나머지는 목록에 놓인 차례다.
-  CASE WHEN list_contains(json_keys(file), 'sequence') THEN onbid_whole(json_extract(file, '$.sequence')) ELSE place - 1 END AS sequence,
+  CASE WHEN list_contains(json_keys(file), 'sequence') THEN onbid_whole(json_extract(file, '$.sequence')).value ELSE place - 1 END AS sequence,
   py_text(json_extract(file, '$.apslEvlOrgNm')) AS title,
   py_text(json_extract(file, '$.media_format')) AS media_format,
   onbid_whole(json_extract(file, '$.size_bytes')) AS size_bytes,

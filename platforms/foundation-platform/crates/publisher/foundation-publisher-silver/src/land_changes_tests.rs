@@ -93,8 +93,8 @@ async fn the_last_change_of_a_parcel_stands_by_its_number_not_by_its_line() -> a
                 line(2, "30", "1003", "I"),
                 line(3, "", "1004", "D"),
             ],
-            // Ended the day after; a parcel of no area is in no full file, so its row is ended too.
-            &[line(2, "", "1005", "D"), line(4, "0", "1006", "U")],
+            // Ended the day after; an area that is no number leaves its parcel standing without one.
+            &[line(2, "", "1005", "D"), line(4, "넓이", "1006", "U")],
         ],
     )
     .await?;
@@ -107,14 +107,17 @@ async fn the_last_change_of_a_parcel_stands_by_its_number_not_by_its_line() -> a
             .collect::<Vec<_>>(),
         [
             of("9999938029204450001", "20.0", false, "I"),
-            of("9999938029204450002", "0.0", true, "I"),
-            of("9999938029204450003", "0.0", true, "D"),
-            of("9999938029204450004", "0.0", true, "U"),
+            of("9999938029204450002", "null", true, "I"),
+            of("9999938029204450003", "null", true, "D"),
+            of("9999938029204450004", "null", false, "U"),
         ]
     );
     assert_eq!((report.input_row_count, report.output_row_count), (6, 4));
     assert_eq!(report.rejected_row_reasons.get("duplicate_key"), Some(&2));
-    assert_eq!(report.rejected_row_reasons.get("invalid_area_m2"), Some(&1));
+    assert_eq!(
+        serde_json::json!(report.unread_values),
+        serde_json::json!({"area_m2": {"written": 4, "unread": 1}, "co_owner_count": {"written": 4, "unread": 0}})
+    );
     Ok(())
 }
 

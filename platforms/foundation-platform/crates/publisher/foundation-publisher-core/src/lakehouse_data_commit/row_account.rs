@@ -17,14 +17,20 @@
 //! did not read must be empty. A group the account does not name must not have changed. Any
 //! difference fails the check: there is no threshold.
 //!
+//! It also says what those rows held: per column a number or a day is read into, how many cells the source
+//! wrote in and how many of them gave no value ([`Cells`], held to the column's own past by the lane's
+//! `values_read` check, `findings.py`), and per group the newest day they are as of, which the commit keeps on the
+//! table ([`AS_OF_PROPERTY`]).
+//!
 //! [`DataAppend`]: super::DataAppend
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::ensure;
 use lakehouse_domain::LakehouseTableContract;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// The first of [`SIDO_COLUMNS`] `contract` has.
@@ -36,6 +42,11 @@ fn sido_column(contract: &LakehouseTableContract) -> Option<&'static str> {
 
 /// The materialization metadata entry of a table's account.
 pub const ROW_ACCOUNT: &str = "row_account";
+/// Where an account, and a converter's summary, says its [`Cells`].
+pub const UNREAD_VALUES: &str = "unread_values";
+/// The table property of the newest day a group's rows are as of, `YYYY-MM` or `YYYY-MM-DD`: this and the
+/// group. A document reads it to say what day it is as of.
+pub const AS_OF_PROPERTY: &str = "foundation.as-of.";
 /// The group of a table that has no code column (`table_health.WHOLE`).
 pub const WHOLE: &str = "all";
 /// The group of a row whose code is empty (`table_health.NONE`).
@@ -91,6 +102,41 @@ pub struct Unkept {
     pub rows: u64,
 }
 
+/// The cells of one column the source wrote in, and those of them no value was read from.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Cells {
+    /// Cells the source wrote in.
+    pub written: u64,
+    /// Those of them no value was read from.
+    pub unread: u64,
+}
+
+/// What a step before the load says of the rows it read, beside the ones it passed on.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Said {
+    /// The rows it did not pass on.
+    pub unkept: Vec<Unkept>,
+    /// What it read, per column.
+    pub cells: BTreeMap<String, Cells>,
+}
+
+impl Said {
+    /// Adds what another step of the same load said.
+    pub fn add(&mut self, other: Self) {
+        self.unkept.extend(other.unkept);
+        add_cells(&mut self.cells, &other.cells);
+    }
+}
+
+/// Adds `more` to `cells`, column by column.
+pub fn add_cells(cells: &mut BTreeMap<String, Cells>, more: &BTreeMap<String, Cells>) {
+    for (column, found) in more {
+        let mine = cells.entry(column.clone()).or_default();
+        mine.written += found.written;
+        mine.unread += found.unread;
+    }
+}
+
 /// What a load counts its flow in: rows, or the keys of a lane that aggregates rows into keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
@@ -130,6 +176,9 @@ pub struct RowAccount {
     /// counted. `None` until the commit ([`record`]).
     from: Option<Vec<i64>>,
     groups: BTreeMap<String, Flow>,
+    cells: BTreeMap<String, Cells>,
+    /// Per group, the newest day its rows read are as of.
+    as_of: BTreeMap<String, String>,
 }
 
 impl RowAccount {
@@ -144,6 +193,8 @@ impl RowAccount {
             whole: false,
             from: None,
             groups: BTreeMap::new(),
+            cells: BTreeMap::new(),
+            as_of: BTreeMap::new(),
         }
     }
 
@@ -190,6 +241,32 @@ impl RowAccount {
                 .dropped(&group, rows.reason.clone(), rows.rows);
         }
         self
+    }
+
+    /// Counts `cells`, what the rows read held per column.
+    pub fn cells(&mut self, cells: &BTreeMap<String, Cells>) -> &mut Self {
+        add_cells(&mut self.cells, cells);
+        self
+    }
+
+    /// The rows read of `group` are as of `day` (`YYYY-MM` or `YYYY-MM-DD`); the newest day said stays.
+    pub fn as_of(&mut self, group: &str, day: &str) -> &mut Self {
+        let newest = self.as_of.entry(group.to_owned()).or_default();
+        if day > newest.as_str() {
+            day.clone_into(newest);
+        }
+        self
+    }
+
+    /// The days newer than the ones `held`, the table's properties, as properties: an older release loaded
+    /// late takes nothing back. The rows with no code to read a group from have no reader.
+    pub(super) fn newer_days(&self, held: &HashMap<String, String>) -> Vec<(String, String)> {
+        self.as_of
+            .iter()
+            .filter(|(group, _)| *group != NONE)
+            .map(|(group, day)| (format!("{AS_OF_PROPERTY}{group}"), day.clone()))
+            .filter(|(property, day)| held.get(property).is_none_or(|held| held < day))
+            .collect()
     }
 
     /// Reads `counts` ({group: rows}) as read.
@@ -279,6 +356,10 @@ impl RowAccount {
                 *mine.dropped.entry(reason.clone()).or_default() += rows;
             }
         }
+        self.cells(&other.cells);
+        for (group, day) in &other.as_of {
+            self.as_of(group, day);
+        }
         Ok(())
     }
 
@@ -307,6 +388,8 @@ impl RowAccount {
             "from_empty": self.from.as_ref().is_some_and(Vec::is_empty),
             "from_snapshots": self.from.as_ref().map(|from| from.iter().map(i64::to_string).collect::<Vec<_>>()),
             "groups": groups,
+            UNREAD_VALUES: self.cells,
+            "as_of": self.as_of,
         })
     }
 }
@@ -357,7 +440,8 @@ mod tests {
             account.to_json(),
             json!({"unit": "rows", "property": "pnu", "whole": false, "from_empty": false,
                    "from_snapshots": null,
-                   "groups": {"99": {"read": 10, "dropped": {"unresolved_pnu": 2}, "replaced": 3}}})
+                   "groups": {"99": {"read": 10, "dropped": {"unresolved_pnu": 2}, "replaced": 3}},
+                   "unread_values": {}, "as_of": {}})
         );
         assert_eq!(
             RowAccount::replacing_all(Unit::Keys, None).group_of(Some("11")),
@@ -386,5 +470,37 @@ mod tests {
         assert!(first
             .absorb(&RowAccount::changing(Unit::Keys, Some("pnu")))
             .is_err());
+    }
+
+    #[test]
+    fn a_run_s_cells_are_summed_and_only_a_newer_day_reaches_the_table() {
+        let area =
+            |written, unread| BTreeMap::from([("area_m2".to_owned(), Cells { written, unread })]);
+        let mut first = RowAccount::changing(Unit::Rows, Some("pnu"));
+        first
+            .cells(&area(10, 1))
+            .as_of("99", "2025-12")
+            .as_of("98", "2025-12")
+            .as_of(NONE, "2025-12");
+        let mut second = RowAccount::changing(Unit::Rows, Some("pnu"));
+        second.cells(&area(5, 0)).as_of("99", "2025-11");
+        first.absorb(&second).unwrap();
+        let said = first.to_json();
+        assert_eq!(
+            said["unread_values"],
+            json!({"area_m2": {"written": 15, "unread": 1}})
+        );
+        assert_eq!(
+            said["as_of"],
+            json!({"98": "2025-12", "99": "2025-12", "none": "2025-12"})
+        );
+        let held = HashMap::from([
+            (format!("{AS_OF_PROPERTY}98"), "2026-01".to_owned()),
+            (format!("{AS_OF_PROPERTY}99"), "2025-11".to_owned()),
+        ]);
+        assert_eq!(
+            first.newer_days(&held),
+            [(format!("{AS_OF_PROPERTY}99"), "2025-12".to_owned())]
+        );
     }
 }

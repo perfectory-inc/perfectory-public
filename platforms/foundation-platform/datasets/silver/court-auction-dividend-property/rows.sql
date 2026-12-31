@@ -2,7 +2,7 @@
 SELECT
   py_text(json_extract(item, '$.cortOfcCd')) AS court_office_code,
   py_text(json_extract(item, '$.csNo')) AS case_no,
-  court_whole(json_extract(item, '$.dspslObjctSeq')) AS object_seq,
+  court_whole(json_extract(item, '$.dspslObjctSeq')).value AS object_seq,
   py_text(json_extract(item, '$.objctRletCarUnqNo')) AS registry_unique_no,
   py_text(json_extract(item, '$.auctnLstDvsCd')) AS list_kind_code,
   py_text(json_extract(item, '$.usgNm')) AS usage_name,

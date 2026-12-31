@@ -109,7 +109,7 @@
         "  CAST(coalesce(sale_whole(json_extract(file, '$.file_sequence')), ordinal + 1) AS INTEGER) AS file_sequence,",
         "  py_text(json_extract(file, '$.file_title')) AS file_title,",
         "  py_text(json_extract(file, '$.provider_file_id')) AS provider_file_id,",
-        "  sale_whole(json_extract(file, '$.provider_file_size')) AS provider_file_size,",
+        "  {'value': sale_whole(json_extract(file, '$.provider_file_size')), 'text': py_text(json_extract(file, '$.provider_file_size'))} AS provider_file_size,",
         "  coalesce(py_text(json_extract(file, '$.source_url')), '') AS source_url,",
         "  py_text(json_extract(file, '$.media_format')) AS media_format,",
         "  coalesce(sale_whole(json_extract(file, '$.size_bytes')), 0) AS size_bytes,",

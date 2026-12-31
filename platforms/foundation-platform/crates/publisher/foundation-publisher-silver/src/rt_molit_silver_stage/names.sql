@@ -76,6 +76,13 @@ FROM (
 )
 WHERE last_header = 1;
 
+-- The day of each deal; none where what is written is no day of the month.
+CREATE OR REPLACE TEMP TABLE rt_days_{i} AS
+SELECT record, CASE WHEN regexp_full_match(rt_strip(value), '[+-]?[0-9]+')
+  THEN TRY_CAST(printf('%s-%s-%02d', substr('{month}', 1, 4), substr('{month}', 5, 2), TRY_CAST(rt_strip(value) AS INTEGER)) AS DATE)
+  END AS deal_date
+FROM rt_kept_{i} WHERE name = '계약일' AND rt_text(value) IS NOT NULL;
+
 CREATE OR REPLACE TEMP TABLE rt_parsed_{i} AS
 WITH typed AS (
   SELECT record,
@@ -110,6 +117,8 @@ WITH typed AS (
          max(rt_text(value)) FILTER (WHERE target = 'share_dealing_type') AS share_dealing_type,
          max(rt_text(value)) FILTER (WHERE target = 'ownership_gbn') AS ownership_gbn,
          max(rt_day(value)) FILTER (WHERE target = 'cancel_date') AS cancel_date,
+         -- A cancel day written says the deal was cancelled, read as a day or not.
+         coalesce(bool_or(rt_text(value) IS NOT NULL) FILTER (WHERE target = 'cancel_date'), false) AS cancelled,
          max(rt_day(value)) FILTER (WHERE target = 'registration_date') AS registration_date,
          max(rt_decimal(value)) FILTER (WHERE target = 'building_area_m2') AS building_area_m2,
          max(CASE WHEN rt_decimal(value) IS NOT NULL THEN area_kind END)
@@ -119,15 +128,11 @@ WITH typed AS (
            FILTER (WHERE target = 'land_area_m2') AS land_area_kind
   FROM rt_mapped_{i}
   GROUP BY record
-),
-day AS (
-  SELECT record, TRY_CAST(rt_strip(value) AS INTEGER) AS day
-  FROM rt_kept_{i} WHERE name = '계약일' AND regexp_full_match(rt_strip(value), '[+-]?[0-9]+')
 )
 SELECT '{dataset}' AS dataset_slug, '{month}' AS deal_ym, n.row_key,
-       TRY_CAST(printf('%s-%s-%02d', substr('{month}', 1, 4), substr('{month}', 5, 2), d.day) AS DATE) AS deal_date,
-       t.* EXCLUDE (record),
-       t.cancel_date IS NOT NULL AS cancelled,
+       d.deal_date,
+       t.* EXCLUDE (record, cancelled),
+       coalesce(t.cancelled, false) AS cancelled,
        contains(coalesce(t.jibun_raw, ''), '*') AS jibun_masked,
        n.provider_fields_json,
        '{object_key}' AS source_record_id,
@@ -135,5 +140,5 @@ SELECT '{dataset}' AS dataset_slug, '{month}' AS deal_ym, n.row_key,
 FROM rt_named_{i} n
 JOIN rt_records_{i} r USING (record)
 LEFT JOIN typed t USING (record)
-LEFT JOIN day d USING (record)
+LEFT JOIN rt_days_{i} d USING (record)
 ORDER BY n.record;
