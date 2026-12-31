@@ -58,8 +58,6 @@ class TheBasesMark(unittest.TestCase):
                  for group in re.findall(r"data\.aws_security_group\.(\w+)", str(block["security_group_id"]))}
         self.assertLessEqual({"tasks", "restore_drill"}, ruled)
         self.assertEqual(self.shared("aws_security_group"), ruled)
-        # The audit's runs, lanes' by their path, sign with it.
-        self.assertEqual(self.shared("aws_kms_key"), {"audit_witness"})
         # Its tags are its settings, which the ceiling keeps from every CI role.
         self.assertEqual(self.shared("aws_s3_bucket"), {"state"})
         self.assertEqual(stack(BASE)["module"]["nat"]["providers"], {"aws": self.SHARED})

@@ -62,7 +62,7 @@ EXTENSIONS = "platforms/foundation-platform/contracts/lakehouse/duckdb-extension
 AGENT = "platforms/foundation-platform/config/provider-agent-packages.contract.json"
 # What a build takes besides its context: the directories fetched below, by the pins that say what is in them. The compiler
 # cache changes no image.
-FETCHED = {".build/extensions": {EXTENSIONS}, ".build/cosign": {"tools/cosign.env", "tools/pinned-artifacts.json"}, ".build/sccache": set()}
+FETCHED = {".build/extensions": {EXTENSIONS}, ".build/sccache": set()}
 
 # --- names ----------------------------------------------------------------------------------------------
 
@@ -243,8 +243,6 @@ def fetch(targets: list[str]) -> None:
             for name in contract["load_order"]:
                 file = contract["distributions"][name]["platforms"][f"linux-{platform.machine()}"]["file"]["name"]
                 run(*pinned, "distribution", EXTENSIONS, name, "--output", str(out / file))
-        elif context == ".build/cosign":
-            run(*pinned, "tool", "cosign", "--output", str(out / "cosign"))
         else:
             archive = out.parent / "sccache.tar.gz"
             run(*pinned, "tool", "sccache", "--output", str(archive))

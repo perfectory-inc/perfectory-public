@@ -38,16 +38,16 @@
       "surface_kind": "staff_console"
     },
     {
-      "id": "rekor-audit-witness",
+      "id": "audit-record-copy",
       "type": "serving_surface",
       "status": "implemented",
       "owner": "foundation-platform",
-      "title": "Rekor 감사 증인",
-      "description": "공개 Sigstore Rekor 투명성 기록에 올린 매시 감사 digest 의 서명. 호스트가 지울 수 없는 바깥 증인이다. 해시와 서명만 올라간다.",
+      "title": "감사 기록의 잠긴 한 벌",
+      "description": "매시 digest 와 그 줄들을 S3 객체 하나로 잠가 둔 DB 밖의 한 벌. 3년 동안 아무도 고치거나 지우지 못하고, 옛 때로 되살린 DB 는 여기서 잃은 줄을 도로 채운다.",
       "evidence_refs": [
-        "platforms/foundation-platform/migrations/20261119140000_the_audit_digest_is_made_in_the_database_and_witnessed_after.sql"
+        "platforms/foundation-platform/orchestration/foundation_dagster/audit.py"
       ],
-      "surface_kind": "transparency_log"
+      "surface_kind": "backup"
     }
   ]
 }

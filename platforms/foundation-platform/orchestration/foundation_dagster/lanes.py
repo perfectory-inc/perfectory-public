@@ -1852,7 +1852,7 @@ def definitions():
     tables = sorted({table for job_id in lanes for table in declaration["lanes"].get(job_id, {}).get("write", [])})
     delivery = source_delivery.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
                                             if not collect_lane.started_by_inputs(lane)], inputs_changed(), platform)
-    # The audit chain's import and witness, defined once the contract's audit.enabled is on.
+    # The audit chain's import and digest, defined once the contract's audit.enabled is on.
     return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), delivery,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),

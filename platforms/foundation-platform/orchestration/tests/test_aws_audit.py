@@ -1,8 +1,7 @@
 """The audit chain's AWS parts are made dark and hold only what they are given (infra/aws-base audit.tf, the
 contract's audit block, .github/workflows/audit-events.yml).
 
-What failing this prevents: a witness key any role of the account could sign with (a forged witness of
-a rewritten chain), an import role that reads more of the audit bucket than GitHub's events, and a writer that writes
+What failing this prevents: a digest role that changes the record's copy, an import role that reads more of the audit bucket than GitHub's events, and a writer that writes
 where the importer does not read. The assets themselves come with the code PR (Consequences).
 """
 
@@ -17,31 +16,6 @@ import aws_stack  # noqa: E402
 
 CONTRACT = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 AUDIT = CONTRACT["audit"]
-
-
-class TheWitnessKeySignsForTheDigestOnly(unittest.TestCase):
-    def test_the_key_is_an_asymmetric_signing_key_of_the_contracts_spec(self):
-        key = aws_stack.body("aws_kms_key.audit_witness")
-        self.assertEqual(key["key_usage"], "SIGN_VERIFY")
-        self.assertEqual(key["customer_master_key_spec"], "${local.contract.audit.witness_key_spec}")
-        self.assertEqual(AUDIT["witness_key_spec"], "ECC_NIST_P256")
-        self.assertIs(key["enable_key_rotation"], False)  # KMS rotates symmetric encryption keys only
-        self.assertTrue(AUDIT["witness_key_alias"].startswith("alias/perfectory-platform-"))
-
-    def test_only_the_digest_role_signs_and_nothing_decrypts(self):
-        policy = aws_stack.statements("data.aws_iam_policy_document.audit_witness_key")
-        self.assertEqual(set(policy), {"TheAccountAdministersTheKey", "TheDigestSigns"})
-        admin = policy["TheAccountAdministersTheKey"]["actions"]
-        self.assertFalse([action for action in admin if action in {"kms:Sign", "kms:Decrypt", "kms:Encrypt"}
-                          or action in {"kms:*", "kms:Sign*"}])
-        signs = policy["TheDigestSigns"]
-        self.assertEqual(signs["actions"], ["kms:DescribeKey", "kms:GetPublicKey", "kms:Sign"])
-        [who] = signs["condition"]
-        self.assertEqual(who["test"], "ArnEquals")
-        self.assertEqual(who["values"], ["arn:aws:iam::${local.contract.account.id}:role${local.contract.ecs.run_role_path}"
-                                         "${local.project}-${local.contract.audit.digest.role}"])
-        role = aws_stack.statements("data.aws_iam_policy_document.audit_digest")
-        self.assertEqual(role["SignWithTheWitnessKey"]["resources"], ["${aws_kms_key.audit_witness.arn}"])
 
 
 class TheRecordsCopyIsAddedToAndNeverChanged(unittest.TestCase):

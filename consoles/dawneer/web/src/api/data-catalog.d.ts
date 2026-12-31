@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Each importer's cursor and the newest digest: whether the chain is being fed and witnessed. */
+        /** Each importer's cursor and the newest digest: whether the record is being fed and kept. */
         get: operations["auditImportStatus"];
         put?: never;
         post?: never;
@@ -142,7 +142,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * @description One digest of the record and its public witness: it covers the rows written
+         * @description One digest of the record: it covers the rows written
          *     by transactions its `to_snapshot` sees and its `from_snapshot` did not.
          */
         AuditDigestView: {
@@ -151,7 +151,7 @@ export interface components {
              * @description Its number; one more than the digest before.
              */
             digest_no: number;
-            /** @description The digest's SHA-256, lowercase hex: what the public log holds. */
+            /** @description The digest's SHA-256, lowercase hex. */
             digest_sha256: string;
             /** @description The digest before's snapshot (`pg_snapshot`); absent for the first. */
             from_snapshot?: string | null;
@@ -162,11 +162,6 @@ export interface components {
             made_at: string;
             /** @description The digest before's `digest_sha256`; absent for the first. */
             previous_digest_sha256?: string | null;
-            /**
-             * Format: int64
-             * @description Its entry in the public Rekor log, once witnessed.
-             */
-            rekor_log_index?: number | null;
             /**
              * Format: int64
              * @description How many rows it covers.

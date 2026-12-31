@@ -9,8 +9,6 @@
 #   foundation-outbox-publisher:local  the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local the extension files duckdb-extensions.contract.json pins for that
 #                                      platform, fetched by scripts/ci/fetch_pinned.py
-#   foundation-cosign:local            the cosign tools/cosign.env pins for that platform, which the audit digest
-#                                      signs with, fetched by scripts/ci/fetch_pinned.py
 
 # Wheels only, every one checked against the lock's hashes for both platforms: nothing is compiled
 # or resolved here. The stage below reads with them too: a dataset folder's definition is YAML.
@@ -54,7 +52,6 @@ COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-p
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-listing-api /opt/foundation-platform/release/foundation-listing-api
 COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-member-api /opt/foundation-platform/release/foundation-member-api
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
-COPY --from=foundation-cosign:local --chmod=0755 /cosign /usr/local/bin/cosign
 # What a code server's container asks whether it is up with (contract dagster.code_server_health_check).
 COPY --from=ghcr.io/grpc-ecosystem/grpc-health-probe:v0.4.65@sha256:f001ffa19b799e0e4b4e1f5aaffd01c0f5545cf154b72950e2099815970b4065 /ko-app/grpc-health-probe /usr/local/bin/grpc-health-probe
 RUN grpc-health-probe -version
