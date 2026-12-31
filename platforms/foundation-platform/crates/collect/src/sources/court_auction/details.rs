@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use anyhow::Context as _;
-use chrono::NaiveDate;
 use futures_util::stream::{self, StreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -11,10 +10,9 @@ use tokio::time::Instant;
 
 use super::{
     asking::{body, constant, Asking, Question},
-    due::{ymd, Listed},
+    due::Listed,
     photos::{keep, PhotoStore, Photos},
-    specifications::{offered, Offered},
-    text, Court, PARTS,
+    Court, PARTS,
 };
 use crate::{
     bronze::{Bronze, LineWriter},
@@ -36,6 +34,7 @@ pub struct ItemDetail {
     pub in_progress_field: String,
     pub in_progress_value: String,
     pub sale_date_field: String,
+    pub resale_order_field: String,
     pub status_field: String,
     pub result_pointer: String,
     pub photos: PhotoNames,
@@ -65,6 +64,11 @@ impl ItemDetail {
     }
 }
 
+/// Whether `result` is one: a site that is asked too much answers in time, and with nothing in it.
+pub(super) fn is_said(result: &JsonValue) -> bool {
+    result.as_object().is_some_and(|result| !result.is_empty())
+}
+
 /// What a run read of the properties; their lines went to Bronze as they came.
 #[derive(Debug, Default, Serialize)]
 pub struct Details {
@@ -73,18 +77,6 @@ pub struct Details {
     asked: usize,
     failed: usize,
     photos: Photos,
-    /// Of the properties that left the list, by the day of the sale whose result was missing.
-    left: BTreeMap<NaiveDate, Results>,
-    /// The 매각물건명세서 the answers offer.
-    #[serde(skip)]
-    pub specifications: Vec<Offered>,
-}
-
-#[derive(Debug, Default, Serialize)]
-struct Results {
-    asked: usize,
-    /// The answer names how that sale ended.
-    came: usize,
 }
 
 /// One property's answer.
@@ -92,13 +84,9 @@ struct Read {
     line: String,
     failed: bool,
     photos: Photos,
-    offered: Option<Offered>,
-    /// The day asked for has a result.
-    came: bool,
 }
 
-/// Asks `asked` until `until`, as many together as the pace allows, and lands the lines as they come. Those after the first
-/// `still_listed` left the list.
+/// Asks `asked` until `until`, as many together as the pace allows, and lands the lines as they come.
 ///
 /// # Errors
 /// The store or the ledger refuses; what was read lands all the same.
@@ -106,23 +94,13 @@ pub async fn read(
     court: &Court,
     asking: &Asking<'_>,
     asked: &[Listed],
-    still_listed: usize,
     out: &mut Bronze<'_>,
     until: Instant,
 ) -> anyhow::Result<Details> {
     let media = out.media.context("the photos have no store")?;
     let store = PhotoStore::new(onbid::media_prefix()?, media.head);
     let mut lines = out.parts(&court.item_detail.operation)?;
-    let read = into(
-        court,
-        asking,
-        asked,
-        still_listed,
-        &store,
-        &mut lines,
-        until,
-    )
-    .await;
+    let read = into(court, asking, asked, &store, &mut lines, until).await;
     out.came(&lines.finish().await?);
     read
 }
@@ -131,7 +109,6 @@ async fn into(
     court: &Court,
     asking: &Asking<'_>,
     asked: &[Listed],
-    still_listed: usize,
     store: &PhotoStore<'_>,
     lines: &mut LineWriter<'_>,
     until: Instant,
@@ -152,15 +129,9 @@ async fn into(
         let Some(answer) = answer? else {
             break;
         };
-        if let (true, Some(sale)) = (read.asked >= still_listed, asked[read.asked].sale_date) {
-            let results = read.left.entry(sale).or_default();
-            results.asked += 1;
-            results.came += usize::from(answer.came);
-        }
         read.asked += 1;
         read.failed += usize::from(answer.failed);
         read.photos.absorb(answer.photos);
-        read.specifications.extend(answer.offered);
         lines.push_group(&[answer.line]).await?;
     }
     Ok(read)
@@ -190,9 +161,7 @@ async fn one(
             // The whole answer, for the line keeps all but the photos' bytes.
             let mut whole: JsonValue = serde_json::from_str(&text)?;
             match whole.pointer_mut(&detail.result_pointer) {
-                Some(result) if result.is_object() => {
-                    let offered = offered(&court.sale_specifications, result);
-                    let came = has_result(result, property.sale_date);
+                Some(result) if is_said(result) => {
                     let photos = keep(result, detail, store).await?;
                     answer.line["read_outcome"] = json!("read");
                     answer.line["photo_count"] = json!(photos.photos);
@@ -201,14 +170,9 @@ async fn one(
                         line: answer.line.to_string(),
                         failed: false,
                         photos,
-                        offered,
-                        came,
                     }));
                 }
-                _ => (
-                    format!("no object at {}", detail.result_pointer),
-                    Some(text),
-                ),
+                _ => (format!("nothing at {}", detail.result_pointer), Some(text)),
             }
         }
         Err(why) => why,
@@ -218,17 +182,5 @@ async fn one(
         line: answer.into_line(),
         failed: true,
         photos: Photos::default(),
-        offered: None,
-        came: false,
     }))
-}
-
-/// Whether the schedule of `result` says how the sale of `day` ended.
-fn has_result(result: &JsonValue, day: Option<NaiveDate>) -> bool {
-    let schedule = result["gdsDspslDxdyLst"].as_array();
-    day.is_some()
-        && schedule
-            .into_iter()
-            .flatten()
-            .any(|sale| ymd(&sale["dxdyYmd"]) == day && text(&sale["auctnDxdyRsltCd"]).is_some())
 }
