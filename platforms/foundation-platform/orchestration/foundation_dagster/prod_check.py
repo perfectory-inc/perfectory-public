@@ -74,7 +74,7 @@ artifact, where a worker reads them with gh.
   columns of silver.public_closing (public_closing.py), and waits for no approval. A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
-  or going is refused. `retry` (a run's id), with its reason alone, runs a failed run of the owner's approved plan once more
+  or going is refused. While the code server is away the launch is asked again for three minutes (AWAY_WAITS). `retry` (a run's id), with its reason alone, runs a failed run of the owner's approved plan once more
   (relaunch): nothing else does, for the plan asks for each lane once (approved_rebuilds.py). Its mutations are a launch
   (LAUNCH_MUTATION; no national run of a 시도 lane), before one of a provider file that file's partition
   (ADD_PARTITION_MUTATION), and that retry (RELAUNCH_MUTATION).
@@ -224,6 +224,10 @@ class Refused(Exception):
 
 class Unfinished(Exception):
     """A check that started and could not finish."""
+
+
+class CodeServerAway(Unfinished):
+    """The webserver answered and could not reach its code server, so it launched nothing."""
 
 
 def contract():
@@ -937,6 +941,8 @@ def job_now(context, job, url):
     repositories = (data.get("repositoriesOrError") or {}).get("nodes")
     if repositories is None:
         raise Unfinished(f"the Dagster webserver did not list its repositories: {data}")
+    if not repositories:
+        raise CodeServerAway("the Dagster webserver lists no repository: its code server is away")
     holding = [repo for repo in repositories if any(found["name"] == job for found in repo["jobs"])]
     if len(holding) != 1:
         raise Unfinished(f"{len(holding)} repositories hold {job}, not one")
@@ -947,10 +953,18 @@ def job_now(context, job, url):
     return holding[0], tags
 
 
+# What Dagster says of a code server that is gone or not back yet. It asks that server for the run's plan before it records
+# the run, so such an answer launched nothing.
+CODE_SERVER_AWAY = re.compile("user code server|Failure loading |is still loading", re.IGNORECASE)
+# AWS takes the code server's Spot task back several times a day, and the next one answers in about two minutes.
+AWAY_WAITS = (15,) * 12
+
+
 def launched(answer, job):
     """The run a launch's or a retry's `answer` names."""
     if answer.get("__typename") != "LaunchRunSuccess":
-        raise Unfinished(f"Dagster did not launch {job}: {answer.get('__typename')} "
+        away = answer.get("__typename") == "PythonError" and CODE_SERVER_AWAY.search(answer.get("message") or "")
+        raise (CodeServerAway if away else Unfinished)(f"Dagster did not launch {job}: {answer.get('__typename')} "
                          f"{answer.get('message') or answer.get('errors')}")
     return answer["run"]
 
@@ -984,6 +998,18 @@ def relaunch(args, context):
 
 
 def launch_run(args, context):
+    """One launch, asked again while the code server is away and for nothing else. Each time it is asked whole, so a run
+    that stands after all is the "already has run" of the next one."""
+    for wait in AWAY_WAITS:
+        try:
+            yield from launch_now(args, context)
+            return
+        except CodeServerAway:
+            context.sleep(wait)
+    yield from launch_now(args, context)
+
+
+def launch_now(args, context):
     if "retry" in args:
         yield from relaunch(args, context)
         return
