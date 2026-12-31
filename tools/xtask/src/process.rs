@@ -18,28 +18,17 @@ pub(crate) fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Like `cargo`, but keeps stdout so libtest's `test result:` summary can be
-/// read back — the only way to tell "verified" from "selected nothing".
-///
-/// stderr stays inherited, so cargo's compile progress still streams live during
-/// long builds; the captured stdout is echoed the moment the command ends, so
-/// CI logs lose nothing.
-pub(crate) fn cargo_capturing_stdout(area_dir: &Path, args: &[&str]) -> Result<String, String> {
-    let mut command = cargo_command(area_dir, args);
-    command
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::inherit());
+/// What `command` writes to stdout. Its stderr stays inherited, so cargo's progress still streams live.
+pub(crate) fn stdout_of(command: &mut Command) -> Result<String, String> {
     let rendered = format!("{command:?}");
-    let output = match command.output() {
-        Ok(output) => output,
-        Err(error) => return Err(format!("could not spawn {rendered}: {error}")),
-    };
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    print!("{stdout}");
+    let output = command
+        .stderr(std::process::Stdio::inherit())
+        .output()
+        .map_err(|error| format!("could not spawn {rendered}: {error}"))?;
     if !output.status.success() {
         return Err(format!("({}) {rendered}", output.status));
     }
-    Ok(stdout)
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Run a command; on failure print it and exit with its code. This is a gate, not
