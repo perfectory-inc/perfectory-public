@@ -233,7 +233,6 @@ pub(crate) async fn create(
         actor: Some(Actor::Member(&caller.subject)),
         member: Some(member),
         written_as: seat.written_as(),
-        reason: None,
         beside: None,
     };
     if let Err(error) = commit_in(&mut tx, &state.contract, None, &listing, key, &write).await {
@@ -360,7 +359,6 @@ const fn by_member<'a>(
         actor: Some(Actor::Member(caller.subject.as_str())),
         member: Some(caller.member_id),
         written_as,
-        reason: None,
         beside: None,
     }
 }
@@ -615,7 +613,6 @@ pub async fn ended_by_program(
         actor: Some(actor),
         member: None,
         written_as: "system",
-        reason: None,
         beside: None,
     };
     let next = listing.stepped(step, to);
