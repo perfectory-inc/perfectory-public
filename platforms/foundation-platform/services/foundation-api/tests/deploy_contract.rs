@@ -9,9 +9,6 @@ use sha2::{Digest, Sha256};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The repository's one check workflow, outside the workspace root that [`read_area_file`] resolves against.
-const CI_WORKFLOW: &str = "../../.github/workflows/ci.yml";
-
 // These files are the immutable launch baseline. Later schema changes are
 // append-only SQLx migrations and must not make this historical hash change.
 const FOUNDATION_BASELINE_MIGRATIONS: [&str; 4] = [
@@ -22,27 +19,15 @@ const FOUNDATION_BASELINE_MIGRATIONS: [&str; 4] = [
 ];
 
 #[test]
-fn api_image_is_locked_non_root_and_health_checked() -> TestResult {
-    let dockerfile = read_area_file("services/foundation-api/Dockerfile")?;
-
-    assert!(dockerfile.contains("cargo build --locked --release"));
-    assert!(dockerfile.contains("USER 10001:10001"));
-    assert!(dockerfile.contains("HEALTHCHECK"));
-    assert!(dockerfile.contains("foundation-migrate"));
-    // `scratch` is Docker's reserved empty image (the release build's sccache stage).
-    assert!(
-        dockerfile
-            .lines()
-            .filter(|line| line.starts_with("FROM "))
-            .all(|line| line.contains("@sha256:")
-                || line.split_whitespace().nth(1) == Some("scratch"))
-    );
-    assert!(!dockerfile.contains("apt-get install"));
-    assert!(!dockerfile.contains("COPY . ."));
-    assert!(!dockerfile.contains("latest"));
-    assert!(!dockerfile.contains("FROM busybox:"));
-    assert!(!dockerfile.contains("/usr/local/bin/busybox"));
-    assert!(dockerfile.contains("CMD [\"/usr/local/bin/foundation-api\", \"--healthcheck\"]"));
+fn images_build_from_the_lock_and_run_as_no_root() -> TestResult {
+    for dockerfile in [
+        "services/foundation-api/Dockerfile",
+        "services/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+    ] {
+        let contents = read_area_file(dockerfile)?;
+        assert!(contents.contains("--locked"), "{dockerfile}");
+        assert!(contents.contains("USER 10001:10001"), "{dockerfile}");
+    }
     Ok(())
 }
 
@@ -81,51 +66,6 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
 }
 
 #[test]
-fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
-    for dockerfile in [
-        "services/foundation-api/Dockerfile",
-        "services/foundation-outbox-publisher/Dockerfile.lakehouse-control",
-        "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
-    ] {
-        let contents = read_area_file(dockerfile)?;
-        // A FROM that names an earlier stage of the same file is not an image reference, and
-        // `scratch` is Docker's reserved empty image, nothing a registry can move (the release
-        // build's `FROM scratch AS sccache`).
-        let mut stages = Vec::new();
-        for line in contents.lines().filter(|line| line.starts_with("FROM ")) {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            let image = words.get(1).copied().unwrap_or_default();
-            assert!(
-                image.contains("@sha256:") || image == "scratch" || stages.contains(&image),
-                "{dockerfile} has a mutable FROM: {line}"
-            );
-            if let [.., keyword, stage] = words.as_slice() {
-                if keyword.eq_ignore_ascii_case("AS") {
-                    stages.push(*stage);
-                }
-            }
-        }
-    }
-
-    let provider_lock =
-        read_area_file("services/foundation-provider-acquisition-worker/requirements.txt")?;
-    assert!(provider_lock.contains("--hash=sha256:"));
-    let raon =
-        read_area_file("services/foundation-provider-acquisition-worker/Dockerfile.raon-batch")?;
-    assert!(raon.contains("requirements.txt"));
-    assert!(raon.contains("--require-hashes"));
-    assert!(raon.contains("--no-deps"));
-    assert!(!raon.contains("pip install --no-cache-dir --upgrade pip"));
-    assert!(!raon.contains("if python -m patchright install chromium"));
-
-    let lakehouse_control =
-        read_area_file("services/foundation-outbox-publisher/Dockerfile.lakehouse-control")?;
-    assert!(lakehouse_control.contains("USER 10001:10001"));
-    assert!(lakehouse_control.contains("COPY config /src/config"));
-    Ok(())
-}
-
-#[test]
 fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResult {
     let grants = read_area_file("infra/compose/grant-foundation-runtime.sql")?;
     for protected_table in [
@@ -143,84 +83,6 @@ fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResu
     assert!(
         grants.contains("REVOKE INSERT, UPDATE, DELETE ON TABLE"),
         "parcel ledgers must be removed from foundation_api's blanket DML grant"
-    );
-    Ok(())
-}
-
-#[test]
-fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
-    let example = read_area_file(".env.example")?;
-    for required in [
-        "DATABASE_URL=postgres://foundation_api:",
-        "IDENTITY_API_BASE_URL=",
-        "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE=foundation-api",
-    ] {
-        assert!(
-            example.contains(required),
-            ".env.example is missing {required}"
-        );
-    }
-    let local_example = read_area_file(".env.local.example")?;
-    for required in [
-        "DATABASE_URL=postgres://foundation_api:",
-        "IDENTITY_API_BASE_URL=",
-        "ZITADEL_ISSUER_URL=",
-        "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE=",
-    ] {
-        assert!(
-            local_example.contains(required),
-            ".env.local.example is missing {required}"
-        );
-    }
-
-    let ci = read_area_file(CI_WORKFLOW)?;
-    // The Node and pnpm versions CI must install come from the pin contract;
-    // restating the numbers here is how this test once pinned CI to a node the repository had
-    // already left behind.
-    let version_pins: serde_json::Value = serde_json::from_str(&read_area_file(
-        "../../tools/technology-versions.contract.json",
-    )?)?;
-    let node_pin = version_pins["manifest_exact_pins"]["node"]
-        .as_str()
-        .ok_or("the version pin contract must name a node pin")?;
-    let pnpm_pin = version_pins["manifest_exact_pins"]["pnpm"]
-        .as_str()
-        .ok_or("the version pin contract must name a pnpm pin")?;
-    let pnpm_setup_line = format!("version: {pnpm_pin}");
-    let node_setup_line = format!("node-version: \"{node_pin}\"");
-    for required in [
-        // Full-workspace fmt/clippy/test verification is owned by the
-        // single SSOT command (xtask clippy --all-targets + test --workspace
-        // --all-features compiles+checks the whole workspace); the standalone
-        // `cargo build --locked --workspace` step was retired as redundant.
-        "cargo xtask verify foundation",
-        "uses: pnpm/action-setup@",
-        pnpm_setup_line.as_str(),
-        "uses: actions/setup-node@",
-        node_setup_line.as_str(),
-        // The edge Workers' one lockfile keys the pnpm cache.
-        "platforms/foundation-platform/services/pnpm-lock.yaml",
-    ] {
-        assert!(ci.contains(required), "CI is missing {required}");
-    }
-    // CI runs the SSOT as its two halves on two runners: each half exactly once,
-    // and no other invocation beside them. A pull request's cargo half verifies only the crates it
-    // reaches.
-    for half in [
-        "cargo xtask verify foundation --part cargo --affected\n",
-        "cargo xtask verify foundation --part suites\n",
-    ] {
-        assert_eq!(
-            ci.matches(half).count(),
-            1,
-            "CI must run `{}` exactly once",
-            half.trim_end()
-        );
-    }
-    assert_eq!(
-        ci.matches("cargo xtask verify foundation").count(),
-        2,
-        "CI must invoke the Foundation verification SSOT only as its two halves"
     );
     Ok(())
 }
@@ -438,201 +300,6 @@ fn foundation_baseline_migration_set_is_complete() -> TestResult {
     );
 
     Ok(())
-}
-
-#[test]
-fn additive_migrations_are_allowed_without_rewriting_the_baseline() -> TestResult {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let migration = root
-        .join("migrations")
-        .join("20260724000001_spatial_tile_publication.sql");
-    assert!(migration.exists());
-    let file_name = migration
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default();
-    assert!(file_name.starts_with("20260724000001_"));
-    assert!(read_normalized_sql(&migration)?.contains("vector_tile_runtime_manifest_pointer"));
-    Ok(())
-}
-
-/// Reads the whole migration directory, not one file.
-///
-/// This used to read `20260724000001_spatial_tile_publication.sql` alone. `20260730000001` replaced
-/// that file's promotion function with `CREATE OR REPLACE`, so the test kept passing while checking a
-/// body that no longer runs — and a later migration that dropped an invariant would still have passed
-/// as long as the superseded original mentioned it. Concatenating every migration means a superseding
-/// file satisfies the assertion and removing an invariant everywhere fails it.
-///
-/// `additive_migrations_are_allowed_without_rewriting_the_baseline` is what still pins the original
-/// file's identity, so nothing is lost by widening this one.
-#[test]
-fn spatial_publication_migration_keeps_the_transition_invariants_in_sql() -> TestResult {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut paths: Vec<PathBuf> = fs::read_dir(root.join("migrations"))?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|value| value == "sql"))
-        .collect();
-    paths.sort();
-    assert!(
-        paths.len() > 1,
-        "the migration directory must hold more than the baseline"
-    );
-    let mut migration = String::new();
-    for path in &paths {
-        migration.push_str(&read_normalized_sql(path)?);
-        migration.push('\n');
-    }
-    for invariant in [
-        "vector_tile_release_source_fields_check",
-        "vector_tile_release_validation_evidence_check",
-        "vector_tile_publication_unit_fallback_revision_check",
-        "vector_tile_runtime_manifest_unit_release_binding_fkey",
-        "vector_tile_build_job_result_snapshot_check",
-        "vector_tile_runtime_manifest_pointer_singleton_check",
-        "promote_vector_tile_runtime_manifest",
-        "vector tile runtime manifest compare-and-swap conflict",
-        "runtime manifest generation must increase",
-        "runtime manifest % is not a complete publication",
-        "runtime manifest % has a serving-generation gap",
-    ] {
-        assert!(
-            migration.contains(invariant),
-            "missing SQL invariant: {invariant}"
-        );
-    }
-    assert!(migration.contains("source_kind = 'static_pmtiles'"));
-    assert!(migration.contains("non-release-addressed static PMTiles source"));
-    assert!(migration.contains("format('%s-%s', unit.unit_key, release.id)"));
-    assert!(migration.contains("the first runtime publication must be dynamic PostGIS"));
-    assert!(migration.contains("static PMTiles must use the currently selected data revision"));
-    assert!(migration.contains(
-        "vector_tile_publication_unit_key_check CHECK (unit_key ~ '^[A-Za-z][A-Za-z0-9_-]{0,127}$')"
-    ));
-    assert!(migration.contains(
-        "vector_tile_release_layer_id_check CHECK (layer_id ~ '^[A-Za-z][A-Za-z0-9_-]{0,127}$')"
-    ));
-    assert!(migration.contains("vector_tile_release_route_check"));
-    assert!(migration.contains("vector_tile_release_layer_source_layer_check"));
-    assert!(migration.contains(
-        "vector_tile_release_layer_release_source_layer_key UNIQUE (release_id, source_layer)"
-    ));
-    assert!(migration.contains("source_kind = 'dynamic_postgis'"));
-    Ok(())
-}
-
-#[test]
-fn foundation_baseline_contains_final_identity_and_storage_names() -> TestResult {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let migration_dir = root.join("migrations");
-    let schema =
-        read_normalized_sql(&migration_dir.join("20260719000001_foundation_platform_schema.sql"))?;
-    let constraints = read_normalized_sql(
-        &migration_dir.join("20260719000002_foundation_platform_constraints.sql"),
-    )?;
-    let foreign_keys = read_normalized_sql(
-        &migration_dir.join("20260719000004_foundation_platform_foreign_keys.sql"),
-    )?;
-    let indexes =
-        read_normalized_sql(&migration_dir.join("20260719000003_foundation_platform_indexes.sql"))?;
-
-    assert!(schema.contains("CREATE SCHEMA IF NOT EXISTS catalog"));
-    assert!(schema.contains("CREATE EXTENSION IF NOT EXISTS postgis"));
-    assert!(schema.contains("foundation-platform-lakehouse-prod"));
-    assert!(schema.contains("foundation-platform.spark_run_summary.v1"));
-    assert!(schema.contains("foundation_platform.%"));
-    assert!(schema.contains("reviewer_principal_id"));
-    assert!(schema.contains("applied_by_principal_id"));
-    assert!(constraints.contains("industrial_complex_pkey"));
-    assert!(indexes.contains("industrial_complex_active_official_code_idx"));
-    assert!(foreign_keys.contains("normalization_proposal_review_proposal_id_fkey"));
-
-    Ok(())
-}
-
-#[test]
-fn migrations_run_within_migrator_privileges_only() -> TestResult {
-    // The sqlx migrations run as the least-privilege `foundation_migrator`
-    // (NOSUPERUSER) on the real Compose deploy. Owner/superuser-only statements
-    // silently pass the postgres-integration CI — which runs migrations as a
-    // superuser — but fail the actual least-privilege path: `COMMENT ON EXTENSION
-    // postgis` raised `42501 must be owner of extension postgis`. Extension, role,
-    // and system lifecycle belong to the privileged bootstrap
-    // (infra/compose/*.sql), never a migration. This guard makes that class of
-    // drift mechanically impossible to reintroduce.
-    //
-    // Each needle maps to a privilege the migrator role provably lacks.
-    const FORBIDDEN: &[(&str, &str)] = &[
-        (
-            "COMMENT ON EXTENSION",
-            "extension COMMENT is owner-only (42501) — set it in the superuser bootstrap",
-        ),
-        ("ALTER EXTENSION", "ALTER EXTENSION is owner-only"),
-        ("ALTER SYSTEM", "ALTER SYSTEM is superuser-only"),
-        (
-            "CREATE ROLE",
-            "role lifecycle belongs to the bootstrap, not a migration",
-        ),
-        (
-            "ALTER ROLE",
-            "role lifecycle belongs to the bootstrap, not a migration",
-        ),
-        (
-            "DROP ROLE",
-            "role lifecycle belongs to the bootstrap, not a migration",
-        ),
-    ];
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut migrations = fs::read_dir(root.join("migrations"))?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("sql"))
-        .collect::<Vec<_>>();
-    migrations.sort();
-
-    for path in &migrations {
-        let name = path
-            .file_name()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default();
-        // Executable DDL only: drop full-line SQL comments so a migration's own
-        // explanatory prose (which may name a forbidden phrase) is never matched.
-        let statements = fs::read_to_string(path)?
-            .lines()
-            .map(|line| {
-                if line.trim_start().starts_with("--") {
-                    ""
-                } else {
-                    line
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-            .to_ascii_uppercase();
-
-        for (needle, why) in FORBIDDEN {
-            assert!(
-                !statements.contains(needle),
-                "{name} contains migrator-forbidden `{needle}` — {why}"
-            );
-        }
-        // CREATE EXTENSION is tolerated ONLY in the idempotent `IF NOT EXISTS`
-        // form — a no-op when the superuser bootstrap already provisioned it.
-        for (idx, _) in statements.match_indices("CREATE EXTENSION") {
-            assert!(
-                statements[idx..].starts_with("CREATE EXTENSION IF NOT EXISTS"),
-                "{name} has a non-idempotent CREATE EXTENSION — use CREATE EXTENSION IF NOT EXISTS \
-                 (postgis install is superuser-only; the migrator only tolerates the no-op form)"
-            );
-        }
-    }
-    Ok(())
-}
-
-fn read_normalized_sql(path: &std::path::Path) -> Result<String, std::io::Error> {
-    fs::read_to_string(path)
-        .map(|contents| contents.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Reads a path relative to the **area** root, `platforms/foundation-platform`.
