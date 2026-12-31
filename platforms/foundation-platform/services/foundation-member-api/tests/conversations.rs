@@ -1476,7 +1476,7 @@ async fn a_screen_that_moves_to_another_server_reads_what_the_first_never_heard(
         let mut cut = Screen::of(rig, &stranger, "").await?;
         cut.hears("again", &json!({})).await?;
         let mut buyer = moved(talk.buyer.clone(), late.heard_to).await?;
-        buyer.reads(&other, &talk.buyer, &conversation).await?;
+        buyer.reads(rig, &talk.buyer, &conversation).await?;
         // Who missed nothing reads nothing again, there as here.
         moved(stranger, cut.heard_to)
             .await?
