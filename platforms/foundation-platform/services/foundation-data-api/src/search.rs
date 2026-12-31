@@ -324,7 +324,7 @@ pub async fn search(
         &state,
         typed_lot,
         dongs.unwrap_or_default(),
-        road_words,
+        road_words.is_some(),
         roads.unwrap_or_default(),
         near,
         limit,
@@ -338,13 +338,13 @@ pub async fn search(
     }))
 }
 
-/// The parcels of a typed number: its lot in each of `dongs`, then its building on the road `road_words` name and on
-/// each of `roads`, the engine's.
+/// The parcels of a typed number: its lot in each of `dongs`, then, when it may be a building's (`on_a_road`), its building
+/// on the road typed and on each of `roads`, the engine's.
 async fn lots(
     state: &AppState,
     typed_lot: Option<lot::Lot>,
     dongs: Vec<(String, String, LotMatch)>,
-    road_words: Option<String>,
+    on_a_road: bool,
     roads: Vec<Road>,
     near: Option<(f64, f64)>,
     limit: usize,
@@ -367,30 +367,23 @@ async fn lots(
             ended,
         } = lots_of(connection, &tables, &dongs, &typed, limit)?;
         let mut roads = roads;
-        let named = match road_words {
-            Some(words) => Some(under(
-                connection,
-                &state.regions.table,
-                &words,
-                &state.synonyms,
-                near,
-            )?),
-            None => None,
+        let named = if on_a_road {
+            let regions = &state.regions.table;
+            under(connection, regions, &typed.place, &state.synonyms, near)?
+        } else {
+            Vec::new()
         };
-        if let Some(named) = &named {
-            // Shown in every region the words name.
-            roads.retain(|road| road.matched != LotMatch::Exact || road.name != named.name);
-        }
+        // Shown in every region the words name.
+        roads.retain(|road| {
+            road.matched != LotMatch::Exact || named.iter().all(|named| named.name != road.name)
+        });
         let asked: BTreeSet<&str> = named
             .iter()
-            .filter(|road| !road.sigungu.is_empty())
             .map(|road| road.name.as_str())
             .chain(roads.iter().map(|road| road.name.as_str()))
             .collect();
         let addresses = addresses(connection, &state.road_table, &asked, &typed)?;
-        if let Some(named) = &named {
-            hits.extend(addresses_under(&addresses, named, &typed, limit));
-        }
+        hits.extend(addresses_under(&addresses, &named, &typed, limit));
         hits.extend(addresses_of(&addresses, &roads, &typed, limit));
         Ok(Lots {
             standing: best(hits, limit),
@@ -812,8 +805,11 @@ pub struct NamedRoad {
     sigungu: Vec<(String, String)>,
 }
 
-/// The road the last of `words` names, in each 시군구 the words before it name and in every one when none is typed,
-/// the nearest to `near` first and by code without it.
+/// The roads `place` may name, the longest name first: its last word, and what is left of that after regions typed in it
+/// with no space (`lot::roads_in`).
+///
+/// Each comes in the 시군구 the words before it name and in every one when none is typed, the nearest to `near` first and
+/// by code without it.
 ///
 /// Read of the copy, not asked of the engine: it cannot tell `가나대로` from `가나대로1길` … under a region typed in
 /// part, nor one city's `가나대로` from another's, so the road itself was past the few it is asked for (2026-12-24).
@@ -823,30 +819,54 @@ pub struct NamedRoad {
 pub fn under(
     connection: &duckdb::Connection,
     regions: &str,
-    words: &str,
+    place: &str,
     synonyms: &BTreeMap<String, Vec<String>>,
     near: Option<(f64, f64)>,
-) -> anyhow::Result<NamedRoad> {
-    let (above, name) = words.rsplit_once(' ').unwrap_or(("", words));
-    let mut sigungu = Vec::new();
-    if name.ends_with(['로', '길']) {
-        let (lat, lon) = near.unzip();
-        sigungu = connection
-            .prepare(&format!(
-                "SELECT left(code, 5), full_name FROM {regions} \
-                 WHERE right(code, 5) = '00000' AND substr(code, 3, 3) <> '000' \
-                 ORDER BY (lat - ?::DOUBLE) ^ 2 + ((lon - ?::DOUBLE) * cos(radians(lat))) ^ 2 NULLS LAST, code"
-            ))?
-            .query_map(duckdb::params![lat, lon], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        sigungu.retain(|(_, full_name)| above.is_empty() || lot::names(above, full_name, synonyms));
+) -> anyhow::Result<Vec<NamedRoad>> {
+    let mut roads: Vec<NamedRoad> = Vec::new();
+    if !place.ends_with(['로', '길']) {
+        return Ok(roads);
     }
-    Ok(NamedRoad {
-        name: name.to_owned(),
-        sigungu,
-    })
+    let typed: String = place.split_whitespace().collect();
+    let (lat, lon) = near.unzip();
+    // Each 시군구, and each dong and ri whose name is typed: a 시군구 is read by its own name and by those of it.
+    let rows = connection
+        .prepare(&format!(
+            "SELECT left(code, 5), full_name, right(code, 5) = '00000' FROM {regions} \
+             WHERE substr(code, 3, 3) <> '000' AND (right(code, 5) = '00000' OR contains(?, name)) \
+             ORDER BY (lat - ?::DOUBLE) ^ 2 + ((lon - ?::DOUBLE) * cos(radians(lat))) ^ 2 NULLS LAST, code"
+        ))?
+        .query_map(duckdb::params![typed, lat, lon], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, bool>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let (sigungu, dongs): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(_, _, whole)| *whole);
+    for (code, shown, _) in sigungu {
+        let typed_in_it = dongs.iter().filter(|(of, _, _)| *of == code);
+        let regions = typed_in_it.map(|(_, full_name, _)| full_name);
+        for region in std::iter::once(&shown).chain(regions) {
+            for name in lot::roads_in(place, region, synonyms) {
+                let at = roads.iter().position(|road| road.name == name);
+                let at = at.unwrap_or_else(|| {
+                    roads.push(NamedRoad {
+                        name,
+                        sigungu: Vec::new(),
+                    });
+                    roads.len() - 1
+                });
+                let held = &mut roads[at].sigungu;
+                if held.last().is_none_or(|(last, _)| *last != code) {
+                    held.push((code.clone(), shown.clone()));
+                }
+            }
+        }
+    }
+    roads.sort_by_key(|road| std::cmp::Reverse(road.name.len()));
+    Ok(roads)
 }
 
 /// A parcel of a building number on a road.
@@ -898,9 +918,23 @@ fn addresses(
     Ok(found)
 }
 
-/// The `addresses` on `road`, at most `limit`: a building of the number itself in every 시군구 before one of its sub
-/// numbers.
+/// The `addresses` on the first of `roads` that has one, at most `limit`: a building of the number itself in every 시군구
+/// before one of its sub numbers.
 fn addresses_under(
+    addresses: &[Address],
+    roads: &[NamedRoad],
+    typed: &lot::Lot,
+    limit: usize,
+) -> Vec<LotHit> {
+    roads
+        .iter()
+        .map(|road| addresses_on(addresses, road, typed, limit))
+        .find(|hits| !hits.is_empty())
+        .unwrap_or_default()
+}
+
+/// The `addresses` on `road`, at most `limit`, in the order of [`addresses_under`].
+fn addresses_on(
     addresses: &[Address],
     road: &NamedRoad,
     typed: &lot::Lot,
@@ -1203,22 +1237,22 @@ mod tests {
     fn roads_found(typed: &str, near: Option<(f64, f64)>) -> anyhow::Result<Vec<String>> {
         let connection = duckdb::Connection::open_in_memory()?;
         connection.execute_batch(
-            "CREATE TABLE regions AS SELECT * FROM (VALUES \
+            "CREATE TABLE regions AS SELECT *, string_split(full_name, ' ')[-1] AS name FROM (VALUES \
                ('9900000000', '가상도', 1.0, 1.0), ('9991100000', '가상도 나상시', 1.0, 1.0), \
                ('9992200000', '가상도 다상시', 1.5, 1.5), ('9993300000', '가상도 라상군', NULL, NULL), \
-               ('9991110100', '가상도 나상시 가동', NULL, NULL)) AS t(code, full_name, lat, lon); \
+               ('9991125000', '가상도 나상시 마상읍', NULL, NULL)) AS t(code, full_name, lat, lon); \
              CREATE TABLE road_addresses AS SELECT *, pnu AS place_id FROM (VALUES \
                ('99911', '가나대로', 1, 0, false, '1'), ('99911', '가나대로', 1, 2, false, '2'), \
                ('99911', '가나대로1길', 1, 0, false, '3'), ('99922', '가나대로', 1, 0, false, '4'), \
+               ('99922', '나상가나대로', 7, 0, false, '7'), ('99911', '가나대로', 7, 0, false, '8'), \
                ('99933', '가나대로', 1, 0, false, '5'), ('99933', '가나대로', 7, 0, true, '6')) \
                AS t(sigungu, road_name, main_no, sub_no, underground, pnu);",
         )?;
         let typed = lot::parse(typed).ok_or_else(|| anyhow::anyhow!("not a number"))?;
-        let words = lot::road_words(&typed.place).unwrap_or_default();
-        let road = under(&connection, "regions", &words, &BTreeMap::new(), near)?;
-        let names = BTreeSet::from([road.name.as_str()]);
+        let roads = under(&connection, "regions", &typed.place, &BTreeMap::new(), near)?;
+        let names = roads.iter().map(|road| road.name.as_str()).collect();
         let buildings = addresses(&connection, "road_addresses", &names, &typed)?;
-        Ok(addresses_under(&buildings, &road, &typed, 4)
+        Ok(addresses_under(&buildings, &roads, &typed, 4)
             .into_iter()
             .map(|hit| hit.label)
             .collect())
@@ -1239,6 +1273,14 @@ mod tests {
             roads_found("마상시 가나대로 1", None)?.is_empty(),
             "no such region"
         );
+        // A dong typed between them is no word of the road's name, known to the regions or not.
+        for typed in ["나상시 마상읍 가나대로 1", "나상시 바상3동 가나대로 1"] {
+            assert_eq!(
+                roads_found(typed, None)?,
+                ["가상도 나상시 가나대로 1", "가상도 나상시 가나대로 1-2"],
+                "{typed}"
+            );
+        }
         assert!(
             roads_found("가나대로 9", None)?.is_empty(),
             "no such building"
@@ -1262,6 +1304,35 @@ mod tests {
             "가상도 다상시 가나대로 1",
             "the nearest first"
         );
+        Ok(())
+    }
+
+    /// Else the word is one no road is called, and a near lot of another city is all the answer.
+    #[test]
+    fn a_road_typed_with_no_space_is_the_road_below_the_regions_in_the_word() -> anyhow::Result<()>
+    {
+        for typed in [
+            "나상시가나대로 1",
+            "가상도나상시가나대로1",
+            "가상도 나상시가나대로 1",
+            "나상가나대로 1",
+            "나상시마상읍가나대로 1",
+            "나상시마상읍 가나대로 1",
+        ] {
+            assert_eq!(
+                roads_found(typed, None)?,
+                ["가상도 나상시 가나대로 1", "가상도 나상시 가나대로 1-2"],
+                "{typed}"
+            );
+        }
+        assert_eq!(
+            roads_found("나상가나대로 7", None)?,
+            ["가상도 다상시 나상가나대로 7"],
+            "a road whose own name begins as a region's"
+        );
+        for typed in ["바상시가나대로 1", "바상시마상읍 가나대로 1"] {
+            assert!(roads_found(typed, None)?.is_empty(), "{typed}");
+        }
         Ok(())
     }
 

@@ -155,7 +155,7 @@ pub fn names(
     synonyms: &std::collections::BTreeMap<String, Vec<String>>,
 ) -> bool {
     let typed = unspaced(place);
-    !typed.is_empty() && read_from(&typed, &forms(full_name, synonyms))
+    !typed.is_empty() && reads_all(&typed, &forms(full_name, synonyms))
 }
 
 /// Whether `typed` is all of `name`, or a word `synonyms` gives for it, with the words `above` it as [`names`] reads them.
@@ -177,7 +177,7 @@ pub fn is_name(
     std::iter::once(name).chain(said).any(|name| {
         typed
             .strip_suffix(&unspaced(name).to_lowercase())
-            .is_some_and(|rest| read_from(rest, &above))
+            .is_some_and(|rest| reads_all(rest, &above))
     })
 }
 
@@ -215,20 +215,34 @@ fn forms(
 /// Whether the words typed above `place`'s last word name `full_name`'s words above its last.
 ///
 /// Word for word (`names`): what a near hit must still match exactly. `다상읍 라재리` may mean `… 다상읍 라상리`,
-/// never a ri of another 읍; one word typed gives nothing above it.
-// shortcut: words glued without spaces are one word, so nothing above them is given; split at a 시군구 or 읍면 when a report shows it.
+/// never a ri of another 읍, and `다상읍라재리` is read as it is; `라재리` alone gives nothing above it.
 #[must_use]
 pub fn names_above(
     place: &str,
     full_name: &str,
     synonyms: &std::collections::BTreeMap<String, Vec<String>>,
 ) -> bool {
-    let place = plain(place);
-    let Some((above, _)) = place.trim().rsplit_once(char::is_whitespace) else {
-        return true;
-    };
-    let name_above = full_name.rsplit_once(' ').map_or("", |(above, _)| above);
-    names(above, name_above, synonyms)
+    let (above, last) = full_name.rsplit_once(' ').unwrap_or(("", full_name));
+    left_of_last(&plain(place), &forms(above, synonyms), false)
+        .iter()
+        .any(|rest| !holds_a_region(rest) || holds_a_region(last))
+}
+
+/// The road names `place` may end with in the region `full_name`: its last word, or what is left of it after regions
+/// typed in it with no space (`나상시가나대로`).
+///
+/// The words before are the region's as [`names`] reads them, or a dong or ri, which a road's whole name does not have.
+#[must_use]
+pub fn roads_in(
+    place: &str,
+    full_name: &str,
+    synonyms: &std::collections::BTreeMap<String, Vec<String>>,
+) -> Vec<String> {
+    left_of_last(&plain(place), &forms(full_name, synonyms), true)
+        .into_iter()
+        .filter(|rest| rest.ends_with(['로', '길']))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A region's whole names: `display_name`, and it with each former name (`aliases`, a code that
@@ -249,26 +263,72 @@ pub fn region_names(display_name: &str, aliases: &[String]) -> Vec<String> {
 /// whole name stops at its 시군구, and a road name is one within it.
 #[must_use]
 pub fn road_words(place: &str) -> Option<String> {
-    let dong = |word: &str| word.ends_with(['읍', '면', '동', '리', '가']);
     let place = plain(place);
     let words: Vec<&str> = place.split_whitespace().collect();
-    if words.last().is_none_or(|last| dong(last)) {
+    if words.last().is_none_or(|last| is_dong_word(last)) {
         return None;
     }
-    let road: Vec<&str> = words.into_iter().filter(|word| !dong(word)).collect();
+    let road: Vec<&str> = words
+        .into_iter()
+        .filter(|word| !is_dong_word(word))
+        .collect();
     Some(road.join(" "))
 }
 
+/// Whether `word` ends as a dong's or a ri's name does.
+fn is_dong_word(word: &str) -> bool {
+    word.ends_with(['읍', '면', '동', '리', '가'])
+}
+
+/// Whether `word` holds a region's name and what stands below it (`나상시라상리`), as few names do by themselves (`압구정동`).
+fn holds_a_region(word: &str) -> bool {
+    let letters: Vec<char> = word.chars().collect();
+    letters.len() > 3
+        && letters[1..letters.len() - 2]
+            .iter()
+            .any(|letter| ['시', '군', '구', '읍', '면'].contains(letter))
+}
+
 /// Whether all of `typed` is forms of `forms`' words, each once, in their order.
-fn read_from(typed: &str, forms: &[Vec<String>]) -> bool {
-    typed.is_empty()
-        || forms.iter().enumerate().any(|(at, word)| {
-            word.iter().any(|form| {
-                typed
-                    .strip_prefix(form.as_str())
-                    .is_some_and(|rest| read_from(rest, &forms[at + 1..]))
+fn reads_all(typed: &str, forms: &[Vec<String>]) -> bool {
+    rests(typed, forms).iter().any(|(rest, _)| rest.is_empty())
+}
+
+/// What may be left of `place`'s last word: every word read as [`rests`] reads one, on from the word before it, of which
+/// nothing is left but, with `dongs`, a dong's or ri's name.
+fn left_of_last<'place>(
+    place: &'place str,
+    forms: &[Vec<String>],
+    dongs: bool,
+) -> Vec<&'place str> {
+    let mut left = vec![("", forms)];
+    for word in place.split_whitespace() {
+        left = left
+            .into_iter()
+            .filter(|(rest, _)| {
+                rest.is_empty() || (dongs && is_dong_word(rest) && !holds_a_region(rest))
             })
-        })
+            .flat_map(|(_, forms)| rests(word, forms))
+            .collect();
+    }
+    left.into_iter().map(|(rest, _)| rest).collect()
+}
+
+/// What is left of `typed` after forms of `forms`' words in their order, any word left out and none read too, each with the
+/// words after the last one read.
+fn rests<'typed, 'forms>(
+    typed: &'typed str,
+    forms: &'forms [Vec<String>],
+) -> Vec<(&'typed str, &'forms [Vec<String>])> {
+    let mut left = vec![(typed, forms)];
+    for (at, word) in forms.iter().enumerate() {
+        for form in word {
+            if let Some(rest) = typed.strip_prefix(form.as_str()) {
+                left.extend(rests(rest, &forms[at + 1..]));
+            }
+        }
+    }
+    left
 }
 
 #[cfg(test)]
@@ -321,6 +381,22 @@ mod tests {
         assert!(
             !names_above("마상도 나상시 다상읍 라상리", region, &synonyms),
             "another 도"
+        );
+        // With no space the regions are read all the same: another city's lot is no candidate.
+        for typed in [
+            "나상시라재리",
+            "가상나상시다상읍라재리",
+            "가상도 나상시라재리",
+        ] {
+            assert!(names_above(typed, region, &synonyms), "{typed}");
+        }
+        for typed in ["마상시라재리", "가상도마상시라재리", "가상도 마상시라재리"]
+        {
+            assert!(!names_above(typed, region, &synonyms), "{typed}");
+        }
+        assert!(
+            names_above("다시마둥", "가상도 나상시 다시마동", &synonyms),
+            "a name that is itself so written"
         );
         let road = "가상도 나상시 가나대로";
         assert!(names(
