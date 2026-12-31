@@ -6,6 +6,9 @@ x-service: &service
   mem_limit: 1g
   logging: { driver: json-file, options: { max-size: 50m, max-file: "3" } }
   volumes: ["${RUN}/ca.pem:/e2e/ca.pem:ro"]
+# Every service that may run more than one copy runs two here, asked in turns (Caddyfile): what one copy alone knows fails
+# the flow.
+x-two: &two { replicas: 2 }
 x-trust: &trust
   # The one certificate authority: a call to a host nobody stands in for fails.
   SSL_CERT_FILE: /e2e/ca.pem
@@ -89,6 +92,7 @@ services:
 
   zitadel:
     <<: *service
+    deploy: *two
     image: e2e-zitadel:local
     command: [start, --masterkeyFromEnv, --tlsMode, external]
     environment: *zitadel
@@ -139,6 +143,7 @@ services:
 
   login:
     <<: *service
+    deploy: *two
     image: e2e-zitadel-login:local
     environment:
       ZITADEL_API_URL: http://zitadel:8080
@@ -164,7 +169,7 @@ services:
 
   # The staff service is one task: its three containers meet on the loopback. Its identity API is open to this machine too,
   # for the calls whose screens are not there yet (staff.spec.ts).
-  identity-api:
+  identity-api: &identity-api
     <<: *service
     image: e2e-identity:local
     ports: ["127.0.0.1:18082:18082"]
@@ -182,7 +187,7 @@ services:
       IDENTITY_BOOTSTRAP_ADMIN_ZITADEL_SUBJECT: ${OWNER_SUBJECT:-}
       IDENTITY_BOOTSTRAP_ADMIN_EMAIL: ${STAFF_LOGIN}
       IDENTITY_BOOTSTRAP_ADMIN_DISPLAY_NAME: E2E staff
-  foundation-api:
+  foundation-api: &foundation-api
     <<: *service
     image: e2e-runtime:local
     network_mode: service:identity-api
@@ -198,7 +203,7 @@ services:
       FOUNDATION_PLATFORM_ZITADEL_AUDIENCE: ${PROJECT_ID:-}
       FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL: https://${API_HOST}
       FOUNDATION_PLATFORM_MAP_EDIT_WRITE_TOKEN: ${SECRET:?run.sh sets it}
-  console:
+  console: &console
     <<: *service
     image: e2e-console:local
     network_mode: service:identity-api
@@ -221,9 +226,14 @@ services:
       DAWNEER_ZITADEL_ORG_ID: ${STAFF_ORG_ID:-}
       OIDC_CLIENT_ID: ${CONSOLE_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${CONSOLE_CLIENT_SECRET:?run.sh sets it}
+  # A second staff task.
+  identity-api-2: { <<: *identity-api, ports: [] }
+  foundation-api-2: { <<: *foundation-api, network_mode: "service:identity-api-2" }
+  console-2: { <<: *console, network_mode: "service:identity-api-2" }
 
   member-api:
     <<: *service
+    deploy: *two
     image: e2e-code-location:local
     command: [/opt/foundation-platform/release/foundation-member-api]
     networks: { default: { aliases: [member-api.e2e.internal] } }
@@ -273,6 +283,7 @@ services:
       DATA_GO_KR_SERVICE_KEY: ${SECRET:?run.sh sets it}
   listing-api:
     <<: *service
+    deploy: *two
     image: e2e-code-location:local
     command: [/opt/foundation-platform/release/foundation-listing-api]
     networks: { default: { aliases: [listing-api.e2e.internal] } }
@@ -322,6 +333,7 @@ services:
 
   gongzzang-web:
     <<: *service
+    deploy: *two
     image: e2e-gongzzang-web:local
     environment:
       <<: *trust

@@ -57,7 +57,8 @@ LOOKUP_KEY="$(contract .member_api.keys.lookup)"
 browsers=$!
 
 # Each service is up when the command AWS asks it with says so.
-jq '{services: (.ecs.health_checks | map_values({healthcheck: {test: ., interval: "3s", timeout: "5s", retries: 60}}))}' \
+jq '.ecs.health_checks | . + {"identity-api-2": ."identity-api", "foundation-api-2": ."foundation-api", "console-2": .console}
+  | {services: map_values({healthcheck: {test: ., interval: "3s", timeout: "5s", retries: 60}})}' \
   "$platform/config/aws-platform.contract.json" >"$RUN/health.json"
 compose() { docker compose --progress quiet --project-name e2e --file "$here/compose.yml" --file "$RUN/health.json" "$@"; }
 once() { compose run --rm "$@"; }
@@ -202,7 +203,7 @@ PHOTO_MAX_BYTES="$(uploads max_bytes)"
 PHOTOS_A_DAY="$(uploads per_member_per_day)"
 export PHOTO_MAX_BYTES PHOTOS_A_DAY
 sql "$DB_ADMIN" foundation --set subject="$subject" --set photos_a_day="$PHOTOS_A_DAY" <"$here/seed.sql"
-compose up --detach --wait login identity-api foundation-api console member-api listing-api gongzzang-web
+compose up --detach --wait login {identity-api,foundation-api,console}{,-2} member-api listing-api gongzzang-web
 while read -r host path; do
   at "$host" "$path" --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors
   echo "up: https://$host$path"
@@ -277,8 +278,7 @@ kept_as "argon2id m=7168,t=5,p=1"
 # The floor on imported passwords goes back after the last import: one who signs in for the first time then still gets in.
 grep ARGON2_MINMEMORY "$RUN/hasher.env"; sed -i /ARGON2_MINMEMORY/d "$RUN/hasher.env"
 compose up --detach --wait zitadel
-zitadel=$(compose ps --quiet zitadel)
-settings=$(docker inspect --format '{{json .Config.Env}}' "$zitadel")
+settings=$(compose ps --quiet zitadel | xargs docker inspect --format '{{json .Config.Env}}')
 [[ "$settings" == *PASSWORDHASHER* && "$settings" != *ARGON2_MINMEMORY* ]]
 
 echo "== the flow"
@@ -287,6 +287,15 @@ wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
 sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
 (cd "$here" && pnpm test)
+# Each copy answered a part of it.
+copies="$(compose ps --quiet member-api listing-api)"
+mapfile -t copies <<<"$copies"
+[[ ${#copies[@]} == 4 ]]
+for copy in "${copies[@]}"; do
+  docker logs "$copy" >"$RUN/copy.log" 2>&1
+  answered="$(grep -c '"route":"/v1/' "$RUN/copy.log")"
+  echo "a copy answered $answered requests"
+done
 echo "== a deploy's last look"
 # The two terms every member consents to, published as an approval in the console publishes them.
 sql "$DB_ADMIN" foundation <<'SQL'
@@ -319,10 +328,10 @@ done
 if grep -q failed <<<"$staff_rows"; then exit 1; fi
 told="$(old_members -d identity <<<"SELECT count(*) FROM identity.audit_event told WHERE told::text ~ 'code=|example\.test'")"
 [[ "$told" == 0 ]]
-if compose logs identity-api | grep -E 'code=|"level":"ERROR"'; then exit 1; fi
+if compose logs identity-api identity-api-2 | grep -E 'code=|"level":"ERROR"'; then exit 1; fi
 # The audit chain takes the record when foundation-api starts and every hour: whole, and each row as it is.
 record="$(old_members -d identity <<<"SELECT md5(string_agg(concat_ws('|', event_id, action, actor_staff_id, actor_subject, object_id, before, after, reason, result, change_id), E'\n' ORDER BY event_id)) FROM identity.audit_event")"
-compose restart foundation-api
+compose restart foundation-api foundation-api-2
 soon() { for _ in {1..45}; do if "$@"; then return; fi; sleep 2; done; return 1; }
 chained() {
   local rows

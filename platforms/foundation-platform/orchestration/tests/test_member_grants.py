@@ -69,9 +69,12 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundation_member",
     "GRANT UPDATE (unsent_at) ON TABLE member.conversation_message TO foundation_member",
     "GRANT UPDATE (state, agreed_at, told_day_at, told_hour_at) ON TABLE member.conversation_visit TO foundation_member",
+    "GRANT UPDATE (tries) ON TABLE member.wrong_password TO foundation_member",
 }
-# A pass opens a member's news once, within a minute: using it, or signing out, deletes it.
-MEMBER_DELETES = {"GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member"}
+# A pass opens a member's news once, within a minute: using it, or signing out, deletes it. A name's wrong passwords are
+# counted for a minute.
+MEMBER_DELETES = {"GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member",
+                  "GRANT INSERT, DELETE ON TABLE member.wrong_password TO foundation_member"}
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing but that a
 # leaving ends the member's requests for help buying.
