@@ -9,6 +9,7 @@ signature failed. Synthetic identities only (99999).
 """
 
 import datetime
+import hashlib
 import json
 import pathlib
 import re
@@ -126,6 +127,65 @@ class WhatGithubsEventsBecome(unittest.TestCase):
         listed = {entry["action"] for entry in json.loads(audit.EVENTS_CONTRACT.read_text(encoding="utf-8"))["actions"]}
         self.assertLessEqual({"aws.change", "github.pull_request_merged", "deploy.succeeded", "deploy.failed",
                               "deploy.refused"}, listed)
+
+
+class Bucket:
+    """The copy's place as S3 answers for it: what is put, in versions."""
+
+    def __init__(self):
+        self.versions, self.markers, self.puts = [], [], []
+
+    def get_paginator(self, name):
+        assert name == "list_object_versions"
+        return self
+
+    def paginate(self, Bucket, Prefix):  # noqa: N803
+        yield {"Versions": self.versions, "DeleteMarkers": self.markers}
+
+    def put_object(self, **put):
+        self.puts.append(put)
+        self.versions.append({"Key": put["Key"], "ETag": f'"{hashlib.md5(put["Body"]).hexdigest()}"'})
+
+
+class TheRecordsCopy(unittest.TestCase):
+    NOW = datetime.datetime(2027, 1, 4, 5, tzinfo=datetime.timezone.utc)
+
+    def setUp(self):
+        self.bucket, self.record = Bucket(), {number: f"digest {number}\nrows\n" for number in (1, 2, 3)}
+
+    def ask(self, sql, *values):
+        if "max(digest_no)" in sql:
+            return [(max(self.record, default=0),)]
+        if "md5(" in sql:
+            return [(number, hashlib.md5(text.encode()).hexdigest()) for number, text in self.record.items()]
+        return [(self.record[values[0]],)] if values else [(number,) for number in sorted(self.record)]
+
+    def run_hour(self, whole=False):
+        found = audit.copied(self.bucket, CONTRACT["audit"])
+        audit.ahead(found, self.ask)
+        return audit.copy(self.bucket, CONTRACT["audit"], found, self.ask, self.NOW, whole)
+
+    def test_each_digest_goes_there_once_with_its_rows_locked_for_the_contracts_days(self):
+        self.assertEqual((self.run_hour(), self.run_hour(whole=True)), (3, 0))
+        prefix = CONTRACT["audit"]["copy"]["prefix"]
+        self.assertEqual([put["Key"] for put in self.bucket.puts], [f"{prefix}{number}.jsonl" for number in (1, 2, 3)])
+        put = self.bucket.puts[0]
+        self.assertEqual((put["Body"], put["IfNoneMatch"], put["ObjectLockMode"]), (b"digest 1\nrows\n", "*", "COMPLIANCE"))
+        self.assertEqual((put["ObjectLockRetainUntilDate"] - self.NOW).days, CONTRACT["audit"]["copy"]["locked_days"])
+        self.record[4] = "digest 4\n"
+        self.assertEqual(self.run_hour(), 1)
+
+    def test_a_record_rewritten_or_older_than_its_copy_or_a_covered_copy_is_refused(self):
+        self.run_hour()
+        self.record[2] = "digest 2\nother rows\n"
+        with self.assertRaisesRegex(RuntimeError, r"digest\(s\) \[2\]"):
+            self.run_hour(whole=True)
+        del self.record[2], self.record[3]
+        with self.assertRaisesRegex(RuntimeError, "ends at digest 1 and its copy at 3"):
+            self.run_hour()
+        self.bucket.markers.append({"Key": self.bucket.puts[1]["Key"]})
+        with self.assertRaisesRegex(RuntimeError, r"\[2\] was covered"):
+            self.run_hour()
 
 
 class TheWindowAndTheWitness(unittest.TestCase):
