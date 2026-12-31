@@ -398,7 +398,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         .fetch_all(&admin)
         .await?;
         assert_eq!(audited.len(), 3);
-        assert!(audited.iter().all(|(actor, after)| actor == "staff:staff-sub" && !after.contains("합성")));
+        assert!(audited.iter().all(|(actor, after)| actor == "staff-sub" && !after.contains("합성")));
         Ok(())
     })
     .await

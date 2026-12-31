@@ -248,6 +248,8 @@ fn told_why(mut decision: Value, told: &str) -> Value {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One report from its filing to its end, in the order it happens.
+#[allow(clippy::too_many_lines)]
 async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_business() -> TestResult
 {
     run_in_production_database("listing_reports", |admin| async move {
