@@ -1,6 +1,6 @@
 # The identity service's edge as code (owner 2026-12-04; coordinator D1, option A; contract identity.reason): the
 # remotely managed tunnel the identity task's cloudflared connects with, its one route to Zitadel's port in that task,
-# the DNS record of the public issuer once the service is serving, the Worker that counts each visitor in front of it,
+# the DNS record the Seoul front asks once the service is serving, the Worker that counts each visitor in front of it,
 # and the Secrets Manager secret that holds the tunnel's token. GitHub Actions applies it
 # (.github/workflows/cloudflare-apply.yml, scripts/deploy/aws-stack.py) with the edge apply token, which
 # holds account Cloudflare Tunnel Edit for this (the tunnel's token is readable with Tunnel Write only: provider docs,
@@ -85,7 +85,7 @@ locals {
   labels    = split(".", local.hostname)
   zone_name = join(".", slice(local.labels, length(local.labels) - 2, length(local.labels)))
   # Where the Seoul front asks for the issuer (config/cdn-front-door.contract.json doors.accounts; infra/cdn). Both names
-  # answer alike until the front has the public one.
+  # answer alike: a resolver may still hold the public one's old record.
   issuer_origin = local.api_edge_front.doors.accounts.origin_hostname
   issuer_hosts  = { public = local.hostname, origin = local.issuer_origin }
   # cloudflared matches an ingress rule's path as a regular expression (Go RE2) on the request path (contract
@@ -137,27 +137,16 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "identity" {
   }
 }
 
-# The issuer's name resolves to the tunnel only once the service serves (contract identity.serving).
-resource "cloudflare_dns_record" "issuer" {
-  zone_id = data.cloudflare_zone.issuer.zone_id
-  name    = local.hostname
-  type    = "CNAME"
-  content = "${cloudflare_zero_trust_tunnel_cloudflared.identity.id}.cfargotunnel.com"
-  proxied = true
-  ttl     = 1
-  comment = "Identity (Zitadel) tunnel, W130"
-
+# The public hostname's record is the Seoul front's now (infra/cdn takes it as it is and points it at the front), so no
+# moment is without it. One-time: this block goes once both stacks have applied, and the public name's routes with it.
+removed {
+  from = cloudflare_dns_record.issuer
   lifecycle {
-    enabled = local.identity.serving
+    destroy = false
   }
 }
 
-# The record the issuer's move made for accounts.perfectory.io, back to the one name (owner 2026-12-23).
-moved {
-  from = cloudflare_dns_record.issuer["accounts.perfectory.io"]
-  to   = cloudflare_dns_record.issuer
-}
-
+# The tunnel's name is there only once the service serves (contract identity.serving).
 resource "cloudflare_dns_record" "issuer_origin" {
   zone_id = data.cloudflare_zone.issuer.zone_id
   name    = local.issuer_origin

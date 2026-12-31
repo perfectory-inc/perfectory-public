@@ -471,24 +471,23 @@ resource "aws_cloudfront_distribution" "front" {
   }
 }
 
-# Gongzzang's record was its tunnel's (infra/identity-edge): taken as it is and changed in place. One-time: the block and
+# The issuer's record was its tunnel's (infra/identity-edge): taken as it is and changed in place. One-time: the block and
 # its lookup go once the state holds it.
-data "cloudflare_dns_records" "gongzzang" {
-  zone_id = data.cloudflare_zone.served[local.fronts.gongzzang.zone].zone_id
+data "cloudflare_dns_records" "accounts" {
+  zone_id = data.cloudflare_zone.served[local.fronts.accounts.zone].zone_id
   name = {
-    exact = local.fronts.gongzzang.public_hostname
+    exact = local.fronts.accounts.public_hostname
   }
 }
 
 import {
-  to = cloudflare_dns_record.front["gongzzang"]
-  id = "${data.cloudflare_zone.served[local.fronts.gongzzang.zone].zone_id}/${one(data.cloudflare_dns_records.gongzzang.result).id}"
+  to = cloudflare_dns_record.front["accounts"]
+  id = "${data.cloudflare_zone.served[local.fronts.accounts.zone].zone_id}/${one(data.cloudflare_dns_records.accounts.result).id}"
 }
 
 # In gongzzang.app the exact name wins over the zone's wildcard, which serves another site.
 resource "cloudflare_dns_record" "front" {
-  # The issuer's name stays its tunnel's until the front is seen to answer as it does.
-  for_each = { for name, front in local.fronts : name => front if name != "accounts" }
+  for_each = local.fronts
   zone_id  = data.cloudflare_zone.served[each.value.zone].zone_id
   name     = each.value.public_hostname
   type     = "CNAME"
