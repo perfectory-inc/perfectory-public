@@ -17,6 +17,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 50
-      - run: python3 measure/idle/dagster.py "$RUNNER_TEMP/idle"
+      - run: python3 measure/idle/daemon.py "$RUNNER_TEMP/idle"
       - if: failure()
         run: for name in $(docker ps --all --format '{{.Names}}'); do echo "=== $name"; docker logs --tail 40 "$name" 2>&1 | cut -c1-500; done

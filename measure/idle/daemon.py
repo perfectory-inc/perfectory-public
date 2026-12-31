@@ -1,7 +1,7 @@
 """What the Dagster daemon and the code server use while no run is asked for: the released images, the instance and the
 workspace of AWS, on a database of their own, every sensor and schedule as the code declares it. Three daemons at once, each
 with its database: as it runs now, with its freshness loop every ten minutes, and with its queue and event loops slower too.
-usage: dagster.py <directory> [seconds watched, 240]"""
+usage: daemon.py <directory> [seconds watched, 240]"""
 import json
 import pathlib
 import re
@@ -67,7 +67,7 @@ def main():
             raise SystemExit(run("docker", "logs", "--tail", "60", "code-server"))
     print(f"the code server is up after {time.monotonic() - began:.0f} s and {cpu('code-server')[0]:.0f} s of CPU", flush=True)
     for kind, (more, dequeue) in KINDS.items():
-        start(f"daemon-{kind}", images["dagster"], more | {"SAMPLES": f"/out/{kind}.json"}, kind, dequeue, "python", "/m/sampled.py")
+        start(f"daemon-{kind}", images["dagster"], more | {"SAMPLES": f"/out/{kind}.json"}, kind, dequeue, "python", "-P", "/m/sampled.py")
     # The first look at everything (tables, every asset's first freshness) is not the idle.
     time.sleep(150)
     names = ["code-server", "db", *[f"daemon-{kind}" for kind in KINDS]]
