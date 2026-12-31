@@ -25,9 +25,11 @@ jobs:
           node-version: "24.24.0"
       # The base the release builds in (services/foundation-api/Dockerfile): its glibc is the image's.
       - run: |
+          set -o pipefail
+          bash scripts/ci/generate-declared.sh
           docker run --rm --volume "$PWD/platforms/foundation-platform:/workspace" --workdir /workspace \
             "$(grep -oE 'rust:[^ ]+' platforms/foundation-platform/services/foundation-api/Dockerfile | head -1)" \
-            cargo build --locked --release -p foundation-listing-api --bin foundation-listing-api 2>&1 | tail -3
+            cargo build --locked --release -p foundation-listing-api --bin foundation-listing-api 2>&1 | tail -20
           ls -la platforms/foundation-platform/target/release/foundation-listing-api
       - run: python3 measure/crowd/prepare.py "$RUNNER_TEMP/images.json"
       - run: bash e2e/measured.sh "$RUNNER_TEMP/images.json"
