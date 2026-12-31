@@ -103,10 +103,6 @@
       "context": ".",
       "dockerfile": "consoles/dawneer/Dockerfile"
     },
-    "identity": {
-      "context": "platforms/identity-platform",
-      "dockerfile": "services/identity-api/Dockerfile"
-    },
     "identity-config": {
       "context": "platforms/foundation-platform/infra/identity-zitadel"
     },

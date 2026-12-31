@@ -7,7 +7,7 @@ import type { components as CatalogComponents } from "./catalog";
 import type { components as DataComponents } from "./data";
 import type { components as DataCatalogComponents } from "./data-catalog";
 import type { components } from "./foundation";
-import type { components as IdentityComponents } from "./identity";
+import type { components as StaffComponents } from "./staff-accounts";
 import type { components as ListingComponents } from "./listing";
 import type { components as MemberComponents } from "./member";
 import { type DocumentFilter, documentQuery } from "../lib/documents";
@@ -137,7 +137,7 @@ type Page<Item> = { items: Item[]; next_page_token?: string | null };
 /** What a code asked for stands for today. */
 export type FoundRegion = DataComponents["schemas"]["FoundRegion"];
 
-type StaffSchemas = IdentityComponents["schemas"];
+type StaffSchemas = StaffComponents["schemas"];
 /** A role of the platform's project, with the name staff know it by. */
 export type StaffRole = StaffSchemas["StaffRole"];
 /** A staff member's account at the issuer and the roles it holds now. */
@@ -1162,7 +1162,7 @@ export class DawneerClient {
 	}
 }
 
-/** The identity service takes a reason of one line; staff may write it on several. */
+/** The staff service takes a reason of one line; staff may write it on several. */
 const oneLined = <T extends { reason: string }>(change: T): T => ({
 	...change,
 	reason: change.reason.trim().replace(/\s+/g, " "),

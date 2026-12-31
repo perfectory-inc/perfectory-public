@@ -74,7 +74,6 @@ impl EditShape {
             .to_owned(),
             operation: if delete { "remove" } else { "modify" }.to_owned(),
             actor_kind: "staff".to_owned(),
-            actor_staff_id: None,
             actor_subject: Some(editor.to_owned()),
             object_type: "map_feature".to_owned(),
             object_id: format!("{}/{}", self.unit, self.feature_id)

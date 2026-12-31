@@ -964,9 +964,7 @@ pub struct AuditAppend {
     pub operation: String,
     /// One of config/audit-events.contract.json `actor_kinds`.
     pub actor_kind: String,
-    /// The staff account, for a staff actor.
-    pub actor_staff_id: Option<Uuid>,
-    /// The actor's number at the login server, where the source knows it.
+    /// The actor's number at the login server, for a staff actor.
     pub actor_subject: Option<String>,
     /// What it changed: its kind.
     pub object_type: String,
