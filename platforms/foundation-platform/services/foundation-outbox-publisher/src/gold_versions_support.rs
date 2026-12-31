@@ -1,7 +1,6 @@
 //! What every Gold versions build of the publisher reads besides its own stage: the table contracts,
 //! the rebuild contract, the acceptance gates' bounds, the served parcel edition and the run
-//! summary. The builds are `kind_versions_build` (every by-PNU kind lane), `place_id_versions_build`
-//! and `lineage_review_queue_versions_build`.
+//! summary. The builds are `kind_versions_build` (every by-PNU kind lane) and `place_id_versions_build`.
 
 use anyhow::Context;
 use foundation_publisher_core::{

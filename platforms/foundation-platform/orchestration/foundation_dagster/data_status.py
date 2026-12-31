@@ -43,7 +43,7 @@ RELEASES = {"continuous": "수시", "daily": "매일", "monthly": "매달", "bim
 SCREENS = {"profile-gateway": "산업단지 화면", "tile-runtime-manifest": "지도", "search-name-index": "검색",
            "serving-real-estate-broker-lookup": "중개사 가입 확인", "serving-unit-official-price": "세대 공시가격"}
 # The tables every other one matches its places, parcels and codes with: what they feed is not what a source shows.
-MATCHED = ("gold-place-link", "gold-place-id-bridge", "gold-lineage-review-queue", "silver-parcel-lineage",
+MATCHED = ("gold-place-link", "gold-place-id-bridge", "serving-lineage-stewardship", "silver-parcel-lineage",
            "silver-legal-dong-code-change", "silver-legal-dong-code-current", "silver-sigungu-crosswalk")
 MATCHING = "주소·지번 맞추기"
 PACK = " by-PNU 묶음 파일"
@@ -57,7 +57,7 @@ NAMES = {"gongzzang_member_import": "옛 공짱 회원 옮기기", "gongzzang_li
          "gold_place_id_versions_build": "장소 번호 모으기", "parcel_registry": "필지 번호 모으기",
          "search_name_index_sync": "검색에 싣기", "lineage_stewardship": "바뀐 법정동 코드 모으기",
          "lineage_review_queue": "사람이 볼 필지·주소 목록 만들기",
-         "gold_parcel_marker_versions_build": "필지 표시 자리 모으기", "number_without_place": "장소를 못 찾은 번호 모으기"}
+         "gold_parcel_marker_versions_build": "필지 표시 자리 모으기"}
 LIVE = ("implemented", "partial")
 SEOUL = datetime.timezone(datetime.timedelta(hours=9))
 BRONZE = "bronze/source="
