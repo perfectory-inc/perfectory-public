@@ -50,7 +50,7 @@ _FAMILY = re.compile("배우자|(?<!다)세대주(?!택)|동거인|상속인|자
 # "김철수의 처 이영희": what the one is to the other stands between two names.
 _OF_ANOTHER = re.compile(r"(?<!문)의[ \t]+(?:자|처|모|부)[ \t]+[가-힣]{2,4}")
 # Who lives at the place has their home there.
-_LIVES = re.compile("전입(?!니|시)|(?<!주)거주(?!환경|된|여건|지역|부속|용|성|편의|밀도|인구|자의직업|수준|택|무)")
+_LIVES = re.compile("전입(?!니|시|주(?!소|민))|(?<!주)거주(?!환경|된|여건|지역|부속|용|성|편의|밀도|인구|자의직업|수준|택|무)")
 
 
 def tells_of_a_life(text: str, is_told_everyone: bool = False) -> bool:

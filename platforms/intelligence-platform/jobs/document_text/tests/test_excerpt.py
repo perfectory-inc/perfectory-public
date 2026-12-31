@@ -31,6 +31,32 @@ class ExcerptTest(unittest.TestCase):
         with unittest.mock.patch.object(excerpt, "tells_of_a_life", lambda text, is_told_everyone: is_told_everyone and text == HOMES):
             self.assertEqual(list(excerpt.kept(Path("x"), ["제조업", HOMES], [1, 2])), [(1, True), (2, False)])
 
+    def test_who_develops_a_complex_is_left_out_where_it_is_an_office_or_a_company(self) -> None:
+        rest = "4. 토지이용계획\n합성동 9-9 전 1,234"
+        for item in (
+            "3. 사업시행자의 주소 및 성명(변경없음)\n가. 성 명 : 합성군수 홍길동\n나. 주 소 : 합성도 합성시 합성로 12\n",
+            "3. 사업시행자의 성명 및 주소\n- 성 명 : ㈜합성개발 대표 홍길동\n- 주 소 : 합성시 합성구 합성로 34, 3층\n",
+            "3. 사업시행자 성명, 주소\n합성주택공사 합성시 합성구 합성로 12 사장 홍길동\n",
+        ):
+            self.assertEqual(excerpt.without_its_developer(item + rest), rest)
+            self.assertEqual(excerpt.without_its_developer("고시\n" + item), "고시")
+            self.assertFalse(excerpt.tells(item + "4. 입주 업체\n" + HOMES.replace("성명", "업체"), is_drawn=True))
+            self.assertTrue(excerpt.tells(item + "4. 토지 소유자\n" + HOMES, is_drawn=True))
+            # A list of people right under it, without a head of its own.
+            self.assertTrue(excerpt.tells(item + HOMES, is_drawn=True))
+        head = "3. 사업시행자의 성명 및 주소\n"
+        for item in (
+            # A person who develops it, and one among companies.
+            head + "- 홍길동(합성시 합성구 합성로 12)\n",
+            head + "- ㈜합성개발(합성시 합성구 합성로 34)\n- 홍길동(합성시 합성구 합성로 12)\n",
+            head + "가. 성 명 : ㈜합성개발\n나. 주 소 : 합성시 합성로 34\n다. 성 명 : 홍길동\n라. 주 소 : 합성시 합성로 12\n",
+            head + "- 합성상사 대표 홍길동\n- 주소 : 합성시 합성로 12, 101동 1001호\n",
+            # A list of land under it without a head, and one that does not end.
+            head + "- ㈜합성개발\n소유자 지번 지목\n홍길동 9-9 전\n",
+            head + "- ㈜합성개발\n" + "합성인 1,234\n" * 12,
+        ):
+            self.assertEqual(excerpt.without_its_developer(item + rest), item + rest)
+
     def test_a_birth_date_withholds_a_page_and_a_name_or_a_lot_does_not(self) -> None:
         for text in ("주민등록번호 990101-1******", "합성인 2099.**.** 남 합성시", "한국명 생년월일 성별"):
             self.assertTrue(excerpt.tells(text), text)
