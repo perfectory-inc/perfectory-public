@@ -39,15 +39,14 @@ id_newtype!(
     ComplexId,
     "Industrial complex identifier: the one id a complex has everywhere.\n\n\
      Derived, never minted: [`ComplexId::for_official_complex_code`] is the same `UUIDv5` the\n\
-     Bronze-to-Silver job writes as `complex_id`, so Postgres, tiles, Gold and R2 profiles name a\n\
+     Bronze-to-Silver job writes as `complex_id`, so tiles, Gold and R2 profiles name a\n\
      complex by the same value."
 );
 
 /// Seed prefix of the industrial-complex id derivation.
 ///
 /// The Silver load derives every `complex_id` through [`ComplexId::for_official_complex_code`]
-/// (`industrial_complex_silver_stage`), and the SQL function `catalog.industrial_complex_id_for`
-/// spells the same text; both pin the same vectors.
+/// (`industrial_complex_silver_stage`), which pins the same vectors.
 pub const COMPLEX_ID_SEED_PREFIX: &str = "foundation-platform:catalog:industrial_complex:";
 
 impl ComplexId {
@@ -140,8 +139,7 @@ mod tests {
         }
     }
 
-    /// The vectors the Spark job's test pinned (`RFC4122_VECTORS`, until the load left Spark) and the
-    /// `catalog.industrial_complex_id_for` migration test checks: one derivation, two languages.
+    /// The ids served since the first load: another value here renames every complex.
     #[test]
     fn complex_id_is_the_lakehouse_derivation_of_the_official_code() {
         for (code, expected) in [

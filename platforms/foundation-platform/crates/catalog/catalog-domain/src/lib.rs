@@ -9,7 +9,7 @@ pub mod building;
 /// Catalog domain errors.
 pub mod errors;
 
-/// Industrial complex aggregate.
+/// Industrial complex wire classification.
 pub mod industrial_complex;
 
 /// Polygon edits held until the next bake folds them into the tiles.
@@ -36,10 +36,10 @@ pub mod serving_publication;
 pub use building::{building_id_for_register_pk, building_unit_id_for_register_pk, Building};
 pub use errors::CatalogError;
 pub use industrial_complex::{
-    IndustrialComplex, IndustrialComplexDevelopmentStage, IndustrialComplexKind,
-    IndustrialComplexLotSalesStatus, IndustrialComplexStatus,
-    ParseIndustrialComplexDevelopmentStageError, ParseIndustrialComplexKindError,
-    ParseIndustrialComplexLotSalesStatusError, ParseIndustrialComplexStatusError,
+    IndustrialComplexDevelopmentStage, IndustrialComplexKind, IndustrialComplexLotSalesStatus,
+    IndustrialComplexStatus, ParseIndustrialComplexDevelopmentStageError,
+    ParseIndustrialComplexKindError, ParseIndustrialComplexLotSalesStatusError,
+    ParseIndustrialComplexStatusError,
 };
 pub use map_edit::{check_unit_takes_edits, MapEditError, MapEditGeometry, MapEditOperation};
 pub use mutation_idempotency::{

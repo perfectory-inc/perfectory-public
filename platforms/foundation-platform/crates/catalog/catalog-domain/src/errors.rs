@@ -6,14 +6,6 @@ use thiserror::Error;
 /// Error type returned by Catalog domain and application operations.
 #[derive(Debug, Error)]
 pub enum CatalogError {
-    /// Industrial complex was not found.
-    #[error("industrial complex not found (id={0})")]
-    ComplexNotFound(String),
-
-    /// Industrial complex is already archived.
-    #[error("industrial complex already archived (id={0})")]
-    ComplexAlreadyArchived(String),
-
     /// Parcel was not found.
     #[error("parcel not found (id={0})")]
     ParcelNotFound(String),
@@ -21,10 +13,6 @@ pub enum CatalogError {
     /// V2 single-source runtime manifest failed domain validation.
     #[error("invalid vector tile runtime manifest: {0}")]
     InvalidVectorTileRuntimeManifest(String),
-
-    /// Industrial complex command failed domain validation.
-    #[error("invalid industrial complex input: {0}")]
-    InvalidIndustrialComplexInput(String),
 
     /// File asset object key already exists.
     #[error("file asset object key already exists ({0})")]
@@ -92,26 +80,9 @@ pub enum CatalogError {
         current: String,
     },
 
-    /// Industrial complex official source code already exists.
-    #[error("industrial complex official source code already exists ({0})")]
-    ComplexOfficialCodeConflict(String),
-
     /// Parcel PNU already exists.
     #[error("parcel PNU already exists (pnu={0})")]
     ParcelPnuConflict(String),
-
-    /// Optimistic concurrency check failed.
-    #[error("catalog version mismatch (expected_version={expected}, current={current})")]
-    ComplexVersionConflict {
-        /// Version expected by the caller.
-        expected: i64,
-        /// Version currently stored in Catalog.
-        current: i64,
-    },
-
-    /// Canonical fields changed after the mutation selected for compensation.
-    #[error("catalog state changed after normalization application (id={0})")]
-    ComplexStateConflict(String),
 
     /// PNU validation failed.
     #[error("PNU validation failed")]

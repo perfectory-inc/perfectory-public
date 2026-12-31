@@ -1,9 +1,7 @@
 //! The industrial-complex catalog its readers read since its takeover:
 //! the current rows of `gold.industrial_complex_profile`, by the contract's rule.
 //!
-//! The canonical load and the profile export read it the way they read every Gold table, through
-//! the frozen snapshot reader (open question 1: both move to `DuckDB` together with
-//! that reader's removal), and take its current rows here, once.
+//! The profile export reads the table and takes its current rows here.
 
 use lakehouse_domain::GOLD_INDUSTRIAL_COMPLEX_PROFILE;
 use serde_json::{Map as JsonMap, Value as JsonValue};

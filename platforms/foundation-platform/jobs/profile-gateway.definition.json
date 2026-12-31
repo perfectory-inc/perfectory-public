@@ -16,7 +16,7 @@
   ],
   "dependencies": [
     {
-      "from": "serving-industrial-complex-gold-pointer",
+      "from": "industrial-complex-edge-documents",
       "to": "profile-gateway",
       "relation": "serves",
       "status": "implemented",

@@ -4,23 +4,20 @@
 //! At-least-once invariant 를 명확히 만들기 위함이다.
 
 use async_trait::async_trait;
-use catalog_application::complex_search::{
-    ComplexSearchQuery, ComplexSearchResult, ComplexSearchSort, SidoCodeFilter, SidoFacetEntry,
-};
 use catalog_application::ports::CatalogRepository;
 use catalog_domain::{
     ActiveTileSource, CanonicalIcebergSnapshotId, CatalogError, FeatureIdProperty,
-    IndustrialComplex, ManifestGeneration, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage,
+    ManifestGeneration, PublicationUnit, RuntimeTileLayer, RuntimeTileLineage,
     RuntimeTilesUrlTemplate, ServingGeneration, StaticPmtilesSource, VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{
-    ComplexId, FileAssetId, SourceRecordId, VectorTileDataRevisionId, VectorTileReleaseId,
+    FileAssetId, SourceRecordId, VectorTileDataRevisionId, VectorTileReleaseId,
     VectorTileRuntimeManifestId,
 };
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
-use crate::row_map::{map_sqlx, row_to_complex, INDUSTRIAL_COMPLEX_COLUMNS};
+use crate::row_map::map_sqlx;
 use serde_json::Value as JsonValue;
 
 /// `PostgreSQL` implementation of Catalog read-only repository ports.
@@ -34,173 +31,10 @@ impl PgCatalogRepository {
     pub const fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-
-    async fn fetch_industrial_complexes(&self) -> Result<Vec<IndustrialComplex>, CatalogError> {
-        let rows = sqlx::query(&format!(
-            "SELECT {INDUSTRIAL_COMPLEX_COLUMNS}
-             FROM catalog.industrial_complex
-             WHERE archived_at IS NULL
-             ORDER BY official_complex_code, id"
-        ))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        rows.iter().map(row_to_complex).collect()
-    }
-}
-
-/// `ORDER BY` clause for one search order.
-///
-/// Every clause ends in the same `official_complex_code, id` tiebreak so the order is total. Two
-/// complexes share a name (`반월특수지역` variants) and many share an area; without the tiebreak
-/// Postgres may order them differently between the page-1 and page-2 statements, and a row then
-/// appears twice or not at all.
-const fn complex_search_order_by(sort: ComplexSearchSort) -> &'static str {
-    match sort {
-        ComplexSearchSort::Name => "name ASC, official_complex_code ASC, id ASC",
-        ComplexSearchSort::AreaDesc => "area_m2 DESC, official_complex_code ASC, id ASC",
-        ComplexSearchSort::OfficialCode => "official_complex_code ASC, id ASC",
-    }
 }
 
 #[async_trait]
 impl CatalogRepository for PgCatalogRepository {
-    async fn list_complexes(&self) -> Result<Vec<IndustrialComplex>, CatalogError> {
-        self.fetch_industrial_complexes().await
-    }
-
-    /// One filtered page plus the size of the filtered collection, in a single statement.
-    ///
-    /// `q` matches with `ILIKE '%…%'`, which `industrial_complex_active_text_idx` answers by trigrams
-    /// from three letters on; Postgres reads the table itself while that is cheaper, as at 1,448 rows.
-    ///
-    /// The count lives in its own CTE rather than a `COUNT(*) OVER ()` on the page, because a
-    /// window function on an empty page returns no row at all — and a request for a page past the
-    /// end would then report a total of zero for a collection that is not empty.
-    async fn search_complexes(
-        &self,
-        query: &ComplexSearchQuery,
-    ) -> Result<ComplexSearchResult<IndustrialComplex>, CatalogError> {
-        let order_by = complex_search_order_by(query.sort);
-        let text_pattern = query
-            .text
-            .as_ref()
-            .map(catalog_application::complex_search::ComplexSearchText::contains_pattern);
-        let sido_code = query.sido_code.as_ref().map(SidoCodeFilter::as_str);
-        let stages: Option<Vec<&str>> = (!query.development_stages.is_empty()).then(|| {
-            query
-                .development_stages
-                .iter()
-                .map(|stage| stage.wire_name())
-                .collect()
-        });
-
-        let sql = format!(
-            r"
-            WITH filtered AS (
-                SELECT {INDUSTRIAL_COMPLEX_COLUMNS}
-                FROM catalog.industrial_complex
-                WHERE archived_at IS NULL
-                  AND ($1::text IS NULL
-                       OR name ILIKE $1 ESCAPE '\'
-                       OR official_complex_code ILIKE $1 ESCAPE '\')
-                  AND ($2::text IS NULL OR sido_code = $2)
-                  AND ($3::text[] IS NULL OR development_stage = ANY($3::text[]))
-            ),
-            total AS (SELECT COUNT(*)::bigint AS total_count FROM filtered),
-            page AS (
-                SELECT * FROM filtered
-                ORDER BY {order_by}
-                LIMIT $4 OFFSET $5
-            )
-            SELECT total.total_count, page.*
-            FROM total LEFT JOIN page ON true
-            ORDER BY {order_by}
-            "
-        );
-
-        let rows = sqlx::query(&sql)
-            .bind(text_pattern.as_deref())
-            .bind(sido_code)
-            .bind(stages.as_deref())
-            .bind(query.paging.limit())
-            .bind(query.paging.offset())
-            .fetch_all(&self.pool)
-            .await
-            .map_err(map_sqlx)?;
-
-        // `total` yields exactly one row, so the join always yields at least one; an absent first
-        // row would mean the statement above stopped being the statement this reads.
-        let first = rows.first().ok_or_else(|| {
-            CatalogError::Infrastructure(
-                "industrial complex search returned no total row".to_owned(),
-            )
-        })?;
-        let total_count: i64 = first.try_get("total_count").map_err(map_sqlx)?;
-        let total = u64::try_from(total_count).map_err(|error| {
-            CatalogError::Infrastructure(format!("industrial complex total overflow: {error}"))
-        })?;
-
-        // A page past the end is one row of NULL complex columns from the `LEFT JOIN`, not a row.
-        let is_empty_page = first
-            .try_get::<Option<Uuid>, _>("id")
-            .map_err(map_sqlx)?
-            .is_none();
-        let rows = if is_empty_page {
-            Vec::new()
-        } else {
-            rows.iter()
-                .map(row_to_complex)
-                .collect::<Result<Vec<_>, _>>()?
-        };
-
-        Ok(ComplexSearchResult { rows, total })
-    }
-
-    /// One `GROUP BY` over the live rows (1,442 on 2026-11-04). `max` keeps the name when rows of one
-    /// code disagree only by some lacking it (a load that has not reached them yet). A complex counts
-    /// once: ILIS's parts of a complex (level 1 and 2) are not counted beside it.
-    async fn complex_sido_facet(&self) -> Result<Vec<SidoFacetEntry>, CatalogError> {
-        let rows = sqlx::query(
-            "SELECT sido_code, max(sido_name) AS sido_name, COUNT(*)::bigint AS complex_count
-             FROM catalog.industrial_complex
-             WHERE archived_at IS NULL AND sido_code IS NOT NULL
-               AND coalesce(hierarchy_level, 0) = 0
-             GROUP BY sido_code
-             ORDER BY sido_code",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        rows.iter()
-            .map(|row| {
-                let count: i64 = row.try_get("complex_count").map_err(map_sqlx)?;
-                Ok(SidoFacetEntry {
-                    sido_code: row.try_get("sido_code").map_err(map_sqlx)?,
-                    sido_name: row.try_get("sido_name").map_err(map_sqlx)?,
-                    complex_count: u64::try_from(count).map_err(|error| {
-                        CatalogError::Infrastructure(format!("sido facet count overflow: {error}"))
-                    })?,
-                })
-            })
-            .collect()
-    }
-
-    async fn find_complex(&self, id: ComplexId) -> Result<Option<IndustrialComplex>, CatalogError> {
-        let row_opt = sqlx::query(&format!(
-            "SELECT {INDUSTRIAL_COMPLEX_COLUMNS}
-             FROM catalog.industrial_complex
-             WHERE id = $1"
-        ))
-        .bind(id.as_uuid())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-
-        row_opt.as_ref().map(row_to_complex).transpose()
-    }
-
     async fn get_active_vector_tile_runtime_manifest(
         &self,
     ) -> Result<Option<VectorTileRuntimeManifest>, CatalogError> {
