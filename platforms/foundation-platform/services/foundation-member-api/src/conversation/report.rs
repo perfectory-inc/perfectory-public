@@ -137,10 +137,12 @@ pub(crate) struct ConversationReportCase {
     messages: Vec<ConversationMessage>,
 }
 
-/// The columns of a [`ConversationReport`].
+/// The columns of a [`ConversationReport`]. A message has one writer, a member or staff: the other count is 0, and each
+/// is read from an index of its own.
 const REPORT: &str = "SELECT r.report_id, r.number, r.reason, r.reporter_member_id, r.writer_member_id, r.writer_staff_id, \
-         (SELECT count(*) FROM member.conversation_report o WHERE o.writer_member_id = r.writer_member_id \
-             OR o.writer_staff_id = r.writer_staff_id) AS reports_of_writer, r.reported_at, \
+         (SELECT count(*) FROM member.conversation_report o WHERE o.writer_member_id = r.writer_member_id) \
+             + (SELECT count(*) FROM member.conversation_report o WHERE o.writer_staff_id = r.writer_staff_id) \
+             AS reports_of_writer, r.reported_at, \
          CASE WHEN d.report_id IS NOT NULL THEN jsonb_build_object('decision', d.decision, 'decided_by', d.decided_by, \
              'decided_at', d.decided_at) END AS decision \
      FROM member.conversation_report r LEFT JOIN member.conversation_report_decision d USING (report_id)";

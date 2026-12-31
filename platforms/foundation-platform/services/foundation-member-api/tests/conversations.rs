@@ -913,6 +913,29 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
             (&case["report"]["number"], &case["report"]["reports_of_writer"]),
             (&json!(2), &json!(1))
         );
+        // What staff wrote is counted by who of them wrote it.
+        sqlx::query(
+            "INSERT INTO member.conversation_report \
+                 (report_id, conversation_id, message_id, number, reason, reporter_member_id, side, writer_staff_id) \
+             SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1, 'other', $1, 'seeker', staff \
+             FROM unnest(ARRAY['agent-8', 'agent-9', 'agent-9']) staff",
+        )
+        .bind(talk.buyer_id)
+        .execute(&rig.admin)
+        .await?;
+        let (_, waiting) = rig.get(&staff, reports).await?;
+        let mut counted: Vec<_> = waiting["items"]
+            .as_array()
+            .ok_or("no reports")?
+            .iter()
+            .map(|one| (one["writer_staff_id"].as_str(), one["reports_of_writer"].as_i64()))
+            .collect();
+        counted.sort_unstable();
+        let (eight, nine) = ((Some("agent-8"), Some(1)), (Some("agent-9"), Some(2)));
+        assert_eq!(counted, [(None, Some(1)), eight, nine, nine]);
+        sqlx::query("DELETE FROM member.conversation_report WHERE writer_staff_id IS NOT NULL")
+            .execute(&rig.admin)
+            .await?;
         let shown: Vec<_> = case["messages"]
             .as_array()
             .ok_or("no messages")?
