@@ -1,4 +1,4 @@
 court_office_code,case_no,round_seq,object_seq,possession_text,lease_count
-B000001,20990130000001,1,1,an earlier round,216
+B000001,20990130000001,1,1,an earlier round,271
 B000001,20990130000001,2,2,survey_objects.possession_text,0
-B000001,20990130000001,2,1,survey_objects.possession_text,219
+B000001,20990130000001,2,1,survey_objects.possession_text,274

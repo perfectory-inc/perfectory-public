@@ -1,0 +1,7 @@
+court_office_code,case_no,property_seq,list,schedule_date,schedule_time_raw,schedule_kind_code,schedule_place,result_code,minimum_bid_price_krw,deposit_rate_percent,sale_amount_krw
+B000001,20990130000001,1,held,2099-01-05,case_schedules.schedule_time_raw,01,case_schedules.schedule_place,told twice,,,228
+B000001,20990130000001,1,held,2099-02-01,case_schedules.schedule_time_raw,01,case_schedules.schedule_place,002,,,
+B000001,20990130000001,1,coming,2099-02-01,case_schedules.schedule_time_raw,01,,,3500,232,
+B000001,20990130000001,1,coming,2099-03-02,case_schedules.schedule_time_raw,01,,,234,20,
+B000001,20990130000001,2,held,2099-02-02,case_schedules.schedule_time_raw,01,case_schedules.schedule_place,001,,,237
+B000001,20990130000001,3,held,2099-03-02,case_schedules.schedule_time_raw,01,case_schedules.schedule_place,002,,,
