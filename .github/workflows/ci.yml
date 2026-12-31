@@ -549,8 +549,6 @@ jobs:
     steps:
       - *checkout
       - *generate
-      - name: Build the function the platform stack ships
-        uses: ./.github/actions/by-pnu-function
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
       - name: Name the AWS roles from the platform contract

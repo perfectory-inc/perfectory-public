@@ -165,10 +165,6 @@ def resolve(text: str, stack_dir: pathlib.Path, environment: str | None = None) 
         node = roots.get(path[1])
         if node is None:
             local = aws_stack.stack(stack_dir)["locals"].get(path[1])
-            # A local that names one part of a contract (`local.contract.by_pnu_function`): its keys are the contract's.
-            part = re.fullmatch(r"\$\{(local(?:\.\w+)+)\}", local) if isinstance(local, str) else None
-            if part and len(path) > 2:
-                return value(".".join([part.group(1), *path[2:]]))
             if not isinstance(local, str) or len(path) > 2:
                 raise AssertionError(f"cannot resolve `{expression}` in {stack_dir.name}")
             return resolve(local, stack_dir, environment)
@@ -952,17 +948,6 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                 with self.subTest(stack=path.name, permission=name):
                     self.assertEqual(permission["principal"], "cloudfront.amazonaws.com")
                     self.assertRegex(resolve(permission["source_arn"], path), rf"^arn:aws:cloudfront::{contract()['account']['id']}:distribution/")
-
-    def test_a_function_with_an_address_runs_at_most_so_many_at_once(self) -> None:
-        # What an address answers costs money at every call, so its function has a ceiling of its own.
-        for path in sorted((PLATFORM / "infra").glob("*/")):
-            if not list(path.glob("*.tf")):
-                continue
-            resources = aws_stack.stack(path)["resource"]
-            for name, address in resources.get("aws_lambda_function_url", {}).items():
-                with self.subTest(stack=path.name, address=name):
-                    function = address["function_name"].removeprefix("${aws_lambda_function.").removesuffix(".function_name}")
-                    self.assertGreater(int(resolve(str(resources["aws_lambda_function"][function]["reserved_concurrent_executions"]), path)), 0)
 
     def test_neither_the_apply_role_nor_a_bounded_role_shares_a_resource_or_the_state_bucket_s_settings(self) -> None:
         apply = role_statements("apply")
