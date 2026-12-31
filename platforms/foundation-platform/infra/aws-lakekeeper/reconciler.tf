@@ -44,9 +44,9 @@ locals {
     tables    = local.declared.tables
     lanes     = merge([for name, grants in local.grants : { for id in concat([local.user_id[name]], local.role_ids[name]) : id => grants }]...)
     operator  = local.user_id[local.operator]
-    # The role that takes the operator's place: made an operator beside it.
-    next_operator = one(local.role_ids[local.operator])
-    drift         = local.reconciler.drift
+    # Its task's role, by which it does not enter yet: an operator beside its client.
+    other_operator = one(local.role_ids[local.operator])
+    drift          = local.reconciler.drift
     # {table: id}: a declared table not made under its id is made again, empty, for its lane to load;
     # dev declares none.
     rebuild = try(local.reconciler.rebuild, {})
@@ -110,6 +110,37 @@ resource "aws_iam_role_policy" "reconciler_execution" {
   policy = data.aws_iam_policy_document.reconciler_execution.json
 }
 
+# The task's own role: a token for this catalog, and nothing more.
+resource "aws_iam_role" "reconciler" {
+  name                 = "${local.name}-reconciler"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "reconciler" {
+  statement {
+    sid       = "AskForItsOwnTokenForTheCatalog"
+    actions   = ["sts:GetWebIdentityToken"]
+    resources = ["*"]
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "sts:IdentityTokenAudience"
+      values   = [local.name]
+    }
+    condition {
+      test     = "Null"
+      variable = "sts:IdentityTokenAudience"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "reconciler" {
+  name   = "catalog"
+  role   = aws_iam_role.reconciler.id
+  policy = data.aws_iam_policy_document.reconciler.json
+}
+
 # The publisher's own posture on AWS: its code-location runs keep a writable root file system (infra/aws).
 resource "aws_ecs_task_definition" "reconciler" {
   family                   = "${local.name}-reconciler"
@@ -118,6 +149,7 @@ resource "aws_ecs_task_definition" "reconciler" {
   cpu                      = local.platform.ecs.one_off_task_size.cpu
   memory                   = local.platform.ecs.one_off_task_size.memory
   execution_role_arn       = aws_iam_role.reconciler_execution.arn
+  task_role_arn            = aws_iam_role.reconciler.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -143,8 +175,8 @@ resource "aws_ecs_task_definition" "reconciler" {
     readonlyRootFilesystem = false
     logConfiguration       = local.logs["reconciler"]
   }])
-  # Its role may read the operator's parameters before a task of it runs (the reconcile run in the same apply).
-  depends_on = [aws_iam_role_policy.reconciler_execution]
+  # Its roles may do what they do before a task of it runs (the reconcile run in the same apply).
+  depends_on = [aws_iam_role_policy.reconciler_execution, aws_iam_role_policy.reconciler]
   lifecycle {
     enabled = var.code_location_image != null
   }
