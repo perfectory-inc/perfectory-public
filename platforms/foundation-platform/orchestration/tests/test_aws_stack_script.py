@@ -43,6 +43,7 @@ def load():
     spec = importlib.util.spec_from_file_location("aws_stack_script", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.images.inputs.files(module.ROOT)  # git answers here, before a test answers for subprocess.run
     return module
 
 
