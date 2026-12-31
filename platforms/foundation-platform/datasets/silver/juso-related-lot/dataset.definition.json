@@ -7,7 +7,7 @@
       "id": "silver-juso-related-lot",
       "type": "silver_table",
       "title": "도로명주소의 관련지번",
-      "description": "한 도로명주소에 걸린 필지 가운데 대표지번 말고 나머지: 도로명관리번호와 관련지번으로 만든 PNU 마다 한 행. 도로명주소 한글 전체분(달마다)에 날마다의 변동을 얹는다. 대지에 딸린 부속필지는 건축물대장(silver.building_register_sub_parcel)이 정본이고 이 표와 서로 덮지 않는다.",
+      "description": "도로명주소 하나에 필지가 여럿 걸렸을 때, 대표지번 말고 나머지 필지마다 한 줄이다. 주소기반산업지원서비스의 도로명주소 한글에서 오고, 달마다 나오는 전체 파일에 날마다의 변동을 얹는다. 건물의 부속지번은 「건축물대장 부속지번」을 본다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

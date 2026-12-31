@@ -6,8 +6,8 @@
     {
       "id": "source-rt-molit-bulk",
       "type": "source_group",
-      "title": "실거래가 벌크 (rt.molit.go.kr)",
-      "description": "국토교통부 실거래가 공개시스템 조건별 자료제공의 전국 월 CSV 12종. 2026-12-03 을 마지막으로 더 받지 않고(실거래가는 data.go.kr API 로만 받는다), 쌓인 Bronze 는 그대로 두며 아무것도 읽지 않는다.",
+      "title": "실거래가 옛 파일",
+      "description": "국토교통부 실거래가 공개시스템에서 달마다 받던 실거래가 파일이다. 2026-12-03 을 마지막으로 더 받지 않고, 받아 둔 파일은 그대로 두지만 읽지 않는다. 지금 실거래가는 「실거래가 API」로 받는다.",
       "status": "disabled",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -9,7 +9,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "지적 판 준비 판정",
-      "description": "지적 판마다 원천·Silver·리허설이 다 있는지 판정하고, 준비된 판만 서빙판으로 승격할 수 있게 한다. 더니어 「지적 판」 탭이 보인다.",
+      "description": "브이월드 연속지적도의 달마다 나온 판이 모두 갖춰졌는지(받은 파일, 정리한 표, 미리 해 본 결과) 판정한 기록이다. 갖춰진 판만 지도와 화면에 쓸 수 있다. 새 판이 나오면 바뀐다.",
       "evidence_refs": [],
       "surface_kind": "quality_gate"
     }

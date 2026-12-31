@@ -7,7 +7,7 @@
       "id": "serving-tile-manifest",
       "type": "serving_group",
       "title": "타일 매니페스트",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "지도가 지금 어느 조각을 쓰는지 적은 목록이다. 지도 조각을 새로 낼 때마다 바뀐다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],
@@ -25,7 +25,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "타일 런타임 매니페스트",
-      "description": "지도가 먼저 읽는 활성 v2 런타임 매니페스트다. 판의 활성 릴리스를 옮기는 단계(release, address) 뒤에 Dagster 자산 tiles/manifest 하나가 Catalog 의 활성 행을 타일 버킷의 gold/vector-tiles/runtime-manifest.json(과 불변 사본)으로 쓰고, 타일 엣지가 https://api.perfectory.io/v1/tiles/runtime-manifest 로 낸다.",
+      "description": "지도를 열 때 가장 먼저 읽는 파일이다. 필지·행정경계·산업단지·규제 구역마다 지금 어느 조각을 쓰는지 적혀 있다. 지도 조각을 새로 낼 때마다 바뀐다.",
       "evidence_refs": [
         "platforms/foundation-platform/orchestration/foundation_dagster/tile_manifest.py",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs",

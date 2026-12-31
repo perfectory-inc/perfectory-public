@@ -7,7 +7,7 @@
       "id": "serving-tile-artifact",
       "type": "serving_group",
       "title": "타일 산출물",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "지도 조각 묶음마다 층과 확대 단계, 파일을 적을 표다. 지금은 이 표를 채우는 프로그램이 없어 바뀌지 않는다. 지금 지도가 쓰는 조각은 「타일 릴리스」에 적힌다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

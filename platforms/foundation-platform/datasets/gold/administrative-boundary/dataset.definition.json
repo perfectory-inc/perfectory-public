@@ -73,7 +73,7 @@
       "id": "silver-administrative-boundary",
       "type": "silver_table",
       "title": "행정경계(읍면동)",
-      "description": "수집한 읍면동 경계를 원천 스냅숏 단위로 덧붙인다. id 는 법정동 코드의 UUIDv5 라 레이크하우스가 정본이다.",
+      "description": "읍면동 경계다. 브이월드에서 받은 판마다 그대로 쌓고, 새 판이 나오면(두 달에 한 번쯤) 늘어난다. 행정구역의 번호는 법정동 코드에서 정해지므로 판이 바뀌어도 같다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -84,8 +84,8 @@
     {
       "id": "gold-place-id-changelog",
       "type": "gold_table",
-      "title": "ID 변경 내역",
-      "description": "발행마다 생김·사라짐·번호 바뀜·넘겨줌을 쌓았다. 호스트 은퇴 B2(W136, 2026-12-15)로 Spark 발행(place_id_release_to_gold.py)을 지웠고 *_versions 쌍(gold_place_id_versions_build)이 넘겨받았다. 읽던 것은 지운 Spark Gold 뿐이었다(W146 #2428). 옛 표는 쌓인 채 남는다.",
+      "title": "번호 변경 내역 옛 표",
+      "description": "필지와 행정구역의 번호가 새로 생기고 사라지고 바뀌고 넘어간 내역을 담았던 옛 표다. 지금은 「발행 ID 목록」에 쌓는다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -97,7 +97,7 @@
       "id": "gold-place-id-registry",
       "type": "gold_table",
       "title": "발행 ID 목록(판을 쌓는 표)",
-      "description": "발행 ID 목록를 판을 쌓는 표로: gold.place_id_registry 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다.",
+      "description": "필지와 행정구역마다 바뀌지 않는 장소 번호 한 줄이다. 번호가 새로 생기거나 사라지면 바뀐 장소만 새 줄을 덧붙인다. 「필지 ID 원장」과 행정경계에서 만들고, 그것이 바뀌면 바뀐다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -110,7 +110,7 @@
       "id": "gold-place-id-bridge",
       "type": "gold_table",
       "title": "ID↔코드 연결표(판을 쌓는 표)",
-      "description": "ID↔코드 연결표를 판을 쌓는 표로: gold.place_id_bridge 의 칸에 row_digest·version_seq·row_state 를 더해 바뀐 키의 행만 덧붙인다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. Spark 발행이 옛 표를 쓰고 모든 종류 행의 place_id 가 거기서 읽히는 동안은 그 그림자다.",
+      "description": "장소 번호와 공식 번호(필지고유번호·법정동 코드)를 잇는 표다. 지난 공식 번호로도 지금 장소를 찾을 수 있다. 「필지 ID 원장」·필지 계보·토지이동이력·행정경계에서 만들고, 그것이 바뀌면 바뀐 줄만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -123,7 +123,7 @@
       "id": "gold-place-number",
       "type": "gold_table",
       "title": "필지 번호 표(판을 쌓는 표)",
-      "description": "지금 있는 필지가 지금까지 가졌던 번호마다 한 줄이다. 옛 번호로 물어도 그 필지의 문서를 찾게 하는 번호 목록(places 구간)이 이 표에서 구워진다. 발행 ID 목록·연결표와 같은 발행에서 만들고 바뀐 번호의 줄만 덧붙인다.",
+      "description": "지금 있는 필지가 지금까지 가졌던 번호마다 한 줄이다. 옛 번호로 물어도 그 필지를 찾게 한다. 「필지 ID 원장」과 필지 계보·토지이동이력에서 만들고, 그것이 바뀌면 바뀐 번호의 줄만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -136,7 +136,7 @@
       "id": "gold-number-without-place",
       "type": "gold_table",
       "title": "장소 없는 번호 표",
-      "description": "토지·임야대장이나 건축물대장에는 있는데 장소를 한 번도 가진 적이 없는 번호와 그 까닭이다. not_on_map 은 대장에 살아 있는데 지도 어느 판에도 없는 번호, not_in_ledger 는 건축물대장에만 있는 번호다. 어느 쪽도 문서를 만들지 않고 여기 남긴다. 장소가 생긴 번호는 이 표에서 빠진다.",
+      "description": "토지·임야대장이나 건축물대장에는 있는데 지도에서 필지를 한 번도 찾지 못한 번호와 그 까닭이다. 까닭은 둘이다: 대장에는 살아 있는데 지도 어느 판에도 없는 번호, 건축물대장에만 있는 번호. 두 대장이나 필지 번호가 바뀌면 다시 세고, 필지가 생긴 번호는 빠진다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -150,7 +150,7 @@
       "id": "number-without-place-count",
       "type": "serving_surface",
       "title": "장소 없는 번호의 수",
-      "description": "표의 줄 수 검사(contract_rows_by_sido)가 시도별 수를, 레인의 실행 기록(current-table-count)이 시도와 까닭별 수를 적는다. 번호마다의 까닭은 표에서 본다.",
+      "description": "「장소 없는 번호」 표를 시도마다, 까닭마다 센 수다. 그 표를 다시 만들 때마다 새로 센다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "값 하나와 그 인용 하나: 토지이용계획의 용지별 면적·비율, 유치업종, 지번, 분양가. 읽은 방법은 method 에 적는다. 검산을 넘은 값만 쌓는다. 사실 종류마다 손 확인 정밀도가 관문을 넘기 전에는 화면에 싣지 않는다. 첫 run 전이라 아직 흐르지 않는다."
+  purpose: "산업단지 고시의 글에서 뽑은 값과 그 값이 적힌 자리다: 용지별 면적과 비율, 유치업종, 지번, 분양가. 검산이 맞는 값만 쌓고, 사람이 정확도를 확인한 종류만 화면에 싣는다. 새 고시를 읽으면 늘어난다. 아직 첫 실행 전이라 쌓인 것이 없다."
 team:
   name: "intelligence-platform"
 servers:

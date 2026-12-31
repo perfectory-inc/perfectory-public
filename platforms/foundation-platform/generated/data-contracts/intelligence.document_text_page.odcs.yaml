@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "쪽마다 텍스트와 그 쪽이 문서 전체 텍스트(쪽을 \\f 로 이은 것)에서 차지하는 위치, 읽은 방법(text_layer·ocr)을 쌓는다. 인용은 (sha256, page_number, char_start, char_end) 이고 그 구간이 인용문과 같을 때만 유효하다. 첫 run 전이라 아직 흐르지 않는다."
+  purpose: "산업단지 고시에 붙은 파일을 쪽마다 글자로 옮긴 것이다. 파일에 든 글자를 그대로 읽었는지, 그림에서 읽어 냈는지도 적는다. 새 고시의 파일이 들어오면 늘어난다. 아직 첫 실행 전이라 쌓인 것이 없다."
 team:
   name: "intelligence-platform"
 servers:

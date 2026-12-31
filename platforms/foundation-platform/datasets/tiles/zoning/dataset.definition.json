@@ -24,7 +24,7 @@
       "id": "zoning-overlay-tiles",
       "type": "serving_surface",
       "title": "규제 구역 지도 타일",
-      "description": "용도지역지구 구역(지금 17개 층)을 정적 PMTiles 유닛 zoning 으로 굽는다. 행이 바뀐 층만 다시 굽고(층 접두사 분할) 합쳐 새 판으로 낸다. 공짱 지도가 계열마다 켜는 규제 오버레이다.",
+      "description": "지도에 용도지역·지구 같은 규제 구역 17가지를 색으로 덮어 그리는 지도 조각이다. 「용도지역지구 구역」에서 만들고, 바뀐 종류만 다시 만든다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -41,7 +41,7 @@
       "id": "gold-land-use-zone-area-by-tile",
       "type": "gold_table",
       "title": "규제 구역 타일 색인",
-      "description": "규제 구역마다 그 상자가 닿는 z10 타일 아래에 한 줄씩 둔다. 타일 키로 파티션해 규제 구역 타일 넘김이 바뀐 구역이 닿는 타일만 읽는다. Silver 에 덧붙은 행만 읽어 유지하고, 구역이 타일을 떠나거나 사라지면 그 타일에 삭제 표시를 덧붙인다.",
+      "description": "규제 구역마다 지도의 어느 칸에 걸치는지 적어 두던 옛 표다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

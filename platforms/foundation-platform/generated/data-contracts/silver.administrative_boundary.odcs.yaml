@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "수집한 읍면동 경계를 원천 스냅숏 단위로 덧붙인다. id 는 법정동 코드의 UUIDv5 라 레이크하우스가 정본이다."
+  purpose: "읍면동 경계다. 브이월드에서 받은 판마다 그대로 쌓고, 새 판이 나오면(두 달에 한 번쯤) 늘어난다. 행정구역의 번호는 법정동 코드에서 정해지므로 판이 바뀌어도 같다."
 team:
   name: "foundation-platform"
 servers:

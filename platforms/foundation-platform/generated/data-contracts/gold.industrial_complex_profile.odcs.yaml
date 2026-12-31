@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "산업단지 목록을 판을 쌓는 표로: gold.complex_catalog 의 칸에 row_digest·version_seq·row_state 를 더해 내용이 바뀐 단지의 행만 덧붙인다. 현재 행은 단지마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 단지는 없다. 1,442행이라 나눔(partition) 없이 한 번에 짓는다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 읽는 쪽이 옛 표를 읽는 동안은 그 표의 그림자다(옛 표의 가장 새 커밋 시각의 입력으로 짓는다)."
+  purpose: "산업단지마다 이름·종류·상태·위치·면적 같은 기본 정보 한 줄이다. 산업입지정보시스템과 브이월드의 산업단지 자료에서 만들고, 그 자료가 바뀌면 내용이 바뀐 단지만 새 줄을 덧붙인다(가장 나중 줄이 지금 값이다)."
 team:
   name: "foundation-platform"
 servers:

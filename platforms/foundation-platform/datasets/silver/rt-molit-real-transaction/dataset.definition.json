@@ -27,7 +27,7 @@
       "id": "silver-real-transaction-rejected",
       "type": "silver_table",
       "title": "실거래가 적재 거부 줄",
-      "description": "실거래 내보내기에서 싣지 않은 줄(칸 수가 머리줄과 다름, NO 가 1..N 을 잇지 않음, 계약년월이 내보내기의 달 밖)과 통째로 거부한 내보내기를, Bronze 객체와 줄 번호와 원문으로 남긴다. 나머지 줄은 실린다.",
+      "description": "실거래가 자료에서 싣지 못한 줄을 원문 그대로 남긴 것이다. 칸 수가 맞지 않거나, 순번이 끊기거나, 계약한 달이 파일의 달과 다른 줄이다. 나머지 줄은 실린다. 그런 줄이 나올 때만 늘어난다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [

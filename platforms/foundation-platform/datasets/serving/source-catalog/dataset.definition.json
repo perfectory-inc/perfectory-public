@@ -7,7 +7,7 @@
       "id": "serving-source-catalog",
       "type": "serving_group",
       "title": "원천 등록부",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "우리가 자료를 받는 원천마다 한 줄이다: 이름, 기관, 주소, 이용조건, 받는 주기. 원천을 새로 받기 시작하면 늘어난다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

@@ -7,7 +7,7 @@
       "id": "serving-lakehouse-storage",
       "type": "serving_group",
       "title": "레이크하우스 저장·접근 정책",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "자료를 어느 저장소에 두고 누가 읽어도 되는지 적을 표다. 지금은 이 표를 채우는 프로그램이 없어 바뀌지 않는다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

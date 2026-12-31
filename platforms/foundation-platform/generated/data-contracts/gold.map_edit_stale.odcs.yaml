@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "원천이 바뀌어 서빙 Gold 가 적용하지 않은 관리자 편집이다. 편집의 결과가 바뀔 때만 행이 붙는다. 손님은 그 자리에서 공식 폴리곤을 보고, 직원은 이 목록을 보고 다시 그린다."
+  purpose: "직원이 고친 경계 가운데, 원천의 경계가 바뀌어 더는 쓰지 않는 것의 목록이다. 그 자리에는 공식 경계가 보이고, 직원이 이 목록을 보고 다시 그린다. 고친 경계나 원천의 경계가 바뀌면 바뀐다."
 team:
   name: "foundation-platform"
 servers:

@@ -7,7 +7,7 @@
       "id": "silver-land-use-zone-code",
       "type": "silver_table",
       "title": "용도지역 코드 사전",
-      "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
+      "description": "용도지역·지구 코드마다 이름과 근거 법률이다. 브이월드의 토지이용 코드 파일에서 오고, 새 파일이 나오면 바뀐다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

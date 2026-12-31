@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 임차인·점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 주민번호 칸은 싣지 않고 Bronze 에만 둔다."
+  purpose: "법원경매 현황조사서에 적힌 임차인마다 점유한 부분·쓰임·보증금·차임·전입일·확정일자다. 주민등록번호는 싣지 않는다. 법원경매정보에서 날마다 받는다. 새 조사가 나오면 덧붙인다."
 team:
   name: "foundation-platform"
 servers:

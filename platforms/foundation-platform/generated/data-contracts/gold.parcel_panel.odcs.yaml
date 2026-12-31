@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "gold.parcel_panel"
-name: "필지 by-PNU 제공용 패널"
+name: "필지 프로필 옛 표"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "R2 미리굽기 레인의 원천 표. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.parcel_profile 이 짓는다. 표는 R2 에 남아 있다."
+  purpose: "필지마다 용도지역·공시지가·토지특성 같은 땅의 정보를 담았던 옛 표다. 지금은 「필지 프로필」에 쌓는다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다."
 team:
   name: "foundation-platform"
 servers:

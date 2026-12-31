@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "매각결과 검색의 행(매각가 포함)을 내용이 바뀔 때만 쌓는다. 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2). 적재 레인은 돌고, 필지 경매 종류 표(gold.parcel_court_auction)가 필지마다 매각결과로 읽는다."
+  purpose: "법원경매 물건의 매각 결과와 매각가다. 법원경매정보에서 날마다 받는다. 바뀐 것만 덧붙인다. 화면에 보일 때는 출처(대한민국법원 법원경매정보)를 적어야 한다(저작권 보호정책, 저작권법 제24조의2)."
 team:
   name: "foundation-platform"
 servers:

@@ -29,7 +29,7 @@
       "id": "silver-parcel-registry",
       "type": "silver_table",
       "title": "필지 ID 원장",
-      "description": "필지마다 바뀌지 않는 parcel_id 가 언제부터 언제까지 어떤 PNU 였는지를 쌓는다. 합병·분할은 새 ID, 번호만 바뀌면 같은 ID.",
+      "description": "필지마다 바뀌지 않는 우리 번호를 붙이고, 그 필지가 언제부터 언제까지 어떤 필지고유번호(PNU)였는지 적은 장부다. 합치거나 나눈 필지는 새 번호를 받고, 고유번호만 바뀐 필지는 우리 번호가 그대로다. 브이월드 연속지적도의 새 판이나 필지 계보가 들어오면 바뀐다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

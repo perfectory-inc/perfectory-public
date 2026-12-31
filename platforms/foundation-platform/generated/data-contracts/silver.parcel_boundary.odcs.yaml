@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "필지마다 경계와 지번이다. 브이월드의 연속지적도에서 오고, 한 달에 한 번 나오는 판마다 그대로 쌓는다."
 team:
   name: "foundation-platform"
 servers:

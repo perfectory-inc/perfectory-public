@@ -7,7 +7,7 @@
       "id": "serving-industry",
       "type": "serving_group",
       "title": "업종 분류·허용",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "업종 묶음과, 산업단지마다 어떤 업종이 되고 안 되는지, 필지에 정해진 업종을 적을 표다. 지금은 이 표를 채우는 프로그램이 없어 바뀌지 않는다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

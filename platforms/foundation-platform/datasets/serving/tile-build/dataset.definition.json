@@ -7,7 +7,7 @@
       "id": "serving-tile-build",
       "type": "serving_group",
       "title": "타일 빌드·갱신",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "지도 조각을 만든 일마다 한 줄이다: 무엇을 만들었는지, 끝났는지, 실패했는지. 지도 조각을 만들 때마다 늘어난다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

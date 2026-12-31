@@ -125,8 +125,8 @@
     {
       "id": "data-go-kr-file-collection",
       "type": "serving_surface",
-      "title": "data.go.kr 파일 매일 확인",
-      "description": "계약의 파일마다 하루 한 번 확인한다. 포털 파일은 메타데이터를 묻고 파일 id(atchFileId)가 새로울 때만 받고, 표준데이터는 데이터셋 페이지의 키 없는 내려받기로 쪽을 전부 읽어 행이 지난 판과 다를 때만 그 원천의 Bronze(datagokr__<dataset_slug>)에 남긴다. 파일마다 따로 커밋한다. 등록공장은 작업 registered_factory 가, 나머지 11개는 작업 data_go_kr_file_data 가 받는다.",
+      "title": "공공데이터포털 파일 매일 확인",
+      "description": "공공데이터포털의 파일들이 새로 나왔는지 날마다 확인하고, 새것만 받는 일이다. 공항·철도역·학교·상가·인구·표준지공시지가 같은 파일이다. 받은 그대로 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -138,7 +138,7 @@
       "id": "silver-administrative-dong-to-legal-dong",
       "type": "silver_table",
       "title": "법정동 연계정보",
-      "description": "국가데이터처 법정동 연계정보, (행정동코드, 법정동코드, 개정일자)마다 한 행. 행정동 단위 원천(인구·세대수)을 법정동에 잇는 다리다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 주소로 필지를 찾는 레인들이 읽는다: 법정동 하나에만 걸친 행정동의 이름을 그 법정동으로 읽는다.",
+      "description": "행정동과 법정동을 잇는 표다. 행정동으로 나오는 자료(인구·세대수)를 법정동에 이을 때 쓴다. 국가데이터처의 법정동 연계정보에서 오고 분기마다 새로 나온다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -151,7 +151,7 @@
       "id": "silver-airport",
       "type": "silver_table",
       "title": "공항",
-      "description": "한국공항공사 공항 위치정보. 행정구역 주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다.",
+      "description": "공항의 이름과 주소, 그 필지다. 한국공항공사의 공항 위치정보에서 오고, 새 파일이 나올 때 바뀐다(정해진 때는 없다). 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -164,7 +164,7 @@
       "id": "silver-commercial-district",
       "type": "silver_table",
       "title": "상가(상권)",
-      "description": "소상공인시장진흥공단 상가(상권)정보, 상가업소번호마다 한 행. 제공자의 19자리 지번코드를 복사하지 않고 place-identity 해석기로 현재 PNU 를 정한다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다.",
+      "description": "상가마다 상호·업종·주소와 그 필지다. 소상공인시장진흥공단의 상가(상권)정보에서 오고 분기마다 새로 나온다. 옛 지번은 지금 필지로 옮겨 잇는다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -177,7 +177,7 @@
       "id": "silver-administrative-dong-population",
       "type": "silver_table",
       "title": "행정동 성별 연령별 인구",
-      "description": "행정안전부 행정동 성별 연령별 주민등록 인구수(230칸), (행정기관코드, 기준연월)마다 한 행. 법정동은 연계정보 표로 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다.",
+      "description": "행정동마다 성별·연령별 주민등록 인구다. 행정안전부에서 오고 달마다 새로 나온다. 아직 읽는 화면은 없다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -190,7 +190,7 @@
       "id": "silver-highway-access-point",
       "type": "silver_table",
       "title": "고속도로 출입시설",
-      "description": "한국도로공사 출입시설 준공년도. 도·시군구·읍면동 이름을 현재 법정동 코드표로 법정동 코드까지만 잇는다(지번이 없어 PNU 없음). 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다.",
+      "description": "고속도로 출입시설의 이름과 준공 연도, 있는 읍면동이다. 지번이 없어 필지까지는 잇지 못한다. 한국도로공사에서 오고, 새 파일이 나올 때 바뀐다(정해진 때는 없다). 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -203,7 +203,7 @@
       "id": "silver-administrative-dong-household",
       "type": "silver_table",
       "title": "행정동 세대원수별 세대수",
-      "description": "행정안전부 행정동 세대원수별 주민등록 세대수, (행정기관코드, 기준연월)마다 한 행. 행정동 코드를 그대로 두고, 법정동은 읽을 때 법정동 연계정보 표의 현재 행으로 잇는다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다.",
+      "description": "행정동마다 세대원 수별 세대 수다. 행정안전부에서 오고 달마다 새로 나온다. 아직 읽는 화면은 없다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -216,7 +216,7 @@
       "id": "silver-port",
       "type": "silver_table",
       "title": "항만",
-      "description": "해양수산부 항만정보. 항만위치를 address_pnu 로 읽되, 시도·시군구만 적혀 있어 PNU 를 정하지 않고 이유를 남긴다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 읽는 소비자가 아직 없어 contract_only 다.",
+      "description": "항만의 이름과 위치다. 위치가 시도·시군구까지만 적혀 있어 필지에는 잇지 못한다. 해양수산부의 항만정보에서 오고, 새 파일이 나올 때 바뀐다(정해진 때는 없다). 아직 읽는 화면은 없다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -229,7 +229,7 @@
       "id": "silver-railway-station",
       "type": "silver_table",
       "title": "철도역",
-      "description": "국가철도공단 철도역 정보. 주소를 address_pnu(지번 → 도로명)로 PNU 에 잇는다. 관련노선 칸이 카탈로그의 역↔노선 endpoint 다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다.",
+      "description": "철도역의 이름과 주소, 지나는 노선, 그 필지다. 국가철도공단의 철도역 정보에서 오고, 새 파일이 나올 때 바뀐다(정해진 때는 없다). 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -242,7 +242,7 @@
       "id": "silver-school-location",
       "type": "silver_table",
       "title": "초중등학교 위치",
-      "description": "한국교육시설안전원 전국초중등학교위치 표준데이터(15021148). 학교ID 가 행 키다. 소재지지번주소를 먼저, 그다음 소재지도로명주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다.",
+      "description": "전국 초·중등학교의 이름과 주소, 그 필지다. 한국교육시설안전원의 전국초중등학교위치 표준데이터에서 오고 달마다 새로 나온다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -255,7 +255,7 @@
       "id": "silver-subway-station",
       "type": "silver_table",
       "title": "도시철도역",
-      "description": "국가철도공단 전국도시철도역사정보 표준데이터(15013205). 제공자 키가 없어 행의 SHA-256 이 행 키다. 역사도로명주소를 address_pnu 로 PNU 에 잇는다(지하 건물번호는 읽지 않아 못 찾은 이유를 남긴다). 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다.",
+      "description": "전국 도시철도역의 이름과 주소, 그 필지다. 지하 주소라 필지를 못 찾은 역은 까닭을 적는다. 국가철도공단의 전국도시철도역사정보 표준데이터에서 오고 한 해에 한 번 새로 나온다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -268,7 +268,7 @@
       "id": "silver-university",
       "type": "silver_table",
       "title": "대학·전문대학",
-      "description": "전국대학및전문대학정보 표준데이터(15107736). (학교명, 본분교구분명)이 행 키다. 지번 주소를 먼저, 그다음 도로명 주소를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 포털 내려받기의 칸 코드 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다.",
+      "description": "전국 대학과 전문대학의 이름과 주소, 그 필지다. 전국대학및전문대학정보 표준데이터에서 오고 한 해에 한 번 새로 나온다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -281,7 +281,7 @@
       "id": "silver-standard-land-price",
       "type": "silver_table",
       "title": "표준지공시지가",
-      "description": "국토교통부 표준지공시지가(15004246), 가격기준일(1월 1일)마다 한 판, 표준지(PNU)마다 한 행. 제공자의 19자리 토지대장번호(PNU)를 복사하지 않고 place-identity 해석기로 현재 PNU 를 정한다(19자리가 아닌 사업지구 블록 번호는 못 찾은 채 남긴다). 다음 해 가격은 같은 키의 새 행이다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
+      "description": "표준지마다 해마다의 공시지가와 그 필지다. 국토교통부의 표준지공시지가에서 오고 한 해에 한 번(1월 1일 기준) 새로 나온다. 필지 번호가 아닌 사업지구 블록 번호로 적힌 땅은 필지에 잇지 못한다. 아직 읽는 화면은 없다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -294,7 +294,7 @@
       "id": "silver-elevator-installation",
       "type": "silver_table",
       "title": "승강기 설치 현황",
-      "description": "한국승강기안전공단 승강기 설치 현황(15112638), (승강기고유번호, 검사결과이력조회코드)마다 한 행. 승강기종류(화물용·자동차용 등)·적재하중·운행층수가 건물의 하역 제원이다. 건물주소(도로명)를 address_pnu 로 PNU 에 잇는다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
+      "description": "건물의 승강기마다 종류(화물용·자동차용 등)·실을 수 있는 무게·다니는 층과 그 필지다. 한국승강기안전공단의 승강기 설치 현황에서 오고, 새 파일이 나올 때 바뀐다(정해진 때는 없다). 아직 읽는 화면은 없다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -307,7 +307,7 @@
       "id": "silver-employment-insurance-workplace",
       "type": "silver_table",
       "title": "고용·산재보험 가입 사업장",
-      "description": "근로복지공단 고용·산재보험 가입 현황(15002150), 판마다 사업장 한 곳이 한 행. 한국표준산업분류 11차 업종과 상시근로자수가 있다. 사업장주소를 address_pnu 로 PNU 에 잇는다. 판을 통째로 쌓고 읽는 쪽은 가장 새 기준일을 읽는다. 사업자등록번호와 사업장관리번호는 두지 않고, 같은 사업자의 행끼리만 알 수 있게 한다.",
+      "description": "고용·산재보험에 가입한 사업장마다 이름·주소·업종(한국표준산업분류 11차)·상시근로자 수와 그 필지다. 사업자등록번호와 사업장관리번호는 두지 않는다. 근로복지공단에서 오고, 한 해에 한 번 나오는 파일을 통째로 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -320,7 +320,7 @@
       "id": "silver-knowledge-industry-center",
       "type": "silver_table",
       "title": "지식산업센터",
-      "description": "한국산업단지공단 전국지식산업센터현황(15117154). 제공자 키가 없어 행의 SHA-256 이 행 키다. 공장대표주소 지번을 먼저, 못 찾으면 도로명을 address_pnu 로 PNU 에 잇는다. 용지·건축·제조면적과 분양형태가 구분 공장 매물 비교의 바탕이다. 판마다 행 키로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 중개사가 고객에게 설명하는 자료로 받는다(산업용 부동산 데이터 지형 조사 W68). 읽는 소비자(by-PNU 종류)가 아직 없어 contract_only 다.",
+      "description": "전국 지식산업센터마다 이름·주소·용지면적·건축면적·제조면적·분양 형태와 그 필지다. 한국산업단지공단의 전국지식산업센터현황에서 오고, 새 파일이 나올 때 바뀐다(정해진 때는 없다). 아직 읽는 화면은 없다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다.",
       "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [

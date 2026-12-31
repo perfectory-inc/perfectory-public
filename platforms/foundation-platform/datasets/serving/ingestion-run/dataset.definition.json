@@ -7,7 +7,7 @@
       "id": "serving-ingestion-run",
       "type": "serving_group",
       "title": "수집 실행",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "원천에서 자료를 받을 때마다 한 줄이다: 언제 시작해 언제 끝났는지, 몇 건을 봤는지, 실패했다면 왜인지. 자료를 받을 때마다 늘어난다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

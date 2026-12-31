@@ -7,7 +7,7 @@
       "id": "silver-court-auction-item",
       "type": "silver_table",
       "title": "법원경매 진행 물건",
-      "description": "물건(법원·사건·물건번호·목록번호)마다 내용이 바뀐 행을 쌓고, 완전한 전수에서 빠진 물건에 삭제 표지를 쌓는다. 주소로 찾은 PNU 와 그 단계를 남긴다. 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2). 적재 레인은 돌고, 필지 경매 종류 표(gold.parcel_court_auction)가 읽는다.",
+      "description": "법원경매 물건마다 법원·사건·물건번호·주소·감정가·최저가·매각기일과 그 주소로 찾은 필지다. 법원경매정보에서 날마다 받는다. 바뀐 물건만 덧붙이고, 목록에서 빠진 물건은 빠졌다고 적는다. 화면에 보일 때는 출처(대한민국법원 법원경매정보)를 적어야 한다(저작권 보호정책, 저작권법 제24조의2).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -20,7 +20,7 @@
       "id": "silver-court-auction-sale-result",
       "type": "silver_table",
       "title": "법원경매 매각결과",
-      "description": "매각결과 검색의 행(매각가 포함)을 내용이 바뀔 때만 쌓는다. 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2). 적재 레인은 돌고, 필지 경매 종류 표(gold.parcel_court_auction)가 필지마다 매각결과로 읽는다.",
+      "description": "법원경매 물건의 매각 결과와 매각가다. 법원경매정보에서 날마다 받는다. 바뀐 것만 덧붙인다. 화면에 보일 때는 출처(대한민국법원 법원경매정보)를 적어야 한다(저작권 보호정책, 저작권법 제24조의2).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -47,7 +47,7 @@
       "id": "silver-court-auction-item-photo",
       "type": "silver_table",
       "title": "법원경매 사건 사진",
-      "description": "물건상세가 사건마다 싣는 사진을 내용 해시로 한 번씩 쌓는다. 바이트는 공용 content-addressed 미디어 저장소에 한 번만 있다. 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2).",
+      "description": "법원경매 사건마다 올라온 물건 사진이다. 같은 사진은 한 번만 둔다. 법원경매정보에서 날마다 받는다. 화면에 보일 때는 출처(대한민국법원 법원경매정보)를 적어야 한다(저작권 보호정책, 저작권법 제24조의2).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -99,7 +99,7 @@
       "id": "silver-court-auction-item-property",
       "type": "silver_table",
       "title": "법원경매 목록내역",
-      "description": "물건상세의 목록내역(구분·구조·면적·지목·감정가·용도·법정동 코드·지번)을 물건마다 한 판으로, 바뀐 때만 쌓는다. 지분은 숫자만 싣고 지분 서술(이름)은 Bronze 에만 둔다.",
+      "description": "법원경매 물건에 든 땅과 건물마다 구분·구조·면적·지목·감정가·쓰임·지번이다. 지분은 숫자만 싣고 사람 이름은 싣지 않는다. 법원경매정보에서 날마다 받는다. 바뀐 물건만 다시 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -243,7 +243,7 @@
       "id": "silver-court-auction-appraisal-report",
       "type": "silver_table",
       "title": "법원경매 감정평가서",
-      "description": "감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다.",
+      "description": "법원경매 사건의 감정평가서 파일마다 어느 사건의 몇 번째 감정평가인지 적은 표다. 법원경매정보에서 받아 둔 파일만 있고, 2026-12-02 뒤로는 새로 받지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -270,7 +270,7 @@
       "id": "silver-court-auction-sale-specification-fetch-attempt",
       "type": "silver_table",
       "title": "법원경매 매각물건명세서 읽은 기록",
-      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다.",
+      "description": "법원경매의 매각물건명세서를 물을 때마다 받았는지, 없는지, 못 받았는지 적은 한 줄이다. 같은 명세서는 한 번만 묻는다. 사람 이름은 없다. 새 명세서를 물을 때마다 늘어난다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -309,7 +309,7 @@
       "id": "silver-court-auction-survey-tenant",
       "type": "silver_table",
       "title": "법원경매 현황조사서 임대차관계",
-      "description": "현황조사 회차마다 현황조사서의 임대차 목록을 판으로 싣는다: 임차인·점유 목록·용도·보증금·차임·전입일자·확정일자·점유부분·비고. 주민번호 칸은 싣지 않고 Bronze 에만 둔다.",
+      "description": "법원경매 현황조사서에 적힌 임차인마다 점유한 부분·쓰임·보증금·차임·전입일·확정일자다. 주민등록번호는 싣지 않는다. 법원경매정보에서 날마다 받는다. 새 조사가 나오면 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

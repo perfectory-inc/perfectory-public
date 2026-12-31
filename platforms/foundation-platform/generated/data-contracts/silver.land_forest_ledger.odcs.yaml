@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "필지마다 토지·임야대장의 지목·면적·소유 구분·공유인 수·축척이다. 브이월드의 임야 파일에서 오고, 한두 달에 한 번 새 파일이 나오면 바뀐 필지만 덧붙인다."
 team:
   name: "foundation-platform"
 servers:

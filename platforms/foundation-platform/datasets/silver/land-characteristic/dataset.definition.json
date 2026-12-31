@@ -7,7 +7,7 @@
       "id": "silver-land-characteristic",
       "type": "silver_table",
       "title": "필지별 토지특성",
-      "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
+      "description": "필지마다 해마다의 지목·면적·용도지역·이용상황·높낮이·땅 모양·접한 도로다. 브이월드의 토지특성 파일에서 오고, 한 해에 한 번 새 파일이 나오면 바뀐 필지만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "토지·임야대장이나 건축물대장에는 있는데 장소를 한 번도 가진 적이 없는 번호와 그 까닭이다. not_on_map 은 대장에 살아 있는데 지도 어느 판에도 없는 번호, not_in_ledger 는 건축물대장에만 있는 번호다. 어느 쪽도 문서를 만들지 않고 여기 남긴다. 장소가 생긴 번호는 이 표에서 빠진다."
+  purpose: "토지·임야대장이나 건축물대장에는 있는데 지도에서 필지를 한 번도 찾지 못한 번호와 그 까닭이다. 까닭은 둘이다: 대장에는 살아 있는데 지도 어느 판에도 없는 번호, 건축물대장에만 있는 번호. 두 대장이나 필지 번호가 바뀌면 다시 세고, 필지가 생긴 번호는 빠진다."
 team:
   name: "foundation-platform"
 servers:

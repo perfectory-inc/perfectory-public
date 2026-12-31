@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다."
+  purpose: "법정동 코드 전체 목록(코드·이름·있는지 폐지됐는지)이다. 행정표준코드관리시스템에서 날마다 확인하고, 목록이 바뀐 날의 것을 통째로 쌓는다. 어떤 코드가 무엇으로 바뀌었는지는 원천에 없어, 앞뒤 목록을 견주어야 안다."
 team:
   name: "foundation-platform"
 servers:

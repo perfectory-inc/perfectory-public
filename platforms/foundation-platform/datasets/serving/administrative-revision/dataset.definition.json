@@ -7,7 +7,7 @@
       "id": "serving-administrative-revision",
       "type": "serving_group",
       "title": "행정경계 리비전",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "행정경계를 언제 것으로 쓰는지 판마다 한 줄로 적는 표다. 지금은 이 표를 채우는 프로그램이 없어 바뀌지 않는다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

@@ -7,7 +7,7 @@
       "id": "serving-bronze-object",
       "type": "serving_group",
       "title": "수집 객체 원장",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다. ZIP 객체의 안 파일 이름·크기·날짜는 measure-bronze-object-members 가 범위 읽기로 재어 옆 표에 쌓는다.",
+      "description": "원천에서 받은 파일마다 한 줄이다: 어디서 받았는지, 언제 받았는지, 크기, 압축 파일 안에 든 파일의 이름·크기·날짜. 파일을 받을 때마다 늘어난다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

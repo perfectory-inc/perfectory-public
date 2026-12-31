@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다."
+  purpose: "건물의 동마다 주용도·구조·지붕·면적·건폐율·용적률·높이·층수·승강기·주차 대수·사용승인일 한 줄이다. 건축HUB 의 건축물대장 표제부 파일에서 온다. 한 달에 한 번 건축HUB 가 새 파일을 내면 바뀐 줄만 덧붙인다."
 team:
   name: "foundation-platform"
 servers:

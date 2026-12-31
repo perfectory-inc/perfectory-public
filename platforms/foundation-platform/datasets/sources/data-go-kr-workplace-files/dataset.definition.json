@@ -7,7 +7,7 @@
       "id": "data-go-kr-workplace-file-collection",
       "type": "serving_surface",
       "title": "사업장 명부 두 파일과 그 모든 지난 판 받기",
-      "description": "국민연금 가입 사업장 내역(15083277, 매월)과 고용·산재보험 가입 현황(15002150, 매년)을 파일마다 자기 작업이 하루 한 번 받는다: 포털의 메타데이터가 이름 짓는 지금 파일이 새것이면 받고, 데이터셋 쪽의 주기성 과거 데이터 목록에서 아직 묻지 않은 지난 판을 오래된 것부터 실행마다 상한까지 받아 Bronze(datagokr__<dataset_slug>)에 받은 그대로 한 번 쓴다. Silver 는 아직 없다.",
+      "description": "국민연금 가입 사업장(달마다)과 고용·산재보험 가입 사업장(해마다)의 파일을 받는 일이다. 날마다 새 파일이 나왔는지 확인하고, 포털에 남아 있는 지난 파일도 오래된 것부터 받는다. 받은 그대로 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

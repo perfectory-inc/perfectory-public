@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "지금 있는 필지가 지금까지 가졌던 번호마다 한 줄이다. 옛 번호로 물어도 그 필지의 문서를 찾게 하는 번호 목록(places 구간)이 이 표에서 구워진다. 발행 ID 목록·연결표와 같은 발행에서 만들고 바뀐 번호의 줄만 덧붙인다."
+  purpose: "지금 있는 필지가 지금까지 가졌던 번호마다 한 줄이다. 옛 번호로 물어도 그 필지를 찾게 한다. 「필지 ID 원장」과 필지 계보·토지이동이력에서 만들고, 그것이 바뀌면 바뀐 번호의 줄만 덧붙인다."
 team:
   name: "foundation-platform"
 servers:

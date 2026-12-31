@@ -7,7 +7,7 @@
       "id": "silver-building-register-unit",
       "type": "silver_table",
       "title": "건물 호별 정보",
-      "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
+      "description": "집합건물의 호마다 동·층·호 이름과, 그 호가 어느 건물(표제부)의 것인지 한 줄이다. 찾지 못했으면 까닭을 적는다. 건축HUB 의 건축물대장 전유부 파일에서 온다. 한 달에 한 번 건축HUB 가 새 파일을 내면 바뀐 줄만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -7,7 +7,7 @@
       "id": "silver-land-transfer-history",
       "type": "silver_table",
       "title": "필지별 토지이동이력",
-      "description": "저장소에 변환 실행 경로가 있다. 운영 적재량·최신 성공 여부는 실행 원장에서 확인한다.",
+      "description": "필지마다 나누기·합치기·지목 바꾸기·지번 바꾸기 같은 토지이동의 까닭과 날짜다. 브이월드의 토지이동연혁 파일에서 오고, 한 달에 한 번쯤 새 파일이 나오면 바뀐 필지만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

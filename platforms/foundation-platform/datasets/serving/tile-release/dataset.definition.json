@@ -7,7 +7,7 @@
       "id": "serving-tile-release",
       "type": "serving_group",
       "title": "타일 릴리스",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "지도에 낸 조각마다 한 줄이다: 어느 층인지, 어느 자료로 만들었는지, 언제 냈는지. 지도 조각을 새로 낼 때마다 늘어난다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

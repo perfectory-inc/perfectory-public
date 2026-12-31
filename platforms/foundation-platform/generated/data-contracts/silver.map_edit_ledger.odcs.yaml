@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "관리자 폴리곤 편집을 덧붙이기만 하는 원장이다. 접기가 편집 저장소를 비워도 편집은 여기 남는다."
+  purpose: "직원이 지도에서 고친 읍면동과 산업단지 경계를 고친 차례대로 쌓은 기록이다. 직원이 고칠 때마다 늘고, 지우지 않는다."
 team:
   name: "foundation-platform"
 servers:

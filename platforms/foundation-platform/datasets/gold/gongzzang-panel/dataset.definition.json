@@ -7,7 +7,7 @@
       "id": "gongzzang-panel",
       "type": "serving_surface",
       "title": "공짱 지도·상세 패널",
-      "description": "공개 HTTP 계약을 소비해 지도와 필지·건물·산업단지 정보를 표시한다.",
+      "description": "공짱 웹의 지도와 필지·건물·산업단지 화면이다. 우리가 내보낸 지도 조각과 문서 파일을 읽어 보여 주므로, 그 파일이 바뀌면 화면도 바뀐다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [],

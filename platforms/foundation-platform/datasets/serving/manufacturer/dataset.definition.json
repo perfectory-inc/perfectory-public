@@ -7,7 +7,7 @@
       "id": "serving-manufacturer",
       "type": "serving_group",
       "title": "공장·제조업체",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "제조업체의 이름·업종·대표 필지를 적을 표다. 지금은 이 표를 채우는 프로그램이 없어 바뀌지 않는다. 등록공장은 「전국 등록공장」에 쌓인다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

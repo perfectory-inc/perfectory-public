@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "건물에 놓인 호들의 공시가격 이력을 장소와 건물마다 한 줄로 쌓는 표. 건물에 연결되지 않은 호는 그 장소의 nil UUID 행에 모인다. 열쇠는 장소 번호와 건물 id 이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 바뀐 열쇠의 행만 덧붙인다. 현재 행은 열쇠마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 문서는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 표제부·전유부는 건물 프로필이 지은 판에 핀한다. 호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake)가 이 표를 읽는다."
+  purpose: "필지의 건물마다 그 안 호들의 공시가격을 해마다 모은 표다. 어느 건물의 것인지 찾지 못한 호는 그 필지에 따로 모은다. 건축HUB 의 건축물대장 파일에서 오고, 새 파일이 들어오면(한 달에 한 번) 내용이 바뀐 건물만 새 줄을 덧붙인다(가장 나중 줄이 지금 값이다)."
 team:
   name: "foundation-platform"
 servers:

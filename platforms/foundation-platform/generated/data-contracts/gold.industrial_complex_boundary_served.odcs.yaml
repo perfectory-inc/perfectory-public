@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "최신 산업단지 경계 판에 원장의 편집을 모두 적용한 모습이었다(호스트 Spark). 다각형 편집 접기 전환(W135) 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 타일과 접기는 gold.industrial_complex_boundary 의 현재 행을 읽는다."
+  purpose: "산업단지 경계에 직원이 고친 것을 얹은 결과를 담았던 옛 표다. 지금은 「산업단지 경계 서빙본 (판을 쌓는 표)」에 쌓는다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다."
 team:
   name: "foundation-platform"
 servers:

@@ -31,7 +31,7 @@
       "id": "serving-real-estate-broker-lookup",
       "type": "serving_group",
       "title": "중개사 가입 확인 명부",
-      "description": "공짱 회원 가입이 중개사 한 사람(이름 + 자격증번호 또는 사무소 등록번호)을 확인하는 비공개 명부. 두 중개업 Silver 에서 바뀐 사무소만 싣고, 덧붙이기만 한다(물린 행은 물린 적재를 든다). foundation-api 가 서비스 주체에게만 일치·불일치로 답하고 사람 목록은 내주지 않는다.",
+      "description": "공짱에 가입하는 사람이 등록된 중개사인지 확인할 때 보는 명부다. 이름과 자격증번호(또는 사무소 등록번호)가 맞는지만 답하고 명단은 내주지 않는다. 브이월드의 중개사무소와 소속 인원 파일에서 오고, 날마다 바뀐 사무소만 덧붙인다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [

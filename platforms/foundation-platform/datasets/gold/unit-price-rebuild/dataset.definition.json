@@ -29,8 +29,8 @@
     {
       "id": "gold-unit-price",
       "type": "gold_table",
-      "title": "호 공시가격 by-PNU 패널",
-      "description": "PNU의 건물마다 그 건물이 싣는 호들의 공시가격 이력. 건물에 연결되지 않은 호는 nil UUID 행에 모인다. 건물 패널과 떨어져 있어 가격 판은 건물 행을 건드리지 않는다. 생산자 없음: 호스트 Spark 생산 잡은 2026-12-17 지웠고, 같은 칸은 AWS 판 표 gold.unit_official_price 이 짓는다. 표는 R2 에 남아 있다.",
+      "title": "호 공시가격 옛 표",
+      "description": "건물마다 그 안 호들의 공시가격 이력을 담았던 옛 표다. 지금은 「호 공시가격」에 쌓는다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다.",
       "status": "implemented",
       "unscheduled": "replaced",
       "owner": "foundation-platform",
@@ -42,7 +42,7 @@
       "id": "gold-unit-official-price",
       "type": "gold_table",
       "title": "호 공시가격(판을 쌓는 표)",
-      "description": "건물에 놓인 호들의 공시가격 이력을 장소와 건물마다 한 줄로 쌓는 표. 건물에 연결되지 않은 호는 그 장소의 nil UUID 행에 모인다. 열쇠는 장소 번호와 건물 id 이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 바뀐 열쇠의 행만 덧붙인다. 현재 행은 열쇠마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 문서는 없다. 발행기 안의 DuckDB 가 시도마다 계산하고 발행기가 추가 커밋으로 붙인다. 표제부·전유부는 건물 프로필이 지은 판에 핀한다. 호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake)가 이 표를 읽는다.",
+      "description": "필지의 건물마다 그 안 호들의 공시가격을 해마다 모은 표다. 어느 건물의 것인지 찾지 못한 호는 그 필지에 따로 모은다. 건축HUB 의 건축물대장 파일에서 오고, 새 파일이 들어오면(한 달에 한 번) 내용이 바뀐 건물만 새 줄을 덧붙인다(가장 나중 줄이 지금 값이다).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

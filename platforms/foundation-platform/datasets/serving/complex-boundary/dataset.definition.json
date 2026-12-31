@@ -7,7 +7,7 @@
       "id": "serving-complex-boundary",
       "type": "serving_group",
       "title": "산업단지 경계 서빙",
-      "description": "옛 지도 서버가 읽던 PostGIS 사본이다. 채우는 명령도 읽는 곳도 없어 줄 수를 본 뒤 지운다. 지도는 R2 의 타일이 준다.",
+      "description": "옛 지도 서버가 쓰던 산업단지 경계 사본이다. 지금 지도는 지도 조각 파일을 읽으므로 채우는 곳도 읽는 곳도 없다. 더는 바뀌지 않고, 지울 표다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

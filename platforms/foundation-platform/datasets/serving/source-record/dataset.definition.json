@@ -7,7 +7,7 @@
       "id": "serving-source-record",
       "type": "serving_group",
       "title": "원천 기록",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "만든 자료가 어느 원천의 무엇에서 언제 나왔는지 적은 기록이다. 지도 조각이나 산업단지 정보를 새로 낼 때마다 늘어난다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

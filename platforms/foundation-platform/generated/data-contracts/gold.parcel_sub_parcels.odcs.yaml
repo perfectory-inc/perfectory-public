@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "gold.parcel_sub_parcels"
-name: "필지 부속지번 by-PNU 표"
+name: "필지 부속지번 옛 표"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "PNU마다 그 필지에 걸친 대장을 양쪽에서 담는 데이터 종류 표: 이 필지가 대지인 대장이 함께 걸친 다른 필지, 다른 필지가 대지인 대장이 이 필지에도 걸친 것. 항목마다 대장(관리건축물대장PK·대장종류명)과 상대 필지(PNU·지번), 방향마다 100건까지와 전체 수. 계약의 종류 한 줄(parcel-sub-parcels)이 자기 생산자를 이름 짓는다. 지금 서 있는 필지의 PNU만, 양 끝의 바뀐 필지만 다시 계산한다. 넘겨받기 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_sub_parcel 를 굽는다."
+  purpose: "필지마다 건축물대장 하나가 여러 필지에 걸친 관계(함께 걸친 다른 필지와 그 대장)를 방향마다 100건까지와 전체 건수로 담았던 옛 표다. 지금은 「필지 부속지번」에 쌓는다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다."
 team:
   name: "foundation-platform"
 servers:

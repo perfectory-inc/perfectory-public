@@ -7,7 +7,7 @@
       "id": "listing-store",
       "type": "serving_surface",
       "title": "매물 저장소",
-      "description": "매물의 쓰기 정본(foundation 데이터베이스 listing 스키마). 쓰기마다 이력(listing.listing_version)에 한 줄을 덧붙이고, 같은 쓰기에서 지금의 한 줄(listing.listing)을 고친다. 공개된 판과 고치는 중인 판은 서로 다른 칸이다.",
+      "description": "공짱에 올린 매물이다. 매물마다 지금 모습 한 줄과, 고칠 때마다의 지난 모습이 있다. 공개된 내용과 고치는 중인 내용은 따로 둔다. 회원이나 직원이 매물을 고치면 바로 바뀐다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -22,7 +22,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "매물 목록·개수 API",
-      "description": "GET /v1/listings 와 지도 타일(GET /v1/listings/tiles/{z}/{x}/{y})이 보이는 매물을 낸다. 보임은 읽을 때 한 규칙(visible.rs)으로 셈하므로 쓰기 직후 보인다. filter(CQL2-JSON)는 매물 계약의 x-listing.filter 와 필터 목록의 places 속성을 말한다. 땅의 값과 점은 매물이 장소를 처음 놓을 때와 배경의 다시 읽기 때 필지 문서에서 읽어 매물 줄에 두고, 요청은 레이크하우스를 읽지 않는다.",
+      "description": "공짱의 매물 목록과 지도에 보이는 매물, 그 수다. 「매물 저장소」에서 물을 때마다 바로 셈하므로 매물을 고치면 바로 바뀐다. 땅의 정보는 필지 문서에서 가져와 매물에 붙여 둔 것이다.",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-listing-api/src/list.rs",
         "platforms/foundation-platform/services/foundation-listing-api/src/list/filter.rs",

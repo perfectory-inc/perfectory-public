@@ -7,7 +7,7 @@
       "id": "serving-file-asset",
       "type": "serving_group",
       "title": "파일 자산",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "화면에 내보내려고 만든 파일마다 한 줄이다: 이름, 형식, 크기, 공개 여부. 지도 조각이나 산업단지 문서를 새로 낼 때마다 늘어난다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

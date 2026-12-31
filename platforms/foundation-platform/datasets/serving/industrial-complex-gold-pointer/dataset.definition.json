@@ -7,7 +7,7 @@
       "id": "serving-industrial-complex-gold-pointer",
       "type": "serving_group",
       "title": "산업단지 프로필 포인터",
-      "description": "마이그레이션이 선언한 서빙 또는 운영 원장이다. 표 존재만으로 원천 적재 완료를 뜻하지 않는다.",
+      "description": "산업단지 정보를 어느 것까지 실었는지 가리키는 한 줄이다. 산업단지 정보를 새로 실을 때 바뀐다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],

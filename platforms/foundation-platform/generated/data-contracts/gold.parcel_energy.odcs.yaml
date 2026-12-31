@@ -3,12 +3,12 @@
 apiVersion: "v3.1.0"
 kind: "DataContract"
 id: "gold.parcel_energy"
-name: "필지 건물 에너지 by-PNU 표"
+name: "필지 건물 에너지 옛 표"
 version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "PNU마다 그 지번의 최근 12개월 전기(kWh)·가스 사용량(달마다 행 합계와 행 수)을 담는 데이터 종류 표. 계약의 종류 한 줄(parcel-energy)이 자기 생산자를 이름 짓고, 두 월별 에너지 Silver 에서 만든다. 지금 서 있는 필지의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_energy_use 를 굽는다."
+  purpose: "필지마다 최근 12개월의 전기(kWh)·가스 사용량을 담았던 옛 표다. 지금은 「필지 건물 에너지」에 쌓는다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다."
 team:
   name: "foundation-platform"
 servers:

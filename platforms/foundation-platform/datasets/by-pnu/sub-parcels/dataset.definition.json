@@ -42,8 +42,8 @@
     {
       "id": "gold-parcel-sub-parcels",
       "type": "gold_table",
-      "title": "필지 부속지번 by-PNU 표",
-      "description": "PNU마다 그 필지에 걸친 대장을 양쪽에서 담는 데이터 종류 표: 이 필지가 대지인 대장이 함께 걸친 다른 필지, 다른 필지가 대지인 대장이 이 필지에도 걸친 것. 항목마다 대장(관리건축물대장PK·대장종류명)과 상대 필지(PNU·지번), 방향마다 100건까지와 전체 수. 계약의 종류 한 줄(parcel-sub-parcels)이 자기 생산자를 이름 짓는다. 지금 서 있는 필지의 PNU만, 양 끝의 바뀐 필지만 다시 계산한다. 넘겨받기 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_sub_parcel 를 굽는다.",
+      "title": "필지 부속지번 옛 표",
+      "description": "필지마다 건축물대장 하나가 여러 필지에 걸친 관계(함께 걸친 다른 필지와 그 대장)를 방향마다 100건까지와 전체 건수로 담았던 옛 표다. 지금은 「필지 부속지번」에 쌓는다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다.",
       "status": "implemented",
       "unscheduled": "replaced",
       "owner": "foundation-platform",
@@ -55,7 +55,7 @@
       "id": "gold-parcel-sub-parcel",
       "type": "gold_table",
       "title": "필지 부속지번 표(판을 쌓는 표)",
-      "description": "부속지번 문서를 장소마다 한 줄로 쌓는 표. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 바뀐 장소의 행만 덧붙인다. 현재 행은 장소마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 장소의 문서는 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 레인이 굽는 표다: 입력의 머리로 짓는다.",
+      "description": "건축물대장 하나가 여러 필지에 걸친 관계를 필지마다 모은 표다. 이 필지의 건물이 함께 걸친 다른 필지와, 다른 필지의 건물이 이 필지에도 걸친 것이 다 있다. 건축HUB 가 한 달에 한 번 내는 파일에서 온다. 필지마다 한 줄이고, 내용이나 필지 번호가 바뀐 필지만 새 줄을 덧붙인다(가장 나중 줄이 지금 값이다).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -68,8 +68,8 @@
     {
       "id": "parcel-sub-parcels-by-pnu-section-packs",
       "type": "serving_surface",
-      "title": "필지 부속지번 by-PNU 묶음 파일",
-      "description": "gold.parcel_sub_parcel 의 현재 문서를 장소가 태어난 법정동의 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/sub-parcels/by-pnu/ 경로로 서빙한다. 첫 발행은 운영자의 묶음 전용 관문을 거친다.",
+      "title": "필지 부속지번 문서 파일",
+      "description": "필지 하나의 부속지번을 바로 꺼내 보이려고 법정동마다 묶어 둔 파일이다. 「필지 부속지번」 표에서 만들고, 그 표가 바뀌면 바뀐 것만 다시 만든다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -7,7 +7,7 @@
       "id": "serving-lineage-stewardship",
       "type": "serving_group",
       "title": "스튜어드 결정 (필지 계보·법정동 짝)",
-      "description": "검토 목록의 투영과 스튜어드의 맡기·결정·승인·접힘 기록이다. 항목은 두 종류다: 필지 계보와 법정동 코드 짝. 정본은 레이크하우스 행이고, 이 표는 그 앞의 작은 입구다.",
+      "description": "사람이 정해야 하는 짝(옛 필지와 새 필지, 옛 법정동 코드와 새 코드)과, 직원이 맡고 정하고 승인한 기록이다. 「스튜어드 검토 큐」에서 새 항목이 들어오거나 직원이 정하면 바뀐다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [],
@@ -23,7 +23,7 @@
       "id": "silver-legal-dong-code",
       "type": "silver_table",
       "title": "법정동코드 스냅숏",
-      "description": "행정표준코드 법정동코드 전체자료(코드·이름·존재/폐지)를 받은 날마다 쌓는다. 날짜·후속코드가 없는 원천이라 개편은 두 스냅숏의 비교로만 보인다.",
+      "description": "법정동 코드 전체 목록(코드·이름·있는지 폐지됐는지)이다. 행정표준코드관리시스템에서 날마다 확인하고, 목록이 바뀐 날의 것을 통째로 쌓는다. 어떤 코드가 무엇으로 바뀌었는지는 원천에 없어, 앞뒤 목록을 견주어야 안다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -35,7 +35,7 @@
       "id": "silver-parcel-number-change-history",
       "type": "silver_table",
       "title": "필지고유번호변동연혁",
-      "description": "VWorld 필지고유번호변동연혁(MK/30527): 지적 공부에서 고유번호가 바뀐 기록, 옛 PNU → 새 PNU 와 토지이동사유·토지이동일자. 시도 파일을 받은 그대로 쌓는 원천 표다. 대장구분 0·본번·부번 0000 인 행은 법정동 하나가 통째로 옮겨 간 기록이다. 날짜를 읽을 수 없는 행은 격리 사유와 함께 남고 근거로 쓰이지 않는다. 법정동 짝 맞추기가 기간 안의 짝을 공식 근거로 읽는다.",
+      "description": "필지의 고유번호가 바뀐 공식 기록이다: 옛 번호, 새 번호, 까닭, 날짜. 브이월드의 필지고유번호변동연혁에서 오고 분기마다 새로 나온다. 법정동 하나가 통째로 옮겨 간 기록도 있다. 날짜를 읽을 수 없는 줄은 따로 표시해 두고 근거로 쓰지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -48,7 +48,7 @@
       "id": "silver-legal-dong-code-change",
       "type": "silver_table",
       "title": "법정동 코드 변경 원장",
-      "description": "지역 코드(시도·시군구·읍면동·리) 변경의 유일한 정본이다. 옛 코드 → 새 코드 짝을 근거(날짜·이름 규칙, 필지 번호 공식 이력, 지번 겹침, 스튜어드)와 함께 쌓는다. 허브 내보내기의 시군구 대응표·행정경계 id 의 선행 코드·필지 계보의 동 짝은 모두 이 표의 view 다. 어느 근거로도 정해지지 않은 코드는 스튜어드 목록이나 판단 대기로 남는다.",
+      "description": "시도·시군구·읍면동·리 코드가 무엇에서 무엇으로 바뀌었는지 근거와 함께 적은 표다. 근거는 날짜와 이름, 필지 번호가 바뀐 공식 기록, 지번이 겹치는 정도, 직원의 결정이다. 근거가 모자란 코드는 직원이 볼 목록에 남는다. 법정동 코드 목록이나 근거가 바뀌면 바뀐다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -61,7 +61,7 @@
       "id": "silver-sigungu-crosswalk",
       "type": "silver_table",
       "title": "시군구 크로스워크",
-      "description": "코드 변경 표의 시군구 view(변경의 기록은 그 표 하나, 이것은 그 view): 지적 필지 집합이 아직 싣지 않은 통합 시도(level sido)와 그 시도에서 옛 시도로 가는 시군구 짝(level sigungu), 짝짓기 실행 한 번이 한 빌드. HUB 내보내기가 PNU 를 이 표로 짠다. 짝짓기 레인이 AWS 에서 쓴다; 그 전에는 짝짓기가 쓰는 투영 파일이다.",
+      "description": "지적도가 아직 옛 코드를 쓰는 시도에서, 지금 시군구 코드를 옛 코드로 바꿔 주는 표다. 건축HUB 자료를 필지에 이을 때 쓴다. 「법정동 코드 변경 원장」에서 만들고, 그것이 바뀌면 바뀐다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -75,7 +75,7 @@
       "id": "silver-legal-dong-code-current",
       "type": "silver_table",
       "title": "법정동 코드 오늘 해석",
-      "description": "코드 변경 표가 옮기는 코드마다 오늘 효력 있는 코드(사슬 끝까지, 갈라짐·순환은 표시)를 한 번 계산해 둔 표다(SSOT 항목 1). 변경 표의 머리와 실행일(KST)에서 계산하는 현재 표이고, 자기 레인(legal_dong_code_current, 자기 Dagster 자산)이 변경 표의 데이터 판이 움직이거나 한국 자정이 되면 돌고, 머리나 날이 움직였을 때만 행을 바꾼다(사장 12-17).",
+      "description": "바뀐 적이 있는 법정동 코드마다 오늘 쓰는 코드가 무엇인지 적은 표다. 둘로 갈라졌거나 돌고 도는 코드는 그렇다고 표시한다. 「법정동 코드 변경 원장」에서 만들고, 그것이 바뀌거나 날이 바뀌면 다시 셈한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -89,7 +89,7 @@
       "id": "silver-land-transfer-relation",
       "type": "silver_table",
       "title": "토지이동 관계 줄",
-      "description": "토지이동연혁의 현재 행 가운데 사유 문장이 다른 필지를 가리키는 줄(등록전환 10·11, 지번변경 43)을 정해진 꼴로 읽어 그 지번과 PNU 를 단다. 다른 꼴의 문장은 unparsed 로 남기고 사유 코드별로 센다. 계보 레인이 연혁이나 규칙이 바뀌었을 때만 짓고, 바뀐 줄과 사라진 줄의 삭제 표시만 덧붙인다.",
+      "description": "토지이동이력 가운데 다른 필지를 가리키는 기록(등록전환, 지번변경)에서 상대 필지의 지번과 번호를 읽어 낸 표다. 읽지 못한 문장은 못 읽었다고 남긴다. 토지이동이력이 바뀌면 바뀐 줄만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -103,7 +103,7 @@
       "id": "silver-parcel-lineage",
       "type": "silver_table",
       "title": "필지 계보",
-      "description": "두 지적 스냅숏 사이의 옛 필지 → 새 필지를 계약의 방법 목록으로 쌓는다: 코드 변경(공식 동 짝, 이름 규칙 추정), 등록전환, 지번변경, 30527 필지 기록이고, 공식이 추정보다 먼저이며, 양쪽 끝이 모두 1:1 일 때만 잇는다(규칙 v3). 분할·합병은 잇지 않고, 폴리곤은 근거가 아니다.",
+      "description": "옛 필지가 지금 어느 필지인지 이은 표다. 법정동 코드 변경, 등록전환, 지번변경, 필지 번호가 바뀐 공식 기록을 근거로 쓰고, 공식 기록이 추정보다 먼저다. 하나가 하나로 이어질 때만 잇고, 나누거나 합친 필지는 잇지 않는다. 지적도의 새 판이나 근거가 바뀌면 바뀐다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -115,7 +115,7 @@
       "id": "silver-parcel-lineage-run",
       "type": "silver_table",
       "title": "필지 계보 도출 실행 표지",
-      "description": "계보 도출 한 번이 묶음(판 쌍 × 나중 판의 시도)마다 남기는 표지: 규칙 판, 실행 ID, 시각, 행 수(0 포함). 행을 쌓은 뒤에 쓴다. 읽는 쪽은 묶음마다 가장 새 표지 가운데 그 행이 계보에 다 있는 것의 실행이 내놓은 행만 읽고, 그 실행이 0행이면 그 묶음에는 링크가 없다(parcel_lineage_stage::current_lineage). 스케줄은 가장 새 표지의 규칙 판으로 묶음을 쥔다.",
+      "description": "필지 계보를 셈할 때마다 남기는 기록이다: 어느 시도를, 어느 두 지적도 사이에서, 어떤 규칙으로 셈해 몇 줄이 나왔는지. 이은 필지가 하나도 없을 때도 0줄로 남긴다. 계보를 셈할 때마다 한 줄씩 는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -127,7 +127,7 @@
       "id": "gold-lineage-review-queue",
       "type": "gold_table",
       "title": "스튜어드 검토 큐(판을 쌓는 표)",
-      "description": "스튜어드 검토 큐를 판을 쌓는 표로: 은퇴한 Spark 큐 표의 칸에 version_seq·row_state 를 더해 바뀐 항목의 행만 덧붙인다. 현재 행은 (unit, subject_code) 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 항목은 없다. 발행기 안의 DuckDB 가 계산하고 발행기가 추가 커밋으로 붙인다. 넘겨받기 뒤로 스튜어드 순환이 접기 다음에 이 표를 짓고, 그 현재 행에서 unit 마다 쓴 넘김 파일로 스튜어드 DB 를 채운다. 계보 레인과 함께 Lakekeeper 로 옮기며 은퇴한 큐 표의 이름을 받았다.",
+      "description": "규칙만으로 정하지 못해 직원이 봐야 할 필지 계보와 법정동 코드의 목록이다. 필지 계보와, 주소를 필지에 잇지 못한 자료에서 만든다. 그것이 바뀌면 바뀐 항목만 새 줄을 덧붙이고, 정해진 항목은 빠진다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

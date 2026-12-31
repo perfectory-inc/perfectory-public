@@ -6,8 +6,8 @@
     {
       "id": "source-courtauction-go-kr",
       "type": "source_group",
-      "title": "법원경매정보 (courtauction.go.kr)",
-      "description": "법원경매정보의 물건·매각결과 목록, 공고, 물건상세와 사건 문서를 사이트의 화면이 묻는 대로 받는다. 물건 표를 필지 경매 종류 표(gold.parcel_court_auction)가 읽는다. 매각결과 표는 아직 읽는 소비자가 없다.",
+      "title": "법원경매정보",
+      "description": "법원경매의 물건·매각 결과·공고·물건 상세·사건 문서다. 대한민국법원의 법원경매정보 사이트에서 날마다 받는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

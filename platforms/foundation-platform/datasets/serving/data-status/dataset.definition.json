@@ -7,7 +7,7 @@
       "id": "serving-data-status",
       "type": "serving_group",
       "title": "자료 상태",
-      "description": "원천마다 자료가 지금 괜찮은지(실패·늦음·일부러 멈춤·정상)를 적은 한 줄이다. Dagster 의 경보 센서가 1분마다 판정해 고쳐 쓰고, 더니어의 데이터 흐름 화면이 foundation-api 를 거쳐 읽는다.",
+      "description": "원천마다 자료가 지금 괜찮은지(정상·늦음·실패·일부러 멈춤) 적은 한 줄이다. 자료를 받는 일의 기록을 1분마다 보고 고쳐 쓰며, 더니어의 「자료 상태」가 읽는다.",
       "status": "schema_defined",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "고시마다 그 첨부(PDF·HWP·HWPX·ZIP·그림, 그 밖은 bin)를 내용 해시로 한 번씩 쌓는다: 파일 이름·제공자 크기·출처 URL·받은 시각·형식·바이트 수. 바이트는 공용 content-addressed 미디어 저장소에 한 번만 있다. 용지별 면적은 complex_document_facts 가 이 표로 저장소를 찾아 읽는다"
+  purpose: "산업단지 고시에 붙은 파일(PDF·한글·압축·그림)마다 이름·크기·형식·받은 때 한 줄이다. 같은 파일은 한 번만 둔다. 산업입지정보시스템에서 오고, 새 고시가 나오면 늘어난다."
 team:
   name: "foundation-platform"
 servers:

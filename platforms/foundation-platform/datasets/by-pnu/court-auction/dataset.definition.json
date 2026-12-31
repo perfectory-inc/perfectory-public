@@ -66,8 +66,8 @@
     {
       "id": "parcel-court-auction-by-pnu-section-packs",
       "type": "serving_surface",
-      "title": "필지 법원경매 by-PNU 묶음 파일",
-      "description": "gold.parcel_court_auction 의 현재 문서를 장소가 태어난 법정동의 묶음으로만 굽는다. 필지 호스트의 Worker 가 /parcels/court-auction/by-pnu/ 경로로 서빙한다. 자기 굽기 작업(by_pnu_court_auction_bake)이 돈다. 첫 발행은 운영자의 묶음 전용 관문을 거친다.",
+      "title": "필지 법원경매 문서 파일",
+      "description": "필지 하나의 법원경매 물건을 바로 꺼내 보이려고 법정동마다 묶어 둔 파일이다. 「필지 경매」 표에서 만들고, 그 표가 바뀌면 바뀐 것만 다시 만든다. 싣지 않기로 한 사건은 빠진다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -80,7 +80,7 @@
       "id": "gold-parcel-court-auction",
       "type": "gold_table",
       "title": "필지 경매 표(판을 쌓는 표)",
-      "description": "경매 문서를 장소마다 한 줄로 쌓는 표. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표라, 번호가 바뀌면 같은 장소의 새 판이 된다. 바뀐 장소의 행만 덧붙인다. 현재 행은 장소마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 장소의 문서는 없다. 사이트가 진행 중으로 올려 둔 물건이 실린다. 매각기일이 지난 물건도 목록에서 빠질 때까지 들어 있으니, 읽는 쪽이 sale_date 로 거른다. 레인이 굽는 표다: 입력의 머리로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
+      "description": "필지마다 법원경매 물건과 그 사건·기일·감정평가·사진·매각결과를 모은 표다. 법원경매정보에서 날마다 받은 자료로 하루 한 번 바뀐다. 매각기일이 지난 물건도 법원 목록에서 빠질 때까지 들어 있다. 필지마다 한 줄이고, 내용이나 필지 번호가 바뀐 필지만 새 줄을 덧붙인다(가장 나중 줄이 지금 값이다).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -24,7 +24,7 @@
       "id": "silver-building-register-floor",
       "type": "silver_table",
       "title": "건물 층별 정보",
-      "description": "층 한 줄에 쓰임·구조·면적이 있다. 층 면적을 더할 때는 `area_excluded_raw` 가 `1` 인 줄(면적 제외)을 빼야 표제부 연면적과 맞고, 똑같은 줄 둘은 방 둘이므로 접지 않는다.",
+      "description": "건물의 층마다 쓰임·구조·면적이다. 한 층에 여러 줄이 있을 수 있고, 똑같은 줄 둘은 방 둘이다. 층 면적을 더할 때 「면적 제외」로 적힌 줄을 빼야 표제부의 연면적과 맞는다. 건축HUB 의 건축물대장 층별개요 파일에서 온다. 한 달에 한 번 건축HUB 가 새 파일을 내면 바뀐 줄만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "한국도로공사 출입시설 준공년도. 도·시군구·읍면동 이름을 현재 법정동 코드표로 법정동 코드까지만 잇는다(지번이 없어 PNU 없음). 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다."
+  purpose: "고속도로 출입시설의 이름과 준공 연도, 있는 읍면동이다. 지번이 없어 필지까지는 잇지 못한다. 한국도로공사에서 오고, 새 파일이 나올 때 바뀐다(정해진 때는 없다). 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다."
 team:
   name: "foundation-platform"
 servers:

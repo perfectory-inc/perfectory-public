@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "물건상세가 사건마다 싣는 사진을 내용 해시로 한 번씩 쌓는다. 바이트는 공용 content-addressed 미디어 저장소에 한 번만 있다. 이 행을 보여 주는 소비자는 출처(대한민국법원 법원경매정보)를 구체적으로 표시해야 한다(저작권 보호정책, 저작권법 제24조의2)."
+  purpose: "법원경매 사건마다 올라온 물건 사진이다. 같은 사진은 한 번만 둔다. 법원경매정보에서 날마다 받는다. 화면에 보일 때는 출처(대한민국법원 법원경매정보)를 적어야 한다(저작권 보호정책, 저작권법 제24조의2)."
 team:
   name: "foundation-platform"
 servers:

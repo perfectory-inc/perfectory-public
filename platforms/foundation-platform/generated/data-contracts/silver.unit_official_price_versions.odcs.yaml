@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "Basin 의 세대 가격 판 버전 표. 옛 일회성 이행이 Spark 조합의 묶음에서 채웠고, 표가 Lakekeeper 로 옮겨 silver.unit_official_price 가 이 모양을 그 이름으로 가진 뒤로는 쓰는 잡도 읽는 소비자도 없다. Basin 을 끌 때 함께 사라진다."
+  purpose: "호별 공시가격을 예전 저장소에 쌓아 두던 표다. 지금은 「세대별 기준일 공시가격」 표가 이 일을 맡아 더는 바뀌지 않고, 예전 저장소를 끌 때 함께 없어진다."
 team:
   name: "foundation-platform"
 servers:

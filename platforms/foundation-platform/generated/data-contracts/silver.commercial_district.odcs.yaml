@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "소상공인시장진흥공단 상가(상권)정보, 상가업소번호마다 한 행. 제공자의 19자리 지번코드를 복사하지 않고 place-identity 해석기로 현재 PNU 를 정한다. 판마다 행 키(제공자 키 또는 행의 SHA-256)로 현재 행과 비교해 새 키·바뀐 키와 사라진 키의 삭제 표지만 쌓고, 원문 칸은 머리줄 이름 그대로 provider_fields_json 에 모두 둔다. 데이터 API 의 주변 시설 파일(nearby_facilities_sync)이 읽는다."
+  purpose: "상가마다 상호·업종·주소와 그 필지다. 소상공인시장진흥공단의 상가(상권)정보에서 오고 분기마다 새로 나온다. 옛 지번은 지금 필지로 옮겨 잇는다. 바뀌거나 사라진 줄만 덧붙이고, 원천의 칸을 모두 담는다."
 team:
   name: "foundation-platform"
 servers:

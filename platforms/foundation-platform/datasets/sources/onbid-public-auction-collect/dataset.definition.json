@@ -31,7 +31,7 @@
       "id": "silver-onbid-real-estate-item",
       "type": "silver_table",
       "title": "온비드 부동산 물건",
-      "description": "열린 공매 회차(물건관리번호·공매조건번호)마다 내용이 바뀐 행을 쌓고, 완전한 전수에서 빠진 회차에 삭제 표지를 쌓는다. 적재 레인은 돌고, 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "description": "온비드에 올라온 부동산 공매 물건마다 이름·주소·감정가·최저 입찰가·입찰 기간과 그 필지다. 온비드에서 날마다 받는다. 바뀐 물건만 덧붙이고, 목록에서 빠진 물건은 빠졌다고 적는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -44,7 +44,7 @@
       "id": "silver-onbid-real-estate-item-photo",
       "type": "silver_table",
       "title": "온비드 물건 사진",
-      "description": "물건 상세에서 받은 사진·감정평가서 첨부를 내용해시(sha256)로 색인해, 어느 회차(물건관리번호·공매조건번호)가 어떤 미디어 해시를 갖는지 쌓는다. 미디어 블롭은 content-addressed 저장소에 한 번만 쓴다. 적재 레인은 돌고, 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "description": "온비드 공매 물건마다 올라온 사진과 감정평가서 파일이다. 같은 파일은 한 번만 둔다. 온비드에서 날마다 받고, 새 파일이 있으면 늘어난다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -57,7 +57,7 @@
       "id": "silver-onbid-item-bid-result",
       "type": "silver_table",
       "title": "온비드 물건 입찰결과",
-      "description": "목록에서 빠진(입찰이 끝난) 회차마다 한 번 묻는 입찰결과(낙찰금액·유효 입찰자 수·개찰일시)를 쌓는다. 적재 레인은 돌고, 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "description": "입찰이 끝난 온비드 물건마다 낙찰 금액·유효한 입찰자 수·개찰 일시다. 온비드에서 입찰이 끝난 뒤 한 번 받는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -70,7 +70,7 @@
       "id": "silver-onbid-announcement",
       "type": "silver_table",
       "title": "온비드 공고",
-      "description": "공고목록(15157216)의 공고 회차(온비드공고번호·공매번호)마다 내용이 바뀐 행을 쌓는다. 공고명·기관·담당부점·공고일·개찰일시. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "description": "온비드 공매 공고마다 이름·기관·담당 부서·공고일·개찰 일시다. 온비드에서 날마다 받고, 바뀐 공고만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -83,7 +83,7 @@
       "id": "silver-onbid-announcement-bid-result",
       "type": "silver_table",
       "title": "온비드 공고 입찰결과",
-      "description": "공고 입찰결과목록(15157222)의 공고 회차마다 집행상태(개찰준비중·개찰중·개찰완료)가 바뀐 행을 쌓는다. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "description": "온비드 공매 공고마다 개찰이 어디까지 갔는지(준비 중·개찰 중·완료)다. 온비드에서 날마다 받고, 상태가 바뀐 공고만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -96,7 +96,7 @@
       "id": "silver-onbid-announcement-detail",
       "type": "silver_table",
       "title": "온비드 공고상세",
-      "description": "공고상세(15157218)를 공고관리번호·공매번호마다 내용이 바뀌면 쌓는다: 공고문 전문·첨부파일(내용해시)·참가자격·참가수수료·취소사유. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "description": "온비드 공매 공고마다 공고문 전체·붙은 파일·참가 자격·참가 수수료·취소 사유다. 온비드에서 날마다 받고, 바뀐 공고만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -109,7 +109,7 @@
       "id": "silver-onbid-real-estate-item-detail",
       "type": "silver_table",
       "title": "온비드 물건상세",
-      "description": "물건상세(15157247)를 물건마다 내용이 바뀌면 쌓는다: 부대조건·유의사항·공매재산명세서·임대차·점유·등기 주요정보·배분요구·면적·정정내역·감정평가 목록. 사람의 이름은 원천이 적은 그대로다. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "description": "온비드 공매 물건마다 부대조건·유의사항·공매재산명세서·임대차·점유·등기 주요 정보·면적·감정평가다. 사람 이름은 온비드가 적은 그대로다. 온비드에서 날마다 받고, 바뀐 물건만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -122,7 +122,7 @@
       "id": "silver-onbid-item-bid-info",
       "type": "silver_table",
       "title": "온비드 물건 입찰정보",
-      "description": "물건상세 입찰정보(15157251)를 물건마다 내용이 바뀌면 쌓는다: 입찰보증금·잔대금·입찰성립기준·제한경쟁 자격·제출서류·평가방식·이전 회차 결과·회차별 일정. 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다.",
+      "description": "온비드 공매 물건마다 입찰보증금·잔대금·참가 자격·제출 서류·평가 방식·지난 회차 결과·회차별 일정이다. 온비드에서 날마다 받고, 바뀐 물건만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -7,7 +7,7 @@
       "id": "silver-building-register-sub-parcel",
       "type": "silver_table",
       "title": "건축물대장 부속지번",
-      "description": "건물이 함께 선 다른 필지(부속지번)를 대장(관리건축물대장PK)마다 여러 행으로: 대장 대지의 PNU 와 부속 필지의 PNU(sub_pnu) 둘을 싣는다. 건물↔필지 다리다(place-identity). 원문 33칸 보존. 읽는 소비자(필지·건물 by-PNU 패널)는 다음 PR 이라 그때까지 섬으로 둔다.",
+      "description": "건물 하나가 여러 필지에 걸쳐 있을 때, 대장의 대표 필지와 함께 걸친 다른 필지를 짝지은 표다. 건축HUB 의 건축물대장 부속지번 파일에서 온다. 한 달에 한 번 건축HUB 가 새 파일을 내면 바뀐 줄만 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "규제 구역마다 그 상자가 닿는 z10 타일 아래에 한 줄씩 둔다. 타일 키로 파티션해 규제 구역 타일 넘김이 바뀐 구역이 닿는 타일만 읽는다. Silver 에 덧붙은 행만 읽어 유지하고, 구역이 타일을 떠나거나 사라지면 그 타일에 삭제 표시를 덧붙인다."
+  purpose: "규제 구역마다 지도의 어느 칸에 걸치는지 적어 두던 옛 표다. 지우지 않고 남겨 둘 뿐, 더는 바뀌지 않는다."
 team:
   name: "foundation-platform"
 servers:

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "물건상세의 목록내역(구분·구조·면적·지목·감정가·용도·법정동 코드·지번)을 물건마다 한 판으로, 바뀐 때만 쌓는다. 지분은 숫자만 싣고 지분 서술(이름)은 Bronze 에만 둔다."
+  purpose: "법원경매 물건에 든 땅과 건물마다 구분·구조·면적·지목·감정가·쓰임·지번이다. 지분은 숫자만 싣고 사람 이름은 싣지 않는다. 법원경매정보에서 날마다 받는다. 바뀐 물건만 다시 쌓는다."
 team:
   name: "foundation-platform"
 servers:

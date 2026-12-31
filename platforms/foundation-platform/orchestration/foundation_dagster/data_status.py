@@ -46,9 +46,9 @@ SCREENS = {"profile-gateway": "산업단지 화면", "tile-runtime-manifest": "�
 MATCHED = ("gold-place-link", "gold-place-id-bridge", "gold-lineage-review-queue", "silver-parcel-lineage",
            "silver-legal-dong-code-change", "silver-legal-dong-code-current", "silver-sigungu-crosswalk")
 MATCHING = "주소·지번 맞추기"
-PACK = " by-PNU 묶음 파일"
+PACK = " 문서 파일"
 # What the pipeline graph's titles add for its own readers (which table, file or program), no word of an owner's.
-GRAPH_WORDS = re.compile(r"\s*(by-PNU 묶음 파일|by-PNU 표|\((판을 쌓는 표|Meilisearch|데이터 API|패널용)\)|서빙본|스냅숏)")
+GRAPH_WORDS = re.compile(r"\s*(문서 파일|\(판을 쌓는 표\)|서빙본|스냅숏)")
 # One lane gathers a thing and another puts it on the screen: the name says which.
 DOES = {"run-by-pnu-bake": " 화면에 싣기", "run-gold-versions": " 모으기"}
 # The lanes that write no node of the graph, or whose nodes it names in its own words alone.

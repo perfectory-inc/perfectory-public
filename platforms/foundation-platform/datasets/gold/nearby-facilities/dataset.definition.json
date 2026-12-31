@@ -32,8 +32,8 @@
       "type": "serving_surface",
       "status": "implemented",
       "owner": "foundation-platform",
-      "title": "주변 시설 파일(데이터 API)",
-      "description": "공항·철도역·도시철도역·초중등학교·대학의 자리, 점마다의 상가 수, 시군구마다의 고속도로 출입시설을 모은 DuckDB 파일 하나. 필지마다 미리 적어 두지 않고, GET /v1/places/{place_id}/nearby 가 물을 때 필지의 점에서 셈한다.",
+      "title": "주변 시설 파일",
+      "description": "필지 주변에 무엇이 있는지 셈할 때 읽는 파일이다. 공항·철도역·도시철도역·초중등학교·대학의 자리, 곳마다의 상가 수, 시군구마다의 고속도로 출입시설이 들어 있다. 거리는 물을 때마다 필지의 점에서 셈한다. 그 시설 표들이 바뀌면 바뀐다.",
       "evidence_refs": [
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs",
         "platforms/foundation-platform/services/foundation-data-api/src/nearby.rs",

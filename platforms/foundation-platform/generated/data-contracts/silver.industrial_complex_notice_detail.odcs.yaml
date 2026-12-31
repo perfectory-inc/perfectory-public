@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "ILIS 고시 상세를 읽을 때마다(실패 포함) 고시 하나에 한 행을 쌓는다: 고시 번호·단지 코드·제목·고시일·종류·첨부 수."
+  purpose: "산업단지 고시를 하나 읽을 때마다 고시 번호·단지·제목·고시일·종류·붙은 파일 수를 적은 한 줄이다. 못 읽었을 때도 남긴다. 산업입지정보시스템에서 한 시간마다 새 고시가 있는지 보고, 새 고시가 나오면 늘어난다."
 team:
   name: "foundation-platform"
 servers:

@@ -24,7 +24,7 @@
       "id": "parcel-tiles",
       "type": "serving_surface",
       "title": "필지 지도 타일",
-      "description": "필지 경계 발행 및 runtime 매니페스트로 제공한다. 첫 통합 매니페스트 세대는 2 이상이다.",
+      "description": "지도에 필지 경계를 그리는 지도 조각이다. 「필지 서빙본」 표에서 만들고, 그 표가 바뀌면 바뀐 시도만 다시 만든다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [],

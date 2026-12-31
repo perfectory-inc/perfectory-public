@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "산업단지 경계 Silver 의 가장 새 판의 공식 경계에 지도 편집 원장의 적용되는 complex 편집을 모두 얹은 서빙본을 판을 쌓는 표로: 옛 gold.industrial_complex_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용이 바뀐 단지만 덧붙인다. 한 코드에 두 단지를 서빙하지 않는다(짓기의 막는 검사). 산업단지 타일 레인과 접기 레인이 이 표의 머리를 읽는다."
+  purpose: "지도에 그릴 산업단지 경계다. 브이월드의 가장 새 경계에 직원이 고친 것을 얹는다. 새 경계가 나오거나 직원이 고치면 내용이 바뀐 단지만 새 줄을 덧붙인다(가장 나중 줄이 지금 값이다)."
 team:
   name: "foundation-platform"
 servers:

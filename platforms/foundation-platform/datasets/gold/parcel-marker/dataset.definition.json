@@ -28,7 +28,7 @@
       "id": "gold-parcel-marker",
       "type": "gold_table",
       "title": "필지 마커 점(판을 쌓는 표)",
-      "description": "장소마다 지도에 표시를 세울 점(경도·위도) 한 줄. 열쇠는 장소 번호이고 pnu 는 그 장소의 지금 번호를 적은 이름표다. 점은 필지 안에 들어가는 가장 큰 원의 중심이라 굽거나 뚫린 필지에서도 늘 필지 안이다. 어느 경계로 계산했는지 경계의 지문(row_digest, gold.parcel_boundary 와 같은 값)을 함께 적고, 경계가 바뀐 필지만 다시 계산해 덧붙인다. 읽는 쪽은 도형을 읽지 않고 점만 읽는다.",
+      "description": "필지마다 지도에 표시를 세울 점(경도·위도) 한 줄이다. 필지 안에 들어가는 가장 큰 원의 가운데라, 굽거나 뚫린 필지에서도 늘 필지 안에 놓인다. 「필지 서빙본」의 경계에서 셈하고, 경계가 바뀐 필지만 다시 셈해 덧붙인다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [

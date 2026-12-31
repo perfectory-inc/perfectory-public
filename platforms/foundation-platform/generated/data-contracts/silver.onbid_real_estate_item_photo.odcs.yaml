@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "물건 상세에서 받은 사진·감정평가서 첨부를 내용해시(sha256)로 색인해, 어느 회차(물건관리번호·공매조건번호)가 어떤 미디어 해시를 갖는지 쌓는다. 미디어 블롭은 content-addressed 저장소에 한 번만 쓴다. 적재 레인은 돌고, 필지 공매 종류 표(gold.parcel_public_auction)가 읽는다."
+  purpose: "온비드 공매 물건마다 올라온 사진과 감정평가서 파일이다. 같은 파일은 한 번만 둔다. 온비드에서 날마다 받고, 새 파일이 있으면 늘어난다."
 team:
   name: "foundation-platform"
 servers:

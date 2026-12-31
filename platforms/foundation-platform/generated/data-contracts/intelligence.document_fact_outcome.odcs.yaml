@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "사실 판마다 문서 하나를 읽은 기록: 종류별 사실 수, 규칙이 못 닫은 쪽, 검산에서 버린 값, 모델 호출 수. 이 판으로 다시 읽지 않는 기록이다. 첫 run 전이라 아직 흐르지 않는다."
+  purpose: "산업단지 고시 하나에서 값을 뽑아 본 결과다: 종류마다 몇 개를 뽑았는지, 못 읽은 쪽, 검산이 맞지 않아 버린 값. 문서마다 한 번만 한다. 아직 첫 실행 전이라 쌓인 것이 없다."
 team:
   name: "intelligence-platform"
 servers:
