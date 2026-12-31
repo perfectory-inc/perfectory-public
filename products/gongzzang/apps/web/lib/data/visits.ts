@@ -9,7 +9,7 @@ import {
 } from "@perfectory/platform/member";
 import { saidKey, talkKey } from "@perfectory/ui/talk";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { TALKS_KEY } from "./talks";
+import { TALKS_KEY } from "./talks-key";
 
 /** 약속에 하는 일: 만나자고 하기, 좋다고 하기, 취소하거나 거절하기. */
 type Visiting =
