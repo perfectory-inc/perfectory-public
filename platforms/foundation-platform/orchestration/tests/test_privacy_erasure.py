@@ -120,10 +120,10 @@ class TheStores(unittest.TestCase):
 
     def test_the_photos_are_named_first_and_the_store_is_not_changed(self):
         def run(command, **_):
-            self.assertEqual(command[2:], ["--photos", "--keep", "listing_advertisement=183"])
+            self.assertEqual(command[2:], ["--photos", "--keep", "listing_advertisement=183", "m1"])
             return type("Done", (), {"returncode": 0, "stdout": '["media/listing-photo/sha256/a.jpg"]\n', "stderr": ""})
 
-        self.assertEqual(privacy.listing_photos("postgres://x", {"listing_advertisement": 183}, run=run),
+        self.assertEqual(privacy.listing_photos(["m1"], "postgres://x", {"listing_advertisement": 183}, run=run),
                          ["media/listing-photo/sha256/a.jpg"])
 
     def test_photos_are_deleted_in_batches_and_a_refusal_fails_the_run(self):
@@ -321,12 +321,12 @@ class OnlyTheRunMarksALeavingDone(unittest.TestCase):
 class DefinedWithTheMemberService(unittest.TestCase):
     def test_nothing_is_defined_while_the_member_service_does_not_run(self):
         platform = privacy.collect_lane.contract()  # its schedules placed, as the location reads it
-        platform["member_api"]["service"]["desired_count"] = 0
+        platform["member_api"]["service"]["scaling"]["min_tasks"] = 0
         self.assertEqual(len(list(privacy.definitions(platform).assets or [])), 0)
 
     def test_the_asset_and_its_sensor_once_it_runs(self):
         platform = privacy.collect_lane.contract()  # its schedules placed, as the location reads it
-        platform["member_api"]["service"]["desired_count"] = 1
+        platform["member_api"]["service"]["scaling"]["min_tasks"] = 1
         defs = privacy.definitions(platform)
         self.assertEqual([asset.key.path for asset in defs.assets], [["privacy", "erasure"]])
         [sensor], [job] = defs.sensors, defs.jobs
@@ -335,7 +335,7 @@ class DefinedWithTheMemberService(unittest.TestCase):
 
     def test_a_run_erases_holds_and_leaves_alone_as_the_ledger_says(self):
         platform = privacy.collect_lane.contract()
-        platform["member_api"]["service"]["desired_count"] = 1
+        platform["member_api"]["service"]["scaling"]["min_tasks"] = 1
         [erasure] = privacy.definitions(platform).assets
         answers = {"old": line("old", "1", contact_version=1), "asked": line("asked", "2", contact_version=1),
                    "young": {"member_id": "young", "waiting": True, "restored": True, "papers": 1},
@@ -351,6 +351,10 @@ class DefinedWithTheMemberService(unittest.TestCase):
                 asked["erase"] = (members, given)
                 return answers
 
+            def listing_photos(members, *_):
+                asked["photos"] = members
+                return []
+
             def erase_owners(members, *_):
                 asked["listings"] = members
                 return {"listings_closed": 2, "listings_expired": 0, "reports_expired": 0}
@@ -359,7 +363,7 @@ class DefinedWithTheMemberService(unittest.TestCase):
                 asked["zitadel"] = subjects
 
             with fake_boto3(), mock.patch.object(privacy.collect_lane, "database_url", lambda *_: "postgres://x"), mock.patch.multiple(
-                    privacy, listing_photos=lambda *_: [],
+                    privacy, listing_photos=listing_photos,
                     erase_members=erase_members, erase_owners=erase_owners, delete_users=delete_users,
                     delete_stale_markers=lambda *_: 0), mock.patch.object(dagster.DagsterLogManager, "info") as said:
                 sys.modules["boto3"].Session.return_value = session
@@ -376,8 +380,8 @@ class DefinedWithTheMemberService(unittest.TestCase):
         self.assertEqual(asked, {})
         done, asked, written = run(answers, order)
         self.assertEqual(asked, {"erase": (["asked", "back", "old", "young"], order),
-                                 "listings": ["asked", "old"], "zitadel": ["1", "2"]},
-                         "one who may come back, and one who did, keep their listings and their sign-in")
+                                 "photos": ["asked", "old"], "listings": ["asked", "old"], "zitadel": ["1", "2"]},
+                         "one who may come back, and one who did, keep their photos, listings and sign-in")
         self.assertEqual(written, [f"{LEDGER['results_prefix']}{member}.json" for member in ("asked", "old")])
         self.assertEqual({key: done[key] for key in ("due", "erased", "results_written", "failed", "members_waiting",
                                                      "members_returned", "restored", "papers_at_once")},

@@ -2,8 +2,8 @@
 // screen says them.
 import { formatDay, formatNumber, formatPnu } from "@perfectory/korean";
 
-import { ApiError } from "../api/client";
 import type { components } from "../api/foundation";
+import { noRight, refusal } from "./refusal";
 
 type S = components["schemas"];
 
@@ -199,13 +199,15 @@ export function subjectName(item: S["LineageReviewItem"], nameOf: (code: string)
   return item.kind === "parcel" ? nameOf(item.subject_code) : item.legal_dong?.name;
 }
 
-/** What a refused or failed call of the review means to staff. */
-export function lineageRefusal(error: Error): string {
-  if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
-  if (error.status === 403) return "이 일을 할 권한이 없습니다. 내가 한 결정은 내가 승인할 수 없습니다.";
-  if (error.status === 404) return "없는 항목입니다.";
-  if (error.status === 409)
-    return "적지 않았습니다. 그 사이에 근거가 바뀌었거나, 다른 직원이 맡았거나, 그 옛 번호가 다른 필지의 번호로 정해졌습니다.";
-  if (error.status < 500) return "받아들일 수 없는 결정입니다.";
-  return "처리하지 못했습니다. 잠시 뒤 다시 하세요.";
-}
+/** What a refused look at the review means to staff. */
+export const lineageUnread = (error: Error): string => refusal(error, { 403: noRight("필지 계보를 볼"), 404: "없는 항목입니다." });
+
+/** What a refused or failed act of the review means to staff. */
+export const lineageRefusal = (error: Error): string =>
+  refusal(error, {
+    403: "이 일을 할 권한이 없습니다. 내가 한 결정은 내가 승인할 수 없습니다.",
+    404: "없는 항목입니다.",
+    409: "적지 않았습니다. 그 사이에 근거가 바뀌었거나, 다른 직원이 맡았거나, 그 옛 번호가 다른 필지의 번호로 정해졌습니다.",
+    422: "받아들일 수 없는 결정입니다.",
+    "5xx": "처리하지 못했습니다. 잠시 뒤 다시 하세요.",
+  });

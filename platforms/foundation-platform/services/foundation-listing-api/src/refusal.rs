@@ -73,6 +73,8 @@ pub enum Reason {
     BadPhoto(&'static str, String),
     /// More photos than one member uploads in a day.
     TooManyPhotos(i64),
+    /// Photos that are neither the caller's uploads nor the listing's; their places in it, from 1.
+    PhotosNotReady(Vec<i64>),
     /// The owner's listing is not out.
     NotOut,
     /// A reviewer looks at it, or at a change of it, still.
@@ -263,6 +265,15 @@ impl Reason {
                     "photos_a_day",
                     format!("사진은 하루에 {most}장까지 올릴 수 있습니다.").into(),
                 )
+            }
+            Self::PhotosNotReady(places) => {
+                let places: Vec<String> = places.iter().map(i64::to_string).collect();
+                let places = places.join(", ");
+                return (
+                    S::UNPROCESSABLE_ENTITY,
+                    "photo_not_ready",
+                    format!("{places}번째 사진을 쓸 수 없습니다. 지우고 다시 올려 주세요.").into(),
+                );
             }
             Self::NotOut => (
                 S::CONFLICT,

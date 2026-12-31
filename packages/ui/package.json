@@ -12,6 +12,9 @@
     "./cls": "./cls.ts",
     "./news": "./news.ts",
     "./photo": "./photo.ts",
+    "./photo-src": "./photo-src.ts",
+    "./talk": "./talk.ts",
+    "./typing": "./typing.ts",
     "./styles.css": "./styles.css",
     "./stylelint": "./stylelint.config.mjs",
     "./jsx-runtime": "./jsx-runtime.ts",
@@ -31,12 +34,14 @@
     "react-aria-components": "1.23.0"
   },
   "peerDependencies": {
+    "@tanstack/react-query": "^5.102.8",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.12",
     "@lynx-js/css-defines": "0.0.18",
+    "@tanstack/react-query": "^5.102.8",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
     "@types/node": "^24.0.0",

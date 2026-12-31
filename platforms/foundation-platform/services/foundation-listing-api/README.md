@@ -29,6 +29,10 @@ last_reviewed: 2026-12-28
 - 영업정지·회원 정지·탈퇴는 매물에 아무것도 쓰지 않습니다. 읽을 때마다 회원 쪽 뷰에 묻기 때문에 풀리면 바로 다시 보입니다.
 - 거절하는 답은 모두 `code` 와 한국어 `detail` 을 싣습니다. 화면은 `detail` 을 그대로 보입니다(`src/refusal.rs`).
 
+## 사진은 줄인 크기로만 보인다
+
+올린 파일은 비공개이고, 화면에는 필지 앞문이 볼 때 줄여 낸 크기만 나갑니다(`jobs/platform.definition.json` 의 `parcel_media.marked`). 누구나 보는 매물의 사진은 표시 객체가 있는 동안 그대로 열리고, 나머지는 볼 수 있는 사람의 답에 실린 짧은 표로 열립니다. 파일 그대로의 주소는 직원이 매물을 확인할 때만 나갑니다(`src/photo.rs`).
+
 ## 매물이 있는 곳
 
 쓸 때 데이터 API 에 필지마다 `place_id` 를 한 번 묻습니다(`src/place.rs`). 답을 못 받으면 매물은 그대로 저장되고 뒤에서 다시 묻습니다. 장소를 짐작하지 않습니다.
@@ -43,7 +47,7 @@ last_reviewed: 2026-12-28
 
 | 명령 | 하는 일 | 부르는 곳 |
 |---|---|---|
-| `erase-owner` | 지워진 회원의 매물에서 그 사람을 뗀다. 조직의 매물은 조직에 넘기고 조직 없는 옛 매물은 닫는다. 보관이 끝난 매물과 신고를 지운다. | `orchestration/foundation_dagster/privacy.py` |
+| `erase-owner` | 지워진 회원의 매물에서 그 사람을 뗀다. 조직의 매물은 조직에 넘기고 조직 없는 옛 매물은 닫는다. 보관이 끝난 매물과 신고를 지운다. `--photos` 는 그때 함께 지울 사진의 키만 답한다. | `orchestration/foundation_dagster/privacy.py` |
 | `wind-up` | 폐업했거나 돌아올 사람이 없는 조직의 매물을 닫는다. | `orchestration/foundation_dagster/member_standing.py` |
 
 두 명령은 저마다 다른 DB 역할로 돌고, 그 역할은 닫거나 넘기는 판만 쓸 수 있습니다.

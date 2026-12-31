@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Button as Base, type ButtonProps as BaseProps } from "react-aria-components/Button";
 import { cls } from "../cls";
+import { Dots } from "./Dots";
 
 /** 누르면 하는 일. 없으면 타입이 막는다: 눌러도 아무 일이 없는 단추가 화면에 오르지 않는다. */
 export type Act =
@@ -53,10 +54,8 @@ export function Button({
         {children}
       </span>
       {loading ? (
-        <span className="button__dots" aria-hidden="true">
-          <span className={cls("button__dot", { "on-fill": fill })} />
-          <span className={cls("button__dot", { "on-fill": fill, at: "2" })} />
-          <span className={cls("button__dot", { "on-fill": fill, at: "3" })} />
+        <span className="button__dots">
+          <Dots onFill={fill} />
         </span>
       ) : null}
     </Base>

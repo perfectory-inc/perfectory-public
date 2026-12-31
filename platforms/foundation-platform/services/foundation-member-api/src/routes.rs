@@ -8,7 +8,7 @@ use axum::{extract::DefaultBodyLimit, extract::FromRef, Router};
 use serde_json::Value;
 use service_shell::{
     routes, Api, Behind, Identities, Limits, Member, MemberEvenSuspended, Members, Public, Service,
-    SignedIn, Staff, Standing, UtoipaMethodRouterExt as _,
+    SignedIn, Staff, Standing, UtoipaMethodRouterExt as _, WithPass,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -118,6 +118,7 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::http::start))
         .route(Member, routes!(conversation::http::say))
         .route(Member, routes!(conversation::http::unsay))
+        .route(Member, routes!(conversation::typing::mine))
         .route(Member, routes!(conversation::report::file))
         .route(Member, routes!(conversation::visit::mine))
         .route(Member, routes!(conversation::visit::agree))
@@ -138,7 +139,8 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route(Member, routes!(conversation::alias::change))
         .route(MemberEvenSuspended, routes!(conversation::saved::mine))
         .route(Member, routes!(conversation::saved::change))
-        .route(MemberEvenSuspended, routes!(live::mine))
+        .route(MemberEvenSuspended, routes!(live::pass::give))
+        .route(WithPass, routes!(live::pass::open))
 }
 
 /// `api` with the routes of a member's organizations; apart for the same reason.
@@ -176,6 +178,7 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route(doors.deals.clone(), routes!(live::staff))
         .route(doors.agents.clone(), routes!(conversation::staff::say))
         .route(doors.agents.clone(), routes!(conversation::staff::unsay))
+        .route(doors.agents.clone(), routes!(conversation::typing::staffs))
         .route(doors.agents.clone(), routes!(conversation::saved::staffs))
         .route(
             doors.agents.clone(),
@@ -301,6 +304,10 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             routes!(consent::terms_versions),
         )
         .route(
+            public("지난 약관도 누구나 본다"),
+            routes!(consent::terms_version),
+        )
+        .route(
             public("가입 화면이 회원이 되기 전에 읽는다"),
             routes!(consent::action_terms),
         )
@@ -314,6 +321,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.terms.clone(),
             routes!(consent::drafts, consent::new_draft),
         )
+        .route(staff_doors.terms.clone(), routes!(consent::one_draft))
         .route(staff_doors.terms.clone(), routes!(consent::revise))
         .route(staff_doors.terms, routes!(consent::decide))
         .route(staff_doors.lookup.clone(), routes!(staff::lookup))

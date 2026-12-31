@@ -11,20 +11,22 @@ import {
   MultilineTextField,
   Result,
   Select,
+  Skeleton,
   Stack,
   Table,
   Text,
   TextButton,
   TextField,
 } from "@perfectory/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, type ConsentTerms, type DawneerClient, type TermsDraft } from "../api/client";
-import { ConfirmAction } from "../components/ConfirmAction";
+import type { ConsentTerms, ConsentTermsRow, DawneerClient, TermsDraft, TermsDraftRow } from "../api/client";
+import { ActDialog, ConfirmAction } from "../components/ConfirmAction";
 import { useStaffNames } from "../lib/staffNames";
 import { asSent, changedLines, TERMS_KIND_LABEL, TERMS_STATUS_LABEL, type TermsStatus, termsStatuses } from "../lib/terms";
 import { Failed } from "../parts/Failed";
+import { noRight, refusal } from "../lib/refusal";
 
 type Kind = ConsentTerms["kind"];
 type Recipient = ConsentTerms["recipients"][number];
@@ -45,14 +47,29 @@ const EMPTY: ConsentTerms = {
 };
 const NOBODY: Recipient = { recipient_id: "", name: "", purpose: "", items: [], retention: "" };
 
-function refusal(error: Error): string {
-  if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
-  if (error.status === 403) return "약관을 다룰 권한이 없습니다.";
-  if (error.status === 404) return "없는 초안입니다.";
-  if (error.status === 409) return "그 사이에 초안이 바뀌었거나 이미 끝났습니다. 닫고 다시 확인하세요.";
-  if (error.status === 422) return "빠지거나 잘못 적은 것이 있습니다. 「확인 필요」로 남긴 곳이 있는지도 보세요.";
-  return "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
-}
+const termsRefusal = (error: Error) =>
+  refusal(error, {
+    403: noRight("약관을 다룰"),
+    404: "없는 초안입니다.",
+    409: "그 사이에 초안이 바뀌었거나 이미 끝났습니다. 닫고 다시 확인하세요.",
+    422: "빠지거나 잘못 적은 것이 있습니다. 「확인 필요」로 남긴 곳이 있는지도 보세요.",
+  });
+
+/** The wording of a published version, which never changes. */
+const versionText = (client: DawneerClient, id: string) =>
+  queryOptions({
+    queryKey: ["terms-version", id],
+    queryFn: () => client.termsVersion(id),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** The wording of a draft, read again once the list names a newer revision. */
+const draftText = (client: DawneerClient, { draft_id, revision }: Pick<TermsDraftRow, "draft_id" | "revision">) =>
+  queryOptions({
+    queryKey: ["terms-draft", draft_id, revision],
+    queryFn: () => client.termsDraft(draft_id),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
 
 function CardTitle({ children }: { children: string }) {
   return (
@@ -71,6 +88,9 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
   const queries = useQueryClient();
   // What the form writes: a new draft, or a revision of an open one.
   const [editing, setEditing] = useState<{ draftId: string | null; version: ConsentTerms } | null>(null);
+  // The draft whose approval is asked, with the wording it is asked over; kept while the dialog closes.
+  const [approving, setApproving] = useState<{ row: TermsDraftRow; draft: TermsDraft; before: ConsentTerms | undefined }>();
+  const [asking, setAsking] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
   const versions = useQuery({ queryKey: ["terms-versions"], queryFn: () => client.termsVersions() });
@@ -85,67 +105,98 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
     versions.data?.find((version) => version.kind === kind && statuses.get(version.terms_id) === "current");
   const staffName = useStaffNames(client, drafts.data?.flatMap((draft) => [draft.written_by, draft.decided_by]) ?? []);
   const who = (staff: string) => (staff === me ? "나" : staff === "import" ? "처음 옮긴 글" : staffName(staff));
-  const title = (key: string, version: ConsentTerms) => (
+  // Both need the wording, which the lists do not carry.
+  const read = useMutation({
+    mutationFn: async ({ row, to }: { row: TermsDraftRow; to: "revise" | "approve" }) => {
+      const current = to === "approve" ? inEffect(row.version.kind) : undefined;
+      const [draft, before] = await Promise.all([
+        queries.fetchQuery(draftText(client, row)),
+        current && queries.fetchQuery(versionText(client, current.terms_id)),
+      ]);
+      return { row, draft, before };
+    },
+    onMutate: () => setOutcome(null),
+    onSuccess: (got, { to }) => {
+      if (to === "revise") return setEditing({ draftId: got.draft.draft_id, version: got.draft.version });
+      setApproving(got);
+      setAsking(true);
+    },
+  });
+  const title = (key: string, version: ConsentTermsRow) => (
     <TextButton expanded={opened === key} onPress={() => setOpened(opened === key ? null : key)}>
       {version.title}
     </TextButton>
   );
-  const text = (key: string, version: ConsentTerms) => opened === key && <TermsText of={version} />;
 
-  const decide = async (draft: TermsDraft, decision: "approved" | "withdrawn") => {
+  const decide = async (draft: Pick<TermsDraft, "draft_id" | "revision"> & { version: ConsentTermsRow }, decision: "approved" | "withdrawn") => {
     await client.decideTermsDraft(draft.draft_id, { revision: draft.revision, decision });
     settled(`「${draft.version.title}」 초안을 ${decision === "approved" ? "승인했습니다." : "철회했습니다."}`);
   };
-  const decisions = (draft: TermsDraft) => {
-    const { version } = draft;
+  /** What a decision on `draft` is asked over. */
+  const over = ({ version, revision }: { version: ConsentTermsRow; revision: number }): [string, string][] => {
     const current = inEffect(version.kind);
-    const now: [string, string][] = [
-      ["초안", `${version.title} (${draft.revision}번째 고침)`],
+    return [
+      ["초안", `${version.title} (${revision}번째 고침)`],
       ["지금 쓰는 판", current ? `${current.title} (${formatDay(current.effective_from)}부터)` : "없음"],
     ];
-    const same = { size: "s", now, seen: `${draft.draft_id}/${draft.revision}`, refusal } as const;
+  };
+  const seen = ({ draft_id }: TermsDraftRow) =>
+    `${draft_id}/${drafts.data?.find((draft) => draft.draft_id === draft_id)?.revision}`;
+  const decisions = (draft: TermsDraftRow) => {
+    const reads = (to: "revise" | "approve") => ({
+      size: "s" as const,
+      color: "neutral" as const,
+      variant: "weak" as const,
+      loading: read.isPending && read.variables.to === to && read.variables.row.draft_id === draft.draft_id,
+      onPress: () => read.mutate({ row: draft, to }),
+    });
     return (
       <Stack row gap="8">
-        <Button
-          size="s"
-          color="neutral"
-          variant="weak"
-          onPress={() => {
-            setOutcome(null);
-            setEditing({ draftId: draft.draft_id, version });
-          }}
-        >
-          고치기
+        <Button {...reads("revise")}>고치기</Button>
+        <Button {...reads("approve")} disabled={!versions.data}>
+          승인
         </Button>
         <ConfirmAction
-          {...same}
-          label="승인"
-          title={`${TERMS_KIND_LABEL[version.kind]} 초안을 승인할까요?`}
-          effects={[
-            version.effective_from <= koreaToday()
-              ? "바로 시행됩니다."
-              : `${formatDay(version.effective_from)}에 시행됩니다. 그때까지는 지금 판을 씁니다.`,
-            version.major
-              ? `회원 ${draft.members === undefined ? "모두" : `${formatNumber(draft.members)}명`}에게 시행한 뒤 다음 로그인 때 다시 묻습니다.`
-              : "이미 동의한 회원에게는 다시 묻지 않습니다.",
-            ...(draft.deal_requests
-              ? [`시행되면 진행 중인 의뢰 ${formatNumber(draft.deal_requests)}건이 멈춥니다. 회원이 다시 동의하면 이어집니다.`]
-              : []),
-            "승인한 판은 고치거나 거둘 수 없습니다. 바꾸려면 새 초안을 씁니다.",
-            <Changes key="changes" before={current} after={version} />,
-          ]}
-          disabled={!versions.data}
-          onConfirm={() => decide(draft, "approved")}
-        />
-        <ConfirmAction
-          {...same}
+          size="s"
           label="철회"
-          title={`${TERMS_KIND_LABEL[version.kind]} 초안을 철회할까요?`}
+          title={`${TERMS_KIND_LABEL[draft.version.kind]} 초안을 철회할까요?`}
+          now={over(draft)}
           effects={["이 초안은 끝나고 되살릴 수 없습니다. 다시 하려면 새 초안을 씁니다.", "회원에게 보이는 판은 바뀌지 않습니다."]}
           danger
+          seen={seen(draft)}
+          refusal={termsRefusal}
           onConfirm={() => decide(draft, "withdrawn")}
         />
       </Stack>
+    );
+  };
+  const approval = ({ row, draft, before }: NonNullable<typeof approving>) => {
+    const { version } = draft;
+    return (
+      <ActDialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        title={`${TERMS_KIND_LABEL[version.kind]} 초안을 승인할까요?`}
+        confirm="승인"
+        now={over(draft)}
+        effects={[
+          version.effective_from <= koreaToday()
+            ? "바로 시행됩니다."
+            : `${formatDay(version.effective_from)}에 시행됩니다. 그때까지는 지금 판을 씁니다.`,
+          version.major
+            ? `회원 ${row.members === undefined ? "모두" : `${formatNumber(row.members)}명`}에게 시행한 뒤 다음 로그인 때 다시 묻습니다.`
+            : "이미 동의한 회원에게는 다시 묻지 않습니다.",
+          ...(row.deal_requests
+            ? [`시행되면 진행 중인 의뢰 ${formatNumber(row.deal_requests)}건이 멈춥니다. 회원이 다시 동의하면 이어집니다.`]
+            : []),
+          "승인한 판은 고치거나 거둘 수 없습니다. 바꾸려면 새 초안을 씁니다.",
+          <Changes key="changes" before={before} after={version} />,
+        ]}
+        seen={seen(row)}
+        refusal={termsRefusal}
+        // The revision whose wording is shown; the service refuses one that is no longer the latest.
+        onConfirm={() => decide(draft, "approved")}
+      />
     );
   };
 
@@ -164,6 +215,12 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
           {outcome}
         </Text>
       )}
+      {read.error && (
+        <Text as="p" role="alert" typography="body-small" color="danger">
+          {termsRefusal(read.error)}
+        </Text>
+      )}
+      {approving && approval(approving)}
       {editing && (
         <DraftForm
           key={editing.draftId}
@@ -193,7 +250,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
           )}
         </Stack>
         {drafts.isError ? (
-          <Failed title="초안을 불러오지 못했습니다" why={refusal(drafts.error)} query={drafts} />
+          <Failed title="초안을 불러오지 못했습니다" why={termsRefusal(drafts.error)} query={drafts} />
         ) : drafts.data?.length === 0 ? (
           <Result title="초안이 없습니다" />
         ) : (
@@ -201,7 +258,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
             label="초안"
             rows={drafts.data}
             rowKey={(draft) => draft.draft_id}
-            opened={(draft) => text(draft.draft_id, draft.version)}
+            opened={(draft) => opened === draft.draft_id && <DraftText client={client} draft={draft} />}
             columns={[
               { title: "제목", rowHeader: true, wide: true, cell: (draft) => title(draft.draft_id, draft.version) },
               { title: "종류", nowrap: true, cell: (draft) => TERMS_KIND_LABEL[draft.version.kind] },
@@ -227,7 +284,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
       <Card gap="16">
         <CardTitle>승인한 판</CardTitle>
         {versions.isError ? (
-          <Failed title="승인한 판을 불러오지 못했습니다" why={refusal(versions.error)} query={versions} />
+          <Failed title="승인한 판을 불러오지 못했습니다" why={termsRefusal(versions.error)} query={versions} />
         ) : versions.data?.length === 0 ? (
           <Result title="아직 승인한 판이 없습니다" />
         ) : (
@@ -235,7 +292,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
             label="승인한 판"
             rows={versions.data}
             rowKey={(version) => version.terms_id}
-            opened={(version) => text(version.terms_id, version)}
+            opened={(version) => opened === version.terms_id && <VersionText client={client} id={version.terms_id} />}
             columns={[
               { title: "제목", rowHeader: true, wide: true, cell: (version) => title(version.terms_id, version) },
               { title: "종류", nowrap: true, cell: (version) => TERMS_KIND_LABEL[version.kind] },
@@ -258,8 +315,26 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
   );
 }
 
+const DraftText = ({ client, draft }: { client: DawneerClient; draft: TermsDraftRow }) => {
+  const read = useQuery(draftText(client, draft));
+  return <TermsText of={read.data?.version} read={read} />;
+};
+
+const VersionText = ({ client, id }: { client: DawneerClient; id: string }) => {
+  const read = useQuery(versionText(client, id));
+  return <TermsText of={read.data} read={read} />;
+};
+
 /** A version as members read it. */
-function TermsText({ of: version }: { of: ConsentTerms }) {
+function TermsText({
+  of: version,
+  read,
+}: {
+  of: ConsentTerms | undefined;
+  read: { error: Error | null; refetch: () => unknown; isFetching: boolean };
+}) {
+  if (read.error) return <Failed title="글을 불러오지 못했습니다" why={termsRefusal(read.error)} query={read} />;
+  if (!version) return <Skeleton />;
   return (
     <Stack gap="16">
       <Text as="p" typography="body-small" lines>
@@ -372,7 +447,7 @@ function DraftForm({
         {thirdParty && <Recipients list={version.recipients} onChange={(recipients) => set({ recipients })} />}
         {save.error && (
           <Text as="p" role="alert" typography="body-small" color="danger">
-            {refusal(save.error)}
+            {termsRefusal(save.error)}
           </Text>
         )}
         <Stack row gap="8">

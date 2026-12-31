@@ -129,39 +129,4 @@
 .button__dots {
   position: absolute;
   display: inline-flex;
-  gap: 5px;
-}
-
-.button__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background-color: var(--fg-tertiary);
-  animation: button-dot var(--loop-dot) infinite;
-}
-
-.button__dot--on-fill {
-  background-color: var(--fg-inverse);
-}
-
-.button__dot--at-2 {
-  animation-delay: var(--loop-step);
-}
-
-.button__dot--at-3 {
-  animation-delay: calc(2 * var(--loop-step));
-}
-
-@keyframes button-dot {
-  0% {
-    opacity: 0.3;
-  }
-
-  40% {
-    opacity: 1;
-  }
-
-  80% {
-    opacity: 0.3;
-  }
 }

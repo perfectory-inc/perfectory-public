@@ -29,6 +29,7 @@ import {
   cardTitle,
   DIRECT_ONLY,
   dealRefusal,
+  dealUnread,
   dealStatus,
   END_REASON,
   HANDLED_BY,
@@ -64,7 +65,7 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
   ]);
   if (read.data === undefined)
     return read.isError ? (
-      <Failed title="의뢰를 불러오지 못했습니다" why={dealRefusal(read.error)} query={read} />
+      <Failed title="의뢰를 불러오지 못했습니다" why={dealUnread(read.error)} query={read} />
     ) : (
       <Result title="불러오는 중입니다" />
     );
@@ -249,7 +250,7 @@ function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient
                   <ConfirmAction
                     size="s"
                     label="거두기"
-                    title="보낸 매물을 거둡니까?"
+                    title="보낸 매물을 거둘까요?"
                     now={[["매물", card ? cardTitle(card) : NOT_SHOWN]]}
                     effects={["매수자는 이 매물을 더 볼 수 없습니다.", "다시 보낼 수 있습니다."]}
                     seen={deal.version}
@@ -316,7 +317,7 @@ function Seller({
             size="s"
             label="매도자에게 채팅하기"
             confirm="보내기"
-            title="매도자에게 글을 보냅니까?"
+            title="매도자에게 글을 보낼까요?"
             effects={[
               "매도자에게 중개법인의 이름으로 글이 갑니다.",
               "이미 나누던 대화가 있으면 거기에 이어집니다.",
@@ -419,7 +420,7 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
             <ConfirmAction
               main={!deal.assigned_to}
               label={deal.assigned_to ? "넘겨받기" : "내가 맡기"}
-              title={deal.assigned_to ? "이 의뢰를 넘겨받습니까?" : "이 의뢰를 맡습니까?"}
+              title={deal.assigned_to ? "이 의뢰를 넘겨받을까요?" : "이 의뢰를 맡을까요?"}
               now={[
                 ["의뢰", `${SIDE[deal.side]} ${deal.number}`],
                 ["지금 맡은 사람", who],

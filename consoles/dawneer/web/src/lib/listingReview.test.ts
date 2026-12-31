@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError, type Listing, type ListingState } from "../api/client";
-import {
-  descriptionText,
-  leftOutText,
-  listingRefusal,
-  listingStatus,
-  listingTitle,
-  offeredText,
-  whereText,
-} from "./listingReview";
+import { leftOutText, listingRefusal, listingStatus, listingTitle, offeredText, whereText } from "./listingReview";
 
 const state = { publication: "unpublished", revision: "none", closed_reason: null, hidden: null };
 const parcel = (pnu: string) => ({ pnu, place_id: null, place_unresolved_reason: null });
@@ -45,8 +37,9 @@ describe("listing review labels", () => {
     expect(text({ scope: "all", deal_type: "lease" })).toBe("건물 전부");
     expect(text({ scope: null })).toBe("답 없음");
     expect(text({ scope: null, category: "land" })).toBe("토지");
-    expect(leftOutText({ pnu: "9999930100100120003", area_m2: 1000.5 })).toBe("9999930100 12-3 · 1,000.5㎡");
-    expect(leftOutText({ pnu: "9999930100100120003", area_m2: null })).toBe("9999930100 12-3 · 면적 모름");
+    expect(leftOutText({ place_id: "p", pnu: "9999930100100120003", area_m2: 1000.5 })).toBe("9999930100 12-3 · 1,000.5㎡");
+    expect(leftOutText({ place_id: "p", pnu: "9999930100100120003", area_m2: null })).toBe("9999930100 12-3 · 면적 모름");
+    expect(leftOutText({ place_id: "p", pnu: null, area_m2: null })).toContain("불러오지 못했습니다");
   });
 
   it("states the price the deal asks", () => {
@@ -56,18 +49,6 @@ describe("listing review labels", () => {
     expect(
       listingTitle({ deal_type: "lease", deposit_krw: 10000000, monthly_rent_krw: 500000 } as unknown as Listing),
     ).toBe("매물 · 임대 보증금 1,000만원 / 월세 500,000원");
-  });
-
-  it("reads a description's blocks as lines", () => {
-    const doc = {
-      type: "doc",
-      content: [
-        { type: "paragraph", content: [{ text: "첫 " }, { text: "줄" }] },
-        { type: "paragraph", content: [{ text: "둘째 줄" }] },
-      ],
-    };
-    expect(descriptionText(doc)).toBe("첫 줄\n둘째 줄");
-    expect(descriptionText(undefined)).toBe("");
   });
 
   it("passes on what the service said, and says so when it did not answer", () => {

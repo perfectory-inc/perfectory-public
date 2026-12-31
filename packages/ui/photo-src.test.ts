@@ -45,9 +45,11 @@ describe("a media store names a file and its display sizes one way", () => {
       [400, 960, 1920].map((width) => `${sized(width)} ${width}w`).join(", "),
     );
     expect(mediaFileSrc(store, photo)).toBe(sized(1920));
-    // Its owner reads the file by the store's signed address.
-    expect(mediaFileSrc({ file: () => "https://signed.example/photo" }, photo)).toBe(
-      "https://signed.example/photo",
-    );
+    // One not everyone sees has the pass before its key, at every size.
+    const opened = { ...photo, pass: `4102444800.${"b".repeat(64)}` };
+    const passed = (width: number) => sized(width).replace("none/", `none/${opened.pass}/`);
+    expect(photoSrc(store, opened)).toBe(passed(400));
+    expect(photoSrcSet(store, opened, "webp")).toContain(`${passed(960)} 960w`);
+    expect(mediaFileSrc(store, opened)).toBe(passed(1920));
   });
 });

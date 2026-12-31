@@ -1,13 +1,6 @@
 // @vitest-environment node
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-import { z } from "zod";
-import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/facts/buildings/unit-price";
-import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
-import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
-import { PNU_PATTERN } from "@/lib/identity/patterns";
-import { MAP_EDIT_OVERLAY_UNITS, mapEditOverlayUrl } from "@/lib/map/map-edit-overlay";
 import {
   displayWidths,
   mediaFileSrc,
@@ -15,7 +8,14 @@ import {
   photoSrcSet,
   SIZED_ROOT,
   storedPhoto,
-} from "@/lib/media/photo-src";
+} from "@perfectory/ui/photo-src";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/facts/buildings/unit-price";
+import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
+import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
+import { PNU_PATTERN } from "@/lib/identity/patterns";
+import { MAP_EDIT_OVERLAY_UNITS, mapEditOverlayUrl } from "@/lib/map/map-edit-overlay";
 import { env } from "@/lib/public-env";
 import { EdgeBuildingPageSchema, EdgeBuildingProfileSchema } from "./building-edge";
 import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
@@ -209,13 +209,19 @@ describe("the web reads what the foundation publishes", () => {
     expect(`${SIZED_ROOT["listing-photo"]}/`).toBe(marked.sized_prefix);
     const store = { base: "https://catalog.example", prefix: "media" };
     const sha = "a".repeat(64);
-    const photo = storedPhoto(`media/${marked.folder}/sha256/${sha}.jpg`);
-    if (photo === null) throw new Error("a listing photo's key is a stored photo");
     const allowed = allowedPhotoPrefixes(connections.parcel_media.display);
-    const sizes = (photoSrcSet(store, photo, "webp") ?? "").split(", ");
-    for (const item of [...sizes, mediaFileSrc(store, photo)]) {
-      const path = new URL(item.split(" ")[0] ?? "").pathname;
-      expect(allowed.some((prefix) => path === `${prefix}${sha}.jpg`)).toBe(true);
+    // Its pass, where it has one, stands between the size and the photo.
+    for (const pass of [undefined, `4102444800.${"b".repeat(64)}`]) {
+      const photo = storedPhoto(`media/${marked.folder}/sha256/${sha}.jpg`, pass);
+      if (photo === null) throw new Error("a listing photo's key is a stored photo");
+      const sizes = (photoSrcSet(store, photo, "webp") ?? "").split(", ");
+      for (const item of [...sizes, mediaFileSrc(store, photo)]) {
+        const path = new URL(item.split(" ")[0] ?? "").pathname.replace(
+          `/${pass}/media/`,
+          "/media/",
+        );
+        expect(allowed.some((prefix) => path === `${prefix}${sha}.jpg`)).toBe(true);
+      }
     }
   });
 

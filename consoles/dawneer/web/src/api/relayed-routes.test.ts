@@ -10,12 +10,14 @@ const SESSION: SessionInfo = {
 	roles: [],
 	csrf: "csrf-value",
 	gongzzang: "https://site.example.test",
+	photos: "https://api.example.test",
 	ends_in_seconds: 1800,
 };
 const ID = "00000000-0000-5000-8000-000000000001";
 const ACCOUNT = "123456789012345678";
 const LANE = "admin_boundary_release";
 const MAIL = "abc123";
+const TERMS = "terms-2999-01";
 
 type Route = { method: string; api: string; path: string };
 const key = (r: Route) => `${r.method} ${r.api} ${r.path}`;
@@ -29,12 +31,12 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	dryRun: (c) => c.dryRun(ID, {} as never),
 	dataStatus: (client) => client.dataStatus(),
 	decide: (c) => c.decide(ID, {} as never, "key"),
-	listComplexes: (c) => c.listComplexes({}),
+	complexes: (c) => c.complexes(),
 	catalogEntity: (c) => c.catalogEntity("urn:li:dataset:synthetic"),
 	lanes: (c) => c.lanes(),
 	runLaneNow: (c) => c.runLaneNow(LANE, {} as never),
 	pipelineGraph: (c) => c.pipelineGraph(),
-	getComplex: (c) => c.getComplex(ID),
+	complexProfile: (c) => c.complexProfile(`serving/industrial_complex/profile/${ID}.json`),
 	rule: (c) => c.rule(ID, {} as never),
 	auditEvents: (c) => c.auditEvents(new URLSearchParams()),
 	auditImportStatus: (c) => c.auditImportStatus(),
@@ -44,7 +46,9 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	staffListingCase: (c) => c.staffListingCase(ID),
 	decideListingCase: (c) => c.decideListingCase(ID, {} as never),
 	termsVersions: (c) => c.termsVersions(),
+	termsVersion: (c) => c.termsVersion(TERMS),
 	termsDrafts: (c) => c.termsDrafts(),
+	termsDraft: (c) => c.termsDraft(ID),
 	newTermsDraft: (c) => c.newTermsDraft({} as never),
 	reviseTermsDraft: (c) => c.reviseTermsDraft(ID, {} as never),
 	decideTermsDraft: (c) => c.decideTermsDraft(ID, {} as never),
@@ -66,7 +70,6 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	staffAskRepresentatives: (c) => c.staffAskRepresentatives(ID),
 	staffDecideClaim: (c) => c.staffDecideClaim(ID, {} as never),
 	staffInquiries: (c) => c.staffInquiries(),
-	parcelOfPlace: (c) => c.parcelOfPlace(ID),
 	staffInquiry: (c) => c.staffInquiry(MAIL),
 	deals: (c) => c.deals({}),
 	dealAssignees: (c) => c.dealAssignees(),
@@ -90,20 +93,20 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	savedReplies: (c) => c.savedReplies(),
 	changeSavedReplies: (c) => c.changeSavedReplies([]),
 	readConversation: (c) => c.readConversation(ID, 1),
+	sayTyping: (c) => c.sayTyping(ID),
 	takeBackMessage: (c) => c.takeBackMessage(ID, 1),
 	proposeVisit: (c) => c.proposeVisit(ID, { starts_at: "", place: "x" }),
 	answerVisit: async (c) => {
 		await c.answerVisit(ID, 1, "agree");
 		await c.answerVisit(ID, 1, "cancel");
 	},
-	conversationNews: (c) => c.conversationNews(),
+	conversationNews: (c) => c.conversationNews("", new AbortController().signal),
 	conversationPhoto: (c) => c.conversationPhoto(ID, ID, "small"),
 	talkReports: (c) => c.talkReports(),
 	talkReport: (c) => c.talkReport(ID),
 	talkReportPhoto: (c) => c.talkReportPhoto(ID, ID, "small"),
 	decideTalkReport: (c) => c.decideTalkReport(ID, "acted"),
 	regions: (c) => c.regions(["9999900000"]),
-	mayDo: (c) => c.mayDo("foundation.lineage", "review"),
 	staffNames: (c) => c.staffNames([ACCOUNT]),
 	staffAccounts: (c) => c.staffAccounts(),
 	inviteStaff: (c) =>
@@ -128,6 +131,7 @@ describe("relayed routes", () => {
 					.replace(ACCOUNT, "{account}")
 					.replace(LANE, "{lane}")
 					.replace(MAIL, "{mail}")
+					.replace(TERMS, "{terms}")
 					.replace(/\/1(?=\/|$)/, "/{number}"),
 			});
 			return new Response("{}", {

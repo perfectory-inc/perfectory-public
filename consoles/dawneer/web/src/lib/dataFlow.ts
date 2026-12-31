@@ -5,7 +5,7 @@ import { orderBy, uniq } from "es-toolkit";
 import type { AwsLane, PipelineGraph } from "../api/client";
 
 /** The steps data goes through, first to last. */
-export const STAGES = ["자료 받기", "정리하기", "합치기", "굽기", "서비스"] as const;
+export const STAGES = ["자료 받기", "정리하기", "합치기", "파일 만들기", "서비스"] as const;
 export type Stage = (typeof STAGES)[number];
 
 type RegistryNode = PipelineGraph["nodes"][number];
@@ -33,8 +33,8 @@ const TABLES: Record<string, { stage: Stage; kind: string }> = {
   gold_table: { stage: "합치기", kind: "합친 표" },
 };
 const SURFACES: Record<string, { stage: Stage; kind: string }> = {
-  tiles: { stage: "굽기", kind: "지도 타일" },
-  r2_baked_documents: { stage: "굽기", kind: "구운 파일" },
+  tiles: { stage: "파일 만들기", kind: "지도 타일" },
+  r2_baked_documents: { stage: "파일 만들기", kind: "미리 만든 파일" },
   scheduler: { stage: "자료 받기", kind: "때맞춰 확인" },
   gateway: { stage: "서비스", kind: "들어오는 입구" },
   api: { stage: "서비스", kind: "들어오는 입구" },
@@ -65,7 +65,7 @@ export function madeBy(node: RegistryNode, lanes: readonly string[]): string {
   if (lanes.length > 0) return "자동 작업";
   const said = STATUS[node.status ?? ""];
   if (said) return said;
-  return node.type !== undefined && (node.type in TABLES || placeOf(node).stage === "굽기") ? "자동 작업 없음" : "해당 없음";
+  return node.type !== undefined && (node.type in TABLES || placeOf(node).stage === "파일 만들기") ? "자동 작업 없음" : "해당 없음";
 }
 
 /** Every dataset of the pipeline graph, in the order data goes through the steps and then by name. */

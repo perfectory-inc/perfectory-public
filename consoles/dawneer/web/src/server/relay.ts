@@ -12,13 +12,18 @@ const IDS: Record<string, string> = {
   mail: "[A-Za-z0-9-]{1,128}",
   // A message's place in its conversation.
   number: "[0-9]{1,10}",
+  // A terms version's, as the member contract's `terms_id` is written.
+  terms: "[a-z0-9][a-z0-9-]{0,62}",
 };
 
 const ROUTES = relayed.routes.map(({ method, api, path }) => ({
   method,
   api,
-  pattern: new RegExp(`^${path.replace(/\{(\w+)\}/g, (_, id: string) => IDS[id] ?? "(?!)")}$`),
+  pattern: new RegExp(`^${path.replaceAll(".", "\\.").replace(/\{(\w+)\}/g, (_, id: string) => IDS[id] ?? "(?!)")}$`),
 }));
+
+/** The API whose answers are everyone's. */
+export const OPEN = "documents";
 
 /** Where each API is, by the name the screens call it. */
 const bases = () => {
@@ -28,6 +33,8 @@ const bases = () => {
     ["data-catalog", `${foundation}/data-catalog/v1`],
     ["listing", `${edge}/v1`],
     ["member", `${edge}/v1`],
+    // What everyone may read: published documents, asked for without the staff member's token.
+    [OPEN, `${edge}/v1`],
     ["identity", `${identity}/identity/v1`],
   ]);
 };

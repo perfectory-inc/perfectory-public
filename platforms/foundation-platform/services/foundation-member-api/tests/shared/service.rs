@@ -27,7 +27,7 @@ use foundation_member_api::{
     erasure::{ErasureLedger, Record, Step},
     identity::VerifiedPerson,
     link::{Logins, ZitadelLogins},
-    live::Bell,
+    live::{pass::StoredPasses, Bell},
     nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
     roster::PgRealEstateBrokerRoster,
     router, schema,
@@ -146,6 +146,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
         member_tokens: Some(Arc::new(verifier(MEMBERS)?)),
         staff_tokens: Some(Arc::new(verifier(STAFF)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
+        passes: Some(Arc::new(StoredPasses(pool.clone()))),
         services: [
             (GONGZZANG, GONGZZANG_SECRET.to_owned()),
             (LISTING, LISTING_SECRET.to_owned()),
@@ -387,6 +388,14 @@ pub struct Screen {
 }
 
 impl Screen {
+    /// The member who holds `token` opens their news with a pass, `back` the query of one who heard before.
+    pub async fn of(rig: &Rig, token: &str, back: &str) -> TestResult<Self> {
+        let (status, given) = rig.post(token, "/v1/me/stream-passes", json!({})).await?;
+        assert_eq!(status, 200, "{given}");
+        let pass = given["pass"].as_str().ok_or("no pass")?;
+        Self::open(&rig.app, pass, &format!("/v1/stream{back}")).await
+    }
+
     /// `token`'s holder opens the stream at `path`.
     pub async fn open(app: &Router, token: &str, path: &str) -> TestResult<Self> {
         let request = Request::get(path)
@@ -408,11 +417,13 @@ impl Screen {
             Ok(None) => Err("the stream ended".into()),
             Ok(Some(event)) => {
                 let event = String::from_utf8(event?.to_vec())?;
-                // The last one, that it is over, has none.
+                // That it is over, or that the other side writes, has none.
                 let (event, id) = event
                     .split_once("id: ")
                     .unwrap_or_else(|| (event.trim_end(), ""));
-                id.trim().clone_into(&mut self.heard_to);
+                if !id.is_empty() {
+                    id.trim().clone_into(&mut self.heard_to);
+                }
                 Ok(Some(event.to_owned()))
             }
         }
@@ -422,6 +433,14 @@ impl Screen {
     pub async fn hears(&mut self, event: &str, data: &Value) -> TestResult {
         let rung = self.rung(Duration::from_secs(10)).await?;
         assert_eq!(rung, Some(format!("event: {event}\ndata: {data}\n")));
+        Ok(())
+    }
+
+    /// That the other side writes in `conversation` rings it next.
+    pub async fn typed(&mut self, conversation: &str) -> TestResult {
+        let rung = self.rung(Duration::from_secs(10)).await?;
+        let typing = json!({ "conversation_id": conversation });
+        assert_eq!(rung, Some(format!("event: typing\ndata: {typing}")));
         Ok(())
     }
 

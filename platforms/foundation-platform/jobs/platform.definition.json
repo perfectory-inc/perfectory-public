@@ -142,11 +142,12 @@
         "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
         "path_pattern": "media/(?:display/sha256/[0-9a-f]{64}\\.(?:jpg|png|gif|webp|avif|pdf|hwp|hwpx)|document/sha256/[0-9a-f]{64}\\.pdf)",
         "cache_control": "public, max-age=31536000, immutable",
-        "$marked": "고객 매물 사진(naming media.listing_photo)은 게시된 매물이 이름하는 동안만, 줄인 크기로만 공개 서빙한다. 주소는 `/<sized_prefix><옵션>/<사진 키>`(옵션은 display 와 같은 글)이고, 게이트웨이가 저장된 사진을 볼 때 줄여 낸다. 저장된 파일 자체는 바깥에 내지 않는다. 매물 서비스가 게시된 판의 사진마다 빈 표시 객체(marker_prefix + 같은 파일 이름, naming media.listing_photo_public)를 두고, 어떤 공개 판도 그 사진을 이름하지 않게 되면(닫음·고침·지우기) 표시를 지운다. 게이트웨이는 엣지 캐시에 없을 때만 표시를 확인한다(보는 횟수마다 R2 읽기가 늘지 않게). 표시나 사진을 지운 곳은 그 키를 사진 purge 큐(AWS 계약 listing_api.photo_purge)에 넣고, 매물 API 가 줄인 크기마다의 URL 을 존 캐시에서 바로 지운다. 그래서 엣지는 길게 두고(s-maxage), 브라우저는 매번 재검증하며(max-age=0, ETag), 앞문 CloudFront 는 이 경로를 캐시하지 않는다(지울 수 없는 캐시를 두지 않는다). 게시 전·비공개 사진은 매물 API 의 짧은 수명 서명 GET 으로만 본다.",
+        "$marked": "고객 매물 사진(naming media.listing_photo)은 게시된 매물이 이름하는 동안만, 줄인 크기로만 공개 서빙한다. 주소는 `/<sized_prefix><옵션>/<사진 키>`(옵션은 display 와 같은 글)이고, 게이트웨이가 저장된 사진을 볼 때 줄여 낸다. 저장된 파일 자체는 바깥에 내지 않는다. 매물 서비스가 게시된 판의 사진마다 빈 표시 객체(marker_prefix + 같은 파일 이름, naming media.listing_photo_public)를 두고, 어떤 공개 판도 그 사진을 이름하지 않게 되면(닫음·고침·지우기) 표시를 지운다. 게이트웨이는 엣지 캐시에 없을 때만 표시를 확인한다(보는 횟수마다 R2 읽기가 늘지 않게). 표시나 사진을 지운 곳은 그 키를 사진 purge 큐(AWS 계약 listing_api.photo_purge)에 넣고, 매물 API 가 줄인 크기마다의 URL 을 존 캐시에서 바로 지운다. 그래서 엣지는 길게 두고(s-maxage), 브라우저는 매번 재검증하며(max-age=0, ETag), 앞문 CloudFront 는 이 경로를 캐시하지 않는다(지울 수 없는 캐시를 두지 않는다). 게시 전이거나 비공개인 매물의 사진도 같은 길로, 줄인 크기로만 낸다. 그때는 표시 대신 표를 본다: 옵션과 사진 키 사이에 `<끝나는 때, 유닉스 초>.<서명>` 을 끼운 `/<sized_prefix><옵션>/<표>/<사진 키>` 이고, 서명은 `<끝나는 때>/<사진 키>` 의 HMAC-SHA256(소문자 hex), 열쇠는 pass_key 객체의 글이다. 매물 API 가 그 매물을 볼 수 있는 회원의 답에만 짧은 표를 싣고, 게이트웨이는 표로 낸 사진을 엣지에 남기지 않는다(private). pass_key 는 매물 API 가 없을 때 한 번 만드는 비공개 객체이고(naming media.listing_photo_pass_key), 그 둘만 읽는다. 바꾸려면 지우고 매물 API 를 다시 띄운다. 올린 파일 그대로는 직원의 답에 실리는 짧은 수명의 서명 GET 으로만 본다.",
         "marked": {
           "path_pattern": "media/listing-photo/sha256/[0-9a-f]{64}\\.(?:jpg|png|webp)",
           "folder": "listing-photo",
           "marker_prefix": "media/listing-photo/public/",
+          "pass_key": "media/listing-photo/pass-key",
           "sized_prefix": "media/sized/",
           "cache_control": "public, max-age=0, s-maxage=31536000"
         },
@@ -872,9 +873,10 @@
             "rendition": "media/rendition/ladder={ladder}/{sha256}/{width}.{format}",
             "listing_photo": "media/listing-photo/sha256/{sha256}.{extension}",
             "listing_photo_upload": "media/listing-photo/pending/{upload_id}",
-            "listing_photo_public": "media/listing-photo/public/{sha256}.{extension}"
+            "listing_photo_public": "media/listing-photo/public/{sha256}.{extension}",
+            "listing_photo_pass_key": "media/listing-photo/pass-key"
           },
-          "reason": "one content-addressed store for every source; served by the parcel edge except received/ and listing-photo/. listing-photo/ is the customers' own listing photos (coordinator 2026-12-20, item 12), private: a customer's upload is put at listing_photo_upload (a presigned PUT that signs its sha256), the platform listing service at its confirm copies it to listing_photo, the key of its bytes, and deletes nothing; the bucket's lifecycle rule expires listing_photo_upload after a day, and only the erasure run deletes a listing_photo. listing_photo_public is an empty marker beside a listing_photo that a published listing names: the listing service puts it at a publish and deletes it when no shown version names the photo any more (and the erasure run with the photos it deletes), and the parcel edge serves display sizes of a listing_photo, never the file itself, and only while its marker is there (r2-connections parcel_media.marked). The customer photo copy (aws-platform.contract.json customer_photos) keeps listing_photo on S3."
+          "reason": "one content-addressed store for every source; served by the parcel edge except received/ and listing-photo/. listing-photo/ is the customers' own listing photos (coordinator 2026-12-20, item 12), private: a customer's upload is put at listing_photo_upload (a presigned PUT that signs its sha256), the platform listing service at its confirm copies it to listing_photo, the key of its bytes, and deletes nothing; the bucket's lifecycle rule expires listing_photo_upload after a day, and only the erasure run deletes a listing_photo. listing_photo_public is an empty marker beside a listing_photo that a published listing names: the listing service puts it at a publish and deletes it when no shown version names the photo any more (and the erasure run with the photos it deletes), and the parcel edge serves display sizes of a listing_photo, never the file itself, and only while its marker is there or to a short pass the listing service signs with listing_photo_pass_key, one private object it makes where there is none (r2-connections parcel_media.marked). The customer photo copy (aws-platform.contract.json customer_photos) keeps listing_photo on S3."
         },
         "serving": {
           "bucket": "foundation-platform-lakehouse-prod",

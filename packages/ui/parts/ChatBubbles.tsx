@@ -13,6 +13,7 @@ import {
 import { Button as Press } from "react-aria-components/Button";
 import { cls } from "../cls";
 import { Button } from "./Button";
+import { Dots } from "./Dots";
 import { IconButton } from "./IconButton";
 import { Menu, type MenuProps } from "./Menu";
 import { PhotoViewer } from "./PhotoViewer";
@@ -73,6 +74,8 @@ export type ChatBubblesProps = {
   none?: string;
   /** 찾아온 글의 번호. 그 글을 가운데에 보이고 옅은 바탕을 깐다. */
   found?: string | undefined;
+  /** 상대가 지금 글을 치고 있다. 낭독기는 칠 때마다 읽지 않고, 그 자리에 가면 읽는다. */
+  typing?: boolean;
 };
 
 const boxOf = (chat: RefObject<HTMLElement | null>) => chat.current?.closest(".scroll__box");
@@ -87,6 +90,7 @@ export function ChatBubbles({
   about,
   none,
   found,
+  typing,
 }: ChatBubblesProps) {
   const chat = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -214,6 +218,14 @@ export function ChatBubbles({
           />
         ))}
       </div>
+      {typing ? (
+        <div className="chat__typing">
+          <span className="chat__bubble">
+            <span className="visually-hidden">{who} 입력 중</span>
+            <Dots />
+          </span>
+        </div>
+      ) : null}
       {opened && shown ? (
         <PhotoViewer
           label={`${who} 대화의 사진`}

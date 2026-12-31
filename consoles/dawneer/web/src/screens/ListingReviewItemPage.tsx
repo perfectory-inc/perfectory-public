@@ -1,60 +1,34 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatTime } from "@perfectory/korean";
+import { descriptionText, formatTime } from "@perfectory/korean";
 import { Badge, Button, Card, Checkbox, Grid, InfoList, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, ListingCase, ListingDecision, OwnerAgreed, ToMend } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { documentRefusal } from "../lib/documents";
-import {
-  descriptionText,
-  leftOutText,
-  listingRefusal,
-  listingStatus,
-  listingTitle,
-  offeredText,
-  PLACE_UNRESOLVED_LABEL,
-  TO_MEND,
-  VISIBILITY,
-  whereText,
-} from "../lib/listingReview";
+import { leftOutText, listingRefusal, listingStatus, listingTitle, offeredText, PLACE_UNRESOLVED_LABEL, TO_MEND, VISIBILITY, whereText } from "../lib/listingReview";
 import { staffOnly, toldLister } from "../lib/listingReport";
 import { needsReason, ownersRead } from "../lib/ownership";
 import { Failed } from "../parts/Failed";
 import { DocumentCard } from "./DocumentCard";
+import { ListingPhotos } from "./ListingPhotos";
 import { ListingReports } from "./ListingReports";
 import { OwnersAgreed } from "./OwnersAgreed";
 import { Removals } from "./Removals";
 import { Removed } from "./Removed";
 
-/** The parcels under the buildings that the seller keeps, each by its number and area. */
-function LeftOut({ client, places }: { client: DawneerClient; places: readonly string[] }) {
-  const reads = useQueries({
-    queries: places.map((place) => ({
-      queryKey: ["place-parcel", place],
-      queryFn: () => client.parcelOfPlace(place),
-    })),
-  });
-  return (
-    <Stack as="ul" gap="4">
-      {places.map((place, at) => (
-        <li key={place}>
-          {reads[at]?.data ? (
-            leftOutText(reads[at].data)
-          ) : reads[at]?.isError ? (
-            <Text color="danger">지번을 불러오지 못했습니다.</Text>
-          ) : (
-            <Skeleton />
-          )}
-        </li>
-      ))}
-    </Stack>
-  );
-}
-
 /** One listing's newest version: what the seller wrote, and approve it or send it back exactly as it was seen. */
-export function ListingReviewItemPage({ client, listingId }: { client: DawneerClient; listingId: string }) {
+export function ListingReviewItemPage({
+  client,
+  listingId,
+  photos,
+}: {
+  client: DawneerClient;
+  listingId: string;
+  /** Where a listing's photos are shown from. */
+  photos: string;
+}) {
   const queries = useQueryClient();
   const view = useQuery({ queryKey: ["listing-case", listingId], queryFn: () => client.staffListingCase(listingId) });
   const [agreed, setAgreed] = useState<(OwnerAgreed | undefined)[]>();
@@ -96,7 +70,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
       </Stack>
     );
 
-  const { listing: seen, fingerprint, actions, reports } = view.data;
+  const { listing: seen, left_out, fingerprint, actions, reports } = view.data;
   if (!seen)
     return (
       <Stack as="section" gap="16">
@@ -152,9 +126,15 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
           <InfoList
             rows={[
               ["내놓는 것", offeredText(listing)],
-              listing.excluded_place_ids && [
+              left_out.length > 0 && [
                 "빼고 파는 땅",
-                <LeftOut key="left-out" client={client} places={listing.excluded_place_ids} />,
+                <Stack key="left-out" as="ul" gap="4">
+                  {left_out.map((parcel) => (
+                    <li key={parcel.place_id}>
+                      <Text color={parcel.pnu ? "primary" : "danger"}>{leftOutText(parcel)}</Text>
+                    </li>
+                  ))}
+                </Stack>,
               ],
               ["주소", whereText(seen)],
               unplaced && [
@@ -167,7 +147,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
               ["거래 방식", direct ? "직거래" : "중개"],
               ["사진", listing.photos?.length ? `${listing.photos.length}장` : ""],
               ["태그", listing.tags?.join(", ")],
-              ["설명", descriptionText(listing.description)],
+              ["설명", descriptionText(listing.description, "\n")],
             ]}
           />
         </Card>
@@ -315,6 +295,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
           <ListingReports title="이 매물의 신고" reports={reports} />
         </Stack>
       </Grid>
+      <ListingPhotos photos={seen.photos?.items ?? []} origin={photos} />
       {deeds.data?.map((document) => (
         <DocumentCard key={document.document_id} client={client} document={document} onAgain={() => deeds.mutate()} />
       ))}

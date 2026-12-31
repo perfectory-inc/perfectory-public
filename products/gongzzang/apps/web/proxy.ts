@@ -117,7 +117,7 @@ function rateLimited(req: NextRequest, type: string): NextResponse {
   }).toResponse() as unknown as NextResponse;
 }
 
-// A listing photo is put straight to the photo store (a presigned PUT) and its owner sees it there (a signed GET).
+// A listing photo is put straight to the photo store (a presigned PUT), and seen at the edge like every other photo.
 const PHOTO_STORE = "https://*.r2.cloudflarestorage.com";
 
 function buildCspHeader(nonce: string): string {
@@ -130,7 +130,7 @@ function buildCspHeader(nonce: string): string {
   // Production: SP6-iam-infra 가 strict allowlist 정리.
   const imgSrc = isDev
     ? "'self' data: blob: http: https:"
-    : `'self' data: blob: https://*.map.naver.com https://map.naver.com https://*.map.naver.net https://map.naver.net https://*.pstatic.net ${PHOTO_STORE} ${dataOrigins}`;
+    : `'self' data: blob: https://*.map.naver.com https://map.naver.com https://*.map.naver.net https://map.naver.net https://*.pstatic.net ${dataOrigins}`;
   const connectSrc = isDev
     ? `'self' ${env.ZITADEL_ISSUER} http: https: ${dataOrigins}`
     : `'self' ${env.ZITADEL_ISSUER} https://*.map.naver.com https://*.map.naver.net https://*.naver.com https://*.navercorp.com https://*.pstatic.net ${PHOTO_STORE} ${dataOrigins}`;

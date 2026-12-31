@@ -1,11 +1,12 @@
 // What the 대화 screens say about a conversation with a member.
 import { formatClock, formatDay, formatTime, koreaToday } from "@perfectory/korean";
 import type { ChatBubble, ChatPhoto } from "@perfectory/ui";
-import type { ReadyPhoto } from "@perfectory/ui/photo";
+import type { Line } from "@perfectory/ui/talk";
 
 import { ApiError, type Conversation, type ConversationMessage } from "../api/client";
 import { SIDE, sideOf } from "./deals";
 import { CATEGORY_LABEL } from "./listingReview";
+import { noRight, refusal } from "./refusal";
 
 /** A message that one being written answers. */
 export interface Quoted {
@@ -14,18 +15,9 @@ export interface Quoted {
   text: string;
 }
 
-/** A message of this screen that the server has not taken yet. `id` goes with every try, so it is written once. */
-export interface Outgoing {
-  id: string;
-  text: string;
-  /** The message it answers. */
-  quote?: Quoted | undefined;
-  photos: ReadyPhoto[];
-  at: string;
-  state: "sending" | "failed";
-  /** Why trying again would not help. */
-  why?: string | undefined;
-}
+/** What goes with a message besides its words and photos. */
+export type With = { quote?: Quoted | undefined };
+export type TalkLine = Line<ConversationMessage, With>;
 
 export const listingName = ({ address, category }: NonNullable<Conversation["listing"]>): string =>
   `${address ?? "주소 모름"} ${CATEGORY_LABEL[category as keyof typeof CATEGORY_LABEL] ?? "매물"}`;
@@ -100,12 +92,10 @@ export function saidAt(): (at: string) => Pick<ChatBubble, "when" | "day"> {
   };
 }
 
-/** The messages as they are shown, then those on their way. `wrote` is what this screen wrote as one: it keeps its place and the photos already here. */
+/** The messages as they are shown, those on their way too. */
 export function bubbles(
-  messages: ConversationMessage[],
+  lines: readonly TalkLine[],
   otherRead: number,
-  outgoing: Outgoing[],
-  wrote: (number: number) => Outgoing | undefined,
   photo: PhotoAt,
   { actsOf, cardOf, who }: {
     actsOf: (message: ConversationMessage) => NonNullable<ChatBubble["acts"]>;
@@ -114,32 +104,37 @@ export function bubbles(
   },
 ): ChatBubble[] {
   const at = saidAt();
-  const gone = new Set(messages.filter(({ unsent }) => unsent).map(({ number }) => number));
-  return [
-    ...messages.map((message) => {
-      const card = cardOf(message);
-      const own = wrote(message.number);
+  const now = new Date().toISOString();
+  const gone = new Set(lines.flatMap(({ said }) => (said?.unsent ? said.number : [])));
+  return lines.map(({ id, said, photos, ...saying }) => {
+    if (!said) {
+      const { text = "", quote, error } = saying;
       return {
-        id: own?.id ?? String(message.number),
-        text: card ? "" : saidText(message),
-        card,
-        quote: message.reply_to ? { who: message.reply_to.mine ? OURS : who, text: repliedText(message.reply_to) } : undefined,
-        photos: message.unsent ? [] : (own?.photos ?? photosOf(message.photos, photo)),
-        gone: message.unsent,
-        acts: actsOf(message),
-        mine: message.mine,
-        read: message.mine && message.number <= otherRead,
-        by: message.author ? authorText(message.author) : undefined,
-        ...at(message.sent_at),
+        id,
+        text,
+        photos: [...(photos ?? [])],
+        quote: quote && (gone.has(quote.number) ? { ...quote, text: GONE } : quote),
+        mine: true,
+        state: error ? "failed" : "sending",
+        why: error ? talkRefused(error, quote !== undefined) : undefined,
+        ...at(now),
       };
-    }),
-    ...outgoing.map(({ at: wrote, quote, ...said }) => ({
-      ...said,
-      quote: quote && (gone.has(quote.number) ? { ...quote, text: GONE } : quote),
-      mine: true,
-      ...at(wrote),
-    })),
-  ];
+    }
+    const card = cardOf(said);
+    return {
+      id,
+      text: card ? "" : saidText(said),
+      card,
+      quote: said.reply_to ? { who: said.reply_to.mine ? OURS : who, text: repliedText(said.reply_to) } : undefined,
+      photos: said.unsent ? [] : [...(photos ?? photosOf(said.photos, photo))],
+      gone: said.unsent,
+      acts: actsOf(said),
+      mine: said.mine,
+      read: said.mine && said.number <= otherRead,
+      by: said.author ? authorText(said.author) : undefined,
+      ...at(said.sent_at),
+    };
+  });
 }
 
 /** What was said last, for a line of a list; null while the member has yet to agree again. */
@@ -180,4 +175,7 @@ export function talkRefused(error: Error, answers = false): string | undefined {
   return REASON[error.reason ?? ""] ?? (error.status === 403 ? "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요." : undefined);
 }
 
-export const talkRefusal = (error: Error): string => talkRefused(error) ?? "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
+export const talkRefusal = (error: Error): string => talkRefused(error) ?? refusal(error, { 404: "없는 대화입니다." });
+
+/** Why the conversations could not be read. */
+export const talkUnread = (error: Error): string => refusal(error, { ...REASON, 403: noRight("대화를 볼"), 404: "없는 대화입니다." });

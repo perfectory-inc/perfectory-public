@@ -29,7 +29,21 @@ resources! {
     Listing,
     /// What of it a member writes: [`Listing`] without what the service sets.
     ListingFields,
+    /// What of it a list names it by: [`HEAD`].
+    ListingHead,
 }
+
+/// What a list of listings to work on names each by.
+pub const HEAD: &[&str] = &[
+    "listing_id",
+    "updated_at",
+    "category",
+    "deal_type",
+    "scope",
+    "sale_price_krw",
+    "deposit_krw",
+    "monthly_rent_krw",
+];
 
 /// `document`, the routes', as it is published (`generated/openapi/listing.v1.json`): the contract's listing and its
 /// definitions under their names, the contract's `x-` keys and notes left out.
@@ -56,6 +70,18 @@ pub fn document(mut document: Value, contract: &Value) -> anyhow::Result<Value> 
             .with_context(|| format!("config/listing.contract.json has no {key}"))?;
         listing.insert(key.to_owned(), part.clone());
     }
+    let mut head = Value::Object(listing.clone());
+    head["title"] = json!("ListingHead");
+    head["description"] = json!("매물의 칸 가운데 목록이 그 매물을 부르는 데 쓰는 것.");
+    if let Some(head) = head.as_object_mut() {
+        head.remove("allOf");
+        if let Some(properties) = head["properties"].as_object_mut() {
+            properties.retain(|name, _| HEAD.contains(&name.as_str()));
+        }
+        if let Some(required) = head["required"].as_array_mut() {
+            required.retain(|name| HEAD.iter().any(|kept| name == kept));
+        }
+    }
     let mut written = Value::Object(listing.clone());
     written["title"] = json!("ListingFields");
     written["description"] =
@@ -79,6 +105,7 @@ pub fn document(mut document: Value, contract: &Value) -> anyhow::Result<Value> 
     }
     defined.insert("Listing".to_owned(), Value::Object(listing));
     defined.insert("ListingFields".to_owned(), written);
+    defined.insert("ListingHead".to_owned(), head);
     let mut defined = Value::Object(defined);
     publish(&mut defined);
     document["info"] = json!({ "title": "Perfectory listing API", "version": "1" });

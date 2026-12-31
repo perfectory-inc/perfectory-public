@@ -12,6 +12,7 @@ import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 import { ListingName } from "./ListingName";
 import { DealTabs } from "./TalkPages";
+import { noRight } from "../lib/refusal";
 
 /** The listings the brokerage holds under a contract, and giving one back before its end. */
 export function HeldPage({ client, me }: { client: DawneerClient; me: SessionInfo }) {
@@ -46,7 +47,7 @@ export function HeldPage({ client, me }: { client: DawneerClient; me: SessionInf
       </Stack>
       <Card gap="16">
         {page.isError ? (
-          <Failed title="맡은 매물을 불러오지 못했습니다" why={dealRefusal(page.error)} query={page} />
+          <Failed title="맡은 매물을 불러오지 못했습니다" why={dealRefusal(page.error, { 403: noRight("맡은 매물을 볼"), 404: "없는 매물입니다." })} query={page} />
         ) : page.data?.items.length === 0 ? (
           <Result title={cursors.length > 0 ? "더 없습니다" : "지금 맡은 매물이 없습니다"} />
         ) : (
@@ -89,7 +90,7 @@ export function HeldPage({ client, me }: { client: DawneerClient; me: SessionInf
                     <ConfirmAction
                       size="s"
                       label="돌려주기"
-                      title="매물을 매도자에게 돌려줍니까?"
+                      title="매물을 매도자에게 돌려줄까요?"
                       now={[
                         ["매물", row.card ? cardTitle(row.card) : NOT_SHOWN],
                         ["계약 끝나는 날", formatDay(row.ends_on)],

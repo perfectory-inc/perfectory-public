@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { ConversationMessage, DawneerClient } from "../api/client";
-import { around, bubbles, quoted, talkRefusal } from "../lib/talk";
+import { around, bubbles, quoted, talkUnread } from "../lib/talk";
 import { Failed } from "../parts/Failed";
 import { TalkBox } from "../parts/TalkBox";
 
@@ -20,7 +20,7 @@ export function TalkFound({ words, ...of }: Of & { words: string }) {
   const [opened, setOpened] = useState<ConversationMessage>();
   // Kept by this screen alone, as the conversation is.
   const found = useQuery({ queryKey: ["talk-found", id, words], queryFn: () => client.searchMessages(id, words), gcTime: 0 });
-  if (found.isError) return <Failed title="글을 찾지 못했습니다" why={talkRefusal(found.error)} query={found} />;
+  if (found.isError) return <Failed title="글을 찾지 못했습니다" why={talkUnread(found.error)} query={found} />;
   if (!found.data) return <Result title="찾는 중입니다" />;
   if (found.data.messages.length === 0) return <Result title="이 말이 든 글이 없습니다" />;
   if (opened) return <Around {...of} found={opened} onBack={() => setOpened(undefined)} />;
@@ -59,16 +59,14 @@ function Around({ client, id, who, found, onBack }: Of & { found: ConversationMe
         </TextButton>
       </Text>
       {page.isError ? (
-        <Failed title="앞뒤 글을 불러오지 못했습니다" why={talkRefusal(page.error)} query={page} />
+        <Failed title="앞뒤 글을 불러오지 못했습니다" why={talkUnread(page.error)} query={page} />
       ) : page.data ? (
         <TalkBox>
           <ChatBubbles
             who={who}
             items={bubbles(
-              page.data.messages,
+              page.data.messages.map((said) => ({ id: String(said.number), said })),
               page.data.other_read,
-              [],
-              () => undefined,
               (photo, size) => client.conversationPhoto(id, photo, size),
               { actsOf: () => [], cardOf: () => undefined, who },
             )}

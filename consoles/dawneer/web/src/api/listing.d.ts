@@ -14,7 +14,7 @@ export interface paths {
         /** 매물의 목록: 공개된 것은 `sort` 의 차례로, 내 것은 마지막에 고친 것부터. */
         get: operations["listings"];
         put?: never;
-        /** 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다. */
+        /** 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다. `photos` 에는 부른 회원이 올리고 확인까지 마친 사진만 적는다(`photo_not_ready`). */
         post: operations["createListing"];
         delete?: never;
         options?: never;
@@ -82,7 +82,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다. */
+        /** 부른 회원이 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다. */
         post: operations["confirmListingPhoto"];
         delete?: never;
         options?: never;
@@ -124,7 +124,7 @@ export interface paths {
         };
         /** 매물 하나. 부른 사람이 볼 수 있는 것만 답하고, 나머지는 없는 것과 같다. */
         get: operations["listing"];
-        /** 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`). */
+        /** 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`). `photos` 에는 이 매물에 있던 사진과 부른 회원이 올리고 확인까지 마친 사진만 적는다(`photo_not_ready`). */
         put: operations["editListing"];
         post?: never;
         delete?: never;
@@ -806,6 +806,18 @@ export interface components {
             /** @description 빌려 쓰는 개월. */
             months?: number;
         };
+        /** @description 건물이 함께 서 있는데 내놓지 않는 필지 하나. */
+        LeftOut: {
+            /**
+             * Format: double
+             * @description 대장의 면적 (㎡). 모르면 null.
+             */
+            area_m2: number | null;
+            /** @description 그 필지의 장소. */
+            place_id: string;
+            /** @description 지금의 필지 번호. 지금 없는 필지이거나 제때 읽지 못했으면 null. */
+            pnu: string | null;
+        };
         /**
          * @description 매물을 낸 본인.
          * @enum {string}
@@ -864,7 +876,7 @@ export interface components {
             occupancy?: components["schemas"]["Occupancy"];
             /** @description 매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다. */
             parcels: components["schemas"]["Parcel"][];
-            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
+            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. 누구나 보는 매물의 사진은 `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{키}` 로 받고, 나머지는 답의 `photos` 가 주는 표를 끼워 받는다. */
             photos?: string[];
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
@@ -914,6 +926,8 @@ export interface components {
             facts: components["schemas"]["CaseFacts"];
             /** @description 지금 보고 있는 것의 지문. 결정할 때 그대로 돌려보낸다. 그 사이 바뀌었으면 결정이 거절된다. */
             fingerprint: string;
+            /** @description 건물이 함께 서 있는 필지 가운데 내놓지 않는 것(`listing.excluded_place_ids`). 없으면 비어 있다. */
+            left_out: components["schemas"]["LeftOut"][];
             listing: null | components["schemas"]["ListingView"];
             /** @description 직원이 이 매물을 내린 일과 되돌린 일. 오래된 것부터. 신고가 보관을 마쳐 지워져도 남는다. */
             removals: components["schemas"]["RemovalRecord"][];
@@ -979,7 +993,7 @@ export interface components {
             occupancy?: components["schemas"]["Occupancy"];
             /** @description 매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다. */
             parcels: components["schemas"]["Parcel"][];
-            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
+            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. 누구나 보는 매물의 사진은 `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{키}` 로 받고, 나머지는 답의 `photos` 가 주는 표를 끼워 받는다. */
             photos?: string[];
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
@@ -1002,6 +1016,43 @@ export interface components {
             /** @description 회사째 넘긴다. 매매만. */
             whole_company?: boolean;
         } & (unknown & unknown & unknown & unknown & unknown);
+        /**
+         * ListingHead
+         * @description 매물의 칸 가운데 목록이 그 매물을 부르는 데 쓰는 것.
+         */
+        ListingHead: {
+            /**
+             * @description 매물 분류. 새 매물에는 꼭 있다.
+             * @enum {unknown}
+             */
+            category?: "factory" | "warehouse" | "land";
+            /**
+             * @description 거래 종류: sale 은 매매가, lease 는 보증금과 월세.
+             * @enum {unknown}
+             */
+            deal_type: "sale" | "lease";
+            /** @description 보증금 (원). */
+            deposit_krw?: number;
+            /**
+             * Format: uuid
+             * @description 매물 id (UUID v7).
+             */
+            listing_id: string;
+            /** @description 월세 (원). */
+            monthly_rent_krw?: number;
+            /** @description 매매가 (원). */
+            sale_price_krw?: number;
+            /**
+             * @description 무엇을 내놓나, 올린 사람의 답: all 은 전부(매매면 땅과 건물, 임대면 건물), building_only 는 땅을 뺀 건물, part 는 호실이나 건물 일부. 토지 매물은 all. 새 매물에는 꼭 있고, 답을 받은 적 없는 옮겨 온 매물에는 없다.
+             * @enum {unknown}
+             */
+            scope?: "all" | "building_only" | "part";
+            /**
+             * Format: date-time
+             * @description 올린 사람이나 직원이 마지막으로 바꾼 때.
+             */
+            updated_at: string;
+        };
         /** @description 매물이 지금 어디까지 왔나. */
         ListingState: {
             /**
@@ -1268,6 +1319,25 @@ export interface components {
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
         };
+        /** @description One page of a list. */
+        Page_WaitingListing: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                /** @description 맨 앞 필지의 주소, 법정동 이름과 지번. 아직 읽지 않았으면 null. */
+                address: string | null;
+                /** @description 매물을 부르는 칸. */
+                listing: components["schemas"]["ListingHead"];
+                /**
+                 * Format: int32
+                 * @description 필지의 수.
+                 */
+                parcels: number;
+                /** @description 맨 앞 필지의 번호. */
+                pnu: string;
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
         /** @description 다른 소유자가 맡긴 서류. 둘 다 이 매물의 것이다. */
         Papers: {
             /**
@@ -1458,18 +1528,23 @@ export interface components {
          * @enum {string}
          */
         Revision: "none" | "draft" | "in_review" | "rejected";
-        /** @description 사진 하나의 주소. */
+        /** @description 사진 하나를 보는 표. */
         SignedPhoto: {
             /** @description 사진의 키. */
             key: string;
-            /** @description 받을 주소. */
-            url: string;
+            /**
+             * @description 줄인 사진을 여는 표. 누구나 보는 사진의 주소에서 크기와 키 사이에 끼운다:
+             *     `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{pass}/{key}`.
+             */
+            pass: string;
+            /** @description 올린 파일 그대로의 주소. 직원이 매물을 확인할 때만 있다. */
+            url?: string | null;
         };
-        /** @description 부른 사람만 쓰는 사진 주소. */
+        /** @description 부른 사람이 사진을 보는 표. */
         SignedPhotos: {
             /**
              * Format: date-time
-             * @description 주소가 끝나는 때.
+             * @description 이때까지는 쓸 수 있다.
              */
             expires_at: string;
             /** @description 매물의 `photos` 차례대로. */
@@ -1565,6 +1640,20 @@ export interface components {
             detail: string;
             /** @description The field, `a.b[0]` for one inside another. */
             field: string;
+        };
+        /** @description 심사를 기다리는 매물 하나. 목록이 보이는 것만 있고, 나머지는 `staffListingCase` 가 답한다. */
+        WaitingListing: {
+            /** @description 맨 앞 필지의 주소, 법정동 이름과 지번. 아직 읽지 않았으면 null. */
+            address: string | null;
+            /** @description 매물을 부르는 칸. */
+            listing: components["schemas"]["ListingHead"];
+            /**
+             * Format: int32
+             * @description 필지의 수.
+             */
+            parcels: number;
+            /** @description 맨 앞 필지의 번호. */
+            pnu: string;
         };
     };
     responses: never;
@@ -2458,7 +2547,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_ListingView"];
+                    "application/json": components["schemas"]["Page_WaitingListing"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

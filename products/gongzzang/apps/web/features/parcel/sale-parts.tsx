@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 import { type AccordionProps, InfoList, Stack, Table, Text } from "@perfectory/ui";
+import type { GridPhoto } from "@perfectory/ui/photo-src";
 import type { ReactNode } from "react";
-import type { GridPhoto } from "@/lib/media/photo-src";
 import { UNSAID } from "./fact";
 import { useSome } from "./use-some";
 

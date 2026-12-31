@@ -8,8 +8,8 @@
 		{ "method": "GET", "api": "data-catalog", "path": "entity" },
 		{ "method": "GET", "api": "data-catalog", "path": "lanes" },
 		{ "method": "POST", "api": "data-catalog", "path": "lanes/{lane}/run-now" },
-		{ "method": "GET", "api": "foundation", "path": "complexes" },
-		{ "method": "GET", "api": "foundation", "path": "complexes/{uuid}" },
+		{ "method": "GET", "api": "documents", "path": "industrial-complexes/index/current.json" },
+		{ "method": "GET", "api": "documents", "path": "industrial-complexes/profile/{uuid}.json" },
 		{ "method": "POST", "api": "foundation", "path": "lineage-review/decisions/{uuid}/approval" },
 		{ "method": "GET", "api": "foundation", "path": "lineage-review/items" },
 		{ "method": "GET", "api": "foundation", "path": "lineage-review/items/{uuid}" },
@@ -17,7 +17,6 @@
 		{ "method": "POST", "api": "foundation", "path": "lineage-review/items/{uuid}/decisions" },
 		{ "method": "POST", "api": "foundation", "path": "lineage-review/items/{uuid}/release" },
 		{ "method": "GET", "api": "foundation", "path": "pipeline-graph" },
-		{ "method": "POST", "api": "identity", "path": "policy/decisions" },
 		{ "method": "GET", "api": "identity", "path": "staff-accounts" },
 		{ "method": "POST", "api": "identity", "path": "staff-accounts" },
 		{ "method": "POST", "api": "identity", "path": "staff-accounts/{account}/deactivate" },
@@ -25,7 +24,6 @@
 		{ "method": "POST", "api": "identity", "path": "staff-accounts/{account}/password-link" },
 		{ "method": "PUT", "api": "identity", "path": "staff-accounts/{account}/roles" },
 		{ "method": "GET", "api": "identity", "path": "staff-names" },
-		{ "method": "GET", "api": "listing", "path": "places/{uuid}/building-sites" },
 		{ "method": "GET", "api": "listing", "path": "regions:lookup" },
 		{ "method": "GET", "api": "listing", "path": "staff/cases/listing/{uuid}" },
 		{ "method": "POST", "api": "listing", "path": "staff/cases/listing/{uuid}" },
@@ -52,6 +50,7 @@
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/photos" },
 		{ "method": "GET", "api": "member", "path": "staff/conversations/{uuid}/photos/{uuid}" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/read" },
+		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/typing" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/visits" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/visits/{number}/agree" },
 		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/visits/{number}/cancel" },
@@ -84,8 +83,10 @@
 		{ "method": "PUT", "api": "member", "path": "staff/saved-replies" },
 		{ "method": "GET", "api": "member", "path": "staff/terms" },
 		{ "method": "POST", "api": "member", "path": "staff/terms" },
+		{ "method": "GET", "api": "member", "path": "staff/terms/{uuid}" },
 		{ "method": "POST", "api": "member", "path": "staff/terms/{uuid}/decision" },
 		{ "method": "POST", "api": "member", "path": "staff/terms/{uuid}/revisions" },
-		{ "method": "GET", "api": "member", "path": "terms/versions" }
+		{ "method": "GET", "api": "member", "path": "terms/versions" },
+		{ "method": "GET", "api": "member", "path": "terms/versions/{terms}" }
 	]
 }

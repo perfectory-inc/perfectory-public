@@ -11,7 +11,8 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("what a signed-in browser may ask for", () => {
   it("is asked of the service that holds it", () => {
-    expect(addressOf("GET", "foundation", "complexes")).toBe("http://foundation.example.test/catalog/v1/complexes");
+    expect(addressOf("GET", "foundation", "pipeline-graph")).toBe("http://foundation.example.test/catalog/v1/pipeline-graph");
+    expect(addressOf("GET", "documents", "industrial-complexes/index/current.json")).toBe("https://api.example.test/v1/industrial-complexes/index/current.json");
     expect(addressOf("GET", "data-catalog", "lanes")).toBe("http://foundation.example.test/data-catalog/v1/lanes");
     expect(addressOf("GET", "identity", "staff-names")).toBe("http://identity.example.test/identity/v1/staff-names");
     expect(addressOf("GET", "listing", "staff/reports")).toBe("https://api.example.test/v1/staff/reports");
@@ -39,20 +40,21 @@ describe("what a signed-in browser may ask for", () => {
     "DELETE foundation lineage-review/items",
     "POST foundation lineage-review/items",
     "POST foundation pipeline-graph",
-    "POST foundation complexes",
+    "POST documents industrial-complexes/index/current.json",
     "POST data-catalog lanes",
     "GET data-catalog lanes/admin_boundary_release/run-now",
     // The chain is written by the actions it records.
     "POST data-catalog audit/events",
     "DELETE data-catalog audit/events",
     "POST member terms/versions",
+    "GET member terms/versions/../../staff/terms",
     `GET member staff/members/${ID}/suspension`,
     // A contact is opened, never fetched ahead.
     `GET member staff/deal-requests/${ID}/contact`,
     // An account is turned off, never deleted.
     "DELETE identity staff-accounts/123",
     // Another route.
-    `GET foundation complexes/${ID}/attachments`,
+    "GET documents industrial-complexes/index/currentxjson",
     `POST foundation lineage-review/items/${ID}/delete`,
     "GET data-catalog graphql",
     "GET data-catalog audit",
@@ -71,15 +73,15 @@ describe("what a signed-in browser may ask for", () => {
     // Another service's.
     "GET foundation staff/listings",
     "GET foundation entity",
-    "GET nowhere complexes",
+    "GET nowhere pipeline-graph",
     // Not an id, or something beside it.
     "GET foundation lineage-review/items/../../internal",
     "GET foundation lineage-review/items/%2e%2e/%2e%2e/internal",
-    "GET foundation //other.example.test/complexes",
+    "GET foundation //other.example.test/pipeline-graph",
     `GET foundation lineage-review/items/${ID}/`,
-    `GET foundation x/complexes/${ID}`,
-    `GET foundation complexes/${ID}%0A`,
-    `GET foundation complexes/${ID}\n`,
+    `GET documents x/industrial-complexes/profile/${ID}.json`,
+    `GET foundation lineage-review/items/${ID}%0A`,
+    `GET foundation lineage-review/items/${ID}\n`,
     "POST data-catalog lanes/Admin/run-now",
     "POST data-catalog lanes/../run-now",
     "POST data-catalog lanes//run-now",

@@ -3,7 +3,7 @@
 // CSRF value, and a decision carries an idempotency key so a retry cannot decide twice.
 
 import { asked } from "@perfectory/web-session/again";
-import type { components as CatalogComponents } from "./catalog";
+import type { components as PublishedComponents } from "./complexes";
 import type { components as DataComponents } from "./data";
 import type { components as DataCatalogComponents } from "./data-catalog";
 import type { components } from "./foundation";
@@ -22,9 +22,11 @@ export type DecisionResponse = Schemas["LineageDecisionResponse"];
 export type StewardDecision = Schemas["LineageStewardDecision"];
 export type ReviewClaim = Schemas["LineageReviewClaim"];
 export type ApprovalRequest = Schemas["LineageApprovalRequest"];
-type CatalogSchemas = CatalogComponents["schemas"];
-export type Complex = CatalogSchemas["IndustrialComplexResponse"];
-export type ComplexPage = CatalogSchemas["IndustrialComplexListResponse"];
+type PublishedDocuments = PublishedComponents["schemas"];
+/** A complex as the published list names it. */
+export type Complex = PublishedDocuments["ComplexIndex"]["complexes"][number];
+/** Everything its source says of one complex. */
+export type ComplexProfile = PublishedDocuments["ComplexProfile"]["attributes"];
 
 type DataCatalogSchemas = DataCatalogComponents["schemas"];
 export type CatalogNeighbourhood =
@@ -54,20 +56,25 @@ export type ListingDecision = ListingSchemas["NewDecision"];
 export type OwnerAgreed = ListingSchemas["Owner"];
 /** A member's report of a listing. */
 export type ListingReport = ListingSchemas["Report"];
-/** What the review reads of a place's public `building-sites` record. */
-export interface PlaceParcel {
-	pnu: string;
-	area_m2?: number | null;
-}
+/** What a list names a listing by. */
+export type ListingHead = ListingSchemas["ListingHead"];
+/** A parcel under the listing's buildings that it leaves out. */
+export type LeftOut = ListingSchemas["LeftOut"];
+/** Where a listing's photo opens for the one who asked. */
+export type SignedPhoto = ListingSchemas["SignedPhoto"];
 /** Listings waiting for review, the longest waiting first. */
-export type ListingPage = ListingSchemas["Page_ListingView"];
+export type ListingPage = ListingSchemas["Page_WaitingListing"];
 /** Reports waiting for a decision, oldest first. */
 export type ReportPage = ListingSchemas["Page_Report"];
 
 /** A terms version the member service published (its contract): its wording never changes once published. */
 export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
+/** A terms version as a list says it: without its wording. */
+export type ConsentTermsRow = MemberComponents["schemas"]["ConsentTermsRow"];
 /** A terms draft's latest revision and whether staff approved (published) or withdrew it. */
 export type TermsDraft = MemberComponents["schemas"]["TermsDraft"];
+/** A terms draft as the list says it: without its wording, with whom an approval would ask again. */
+export type TermsDraftRow = MemberComponents["schemas"]["TermsDraftRow"];
 /** Approving publishes the revision on its effective date; withdrawing ends the draft. */
 export type TermsDecision = MemberComponents["schemas"]["TermsDecision"];
 /** A claim to an office or a business, as the list shows it: no name of a person and no address. */
@@ -167,17 +174,6 @@ export interface PipelineGraph {
 	edges?: { id: string; from: string; to: string }[];
 }
 
-/** The complex list's filters, as Foundation names them. */
-export interface ComplexFilter {
-	q?: string;
-	sidoCode?: string | undefined;
-	/** Development stage codes, comma-separated. */
-	developmentStage?: string | undefined;
-	page?: number;
-	size?: number;
-	sort?: "name_asc" | "area_desc" | "official_complex_code_asc";
-}
-
 export interface SessionInfo {
 	sub: string;
 	name: string;
@@ -187,6 +183,8 @@ export interface SessionInfo {
 	csrf: string;
 	/** The member site's origin, where a listing's own page is. */
 	gongzzang: string;
+	/** The public API's origin, where a listing's photos are shown from. */
+	photos: string;
 	/** How long the session still lives. */
 	ends_in_seconds: number;
 }
@@ -264,7 +262,8 @@ export class DawneerClient {
 			| "data-catalog"
 			| "listing"
 			| "member"
-			| "identity" = "foundation",
+			| "identity"
+			| "documents" = "foundation",
 	): Promise<T> {
 		const headers = new Headers(init.headers);
 		const method = init.method ?? "GET";
@@ -353,16 +352,24 @@ export class DawneerClient {
 		);
 	}
 
-	listComplexes(filter: ComplexFilter): Promise<ComplexPage> {
-		const query = new URLSearchParams();
-		if (filter.q) query.set("q", filter.q);
-		if (filter.sidoCode) query.set("sido_code", filter.sidoCode);
-		if (filter.developmentStage)
-			query.set("development_stage", filter.developmentStage);
-		if (filter.sort) query.set("sort", filter.sort);
-		query.set("page", String(filter.page ?? 0));
-		query.set("size", String(filter.size ?? 50));
-		return this.call(`complexes?${query.toString()}`);
+	/** Every industrial complex, from the published list. */
+	async complexes(): Promise<Complex[]> {
+		const index: PublishedDocuments["ComplexIndex"] = await this.call(
+			"industrial-complexes/index/current.json",
+			{},
+			"documents",
+		);
+		return index.complexes;
+	}
+
+	/** One complex's document, whose key its line of the list names and which never changes under it. */
+	async complexProfile(key: string): Promise<ComplexProfile> {
+		const profile: PublishedDocuments["ComplexProfile"] = await this.call(
+			key.replace(/^serving\/industrial_complex\//, "industrial-complexes/"),
+			{},
+			"documents",
+		);
+		return profile.attributes;
 	}
 
 	/** One dataset or job with its columns and one step of lineage either way. */
@@ -422,10 +429,6 @@ export class DawneerClient {
 		return this.call("pipeline-graph");
 	}
 
-	getComplex(complexId: string): Promise<Complex> {
-		return this.call(`complexes/${encodeURIComponent(complexId)}`);
-	}
-
 	/** Listings waiting for review, the longest waiting first. */
 	staffListings(after?: string): Promise<ListingPage> {
 		const query = after ? `?${new URLSearchParams({ page_token: after })}` : "";
@@ -459,23 +462,32 @@ export class DawneerClient {
 		);
 	}
 
-	/** The parcel of a place by today's number, with its area (m²). */
-	parcelOfPlace(placeId: string): Promise<PlaceParcel> {
-		return this.call(
-			`places/${encodeURIComponent(placeId)}/building-sites`,
-			{},
-			"listing",
-		);
-	}
-
 	/** Every terms version the member service published, the latest effective date first (announced ones too). */
-	termsVersions(): Promise<ConsentTerms[]> {
+	termsVersions(): Promise<ConsentTermsRow[]> {
 		return this.call("terms/versions", {}, "member");
 	}
 
+	/** One published version with its wording. */
+	termsVersion(termsId: string): Promise<ConsentTerms> {
+		return this.call(
+			`terms/versions/${encodeURIComponent(termsId)}`,
+			{},
+			"member",
+		);
+	}
+
 	/** Every terms draft, newest first, with its latest revision and decision. */
-	termsDrafts(): Promise<TermsDraft[]> {
+	termsDrafts(): Promise<TermsDraftRow[]> {
 		return this.call("staff/terms", {}, "member");
+	}
+
+	/** One draft's latest revision with its wording. */
+	termsDraft(draftId: string): Promise<TermsDraft> {
+		return this.call(
+			`staff/terms/${encodeURIComponent(draftId)}`,
+			{},
+			"member",
+		);
 	}
 
 	/** Starts a draft with its first revision. */
@@ -970,9 +982,9 @@ export class DawneerClient {
 		);
 	}
 
-	/** Where a screen hears that conversations change (`text/event-stream`). */
-	conversationNews(): string {
-		return "/api/member/staff/stream";
+	/** What tells a screen that conversations change (`text/event-stream`), `since` a query of what it heard to. */
+	conversationNews(since: string, signal: AbortSignal): Promise<Response> {
+		return this.fetchImpl(`/api/member/staff/stream${since}`, { signal });
 	}
 
 	/** Where a photo of a conversation is. Every look at a large one goes on the audit record. */
@@ -1024,6 +1036,11 @@ export class DawneerClient {
 		);
 	}
 
+	/** Says that an agent types in a conversation. Its member is not told which. */
+	sayTyping(id: string): Promise<void> {
+		return this.call(`staff/conversations/${encodeURIComponent(id)}/typing`, { method: "POST" }, "member");
+	}
+
 	/** A write of the member API that asking again, while no answer came, does once. */
 	private async once<T>(
 		path: string,
@@ -1061,35 +1078,6 @@ export class DawneerClient {
 			"listing",
 		);
 		return found;
-	}
-
-	/** Whether the person may do `action` on `resource`, as the identity service answers each data route. */
-	async mayDo(resource: string, action: string): Promise<boolean> {
-		try {
-			const answer = await this.call<
-				IdentityComponents["schemas"]["PolicyDecisionResponse"]
-			>(
-				"policy/decisions",
-				{
-					method: "POST",
-					body: JSON.stringify({
-						resource,
-						action,
-						trace_id: crypto.randomUUID(),
-					}),
-				},
-				"identity",
-			);
-			return answer.decision === "allow";
-		} catch (error) {
-			// Someone the identity service does not know may do nothing with data.
-			if (
-				error instanceof NotSignedIn ||
-				(error instanceof ApiError && error.status === 403)
-			)
-				return false;
-			throw error;
-		}
 	}
 
 	/** The names of the staff with these sign-in numbers, those let go too; at most 100 numbers. */

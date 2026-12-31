@@ -403,6 +403,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/conversations/{conversation_id}/typing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 글을 치고 있다고 상대에게 알린다. 치는 동안 화면이 3초에 한 번까지 부른다. 상대의 열린 화면에 신호 `typing` 이 한 번 가고, 어디에도 남지 않는다. */
+        post: operations["sayTyping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/conversations/{conversation_id}/unblock": {
         parameters: {
             query?: never;
@@ -849,24 +866,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/stream": {
+    "/v1/me/stream-passes": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * 나의 대화가 바뀔 때마다 오는 신호(`text/event-stream`).
-         * @description `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
-         *     실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `again`: 놓친 신호가 있을 수
-         *     있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
-         *     그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
-         *     화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
-         */
-        get: operations["myStream"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** 나의 신호를 한 번 여는 입장표를 받는다. 화면은 이것으로 `GET /v1/stream` 을 바로 연다. 1분이 지나거나 로그아웃하면 못 쓴다. */
+        post: operations["giveStreamPass"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1126,7 +1136,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 로그아웃을 접속 기록에 남긴다. 세션을 쥔 공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다. */
+        /**
+         * 로그아웃을 접속 기록에 남기고, 그 회원이 열어 둔 신호를 모두 끊는다. 아직 로그인해 있는 기기는 바로 다시 잇는다. 세션을 쥔
+         *     공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다.
+         */
         post: operations["recordSignOut"];
         delete?: never;
         options?: never;
@@ -1402,6 +1415,23 @@ export interface paths {
         put?: never;
         /** 여기까지 읽었다. */
         post: operations["staffReadConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/typing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 담당자가 글을 치고 있다고 회원에게 알린다. 회원의 것과 같고, 누가 치는지는 알리지 않는다. */
+        post: operations["staffSayTyping"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1911,8 +1941,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/me/stream`)과 같다.
-         *     다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다.
+         * 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/stream`)과 같다.
+         *     다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다. `typing` 도 회원의 것과 같다.
          */
         get: operations["staffStream"];
         put?: never;
@@ -1930,11 +1960,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원: 약관 초안마다 마지막 개정과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다. */
+        /** 직원: 약관 초안마다 마지막 개정의 제목과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다. 글은 `termsDraft` 가 답한다. */
         get: operations["termsDrafts"];
         put?: never;
         /** 직원: 새 약관 초안(개정 1). 판은 승인되기 전까지 회원에게 보이지 않는다. */
         post: operations["newTermsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/terms/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원: 약관 초안 하나의 마지막 개정, 글까지. */
+        get: operations["termsDraft"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1969,6 +2016,31 @@ export interface paths {
         put?: never;
         /** 직원: 열린 초안의 다음 개정. 앞 개정은 그대로 남는다. */
         post: operations["reviseTermsDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 입장표를 가진 회원의 대화가 바뀔 때마다 오는 신호(`text/event-stream`).
+         * @description `conversation`: 새 글, 읽음, 닫기, 차단처럼 한 대화가 바뀌었다. 자료는 `ConversationNews` 이고, 지금의 그 대화와 새 글이
+         *     실려 있어 화면은 다시 읽지 않는다. 실려 있지 않으면 다시 읽는다. `typing`: 상대가 그 대화에
+         *     글을 치고 있다. 자료는 `{"conversation_id"}` 이고 치는 동안 3초에 한 번까지 오며, 놓친 것은 다시 오지 않는다. 6초 동안 더 오지 않으면 화면이 지운다. `again`: 놓친 신호가 있을 수
+         *     있으니 목록과 연 대화를 다시 읽는다. `still`: 여기까지 놓친 것이 없다. 이을 때마다 `again` 이나 `still` 하나가 먼저 오고,
+         *     그 뒤로 `still` 이 15초마다 온다. 5분마다 `over` 가 오고 서버가 끊는다. 화면은 바로 다시 잇는다. `over` 없이 끊기면 여러
+         *     화면이 함께 끊긴 것일 수 있으니 저마다 다른 때에 잇는다.
+         */
+        get: operations["openStream"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2016,8 +2088,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 낸 판 전부, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판. */
+        /** 낸 판 전부의 제목, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판. 글은 `consentTermsVersion` 이 답한다. */
         get: operations["consentTermsVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/terms/versions/{terms_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 낸 판 하나의 전문. 한 번 낸 판은 바뀌지 않는다. */
+        get: operations["consentTermsVersion"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2339,6 +2428,14 @@ export interface components {
             terms_id: string;
             /** @description 판의 제목. */
             title: string;
+        };
+        /** @description 약관·동의서 판의 목록 한 줄. 글은 그 판 하나(ConsentTerms)에 있다. */
+        ConsentTermsRow: {
+            effective_from: components["schemas"]["ConsentTerms"]["effective_from"];
+            kind: components["schemas"]["ConsentTerms"]["kind"];
+            major: components["schemas"]["ConsentTerms"]["major"];
+            terms_id: components["schemas"]["ConsentTerms"]["terms_id"];
+            title: components["schemas"]["ConsentTerms"]["title"];
         };
         /** @description 연락할 수 있는 사람 하나. 회원이면 member_id 를 갖고, 회사 담당자처럼 회원이 아닌 사람은 갖지 않는다. */
         Contact: {
@@ -5024,6 +5121,11 @@ export interface components {
          * @enum {string}
          */
         StillRepresents: "yes" | "no" | "no_answer" | "cannot_ask" | "not_at_head_office";
+        /** @description 신호를 한 번 여는 입장표. */
+        StreamPass: {
+            /** @description `GET /v1/stream` 의 `Authorization: Bearer` 에 담는 값. 1분 안에 한 번 쓴다. */
+            pass: string;
+        };
         /** @description 회원의 지금 정지. */
         Suspension: {
             rule: null | components["schemas"]["SuspensionRule"];
@@ -5050,8 +5152,6 @@ export interface components {
         };
         /** @description 약관 초안: 직원이 더니어에서 쓴 마지막 개정과 결정. 승인된 개정은 판으로 게시되고 시행일부터 지금의 판이다. 개정·결정·게시된 판은 고치지 않고 쌓기만 한다. */
         TermsDraft: {
-            /** @description 이 초안을 승인하면 시행일부터 회원이 다시 동의할 때까지 멈추는 의뢰 수: 의뢰를 맡는 중개법인에 넘기는 것이 회원이 동의한 것과 다르다(이름만 고쳐도 센다). 결정된 초안과 제3자 제공이 아닌 초안은 0. 초안 목록에만 있다. */
-            deal_requests?: number;
             /**
              * Format: date-time
              * @description 결정한 시각.
@@ -5069,8 +5169,6 @@ export interface components {
              * @description 초안 id.
              */
             draft_id: string;
-            /** @description 지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. 초안 목록에만 있다. */
-            members?: number;
             /** @description 마지막 개정 번호(1부터). */
             revision: number;
             /** @description 마지막 개정의 판. */
@@ -5082,6 +5180,22 @@ export interface components {
             written_at: string;
             /** @description 마지막 개정을 쓴 직원(토큰의 sub). 처음 가져온 초안은 import. */
             written_by: string;
+        };
+        /** @description 약관 초안의 목록 한 줄. 글은 그 초안 하나(TermsDraft)에 있다. */
+        TermsDraftRow: {
+            /** @description 이 초안을 승인하면 시행일부터 회원이 다시 동의할 때까지 멈추는 의뢰 수: 의뢰를 맡는 중개법인에 넘기는 것이 회원이 동의한 것과 다르다(이름만 고쳐도 센다). 결정된 초안과 제3자 제공이 아닌 초안은 0. */
+            deal_requests: number;
+            decided_at: components["schemas"]["TermsDraft"]["decided_at"];
+            decided_by: components["schemas"]["TermsDraft"]["decided_by"];
+            decision: components["schemas"]["TermsDraft"]["decision"];
+            draft_id: components["schemas"]["TermsDraft"]["draft_id"];
+            /** @description 지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. */
+            members: number;
+            revision: components["schemas"]["TermsDraft"]["revision"];
+            /** @description 마지막 개정의 판. */
+            version: components["schemas"]["ConsentTermsRow"];
+            written_at: components["schemas"]["TermsDraft"]["written_at"];
+            written_by: components["schemas"]["TermsDraft"]["written_by"];
         };
         /**
          * @description 견줄 수 없는 까닭.
@@ -6582,6 +6696,57 @@ export interface operations {
             };
         };
     };
+    sayTyping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 알렸다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     unblockConversation: {
         parameters: {
             query?: never;
@@ -7941,33 +8106,23 @@ export interface operations {
             };
         };
     };
-    myStream: {
+    giveStreamPass: {
         parameters: {
-            query?: {
-                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다. */
-                last_event_id?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 신호들. `conversation` 의 자료. */
+            /** @description 입장표. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": components["schemas"]["ConversationNews"];
+                    "application/json": components["schemas"]["StreamPass"];
                 };
-            };
-            /** @description 이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
@@ -9691,6 +9846,57 @@ export interface operations {
             };
         };
     };
+    staffSayTyping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 알렸다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아직 다시 동의하지 않았다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     staffProposeVisit: {
         parameters: {
             query?: never;
@@ -11240,7 +11446,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TermsDraft"][];
+                    "application/json": components["schemas"]["TermsDraftRow"][];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
@@ -11278,6 +11484,44 @@ export interface operations {
             };
             /** @description 판의 모양이 아니다: 종류, id, 날짜, 제목·본문, 제3자 제공 판의 받는 자와 중대한 변경. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    termsDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 초안. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TermsDraft"];
+                };
+            };
+            /** @description 그런 초안이 없다. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11406,6 +11650,45 @@ export interface operations {
             };
         };
     };
+    openStream: {
+        parameters: {
+            query?: {
+                /** @description 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다. */
+                last_event_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 신호들. `conversation` 의 자료. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ConversationNews"];
+                };
+            };
+            /** @description 이어진 화면이 너무 많거나 한 사람이 20개를 열었다(`too_many_screens`). 화면은 5초마다 읽는다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     consentTerms: {
         parameters: {
             query?: never;
@@ -11488,8 +11771,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConsentTerms"][];
+                    "application/json": components["schemas"]["ConsentTermsRow"][];
                 };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    consentTermsVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terms_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그 판. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentTerms"];
+                };
+            };
+            /** @description 그런 판을 낸 적이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {

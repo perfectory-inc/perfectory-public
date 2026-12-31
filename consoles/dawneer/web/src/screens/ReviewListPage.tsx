@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, ReviewItem, ReviewKind, ReviewStatus } from "../api/client";
-import { formatCode, KIND_LABEL, lineageRefusal, STATUS_LABEL, subjectName } from "../lib/labels";
+import { formatCode, KIND_LABEL, lineageUnread, STATUS_LABEL, subjectName } from "../lib/labels";
 import { type NameOf, useRegionNames } from "../lib/regions";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
@@ -80,7 +80,7 @@ export function ReviewListPage({ client }: { client: DawneerClient }) {
           <Checkbox label="직원이 정하지 않는 것도" checked={dataDecided} onChange={(value) => show({ dataDecided: value })} />
         </Stack>
         {page.isError ? (
-          <Failed title="검토할 것을 불러오지 못했습니다" why={lineageRefusal(page.error)} query={page} />
+          <Failed title="검토할 것을 불러오지 못했습니다" why={lineageUnread(page.error)} query={page} />
         ) : page.data?.items.length === 0 ? (
           <Result title="검토할 것이 없습니다" />
         ) : (

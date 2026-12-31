@@ -26,6 +26,7 @@ const ME: SessionInfo = {
   roles: ["DealAgent"],
   csrf: "x",
   gongzzang: "https://site.example.test",
+  photos: "https://api.example.test",
   ends_in_seconds: 1800,
 };
 const card = (more: Partial<DealCard> = {}): DealCard => ({
@@ -105,7 +106,7 @@ function show(screenOf: (client: DawneerClient) => ReactNode, more: Partial<Reco
   render(
     <I18nProvider locale="ko-KR">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        {screenOf({ regions, staffNames, conversationMessages, conversationNews: () => "/news", ...more } as unknown as DawneerClient)}
+        {screenOf({ regions, staffNames, conversationMessages, conversationNews: () => new Promise(() => {}), ...more } as unknown as DawneerClient)}
       </QueryClientProvider>
     </I18nProvider>,
   );

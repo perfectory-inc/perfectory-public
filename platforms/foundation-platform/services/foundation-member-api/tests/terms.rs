@@ -62,8 +62,15 @@ async fn a_terms_draft_is_approved_once_nothing_is_left_to_confirm_and_never_cha
         assert_eq!(approved["decided_by"], "synthetic-reviser");
         // Published, announced before its day, and never changed: a decided draft takes no revision, the store refuses
         // a rewrite, and a version is published only by an approval.
-        let versions = queries.terms_versions(&pool).await?;
-        assert_eq!(versions[0]["terms_id"], "marketing-2999-01");
+        // A list says which there are, and one of them its wording.
+        let titles = serde_json::json!({ "terms_id": "marketing-2999-01", "kind": "marketing", "title": "합성 마케팅",
+            "effective_from": "2999-01-01", "major": false });
+        assert_eq!(queries.terms_versions(&pool).await?[0], titles);
+        assert_eq!(queries.terms_version(&pool, "marketing-2999-01").await?, Some(version.clone()));
+        assert_eq!(queries.terms_version(&pool, "no-such-version").await?, None);
+        assert_eq!(queries.terms_drafts(&pool).await?[0]["version"], titles);
+        assert_eq!(queries.terms_draft(&pool, draft_id).await?, Some(approved));
+        assert_eq!(queries.terms_draft(&pool, Uuid::nil()).await?, None);
         assert!(matches!(
             queries.write_terms_draft(&pool, Some(draft_id), &version, "synthetic-reviser").await?,
             Drafted::Decided

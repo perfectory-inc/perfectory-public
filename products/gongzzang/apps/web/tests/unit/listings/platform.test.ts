@@ -1,8 +1,9 @@
 // @vitest-environment node
+
+import { storedPhoto } from "@perfectory/ui/photo-src";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyFiltersPatch, DEFAULT_LISTING_FILTERS, toCql2 } from "@/lib/listings/filters";
-import { descriptionText, listingTilesUrl } from "@/lib/listings/platform";
-import { storedPhoto } from "@/lib/media/photo-src";
+import { listingTilesUrl } from "@/lib/listings/platform";
 
 const FILTERED = applyFiltersPatch(DEFAULT_LISTING_FILTERS, { deal_type: ["sale"] });
 const signedIn = vi.hoisted(() => vi.fn(() => false));
@@ -33,31 +34,6 @@ describe("listingTilesUrl", () => {
   });
 });
 
-describe("descriptionText", () => {
-  it("joins a ProseMirror document's text, block by block", () => {
-    const doc = {
-      type: "doc",
-      content: [
-        {
-          type: "paragraph",
-          content: [
-            { type: "text", text: "넓은 마당" },
-            { type: "text", text: "과 창고" },
-          ],
-        },
-        { type: "paragraph" },
-        { type: "paragraph", content: [{ type: "text", text: "즉시 입주" }] },
-      ],
-    };
-    expect(descriptionText(doc)).toBe("넓은 마당과 창고 즉시 입주");
-  });
-
-  it("is empty for no document", () => {
-    expect(descriptionText(null)).toBe("");
-    expect(descriptionText({})).toBe("");
-  });
-});
-
 describe("storedPhoto", () => {
   it("reads a listing photo's key or a shared media key as the stored file it names, and nothing else", () => {
     const sha = "a".repeat(64);
@@ -71,6 +47,9 @@ describe("storedPhoto", () => {
       sha256: sha,
       media_format: "jpg",
     });
+    // A pass opens a listing photo alone: the shared folder is open to everyone.
+    expect(storedPhoto(`media/listing-photo/sha256/${sha}.webp`, "1.p")?.pass).toBe("1.p");
+    expect(storedPhoto(`media/display/sha256/${sha}.jpg`, "1.p")).not.toHaveProperty("pass");
     expect(storedPhoto(`media/listing-photo/pending/${sha}`)).toBeNull();
     expect(storedPhoto("sale-properties/photos/x.jpg")).toBeNull();
     expect(storedPhoto("")).toBeNull();

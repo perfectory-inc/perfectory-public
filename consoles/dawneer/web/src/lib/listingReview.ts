@@ -2,7 +2,8 @@
 import { formatAreaM2, formatPnu, formatPriceKrw } from "@perfectory/korean";
 import type { BadgeColor } from "@perfectory/ui";
 
-import { ApiError, type Listing, type ListingState, type ListingView, type PlaceParcel, type ToMend } from "../api/client";
+import type { LeftOut, Listing, ListingHead, ListingState, ListingView, ToMend } from "../api/client";
+import { noRight, refusal } from "./refusal";
 
 const CLOSED: Record<NonNullable<ListingState["closed_reason"]>, string> = {
   sold: "거래됨",
@@ -61,12 +62,15 @@ export const PLACE_UNRESOLVED_LABEL: Record<
   string
 > = { pending: "아직 찾는 중입니다.", no_place_id: "이 번호의 필지를 찾지 못했습니다." };
 
-/** Where a listing is: its address, or the parcel's number while that is not known, and how many parcels more. */
-export function whereText({ address, listing }: Pick<ListingView, "address" | "listing">): string {
-  const [first, ...others] = listing.parcels;
-  const at = address ?? (first ? formatPnu(first.pnu) : "모름");
-  return others.length > 0 ? `${at} 외 ${others.length}필지` : at;
+/** Where a listing is: its address, or its first parcel's number while that is not known, and how many parcels more. */
+export function placeText({ address, pnu, parcels }: { address: string | null; pnu: string; parcels: number }): string {
+  const at = address ?? (pnu ? formatPnu(pnu) : "모름");
+  return parcels > 1 ? `${at} 외 ${parcels - 1}필지` : at;
 }
+
+/** {@link placeText} of a listing read whole. */
+export const whereText = ({ address, listing: { parcels } }: Pick<ListingView, "address" | "listing">): string =>
+  placeText({ address, pnu: parcels[0]?.pnu ?? "", parcels: parcels.length });
 
 /** What the lister answered they offer, in the form's words. */
 const SCOPE_LABEL: Record<Listing["deal_type"], Record<NonNullable<Listing["scope"]>, string>> = {
@@ -99,41 +103,25 @@ export function offeredText(listing: Pick<Listing, "scope" | "category" | "deal_
 }
 
 /** A parcel under the listing's buildings that it leaves out: its number and area, to hold against the deed. */
-export function leftOutText({ pnu, area_m2 }: PlaceParcel): string {
-  return `${formatPnu(pnu)} · ${area_m2 ? formatAreaM2(area_m2) : "면적 모름"}`;
+export function leftOutText({ pnu, area_m2 }: LeftOut): string {
+  return pnu
+    ? `${formatPnu(pnu)} · ${area_m2 ? formatAreaM2(area_m2) : "면적 모름"}`
+    : "지번을 불러오지 못했습니다. 지금은 없는 필지일 수 있습니다.";
 }
 
 const won = (value: number | undefined) => (value === undefined ? "가격 없음" : formatPriceKrw(value));
 
 /** The asking price: the sale price, or deposit and monthly rent. */
-export function priceText(listing: Listing): string {
+export function priceText(listing: ListingHead): string {
   return listing.deal_type === "sale"
     ? `매매 ${won(listing.sale_price_krw)}`
     : `임대 보증금 ${won(listing.deposit_krw)} / 월세 ${won(listing.monthly_rent_krw)}`;
 }
 
 /** The listing in one line: "공장 · 매매 12억원". */
-export function listingTitle(listing: Listing): string {
+export function listingTitle(listing: ListingHead): string {
   return `${(listing.category && CATEGORY_LABEL[listing.category]) || "매물"} · ${priceText(listing)}`;
 }
 
-type ProseNode = { text?: unknown; content?: unknown };
-
-/** The description's text (a ProseMirror document): blocks on their own lines, a block's runs joined. */
-export function descriptionText(doc: unknown): string {
-  const node = (doc ?? {}) as ProseNode;
-  if (typeof node.text === "string") return node.text;
-  if (!Array.isArray(node.content)) return "";
-  const inline = node.content.some((child) => typeof (child as ProseNode)?.text === "string");
-  return node.content
-    .map(descriptionText)
-    .filter((t) => t !== "")
-    .join(inline ? "" : "\n");
-}
-
-/** What a refused look or decision means to staff: the listing service's own words, or that it did not answer. */
-export function listingRefusal(error: Error): string {
-  if (error instanceof ApiError && error.status >= 500)
-    return "매물 서비스가 답하지 않았습니다. 잠시 뒤 다시 해 주세요.";
-  return error.message;
-}
+/** What a refused look or decision means to staff. */
+export const listingRefusal = (error: Error): string => refusal(error, { 403: noRight("매물 검토와 신고를 다룰") });

@@ -3,6 +3,7 @@
 
 import type { Conversation } from "@perfectory/platform/member";
 import { PressCard, Stack, Text } from "@perfectory/ui";
+import { storedPhoto } from "@perfectory/ui/photo-src";
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
@@ -12,7 +13,6 @@ import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
 import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
-import { storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { ROUTES } from "@/lib/routes";
 import { Thumb } from "@/parts/photos";
@@ -27,9 +27,15 @@ export const listingQuery = (id: string) => ({
   staleTime: 60_000,
 });
 
-/** 모두가 보는 매물의 첫 사진. */
-export function Photo({ of }: { readonly of: Pick<Listing, "photo"> }): React.ReactElement | null {
-  const photo = storedPhoto(of.photo ?? "");
+/** 매물의 첫 사진. 모두가 보는 매물이 아니면 `pass` 로 열어요. */
+export function Photo({
+  of,
+  pass,
+}: {
+  readonly of: Pick<Listing, "photo">;
+  readonly pass?: string;
+}): React.ReactElement | null {
+  const photo = storedPhoto(of.photo ?? "", pass);
   return photo && <Thumb store={parcelMediaStore()} photo={photo} />;
 }
 
