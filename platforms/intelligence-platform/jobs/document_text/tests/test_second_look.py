@@ -26,7 +26,7 @@ class SecondLookTest(unittest.TestCase):
     def test_what_someone_pays_for_a_place_is_theirs(self):
         for text in ("호수 성명 보 증 금 월세\n101호 홍길동 12,000,000 500,000", "2층 홍길동 월세 500,000원", "이용자 차임\n홍길동 500,000", "상호 대표 임대료\n가상 홍길동 500,000", "임차인 홍길동 전세금 9,000,000"):
             self.assertTrue(told(text, "홍길동"), text)
-            self.assertFalse(told(text), "no name")
+        self.assertFalse(told("2층 월세 500,000원, 보증금 9,000,000원"), "no name")
         # A table that goes on from the page before has no word for its sums. A notice's are of land.
         rows = "101호 홍길동 45.20 12,000,000 500,000\n102호 가상상사 45.20 12,000,000 500,000"
         self.assertTrue(told(rows, "홍길동"))
@@ -36,6 +36,21 @@ class SecondLookTest(unittest.TestCase):
         self.assertFalse(told("입찰보증금은 입찰금액의 10% 이상. 담당자 홍길동, 문의 임꺽정", "홍길동", "임꺽정", of_a_notice=True))
         for text in ("임차인 홍길동 임대차보증금 12,000,000원", "임차자 홍길동 9,000,000", "홍길동 전세권 9,000,000"):
             self.assertTrue(told(text, "홍길동", of_a_notice=True), text)
+
+    def test_a_tenant_not_known_to_be_a_company_closes_a_table_of_rents(self):
+        head = "구분 임차인 성명 점유부분 보증금(원) 월세\n"
+        for text in (
+            head + "1 하늬 2층 전부 24,700,000 2,100,000",
+            "호수 세입자\n(성명) 보증금 차임\n101호 하늬바람 24,700,000 2,100,000",
+            head + "1 ㈜가상 2층 24,700,000 2,100,000\n2 하늬 3층 24,700,000 2,100,000",
+        ):
+            self.assertTrue(told(text), text)
+        for text in (
+            head + "1 ㈜가상 2층 전부 24,700,000 2,100,000\n2 공실 3층 -\n합계 24,700,000 2,100,000",
+            "구분 층 보증금(원) 월세\n전면 2층 24,700,000 2,100,000",
+            "임차인의 보증금은 시세를 참고하였습니다.\n대지 24,700,000 2,100,000",
+        ):
+            self.assertFalse(told(text), text)
 
     def test_a_home_is_theirs_and_land_is_not(self):
         for text in (
@@ -51,6 +66,8 @@ class SecondLookTest(unittest.TestCase):
         self.assertTrue(told("성 명 주 소\n홍길동 임꺽정", "홍길동", "임꺽정"))
         for text in (
             "성 명 : 홍길동\n주 소 : 합성시 합성로 12",
+            "지번 지목 성명 주소\n경기도 합성시 합성동\n999-1 답 99 홍길동\n12-3",
+            "지번 지목 성명 주소\n합성해안로 9-9\n999-1 답 99 홍길동 미등기",
             "홍길동\n합성시 합성로 12",
             # What else the line says is not of them: a bank of their mortgage, a street, an office further on.
             "홍길동 합성시 합성동 12-3 근저당 가상은행",
@@ -63,6 +80,20 @@ class SecondLookTest(unittest.TestCase):
             self.assertTrue(told(text, "홍길동", of_a_notice=True), text)
         for text in ("㈜가상 대표 홍길동 합성시 합성로 12", "담당자 홍길동 합성시 합성로 12", "예금주 홍길동"):
             self.assertFalse(told(text, "홍길동", of_a_notice=True), text)
+
+    def test_a_name_shown_in_part_is_one_beside_a_whole_home(self):
+        head = "지번 지목 성명 주소\n"
+        for text in (head + "999-1 답 홍** 합성시 가상로 12, 3동 45호", head + "999-1 답 홍ㅇ동\n합성시 가상동 3동 45호", "전입 2099.9.9. 홍*동 101호",
+            "가상면 999-1 답 99 99 홍**\n합성시 가상동 12-3\n가상면 999-2 전 99 99", "999-1 9-1 도 도 9.9 9.9 국(가상부)\n999-2 전 9.9 홍** 9-9 합성아파트"):
+            self.assertTrue(told(text, of_a_notice=True), text)
+        for text in (head + "999-1 답 홍** 합성시 가상로 **, *동 ***호", head + "999-1 답 홍*동 합성시 가상동", head + "999-1 답 국(가상부) 합성시 가상로 12", "전입 2099.9.9. 홍** 101호"):
+            self.assertFalse(told(text, of_a_notice=True), text)
+
+    def test_a_list_of_land_that_goes_on_shows_no_home_near_a_name(self):
+        land = "999-1 9-1 도 도 9.9 9.9 국(가상부)\n가상면 999-2 전 9.9 9.9 홍길동"
+        for text in (land + " 1/2\n합성로 12", land + "\n서울특별시 합성구 가상동 12-", land + "\n가상동 3동 45호"):
+            self.assertTrue(told("경기도 합성시\n" + text, "홍길동", of_a_notice=True), text)
+        self.assertFalse(told("경기도 합성시\n가\n나\n다\n라\n" + land, "홍길동", of_a_notice=True))
 
     def test_a_family_is_theirs(self):
         for text in ("세대주 홍길동", "소유자의 자 홍길동이 무상으로 사용함.", "홍길동의 배우자", "상속인 홍길동"):
