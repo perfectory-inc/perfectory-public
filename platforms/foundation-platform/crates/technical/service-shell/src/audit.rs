@@ -17,7 +17,7 @@ use crate::request;
 pub enum By<'a> {
     /// Whom the door let in, by their number.
     Caller(&'a str),
-    /// A staff member whom the door let in: the event says where they work from too.
+    /// A staff member whom the door let in, by the number they sign in as: the event says where they work from too.
     Staff(&'a str),
     /// One of our own programs, by its name.
     Program(&'a str),
@@ -52,7 +52,8 @@ pub struct Event<'a> {
 pub async fn record(tx: &mut PgConnection, event: &Event<'_>) -> sqlx::Result<()> {
     let id = Uuid::now_v7();
     let (kind, subject, external, verified) = match event.by {
-        By::Caller(who) | By::Staff(who) => ("unlinked", Some(who), None, true),
+        By::Caller(who) => ("unlinked", Some(who), None, true),
+        By::Staff(who) => ("staff", Some(who), None, true),
         By::Program(name) => ("system", Some(name), None, false),
         By::Order(who) => ("unlinked", None, Some(who), false),
     };

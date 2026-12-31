@@ -9,6 +9,14 @@ SET LOCAL lock_timeout = '10s';
 ALTER TABLE audit.event ADD COLUMN request_id text
     CONSTRAINT event_request_id_is_a_number CHECK (request_id ~ '^[A-Za-z0-9_=-]{1,64}$');
 
+-- Staff are named by one number everywhere, the one they sign in as (actor_subject). Rows written before name some by the
+-- account number of the time (actor_staff_id), and those stay as they are.
+-- squawk-ignore ban-drop-constraint
+ALTER TABLE audit.event DROP CONSTRAINT event_staff_actor_names_the_account;
+ALTER TABLE audit.event ADD CONSTRAINT event_staff_actor_names_the_account CHECK (
+    CASE WHEN actor_kind = 'staff' THEN actor_staff_id IS NOT NULL OR actor_subject IS NOT NULL
+         ELSE actor_staff_id IS NULL END) NOT VALID;
+
 -- A row without the number is the bytes it was: every digest made before still verifies.
 CREATE OR REPLACE FUNCTION audit.canon(e audit.event) RETURNS text
 LANGUAGE sql STABLE PARALLEL SAFE AS $$
@@ -116,7 +124,7 @@ CREATE FUNCTION member.seen_by_staff(p_actor text, OUT opened bigint, OUT seen b
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     WITH look AS MATERIALIZED (
         SELECT occurred_at, action, after FROM audit.event
-         WHERE source = 'member' AND action LIKE 'staff.%' AND actor_subject = p_actor
+         WHERE source = 'member' AND action LIKE 'staff.%' AND actor_subject IN (p_actor, 'staff:' || p_actor)
            AND occurred_at > now() - interval '1 day'
     ), saw AS (
         SELECT look.occurred_at, look.action, whom.member_id FROM look CROSS JOIN LATERAL (
@@ -145,7 +153,7 @@ $$;
 REVOKE ALL ON FUNCTION member.passwords_set(timestamptz) FROM PUBLIC;
 
 -- What the release before this one wrote to its own tables goes into the log without what a person wrote in it: those words
--- are on the rows they were written of.
+-- are on the rows they were written of. The member service named its staff 'staff:<number>'.
 CREATE OR REPLACE FUNCTION audit.chain_service_events(p_limit integer) RETURNS TABLE (taken bigint, appended bigint)
 LANGUAGE sql SECURITY DEFINER SET search_path = audit, pg_temp AS $$
     WITH l AS (
@@ -160,8 +168,9 @@ LANGUAGE sql SECURITY DEFINER SET search_path = audit, pg_temp AS $$
         RETURNING *),
     due AS (SELECT * FROM l UNION ALL SELECT * FROM m)
     SELECT count(*), count(audit.record(
-        d.event_id, d.occurred_at, d.source, d.source_event_id, d.action, d.operation, d.actor_kind, d.actor_staff_id,
-        d.actor_subject, d.actor_external,
+        d.event_id, d.occurred_at, d.source, d.source_event_id, d.action, d.operation,
+        CASE WHEN d.actor_subject LIKE 'staff:%' THEN 'staff' ELSE d.actor_kind END, d.actor_staff_id,
+        regexp_replace(d.actor_subject, '^staff:', ''), d.actor_external,
         d.actor_verified AND EXISTS (SELECT FROM audit.source s WHERE s.source = d.source AND s.verifies_actor),
         d.on_behalf_of, d.object_type, d.object_id, d.before, d.after - ARRAY['note', 'rejection_reason', 'correction'],
         NULL, d.applied_via_kind, d.applied_via_ref, d.result, d.error, d.change_id))
