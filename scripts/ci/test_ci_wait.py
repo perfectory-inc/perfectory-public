@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -29,9 +30,9 @@ class Fake:
 
     def __init__(self, runs: str | list[str], branch: str = "w/t5-harness", push_error: str = "",
                  rules: str = '[{"type": "deletion"}]', prs: list[str] | None = None, edited: str = "",
-                 migrations: str = "") -> None:
+                 migrations: str = "", checks: str = "error") -> None:
         self.runs, self.branch, self.push_error, self.ran, self.envs = runs, branch, push_error, [], {}
-        self.edited, self.migrations = edited, migrations
+        self.edited, self.migrations, self.checks = edited, migrations, checks
         self.rules, self.prs = rules, prs or ['{"state": "MERGED", "mergeCommit": {"oid": "%s"}}' % SHA]
 
     def __call__(self, args, **kwargs):
@@ -46,6 +47,8 @@ class Fake:
             return answer(runs) if runs != "limit" else answer(code=1, stderr="HTTP 403: API rate limit exceeded")
         if args[:2] == ["gh", "api"] and "rules/branches/main" in args[2]:
             return answer(self.rules) if self.rules != "error" else answer(code=1, stderr="HTTP 502")
+        if args[:2] == ["gh", "api"] and f"commits/{SHA}/check-runs?check_name=images&" in args[2]:
+            return answer(self.checks) if self.checks != "error" else answer(code=1, stderr="HTTP 502")
         if args[:3] == ["gh", "pr", "view"]:
             return answer(self.prs.pop(0) if len(self.prs) > 1 else self.prs[0])
         if args[:2] == ["git", "diff"]:
@@ -171,6 +174,32 @@ class CiWaitTest(unittest.TestCase):
         fake = Fake(listed("success"), push_error="! [remote rejected] HEAD -> main (cannot lock ref)")
         self.assertEqual(main(fake, "--land"), 2)
         self.assertEqual(fake.ran.count("git push origin HEAD:main"), ci_wait.LAND_TRIES)
+
+
+class PassedBeforeTest(unittest.TestCase):
+    """--passed: main skips what this answers true for, so only a success is a pass."""
+
+    def says(self, checks: str) -> tuple[int, str]:
+        with mock.patch.object(ci_wait.subprocess, "run", Fake("[]", checks=checks)), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            code = ci_wait.main(["--passed", "images", "--sha", SHA])
+        return code, out.getvalue().strip()
+
+    def test_only_the_success_of_the_last_run_that_ran_is_a_pass(self) -> None:
+        for conclusions, answered in {
+            (): "false", ("skipped",): "false", ("cancelled",): "false", ("neutral",): "false", ("timed_out",): "false",
+            ("failure",): "false", (None,): "false", ("success",): "true",
+            # What a landed commit holds: its branch's pass, then main's own push, which skips the job.
+            ("success", "skipped", "skipped"): "true",
+            ("success", "failure"): "false", ("success", "cancelled"): "false", ("failure", "success"): "true",
+        }.items():
+            runs = [{"status": "completed" if each else "in_progress", "conclusion": each,
+                     "completed_at": f"2026-01-01T00:00:0{at}Z" if each else None} for at, each in enumerate(conclusions)]
+            with self.subTest(conclusions):
+                self.assertEqual(self.says(json.dumps({"check_runs": runs})), (0, answered))
+
+    def test_no_answer_from_github_is_not_a_pass(self) -> None:
+        self.assertEqual(self.says("error"), (2, ""))
 
 
 class LaunchGateTest(unittest.TestCase):
