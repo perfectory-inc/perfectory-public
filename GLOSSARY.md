@@ -89,9 +89,7 @@
 |---|---|---|
 | 발행 단위 | `parcels`·`complex` 처럼 함께 검증하고 함께 바꾸는 논리 지도 계층(`catalog.vector_tile_publication_unit`) | 레이어, 타일셋 |
 | 발행 리비전 | 한 발행 단위의 데이터가 어느 정본 스냅샷인지 적은 원장 행(`catalog.publication_revision`) | 데이터 버전 |
-| 사실 리비전 | 수집한 사실 자체의 리비전(예: `catalog.administrative_boundary_revision`). 발행 리비전이 이것을 가리킨다 | |
-| 투영 적재 | 한 발행 리비전을 PostGIS 서빙 표에 실체화한 1회 실행(`serving_postgis.spatial_projection_load`) | 동기화, 미러링 |
-| 릴리스 | 어느 적재를 서빙할지 고정한 불변 기술자(`catalog.vector_tile_release`) | 배포 |
+| 릴리스 | 한 발행 리비전을 구운 지도 조각 파일과 그 주소를 고정한 불변 기술자(`catalog.vector_tile_release`) | 배포 |
 | 제공 세대 | 한 단위의 활성 릴리스가 바뀔 때마다 느는 정수(`serving_generation`) | 데이터 리비전 |
 | 런타임 매니페스트 | 모든 발행 단위의 현재 선택을 담은 불변 스냅샷. 활성 포인터는 하나다 | 설정 파일 |
 | 승격 | 매니페스트 포인터를 다음 매니페스트로 옮기는 일. 비교·교환(CAS)으로만 한다 | 반영 |

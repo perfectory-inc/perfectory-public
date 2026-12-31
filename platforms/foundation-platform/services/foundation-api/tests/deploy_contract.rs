@@ -66,23 +66,13 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
 }
 
 #[test]
-fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResult {
+fn foundation_api_cannot_write_the_publication_revisions_directly() -> TestResult {
     let grants = read_area_file("infra/compose/grant-foundation-runtime.sql")?;
-    for protected_table in [
-        "catalog.parcel_publication_source_evidence",
-        "serving_postgis.parcel_boundary_mirror_rebuild_run",
-        "serving_postgis.parcel_boundary_mirror",
-        "serving_postgis.spatial_projection_load",
-        "serving_postgis.parcel_boundary_publication",
-    ] {
-        assert!(
-            grants.contains(protected_table),
-            "runtime grants do not name protected parcel table {protected_table}"
-        );
-    }
     assert!(
-        grants.contains("REVOKE INSERT, UPDATE, DELETE ON TABLE"),
-        "parcel ledgers must be removed from foundation_api's blanket DML grant"
+        grants.contains(
+            "REVOKE INSERT, UPDATE, DELETE ON TABLE catalog.publication_revision FROM foundation_api;"
+        ),
+        "the revision ledger must be removed from foundation_api's blanket DML grant"
     );
     Ok(())
 }
