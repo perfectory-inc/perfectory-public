@@ -73,10 +73,10 @@ test("공장 찾기 의뢰 → 담당자가 맡아 매물을 보냄 → 중개�
   await test.step("회원이 받은 직거래 매물의 중개를 맡긴다", async () => {
     await buyer.goto(`/me/contact/deal/${request}`);
     await expect(buyer.getByText("받은 매물 1개")).toBeVisible();
-    await expect(buyer.getByText("찾고 있어요", { exact: true })).toBeVisible();
+    await expect(buyer.getByRole("heading", { name: "찾고 있어요", exact: true })).toBeVisible();
     await buyer.getByRole("button", { name: "연락하기", exact: true }).click();
     await buyer.getByRole("dialog", { name: "어떻게 연락할까요?" }).getByRole("button", { name: /^중개 맡기기/ }).click();
-    await expect(buyer.getByText(/^중개를 맡겼어요/)).toBeVisible();
+    await expect(buyer.getByText(/^중개를 맡겼어요/).first()).toBeVisible();
     const kinds = (await call(buyer, "GET", "/me/notifications")).json.map(({ kind }: { kind: string }) => kind);
     expect(kinds).toEqual(expect.arrayContaining(["deal_request_received", "deal_listing_sent"]));
   });
@@ -114,7 +114,7 @@ test("공장 찾기 의뢰 → 담당자가 맡아 매물을 보냄 → 중개�
     await buyer.goto(`/me/contact/deal/${request}`);
     await buyer.getByRole("button", { name: "그만 찾기" }).click();
     await buyer.getByRole("dialog", { name: "그만 찾을까요?" }).getByRole("button", { name: "그만 찾기", exact: true }).click();
-    await expect(buyer.getByText("끝났어요", { exact: true })).toBeVisible();
+    await expect(buyer.getByRole("heading", { name: "끝났어요", exact: true })).toBeVisible();
     await staff.reload();
     await expect(staff.getByText("끝남", { exact: true })).toBeVisible();
     await expect(staff.getByRole("button", { name: /연락처 보기|매물 골라 보내기/ })).toHaveCount(0);
