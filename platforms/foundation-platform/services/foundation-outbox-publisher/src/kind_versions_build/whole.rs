@@ -215,7 +215,8 @@ pub(super) async fn run(
         &summary_path,
         &json!({
             "job": kind.job, "engine": "duckdb", "table": table, "outcome": "committed",
-            "created_table": created, "snapshot_id": snapshot, "parent_snapshot_id": head,
+            "created_table": created, "snapshot_id": snapshot,
+            "parent_snapshot_id": head.map(|head| head.snapshot),
             "version_seq": version_seq, "run": run, "pins": pins, "moved": moved,
             "code_version": code, "rows": built.rows,
             "recorded_explanation": recorded_explanation, "diff": diff, "checks": checks,
@@ -278,7 +279,7 @@ mod tests {
             table: lakehouse_domain::GOLD_SEARCH_NAME.table_name,
             versions: contract("gold.search_name")?,
             content_columns: vec!["name_id", "name", "kind"],
-            head: Some(1),
+            head: None,
             base: None,
             version_seq: 2,
             source_snapshot_id: "1".to_owned(),

@@ -444,15 +444,13 @@ async fn run_by_sido(
         sidos.extend(old.sidos);
     }
     // A 시도 the head holds and no parcel stands in any more (a merged 시도) is diffed too: its
-    // keys get removal markers.
+    // keys get removal markers. One whose last row went that way holds no current row, and its
+    // state is still brought to this run's version.
     if let Some(head) = head {
-        sidos.extend(head_sidos(
-            connection,
-            table.as_str(),
-            PLACE_UNIT_COLUMN,
-            head,
-        )?);
+        let rows = head.rows(versions_contract)?;
+        sidos.extend(head_sidos(connection, &rows, PLACE_UNIT_COLUMN)?);
     }
+    sidos.extend(states.sidos.keys().cloned());
     if per_sido_commits {
         states.owed.clone_from(&sidos);
     }
@@ -767,7 +765,10 @@ async fn run_by_sido(
         )
         .await?;
         commit.head = read_head;
-        append_head = Some(snapshot);
+        append_head = Some(versions::Head {
+            snapshot,
+            current: None,
+        });
         phases.add("commit", at);
         println!(
             "committed {table} 시도 {sido}: snapshot {snapshot} version_seq={} keys_changed={}",
@@ -863,7 +864,8 @@ async fn run_by_sido(
             &json!({
                 "job": kind.job, "engine": "duckdb", "table": table,
                 "outcome": if newest.is_some() { "committed" } else { "unchanged" },
-                "created_table": created, "snapshot_id": newest, "parent_snapshot_id": head,
+                "created_table": created, "snapshot_id": newest,
+                "parent_snapshot_id": head.map(|head| head.snapshot),
                 "run": run, "pins": pins, "moved": moved, "served_edition": edition,
                 "code_version": code,
                 "data_version": wanted,
@@ -936,7 +938,8 @@ async fn run_by_sido(
         &summary_path,
         &json!({
             "job": kind.job, "engine": "duckdb", "table": table, "outcome": "committed",
-            "created_table": created, "snapshot_id": snapshot, "parent_snapshot_id": head,
+            "created_table": created, "snapshot_id": snapshot,
+            "parent_snapshot_id": head.map(|head| head.snapshot),
             "version_seq": version_seq, "run": run, "pins": pins, "moved": moved,
             "served_edition": edition, "code_version": code,
             "lost_base_pins": lost,
@@ -1093,21 +1096,14 @@ fn commit_properties(
     ]))
 }
 
-/// The 시도 the head's rows lie in by `unit` (a removal marker's too: a superset of its current rows').
+/// The 시도 `rows` ([`versions::Head::rows`]) lie in by `unit`.
 fn head_sidos(
     connection: &foundation_publisher_silver::duckdb::Connection,
-    table: &str,
+    rows: &str,
     unit: &str,
-    head: i64,
 ) -> anyhow::Result<BTreeSet<String>> {
     connection
-        .prepare(&format!(
-            "SELECT DISTINCT substr({unit}, 1, 2) FROM {pinned}",
-            pinned = foundation_publisher_silver::duckdb_parquet_stage::table_at(
-                table,
-                lakehouse_infrastructure::SnapshotPin::head(head)
-            )?
-        ))?
+        .prepare(&format!("SELECT DISTINCT substr({unit}, 1, 2) FROM {rows}"))?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<BTreeSet<_>, _>>()
         .context("DuckDB failed to read the head's 시도")
