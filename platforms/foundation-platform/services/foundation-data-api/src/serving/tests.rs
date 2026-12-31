@@ -121,8 +121,10 @@ async fn an_edition_opens_with_its_small_tables_and_every_lists_facts() -> Resul
         ("c1", "가상단지", [1.0, 1.0, 1.0, 2.0]),
         ("c1", "가상단지", [2.0, 1.0, 2.0, 2.0]),
     ];
-    let source =
-        |name: &str| json!({ "sources": [{ "name": name, "as_of": { "99": "2026-12" } }] });
+    let source = |name: &str| {
+        let read = json!({ "as_of": { name: "2026-12" } });
+        json!({ "sources": [name], "built": { "99": read } })
+    };
     let datasets = vec![
         parcel("one")?.with_facts(json!({ "energy": source("건물에너지") })),
         dataset(PARCEL_DAILY, &["key", "document"], &[&["-", "{}"]])?

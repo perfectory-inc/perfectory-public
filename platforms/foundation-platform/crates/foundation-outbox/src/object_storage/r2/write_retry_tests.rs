@@ -77,6 +77,8 @@ async fn serve(
                 }
                 let body: &[u8] = if line.starts_with('2') || method == "HEAD" {
                     b""
+                } else if line.starts_with("409") {
+                    b"<Error><Code>ConditionalRequestConflict</Code><Message>fixture</Message></Error>"
                 } else {
                     b"<Error><Code>Fixture</Code><Message>fixture</Message></Error>"
                 };
@@ -118,6 +120,29 @@ async fn a_put_that_got_no_answer_is_sent_again() -> TestResult {
         .put_object(request(ObjectWriteMode::OverwriteAllowed))
         .await?;
     assert_eq!(methods(&seen)?, ["PUT", "PUT"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_create_only_put_that_met_another_at_one_moment_is_sent_again() -> TestResult {
+    let (endpoint, seen) = serve(
+        vec![
+            Answer::Status("409 Conflict"),
+            Answer::Status("412 Precondition Failed"),
+        ],
+        vec![Answer::Status("404 Not Found")],
+    )
+    .await?;
+    let error = storage(endpoint)
+        .put_object(request(ObjectWriteMode::CreateOnly))
+        .await
+        .err()
+        .ok_or("the write succeeded")?;
+    assert!(
+        matches!(error, PublishError::ObjectAlreadyExists { .. }),
+        "{error}"
+    );
+    assert_eq!(methods(&seen)?, ["PUT", "HEAD", "PUT"]);
     Ok(())
 }
 
