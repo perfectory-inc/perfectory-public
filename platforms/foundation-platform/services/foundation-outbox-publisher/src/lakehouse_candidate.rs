@@ -21,17 +21,11 @@ pub(crate) async fn publish() -> anyhow::Result<()> {
     let catalog = catalog_from_env().await?;
     lakehouse_rebuild_publish::publish(&catalog).await?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    table_release::publish(&catalog, async |table| {
-        committer.follow_current_of(table).await
-    })
-    .await
+    table_release::publish(&catalog, |table| committer.follow_current_of(table)).await
 }
 
 pub(crate) async fn discard() -> anyhow::Result<()> {
     let catalog = catalog_from_env().await?;
     let committer = LakehouseDataCommitter::from_env().await?;
-    table_release::discard(&catalog, async |table| {
-        committer.follow_current_of(table).await
-    })
-    .await
+    table_release::discard(&catalog, |table| committer.follow_current_of(table)).await
 }

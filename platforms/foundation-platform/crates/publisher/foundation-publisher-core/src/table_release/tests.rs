@@ -83,7 +83,7 @@ async fn write(lake: &Lake, run: &str, tables: &[Contract]) -> anyhow::Result<()
 /// The publish command of run `run`.
 async fn published(lake: &Lake, run: &str) -> anyhow::Result<()> {
     let (committer, catalog) = lake.run(Some(run)).await?;
-    publish(&catalog, async |table| follow(&committer, table).await).await
+    publish(&catalog, |table| follow(&committer, table)).await
 }
 
 /// A whole run.
@@ -231,7 +231,7 @@ async fn a_discarded_run_shows_readers_nothing_of_it() -> anyhow::Result<()> {
 
     write(&lake, "refused", &SET).await?;
     let (committer, catalog) = lake.run(Some("refused")).await?;
-    discard(&catalog, async |table| follow(&committer, table).await).await?;
+    discard(&catalog, |table| follow(&committer, table)).await?;
     for table in SET {
         assert_eq!(lake.served.head(table, "candidate-refused"), None);
     }

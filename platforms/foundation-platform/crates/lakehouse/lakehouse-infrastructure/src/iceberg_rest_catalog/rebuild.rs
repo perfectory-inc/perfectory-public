@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use foundation_shared_kernel::settings::{self, non_blank};
-use lakehouse_domain::{ChangedSource, LakehouseError};
+use lakehouse_domain::{ChangedSource, LakehouseError, TableName};
 use serde_json::{json, Map, Value};
 
 use super::{
@@ -102,13 +102,31 @@ impl RebuildBranches {
         self.0.is_empty()
     }
 
-    /// Each table with its branch.
-    #[must_use = "an iterator does nothing unless consumed"]
-    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.0
-            .iter()
-            .map(|(table, branch)| (table.as_str(), branch.as_str()))
+    /// Each table this run rebuilds, with its branch.
+    ///
+    /// # Errors
+    /// `LakehouseError::InvalidContract` when one is no contract's table.
+    pub fn tables(&self) -> Result<Vec<(TableName, &str)>, LakehouseError> {
+        tables_of(REBUILD_BRANCHES_ENV, &self.0)
     }
+}
+
+/// Each table `variable` named ([`branch_pairs`]), with its branch.
+pub(super) fn tables_of<'a>(
+    variable: &str,
+    branches: &'a BTreeMap<String, String>,
+) -> Result<Vec<(TableName, &'a str)>, LakehouseError> {
+    branches
+        .iter()
+        .map(|(table, branch)| {
+            let name = TableName::declared(table).ok_or_else(|| {
+                LakehouseError::InvalidContract(format!(
+                    "{variable}: {table} is no contract's table"
+                ))
+            })?;
+            Ok((name, branch.as_str()))
+        })
+        .collect()
 }
 
 /// The tables of `variable`'s value, each with its branch: `<table>=<prefix><id>` pairs, comma

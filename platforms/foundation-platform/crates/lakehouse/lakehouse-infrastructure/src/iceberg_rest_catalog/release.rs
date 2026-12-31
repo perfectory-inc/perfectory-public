@@ -321,10 +321,10 @@ impl IcebergRestCatalog {
         if self.writes(table) {
             return Ok(());
         }
-        match &*self.release_of(table, Some(&*metadata)).await? {
-            Some(release) => view_release(table, metadata, release),
-            None => Ok(()),
-        }
+        let release = self.release_of(table, Some(&*metadata)).await?;
+        (*release)
+            .as_ref()
+            .map_or(Ok(()), |release| view_release(table, metadata, release))
     }
 
     /// The release mark of `table`'s set as this client reads it; `None` where the set has none yet, and

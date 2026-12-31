@@ -17,7 +17,6 @@ use std::collections::BTreeMap;
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{
     acceptance_gates,
-    lakehouse_catalog::contract_table,
     partition_states::{PartitionStates, VERSION_SEQ_PROPERTY},
     refusal::Refused,
 };
@@ -38,21 +37,25 @@ const WHOLE: &str = "the whole table";
 /// [`keeps_the_rows`]' and `IcebergRestCatalog::publish_rebuild`'s.
 pub(crate) async fn publish(catalog: &IcebergRestCatalog) -> anyhow::Result<()> {
     let stored = catalog.as_stored();
-    for (table, branch) in catalog.rebuild_branches().iter() {
-        let name = contract_table(table)?;
+    for (table, branch) in catalog.rebuild_branches().tables()? {
         let built = catalog
-            .load_main_snapshot_history(name)
+            .load_main_snapshot_history(table)
             .await?
             .unwrap_or_default();
         let states = PartitionStates::of(&built)?;
         let mut line = json!({ "table": table, "branch": branch, "published": null });
         if states.settled() {
             let served = stored
-                .load_main_snapshot_history(name)
+                .load_main_snapshot_history(table)
                 .await?
                 .unwrap_or_default();
-            keeps_the_rows(table, branch, &rows_of(&served)?, &rows_of(&built)?)?;
-            let published = catalog.publish_rebuild(name, branch).await;
+            keeps_the_rows(
+                table.as_str(),
+                branch,
+                &rows_of(&served)?,
+                &rows_of(&built)?,
+            )?;
+            let published = catalog.publish_rebuild(table, branch).await;
             if let Some(published) = published.map_err(audited)? {
                 line = json!({ "published": published });
             }

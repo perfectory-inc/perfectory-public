@@ -20,7 +20,9 @@ use serde_json::{json, Map, Value};
 
 use super::{
     branch_head, lineage, main_head,
-    rebuild::{branch_pairs, only_compacted_since, BATCH_TOKEN_KEY, REBUILD_BRANCH_KEEPS},
+    rebuild::{
+        branch_pairs, only_compacted_since, tables_of, BATCH_TOKEN_KEY, REBUILD_BRANCH_KEEPS,
+    },
     release::stand_at,
     IcebergRestCatalog, IcebergTableMetadata, TableChange,
 };
@@ -90,17 +92,7 @@ impl CandidateBranches {
     /// # Errors
     /// `LakehouseError::InvalidContract` when one is no contract's table.
     pub fn tables(&self) -> Result<Vec<(TableName, &str)>, LakehouseError> {
-        self.0
-            .iter()
-            .map(|(table, branch)| {
-                let name = TableName::declared(table).ok_or_else(|| {
-                    LakehouseError::InvalidContract(format!(
-                        "{CANDIDATE_BRANCHES_ENV}: {table} is no contract's table"
-                    ))
-                })?;
-                Ok((name, branch.as_str()))
-            })
-            .collect()
+        tables_of(CANDIDATE_BRANCHES_ENV, &self.0)
     }
 }
 

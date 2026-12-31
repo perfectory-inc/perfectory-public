@@ -5,7 +5,10 @@
 //! tables ([`publish`]), for the deployment that made one, and for the person who lets readers go on ([`let_go`]). Whatever
 //! stops before it leaves every reader where it was, and the next run moves the mark.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+};
 
 use anyhow::Context;
 use lakehouse_domain::{
@@ -80,9 +83,9 @@ fn ids(history: &[IcebergSnapshotSummary]) -> Vec<i64> {
 ///
 /// # Errors
 /// When the catalog refuses a commit, or a current table cannot follow.
-pub async fn publish(
+pub async fn publish<Followed: Future<Output = anyhow::Result<()>>>(
     catalog: &IcebergRestCatalog,
-    follow: impl AsyncFn(&'static LakehouseTableContract) -> anyhow::Result<()>,
+    follow: impl Fn(&'static LakehouseTableContract) -> Followed,
 ) -> anyhow::Result<()> {
     for table in catalog.publish_candidates().await? {
         println!("{}", serde_json::json!({ "published": table }));
@@ -97,9 +100,9 @@ pub async fn publish(
 ///
 /// # Errors
 /// [`publish`]'s.
-pub async fn discard(
+pub async fn discard<Followed: Future<Output = anyhow::Result<()>>>(
     catalog: &IcebergRestCatalog,
-    follow: impl AsyncFn(&'static LakehouseTableContract) -> anyhow::Result<()>,
+    follow: impl Fn(&'static LakehouseTableContract) -> Followed,
 ) -> anyhow::Result<()> {
     for table in catalog.discard_candidates().await? {
         println!("{}", serde_json::json!({ "discarded": table }));
@@ -111,9 +114,9 @@ pub async fn discard(
 /// every set of them, and with it that set's readers.
 ///
 /// What a run cut off in between left, its next try or the lane's next run goes on from.
-async fn bring_along(
+async fn bring_along<Followed: Future<Output = anyhow::Result<()>>>(
     catalog: &IcebergRestCatalog,
-    follow: impl AsyncFn(&'static LakehouseTableContract) -> anyhow::Result<()>,
+    follow: impl Fn(&'static LakehouseTableContract) -> Followed,
 ) -> anyhow::Result<()> {
     let candidates = catalog.candidate_branches();
     let mut sets = BTreeSet::new();
