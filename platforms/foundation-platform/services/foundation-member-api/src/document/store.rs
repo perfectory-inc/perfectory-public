@@ -148,7 +148,7 @@ fn stated() -> String {
                     CASE WHEN p.pages IS NULL THEN 'running' WHEN p.waits_for IS NOT NULL THEN 'waiting' \
                          ELSE 'done' END AS masking \
              FROM member.document d \
-             JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+             JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
              JOIN LATERAL (SELECT {STATE}, r.unread_fields FROM member.document_reading r \
                   WHERE r.document_id = d.document_id AND r.done_by = 'machine' \
                   ORDER BY r.recorded_at DESC, r.reading_id DESC LIMIT 1) m ON true \
@@ -360,7 +360,7 @@ pub async fn read_again(reads: &mut PgConnection, document_id: Option<Uuid>) -> 
 pub async fn member_of(reads: &mut PgConnection, document_id: Uuid) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar(
         "SELECT d.member_id FROM member.document d \
-         JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
          WHERE d.document_id = $1 AND d.stored_at IS NOT NULL",
     )
     .bind(document_id)

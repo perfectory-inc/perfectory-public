@@ -188,15 +188,15 @@ impl Queries {
             after_leave_days: erasure::after_leave_days()?,
             me: format!(
                 "SELECT jsonb_build_object('member_id', m.member_id, 'kind', m.kind, 'joined_at', m.recorded_at, \
-                 'contact', (SELECT jsonb_build_object({contact}) FROM member.contact_current c WHERE c.contact_id = m.contact_id)) \
+                 'contact', (SELECT jsonb_build_object({contact}) FROM member.contact c WHERE c.contact_id = m.contact_id)) \
                  FROM member.member m WHERE m.zitadel_sub = $1 AND m.version IS NOT NULL AND m.left_at IS NULL"
             ),
             recipient_contacts: format!(
                 "SELECT jsonb_build_object({contact}) \
                  FROM member.consent_terms_current t \
                  JOIN member.consent_answer g ON g.terms_id = t.terms_id AND g.given \
-                 JOIN member.member_current v ON v.member_id = g.member_id AND v.left_at IS NULL \
-                 JOIN member.contact_current c ON c.contact_id = v.contact_id \
+                 JOIN member.member v ON v.member_id = g.member_id AND v.left_at IS NULL \
+                 JOIN member.contact c ON c.contact_id = v.contact_id \
                  WHERE g.member_id <> member.canary_id() \
                  AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = g.member_id) AND t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
                  ORDER BY g.member_id"
@@ -440,8 +440,7 @@ impl Queries {
     ) -> Result<SignUp, PersonalReadError> {
         // The sign-in of a member who left stays until the erasure run deletes it, and is no member's till then.
         let left: Option<bool> = sqlx::query_scalar(
-            "SELECT c.left_at IS NOT NULL FROM member.member m \
-             JOIN member.member_current c USING (member_id) WHERE m.zitadel_sub = $1",
+            "SELECT left_at IS NOT NULL FROM member.member WHERE zitadel_sub = $1 AND version IS NOT NULL",
         )
         .bind(zitadel_sub)
         .fetch_optional(pool)

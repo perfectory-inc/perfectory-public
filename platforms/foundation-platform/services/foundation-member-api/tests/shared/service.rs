@@ -522,7 +522,7 @@ pub async fn member(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
 pub async fn left(pool: &PgPool, member_id: Uuid) -> TestResult {
     sqlx::query(
         "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at) \
-         SELECT member_id, version + 1, kind, contact_id, now() FROM member.member_current WHERE member_id = $1",
+         SELECT member_id, version + 1, kind, contact_id, now() FROM member.member WHERE member_id = $1",
     )
     .bind(member_id)
     .execute(pool)
@@ -579,7 +579,7 @@ pub async fn verified_as(
     sqlx::query(
         "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, email_lookup, phone_lookup) \
          SELECT contact_id, version + 1, member_id, $2, email, phone, email_lookup, phone_lookup \
-         FROM member.contact_current WHERE contact_id = $1",
+         FROM member.contact WHERE contact_id = $1",
     )
     .bind(contact_id)
     .bind(sealed(member_id, "name", contact_id, name))
