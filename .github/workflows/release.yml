@@ -57,7 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          passed="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=aws-images-check" --jq 'any(.check_runs[]; .conclusion == "success")')"
+          # No answer is not a pass: the images are walked here.
+          passed="$(python3 scripts/ci/ci_wait.py --passed aws-images-check --sha "$GITHUB_SHA")" || passed=false
           echo "passed=$passed" >>"$GITHUB_OUTPUT"
 
   images:
