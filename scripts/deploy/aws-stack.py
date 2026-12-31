@@ -97,6 +97,8 @@ from redact import redact  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import images  # noqa: E402
 from inputs import files_digest, files_under  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "ci"))
+import release_before  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
@@ -1318,8 +1320,9 @@ def carries(commit: str, ref: str, path: str) -> bool:
 
 
 def target(ref: str, workflow: str) -> str | None:
-    """The release this run of the apply workflow applies, or None."""
-    commit = newest(ref)
+    """The release this run of an apply workflow applies, or None: the newest, and for the front, which comes last, the one
+    whose services run."""
+    commit = release_before.running(release_before.applied_on_main()) if workflow == EDGE_WORKFLOW else newest(ref)
     if not carries(commit, ref, workflow):
         print(f"aws-apply: release {commit} predates this run's {workflow}, which changed after it: its jobs would run that "
               f"release's scripts under this workflow. The commit that changed the workflow has its own release, which "

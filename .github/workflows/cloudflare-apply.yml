@@ -1,20 +1,21 @@
 name: cloudflare-apply
 # Main applies the edge stacks (config/aws-platform.contract.json ci.cloudflare.stacks: the shape
-# ledger's bucket, the lakehouse bucket and the Seoul front door) once a commit's release (release.yml) has succeeded, the way aws-apply.yml
-# applies the AWS stacks: the newest release of main (scripts/deploy/aws-stack.py target), whichever
-# build started the run; nothing when that release predates this file (its jobs would run the release's older
+# ledger's bucket, the lakehouse bucket and the Seoul front door) last, once an apply of the AWS stacks (aws-apply.yml) has
+# ended: the front stands on what that one makes, and has its rights from it. It applies the release the services run
+# (scripts/deploy/aws-stack.py target), so one whose permissions, base or services did not apply leaves the front as it was,
+# until they do; nothing when that release predates this file (its jobs would run the release's older
 # scripts under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json).
 # Each stack's job checks out that commit, assumes perfectory-ci-cloudflare (it trusts only this repository's
 # environment cloudflare-prod, which only main may enter) and runs aws-stack.py with the environment's secrets: the
 # edge apply token (the Cloudflare half), the state bucket's R2 token (the backend) and the account id. The state is
 # encrypted with the edge state key, which the role may use. Every day the jobs plan instead (schedule), and a plan
 # that is not empty fails: a dashboard edit (drift) or an apply that has not converged is never quiet. A failed job tells the
-# platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's newest release again.
+# platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies the same release again.
 # A release's run skips a stack whose inputs are those of its last apply (aws-stack.py --skip-unchanged, contract
 # ci.stack_inputs); the daily plan reads every stack whole.
 on:
   workflow_run:
-    workflows: [release]
+    workflows: [aws-apply]
     types: [completed]
     branches: [main]
   schedule:
@@ -29,15 +30,16 @@ env:
 # One run of this workflow at a time on main; a newer run that waits replaces an older one that waits. Never cancelled
 # while it runs. Holding this group is what lets aws-stack.py release a lock a runner left: no other
 # run of this workflow is in progress, so that runner's run has finished (W119). Each stack's job keeps its own group.
-# A release that failed or was replaced brings nothing new: its run waits in a group of its own and runs no job, as aws-apply.yml's.
+# An apply of the AWS stacks whose release failed ran no job (`skipped`) and brings nothing new: its run waits in a group of its
+# own and runs none either. Any other counts, red ones and the daily one too: what follows is the release its services run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && '-unbuilt' || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'skipped' && '-unbuilt' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   target:
     name: Choose the release to apply
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -48,7 +50,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Choose the newest release
+      - name: Choose the release the services run
         id: newest
         env:
           GH_TOKEN: ${{ github.token }}

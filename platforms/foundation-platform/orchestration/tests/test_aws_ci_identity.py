@@ -773,13 +773,10 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
             needs = jobs[name]["needs"]
             self.assertIn("target", needs, name)
             if "after" in stack:
-                # The order only: a failed earlier stack does not skip this one (W131).
                 self.assertIn(stack["after"], needs, name)
-                self.assertIn("!cancelled()", jobs[name]["if"], name)
 
-    def test_every_stack_runs_after_the_ci_s_own_permissions_whatever_their_result(self) -> None:
-        # The CI's permissions first, so a stack that needs a new grant gets it in the same run; the
-        # order only, so a failed apply of them skips nothing.
+    def test_every_stack_runs_after_the_ci_s_own_permissions_and_only_when_what_it_stands_on_was_applied(self) -> None:
+        # The CI's permissions first, so a stack that needs a new grant gets it in the same run.
         jobs = workflow("aws-apply.yml")["jobs"]
         for job_id, job in jobs.items():
             if job_id in ("target", "back", "ci", "ci-check", "ci-rollback", "ci-root"):
@@ -791,8 +788,8 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
                     ancestors.add(need)
                     queue.extend(jobs[need].get("needs", []))
             self.assertIn("ci", ancestors, job_id)
-            if "ci" in job["needs"]:
-                self.assertIn("!cancelled()", job["if"], job_id)
+            # GitHub skips a job after a failed one, unless the job's `if` asks for a status itself.
+            self.assertNotIn("()", str(job.get("if", "")), job_id)
 
 
 def iam_role_arn() -> str:
