@@ -34,7 +34,7 @@ pub const SILVER_PUBLIC_CLOSING: LakehouseTableContract = LakehouseTableContract
         keep_ties: false,
     }),
     columns: &[
-        // 1, 2, 3 and so on: one per closing or opening.
+        // One per closing or opening: its time in milliseconds, so that none is used again though the table were lost.
         column("revision", "long", true),
         // "closed", or "removed" once it was opened again.
         column("row_state", "string", true),
