@@ -1508,8 +1508,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         self.assertEqual((code, sent[-1]["variables"]["params"]["selector"]["jobName"]), (0, "member_standing_rehearsal"))
         self.assertEqual({payload["variables"]["filter"]["pipelineName"] for payload in sent if "filter" in payload["variables"]},
                          {"member_standing_rehearsal"})
-        order = {"reason": "they asked", "ordered_by": "github:9", "erase_now": ["99999999-0000-7000-8000-000000000001"]}
-        code, _, sent = self.launch({"lane": "privacy_erasure", **order}, platform=json.loads(json.dumps(CONTRACT)))
+        order = {"ordered_by": "github:9", "erase_now": ["99999999-0000-7000-8000-000000000001"]}
+        code, _, sent = self.launch({"lane": "privacy_erasure", "reason": "they asked", **order}, platform=json.loads(json.dumps(CONTRACT)))
         self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),
                          (0, {"ops": {"privacy__erasure": {"config": order}}}))
         code, _, sent = self.launch({"lane": "contract_check", "reason": "as they stand", "tables": ["gold.search_name"]})

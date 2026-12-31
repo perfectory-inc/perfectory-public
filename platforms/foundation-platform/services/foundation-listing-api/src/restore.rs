@@ -82,8 +82,8 @@ impl Before {
                      ORDER BY e.version DESC LIMIT 1) ended ON true \
                LEFT JOIN listing.listing_version changed ON changed.listing_id = r.listing_id AND changed.revision <> 'none' \
                 AND changed.version = CASE WHEN l.revision <> 'none' THEN l.version WHEN ended.body IS NULL THEN was.version END \
-               LEFT JOIN LATERAL (SELECT j.reason, j.to_mend FROM listing.rejection_reason j \
-                     WHERE j.listing_id = r.listing_id::text AND j.version <= changed.version \
+               LEFT JOIN LATERAL (SELECT j.reason, j.to_mend FROM listing.rejection j \
+                     WHERE j.listing_id = r.listing_id AND j.version <= changed.version \
                        AND changed.revision IN ('draft', 'rejected') \
                        AND NOT EXISTS (SELECT FROM listing.listing_version later WHERE later.listing_id = r.listing_id \
                             AND later.version > j.version AND later.version <= changed.version \
@@ -140,11 +140,9 @@ impl Before {
             .filter(|_| to.1 == Revision::None)
             .map(|(revision, body)| back.next((to.0, revision), body.0.clone()));
         Ok(Restored {
-            undoes: json!({ "undoes": self.version }),
-            sent_back: self.rejection_reason.as_ref().map_or_else(
-                || json!({}),
-                |reason| json!({ "rejection_reason": reason, "to_mend": self.to_mend }),
-            ),
+            undoes: self.version,
+            sent_back: self.rejection_reason.clone(),
+            to_mend: self.to_mend.clone(),
             back,
             changing,
         })
@@ -156,12 +154,14 @@ impl Before {
 pub struct Restored {
     /// What stood.
     pub back: Listing,
-    /// What its audit event says beside it.
-    pub undoes: Value,
+    /// The version that took it down.
+    pub undoes: i32,
     /// What was being changed, when something was.
     pub changing: Option<Listing>,
-    /// What that one's says: why it was sent back, while it is mended.
-    pub sent_back: Value,
+    /// Why that one was sent back, while it is mended.
+    pub sent_back: Option<String>,
+    /// And what of it to mend.
+    pub to_mend: Option<Value>,
 }
 
 /// 직원이 매물을 내린 일을 직원이 보는 대로.
@@ -243,7 +243,6 @@ pub async fn undo(
         &report_id.to_string(),
         Some(brought),
         &json!({ "decision": null }),
-        Some(reason),
     )
     .await
 }
