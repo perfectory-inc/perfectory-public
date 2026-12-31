@@ -31,6 +31,7 @@
 
 pub mod access;
 pub mod api;
+pub mod duty;
 pub mod page;
 pub mod problem;
 pub mod request;
@@ -41,6 +42,7 @@ pub use access::{
     SignedIn, Staff, Standing, Tokens,
 };
 pub use api::{Api, Behind};
+pub use duty::Duty;
 pub use page::{Page, PageQuery};
 pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
 pub use request::RequestId;
