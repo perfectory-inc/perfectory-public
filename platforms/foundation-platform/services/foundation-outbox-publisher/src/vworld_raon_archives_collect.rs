@@ -88,7 +88,6 @@ fn outcomes(files: &[Named<'_>], exit: i32, batch: Option<&Value>) -> Received {
 /// command reports to the run, and a child's outcome line would end its session. The vendor's agent gets none of these:
 /// it runs in a container of its own, under `env -i` (`raon-agent-entrypoint.sh`).
 fn batch_environment_names() -> anyhow::Result<Vec<&'static str>> {
-    use collect::vworld_credentials::{vworld_password_name, vworld_username_name};
     use foundation_publisher_core::runtime_environment::{
         EXECUTION_CONTEXT_ENV, RUNTIME_ENVIRONMENT_ENV,
     };
@@ -102,8 +101,8 @@ fn batch_environment_names() -> anyhow::Result<Vec<&'static str>> {
         "PLAYWRIGHT_BROWSERS_PATH",
         "DISPLAY",
         "RAON_AGENT_BOOT_TIMEOUT_SECONDS",
-        vworld_username_name()?,
-        vworld_password_name()?,
+        foundation_shared_kernel::settings::names::VWORLD_USERNAME,
+        foundation_shared_kernel::settings::names::VWORLD_PASSWORD,
         foundation_shared_kernel::settings::names::VWORLD_DATASET_COOKIE_HEADER,
         foundation_shared_kernel::settings::names::VWORLD_USER_AGENT,
         foundation_shared_kernel::settings::names::VWORLD_DATASET_FILE_USER_AGENT,
