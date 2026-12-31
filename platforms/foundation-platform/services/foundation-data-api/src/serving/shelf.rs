@@ -176,10 +176,28 @@ pub fn edges(edges: &[(&str, &str, [f64; 4])]) -> Result<Dataset> {
     })
 }
 
+/// Answers on `listener` for as long as the process runs.
+pub async fn answer(shelf: Arc<Shelf>, listener: tokio::net::TcpListener) -> Result<()> {
+    let app = Router::new().fallback(object).with_state(shelf);
+    Ok(axum::serve(listener, app).await?)
+}
+
+/// How long S3 takes to its first byte: 25 to 35 ms, and one in fifty 150 ms.
+async fn wait() {
+    static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let asked = ASKED.fetch_add(1, Ordering::Relaxed);
+    let long = if asked % 50 == 49 {
+        150
+    } else {
+        25 + asked % 11
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(long)).await;
+}
+
 /// An object as S3 gives it: whole, or the range asked for.
 async fn object(State(shelf): State<Arc<Shelf>>, request: Request) -> Response {
     let key = request.uri().path().trim_start_matches("/bucket/");
-    shelf.asked.lock().await.push(key.to_owned());
+    wait().await;
     if shelf.refusing.load(Ordering::Relaxed) {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }

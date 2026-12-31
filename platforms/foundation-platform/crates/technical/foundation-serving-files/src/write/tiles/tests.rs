@@ -418,3 +418,62 @@ async fn a_map_of_two_baked_archives_is_what_tile_join_writes() {
         assert_eq!(made, 21, "no other tile, zoom {zoom}");
     }
 }
+
+/// A measurement, not landed: how long sixteen squares of zoom 10 take, each with all its tiles down to zoom 16, a
+/// quarter of them drawn by both 시도.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement"]
+async fn how_long_the_squares_take() {
+    let keys = |squares: std::ops::Range<u64>| -> Vec<String> {
+        let four = |place: u64, digits: usize| -> String {
+            let digit = |at| char::from(b'0' + u8::try_from((place >> (2 * at)) & 3).unwrap());
+            (0..digits).rev().map(digit).collect()
+        };
+        squares
+            .flat_map(|square| {
+                (0..=6).flat_map(move |deep| {
+                    (0..1_u64 << (2 * deep))
+                        .map(move |tile| four(700_000 + square, 10) + &four(tile, deep))
+                })
+            })
+            .collect()
+    };
+    let mut lane = Lane::new().await;
+    for (key, squares, first) in [(HERE, 0..10, 1_u64), (THERE, 6..16, 500_000_000)] {
+        let keys = keys(squares);
+        let lands: Vec<Vec<u64>> = (0..keys.len() as u64)
+            .map(|tile| (0..60).map(|land| first + tile * 60 + land).collect())
+            .collect();
+        let tiles: Vec<(&str, &[u64])> = keys
+            .iter()
+            .zip(&lands)
+            .map(|(key, lands)| (key.as_str(), lands.as_slice()))
+            .collect();
+        let archive = archive(&tiles);
+        println!(
+            "{key}: {} tiles, {} bytes",
+            tiles.len(),
+            archive.as_file().metadata().unwrap().len()
+        );
+        let held = lane.held(BAKED).await;
+        let mut baked = baked(key, "rows", Some(archive.path()));
+        baked.built.tables = BTreeMap::from([("gold.lands".to_owned(), 1)]);
+        lane.run().baked(&held, &baked).await.unwrap();
+    }
+    let cut = Squares { zoom: 10, ..CUT };
+    let began = std::time::Instant::now();
+    let written = lane.cut(cut).await.unwrap();
+    println!(
+        "all: {} files, {} bytes, {:?}",
+        written.files,
+        written.bytes,
+        began.elapsed()
+    );
+    let began = std::time::Instant::now();
+    let written = lane.cut(Squares { zoom: 10, ..CUT }).await.unwrap();
+    println!(
+        "nothing changed: {} files, {:?}",
+        written.files,
+        began.elapsed()
+    );
+}

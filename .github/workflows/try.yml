@@ -1,0 +1,50 @@
+# How the documents answer while tiles are asked for, at the service's own size. This branch is not landed.
+name: try
+on:
+  push:
+    branches: [w/t12-tile-load]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: platforms/foundation-platform
+jobs:
+  load:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      # A run whose program is this one's need not build it again: its number is in try/built-by.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/program"
+          if [ -s try/built-by ]; then
+            gh run download "$(cat try/built-by)" -n tile-load -D "$RUNNER_TEMP/program"
+          else
+            cargo build --release -p foundation-data-api --bin tile-load --config 'profile.release.package.libduckdb-sys.opt-level=1'
+            cp target/release/tile-load "$RUNNER_TEMP/program/"
+          fi
+          chmod 755 "$RUNNER_TEMP/program" "$RUNNER_TEMP/program/tile-load"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tile-load
+          path: ${{ runner.temp }}/program/tile-load
+      - run: bash try/measure.sh "$RUNNER_TEMP/program/tile-load"
+  squares:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - run: cargo test --release -p foundation-serving-files how_long -- --ignored --nocapture

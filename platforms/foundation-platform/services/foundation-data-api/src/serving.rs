@@ -24,7 +24,6 @@ use tokio::sync::watch;
 
 use crate::{closed::Closed, complexes::Complexes};
 
-#[cfg(test)]
 pub mod shelf;
 #[cfg(test)]
 mod tests;
@@ -69,10 +68,12 @@ pub const DATASETS: &[&str] = &[
 const LOOK_EVERY: Duration = Duration::from_secs(15);
 
 /// How many bytes of the files' keys and indexes are kept. A parcel whose file is among them takes one read less.
-const KEPT_BYTES: u64 = 128 * 1024 * 1024;
+// The made-up nation has a hundredth of the lands.
+const KEPT_BYTES: u64 = 128 * 1024 * 1024 / 100;
 
 /// How many bytes of the maps' directories are kept. A tile whose directory is among them takes one read.
-const KEPT_DIRECTORIES: u64 = 32 * 1024 * 1024;
+// And a twentieth of the tiles.
+const KEPT_DIRECTORIES: u64 = 32 * 1024 * 1024 / 20;
 
 /// The work store's bucket.
 #[derive(Clone, Debug)]

@@ -25,6 +25,7 @@ duckdb = { workspace = true }
 futures-util = { workspace = true }
 geo = { workspace = true }
 meilisearch-sdk = { workspace = true }
+pmtiles = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -44,5 +45,4 @@ foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
-pmtiles = { workspace = true }
 tempfile = { workspace = true }

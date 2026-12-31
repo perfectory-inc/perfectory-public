@@ -28,6 +28,7 @@ pub mod regions;
 mod routes;
 mod search;
 mod serving;
+pub mod tile_load;
 
 use std::{collections::BTreeMap, net::SocketAddr, path::Path, sync::Arc};
 
