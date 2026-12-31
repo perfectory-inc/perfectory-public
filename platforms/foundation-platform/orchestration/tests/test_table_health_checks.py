@@ -46,7 +46,7 @@ class EveryContractsRules(unittest.TestCase):
         """A rule is first judged in production when its table is first loaded: here every one runs before that, on its
         contract's own columns, and refuses two rows of one key."""
         types = {"string": "VARCHAR", "int": "INTEGER", "long": "BIGINT", "timestamp": "TIMESTAMPTZ",
-                 "array<string>": "VARCHAR[]", "binary": "BLOB"}
+                 "binary": "BLOB"}
         con = duckdb.connect()
         for table, ruled in contract_rules.contracts(DATA_CONTRACTS).items():
             columns = ", ".join(f'"{name}" {types.get(kind, kind)}' for name, kind, *_ in contract_rules.columns(ruled))

@@ -24,7 +24,7 @@ use foundation_publisher_core::{
 use iceberg::{
     io::LocalFsStorageFactory,
     memory::{MemoryCatalogBuilder, MEMORY_CATALOG_WAREHOUSE},
-    spec::{ListType, NestedField, PrimitiveType, Schema, Transform, Type, UnboundPartitionSpec},
+    spec::{NestedField, PrimitiveType, Schema, Transform, Type, UnboundPartitionSpec},
     Catalog, CatalogBuilder, NamespaceIdent, TableCreation, TableIdent,
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
@@ -121,21 +121,6 @@ async fn catalog_partitioned(
     for (index, column) in contract.columns.iter().enumerate() {
         let id = i32::try_from(index + 1)?;
         let kind = Type::Primitive(match column.logical_type {
-            "array<string>" => {
-                // Element ids follow the columns', as an engine that creates the table gives them.
-                let element = i32::try_from(contract.columns.len() + index + 1)?;
-                fields.push(Arc::new(NestedField::new(
-                    id,
-                    column.name,
-                    Type::List(ListType::new(Arc::new(NestedField::list_element(
-                        element,
-                        Type::Primitive(PrimitiveType::String),
-                        false,
-                    )))),
-                    column.required,
-                )));
-                continue;
-            }
             "string" => PrimitiveType::String,
             "long" => PrimitiveType::Long,
             "int" => PrimitiveType::Int,

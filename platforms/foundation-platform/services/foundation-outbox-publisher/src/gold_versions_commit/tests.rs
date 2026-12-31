@@ -363,7 +363,6 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
                     id,
                     name: column.name.to_owned(),
                     required: false,
-                    element_id: None,
                 },
             )
             .collect(),
@@ -1043,7 +1042,6 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
                     id,
                     name: column.name.to_owned(),
                     required: false,
-                    element_id: None,
                 },
             )
             .collect(),
