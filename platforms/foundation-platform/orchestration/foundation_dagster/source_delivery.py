@@ -7,6 +7,8 @@
   through Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and a read pair on Bronze,
   from the credential vendor's alias of its own. It reads the Bronze ledger, which every collector writes, so this one
   run after each collector judges every source;
+- its summary names each source's newest file and the newest day its provider said its data is of: the console's data
+  status shows those (alerts.data_facts), and nothing else counts the ledger for them;
 - the check `sources_delivered` warns, naming them, when a source the endpoint catalog says is collected never
   delivered or has delivered nothing new for longer than its published release allows. A collector whose provider keeps
   answering "no file" or the same old file ends well every day (2026-12-22: five juso areas never came, four data.go.kr

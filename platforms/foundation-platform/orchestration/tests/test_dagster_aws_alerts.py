@@ -158,6 +158,23 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertEqual((step["lane"], step["state"], step["why"]), ("x_bake", "paused", "a typed reason"))
         self.assertEqual(self.texts(), [])
 
+    def test_the_screen_s_dates_are_the_last_delivery_read_s_and_none_before_it(self):
+        from dagster import Definitions, MaterializeResult, asset, materialize
+
+        slug, newest = self.alerts.data_status.endpoints()[0]["bronze"]["source_slug"], {"newest_at": "2099-01-02T00:00:00Z", "as_of": "2099-01-01"}
+
+        @asset(key=self.alerts.source_delivery.ASSET)
+        def read():
+            return MaterializeResult(metadata={"summary": {"newest": {slug: newest}}})
+
+        repository = Definitions(assets=[read]).get_repository_def()
+        with mock.patch.object(self.alerts.data_status, "write") as write:
+            cursor = self.tick(repository, self.tick(repository))
+            self.assertNotIn("newest_at", write.call_args.args[0]["sources"][slug])
+            materialize([read], instance=self.instance)
+            self.tick(repository, cursor)
+        self.assertLessEqual(newest.items(), write.call_args.args[0]["sources"][slug].items())
+
     def test_a_tick_past_its_budget_saves_where_it_got_to_and_sends_nothing_twice(self):
         # W136 2026-12-11 07:49Z: ticks past the daemon's 60 s published the dead window's backlog from a cursor they
         # never saved, so the next tick sent it again.

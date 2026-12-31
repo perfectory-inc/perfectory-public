@@ -1,21 +1,21 @@
 //! What each source's data is like now.
 //!
 //! Dagster's incident sensor judges and writes one row, `catalog.data_status`
-//! (`orchestration/foundation_dagster/data_status.py`); this reads it with the Bronze ledger's newest dates and judges
-//! only whether the row is recent. An old one says nothing of now, so it is not shown as if it did.
+//! (`orchestration/foundation_dagster/data_status.py`); this reads it and judges only whether the row is recent. An old
+//! one says nothing of now, so it is not shown as if it did.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::State;
 use axum::Json;
-use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use foundation_contracts::data_catalog::{DataState, DataStatus, DataStatusSource, DataStatusStep};
 use foundation_contracts::error::InternalApiErrorResponse;
 use serde::Deserialize;
 
 use super::{ApiError, AppState};
-use crate::state::{DATA_STATUS_SQL, NEWEST_DELIVERY_SQL};
+use crate::state::DATA_STATUS_SQL;
 
 /// The sensor judges once a minute; ten minutes without a judgement is a judge that stopped.
 const CURRENT_FOR: TimeDelta = TimeDelta::minutes(10);
@@ -29,27 +29,16 @@ struct Judged {
     datasets: BTreeMap<String, DataState>,
 }
 
-fn answer(
-    row: Option<(DateTime<Utc>, Judged)>,
-    newest: Vec<(String, DateTime<Utc>, Option<NaiveDate>)>,
-    now: DateTime<Utc>,
-) -> DataStatus {
+fn answer(row: Option<(DateTime<Utc>, Judged)>, now: DateTime<Utc>) -> DataStatus {
     let (judged_at, judged) = row.map_or_else(
         || (None, Judged::default()),
         |(judged_at, judged)| (Some(judged_at), judged),
     );
-    let mut sources = judged.sources;
-    for (slug, newest_at, as_of) in newest {
-        if let Some(source) = sources.get_mut(&slug) {
-            source.newest_at = Some(newest_at);
-            source.as_of = as_of;
-        }
-    }
     DataStatus {
         judged_at,
         current: judged_at.is_some_and(|judged_at| now - judged_at <= CURRENT_FOR),
         paused: judged.paused,
-        sources,
+        sources: judged.sources,
         steps: judged.steps,
         datasets: judged.datasets,
     }
@@ -80,10 +69,6 @@ pub(super) async fn data_status(
         .fetch_optional(&pool)
         .await
         .map_err(|error| unavailable(&error))?;
-    let newest = sqlx::query_as(NEWEST_DELIVERY_SQL)
-        .fetch_all(&pool)
-        .await
-        .map_err(|error| unavailable(&error))?;
     let row = row
         .map(|(judged_at, document)| {
             serde_json::from_value(document)
@@ -93,7 +78,7 @@ pub(super) async fn data_status(
                 })
         })
         .transpose()?;
-    Ok(Json(answer(row, newest, Utc::now())))
+    Ok(Json(answer(row, Utc::now())))
 }
 
 #[cfg(test)]
@@ -103,7 +88,9 @@ mod tests {
     fn judged() -> Result<Judged, serde_json::Error> {
         serde_json::from_value(serde_json::json!({
             "paused": null,
-            "sources": {"x__port": {"name": "항만", "cadence": "해마다", "screens": [], "state": "ok", "why": "", "lane": "x_collect"}},
+            "sources": {"x__port": {"name": "항만", "cadence": "해마다", "screens": [], "state": "ok", "why": "", "lane": "x_collect",
+                "newest_at": "1970-01-01T00:00:00Z", "as_of": "1970-01-01"}, "x__api": {"name": "항구", "cadence": null,
+                "screens": [], "state": "not_collected", "why": "같은 파일이 있다.", "lane": null}},
             "steps": [],
             "datasets": {"silver-port": "ok"}
         }))
@@ -116,27 +103,25 @@ mod tests {
         let at = |minutes| Some(now - TimeDelta::minutes(minutes));
         for (judged_at, current) in [(at(2), true), (at(11), false)] {
             let row = judged_at.map(|judged_at| judged().map(|judged| (judged_at, judged)));
-            assert_eq!(answer(row.transpose()?, vec![], now).current, current);
+            assert_eq!(answer(row.transpose()?, now).current, current);
         }
-        assert!(!answer(None, vec![], now).current, "never judged");
+        assert!(!answer(None, now).current, "never judged");
         Ok(())
     }
 
     #[test]
-    fn a_source_carries_the_ledgers_newest_dates() -> Result<(), serde_json::Error> {
+    fn a_source_carries_the_rows_dates_and_one_without_any_is_read_too(
+    ) -> Result<(), serde_json::Error> {
         let now = DateTime::<Utc>::UNIX_EPOCH;
-        let newest = vec![(
-            "x__port".to_owned(),
-            now,
-            NaiveDate::from_ymd_opt(1970, 1, 1),
-        )];
-        let status = answer(Some((now, judged()?)), newest, now);
-        let port = status.sources.get("x__port");
-        assert_eq!(port.and_then(|port| port.newest_at), Some(now));
-        assert_eq!(
-            port.and_then(|port| port.as_of),
-            NaiveDate::from_ymd_opt(1970, 1, 1)
-        );
+        let status = answer(Some((now, judged()?)), now);
+        let dates = |slug| {
+            status
+                .sources
+                .get(slug)
+                .map(|source| (source.newest_at, source.as_of))
+        };
+        assert_eq!(dates("x__port"), Some((Some(now), Some(now.date_naive()))));
+        assert_eq!(dates("x__api"), Some((None, None)));
         Ok(())
     }
 }

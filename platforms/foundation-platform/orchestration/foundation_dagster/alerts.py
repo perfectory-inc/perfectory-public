@@ -577,13 +577,15 @@ def data_facts(instance, asset_graph, freshness, state, now):
     newest = newest_evaluations(instance, [key for key in [check] if key in asset_graph.asset_check_keys]).get(check)
     bakes = {AssetKey(["collect", name]): name for name, each in collect_lane.contract()["collect"]["lanes"].items()
              if each["command"] == collect_lane.BAKE_COMMAND}
-    held = {}
-    for record in instance.get_asset_records([key for key in bakes if asset_graph.has(key)]):
+    held, delivered, delivery = {}, {}, AssetKey(source_delivery.ASSET)
+    for record in instance.get_asset_records([key for key in [*bakes, delivery] if asset_graph.has(key)]):
         latest = record.asset_entry.last_materialization
         metadata = (latest.asset_materialization.metadata or {}) if latest is not None else {}
-        if by_pnu_rollback.ROLLED_BACK in metadata:
+        if record.asset_entry.asset_key == delivery:
+            delivered = (source_delivery.reported_summary(metadata) or {}).get("newest", {})
+        elif by_pnu_rollback.ROLLED_BACK in metadata:
             held[bakes[record.asset_entry.asset_key]] = str(metadata[by_pnu_rollback.ROLLED_BACK].value)
-    return {"failed": state["failed"], "held": held, "check_failed": state["check_failed"], "named": state["named_by"],
+    return {"failed": state["failed"], "held": held, "delivered": delivered, "check_failed": state["check_failed"], "named": state["named_by"],
             "unowned": {asset for asset in {*state.get("behind", {}), *(key.to_user_string() for key in freshness)}
                         if lane(asset) not in lanes and op(asset) is None},
             "stale": {lane(key.to_user_string()): record.updated_at.timestamp() for key, record in freshness.items()

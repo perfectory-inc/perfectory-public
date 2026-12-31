@@ -186,9 +186,10 @@ def refused(facts, name):
 
 
 def judge(facts, platform, catalog=None):
-    """{"paused": the pause's sentence or None, "sources": {slug: name, cadence, screens, state, why, lane}, "steps": the lanes past the sources'
+    """{"paused": the pause's sentence or None, "sources": {slug: name, cadence, screens, newest_at, as_of, state, why, lane}, "steps": the lanes past the sources'
     own that failed, are late or that a rollback holds, and what a rule holds and no lane makes, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
-    {check: (run id, names)}, `unowned` the assets of a rule and no lane, and `silent`, the sources past their release)."""
+    {check: (run id, names)}, `unowned` the assets of a rule and no lane, `silent`, the sources past their release, and `delivered` {slug: newest_at, as_of},
+    as the last read of the Bronze ledger found them, source_delivery.py)."""
     lanes, paused = platform["collect"]["lanes"], pause(platform)
     states = lane_states(facts, lanes, paused)
     writers, readers = {}, {}
@@ -202,7 +203,7 @@ def judge(facts, platform, catalog=None):
     for endpoint in catalog or endpoints():
         slug, cadence = endpoint["bronze"]["source_slug"], endpoint.get("expected_cadence")
         about = {"name": endpoint["display_name_ko"], "cadence": RELEASES[cadence["release"]] if cadence else None,
-                 "screens": screens().get(slug, [])}
+                 "screens": screens().get(slug, []), **facts["delivered"].get(slug, {})}
         if cadence is None or slug not in writers:
             why = (endpoint.get("collection_decision") or {}).get("reason_ko") or (cadence or {}).get("basis_ko", "")
             sources.setdefault(slug, {**about, "state": NOT_COLLECTED, "why": why, "lane": None})
