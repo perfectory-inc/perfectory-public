@@ -177,7 +177,7 @@ fn a_bid_result_is_an_item_of_an_answer_that_succeeded() -> anyhow::Result<()> {
     assert_eq!(
         texts(
             &stage,
-            &[
+            [
                 "source_line_number",
                 "cltr_mng_no",
                 "winning_bid_amount_krw",
@@ -329,7 +329,7 @@ fn a_photo_is_one_row_of_its_item_whichever_field_and_round_name_it() -> anyhow:
         "source_line_number",
     ];
     assert_eq!(
-        texts(&stage, &columns)?,
+        texts(&stage, columns)?,
         ["a|1|one|appraisal|1", "a|2|two|announcement_attachment|2"]
     );
     Ok(())
