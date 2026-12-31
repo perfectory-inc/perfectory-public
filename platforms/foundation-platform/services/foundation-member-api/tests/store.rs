@@ -1049,7 +1049,7 @@ async fn staff_find_a_member_by_their_phone_or_email_and_the_lookup_is_audited()
         .await?;
         assert_eq!(audited.len(), 2);
         for (action, actor, kept) in &audited {
-            assert_eq!((action.as_str(), actor.as_str()), ("staff.member_lookup", "staff:staff-1"));
+            assert_eq!((action.as_str(), actor.as_str()), ("staff.member_lookup", "staff-1"));
             assert!(!kept.contains("0000-0000") && !kept.contains('@'), "what was looked for is not kept");
         }
         Ok(())

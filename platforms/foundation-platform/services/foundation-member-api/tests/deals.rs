@@ -261,6 +261,8 @@ fn wanted() -> Value {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One request from its asking to its listing, in the order it happens.
+#[allow(clippy::too_many_lines)]
 async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_alone() -> TestResult
 {
     run_in_production_database("deal_sent", |admin| async move {
@@ -304,7 +306,10 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
         .fetch_all(store)
         .await?;
         assert_eq!(looks.len(), 1);
-        assert!(looks[0].contains(&request_id.to_string()) && looks[0].contains("staff:admin-1"));
+        assert!(
+            looks[0].contains(&request_id.to_string())
+                && looks[0].contains(r#""actor_subject":"admin-1""#)
+        );
         assert!(!looks[0].contains(NAME) && !looks[0].contains("010-0000-0000"));
 
         // What fits what was asked, then what is in the region.
