@@ -1,6 +1,6 @@
 //! Catalog context HTTP DTOs.
 //!
-//! 이 모듈의 타입은 산업단지 Catalog의 공개 wire contract입니다. 값 검증과 도메인 규칙은
+//! 이 모듈의 타입은 Catalog의 공개 wire contract입니다. 값 검증과 도메인 규칙은
 //! application/domain crate에서 수행하고, 이 모듈은 JSON 필드명과 외부 계약을 안정적으로
 //! 표현하는 데 집중합니다.
 
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use catalog_domain::{
     IndustrialComplexDevelopmentStage, IndustrialComplexKind, IndustrialComplexLotSalesStatus,
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -51,170 +51,6 @@ wire_values_schema!(
     /// Wire values of `lot_sales_status` (`catalog_domain::IndustrialComplexLotSalesStatus`).
     IndustrialComplexLotSalesStatusValue => IndustrialComplexLotSalesStatus
 );
-
-/// Canonical industrial complex response owned by foundation-platform Catalog.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct IndustrialComplexResponse {
-    /// The complex's one id: the `UUIDv5` derived from its official code, the same value `complex`
-    /// vector tiles publish as their feature id and Gold artifact keys are computed from.
-    pub id: Uuid,
-    /// Source-side official industrial-complex code.
-    pub official_complex_code: String,
-    /// Human-readable industrial complex name.
-    pub name: String,
-    /// Industrial complex kind as a public wire value.
-    #[schema(value_type = IndustrialComplexKindValue)]
-    pub kind: String,
-    /// primary legal-dong code shared by parcels that belong to the complex.
-    ///
-    /// `null` for every complex sourced from the Gold catalog: that projection resolves addresses
-    /// to sigungu granularity at best, so no legal-dong code exists to publish.
-    pub primary_bjdong_code: Option<String>,
-    /// Official complex area in square meters.
-    pub area_m2: u64,
-    /// How far site formation has got, one value per word the source states.
-    ///
-    /// Wire values: `site_completed` (조성완료), `site_in_progress` (조성중), `preparing` (준비중),
-    /// `compensating` (보상중). `null` when the complex has no source row or was loaded before
-    /// the column existed.
-    #[schema(value_type = Option<IndustrialComplexDevelopmentStageValue>)]
-    pub development_stage: Option<String>,
-    /// The source's own words for `kind` (for example `농공`), trimmed and otherwise verbatim.
-    ///
-    /// Show these to people; filter on the codes. Several source words can share one code, and
-    /// only these fields say which the source stated. `null` when the complex has no source row
-    /// (registered through this API) or was loaded before the words were kept.
-    pub kind_raw: Option<String>,
-    /// The source's own words for `development_stage` (for example `보상중`).
-    pub status_raw: Option<String>,
-    /// Province-level administrative code, when one was sourced.
-    pub sido_code: Option<String>,
-    /// City/county/district administrative code, when one was sourced.
-    pub sigungu_code: Option<String>,
-    /// Address the source stated for the complex.
-    ///
-    /// One complex spans many legal divisions and sometimes several provinces, so this is the
-    /// source's own wording rather than anything reconstructed from the codes above.
-    pub address_text: Option<String>,
-    /// Organization that manages the complex.
-    pub management_agency_name: Option<String>,
-    /// Organization that developed the complex.
-    pub developer_name: Option<String>,
-    /// Date the complex was officially designated, as `YYYY-MM-DD`.
-    pub designated_date: Option<NaiveDate>,
-    /// Date site works started, as `YYYY-MM-DD`.
-    pub construction_start_date: Option<NaiveDate>,
-    /// Date the complex's site formation was approved as complete, as `YYYY-MM-DD`.
-    pub completion_date: Option<NaiveDate>,
-    /// Site-formation progress as an exact decimal percentage between `0.00` and `100.00`.
-    ///
-    /// A string, not a number: the canonical column is `numeric(5,2)` and a JSON number is a
-    /// double for most clients, which cannot hold `59.9`. The text is the exact value the source
-    /// stated. `0.00` is a real answer — site works that have not started — and is not the same as
-    /// `null`, which means the source stated no progress at all.
-    pub development_progress_percent: Option<String>,
-    /// How far the complex has got in selling or leasing its lots.
-    ///
-    /// Wire values: `planned`, `in_progress`, `completed`. Independent of `development_stage`, which
-    /// is about building the complex: a complex can be `site_completed` with lots still on sale.
-    #[schema(value_type = Option<IndustrialComplexLotSalesStatusValue>)]
-    pub lot_sales_status: Option<String>,
-    /// The source's own words for `lot_sales_status` (for example `분양계획`).
-    pub lot_sales_status_raw: Option<String>,
-    /// Business period exactly as the source wrote it, normally `YYYY-MM~YYYY-MM`.
-    pub business_period_raw: Option<String>,
-    /// First month of `business_period_raw` as `YYYY-MM`, when that text parses.
-    ///
-    /// Null together with `business_period_end_month`. One complex's source period states years
-    /// without months, and for it both are null while `business_period_raw` still carries the text.
-    pub business_period_start_month: Option<String>,
-    /// Last month of `business_period_raw` as `YYYY-MM`, when that text parses.
-    pub business_period_end_month: Option<String>,
-    /// Statute the designation was made under, in the source's own words.
-    pub designation_basis_law_raw: Option<String>,
-    /// Development method, in the source's own words.
-    ///
-    /// Free text, and the `_raw` suffix says so: the source spells one method several ways and
-    /// nothing here folds them together, because that would assert a classification the source
-    /// never published.
-    pub development_method_raw: Option<String>,
-    /// Stated purpose the complex was developed for, in the source's own words.
-    pub development_purpose_raw: Option<String>,
-    /// Industry types the complex set out to attract, in the source's own words.
-    pub invited_industries_raw: Option<String>,
-    /// Monotonic record version used for optimistic concurrency.
-    pub version: i64,
-    /// UTC timestamp of the last canonical Catalog update.
-    pub updated_at: DateTime<Utc>,
-    /// UTC timestamp when the complex was archived, if no longer active.
-    pub archived_at: Option<DateTime<Utc>>,
-    /// Current R2/Iceberg Gold pointer for heavy industrial-complex detail.
-    pub gold_pointer: Option<IndustrialComplexGoldPointerResponse>,
-}
-
-/// One page of canonical industrial complexes.
-///
-/// An envelope rather than a bare array because a page without its collection size is unreadable:
-/// a screen showing "20 of ?" cannot tell a filter that matched nothing from a filter it has not
-/// finished paging. `total` counts the rows the filters match, not the rows on this page.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct IndustrialComplexListResponse {
-    /// Complexes on this page, in the requested order.
-    pub complexes: Vec<IndustrialComplexResponse>,
-    /// Complexes the filters match in total.
-    pub total: u64,
-    /// Zero-indexed page number that was served.
-    pub page: u32,
-    /// Page size that was served.
-    pub size: u32,
-    /// Whether a further page exists behind `total`.
-    pub has_next: bool,
-    /// Every 시도 at least one live complex is in, ascending by code, whatever this request's
-    /// filters: the 시도 filter's options, from the 법정동 code table through the load.
-    pub sido_facet: Vec<IndustrialComplexSidoFacetEntry>,
-}
-
-/// One option of the 시도 filter.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct IndustrialComplexSidoFacetEntry {
-    /// Two-digit province code, the value `sido_code` filters by.
-    pub sido_code: String,
-    /// The code's current name in the 법정동 code table; absent for rows loaded before it was carried.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sido_name: Option<String>,
-    /// Live complexes with this code.
-    pub complex_count: u64,
-}
-
-/// Thin pointer to R2/Iceberg Gold industrial-complex data.
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
-pub struct IndustrialComplexGoldPointerResponse {
-    /// Active Gold artifact version.
-    pub current_version: String,
-    /// Previously active Gold artifact version, when one existed.
-    pub previous_version: Option<String>,
-    /// Provider-neutral object key for the Gold profile artifact.
-    pub profile_object_key: String,
-    /// Address template that turns either object key of this pointer into a fetchable URL.
-    ///
-    /// Consumers substitute `{object_key}`; the pointer never carries a materialized URL so one
-    /// template addresses both the profile and the optional spatial locator.
-    pub profile_url_template: String,
-    /// Provider-neutral object key for the optional spatial locator artifact.
-    pub spatial_locator_object_key: Option<String>,
-    /// Source record that describes the publish input.
-    pub source_record_id: Uuid,
-    /// Source snapshot represented by the artifact.
-    pub source_snapshot_id: String,
-    /// Iceberg snapshot id represented by the artifact.
-    pub iceberg_snapshot_id: String,
-    /// Number of profile rows represented by the artifact.
-    pub profile_row_count: u64,
-    /// SHA-256 checksum for the profile artifact.
-    pub profile_checksum_sha256: String,
-    /// UTC timestamp when the pointer was published.
-    pub published_at: DateTime<Utc>,
-}
 
 /// Canonical parcel response.
 ///

@@ -2,20 +2,12 @@
 //!
 //! Reads the current rows of `gold.industrial_complex_profile` from the Iceberg catalog (the catalog's
 //! table since its takeover) and writes one immutable profile object per
-//! industrial complex, create-only. Its summary is the input
-//! `publish-industrial-complex-gold-pointer` needs: the object key, its checksum, its size, and the
-//! snapshot it represents.
-//!
-//! The address template is optional here and required there: an object is a fact,
-//! an address is a publication. Writing the artifact must not wait on a serving hostname, but
-//! pointing consumers at it must not proceed without one.
+//! industrial complex, create-only. Its summary names each object, its
+//! checksum, its size, and the snapshot it represents.
 //!
 //! The artifacts are written to the lakehouse bucket under `gold/`, beside the other Gold
 //! artifacts a client fetches. The bucket that run wrote to is recorded in the
 //! summary, so a run that reached the wrong one says so in its own output.
-//!
-//! The command does not publish pointers. Producing the object and pointing at it are separate
-//! failures, and were separated so a half-run cannot leave a pointer aimed at nothing.
 
 mod complex_index;
 mod document_facts;
@@ -31,7 +23,7 @@ use std::{
 use anyhow::{ensure, Context};
 use chrono::{SecondsFormat, Utc};
 use foundation_publisher_core::code_change;
-use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
+use foundation_shared_kernel::ObjectKey;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS;
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
@@ -55,8 +47,6 @@ const CONFIRM_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE_C
 const OUTPUT_STORAGE_DRIVER_ENV: &str =
     "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE_OUTPUT_STORAGE_DRIVER";
 const OUTPUT_ROOT_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE_OUTPUT_ROOT";
-const PROFILE_URL_TEMPLATE_ENV: &str =
-    "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE_URL_TEMPLATE";
 const EXPECTED_ROW_COUNT_ENV: &str =
     "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_GOLD_PROFILE_EXPECTED_ROW_COUNT";
 const MAX_CONCURRENCY_ENV: &str =
@@ -128,13 +118,6 @@ pub async fn run() -> anyhow::Result<()> {
         write_summary(summary_path, &summary)?;
     }
 
-    if summary.profile_url_template.is_none() {
-        tracing::warn!(
-            env = PROFILE_URL_TEMPLATE_ENV,
-            "profile artifacts were written without an address template;              publish-industrial-complex-gold-pointer requires one before consumers can fetch them"
-        );
-    }
-
     tracing::info!(
         output_bucket = summary.output_bucket.as_deref().unwrap_or("(local)"),
         gold_table = %summary.gold_table,
@@ -173,7 +156,6 @@ pub async fn run() -> anyhow::Result<()> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ProfileExportConfig {
     output: ProfileOutputConfig,
-    profile_url_template: Option<ObjectUrlTemplate>,
     expected_row_count: Option<u64>,
     max_concurrency: usize,
     summary_path: Option<PathBuf>,
@@ -194,14 +176,13 @@ struct ProfileExportSummary {
     scanned_row_count: u64,
     output_storage_driver: &'static str,
     output_bucket: Option<String>,
-    profile_url_template: Option<String>,
     artifact_count: u64,
     created_object_count: u64,
     reused_object_count: u64,
     placeholder_parcel_count_row_count: u64,
     null_calculated_area_row_count: u64,
     /// Complexes whose Gold content is the one the index already served: their profiles were not
-    /// written again, and their pointers stay where they were.
+    /// written again.
     unchanged_profile_count: u64,
     /// The index generation this run published, or `None` when every entry was unchanged.
     index_generation: Option<u64>,
@@ -213,14 +194,13 @@ struct ProfileExportSummary {
     artifacts: Vec<ProfileExportEntry>,
 }
 
-/// One published profile, named the way `publish-industrial-complex-gold-pointer` reads it.
+/// One published profile.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 struct ProfileExportEntry {
     complex_id: String,
     official_complex_code: Option<String>,
     current_version: String,
     profile_object_key: String,
-    profile_url: Option<String>,
     profile_size_bytes: u64,
     profile_row_count: u64,
     profile_checksum_sha256: String,
@@ -238,13 +218,6 @@ impl ProfileExportConfig {
             "{CONFIRM_ENV} must be true"
         );
 
-        let profile_url_template = settings::one(PROFILE_URL_TEMPLATE_ENV)?
-            .map(|raw| {
-                ObjectUrlTemplate::parse(raw.as_str())
-                    .map_err(|error| anyhow::anyhow!("{PROFILE_URL_TEMPLATE_ENV} {error}"))
-            })
-            .transpose()?;
-
         Ok(Self {
             output: ProfileOutputConfig::parse(
                 settings::one(OUTPUT_STORAGE_DRIVER_ENV)?
@@ -253,7 +226,6 @@ impl ProfileExportConfig {
                 local_root(settings::one(OUTPUT_ROOT_ENV)?),
             )
             .with_context(|| format!("{OUTPUT_STORAGE_DRIVER_ENV}/{OUTPUT_ROOT_ENV}"))?,
-            profile_url_template,
             expected_row_count: settings::one_parsed::<NonZeroU64>(EXPECTED_ROW_COUNT_ENV)?
                 .map(NonZeroU64::get),
             max_concurrency: settings::one(MAX_CONCURRENCY_ENV)?
@@ -409,10 +381,6 @@ async fn export(
         scanned_row_count,
         output_storage_driver: output.storage_driver(),
         output_bucket: output.bucket().map(ToOwned::to_owned),
-        profile_url_template: config
-            .profile_url_template
-            .as_ref()
-            .map(|template| template.as_str().to_owned()),
         artifact_count: u64::try_from(entries.len()).context("artifact count overflow")?,
         created_object_count: u64::try_from(created_object_count)
             .context("created object count overflow")?,
@@ -445,7 +413,6 @@ async fn write_artifacts(
     let mut writes = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
         writes.push(write_artifact(
-            config,
             output,
             provenance,
             row,
@@ -463,7 +430,6 @@ async fn write_artifacts(
 }
 
 async fn write_artifact(
-    config: &ProfileExportConfig,
     output: &ProfileOutput,
     provenance: &GoldSnapshotProvenance,
     row: &JsonMap<String, JsonValue>,
@@ -472,18 +438,17 @@ async fn write_artifact(
 ) -> anyhow::Result<(usize, ProfileExportEntry)> {
     let artifact = profile_document::build_with_facts(provenance, row, facts.as_ref())?;
     let created = write_artifact_create_only(output, &artifact).await?;
-    let entry = export_entry(config, provenance, row, &artifact, created)?;
+    let entry = export_entry(provenance, row, &artifact, created)?;
     Ok((index, entry))
 }
 
 fn export_entry(
-    config: &ProfileExportConfig,
     provenance: &GoldSnapshotProvenance,
     row: &JsonMap<String, JsonValue>,
     artifact: &ProfileArtifact,
     created: bool,
 ) -> anyhow::Result<ProfileExportEntry> {
-    let object_key = ObjectKey::parse(artifact.object_key.as_str())
+    ObjectKey::parse(artifact.object_key.as_str())
         .map_err(|error| anyhow::anyhow!("profile object key is not publishable: {error}"))?;
     Ok(ProfileExportEntry {
         complex_id: artifact.complex_id.clone(),
@@ -493,13 +458,9 @@ fn export_entry(
             .map(ToOwned::to_owned),
         current_version: artifact.artifact_id.to_string(),
         profile_object_key: artifact.object_key.clone(),
-        profile_url: config
-            .profile_url_template
-            .as_ref()
-            .map(|template| template.materialize(&object_key)),
         profile_size_bytes: u64::try_from(artifact.body.len())
             .context("profile artifact size overflow")?,
-        // One document describes one complex, which is what the per-complex pointer counts.
+        // One document describes one complex.
         profile_row_count: 1,
         profile_checksum_sha256: artifact.checksum_sha256.clone(),
         source_snapshot_id: required_row_string(row, "source_snapshot_id")?,

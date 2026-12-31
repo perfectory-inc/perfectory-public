@@ -74,10 +74,6 @@ fn cors_invalid_local_origins_fall_back_to_default_local_origins() -> Result<(),
 #[test]
 fn canonical_route_label_bounds_dynamic_metric_cardinality() {
     assert_eq!(
-        super::canonical_route_label("/catalog/v1/complexes/abc"),
-        "/catalog/v1/complexes/{id}"
-    );
-    assert_eq!(
         super::canonical_route_label("/catalog/v1/map-edits/complex"),
         "/catalog/v1/map-edits/{unit}"
     );

@@ -36,7 +36,6 @@ rules:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/document_facts.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_inventory.rs

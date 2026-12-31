@@ -84,10 +84,8 @@ async fn retired_postgres_copy_routes_are_not_mounted() -> Result<(), Box<dyn Er
             Method::GET,
             "/catalog/v1/buildings/by-register-pk/1-1".to_owned(),
         ),
-        (
-            Method::GET,
-            format!("/catalog/v1/complexes/{id}/anchor-summary"),
-        ),
+        (Method::GET, "/catalog/v1/complexes".to_owned()),
+        (Method::GET, format!("/catalog/v1/complexes/{id}")),
     ] {
         let response = router(state.clone())
             .oneshot(

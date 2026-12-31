@@ -11,11 +11,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-chrono = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [features]
@@ -24,3 +22,4 @@ foundation-workspace-hack.workspace = true
 fixtures = []
 
 [dev-dependencies]
+foundation-shared-kernel = { workspace = true }

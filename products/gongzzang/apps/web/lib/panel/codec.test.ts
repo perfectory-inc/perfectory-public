@@ -137,10 +137,9 @@ describe("g1Codec", () => {
     }
   });
 
-  it("rejects a Catalog complex id in the complex slot", () => {
-    // `01a0136d-…-7e61-…` is what `Uuid::now_v7()` mints for `catalog.industrial_complex.id`. It
-    // names a real complex — a different identity of it — and is not what the tile publishes, so a
-    // URL carrying it must fail here rather than resolve to nothing at fetch time.
+  it("rejects an id of another version in the complex slot", () => {
+    // A UUIDv7 is not derived from an official code, so no tile publishes it: a URL carrying one
+    // must fail here rather than resolve to nothing at fetch time.
     const r = g1Codec.deserialize("complex:01a0136d-2b3c-7e61-8f90-a1b2c3d4e5f6.summary");
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toBe(ParseError.IdPatternViolation);
