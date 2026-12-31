@@ -60,6 +60,8 @@ const HEARD_WITHIN: TimeDelta = TimeDelta::seconds(10);
 /// instead. 500 took 90 MiB, so as many as this fill 512 MiB to where a second server has been asked for.
 const OPEN_AT_ONCE: usize = 2000;
 const OPEN_BY_ONE: usize = 20;
+/// How many conversations a screen may have missed and be told of each. One that missed more reads everything.
+const MISSED: usize = 10;
 /// How many rings a slow screen may fall behind before it is told to read everything.
 const BEHIND: usize = 256;
 
@@ -74,6 +76,17 @@ struct Changed {
     organizations: Vec<Uuid>,
     /// The organization whose staff read it.
     staff_of: Option<Uuid>,
+    /// Set when a side read, and nothing else changed.
+    #[serde(default)]
+    read: Option<ReadUpTo>,
+}
+
+/// To where a side read.
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct ReadUpTo {
+    /// Whether it is the side whose staff read it.
+    by_staff: bool,
+    number: i32,
 }
 
 /// One ring.
@@ -117,13 +130,29 @@ impl Lately {
         self.changes.push_back(changed);
     }
 
-    /// Whether `ear` may have missed a change since `at`, which nobody knows of a moment too long ago.
-    fn missed(&self, ear: &Ear, at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
-        let Some((since, from)) = at.checked_sub_signed(HEARD_WITHIN).zip(self.from) else {
-            return true;
-        };
-        since < from.max(now - KEPT_FOR)
-            || (self.changes.iter()).any(|one| one.rung_at > since && ear.hears(one))
+    /// The conversations `ear` may have missed a change of since `at`, each once; none when nobody knows them, of a moment
+    /// too long ago, or when they are too many.
+    fn missed(
+        &self,
+        ear: &Ear,
+        at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Option<VecDeque<Changed>> {
+        let since = at.checked_sub_signed(HEARD_WITHIN)?;
+        if since < self.from?.max(now - KEPT_FOR) {
+            return None;
+        }
+        let mut missed: VecDeque<Changed> = VecDeque::new();
+        for one in (self.changes.iter()).filter(|one| one.rung_at > since && ear.hears(one)) {
+            let mut one = one.clone();
+            let had = (missed.iter()).position(|had| had.conversation_id == one.conversation_id);
+            if had.and_then(|nth| missed.remove(nth)).is_some() {
+                // More than a reading, or more than one.
+                one.read = None;
+            }
+            missed.push_back(one);
+        }
+        (missed.len() <= MISSED).then_some(missed)
     }
 }
 
@@ -347,11 +376,26 @@ pub(crate) struct ConversationNews {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(required = false, nullable = false)]
     now: Option<ConversationNow>,
+    /// 글은 그대로이고 한쪽이 읽은 곳만 바뀌었다. 직원의 신호에만 있다. 있으면 화면은 글을 다시 읽지 않는다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false, nullable = false)]
+    read: Option<ReadNews>,
 }
 
-/// What `ear` is told of `conversation_id`, which changed; none when whose it is left, and is told nothing more.
-async fn of_one(state: &AppState, ear: &Ear, conversation_id: Uuid) -> Option<Event> {
+/// 한쪽이 읽은 곳.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ReadNews {
+    /// 중개법인 쪽이 읽었다. 아니면 상대가 읽었다.
+    mine: bool,
+    /// 여기까지 읽었다.
+    number: i32,
+}
+
+/// What `ear` is told of the conversation that `changed`; none when whose it is left, and is told nothing more.
+async fn of_one(state: &AppState, ear: &Ear, changed: &Changed) -> Option<Event> {
+    let conversation_id = changed.conversation_id;
     let mut now = None;
+    let mut read = None;
     if let Ear::Member(member, _) = ear {
         match me::known(&state.pool, &member.subject).await {
             Ok(Some(known)) if known.standing != Standing::Left => {
@@ -363,10 +407,16 @@ async fn of_one(state: &AppState, ear: &Ear, conversation_id: Uuid) -> Option<Ev
             Ok(_) => return None,
             Err(error) => tracing::warn!(%error, "a change is told alone"),
         }
+    } else {
+        read = changed.read.map(|to| ReadNews {
+            mine: to.by_staff,
+            number: to.number,
+        });
     }
     let news = ConversationNews {
         conversation_id,
         now,
+        read,
     };
     (Event::default().event("conversation").json_data(news))
         .inspect_err(|error| tracing::error!(%error, "a change was not written"))
@@ -378,23 +428,29 @@ fn numbered(event: Event, at: DateTime<Utc>) -> Event {
     event.id(at.timestamp_millis().to_string())
 }
 
-/// What a screen that was heard before says.
+/// What a screen says of what it knows.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct Back {
-    /// 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `again` 대신 `still` 이 먼저 온다.
+    /// 마지막으로 받은 신호의 `id`. 그 뒤로 바뀐 대화가 없으면 `still` 이, 있으면 그 대화들의 `conversation` 이 먼저 온다. 알 수 없거나 너무 많으면 `again` 이 온다.
     last_event_id: Option<String>,
+    /// 아직 받은 신호가 없는 화면이 가진 것 가운데 가장 오래된 것을 읽은 지 몇 밀리초 지났나. 그때까지 들은 화면으로 친다.
+    #[param(minimum = 0)]
+    read_ms_ago: Option<u32>,
 }
 
 impl Back {
-    /// Until when it heard, unless what it says is no number of ours.
+    /// Until when it knows what changed, unless what it says is no number of ours. How long ago is said and not when: its
+    /// clock may be wrong.
     fn heard_to(&self) -> Option<DateTime<Utc>> {
-        DateTime::from_timestamp_millis(self.last_event_id.as_ref()?.parse().ok()?)
+        match &self.last_event_id {
+            Some(id) => DateTime::from_timestamp_millis(id.parse().ok()?),
+            None => Some(Utc::now() - TimeDelta::milliseconds(self.read_ms_ago?.into())),
+        }
     }
 }
 
-/// What `ear` hears. First whether the screen reads everything: it does unless it heard to `heard_to` and nothing of its
-/// reader's changed since.
+/// What `ear` hears. First what the screen missed since `heard_to`: nothing, some conversations, or it reads everything.
 ///
 /// One who left an organization since may be rung for its conversations until the stream ends ([`LASTS`]): that one they
 /// knew changed, by its id alone. Every read asks who they are now.
@@ -404,28 +460,38 @@ fn heard(
     listening: Listening,
     heard_to: Option<DateTime<Utc>>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let first = {
+    let (missed, heard) = {
         let lately = state.live.lately();
-        let missed = heard_to.is_none_or(|at| lately.missed(&ear, at, Utc::now()));
-        numbered(if missed { again() } else { still() }, lately.heard_to)
+        let missed = heard_to.and_then(|at| lately.missed(&ear, at, Utc::now()));
+        (missed, lately.heard_to)
+    };
+    let first = match &missed {
+        None => Some(numbered(again(), heard)),
+        Some(missed) if missed.is_empty() => Some(numbered(still(), heard)),
+        // Numbered now, it would be lost if the stream broke before they were told.
+        Some(_) => None,
     };
     let quiet = tokio::time::interval_at(Instant::now() + SAYS_IT_IS_THERE, SAYS_IT_IS_THERE);
     let news = stream::unfold(
-        (state, ear, listening, quiet),
-        |(state, ear, mut listening, mut quiet)| async move {
+        (state, ear, listening, quiet, missed.unwrap_or_default()),
+        |(state, ear, mut listening, mut quiet, mut missed)| async move {
             loop {
-                let rung = tokio::select! {
-                    // Told that it missed nothing only once nothing waits to be told.
-                    biased;
-                    rung = listening.rungs.recv() => rung,
-                    _ = quiet.tick() => {
-                        let event = numbered(still(), state.live.lately().heard_to);
-                        return Some((event, (state, ear, listening, quiet)));
+                let rung = if let Some(changed) = missed.pop_front() {
+                    Ok(Rung::Conversation(changed))
+                } else {
+                    tokio::select! {
+                        // Told that it missed nothing only once nothing waits to be told.
+                        biased;
+                        rung = listening.rungs.recv() => rung,
+                        _ = quiet.tick() => {
+                            let event = numbered(still(), state.live.lately().heard_to);
+                            return Some((event, (state, ear, listening, quiet, missed)));
+                        }
                     }
                 };
                 let event = match rung {
                     Ok(Rung::Conversation(changed)) if ear.hears(&changed) => {
-                        let told = Box::pin(of_one(&state, &ear, changed.conversation_id)).await?;
+                        let told = Box::pin(of_one(&state, &ear, &changed)).await?;
                         numbered(told, changed.rung_at)
                     }
                     Ok(Rung::Typing(of)) if ear.hears(&of) => {
@@ -442,11 +508,11 @@ fn heard(
                     }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 };
-                return Some((event, (state, ear, listening, quiet)));
+                return Some((event, (state, ear, listening, quiet, missed)));
             }
         },
     );
-    let events = stream::iter([first])
+    let events = stream::iter(first)
         .chain(news.take_until(Box::pin(tokio::time::sleep(LASTS))))
         .chain(stream::iter([over()]))
         // A server that is asked to stop waits for its answers to end.
@@ -456,7 +522,7 @@ fn heard(
 }
 
 /// 중개법인의 대화가 바뀔 때마다 오는 신호(`text/event-stream`). 신호와 뜻은 회원의 것(`GET /v1/stream`)과 같다.
-/// 다만 `conversation` 의 자료는 `{"conversation_id"}` 뿐이고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다. `typing` 도 회원의 것과 같다.
+/// 다만 `conversation` 의 자료에 `now` 가 없고, 신호가 오면 화면이 그 대화를 다시 읽는다. 직원이 읽은 것은 기록에 남기 때문이다. `read` 가 있으면 글은 그대로라 다시 읽지 않는다. `typing` 도 회원의 것과 같다.
 #[utoipa::path(
     get,
     path = "/v1/staff/stream",
@@ -491,11 +557,12 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        Bell, Changed, Ear, Lately, Who, HEARD_WITHIN, KEPT_FOR, OPEN_AT_ONCE, OPEN_BY_ONE,
+        Bell, Changed, Ear, Lately, ReadUpTo, Who, HEARD_WITHIN, KEPT_FOR, MISSED, OPEN_AT_ONCE,
+        OPEN_BY_ONE,
     };
 
     #[test]
-    fn a_screen_that_comes_back_reads_everything_only_when_it_may_have_missed_something() {
+    fn a_screen_is_told_what_it_missed_and_reads_everything_only_when_nobody_knows() {
         let now = Utc::now();
         let one = Uuid::from_u128(1);
         let member = ActingMember {
@@ -505,6 +572,7 @@ mod tests {
         let ear = Ear::Member(member, Vec::new());
         let changed = |of: Uuid, ago: TimeDelta| Changed {
             conversation_id: Uuid::nil(),
+            read: None,
             rung_at: now - ago,
             members: vec![of],
             organizations: Vec::new(),
@@ -512,24 +580,47 @@ mod tests {
         };
         let (minute, second) = (TimeDelta::minutes(1), TimeDelta::seconds(1));
         let mut lately = Lately::default();
+        let missed = |lately: &Lately, at| lately.missed(&ear, at, now).map(|missed| missed.len());
         // The store was not heard yet.
-        assert!(lately.missed(&ear, now, now));
+        assert_eq!(missed(&lately, now), None);
 
         lately.from = Some(now - minute * 3);
         lately.keep(changed(one, minute * 2), now);
         lately.keep(changed(Uuid::from_u128(2), second), now);
-        assert!(!lately.missed(&ear, now - minute, now));
-        assert!(lately.missed(&ear, now - minute * 2 - second, now));
+        assert_eq!(missed(&lately, now - minute), Some(0));
+        assert_eq!(missed(&lately, now - minute * 2 - second), Some(1));
         // One timed a moment before may have been heard after.
-        assert!(lately.missed(&ear, now - minute * 2 + HEARD_WITHIN / 2, now));
+        assert_eq!(
+            missed(&lately, now - minute * 2 + HEARD_WITHIN / 2),
+            Some(1)
+        );
         // From before the store was heard, too long ago, and no moment there is.
-        assert!(lately.missed(&ear, now - minute * 3, now));
+        assert_eq!(missed(&lately, now - minute * 3), None);
         lately.from = Some(now - KEPT_FOR * 2);
-        assert!(lately.missed(&ear, now - KEPT_FOR, now));
-        assert!(lately.missed(&ear, DateTime::<Utc>::MIN_UTC, now));
+        assert_eq!(missed(&lately, now - KEPT_FOR), None);
+        assert_eq!(missed(&lately, DateTime::<Utc>::MIN_UTC), None);
+
+        // Written in and then read, it is told of once, and as more than read.
+        let mut read = changed(one, second);
+        read.read = Some(ReadUpTo {
+            by_staff: true,
+            number: 1,
+        });
+        lately.keep(read.clone(), now);
+        let only_read = |at| -> Vec<bool> {
+            let missed = lately.missed(&ear, at, now).unwrap_or_default();
+            missed.iter().map(|one| one.read.is_some()).collect()
+        };
+        assert_eq!(only_read(now), [true]);
+        assert_eq!(only_read(now - minute * 2), [false]);
+        for conversation in (1..).map(Uuid::from_u128).take(MISSED) {
+            read.conversation_id = conversation;
+            lately.keep(read.clone(), now);
+        }
+        assert_eq!(missed(&lately, now), None, "too many to tell of each");
 
         // What is too old to be asked for is let go.
-        lately.keep(changed(one, TimeDelta::zero()), now + KEPT_FOR);
+        lately.keep(changed(one, TimeDelta::zero()), now + KEPT_FOR + minute);
         assert_eq!(lately.changes.len(), 1);
     }
 
