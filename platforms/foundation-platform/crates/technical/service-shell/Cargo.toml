@@ -20,6 +20,7 @@ axum = { workspace = true }
 foundation-identity-token = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
+reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
