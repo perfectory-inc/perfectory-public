@@ -31,6 +31,7 @@ it.each([
     contact_hint: null,
     joined_at: "2026-12-01T00:00:00Z",
     role,
+    may_be: [],
     roster,
   };
   answerPlatform(() => Response.json([person]));

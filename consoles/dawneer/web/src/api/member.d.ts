@@ -2224,6 +2224,15 @@ export interface components {
          * @enum {string}
          */
         ClaimNextStep: "retake_certificate" | "use_its_certificate" | "replace_power_of_attorney" | "replace_seal_certificate" | "claim_brokerage" | "check_values" | "show_all_representatives" | "ask_for_invite" | "wait_until_open" | "claim_head_office" | "verify_again" | "leave_first" | "contact_us";
+        /** @description 사업자나 중개사무소를 인증하는 신청에 내는 서류. */
+        ClaimPapers: {
+            /** @description 신청하는 사람마다. */
+            by_claimant: components["schemas"]["ClaimantPapers"][];
+            /** @description 파일 하나의 가장 큰 크기. */
+            max_bytes: number;
+            /** @description 받는 파일의 `Content-Type` 들. */
+            media_types: string[];
+        };
         /**
          * @description 신청을 받지 않은 까닭. 직원에게만 보인다.
          * @enum {string}
@@ -2239,8 +2248,22 @@ export interface components {
          * @enum {string}
          */
         ClaimWaitReason: "other_representative" | "co_representative" | "delegated" | "address_unchecked" | "named_in_building" | "head_office" | "unconfirmed" | "tax_office_silent";
+        /**
+         * @description 신청하는 사람. `brokerage_representative` 중개사무소의 대표, `business_representative` 사업자의 대표, `business_agent` 사업자의 대표를 대신하는 직원.
+         * @enum {string}
+         */
+        Claimant: "brokerage_representative" | "business_representative" | "business_agent";
+        /** @description 신청하는 사람마다 내는 서류. */
+        ClaimantPapers: {
+            /** @description 신청하는 사람. */
+            claimant: components["schemas"]["Claimant"];
+            /** @description 내는 서류들. 빈 배열이면 서류 없이 등록번호와 이름으로 신청한다. */
+            papers: components["schemas"]["PaperAsked"][];
+        };
         /** @description 같은 조직에 있는 사람 하나. */
         Colleague: {
+            /** @description 거기서 이 사람이 할 수 있는 일. 매물은 `take_charge` 가 있는 사람만 넘겨받는다. */
+            can: components["schemas"]["Duty"][];
             /**
              * Format: uuid
              * @description 회원 id.
@@ -3212,6 +3235,11 @@ export interface components {
          * @enum {string}
          */
         DocumentState: "waiting" | "reading" | "read" | "partly_read" | "failed";
+        /**
+         * @description 조직에서 할 수 있는 일. `manage_people` 초대 코드를 만들고, 함께하는 사람의 역할을 정하고, 내보낸다. `write_listings` 매물을 적고 고친다. `take_charge` 매물의 담당이 된다: 없으면 그 사람이 적은 매물은 다른 사람이 담당한다. `answer` 손님과의 대화에 답한다: 없으면 읽기만 한다. `offer` 받은 의뢰에 매물을 제안하고 활동지역을 정한다.
+         * @enum {string}
+         */
+        Duty: "manage_people" | "write_listings" | "take_charge" | "answer" | "offer";
         /** @description 앞에 있는 대표 하나. */
         EarlierRepresentative: {
             /**
@@ -3531,6 +3559,8 @@ export interface components {
         };
         /** @description 나의 소속 하나. */
         Membership: {
+            /** @description 거기서 내가 할 수 있는 일. */
+            can: components["schemas"]["Duty"][];
             /**
              * Format: date-time
              * @description 들어온 때.
@@ -3592,6 +3622,8 @@ export interface components {
         };
         /** @description 이 로그인의 지금. */
         MyStanding: {
+            /** @description 사업자나 중개사무소를 인증할 때 내는 서류. 누구에게나 같다. */
+            claim_papers: components["schemas"]["ClaimPapers"];
             /** @description 본인인증을 가졌다. 옛 공짱에서 본인인증 없이 가져온 회원은 다음 로그인 때 한 번 받는다. 회원이 아니면 false. */
             identity_verified: boolean;
             /**
@@ -3599,6 +3631,11 @@ export interface components {
              * @description 탈퇴한 회원이 이 때까지 본인확인을 하고 돌아올 수 있다. 탈퇴하지 않았으면 null.
              */
             may_return_until: string | null;
+            /**
+             * Format: int64
+             * @description 탈퇴하면 이 날수 안에 다시 로그인해 본인인증하고 돌아올 수 있다. 탈퇴할 때 본인인증이 없던 회원은 돌아오지 못한다. 그동안 혼자 맡은 매물은 안 보이고, 돌아오면 다시 보이며, 날수가 지나면 내려가고 되돌릴 수 없다. 사무소나 사업자에 이어 맡을 사람이 남은 매물은 그대로 보이고 그 사람이 맡는다.
+             */
+            return_within_days: number;
             /** @description 무엇인가. */
             state: components["schemas"]["SignInState"];
             suspension: null | components["schemas"]["Suspension"];
@@ -3909,6 +3946,8 @@ export interface components {
              * @description 들어온 때.
              */
             joined_at: string;
+            /** @description 대표가 이 사람에게 줄 수 있는 역할들, 지금 역할도 있다. 대표의 역할은 바꾸지 못해 빈 배열이다. */
+            may_be: components["schemas"]["RoleToGive"][];
             /**
              * Format: uuid
              * @description 회원 id.
@@ -4373,6 +4412,18 @@ export interface components {
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
         };
+        /** @description 신청에 내는 서류 하나. */
+        PaperAsked: {
+            /**
+             * Format: int32
+             * @description 올리는 날부터 이 달수 안에 뗀 것이어야 한다. 정해 둔 것이 없으면 null.
+             */
+            issued_within_months: number | null;
+            /** @description 갈래. */
+            kind: components["schemas"]["DocumentKind"];
+            /** @description 없으면 신청하지 못한다. false 면 내지 않고 값을 직접 적어도 된다. */
+            required: boolean;
+        };
         /** @description An answer that is not the one asked for. */
         Problem: {
             /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
@@ -4478,6 +4529,13 @@ export interface components {
         /** @description 역할 바꾸기. */
         RoleChange: {
             /** @description 새 역할. 대표는 줄 수 없다. */
+            role: components["schemas"]["MembershipRole"];
+        };
+        /** @description 대표가 사람에게 줄 수 있는 역할 하나. */
+        RoleToGive: {
+            /** @description 그 역할이 할 수 있는 일. */
+            can: components["schemas"]["Duty"][];
+            /** @description 역할. */
             role: components["schemas"]["MembershipRole"];
         };
         /** @description 명부에서 찾은 중개사무소. 소속에 넣을 때 이 시군구 코드와 등록번호를 보낸다. */
