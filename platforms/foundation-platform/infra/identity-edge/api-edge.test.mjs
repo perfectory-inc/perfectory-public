@@ -131,6 +131,24 @@ test("a kept body is asked again with its tag: unchanged costs the service no bo
   assert.equal(await published.text(), '{"listings":[1,2]}');
 });
 
+test("an answer its reader alone may keep is not kept here and passes as the service gave it", async () => {
+  const kept = new Map();
+  const store = { match: async (url) => kept.get(url), put: async (url, response) => void kept.set(url, response) };
+  const service = async (request) =>
+    request.headers.get("if-none-match") === '"v1"'
+      ? new Response(null, { status: 304, headers: { etag: '"v1"', "cache-control": "private, max-age=60", "x-edition": "second" } })
+      : new Response("{}", { status: 200, headers: { etag: '"v1"', "cache-control": "private, max-age=60", "x-edition": "first" } });
+  const get = (headers = {}) => answer(new Request("https://api.example.test/v1/listings", { headers }), env(), service, store);
+
+  const first = await get();
+  assert.equal(first.headers.get("cache-control"), "private, max-age=60");
+  assert.equal(kept.size, 0);
+
+  const again = await get({ "if-none-match": '"v1"' });
+  assert.equal(again.status, 304);
+  assert.equal(again.headers.get("x-edition"), "second");
+});
+
 test("an error is never kept", async () => {
   const kept = new Map();
   const store = { match: async (url) => kept.get(url), put: async (url, response) => void kept.set(url, response) };

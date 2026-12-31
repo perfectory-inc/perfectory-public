@@ -38,16 +38,18 @@ for (const gateway of Object.keys(tokens)) {
   const door = Object.values(doors.doors).find((entry) => entry.gateway === gateway);
   // A token of a gateway with no door here (the API edge, services.js's) is not this script's.
   if (door === undefined) continue;
-  tokenRoutes.push({ host: door.origin_hostname, prefix: "/", token: tokens[gateway] });
+  tokenRoutes.push({ host: door.origin_hostname, path: /^/, token: tokens[gateway] });
   for (const path of door.paths) {
-    tokenRoutes.push({ host: doors.fronts[door.front].public_hostname, prefix: path.replace(/\*$/, ""), token: tokens[gateway] });
+    // CloudFront's own reading of it: `*` is any characters.
+    const pattern = new RegExp("^" + path.split("*").join(".*") + "$");
+    tokenRoutes.push({ host: doors.fronts[door.front].public_hostname, path: pattern, token: tokens[gateway] });
   }
 }
 
 function tokenOf(url) {
   const [, , host, ...rest] = url.split("/");
   const path = "/" + rest.join("/");
-  const route = tokenRoutes.find((entry) => entry.host === host && path.startsWith(entry.prefix));
+  const route = tokenRoutes.find((entry) => entry.host === host && entry.path.test(path));
   return route === undefined ? undefined : route.token;
 }
 
