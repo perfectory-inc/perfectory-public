@@ -1240,6 +1240,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         papers: &papers,
         vault: &vault,
         pages: queries.document_pages,
+        takes: &queries.paper_upload,
     };
     crate::import_documents::import_documents(
         &pool,

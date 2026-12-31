@@ -9,7 +9,6 @@
 use std::time::Duration;
 
 use anyhow::Context as _;
-use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue};
 use uuid::Uuid;
 
 use crate::{
@@ -27,7 +26,6 @@ use crate::{
 /// and the corporation's number that stays on it.
 struct Synthetic {
     kind: Kind,
-    media_type: &'static str,
     body: &'static [u8],
     backs: &'static [&'static str],
     front: Option<&'static str>,
@@ -38,7 +36,6 @@ struct Synthetic {
 /// says whose it is. Every value on it is made up, its business's number one the tax office cannot hold.
 const CERTIFICATE: Synthetic = Synthetic {
     kind: Kind::BusinessCertificate,
-    media_type: "image/jpeg",
     body: include_bytes!("paper_check/registration-certificate.jpg"),
     backs: &[],
     front: None,
@@ -52,7 +49,6 @@ const PAPERS: [Synthetic; 3] = [
     // As a phone takes it: tilted, at an angle, out of focus.
     Synthetic {
         kind: Kind::SealCertificate,
-        media_type: "image/jpeg",
         body: include_bytes!("paper_check/seal-certificate.jpg"),
         backs: &["234567"],
         front: Some("7001011"),
@@ -61,7 +57,6 @@ const PAPERS: [Synthetic; 3] = [
     // A deed of three pages, uploaded as the kind that asks for no listing.
     Synthetic {
         kind: Kind::PowerOfAttorney,
-        media_type: "application/pdf",
         body: include_bytes!("paper_check/title-deed.pdf"),
         backs: &["908172", "817263"],
         front: None,
@@ -288,8 +283,6 @@ struct Kept {
 
 /// Uploads `paper` as `member_id`, and waits until the service has read it.
 async fn send(state: &AppState, member_id: Uuid, paper: &Synthetic) -> anyhow::Result<Kept> {
-    let headers =
-        HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static(paper.media_type))]);
     let to = document::http::Upload {
         kind: paper.kind,
         listing_id: None,
@@ -298,7 +291,7 @@ async fn send(state: &AppState, member_id: Uuid, paper: &Synthetic) -> anyhow::R
             .gives_power()
             .then_some(document::Statement::Genuine),
     };
-    let document_id = document::upload::upload(state, member_id, to, &headers, paper.body)
+    let document_id = document::upload::upload(state, member_id, to, paper.body)
         .await
         .map_err(|_| anyhow::anyhow!("a {:?} was refused", paper.kind))?;
     for _ in 0..100 {
