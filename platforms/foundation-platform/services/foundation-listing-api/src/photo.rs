@@ -61,6 +61,9 @@ const SHA256_METADATA: &str = "sha256";
 const AT_ONCE: usize = 8;
 /// How often [`mark`] looks at a listing that keeps changing while it is marked.
 const LOOKS: usize = 5;
+/// How long who marks a listing does it alone after each look, and the most of it they ask the photo store.
+const TURN: Duration = Duration::from_secs(60);
+const ASKING: Duration = Duration::from_secs(30);
 
 /// What an upload may be (`x-listing.photo_upload` of the contract).
 #[derive(Debug, Deserialize)]
@@ -537,27 +540,30 @@ async fn named(
 /// version they are.
 ///
 /// The listing is not held while the photo store is asked: it is looked at again after, until what was done is what
-/// should be. What its markers are is not known meanwhile (0), and stays so when this fails: [`keep`] marks it anew.
+/// should be. What its markers are is not known meanwhile (0), and nobody else sets them for a [`TURN`]: what one who
+/// stopped halfway asked may land late, over what another set since. [`keep`] marks it anew after that.
 ///
 /// # Errors
-/// The store refuses a read or a write, the purge queue a send, or the photo store a put or a delete; or the listing
-/// changed each time it was looked at.
+/// The store refuses a read or a write, the purge queue a send, or the photo store a put or a delete, or it takes too
+/// long; or the listing changed each time it was looked at.
 pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
     // The photos that have a marker since what was done here last.
     let mut done: Option<BTreeSet<String>> = None;
     for _ in 0..LOOKS {
         let mut tx = pool.begin().await?;
-        let versions: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(&format!(
-            "SELECT {}, l.photos_marked_version FROM listing.listing l WHERE l.listing_id = $1 FOR UPDATE OF l",
+        let look: Option<(Option<i32>, Option<i32>, bool)> = sqlx::query_as(&format!(
+            "SELECT {}, l.photos_marked_version, coalesce(l.photos_marking_until > now(), false) \
+             FROM listing.listing l WHERE l.listing_id = $1 FOR UPDATE OF l",
             served_version()
         ))
         .bind(listing_id)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((served, marked)) = versions else {
+        let Some((served, marked, taken)) = look else {
             return Ok(());
         };
-        if done.is_none() && served == marked {
+        // Whose turn it is looks again after this change.
+        if done.is_none() && (taken || served == marked) {
             return Ok(());
         }
         let there = match marked {
@@ -581,35 +587,44 @@ pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::R
             })
             .partition(|key| shown.contains(key));
         let settled = show.is_empty() && hide.is_empty();
-        sqlx::query("UPDATE listing.listing SET photos_marked_version = $2 WHERE listing_id = $1")
-            .bind(listing_id)
-            .bind(if settled { served } else { Some(0) })
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE listing.listing SET photos_marked_version = $2, \
+             photos_marking_until = now() + make_interval(secs => $3) WHERE listing_id = $1",
+        )
+        .bind(listing_id)
+        .bind(if settled { served } else { Some(0) })
+        .bind((!settled).then_some(TURN.as_secs_f64()))
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         if settled {
             return Ok(());
         }
-        photos.set_markers(&show, &hide).await?;
+        tokio::time::timeout(ASKING, photos.set_markers(&show, &hide))
+            .await
+            .context("the photo store took too long")??;
         done = Some(shown);
     }
     bail!("the listing changed each time its photos were marked")
 }
 
 /// [`mark`] right after a write of `listing_id`. A failure is logged, not answered: the write stands, and [`keep`]
-/// marks it again within a minute.
+/// marks it again.
 pub async fn mark_one(state: &AppState, listing_id: Uuid) {
-    let Some(photos) = state.photos.as_deref() else {
+    let (Some(photos), pool) = (state.photos.clone(), state.pool.clone()) else {
         return;
     };
-    if let Err(error) = mark(photos, &state.pool, listing_id).await {
+    // Apart from the request: it ends what it began though who asked goes away.
+    let marks = tokio::spawn(async move { mark(&photos, &pool, listing_id).await });
+    if let Err(error) = marks.await.unwrap_or_else(|gone| Err(gone.into())) {
         tracing::error!(%listing_id, error = format!("{error:#}"), "the photos were not marked");
     }
 }
 
-/// Every minute, [`mark`]s the listings whose photos are not marked as they are seen now: what a write failed to mark,
-/// and those of an office that stopped or opened again, which no write tells. In no order, so each task of the service
-/// takes others.
+/// Every minute, [`mark`]s the listings whose photos are not marked as they are seen now.
+///
+/// They are what a write failed to mark, and those of an office that stopped or opened again, which no write tells. In no
+/// order, so each task of the service takes others.
 pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
     let mut every = tokio::time::interval(Duration::from_secs(60));
     loop {

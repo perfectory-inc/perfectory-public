@@ -581,6 +581,8 @@ def store_is_away(ms):
 
 
 def crowds():
+    for copy in COPIES:
+        well(ask(copy, "/healthz"), copy)
     at_production_size()
     theirs = published(64)
     before = deadlocks()
@@ -681,7 +683,7 @@ def overlaps():
 
 
 # ---- how many statements a connection keeps.
-def varied(among):
+def varied(among=rng):
     """One to five things a finder narrows by: every set of them is a statement of its own."""
     of = lambda name, *values: {"op": "in", "args": [{"property": name}, list(values)]}
     to = lambda name, by, most: {"op": by, "args": [{"property": name}, among.randrange(1, most)]}
@@ -783,8 +785,16 @@ def fixed():
 def mixed():
     """What a connection holds after a crowd's many kinds of questions, and what one costs then."""
     global filtered
-    filtered = varied
+    as_before, filtered = filtered, varied
     run("docker", "pause", named(COPIES[1]))
+    try:
+        mixed_at_one()
+    finally:
+        run("docker", "unpause", named(COPIES[1]))
+        filtered = as_before
+
+
+def mixed_at_one():
     listing = published(1)[0]
     newest(COPIES[0], BROKER, listing)
     among = random.Random(77)
@@ -797,7 +807,6 @@ def mixed():
     used = {name: (cpu(name) - before[name] - idle[name] * took) / 700 for name in ALL}
     sizes = sorted(map(holds, connections()), reverse=True)
     print(f"{dict(answers)}: connections {', '.join(f'{size:.1f}' for size in sizes)} MB; listing {used[COPIES[0]]:.2f} ms, database {used[DB]:.2f} ms a question", flush=True)
-    run("docker", "unpause", named(COPIES[1]))
 
 
 def said():

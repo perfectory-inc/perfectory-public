@@ -188,10 +188,7 @@ async fn an_edit_gets_in_while_another_asks_where_its_new_land_is() -> TestResul
         let office = stage.office(&[(broker, "broker")]).await?;
         let listing = stage.draft(broker, office, &land()).await?;
         // One connection is left for both.
-        let mut held = Vec::new();
-        for _ in 1..stage.pool.options().get_max_connections() {
-            held.push(stage.pool.acquire().await?);
-        }
+        let _others = stage.all_but_one().await?;
         let asked = || async {
             let asked = stage.others.received_requests().await.unwrap_or_default();
             asked.iter().any(|one| {
@@ -202,14 +199,14 @@ async fn an_edit_gets_in_while_another_asks_where_its_new_land_is() -> TestResul
         };
         let moved = land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }));
         let cheaper = land_but(&json!({ "sale_price_krw": 900 }));
-        let (moves, changes) = tokio::join!(stage.edit(broker, listing, &moved), async {
+        let (first, second) = tokio::join!(stage.edit(broker, listing, &moved), async {
             while !asked().await {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
             stage.edit(broker, listing, &cheaper).await
         });
-        assert_eq!(changes?.ok()?["listing"]["sale_price_krw"], 900);
-        assert_eq!(moves?.refused(), (412, "version_changed"));
+        assert_eq!(second?.ok()?["listing"]["sale_price_krw"], 900);
+        assert_eq!(first?.refused(), (412, "version_changed"));
 
         // Alone, it is taken, and its new land waits for its place.
         let moved = stage.edit(broker, listing, &moved).await?.ok()?;

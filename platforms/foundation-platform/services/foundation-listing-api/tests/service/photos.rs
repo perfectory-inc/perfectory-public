@@ -235,23 +235,21 @@ async fn a_photo_not_everyone_sees_opens_to_a_pass() -> TestResult {
 }
 
 /// A listing is not held while the photo store is asked for its markers: it closes meanwhile, and its photo ends hidden.
-/// What a failure left is not known, and is marked anew.
+/// What a failure left may still land, so its photos are marked anew when that turn is over. Who asked may go away.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listing_closes_while_its_photos_are_marked() -> TestResult {
     run_in_production_database("listing_photo_markers", |admin| async move {
         let store = keyed_store().await;
-        for (verb, answer, times) in [
-            ("PUT", ResponseTemplate::new(403), 1),
-            (
-                "PUT",
-                ResponseTemplate::new(200).set_delay(Duration::from_secs(1)),
-                u64::MAX,
-            ),
-            ("DELETE", ResponseTemplate::new(204), u64::MAX),
+        let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(1));
+        for (verb, at, answer, times) in [
+            ("PUT", 1, ResponseTemplate::new(403), 1),
+            ("PUT", 1, slow.clone(), u64::MAX),
+            ("DELETE", 1, ResponseTemplate::new(204), u64::MAX),
+            ("PUT", 2, slow, u64::MAX),
         ] {
             Mock::given(method(verb))
-                .and(path(marker(1)))
+                .and(path(marker(at)))
                 .respond_with(answer)
                 .up_to_n_times(times)
                 .mount(&store)
@@ -261,31 +259,40 @@ async fn a_listing_closes_while_its_photos_are_marked() -> TestResult {
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
         let listing = stage.draft(broker, office, &with(&[1])).await?;
-        let marked = || {
+        let marked = |listing: Uuid| {
             sqlx::query_scalar::<_, Option<i32>>(
                 "SELECT photos_marked_version FROM listing.listing WHERE listing_id = $1",
             )
             .bind(listing)
             .fetch_one(&stage.admin)
         };
-        let asked = || async {
-            let mut asked = store.received_requests().await.unwrap_or_default();
-            asked.retain(|one| one.url.path() == marker(1));
-            asked
+        let asked = |at: u32| {
+            let store = &store;
+            async move {
+                let mut asked = store.received_requests().await.unwrap_or_default();
+                asked.retain(|one| one.url.path() == marker(at));
+                asked
+            }
         };
         stage.step(broker, listing, "publish", None).await?.ok()?;
-        assert_eq!(marked().await?, Some(0), "the store refused the marker");
+        assert_eq!(
+            marked(listing).await?,
+            Some(0),
+            "the store refused the marker"
+        );
+        let (photos, close) = (photos_in(&store)?, json!({ "reason": "sold" }));
+        mark(&photos, &stage.pool, listing).await?;
+        assert_eq!(asked(1).await.len(), 1, "that turn is not over");
+        sqlx::query("UPDATE listing.listing SET photos_marking_until = now()")
+            .execute(&stage.admin)
+            .await?;
 
         // One connection is left for both.
-        let mut held = Vec::new();
-        for _ in 1..stage.pool.options().get_max_connections() {
-            held.push(stage.pool.acquire().await?);
-        }
-        let (photos, close) = (photos_in(&store)?, json!({ "reason": "sold" }));
+        let others = stage.all_but_one().await?;
         let (marks, closes) = tokio::join!(
             async { (mark(&photos, &stage.pool, listing).await, Instant::now()) },
             async {
-                while asked().await.len() < 2 {
+                while asked(1).await.len() < 2 {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
                 let closed = stage.step(broker, listing, "close", Some(&close)).await;
@@ -295,9 +302,27 @@ async fn a_listing_closes_while_its_photos_are_marked() -> TestResult {
         marks.0?;
         closes.0?.ok()?;
         assert!(closes.1 < marks.1, "it waited for the photo store");
-        assert_eq!(marked().await?, None);
-        let last = asked().await.pop().ok_or("the store was not asked")?;
+        assert_eq!(marked(listing).await?, None);
+        let last = asked(1).await.pop().ok_or("the store was not asked")?;
         assert_eq!(last.method, Method::DELETE);
+        drop(others);
+
+        let left = stage.draft(broker, office, &with(&[2])).await?;
+        tokio::select! {
+            answer = stage.step(broker, left, "publish", None) => {
+                return Err(format!("it answered before the photo store: {answer:?}").into());
+            }
+            () = async {
+                while asked(2).await.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            } => {}
+        }
+        let ends = Instant::now() + Duration::from_secs(10);
+        while marked(left).await? == Some(0) {
+            assert!(Instant::now() < ends, "it stopped with who asked");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         Ok(())
     })
     .await
