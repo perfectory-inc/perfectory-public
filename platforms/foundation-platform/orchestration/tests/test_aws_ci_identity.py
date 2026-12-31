@@ -938,6 +938,16 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                 for action in copies if isinstance(copies, list) else [copies]:
                     self.assertRegex(action["destination_vault_arn"], r"^\$\{aws_backup_vault\.[a-z_]+\.arn\}$")
 
+    def test_every_permission_to_call_a_function_names_our_own_distributions(self) -> None:
+        # The guard holds who calls (CloudFront); IAM has no key for whose distribution, so it is held here.
+        for path in sorted((PLATFORM / "infra").glob("*/")):
+            if not list(path.glob("*.tf")):
+                continue
+            for name, permission in aws_stack.stack(path)["resource"].get("aws_lambda_permission", {}).items():
+                with self.subTest(stack=path.name, permission=name):
+                    self.assertEqual(permission["principal"], "cloudfront.amazonaws.com")
+                    self.assertRegex(resolve(permission["source_arn"], path), rf"^arn:aws:cloudfront::{contract()['account']['id']}:distribution/")
+
     def test_neither_the_apply_role_nor_a_bounded_role_shares_a_resource_or_the_state_bucket_s_settings(self) -> None:
         apply = role_statements("apply")
         boundary = statements("data.aws_iam_policy_document.workload_boundary", ROOT_STACK)
@@ -946,13 +956,13 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         self.assertTrue(ceiling()["NoSharingUserKeyOrTrust"]["actions"].startswith("${concat(local.ci.sharing, "))
         self.assertTrue(boundary["NoSharing"]["actions"].startswith("${concat(local.ci.sharing, "), boundary["NoSharing"]["actions"])
         sharing = ci()["sharing"]
-        for call in ("lambda:AddPermission", "lambda:CreateFunctionUrlConfig", "rds:ModifyDBSnapshotAttribute", "events:PutPermission", "sns:AddPermission"):
+        for call in ("lambda:UpdateFunctionUrlConfig", "rds:ModifyDBSnapshotAttribute", "events:PutPermission", "sns:AddPermission"):
             self.assertIn(call, sharing)
         # The state bucket's settings: the ceiling refuses them to every CI role, the apply role among them.
         settings = ceiling()["NeverTheStateBucketSettings"]
         self.assertEqual((settings["effect"], settings["resources"]), ("Deny", ["${local.state_bucket}"]))
         for call in ("s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning", "s3:PutLifecycleConfiguration", "s3:DeleteBucket"):
-            self.assertIn(call, settings["actions"])
+            self.assertTrue(any(fnmatch.fnmatchcase(call, action) for action in settings["actions"]), call)
         # Bucket settings only on the stacks' own buckets by their names (the audit bucket;
         # the load test's results; W140: the work store; the customer photo copy; the members' data keys; their papers; the customers' mail), never a wildcard that would reach the state bucket's (which the
         # ceiling refuses besides).

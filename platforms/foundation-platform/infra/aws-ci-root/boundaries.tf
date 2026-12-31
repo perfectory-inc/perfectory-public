@@ -144,13 +144,8 @@ data "aws_iam_policy_document" "ceiling" {
     sid    = "NeverTheStateBucketSettings"
     effect = "Deny"
     actions = [
-      "s3:DeleteBucket",
-      "s3:DeleteBucketPolicy",
-      "s3:PutBucketAcl",
-      "s3:PutBucketOwnershipControls",
-      "s3:PutBucketPolicy",
-      "s3:PutBucketPublicAccessBlock",
-      "s3:PutBucketVersioning",
+      "s3:DeleteBucket*",
+      "s3:PutBucket*",
       "s3:PutEncryptionConfiguration",
       "s3:PutLifecycleConfiguration",
     ]
@@ -169,6 +164,19 @@ data "aws_iam_policy_document" "ceiling" {
     effect    = "Deny"
     actions   = concat(local.ci.sharing, ["account:*", "iam:CreateAccessKey", "iam:CreateLoginProfile", "iam:CreateServiceSpecificCredential", "iam:CreateUser", "iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary", "iam:UpdateAssumeRolePolicy", "organizations:*"])
     resources = ["*"]
+  }
+  # A function's address takes signed calls alone; who may call it is the guard's (ai-node.tf
+  # FunctionsOpenToCloudFrontAlone, for this policy's size). True on a missing key: an address that names no way is refused.
+  statement {
+    sid       = "FunctionUrlsAskForIam"
+    effect    = "Deny"
+    actions   = ["lambda:CreateFunctionUrlConfig"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "lambda:FunctionUrlAuthType"
+      values   = ["AWS_IAM"]
+    }
   }
   statement {
     sid       = "SecretPoliciesBlockPublicAccess"
@@ -276,7 +284,7 @@ data "aws_iam_policy_document" "workload_boundary" {
   statement {
     sid       = "NoSharing"
     effect    = "Deny"
-    actions   = concat(local.ci.sharing, ["secretsmanager:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy", "s3:PutBucketAcl", "s3:PutBucketPolicy"])
+    actions   = concat(local.ci.sharing, ["lambda:AddPermission", "lambda:CreateFunctionUrlConfig", "secretsmanager:DeleteResourcePolicy", "secretsmanager:PutResourcePolicy", "s3:PutBucketAcl", "s3:PutBucketPolicy"])
     resources = ["*"]
   }
   # A backup copy leaves only for a vault of this account (W130 security review: a plan's copy_action names any vault,

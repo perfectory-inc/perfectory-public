@@ -6,7 +6,7 @@
 # detail names restoreTestingPlanArn only for a restore test) starts a state machine, which runs the check as one task
 # of the Dagster image (it holds psycopg2 and a botocore that has the call) with the event's detail as its one argument.
 # A state machine, not a Lambda: a rule reaches a Lambda only through a resource policy on it, and lambda:AddPermission
-# is a sharing call the apply role is refused (contract ci.sharing); Step Functions' runTask.sync is the check
+# is refused the apply role but for CloudFront (infra/aws-ci-root boundaries.tf); Step Functions' runTask.sync is the check
 # launcher's pattern (check.tf). A check that ends badly, or a run that fails, tells the alarm topic.
 
 locals {

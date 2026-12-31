@@ -104,7 +104,7 @@ resource "aws_lambda_function" "edge_probe" {
 }
 
 # EventBridge Scheduler, not a rule: a rule reaches a Lambda only through a resource policy on it, and lambda:AddPermission
-# is a sharing call the apply role is refused (contract ci.sharing). The schedule invokes it as a role of its own.
+# is refused the apply role but for CloudFront (infra/aws-ci-root boundaries.tf). The schedule invokes it as a role of its own.
 data "aws_iam_policy_document" "scheduler_assume" {
   statement {
     actions = ["sts:AssumeRole"]
