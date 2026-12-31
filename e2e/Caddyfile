@@ -13,6 +13,17 @@
 			refresh 1s
 		}
 		lb_policy round_robin
+		# A front door sends a copy that stops nothing new. This one still asks it, is refused, and asks the next; what a copy
+		# had taken is asked of no other, so a request it drops fails here.
+		lb_try_duration 5s
+		lb_retry_match {
+			method NONE
+		}
+		# A copy's front door goes before the copy does (cloudflared stops first) and takes its connections along. This one
+		# stays, so it keeps none: Node waits for one that was opened and never asked anything until it is killed.
+		transport http {
+			keepalive off
+		}
 		header_up CF-Connecting-IP {remote_host}
 	}
 }
