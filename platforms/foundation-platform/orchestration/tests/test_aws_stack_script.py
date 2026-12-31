@@ -206,7 +206,7 @@ class APlanHoldsEveryPolicyUnderItsLimit(unittest.TestCase):
 
 
 def change(address: str, actions: tuple, before: dict | None, after: dict | None = None) -> dict:
-    return {"address": address, "type": address.split(".")[0], "change": {"actions": list(actions), "before": before, "after": after}}
+    return {"address": address, "type": re.search(r"(?:^|\.)((?:aws|terraform)_\w+)\.", address)[1], "change": {"actions": list(actions), "before": before, "after": after}}
 
 
 class NoDeleteOfWhatRunningTasksHold(unittest.TestCase):
@@ -250,6 +250,47 @@ class NoDeleteOfWhatRunningTasksHold(unittest.TestCase):
     def test_every_plan_is_checked_before_anything_is_printed_or_applied(self) -> None:
         source = inspect.getsource(load().run)
         self.assertLess(source.index("still_held(plan)"), source.index("changes(plan)"))
+
+
+class NoPlanTakesDownWhatProductionStandsOn(unittest.TestCase):
+    def test_the_revert_of_a_move_is_refused(self) -> None:
+        """The state holds the module's addresses, the reverted files the old ones: OpenTofu plans a delete and a create."""
+        found = load().taken_down({"resource_changes": [
+            change('module.service["listing"].aws_ecs_service.this', ("delete",), {"desired_count": 1}),
+            change("aws_ecs_service.listing_api", ("create",), None),
+            change('module.service["listing"].aws_iam_role.task', ("delete",), {"name": "listing"}),
+            change("aws_iam_role.listing_api", ("create",), None, {"name": "listing"}),
+        ]})
+        self.assertEqual(found, ['module.service["listing"].aws_ecs_service.this runs 1 task(s)',
+                                 'module.service["listing"].aws_iam_role.task is made again as aws_iam_role.listing_api'])
+
+    def test_a_running_service_and_a_protected_database_are_not_replaced_either(self) -> None:
+        self.assertEqual(len(load().taken_down({"resource_changes": [
+            change("aws_ecs_service.staff", ("delete", "create"), {"desired_count": 1}, {"desired_count": 1}),
+            change("aws_db_instance.platform", ("create", "delete"), {"deletion_protection": True}),
+            change("aws_cognito_user_pool.machines", ("delete",), {"deletion_protection": "ACTIVE"}),
+        ]})), 3)
+
+    def test_a_count_or_a_protection_the_plan_does_not_say_stops_it(self) -> None:
+        self.assertEqual(len(load().taken_down({"resource_changes": [
+            change("aws_ecs_service.staff", ("delete",), {"desired_count": None}),
+            change("aws_ecs_service.member", ("delete",), {}),
+            change("aws_db_instance.platform", ("delete",), {"deletion_protection": None}),
+        ]})), 3)
+
+    def test_what_retires_in_order_and_an_ordinary_deploy_pass(self) -> None:
+        self.assertEqual(load().taken_down({"resource_changes": [
+            change("aws_ecs_service.old", ("delete",), {"desired_count": 0}),
+            change("aws_db_instance.old", ("delete",), {"deletion_protection": False}),
+            change('aws_iam_role.lane["gone"]', ("delete",), {"name": "lane-gone"}),
+            change("aws_iam_role.renamed", ("delete", "create"), {"name": "a"}, {"name": "a"}),
+            change("aws_ecs_task_definition.staff", ("delete", "create"), {"family": "staff"}, {"family": "staff"}),
+            change("aws_ecs_service.staff", ("update",), {"desired_count": 1}, {"desired_count": 1}),
+        ]}), [])
+
+    def test_every_plan_is_checked_before_anything_is_printed_or_applied(self) -> None:
+        source = inspect.getsource(load().run)
+        self.assertLess(source.index("taken_down(plan)"), source.index("changes(plan)"))
 
 
 class IamValidatesWhatThePlanSends(unittest.TestCase):
