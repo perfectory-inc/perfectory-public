@@ -1,0 +1,3 @@
+court_office_code,case_no,round_seq,appraisal_no,written_date,sha256,media_format
+B000001,20990130000001,2,1,2099-01-11,paper-report,appraisal_reports.media_format
+B000001,20990130000001,2,1,2099-01-10,paper-photo,appraisal_reports.media_format
