@@ -843,8 +843,8 @@ impl LakehouseRead {
         };
         Ok(Self {
             extensions: crate::duckdb_extensions::release_directory()?,
-            catalog_uri: settings.config.catalog_uri.clone(),
-            warehouse: settings.config.warehouse.clone(),
+            catalog_uri: settings.config.catalog_uri,
+            warehouse: settings.config.warehouse,
             access,
         })
     }
