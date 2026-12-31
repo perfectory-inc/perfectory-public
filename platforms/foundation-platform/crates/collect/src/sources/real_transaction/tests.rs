@@ -244,13 +244,19 @@ async fn a_month_that_answers_the_same_does_not_land_again() -> anyhow::Result<(
     let kind = rig.kind(&of(&["98001", "99001"]))?;
     let mut seen = Seen::nothing("datagokr__real_transaction_land_trade");
     let mut landed = Vec::new();
-    // What the provider answers each day, and whether it is asked at all: twice on the third.
+    // What the provider answers each day, and whether it is asked at all: twice on the second. On the last the month held
+    // does not read back.
     for (days, says, is_asked) in [
         (0, "a", true),
         (1, "a", true),
         (1, "b", false),
         (2, "b", true),
+        (3, "b", true),
     ] {
+        if days == 3 {
+            let item = "real-transaction-land-trade-202612";
+            seen.note(item, "no object", at(NOW)).await?;
+        }
         let server = a_row_each(says).await;
         let http = Http::new(&rig.spec, &server.uri())?;
         let mut out = rig.bronze(seen);
@@ -267,7 +273,7 @@ async fn a_month_that_answers_the_same_does_not_land_again() -> anyhow::Result<(
         landed.push(out.landed());
         seen = out.seen;
     }
-    assert_eq!(landed, [1, 0, 0, 1]);
+    assert_eq!(landed, [1, 0, 0, 1, 1]);
     Ok(())
 }
 
