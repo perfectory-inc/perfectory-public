@@ -5,6 +5,7 @@ stacks grant is read from their files (secrets_terraform.py)."""
 
 from __future__ import annotations
 
+import datetime
 import pathlib
 import re
 import unittest
@@ -47,6 +48,41 @@ class EverySecretIsDeclared(unittest.TestCase):
             with self.subTest(secret):
                 self.assertTrue(declared["writers"])
                 self.assertTrue(set(declared["readers"]) | stacks.derived()[secret])
+
+
+# What says neither yet: two slots hold no value, and two sources show their key's last day to its owner alone.
+SAYS_NEITHER = {"perfectory-platform/identity-member-idps", "perfectory-platform/member-api-identity-agency",
+                "perfectory-platform/source/data-go-kr-service-key", "perfectory-platform/source/juso-app-key"}
+
+
+class AnOutsideKeySaysWhenItEnds(unittest.TestCase):
+    """An outside key stops working on a day no one here chose. Its declaration says that day, which the morning letter
+    reads, or what tells us once it is refused (contract secrets.declared_reason)."""
+
+    def test_a_value_a_person_puts_in_says_its_last_day_or_what_tells(self) -> None:
+        neither = {secret for secret, declared in DECLARED.items() if "ends" not in declared and "never_ends" not in declared
+                   and any(writer.startswith("person:") for writer in declared["writers"])}
+        self.assertEqual(neither, SAYS_NEITHER)
+
+    def test_it_says_one_and_a_day_is_a_day(self) -> None:
+        for secret, declared in DECLARED.items():
+            with self.subTest(secret):
+                self.assertFalse({"ends", "never_ends"} <= set(declared))
+                if "ends" in declared:
+                    self.assertEqual(datetime.date.fromisoformat(declared["ends"]).isoformat(), declared["ends"])
+
+    def test_what_tells_is_there(self) -> None:
+        platform = stacks.INFRA.parent
+        alarms = {f"aws_cloudwatch_metric_alarm.{name}" for path in stacks.INFRA.glob("*/*.tf")
+                  for name in re.findall(r'^resource "aws_cloudwatch_metric_alarm" "(\w+)"', path.read_text(encoding="utf-8"), re.M)}
+        sensors = set(re.findall(r'^@sensor\(name="(\w+)"', (platform / "orchestration" / "foundation_dagster" / "alerts.py")
+                                 .read_text(encoding="utf-8"), re.M))
+        workflows = {path.name for path in (platform.parents[1] / ".github" / "workflows").glob("*.yml")}
+        by_hand = {f"infra/{path.name}" for path in stacks.INFRA.iterdir() if path.is_dir()}
+        for secret, declared in DECLARED.items():
+            if "never_ends" in declared:
+                with self.subTest(secret):
+                    self.assertIn(declared["never_ends"], alarms | sensors | workflows | by_hand)
 
 
 # It gets the loads as readers in the deploy after the one that makes it: a plan of infra/aws looks a secret up, and a

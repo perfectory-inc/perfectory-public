@@ -165,8 +165,8 @@ variable "load_test" {
 }
 
 variable "member_import" {
-  description = "The contract's member_import.active (aws-platform.contract.json): whether the old members' import's machine user and token exist."
-  type        = bool
+  description = "The old members' import's machine user and token (aws-platform.contract.json): whether they exist (member_import.active) and the token's last day (its secret's ends)."
+  type        = object({ active = bool, ends = string })
 }
 
 variable "member_link" {
@@ -1123,7 +1123,7 @@ resource "zitadel_machine_user" "member_import" {
   name              = "MemberImport"
   access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
   lifecycle {
-    enabled = var.member_import
+    enabled = var.member_import.active
   }
 }
 
@@ -1132,16 +1132,16 @@ resource "zitadel_org_member" "member_import" {
   user_id = zitadel_machine_user.member_import.id
   roles   = ["ORG_USER_MANAGER"]
   lifecycle {
-    enabled = var.member_import
+    enabled = var.member_import.active
   }
 }
 
 resource "zitadel_personal_access_token" "member_import" {
   org_id          = zitadel_org.members.id
   user_id         = zitadel_machine_user.member_import.id
-  expiration_date = "2027-03-31T00:00:00Z"
+  expiration_date = "${var.member_import.ends}T00:00:00Z"
   lifecycle {
-    enabled = var.member_import
+    enabled = var.member_import.active
   }
 }
 
