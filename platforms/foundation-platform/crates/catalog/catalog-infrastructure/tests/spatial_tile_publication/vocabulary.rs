@@ -92,7 +92,8 @@ fn admitted_values(constraint: &str, definition: &str) -> Vec<String> {
     values
 }
 
-/// Every enum that spells a database vocabulary admits exactly what its constraint admits.
+/// Every word an enum spells is one its constraint admits. The constraint still admits the words of the commands this code
+/// no longer has, until the deploy after this one drops them.
 ///
 /// Several enums in `catalog_domain` write out values the database also constrains, and the first
 /// three of them said so in a doc comment — "mirrors ... exactly" — with nothing checking it. That
@@ -111,7 +112,7 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
     run_in_production_database("database_vocabulary", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
 
-        let vocabularies: [(&str, Vec<&str>); 4] = [
+        let vocabularies: [(&str, Vec<&str>); 3] = [
             (
                 "catalog_mutation_idempotency_command_kind_check",
                 CatalogMutationKind::ALL
@@ -133,13 +134,6 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
                     .map(VectorTileBuildKind::as_str)
                     .collect(),
             ),
-            (
-                "vector_tile_release_source_kind_check",
-                ServingSourceKind::ALL
-                    .into_iter()
-                    .map(ServingSourceKind::as_str)
-                    .collect(),
-            ),
         ];
 
         for (constraint, rust_spellings) in vocabularies {
@@ -155,18 +149,13 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
             let definition = definition
                 .ok_or_else(|| format!("{constraint} is not installed in the migrated schema"))?;
 
-            let mut admitted = admitted_values(constraint, &definition);
-            admitted.sort_unstable();
-            let mut expected: Vec<String> = rust_spellings
-                .into_iter()
-                .map(ToOwned::to_owned)
-                .collect::<Vec<String>>();
-            expected.sort_unstable();
-
-            assert_eq!(
-                admitted, expected,
-                "{constraint} and the Rust enum that spells it disagree"
-            );
+            let admitted = admitted_values(constraint, &definition);
+            for spelling in rust_spellings {
+                assert!(
+                    admitted.iter().any(|value| value == spelling),
+                    "{constraint} refuses {spelling}, which the Rust enum spells"
+                );
+            }
         }
         Ok(())
     })
@@ -176,8 +165,8 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
 /// A command carries an outcome manifest in the ledger exactly when the domain says it answers with
 /// one.
 ///
-/// `catalog_mutation_idempotency_manifest_outcome_check` names its kinds across two branches rather
-/// than as one list, so it cannot be read the way the vocabularies above are. It is compared by
+/// `catalog_mutation_idempotency_manifest_outcome_check` names only the kinds that answer with one,
+/// so it cannot be read the way the vocabularies above are. It is compared by
 /// offering the database every kind both with and without an outcome and asking which pairs it
 /// takes — which tests the constraint as installed rather than as parsed.
 #[tokio::test]

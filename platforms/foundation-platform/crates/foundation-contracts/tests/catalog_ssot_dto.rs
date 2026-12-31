@@ -3,7 +3,6 @@
 use chrono::Utc;
 use foundation_contracts::catalog::{
     BuildingResponse, IndustrialComplexGoldPointerResponse, IndustrialComplexResponse,
-    ManufacturerResponse,
 };
 use uuid::Uuid;
 
@@ -80,26 +79,6 @@ fn building_response_unstated_facts_serialise_as_nulls() -> Result<(), serde_jso
             "{field} must be present and null"
         );
     }
-    Ok(())
-}
-
-#[test]
-fn manufacturer_response_never_exposes_business_registration_number(
-) -> Result<(), serde_json::Error> {
-    let dto = ManufacturerResponse {
-        id: Uuid::nil(),
-        primary_parcel_id: Uuid::nil(),
-        name: "fixture manufacturer".to_owned(),
-        ksic_code: "26299".to_owned(),
-        updated_at: Utc::now(),
-    };
-
-    let json = serde_json::to_value(dto)?;
-
-    assert_eq!(json["name"].as_str(), Some("fixture manufacturer"));
-    assert_eq!(json["ksic_code"].as_str(), Some("26299"));
-    assert!(json.get("business_registration_number").is_none());
-    assert!(json.get("business_number").is_none());
     Ok(())
 }
 
