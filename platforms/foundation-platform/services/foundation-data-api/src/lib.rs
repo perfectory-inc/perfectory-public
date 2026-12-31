@@ -18,6 +18,7 @@ mod editions;
 mod factory_points;
 mod limits;
 pub mod lot;
+mod maps;
 mod nearby;
 mod parcel;
 pub mod places;
@@ -614,6 +615,8 @@ pub fn router(state: AppState) -> Router {
         complexes::route::complexes,
         complexes::route::complex,
         edition::edition,
+        maps::maps,
+        maps::tile,
         places::place,
         places::lookup,
         building_sites::building_sites,

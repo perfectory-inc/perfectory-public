@@ -16,8 +16,9 @@ use arrow_array::{Float64Array, RecordBatch};
 use axum::http::HeaderValue;
 use bytes::Bytes;
 use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
+use foundation_serving_files::read::tiles::Maps;
 use foundation_serving_files::read::{Files, Keys, Served, Store};
-use foundation_serving_files::shape::{texts, Fact, KEY};
+use foundation_serving_files::shape::{texts, Fact, Name, KEY};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
@@ -69,6 +70,9 @@ const LOOK_EVERY: Duration = Duration::from_secs(15);
 
 /// How many bytes of the files' keys and indexes are kept. A parcel whose file is among them takes one read less.
 const KEPT_BYTES: u64 = 128 * 1024 * 1024;
+
+/// How many bytes of the maps' directories are kept. A tile whose directory is among them takes one read.
+const KEPT_DIRECTORIES: u64 = 32 * 1024 * 1024;
 
 /// The work store's bucket.
 #[derive(Clone, Debug)]
@@ -228,6 +232,7 @@ struct Now {
 #[derive(Clone, Debug)]
 pub struct Serving {
     files: Arc<Files<Bucket>>,
+    maps: Arc<Maps<Bucket>>,
     now: watch::Receiver<Option<Now>>,
 }
 
@@ -240,6 +245,12 @@ impl Serving {
             files: Arc::clone(&self.files),
             now,
         })
+    }
+
+    /// The maps, each tile of the list its address names.
+    #[must_use]
+    pub fn maps(&self) -> &Maps<Bucket> {
+        &self.maps
     }
 }
 
@@ -255,6 +266,13 @@ impl Reading {
     #[must_use]
     pub fn edition(&self) -> &str {
         &self.now.open.served.edition.edition
+    }
+
+    /// The name of the list it has of a dataset, of a map too.
+    #[must_use]
+    pub fn list_named(&self, dataset: &str) -> Option<&Name> {
+        let datasets = &self.now.open.served.edition.datasets;
+        datasets.get(dataset).map(|named| &named.list)
     }
 
     /// What of the edition lies in memory.
@@ -352,6 +370,7 @@ impl Keeper {
     /// nothing before the first [`look`](Self::look).
     #[must_use]
     pub fn new(bucket: Bucket, closed_key: String) -> (Self, Serving) {
+        let maps = Arc::new(Maps::new(bucket.clone(), KEPT_DIRECTORIES));
         let files = Arc::new(Files::new(bucket, DATASETS, KEPT_BYTES));
         let (sender, now) = watch::channel(None);
         let keeper = Self {
@@ -359,7 +378,7 @@ impl Keeper {
             closed_key,
             now: sender,
         };
-        (keeper, Serving { files, now })
+        (keeper, Serving { files, maps, now })
     }
 
     /// Looks for as long as the service runs.

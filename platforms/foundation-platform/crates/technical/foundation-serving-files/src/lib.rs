@@ -9,7 +9,7 @@
 //! lists of the same kind, each under a key of its own.
 //!
 //! The files of a map are no Parquet but `PMTiles` archives ([`tiles`]), each with the tiles of one square; their lists
-//! and the pointer are the same.
+//! and the pointer are the same. [`read::tiles::Maps`] answers with one tile.
 
 mod mvt;
 pub mod read;

@@ -10,6 +10,7 @@
 use std::ops::Range;
 
 use anyhow::Context as _;
+pub use pmtiles::TileCoord;
 use pmtiles::{TileId, PYRAMID_SIZE_BY_ZOOM};
 
 #[cfg(test)]
