@@ -11,8 +11,7 @@
 --
 -- Input: complex_lines_json (`lines.sql`, which defines the readers used here) and
 -- complex_ids(official_complex_code VARCHAR, complex_id VARCHAR), the UUIDv5 of each trimmed code
--- (`ComplexId::for_official_complex_code`, the shared kernel's derivation). Parameter: {checksum}, the
--- row checksum over the other columns, rendered from the contract by the caller.
+-- (`ComplexId::for_official_complex_code`, the shared kernel's derivation).
 -- Output: complex_rows, the table's columns in contract order.
 
 CREATE OR REPLACE TEMP TABLE complex_unchecked AS
@@ -59,6 +58,6 @@ FROM complex_lines_json l
 LEFT JOIN complex_ids i ON i.official_complex_code = trim(complex_ic_field(l.j, 'official_complex_code'));
 
 CREATE OR REPLACE TEMP TABLE complex_rows AS
-SELECT * EXCLUDE (line_number), {checksum} AS row_checksum_sha256
+SELECT * EXCLUDE (line_number)
 FROM complex_unchecked
 ORDER BY line_number;

@@ -14,14 +14,9 @@ pub const BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL: &str = "bronze.industrial_compl
 /// `silver.industrial_complex` columns the Bronze-to-Silver job computes for itself.
 ///
 /// A JSONL producer must not supply these: `complex_id` and `complex_name_normalized` are
-/// derived, `valid_to_utc` is a literal null in the job, and `row_checksum_sha256` covers the
-/// columns the job produced.
-pub const INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS: &[&str] = &[
-    "complex_id",
-    "complex_name_normalized",
-    "valid_to_utc",
-    "row_checksum_sha256",
-];
+/// derived, and `valid_to_utc` is a literal null in the job.
+pub const INDUSTRIAL_COMPLEX_SILVER_JOB_DERIVED_COLUMNS: &[&str] =
+    &["complex_id", "complex_name_normalized", "valid_to_utc"];
 
 /// Wire values allowed in the `silver.industrial_complex` `complex_kind` column.
 ///
