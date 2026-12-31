@@ -60,6 +60,7 @@ pub mod roster;
 mod routes;
 pub mod sign_in;
 pub mod staff;
+pub mod staff_waiting;
 pub mod standing;
 pub mod suspension;
 pub mod synthetic;
@@ -141,6 +142,8 @@ pub struct Queries {
     broker_office_open: String,
     /// The words of a broker office's 주업태·주종목 (`x-member.broker_office.sector_words`).
     broker_sector_words: Vec<String>,
+    /// The lists of what waits for staff, and the roles that open each.
+    staff_queues: Vec<(staff_waiting::StaffQueue, Vec<String>)>,
 }
 
 /// The values of the enum at `pointer` in `schema`.
@@ -231,6 +234,7 @@ impl Queries {
             target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
             notification_kinds: enumerated(schema, "/$defs/Notification/properties/kind/enum")?,
             consent_actions: consent::actions(schema)?,
+            staff_queues: staff_waiting::queues(schema)?,
         })
     }
 

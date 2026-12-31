@@ -130,41 +130,14 @@ pub fn unpainted(column: &str) -> String {
     )
 }
 
-/// How the reading `r` stands, and why it read nothing.
-const STATE: &str = "CASE WHEN r.finished_at IS NULL THEN CASE WHEN r.recorded_at < now() - interval '1 hour' \
-        THEN 'failed' WHEN r.started_at IS NOT NULL THEN 'reading' ELSE 'waiting' END \
-    WHEN r.unread_reason IS NOT NULL THEN 'failed' WHEN cardinality(r.unread_fields) > 0 THEN 'partly_read' \
-    ELSE 'read' END AS state, \
-    CASE WHEN r.finished_at IS NOT NULL THEN r.unread_reason WHEN r.recorded_at < now() - interval '1 hour' \
-        THEN 'no_answer' END AS reason";
-
-/// Every kept paper of the members who have not left, as `stated`: how its newest reading by the machine stands, and by
-/// its newest finished reading how its painting does. `attention` is the one rule of what staff are to look at.
-fn stated() -> String {
-    format!(
-        "WITH seen AS ( \
-             SELECT d.document_id, d.kind, d.member_id, d.object_key, d.recorded_at, m.state, m.reason, \
-                    m.unread_fields, p.pages, p.waits_for, \
-                    CASE WHEN p.pages IS NULL THEN 'running' WHEN p.waits_for IS NOT NULL THEN 'waiting' \
-                         ELSE 'done' END AS masking \
-             FROM member.document d \
-             JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
-             JOIN LATERAL (SELECT {STATE}, r.unread_fields FROM member.document_reading r \
-                  WHERE r.document_id = d.document_id AND r.done_by = 'machine' \
-                  ORDER BY r.recorded_at DESC, r.reading_id DESC LIMIT 1) m ON true \
-             LEFT JOIN LATERAL (SELECT r.pages, r.waits_for FROM member.document_reading r \
-                  WHERE r.document_id = d.document_id AND r.finished_at IS NOT NULL \
-                  ORDER BY r.finished_at DESC, r.reading_id DESC LIMIT 1) p ON true \
-             WHERE d.stored_at IS NOT NULL \
-         ), stated AS ( \
-             SELECT *, state IN ('failed', 'partly_read') OR masking = 'waiting' AS attention, \
-                    ARRAY(SELECT c.claim_id FROM member.claim c WHERE c.member_id = seen.member_id AND document_id \
-                          IN (c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id) ORDER BY 1) AS claim_ids, \
-                    ARRAY(SELECT l.listing_id FROM member.listing_document l \
-                          WHERE l.document_id = seen.document_id ORDER BY 1) AS listing_ids \
-             FROM seen) "
-    )
-}
+/// Every kept paper of the members who have not left, as `stated`: how it stands (`member.document_standing`), and the
+/// claims and listings it is of.
+const STATED: &str = "WITH stated AS ( \
+    SELECT s.*, ARRAY(SELECT c.claim_id FROM member.claim c WHERE c.member_id = s.member_id AND s.document_id \
+                      IN (c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id) ORDER BY 1) AS claim_ids, \
+           ARRAY(SELECT l.listing_id FROM member.listing_document l \
+                 WHERE l.document_id = s.document_id ORDER BY 1) AS listing_ids \
+    FROM member.document_standing s) ";
 
 /// The columns of [`Listed`], of `s`, a row of `stated`.
 const LISTED: &str = "jsonb_build_object('document_id', s.document_id, 'kind', s.kind, 'recorded_at', s.recorded_at, \
@@ -195,19 +168,21 @@ pub async fn list(
     page: &PageQuery,
 ) -> anyhow::Result<Vec<StaffDocumentRow>> {
     let of_one = filter.claim_id.is_some() || filter.listing_id.is_some();
-    let every = filter.show.map_or(of_one, |show| show == Show::All);
+    let which = if filter.show.map_or(of_one, |show| show == Show::All) {
+        "true"
+    } else {
+        "document_id IN (SELECT w.item::uuid FROM member.staff_waiting w WHERE w.queue = 'document')"
+    };
     let rows: Vec<Listed> = sqlx::query_as(&format!(
-        "{} SELECT {LISTED} FROM ( \
-             SELECT * FROM stated WHERE ($1 OR attention) AND ($2::text IS NULL OR kind = $2) \
-             AND ($3::text IS NULL OR state = $3) AND ($4::uuid IS NULL OR $4 = ANY (claim_ids)) \
-             AND ($5::uuid IS NULL OR $5 = ANY (listing_ids)) \
-             AND ($6::date IS NULL OR recorded_at >= $6::date::timestamp AT TIME ZONE 'Asia/Seoul') \
-             AND ($7::date IS NULL OR recorded_at < ($7::date + 1)::timestamp AT TIME ZONE 'Asia/Seoul') \
-             AND ($8::uuid IS NULL OR document_id < $8) ORDER BY document_id DESC LIMIT $9) s \
-         ORDER BY s.document_id DESC",
-        stated()
+        "{STATED} SELECT {LISTED} FROM ( \
+             SELECT * FROM stated WHERE {which} AND ($1::text IS NULL OR kind = $1) \
+             AND ($2::text IS NULL OR state = $2) AND ($3::uuid IS NULL OR $3 = ANY (claim_ids)) \
+             AND ($4::uuid IS NULL OR $4 = ANY (listing_ids)) \
+             AND ($5::date IS NULL OR recorded_at >= $5::date::timestamp AT TIME ZONE 'Asia/Seoul') \
+             AND ($6::date IS NULL OR recorded_at < ($6::date + 1)::timestamp AT TIME ZONE 'Asia/Seoul') \
+             AND ($7::uuid IS NULL OR document_id < $7) ORDER BY document_id DESC LIMIT $8) s \
+         ORDER BY s.document_id DESC"
     ))
-    .bind(every)
     .bind(filter.kind)
     .bind(filter.state)
     .bind(filter.claim_id)
@@ -241,15 +216,14 @@ async fn named(
 /// # Errors
 /// The store cannot be read.
 pub async fn counts(pool: &PgPool) -> sqlx::Result<(i64, Vec<KindCount>)> {
-    let (attention, Json(kinds)): (i64, Json<Vec<KindCount>>) = sqlx::query_as(&format!(
-        "{} SELECT (SELECT count(*) FROM stated WHERE attention), \
+    let (attention, Json(kinds)): (i64, Json<Vec<KindCount>>) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM member.staff_waiting WHERE queue = 'document'), \
          (SELECT coalesce(jsonb_agg(to_jsonb(k) ORDER BY k.kind), '[]') FROM ( \
              SELECT kind, count(*) FILTER (WHERE state = 'read') AS read, \
                     count(*) FILTER (WHERE state = 'partly_read') AS partly_read, \
                     count(*) FILTER (WHERE state = 'failed') AS failed \
-             FROM stated WHERE recorded_at > now() - interval '30 days' GROUP BY kind) k)",
-        stated()
-    ))
+             FROM member.document_standing WHERE recorded_at > now() - interval '30 days' GROUP BY kind) k)",
+    )
     .fetch_one(pool)
     .await?;
     Ok((attention, kinds))
@@ -290,8 +264,7 @@ async fn rows(pool: &PgPool, vault: &dyn Vault, which: Which) -> sqlx::Result<Ve
         Which::Member(id) => ("s.member_id = $1", id),
     };
     let rows: Vec<Listed> = sqlx::query_as(&format!(
-        "{} SELECT {LISTED} FROM stated s WHERE {of} ORDER BY s.document_id DESC LIMIT 100",
-        stated()
+        "{STATED} SELECT {LISTED} FROM stated s WHERE {of} ORDER BY s.document_id DESC LIMIT 100"
     ))
     .bind(id)
     .fetch_all(pool)
@@ -377,13 +350,13 @@ pub async fn mine(
     member_id: Uuid,
     document_id: Uuid,
 ) -> sqlx::Result<Option<(Kind, DateTime<Utc>, State, Option<UnreadReason>)>> {
-    sqlx::query_as(&format!(
-        "SELECT d.kind, d.recorded_at, {STATE} FROM member.document d \
-         JOIN LATERAL (SELECT * FROM member.document_reading \
+    sqlx::query_as(
+        "SELECT d.kind, d.recorded_at, r.state, r.reason FROM member.document d \
+         JOIN LATERAL (SELECT * FROM member.reading_standing \
               WHERE document_id = d.document_id AND done_by = 'machine' \
               ORDER BY recorded_at DESC, reading_id DESC LIMIT 1) r ON true \
-         WHERE d.document_id = $1 AND d.member_id = $2 AND d.stored_at IS NOT NULL"
-    ))
+         WHERE d.document_id = $1 AND d.member_id = $2 AND d.stored_at IS NOT NULL",
+    )
     .bind(document_id)
     .bind(member_id)
     .fetch_optional(pool)
@@ -460,10 +433,10 @@ struct Read {
 }
 
 async fn history(pool: &PgPool, document_id: Uuid) -> sqlx::Result<Vec<ReadingRow>> {
-    let readings: Vec<Read> = sqlx::query_as(&format!(
-        "SELECT r.reading_id, r.recorded_at, r.done_by = 'staff' AS masked, {STATE}, r.by_staff_id FROM member.document_reading r \
-         WHERE r.document_id = $1 ORDER BY r.recorded_at DESC, r.reading_id DESC"
-    ))
+    let readings: Vec<Read> = sqlx::query_as(
+        "SELECT r.reading_id, r.recorded_at, r.done_by = 'staff' AS masked, r.state, r.reason, r.by_staff_id \
+         FROM member.reading_standing r WHERE r.document_id = $1 ORDER BY r.recorded_at DESC, r.reading_id DESC",
+    )
     .bind(document_id)
     .fetch_all(pool)
     .await?;

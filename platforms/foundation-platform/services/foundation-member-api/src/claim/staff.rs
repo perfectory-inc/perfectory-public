@@ -57,15 +57,16 @@ pub(super) async fn list(
     after: Option<Uuid>,
     most: i64,
 ) -> sqlx::Result<Vec<StaffClaimRow>> {
-    let (past, order) = if state == State::Waiting {
-        (">", "ASC")
+    let (which, past, order) = if state == State::Waiting {
+        let waits = "c.claim_id IN (SELECT w.item::uuid FROM member.staff_waiting w WHERE w.queue = 'claim')";
+        (waits, ">", "ASC")
     } else {
-        ("<", "DESC")
+        let stands = "c.state = $1 AND NOT EXISTS (SELECT FROM member.synthetic_member t \
+                      WHERE t.member_id = c.member_id AND t.kind = 'load')";
+        (stands, "<", "DESC")
     };
     sqlx::query_as(&format!(
-        "{} WHERE c.state = $1 AND ($2::uuid IS NULL OR c.claim_id {past} $2) \
-           AND NOT EXISTS (SELECT FROM member.synthetic_member t WHERE t.member_id = c.member_id AND t.kind = 'load') \
-         ORDER BY c.claim_id {order} LIMIT $3",
+        "{} WHERE {which} AND ($2::uuid IS NULL OR c.claim_id {past} $2) ORDER BY c.claim_id {order} LIMIT $3",
         row()
     ))
     .bind(state)

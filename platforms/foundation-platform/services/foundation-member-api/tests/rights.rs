@@ -60,7 +60,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
             holds("has_function_privilege({}, c.oid, 'EXECUTE')"),
         ))
         .await?;
-        assert_eq!(doors, ["foundation_operator_requests address_head", "platform_admin canary_contact"]);
+        assert_eq!(doors, ["foundation_operator_requests address_head", "foundation_operator_requests staff_waiting_counts", "platform_admin canary_contact"]);
 
         // Rows are added; what stands now is written again, and only the erasure run deletes a member's.
         let rewritten = ask(format!(
@@ -110,6 +110,7 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
                 "foundation_member_erase DELETE document",
                 "foundation_member_erase DELETE gongzzang_import",
                 "foundation_member_erase DELETE identity_verification",
+                "foundation_member_erase DELETE inquiry_done",
                 "foundation_member_erase DELETE interest_version",
                 "foundation_member_erase DELETE left_identity",
                 "foundation_member_erase DELETE listing_document",
