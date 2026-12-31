@@ -11,7 +11,7 @@ use axum::{extract::State as Shared, http::HeaderMap, response::Response};
 use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Path, Staff};
+use service_shell::{Caller, Duty, Json, Path, Staff};
 use sqlx::{types::Json as Stored, Acquire, PgConnection, Postgres};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -114,10 +114,9 @@ async fn brokerage_for(tx: &mut PgConnection, listing: &Listing, request_id: Uui
         Some(Organization {
             organization_id,
             kind: OrganizationKind::Business,
-        }) => match Seat::of(tx, member, organization_id).await? {
-            Some(seat) => seat.role == "representative" || listing.owner == Some(member),
-            None => false,
-        },
+        }) => Seat::of(tx, member, organization_id, Duty::TakeCharge)
+            .await?
+            .is_some(),
         Some(office) => {
             office.organization_id == brokerage
                 && entrusted_it(tx, listing.listing_id, member).await?
@@ -179,7 +178,7 @@ pub(crate) async fn entrust(
         _ => return Err(Reason::NotOut.into()),
     }
     let owner = if owners {
-        members::for_an_assistant(&mut tx, brokerage).await?
+        members::in_charge(&mut tx, brokerage, None).await?
     } else {
         listing.owner
     };

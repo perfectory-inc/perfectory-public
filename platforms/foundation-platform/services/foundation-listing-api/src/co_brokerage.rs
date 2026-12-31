@@ -8,7 +8,7 @@
 use axum::{extract::State as Shared, response::Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Member, Path};
+use service_shell::{Caller, Duty, Json, Member, Path};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -100,7 +100,7 @@ async fn share(
     Ok(())
 }
 
-/// 의뢰를 받는 중개법인과의 공동중개에 동의하거나 그만둔다. 공개된 중개 매물만 동의할 수 있고, 그만두기는 언제든 된다. 비공개로 바꾸면 저절로 그만둔 것이 된다. 매물의 내용은 그대로다.
+/// 의뢰를 받는 중개법인과의 공동중개에 동의하거나 그만둔다. 대표와 소속 공인중개사만 한다. 공개된 중개 매물만 동의할 수 있고, 그만두기는 언제든 된다. 비공개로 바꾸면 저절로 그만둔 것이 된다. 매물의 내용은 그대로다.
 #[utoipa::path(
     put,
     path = "/v1/listings/{listing_id}/co-brokerage",
@@ -116,7 +116,7 @@ pub async fn agree(
     Json(CoBrokerage { agreed }): Json<CoBrokerage>,
 ) -> Answer<Response> {
     let mut tx = state.pool.begin().await?;
-    let (listing, written_as) = theirs(&mut tx, listing_id, caller.member_id).await?;
+    let (listing, written_as) = theirs(&mut tx, listing_id, caller.member_id, Duty::Offer).await?;
     if agreed {
         may_share(&mut tx, &listing).await?;
     }
@@ -125,7 +125,7 @@ pub async fn agree(
     written(&state, listing_id, Some(caller.member_id)).await
 }
 
-/// 사무소가 받은 의뢰에 이 매물을 제안한다. 매물의 공동중개 동의도 같이 켜지며, 둘 다 되거나 둘 다 안 된다. 제안은 담당자만 보고, 이미 제안했으면 그대로다.
+/// 사무소가 받은 의뢰에 이 매물을 제안한다. 대표와 소속 공인중개사만 한다. 매물의 공동중개 동의도 같이 켜지며, 둘 다 되거나 둘 다 안 된다. 제안은 담당자만 보고, 이미 제안했으면 그대로다.
 #[utoipa::path(
     post,
     path = "/v1/listings/{listing_id}/proposals",
@@ -141,7 +141,7 @@ pub async fn propose(
     Json(NewProposal { lead_id }): Json<NewProposal>,
 ) -> Answer<Response> {
     let mut tx = state.pool.begin().await?;
-    let (listing, written_as) = theirs(&mut tx, listing_id, caller.member_id).await?;
+    let (listing, written_as) = theirs(&mut tx, listing_id, caller.member_id, Duty::Offer).await?;
     may_share(&mut tx, &listing).await?;
     if listing.standing.get("deal_type").and_then(Value::as_str) != Some("sale") {
         return Err(Reason::NotForSale.into());
