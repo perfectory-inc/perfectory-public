@@ -41,6 +41,7 @@ const message = (number: number, text: string, mine = false): ConversationMessag
   author: null,
   photos: [],
   unsent: false,
+  unsend_until: null,
   visit: null,
   listing: null,
   reply_to: null,
@@ -216,15 +217,15 @@ it("shows no conversation until the member agrees again, and no field in a close
 });
 
 it("takes back one's own message of the last day after asking, and shows what others took back since", async () => {
-  const now = new Date().toISOString();
+  const until = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
   const conversationMessages = vi
     .fn()
     .mockResolvedValueOnce(
       page([
         { ...message(1, "합성: 계좌를 보냈어요"), photos: [{ photo_id: id(80), width: 1200, height: 900 }] },
-        { ...message(2, "합성: 동료의 글", true), by_me: false, sent_at: now },
-        message(3, "합성: 어제보다 앞의 글", true),
-        { ...message(4, "합성: 잘못 보낸 글", true), sent_at: now },
+        { ...message(2, "합성: 동료의 글", true), by_me: false },
+        { ...message(3, "합성: 어제보다 앞의 글", true), unsend_until: until(-1) },
+        { ...message(4, "합성: 잘못 보낸 글", true), unsend_until: until(1) },
       ]),
     )
     .mockResolvedValue(page([], { unsent: [1] }));
@@ -256,7 +257,7 @@ it("offers nobody who only watches to take a message back, and says in words a m
   const visit = { number: 1, starts_at: "2026-12-28T05:00:00Z" };
   const conversationMessages = async () =>
     page([
-      { ...message(1, "합성: 정문 앞", true), sent_at: new Date().toISOString(), visit: { ...visit, step: "proposed" } },
+      { ...message(1, "합성: 정문 앞", true), unsend_until: new Date(Date.now() + 3_600_000).toISOString(), visit: { ...visit, step: "proposed" } },
       { ...message(2, ""), visit: { ...visit, step: "agreed" } },
       { ...message(3, ""), listing: { listing_id: id(2), address: null, category: "factory", photo: null, published: false } },
     ]);

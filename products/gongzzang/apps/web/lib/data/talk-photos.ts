@@ -4,9 +4,6 @@ import { RELAY_BASE } from "@perfectory/platform";
 import { type ConversationPhoto, uploadConversationPhoto } from "@perfectory/platform/member";
 import type { ChatPhoto } from "@perfectory/ui";
 
-/** 한 글에 붙일 수 있는 사진의 수. 회원 서비스의 한도예요. */
-export const PHOTOS_MAX = 30;
-
 /** 사진 하나를 올리고 번호를 줘요. */
 export async function uploadPhoto(conversation_id: string, body: Blob): Promise<string> {
   const headers = { "Content-Type": body.type };

@@ -2518,6 +2518,11 @@ export interface components {
             sent_at: string;
             /** @description 글. 사진만 보냈으면 비어 있다. */
             text: string;
+            /**
+             * Format: date-time
+             * @description 내가 지울 수 있는 글이면 언제까지 지울 수 있나. 그때가 지났으면 지울 수 없다. 남이 쓴 글, 이미 지운 글, 약속에 답한 글이면 null.
+             */
+            unsend_until: string | null;
             /** @description 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 와 `photos` 는 비어 있다. 지운 지 30일이 지나면 그 순번이 빈다. */
             unsent: boolean;
             visit: null | components["schemas"]["MessageVisit"];
@@ -4585,7 +4590,7 @@ export interface components {
         };
         /** @description 자주 쓰는 말들, 적어 둔 차례로. */
         SavedReplies: {
-            /** @description 말들. 하나가 1자에서 1000자다. */
+            /** @description 말들. */
             texts: string[];
         };
         /** @description 외부 로그인 끝. */

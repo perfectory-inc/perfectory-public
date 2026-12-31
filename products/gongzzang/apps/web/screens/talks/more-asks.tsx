@@ -17,10 +17,11 @@ import {
   Text,
   toast,
 } from "@perfectory/ui";
+import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { REPLIES_MAX, REPLY_MAX, useSavedReplies } from "@/lib/data/saved-replies";
+import { useSavedReplies } from "@/lib/data/saved-replies";
 import type { MyListing } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
 import { phoneText } from "@/lib/members/phone-text";
@@ -187,13 +188,13 @@ export function Replies({
           {t("failed")}
         </Alert>
       )}
-      {texts.length < REPLIES_MAX ? (
+      {texts.length < TALK_LIMITS.replies ? (
         <Button block size="l" color="neutral" variant="weak" onPress={() => onWrite()}>
           {t("add")}
         </Button>
       ) : (
         <Text as="p" typography="caption" color="tertiary">
-          {t("full", { count: REPLIES_MAX })}
+          {t("full", { count: TALK_LIMITS.replies })}
         </Text>
       )}
     </Stack>
@@ -226,7 +227,7 @@ export function Reply({
           label={t("title")}
           value={text}
           onChange={setText}
-          maxLength={REPLY_MAX}
+          maxLength={TALK_LIMITS.reply}
         />
         {save.isError && (
           <Alert color="red" icon="warning">

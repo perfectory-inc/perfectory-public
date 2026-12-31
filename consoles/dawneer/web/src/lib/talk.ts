@@ -1,7 +1,7 @@
 // What the 대화 screens say about a conversation with a member.
 import { formatClock, formatDay, formatTime, koreaToday } from "@perfectory/korean";
 import type { ChatBubble, ChatPhoto } from "@perfectory/ui";
-import type { Line } from "@perfectory/ui/talk";
+import { type Line, TALK_LIMITS } from "@perfectory/ui/talk";
 
 import { ApiError, type Conversation, type ConversationMessage } from "../api/client";
 import { SIDE, sideOf } from "./deals";
@@ -74,10 +74,6 @@ export function around(text: string, words: string): string {
 export type PhotoAt = (photo: string, size: "small" | "large") => string;
 export const photosOf = (photos: ConversationMessage["photos"], at: PhotoAt): ChatPhoto[] =>
   photos.map(({ photo_id, width, height }) => ({ id: photo_id, src: at(photo_id, "small"), large: at(photo_id, "large"), width, height }));
-
-/** Whether the one who wrote a message may still take it back: within a day, and not an answer about a visit. */
-export const mayTakeBack = ({ by_me, unsent, sent_at, visit }: ConversationMessage): boolean =>
-  by_me && !unsent && (!visit || visit.step === "proposed") && Date.now() - Date.parse(sent_at) < 86_400_000;
 
 /** Told of each message in turn, answers with its time and, when a day starts with it, that day. */
 export function saidAt(): (at: string) => Pick<ChatBubble, "when" | "day"> {
@@ -157,14 +153,14 @@ const REASON: Record<string, string> = {
   conversation_closed: SHUT.closed,
   conversation_blocked: SHUT.blocked,
   conversation_paused: SHUT.paused,
-  unsend_too_late: "보낸 지 24시간이 지나 지울 수 없습니다.",
+  unsend_too_late: `보낸 지 ${TALK_LIMITS.unsendHours}시간이 지나 지울 수 없습니다.`,
   visit_over: "이미 바뀌었거나 시간이 지난 약속입니다.",
   no_such_visit: "없는 약속입니다.",
   own_visit: "상대의 답을 기다리는 제안입니다.",
-  visit_invalid: "지난 때이거나 1년보다 먼 날입니다. 다시 골라 주세요.",
+  visit_invalid: `지난 때이거나 ${TALK_LIMITS.visitYears}년보다 먼 날입니다. 다시 골라 주세요.`,
   no_such_message: "이미 없는 글입니다.",
   not_a_photo: "사진으로 열리지 않는 파일입니다. 다른 사진을 골라 주세요.",
-  message_invalid: "글이 너무 깁니다. 5,000자까지 보낼 수 있습니다.",
+  message_invalid: `글이 너무 깁니다. ${TALK_LIMITS.text.toLocaleString("ko-KR")}자까지 보낼 수 있습니다.`,
 };
 
 /** Why trying the same again would be refused the same; nothing when it may go through. `answers`: it was sent as an answer to another. */

@@ -1,15 +1,15 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatClock, formatTime, koreaToday } from "@perfectory/korean";
 import { Badge, Button, type ChatBubble, DatePicker, type MenuProps, Select, Stack, Text, TextField, toast } from "@perfectory/ui";
+import { TALK_LIMITS } from "@perfectory/ui/talk";
 import { type ReactNode, useState } from "react";
 
 import type { ConversationMessage, DawneerClient, Visit } from "../api/client";
 import { ActDialog } from "../components/ConfirmAction";
 import { talkRefusal } from "../lib/talk";
 
-/** The longest place the member service takes, and how far off a visit may be. */
-const PLACE_MAX = 200;
-const FARTHEST_MS = 365 * 86_400_000;
+/** How far off a visit may be. */
+const FARTHEST_MS = TALK_LIMITS.visitYears * 365 * 86_400_000;
 /** Every half hour of a day, `00:00` to `23:30`. */
 const TIMES = Array.from({ length: 48 }, (_, at) => `${String(at >> 1).padStart(2, "0")}:${at % 2 ? "30" : "00"}`);
 /** Seoul keeps no summer time. */
@@ -96,7 +96,7 @@ export function useVisits(
   // What has passed today cannot be picked.
   const times = day === today ? TIMES.filter((time) => timeOf(day, time).getTime() > now) : TIMES;
   const time = picked && times.includes(picked) ? picked : undefined;
-  const lack = !day ? "만날 날을 골라 주세요." : day < today ? "오늘이나 그 뒤로 골라 주세요." : day >= last ? "1년 안의 날을 골라 주세요." : undefined;
+  const lack = !day ? "만날 날을 골라 주세요." : day < today ? "오늘이나 그 뒤로 골라 주세요." : day >= last ? `${TALK_LIMITS.visitYears}년 안의 날을 골라 주세요.` : undefined;
   const answered = asked && "visit" in asked ? asked : undefined;
   const onClose = () => setAsked(undefined);
 
@@ -156,7 +156,7 @@ export function useVisits(
             label="만날 곳"
             help="상대에게 그대로 보입니다. 주소를 숨긴 매물이면 자세한 주소를 적지 마세요."
             value={place}
-            maxLength={PLACE_MAX}
+            maxLength={TALK_LIMITS.place}
             check={place.trim() ? undefined : "만날 곳을 적어 주세요."}
             onChange={setPlace}
           />
