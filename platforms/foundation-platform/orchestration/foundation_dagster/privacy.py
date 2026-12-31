@@ -18,13 +18,13 @@ are over is erased, every day again. One who asked not to wait is erased by a ru
    foundation_listing_eraser for every erased member: a listing of an office or business is that organization's and stays
    as it is, without its owner, and an old one of none is closed, so a restore's reopened listing closes again. One who
    left and may come back is left out: their old listing is not seen meanwhile, nor is one of an organization with no one
-   in it, which the standing run ends (member_standing.py). Then it deletes every listing closed longer ago than its days with its outbox
-   events, every report decided, or filed and never decided, longer ago than its days, and the photo uploads of the
-   erased members and of anyone who put them in no listing (listing.contract.json unnamed_days), every day. The listing
-   store writes down each photo that leaves so: after it, `erase-owner --photos` names those no row names any more, the
-   run deletes them from R2 (its own alias of the credential vendor, the photo prefix alone) and from the copy bucket
-   (its role alone may delete there), and `erase-owner --photos-left` forgets them, so a run that fails between leaves
-   them for the next run to finish. Last,
+   in it, which the standing run ends (member_standing.py). Then it deletes every listing closed, or left half-written by
+   its lister, longer ago than its days, every report decided, or filed and never decided, longer ago than its days, and
+   the photo uploads of the erased members and of anyone who put them in no listing (listing.contract.json unnamed_days),
+   every day. The listing store writes down each photo that leaves so: after it, `erase-owner --photos` names those no
+   row names any more, the run deletes them from R2 (its own alias of the credential vendor, the photo prefix alone) and
+   from the copy bucket (its role alone may delete there), and `erase-owner --photos-left` forgets them, so a run that
+   fails between leaves them for the next run to finish. Last,
    `erase-owner --shown-photos` names the photos a version the public sees names, and the run deletes every other
    photo's marker (r2-connections parcel_media.marked), so a closed or deleted listing's photos leave the parcel edge;
    the keys of the photos it deleted and of the markers it swept go to the photo purge queue (listing_api.photo_purge),

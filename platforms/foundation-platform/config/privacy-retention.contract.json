@@ -69,7 +69,7 @@
       "kind": "listing_advertisement",
       "on_leave": "keep",
       "days": 183,
-      "basis": "전자상거래법 제6조, 시행령 제6조: records of display and advertising, 6 months. Counted from the day a listing closed, by its organization, by that organization's end, or, of one of no organization, by its owner's erasing.",
+      "basis": "전자상거래법 제6조, 시행령 제6조: records of display and advertising, 6 months. Counted from the day a listing closed, by its organization, by that organization's end, or, of one of no organization, by its owner's erasing. One its lister left half-written (never out, sent back by a reviewer, or closed and being put out again) goes by the same days from its last change, for it may have been out before.",
       "stores": ["listing.listing", "listing.listing_version", "listing.entrustment", "listing.validity_answer", "listing.validity_notice", "media.listing_photo"]
     },
     {
