@@ -61,6 +61,7 @@ impl Provider {
                     "MAP" => picture(300, ImageFormat::Bmp),
                     "HWP" => [OLE, b"HWP Document File"].concat(),
                     "XLS" => OLE.to_vec(),
+                    "GUARDED" => b"<DOCUMENT SAFER V2.0>synthetic".to_vec(),
                     "PAGE" => b"\n<html>synthetic</html>".to_vec(),
                     _ => picture(300, ImageFormat::Png),
                 };
@@ -346,16 +347,16 @@ async fn a_file_whose_address_announces_the_held_size_is_not_received_again() ->
     Ok(())
 }
 
-/// A page in a file's place is no file, so the notice is asked again; a file of whole sectors is received again though
-/// it is as long as before.
+/// A page in a file's place is no file, so the notice is asked again, and what a document guard wrapped is one; a file of
+/// whole sectors is received again though it is as long as before.
 #[tokio::test]
 async fn an_attachment_is_kept_as_received_whatever_its_kind() -> anyhow::Result<()> {
     let mut rig = Rig::new().await?;
     let storage = FileObjectStorage::new(rig.root.path())?;
     let mut days = Vec::new();
     for (day, tail, attachments) in [
-        (1, "a", vec!["HWP", "PAGE", "XLS"]),
-        (2, "b", vec!["HWP", "PAPER", "XLS"]),
+        (1, "a", vec!["GUARDED", "HWP", "PAGE", "XLS"]),
+        (2, "b", vec!["GUARDED", "HWP", "PAPER", "XLS"]),
         (3, "c", vec![]),
     ] {
         let provider = Provider {
@@ -389,9 +390,55 @@ async fn an_attachment_is_kept_as_received_whatever_its_kind() -> anyhow::Result
         days.push(files);
     }
     let kinds = |day: usize| -> Vec<&str> { days[day].iter().map(|(kind, _)| &**kind).collect() };
-    assert_eq!(kinds(0), ["hwp", "bin"]);
-    assert_eq!(kinds(1), ["hwp", "png", "bin"]);
+    assert_eq!(kinds(0), ["bin", "hwp", "bin"]);
+    assert_eq!(kinds(1), ["bin", "hwp", "png", "bin"]);
     assert!(days[1].iter().all(|file| !days[0].contains(file)));
+    Ok(())
+}
+
+/// None of whose files comes: three days, not for ever.
+#[tokio::test]
+async fn a_notice_whose_only_file_never_comes_is_asked_three_times() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    let provider = Provider {
+        announcements: vec![json!({"pbancMngNo": "N-1"})],
+        attachments: vec!["PAGE"],
+        ..Provider::default()
+    };
+    for day in 1..=4 {
+        let asked = rig
+            .run(&provider, &format!("2099-01-0{day}T10:00:00Z"))
+            .await?;
+        let named = asked.contains(&"getPbancDtlInf2 N-1".to_owned());
+        assert_eq!(named, day <= 3, "{day}");
+    }
+    Ok(())
+}
+
+/// Its lines do not say what was stored of each address, and it stored pictures and PDF alone.
+#[test]
+fn what_the_collector_before_the_engine_did_not_store_is_asked_for_however_often_it_asked(
+) -> anyhow::Result<()> {
+    let file = json!({"pbancMngNo": "N-1", "atchFileList": [{"urlAdr": "https://files.test/1"}]});
+    let body = json!({"header": {"resultCode": "00"}, "body": {"items": {"item": [file]}, "totalCount": 1}});
+    let before =
+        json!({"request": {"pbancMngNo": "N-1"}, "http_status": 200, "body": body.to_string()});
+    let mut since = before.clone();
+    since["files"] = json!({});
+    let mut listed = Seen::nothing("synthetic");
+    let row = |_: &Seen, _: Lines<'_>| Ok(BTreeMap::from([("N-1".to_owned(), format!("{ROW}1"))]));
+    let day = |day: i64| DateTime::<Utc>::UNIX_EPOCH + Duration::days(day);
+    listed.count(&[], row, day(0))?;
+    let told: Told = |seen, lines| told_details(seen, lines, "pbancMngNo");
+    let mut seen = Seen::nothing("synthetic");
+    for _ in 0..4 {
+        seen.count(&gzip(vec![Ok(before.clone())])?, told, day(1))?;
+        assert_eq!(announcements_owed(&listed, &seen).len(), 1);
+    }
+    for owed in [1, 1, 0] {
+        seen.count(&gzip(vec![Ok(since.clone())])?, told, day(2))?;
+        assert_eq!(announcements_owed(&listed, &seen).len(), owed);
+    }
     Ok(())
 }
 
@@ -435,6 +482,15 @@ fn listed(rows: &[Value], total: usize) -> Vec<anyhow::Result<Value>> {
     answers.collect()
 }
 
+/// `lines` as a landed object holds them.
+fn gzip(lines: Vec<anyhow::Result<Value>>) -> anyhow::Result<Vec<u8>> {
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    for line in lines {
+        std::io::Write::write_all(&mut gzip, format!("{}\n", line?).as_bytes())?;
+    }
+    Ok(gzip.finish()?)
+}
+
 #[test]
 fn a_list_that_was_cut_short_ends_no_round() -> anyhow::Result<()> {
     let mut seen = Seen::nothing("synthetic");
@@ -442,18 +498,11 @@ fn a_list_that_was_cut_short_ends_no_round() -> anyhow::Result<()> {
     let told = told_rounds(&seen, &mut listed(&two, 2).into_iter())?;
     assert_eq!(told["A-1/1"], "open - -");
     assert_eq!(told["A-1/2"], "open - 20990110100000");
-    let object = |lines: Vec<anyhow::Result<Value>>| -> anyhow::Result<Vec<u8>> {
-        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        for line in lines {
-            std::io::Write::write_all(&mut gzip, format!("{}\n", line?).as_bytes())?;
-        }
-        Ok(gzip.finish()?)
-    };
     let at = DateTime::<Utc>::UNIX_EPOCH;
-    seen.count(&object(listed(&two, 2))?, told_rounds, at)?;
+    seen.count(&gzip(listed(&two, 2))?, told_rounds, at)?;
     // One of the two the provider counts, also when it then says there is none, or a combination never reached.
     assert!(seen
-        .count(&object(listed(&two[..1], 2))?, told_rounds, at)?
+        .count(&gzip(listed(&two[..1], 2))?, told_rounds, at)?
         .is_empty());
     let mut broken = listed(&two[..1], 2);
     broken.push(Ok(json!({
@@ -461,12 +510,12 @@ fn a_list_that_was_cut_short_ends_no_round() -> anyhow::Result<()> {
         "http_status": 200,
         "body": json!({"result": {"resultCode": "03"}}).to_string(),
     })));
-    assert!(seen.count(&object(broken)?, told_rounds, at)?.is_empty());
+    assert!(seen.count(&gzip(broken)?, told_rounds, at)?.is_empty());
     let mut short = listed(&two[..1], 1);
     short.pop();
-    assert!(seen.count(&object(short)?, told_rounds, at)?.is_empty());
+    assert!(seen.count(&gzip(short)?, told_rounds, at)?.is_empty());
     // Whole: the other round has ended, and the one that is as it was says nothing.
-    let told = seen.count(&object(listed(&two[..1], 1))?, told_rounds, at)?;
+    let told = seen.count(&gzip(listed(&two[..1], 1))?, told_rounds, at)?;
     assert_eq!(
         told,
         BTreeMap::from([("A-1/2".to_owned(), CLOSED.to_owned())])

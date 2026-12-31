@@ -216,6 +216,9 @@ impl Source for Api {
         if !lines.is_empty() {
             out.answers(&lines, Whole::body()).await?;
         }
+        if let Some(media) = &self.media {
+            println!("onbid files: {}", media.became());
+        }
         failed.pop().map_or(Ok(()), Err)
     }
 }
@@ -581,7 +584,13 @@ fn told_details(
             Some(Answer::QuotaRefused) | None => continue,
         };
         if let Some(name) = line["request"][number].as_str() {
-            details.insert(name.to_owned(), said(seen, name, whole));
+            let said = if whole || media::kept_every_kind(&line) {
+                said(seen, name, whole)
+            } else {
+                // No ask: what it lacks is what that collector did not store.
+                format!("{NOT_WHOLE}0")
+            };
+            details.insert(name.to_owned(), said);
         }
     }
     Ok(details)
