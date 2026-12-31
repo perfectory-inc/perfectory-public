@@ -1,7 +1,7 @@
-# The work store (W140, contract collect.work_store): the S3 bucket a run hands its intermediate files through, from one
-# step to the next, in the tasks' Region. R2 is on the internet, so a handoff kept there left AWS as egress and came back
-# (2026-12-01..11: 373 GB of work/ handoffs, Cloudflare R2 analytics). No bucket policy (the CI may make
-# none): only the lanes' run roles name it (collect.tf), each its own work/<source>/ prefixes.
+# The work store (contract collect.work_store): the S3 bucket in the tasks' Region a run hands its intermediate files
+# through, from one step to the next, and where the documents and the files the doors in this Region read are kept. R2 is on
+# the internet: what a task writes there leaves AWS as egress. No bucket policy (the CI may make none): the lanes' run
+# roles name it (collect.tf), each its own prefixes, and so do the readers' roles.
 resource "aws_s3_bucket" "work" {
   bucket = local.contract.collect.work_store.bucket
 }
@@ -31,7 +31,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "work" {
 }
 
 # A handoff lives until its commit and its run's retries are over; S3's lifecycle removes it after the contract's days.
-# Only the handoffs' prefix expires: the data API's copy (data-api.tf) is kept until its lane replaces it. An upload a
+# Only the handoffs' prefix expires: what is served is kept until its lane replaces it. An upload a
 # killed task never completed is aborted after its own days, anywhere in the bucket.
 resource "aws_s3_bucket_lifecycle_configuration" "work" {
   bucket = aws_s3_bucket.work.id

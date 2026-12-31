@@ -1,6 +1,6 @@
 //! The by-PNU section pack: one section of every document of one legal dong.
 //!
-//! A pack is one R2 object, written once. One range read of its head (prefix, header, index)
+//! A pack is one stored object, written once. One range read of its head (prefix, header, index)
 //! answers which keys it holds; one more range read returns one document, gzip-compressed by
 //! itself so it can be decoded alone. The writer and the reader are both here so they share
 //! every constant; the gateway Worker's reader (`services/foundation-by-pnu-gateway`) is held

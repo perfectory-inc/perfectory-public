@@ -19,7 +19,7 @@ use anyhow::{bail, ensure, Context as _};
 use foundation_listing_api::purge::Queue;
 use foundation_outbox::object_storage::{
     ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
-    R2ObjectStorage, R2ObjectStorageConfig,
+    R2ObjectStorage, WorkStoreSettings,
 };
 use foundation_publisher_core::{by_pnu_gateway_contract::ByPnuLane, code_change, pipes};
 use foundation_publisher_silver::closed_sales::{self, Closes, Sale};
@@ -32,6 +32,7 @@ use serde_json::json;
 
 use crate::{
     closings_left_out::{last_sql, Last},
+    edge_copy,
     intelligence_documents_load::Lakehouse,
 };
 
@@ -309,16 +310,17 @@ impl DoorFile {
     }
 }
 
-/// Writes `file` where the doors read it, over the one there. `before` is the table's last revision: a file past it is a
-/// run's whose rows never reached the table, and only the same thing asked for again may write over it.
+/// Writes `file` where the doors read it, over the one there: whether any of them read another. `before` is the table's
+/// last revision: a file past it is a run's whose rows never reached the table, and only the same thing asked for again
+/// may write over it.
 async fn write(policy: &Policy, file: &DoorFile, before: i64) -> anyhow::Result<bool> {
-    let store = R2ObjectStorage::from_config(R2ObjectStorageConfig::from_env()?);
+    let store = R2ObjectStorage::work_store(&WorkStoreSettings::from_env()?).await?;
     let key = &policy.object_key;
     let over = if store.object_exists(key).await? {
         let (bytes, version) = store.get_object_bytes_and_e_tag(key).await?;
         let there: DoorFile = serde_json::from_slice(&bytes).context("the closed file")?;
         if there == *file {
-            return Ok(false);
+            return edge_copy::keep(&store, key).await;
         }
         ensure!(
             there.revision <= before,
@@ -352,6 +354,7 @@ async fn write(policy: &Policy, file: &DoorFile, before: i64) -> anyhow::Result<
         store.get_object_bytes(key).await? == body,
         "another run wrote {key} meanwhile"
     );
+    edge_copy::keep(&store, key).await?;
     Ok(true)
 }
 

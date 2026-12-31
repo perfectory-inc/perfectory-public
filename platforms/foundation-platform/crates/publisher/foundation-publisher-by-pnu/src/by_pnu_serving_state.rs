@@ -33,8 +33,7 @@ use crate::by_pnu_serving_manifest_publish::{
     document_schema_revision, document_schema_version, gold_table,
     readable_document_schema_versions,
 };
-use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use foundation_shared_kernel::settings;
 
 const STATE_SCHEMA_VERSION: &str = "foundation-platform.by_pnu_serving_state.v2";
@@ -163,11 +162,8 @@ pub async fn run_building() -> anyhow::Result<()> {
 /// # Errors
 /// Refuses when the manifest or the catalog cannot be read, or the state file cannot be written.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
-    let output = ProfileStoreConfig::parse(
-        &settings::one(&lane.env("OUTPUT_STORAGE_DRIVER"))?.unwrap_or_else(|| "local".to_owned()),
-        local_root(settings::one(&lane.env("OUTPUT_ROOT"))?),
-    )?;
-    let store = ByPnuServingStore::open(lane, &output)?;
+    let output = ServingStoreConfig::from_env(lane)?;
+    let store = ByPnuServingStore::open(lane, &output).await?;
     if lane.pack_lane().is_some() && !store.has_manifest().await? {
         return write_json(&NotCutOver {
             schema_version: STATE_SCHEMA_VERSION,
@@ -366,8 +362,7 @@ mod tests {
     async fn the_state_reports_the_served_base_as_its_manifest_states_it() -> anyhow::Result<()> {
         let lane = ByPnuLane::Building;
         let root = temporary_root("served");
-        let store =
-            ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+        let store = ByPnuServingStore::local(lane, &root)?;
         let policy = by_pnu_serving_patch_policy()?;
         let manifest = serde_json::to_vec(&crate::by_pnu_serving_manifest::ServingManifest {
             schema_version: policy.manifest_schema_version,
@@ -457,8 +452,7 @@ mod tests {
     async fn a_lane_serving_packs_reports_their_state() -> anyhow::Result<()> {
         let lane = ByPnuLane::Building;
         let root = temporary_root("packs");
-        let store =
-            ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+        let store = ByPnuServingStore::local(lane, &root)?;
         let mut packs = crate::by_pnu_section_pack_manifest::tests::state(2)?;
         packs.sections[0].generation = 3;
         packs.sections[0].patch_floor = 4;

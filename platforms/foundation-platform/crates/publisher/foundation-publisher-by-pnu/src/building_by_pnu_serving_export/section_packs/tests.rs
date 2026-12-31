@@ -29,8 +29,7 @@ use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_pack::tests::assert_golden;
 use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest};
 use crate::by_pnu_serving_patch_export::PatchTarget;
-use crate::by_pnu_serving_store::ByPnuServingStore;
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use crate::r2_layout::{by_pnu, by_pnu_packs};
 
 pub(super) const LANE: ByPnuLane = ByPnuLane::Building;
@@ -179,8 +178,7 @@ impl Lane {
         ));
         std::fs::create_dir_all(&root)?;
         std::fs::create_dir_all(&work)?;
-        let store =
-            ByPnuServingStore::open(LANE, &ProfileStoreConfig::Local { root: root.clone() })?;
+        let store = ByPnuServingStore::local(LANE, &root)?;
         for row in rows {
             let pnu = row["pnu"].as_str().context("pnu")?;
             let body = object(row, SNAPSHOT)?;
@@ -228,8 +226,8 @@ impl Lane {
         })
     }
 
-    fn output(&self) -> ProfileStoreConfig {
-        ProfileStoreConfig::Local {
+    fn output(&self) -> ServingStoreConfig {
+        ServingStoreConfig::Local {
             root: self.root.clone(),
         }
     }

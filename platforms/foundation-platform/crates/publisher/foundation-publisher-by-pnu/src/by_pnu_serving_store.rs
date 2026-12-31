@@ -4,9 +4,9 @@
 //! store a manifest is checked against and the store the bake wrote to are the same store by
 //! construction.
 //!
-//! The `r2` driver is the lakehouse connection: serving objects live under `serving/` in the
-//! bucket the gateway Workers bind. That bucket also holds the Bronze originals and the Iceberg
-//! tables, so a key this lane would not itself have produced is refused before any write.
+//! The `s3` driver is the work store in the tasks' own Region, where the doors read `serving/`: an
+//! upload to it leaves no AWS network. The same bucket holds every other lane's files, so a key this
+//! lane would not itself have produced is refused before any write.
 //!
 //! Every pack, parts index and history copy of a replaced manifest is create-only. The manifest is
 //! the one mutable object, and it is replaced only over the version the publish read
@@ -20,11 +20,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{ensure, Context};
+use anyhow::{bail, ensure, Context};
 use foundation_outbox::{
-    object_storage::R2ObjectStorageConfig,
     object_storage::{
-        ConditionalWrite, ObjectWriteMode, PutObjectRequest, R2InventoryRequest,
+        ConditionalWrite, ObjectWriteMode, PutObjectRequest, R2InventoryRequest, WorkStoreSettings,
         MAX_R2_INVENTORY_MAX_KEYS,
     },
     EvidenceByteReader, FileObjectStorage, ObjectStorageService, PublishError, R2ObjectStorage,
@@ -35,8 +34,39 @@ use tokio::sync::OnceCell;
 
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_serving_generations;
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::r2_layout::{by_pnu, by_pnu_packs};
+
+/// Which store a command was pointed at.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ServingStoreConfig {
+    /// A directory of this machine, for rehearsal and tests.
+    Local {
+        /// Root the object keys are resolved under.
+        root: PathBuf,
+    },
+    /// The work store ([`WorkStoreSettings`]), reached as the task's own role.
+    S3,
+}
+
+impl ServingStoreConfig {
+    /// The store the settings of `lane` name: `OUTPUT_STORAGE_DRIVER` is `s3`, or `local`, which is
+    /// also what no driver means, over the directory `OUTPUT_ROOT`.
+    ///
+    /// # Errors
+    /// Returns an error when the driver is neither or the local one has no root.
+    pub fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
+        let driver = lane.env("OUTPUT_STORAGE_DRIVER");
+        match settings::one(&driver)?.as_deref() {
+            Some("s3") => Ok(Self::S3),
+            None | Some("local") => Ok(Self::Local {
+                root: settings::required(&lane.env("OUTPUT_ROOT"))
+                    .context("the local driver requires an output root")?
+                    .into(),
+            }),
+            Some(other) => bail!("{driver} must be local or s3, not {other}"),
+        }
+    }
+}
 
 /// The setting, under the lane's prefix, that names the manifest a step of the lane's bake reads and
 /// writes: its run decides once which edition it bakes. A command without it is of the one in service.
@@ -128,32 +158,38 @@ enum Backend {
     /// Objects under a local root, for rehearsal and tests. The root rides along because listing
     /// walks the directory the adapter does not expose.
     Local(FileObjectStorage, PathBuf),
-    /// Objects in the named lakehouse bucket.
-    R2(Box<R2ObjectStorage>, String),
+    /// Objects in the work store.
+    S3(Box<R2ObjectStorage>),
 }
 
 impl ByPnuServingStore {
     /// Opens the store described by `config` for `lane`.
     ///
     /// # Errors
-    /// Returns an error when the local root cannot be used or the lakehouse connection is not
-    /// configured.
-    pub fn open(lane: ByPnuLane, config: &ProfileStoreConfig) -> anyhow::Result<Self> {
-        let backend = match config {
-            ProfileStoreConfig::Local { root } => Backend::Local(
-                FileObjectStorage::new(root).with_context(|| {
-                    format!("failed to configure local serving root {}", root.display())
-                })?,
-                root.clone(),
-            ),
-            ProfileStoreConfig::R2 => {
-                let config = R2ObjectStorageConfig::from_env()
-                    .context("failed to configure the R2 serving store")?;
-                let bucket_name = config.bucket_name.clone();
-                Backend::R2(Box::new(R2ObjectStorage::from_config(config)), bucket_name)
+    /// Returns an error when the local root cannot be used or the environment names no work store.
+    pub async fn open(lane: ByPnuLane, config: &ServingStoreConfig) -> anyhow::Result<Self> {
+        match config {
+            ServingStoreConfig::Local { root } => Self::local(lane, root),
+            ServingStoreConfig::S3 => {
+                let storage = R2ObjectStorage::work_store(&WorkStoreSettings::from_env()?).await?;
+                Ok(Self::over(lane, Backend::S3(Box::new(storage))))
             }
-        };
-        Ok(Self {
+        }
+    }
+
+    /// The store of `lane` under the directory `root`.
+    ///
+    /// # Errors
+    /// Returns an error when the root cannot be used.
+    pub(crate) fn local(lane: ByPnuLane, root: &Path) -> anyhow::Result<Self> {
+        let storage = FileObjectStorage::new(root).with_context(|| {
+            format!("failed to configure local serving root {}", root.display())
+        })?;
+        Ok(Self::over(lane, Backend::Local(storage, root.to_owned())))
+    }
+
+    fn over(lane: ByPnuLane, backend: Backend) -> Self {
+        Self {
             lane,
             backend,
             manifests: Arc::default(),
@@ -161,7 +197,7 @@ impl ByPnuServingStore {
             race_before_manifest_write: None,
             #[cfg(test)]
             fail_after_manifest_write: false,
-        })
+        }
     }
 
     /// Makes every manifest write land and then fail, as a lost answer would (tests only).
@@ -198,7 +234,7 @@ impl ByPnuServingStore {
             .get_or_try_init(|| async {
                 match &self.backend {
                     Backend::Local(..) => Manifests::of(self.lane, None, None),
-                    Backend::R2(..) => Manifests::of(
+                    Backend::S3(..) => Manifests::of(
                         self.lane,
                         settings::one(&self.lane.env(MANIFEST_KEY))?,
                         serving_edition::read().await?.as_ref(),
@@ -243,14 +279,6 @@ impl ByPnuServingStore {
         Ok(self.exists(&manifests.own).await? || self.exists(&manifests.in_service).await?)
     }
 
-    /// The bucket this store reaches, when it is a bucket at all.
-    pub fn bucket(&self) -> Option<&str> {
-        match &self.backend {
-            Backend::Local(..) => None,
-            Backend::R2(_, bucket_name) => Some(bucket_name.as_str()),
-        }
-    }
-
     /// Every patch generation of base `generation` that holds at least one object, published or
     /// not: a new patch is numbered above all of them, so a half-written or rolled-back patch
     /// directory is never reused.
@@ -278,7 +306,7 @@ impl ByPnuServingStore {
                 }
                 Ok(patches)
             }
-            Backend::R2(storage, _) => {
+            Backend::S3(storage) => {
                 let request =
                     R2InventoryRequest::new(Some(&prefix), Some(MAX_R2_INVENTORY_MAX_KEYS))
                         .context("failed to build the patch directory listing request")?;
@@ -308,7 +336,7 @@ impl ByPnuServingStore {
         let lane = self.lane;
         match &self.backend {
             Backend::Local(_, root) => by_pnu_serving_generations::in_directory(root, lane),
-            Backend::R2(storage, _) => by_pnu_serving_generations::in_bucket(storage, lane).await,
+            Backend::S3(storage) => by_pnu_serving_generations::in_bucket(storage, lane).await,
         }
     }
 
@@ -319,7 +347,7 @@ impl ByPnuServingStore {
                 .filter(|(_, is_dir)| !is_dir)
                 .map(|(name, _)| format!("{directory}{name}"))
                 .collect()),
-            Backend::R2(storage, _) => {
+            Backend::S3(storage) => {
                 let request =
                     R2InventoryRequest::new(Some(directory), Some(MAX_R2_INVENTORY_MAX_KEYS))
                         .context("failed to build the serving list request")?;
@@ -431,7 +459,7 @@ impl ByPnuServingStore {
         let directory = by_pnu_packs::directory(self.lane, section, generation, patch)?;
         let keys = match &self.backend {
             Backend::Local(..) => self.list_directory(&directory).await?,
-            Backend::R2(storage, _) => {
+            Backend::S3(storage) => {
                 let request = R2InventoryRequest::new(Some(&directory), Some(1))
                     .context("failed to build the first-pack listing request")?;
                 let page = storage
@@ -469,7 +497,7 @@ impl ByPnuServingStore {
         let root = format!("{}/{section}/", self.lane.section_packs()?.root);
         let keys = match &self.backend {
             Backend::Local(_, local) => walk_files(&local.join(&root), &root)?,
-            Backend::R2(storage, _) => {
+            Backend::S3(storage) => {
                 let request = R2InventoryRequest::new(Some(&root), Some(MAX_R2_INVENTORY_MAX_KEYS))
                     .context("failed to build the pack listing request")?;
                 storage
@@ -600,7 +628,7 @@ impl ByPnuServingStore {
     }
 
     /// Reads the serving manifest with the version a later [`Self::write_manifest`] must still
-    /// find: the R2 `ETag`, or locally the SHA-256 of the bytes. An edition whose manifest is still to
+    /// find: the store's `ETag`, or locally the SHA-256 of the bytes. An edition whose manifest is still to
     /// be written reads the one in service, with no version: its own must not be there yet.
     ///
     /// # Errors
@@ -619,7 +647,7 @@ impl ByPnuServingStore {
                 let version = local_version(&bytes);
                 (bytes, version)
             }
-            Backend::R2(storage, _) => storage
+            Backend::S3(storage) => storage
                 .get_object_bytes_and_e_tag(key)
                 .await
                 .with_context(|| format!("failed to read the serving manifest {key}"))?,
@@ -628,7 +656,7 @@ impl ByPnuServingStore {
     }
 
     /// Writes a serving manifest, the lane's one deliberately mutable object, as a
-    /// compare-and-swap: over the version `expected` names (R2 `If-Match`), or, with no
+    /// compare-and-swap: over the version `expected` names (`If-Match`), or, with no
     /// expected version, only where no manifest exists yet (`If-None-Match: *`).
     ///
     /// The local backend compares then writes; it is a rehearsal store with one writer, and the
@@ -676,7 +704,7 @@ impl ByPnuServingStore {
         if self.fail_after_manifest_write {
             let written = match &self.backend {
                 Backend::Local(storage, _) => storage.put_object(request).await,
-                Backend::R2(..) => Ok(()),
+                Backend::S3(..) => Ok(()),
             };
             return written
                 .map_err(anyhow::Error::from)
@@ -703,15 +731,15 @@ impl ByPnuServingStore {
                     .await
                     .with_context(|| format!("failed to write the serving manifest {key}"))
             }
-            Backend::R2(storage, _) => match storage
+            Backend::S3(storage) => match storage
                 .put_object_if_match(request, expected)
                 .await
                 .with_context(|| format!("failed to write the serving manifest {key}"))?
             {
                 ConditionalWrite::Written => Ok(()),
-                ConditionalWrite::VersionChanged => {
-                    Err(lost("R2 refused the write: If-Match no longer holds"))
-                }
+                ConditionalWrite::VersionChanged => Err(lost(
+                    "the store refused the write: If-Match no longer holds",
+                )),
             },
         }
     }
@@ -723,7 +751,7 @@ impl ByPnuServingStore {
     pub async fn list_all(&self, prefix: &str) -> anyhow::Result<Vec<String>> {
         match &self.backend {
             Backend::Local(_, local) => walk_files(&local.join(prefix), prefix),
-            Backend::R2(storage, _) => {
+            Backend::S3(storage) => {
                 let request =
                     R2InventoryRequest::new(Some(prefix), Some(MAX_R2_INVENTORY_MAX_KEYS))
                         .context("failed to build the listing request")?;
@@ -752,7 +780,7 @@ impl ByPnuServingStore {
                 }
                 _ => Ok(()),
             },
-            Backend::R2(storage, _) => storage
+            Backend::S3(storage) => storage
                 .delete_object(key)
                 .await
                 .with_context(|| format!("failed to delete serving object {key}")),
@@ -766,12 +794,12 @@ impl ByPnuServingStore {
     pub async fn read_bytes(&self, key: &str) -> anyhow::Result<Vec<u8>> {
         match &self.backend {
             Backend::Local(storage, _) => storage.read_evidence_bytes(key).await,
-            Backend::R2(storage, _) => storage.read_evidence_bytes(key).await,
+            Backend::S3(storage) => storage.read_evidence_bytes(key).await,
         }
         .with_context(|| format!("failed to read serving object {key}"))
     }
 
-    /// Reads one object's bytes, `None` when it is absent. Absence is asked of the store (an R2
+    /// Reads one object's bytes, `None` when it is absent. Absence is asked of the store (a
     /// HEAD that answers not-found, a missing local file), never inferred from a failed read: a
     /// network failure is an error, not an absence.
     ///
@@ -785,7 +813,7 @@ impl ByPnuServingStore {
         }
     }
 
-    /// Whether one object exists: an R2 HEAD that answers not-found, or a missing local file, is
+    /// Whether one object exists: a HEAD that answers not-found, or a missing local file, is
     /// `false`; a failure to ask is an error.
     ///
     /// # Errors
@@ -793,7 +821,7 @@ impl ByPnuServingStore {
     pub async fn exists(&self, key: &str) -> anyhow::Result<bool> {
         match &self.backend {
             Backend::Local(_, root) => Ok(root.join(key).is_file()),
-            Backend::R2(storage, _) => storage
+            Backend::S3(storage) => storage
                 .object_exists(key)
                 .await
                 .with_context(|| format!("failed to ask whether serving object {key} exists")),
@@ -803,7 +831,7 @@ impl ByPnuServingStore {
     async fn put(&self, request: PutObjectRequest) -> Result<(), PublishError> {
         match &self.backend {
             Backend::Local(storage, _) => storage.put_object(request).await,
-            Backend::R2(storage, _) => storage.put_object(request).await,
+            Backend::S3(storage) => storage.put_object(request).await,
         }
     }
 }
@@ -850,16 +878,10 @@ fn walk_files(directory: &Path, key_prefix: &str) -> anyhow::Result<Vec<String>>
     Ok(keys)
 }
 
-/// Reads a local root out of an optional raw value.
-pub fn local_root(raw: Option<String>) -> Option<PathBuf> {
-    raw.map(PathBuf::from)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{ByPnuServingStore, ServingEdition};
     use crate::by_pnu_gateway_contract::ByPnuLane;
-    use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
     use crate::r2_layout::{by_pnu, by_pnu_packs};
     use std::path::PathBuf;
 
@@ -879,8 +901,7 @@ mod tests {
     {
         for lane in LANES {
             let root = temporary_root("create-only");
-            let store =
-                ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+            let store = ByPnuServingStore::local(lane, &root)?;
             for patch in [None, Some(1)] {
                 let key = by_pnu_packs::pack_key(lane, "documents", 1, patch, UNIT)?;
                 let created = store
@@ -911,8 +932,7 @@ mod tests {
     async fn each_write_path_refuses_keys_that_are_not_its_own() -> anyhow::Result<()> {
         for lane in LANES {
             let root = temporary_root("refusal");
-            let store =
-                ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+            let store = ByPnuServingStore::local(lane, &root)?;
             let manifest = by_pnu::manifest_key(lane)?;
             let pack = by_pnu_packs::pack_key(lane, "documents", 1, None, UNIT)?;
             let other_lane = if lane == ByPnuLane::Parcel {
@@ -960,8 +980,7 @@ mod tests {
     async fn the_manifest_is_replaced_only_over_the_version_read() -> anyhow::Result<()> {
         let lane = ByPnuLane::Parcel;
         let root = temporary_root("manifest-cas");
-        let store =
-            ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+        let store = ByPnuServingStore::local(lane, &root)?;
         let key = by_pnu::manifest_key(lane)?;
         store.write_manifest(key, b"one\n", CHECKSUM, None).await?;
         let created_twice = store.write_manifest(key, b"two\n", CHECKSUM, None).await;
@@ -1003,8 +1022,7 @@ mod tests {
     {
         let lane = ByPnuLane::Parcel;
         let root = temporary_root("edition");
-        let open =
-            || ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() });
+        let open = || ByPnuServingStore::local(lane, &root);
         let file = ServingEdition::parse(
             br#"{"schema_version": 1, "edition": "209912-31", "files": {}, "switched_at_utc": "",
                 "next": null, "previous": null}"#,
@@ -1044,8 +1062,7 @@ mod tests {
     async fn an_empty_patch_directory_is_not_a_patch() -> anyhow::Result<()> {
         let lane = ByPnuLane::Parcel;
         let root = temporary_root("listing");
-        let store =
-            ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+        let store = ByPnuServingStore::local(lane, &root)?;
         let base = root.join(by_pnu::generation_prefix(lane, 3)?);
         for patch in ["p1", "p4", "p6"] {
             std::fs::create_dir_all(base.join(patch))?;
@@ -1055,7 +1072,7 @@ mod tests {
         }
         let patches = store.list_patches_with_objects(3).await?;
         std::fs::remove_dir_all(&root)?;
-        // R2 has no empty directories.
+        // A bucket has no empty directories.
         assert_eq!(patches.into_iter().collect::<Vec<_>>(), vec![1, 4]);
         Ok(())
     }
@@ -1067,8 +1084,7 @@ mod tests {
     async fn first_pack_key_returns_one_base_pack_apart_from_patches() -> anyhow::Result<()> {
         let lane = ByPnuLane::Parcel;
         let root = temporary_root("first-pack");
-        let store =
-            ByPnuServingStore::open(lane, &ProfileStoreConfig::Local { root: root.clone() })?;
+        let store = ByPnuServingStore::local(lane, &root)?;
         let section = "documents";
         assert_eq!(
             store.first_pack_key(section, 3, None).await?,

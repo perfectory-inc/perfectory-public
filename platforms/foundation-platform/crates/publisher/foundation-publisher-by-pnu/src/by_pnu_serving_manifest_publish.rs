@@ -33,8 +33,7 @@ use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, ByPnuLane};
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
 use crate::by_pnu_serving_manifest::{Hold, ServedManifest, ServingManifest, StoredManifest};
 use crate::by_pnu_serving_pins::{self as pins, SnapshotPins};
-use crate::by_pnu_serving_store::{local_root, ByPnuServingStore, ManifestMoved};
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ManifestMoved, ServingStoreConfig};
 use crate::parcel_by_pnu_serving_export::parcel_document::{
     PARCEL_DOCUMENT_SCHEMA_EXPANDS, PARCEL_DOCUMENT_SCHEMA_REVISION, PARCEL_DOCUMENT_SCHEMA_VERSION,
 };
@@ -94,7 +93,7 @@ pub fn gold_table(lane: ByPnuLane) -> lakehouse_domain::TableName {
 /// Refuses on any failed gate; the manifest is then unchanged.
 pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     let config = RollbackConfig::from_env(lane)?;
-    let store = ByPnuServingStore::open(lane, &config.output)?;
+    let store = ByPnuServingStore::open(lane, &config.output).await?;
     let served = read_existing(&store).await?;
     let (key, manifest) = if config.dry_run {
         check_rollback(&config, &store).await?
@@ -139,7 +138,7 @@ fn served_state(manifest: &[u8]) -> anyhow::Result<serde_json::Value> {
 
 #[derive(Clone, Debug)]
 pub struct RollbackConfig {
-    pub output: ProfileStoreConfig,
+    pub output: ServingStoreConfig,
     /// The history key to serve again, [`previous_generation::PREVIOUS_PACK_STATE`] or [`RELEASE`].
     pub target: String,
     /// Why, as the hold says it.
@@ -177,19 +176,7 @@ impl RollbackConfig {
             ),
         };
         Ok(Self {
-            output: ProfileStoreConfig::parse(
-                env("OUTPUT_STORAGE_DRIVER")?
-                    .unwrap_or_else(|| "local".to_owned())
-                    .as_str(),
-                local_root(env("OUTPUT_ROOT")?),
-            )
-            .with_context(|| {
-                format!(
-                    "{}/{}",
-                    lane.env("OUTPUT_STORAGE_DRIVER"),
-                    lane.env("OUTPUT_ROOT")
-                )
-            })?,
+            output: ServingStoreConfig::from_env(lane)?,
             target,
             reason: env("ROLLBACK_REASON")?
                 .with_context(|| format!("{} is required", lane.env("ROLLBACK_REASON")))?,

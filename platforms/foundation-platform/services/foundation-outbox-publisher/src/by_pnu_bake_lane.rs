@@ -52,6 +52,7 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
+use foundation_outbox::object_storage::WorkStoreSettings;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::numbers;
 use foundation_publisher_by_pnu::{
     by_pnu_serving_manifest_publish,
@@ -72,10 +73,7 @@ use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{
-    closings_left_out,
-    industrial_complex_gold_profile_store::{ProfileObjectStore, ProfileStoreConfig},
-};
+use crate::closings_left_out;
 use foundation_shared_kernel::settings;
 
 mod follow;
@@ -96,11 +94,11 @@ const NUMBERS: &str = "numbers-";
 /// The shards of one full bake, baked and left, in that bake's own folder: a bake that starts over
 /// splits its own table afresh, not as a cut bake of another Gold had to.
 const SHARD_PLAN: &str = "shard-plan.txt";
-/// The store of the lane's packs: the lakehouse bucket. Decided once for the run, given to every step
+/// The store of the lane's packs: the work store. Decided once for the run, given to every step
 /// by [`Lane::child`], and opened before anything is baked, so a run that cannot reach its bucket stops
 /// at its start (2026-12-10: the first full bake on AWS, the court auction's, baked 55 977 documents
 /// and only its publish, which had been given no driver, refused the local one).
-const STORAGE_DRIVER: &str = "r2";
+const STORAGE_DRIVER: &str = "s3";
 
 fn lane_env(name: &str) -> anyhow::Result<String> {
     Ok(settings::required(&format!("{PREFIX}_{name}"))?)
@@ -114,11 +112,9 @@ pub(crate) fn run_lane() -> anyhow::Result<()> {
     let name = lane_env("LANE")?;
     let lane =
         ByPnuLane::named(&name)?.with_context(|| format!("the contract names no {name} lane"))?;
-    let store = ProfileObjectStore::open(&ProfileStoreConfig::parse(STORAGE_DRIVER, None)?)
-        .with_context(|| format!("{name}: the lane's packs are in the lakehouse bucket"))?;
     println!(
         "by-pnu-bake {name}: packs in bucket {}",
-        store.bucket().unwrap_or_default()
+        WorkStoreSettings::from_env()?.bucket
     );
     let gold_table = by_pnu_serving_manifest_publish::gold_table(lane);
     ensure!(
@@ -744,10 +740,7 @@ impl Lane {
                     followed.env(MANIFEST_KEY),
                     self.manifest_of(followed)?.into(),
                 ),
-            ]
-            .into_iter()
-            .chain(follow::reader_as_store_keys()?)
-            .collect::<Vec<_>>(),
+            ],
             &format!("{}-state", followed.name()),
         )?;
         let served = match plan::served(&read_json(&state_path, "the lane's state")?)? {

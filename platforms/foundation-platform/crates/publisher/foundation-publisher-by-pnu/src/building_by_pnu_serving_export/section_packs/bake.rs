@@ -47,8 +47,7 @@ use crate::by_pnu_pack;
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
 use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_patch_export::{self as patch_export, PatchTarget};
-use crate::by_pnu_serving_store::ByPnuServingStore;
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_kept, KeptPrefix};
 // The bake's Gold reader, also the verification's: it reads the rows the bake renders, the same way.
 pub(super) use crate::lakehouse_snapshot_scan::TableReader;
@@ -142,7 +141,7 @@ impl Pass {
 #[derive(Clone, Debug)]
 pub struct BakeConfig {
     pub lane: ByPnuLane,
-    pub output: ProfileStoreConfig,
+    pub output: ServingStoreConfig,
     /// The generation a base bake writes. A patch names none: each section's patch goes under the
     /// generation the lane serves that section from.
     pub generation: Option<u64>,
@@ -399,7 +398,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     )
     .await?;
     let lakehouse = TableReader::for_table(table).await?;
-    let store = ByPnuServingStore::open(lane, &config.output)?;
+    let store = ByPnuServingStore::open(lane, &config.output).await?;
     let renderer = Renderer::of(lane);
     // The first patch of a version that expands the served one also reads a sample of the rows
     // it does not change, to hold them to what is served.

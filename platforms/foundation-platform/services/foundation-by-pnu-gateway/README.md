@@ -158,7 +158,7 @@ corepack pnpm@12.21.0 run build:check
 | 변수 | 값 |
 | --- | --- |
 | `P_CONFIRM_PUBLISH` | `true`. 없으면 거절한다 |
-| `P_OUTPUT_STORAGE_DRIVER` | `r2`. 비우면 `local` 이고, 그때는 `P_OUTPUT_ROOT` 폴더가 저장소다 |
+| `P_OUTPUT_STORAGE_DRIVER` | `s3`. 비우면 `local` 이고, 그때는 `P_OUTPUT_ROOT` 폴더가 저장소다 |
 | `P_ROLLBACK_TO_PREVIOUS_PACK_STATE` | `true`: 이력에서 바로 앞 묶음 상태를 찾는다 |
 | `P_ROLLBACK_TO_MANIFEST_KEY` | 위 대신, 돌아갈 이력 키를 직접 적는다 |
 | `P_ROLLBACK_RELEASE` | 위 둘 대신 `true`: 되돌린 레인의 고정을 푼다. 셋 중 하나만 준다 |

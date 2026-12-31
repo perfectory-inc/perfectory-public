@@ -13,8 +13,7 @@ use serde_json::{json, Value as JsonValue};
 use super::read::{self, Found, PackView, Resolved};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_manifest::ServedManifest;
-use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
-use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::by_pnu_serving_store::{ByPnuServingStore, ServingStoreConfig};
 use crate::r2_layout::{by_pnu, by_pnu_packs};
 use foundation_shared_kernel::{pnu::is_pnu, settings};
 
@@ -27,17 +26,12 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
         |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
     let key =
         env("INSPECT_KEY")?.with_context(|| format!("{} is required", lane.env("INSPECT_KEY")))?;
-    let output = ProfileStoreConfig::parse(
-        env("OUTPUT_STORAGE_DRIVER")?
-            .unwrap_or_else(|| "local".to_owned())
-            .as_str(),
-        local_root(env("OUTPUT_ROOT")?),
-    )?;
+    let output = ServingStoreConfig::from_env(lane)?;
     let generation = env("PACK_GENERATION")?
         .map(|raw| raw.parse::<u64>())
         .transpose()
         .context("the pack generation must be a number")?;
-    let store = ByPnuServingStore::open(lane, &output)?;
+    let store = ByPnuServingStore::open(lane, &output).await?;
     let report = inspect(&store, &key, generation).await?;
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())

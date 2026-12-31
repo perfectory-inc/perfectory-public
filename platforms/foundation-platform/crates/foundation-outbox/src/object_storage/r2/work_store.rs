@@ -1,11 +1,12 @@
-//! The platform's work store (W140, contract `collect.work_store`): an S3 bucket in the account's Region where a
-//! run hands its intermediate files from one step to the next (a Silver export's parts to its commit).
+//! The platform's work store (contract `collect.work_store`): an S3 bucket in the account's Region where a run hands
+//! its intermediate files from one step to the next (a Silver export's parts to its commit), and where what the doors in
+//! that Region read is kept (the by-PNU documents, the data API's files).
 //!
 //! Every byte an AWS task writes to R2 leaves AWS as internet egress (2026-12-01..11: 373 GB of `work/` handoffs,
 //! measured on R2's own analytics), and a handoff is read back by the same run, so it never had to leave. The work
 //! store is in the tasks' Region and reached through the VPC's S3 gateway endpoint (infra/aws work.tf): no egress,
-//! no NAT, and its objects expire by the bucket's lifecycle. A lane may name only the `work/<source>/` prefixes its
-//! contract declares (its run role's policy, infra/aws collect.tf).
+//! no NAT, and the handoffs expire by the bucket's lifecycle. A lane reaches only the prefixes its contract declares
+//! (its run role's policy, infra/aws collect.tf).
 //!
 //! The client is this crate's S3 adapter with AWS's own defaults: the Region's endpoint, virtual-hosted addressing and
 //! the SDK's default credential chain, which in a task is the task role's (no key in the environment).
@@ -28,7 +29,7 @@ use super::{
     namespace, read_retry, request_timeouts, R2KeyNamespace, R2ObjectStorage, R2_FIRST_BYTE_TIMEOUT,
 };
 
-/// The work store's bucket (`collect_lane` sets it for a lane that declares `work/` prefixes).
+/// The work store's bucket (`collect_lane` sets it for a lane with a place in it).
 pub const WORK_BUCKET_ENV: &str = foundation_shared_kernel::settings::names::WORK_BUCKET;
 /// The work store's Region.
 pub const WORK_REGION_ENV: &str = foundation_shared_kernel::settings::names::WORK_REGION;
@@ -55,7 +56,7 @@ impl WorkStoreSettings {
                 .filter(|value| !value.trim().is_empty())
                 .ok_or_else(|| {
                     PublishError::Infrastructure(format!(
-                        "{name} is not set: the lane declares no work/ prefix (contract collect.work_store)"
+                        "{name} is not set: the lane has no place in the work store (contract collect.work_store)"
                     ))
                 })
         };

@@ -116,6 +116,10 @@ class TheTaskRunsAsItsOwnLeastRole(unittest.TestCase):
         self.assertEqual(sorted(set(actions)), ["kms:Decrypt", "lambda:InvokeFunction", "secretsmanager:GetSecretValue",
                                                 "ssm:GetParameters"])
         self.assertFalse([action for action in actions if action.split(":")[0] in {"ecs", "iam", "s3", "sts"}])
+        # What it reaches of S3 is its lane's places in the work store, as its run does.
+        for policy in (self.POLICY, "data.aws_iam_policy_document.lane"):
+            self.assertEqual(aws_stack.body(policy)["source_policy_documents"],
+                             ["${data.aws_iam_policy_document.lane_work[each.key].json}"], policy)
         self.assertFalse([statement for statement in self.statements() if statement.get("effect") == "Deny"
                           or "not_actions" in statement or "not_resources" in statement])
 
