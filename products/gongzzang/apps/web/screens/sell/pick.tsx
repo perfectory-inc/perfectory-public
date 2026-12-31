@@ -16,7 +16,7 @@ import { useEffect } from "react";
 import type { MyListing, MyListingsScope } from "@/lib/listings/mutations";
 import { kindOf } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
-import { lotOf } from "../find/listing-card";
+import { lotOf } from "@/lib/listings/said";
 import type { InCharge } from "./in-charge";
 import { useMyListings } from "./use-my-listings";
 

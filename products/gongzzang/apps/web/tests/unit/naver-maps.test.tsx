@@ -7,7 +7,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/listings",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 import find from "@/lib/i18n/messages/find.ko.json";
 import { listings } from "@/lib/listings/words";

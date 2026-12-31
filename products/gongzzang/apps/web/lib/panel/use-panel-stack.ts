@@ -1,25 +1,19 @@
 // apps/web/lib/panel/use-panel-stack.ts
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { OF_PARCEL_PATTERN } from "@/lib/identity/patterns";
-import { g1Codec } from "./codec";
+import { addressOf, stackAt } from "./codec";
 import type { PanelStack, PanelStackEntry } from "./types";
-import { EMPTY_STACK, PANEL_DEPTH_MAX } from "./types";
+import { PANEL_DEPTH_MAX } from "./types";
 
 /**
- * The panels the address names (`?p=`); nothing keeps a copy. The browser's own history takes the change: no server has
- * a part in it, and the address the map writes as it moves cannot undo a panel still on its way.
+ * The panels the address names; nothing keeps a copy. The browser's own history takes the change: no server has a part
+ * in it, and the address the map writes as it moves cannot undo a panel still on its way.
  */
 function go(next: PanelStack, how: "pushState" | "replaceState"): void {
-  const { pathname, search } = window.location;
-  const params = new URLSearchParams(search);
-  const serialized = g1Codec.serialize(next);
-  if (serialized) params.set("p", serialized);
-  else params.delete("p");
-  const query = params.toString();
-  window.history[how](null, "", query ? `${pathname}?${query}` : pathname);
+  window.history[how](null, "", addressOf(window.location, next));
 }
 
 const same = (one: PanelStackEntry | undefined, other: PanelStackEntry) =>
@@ -39,14 +33,9 @@ export interface UsePanelStackResult {
 }
 
 export function usePanelStack(): UsePanelStackResult {
-  const searchParams = useSearchParams();
-  const raw = searchParams.get("p");
-
-  const stack = useMemo<PanelStack>(() => {
-    if (!raw) return EMPTY_STACK;
-    const r = g1Codec.deserialize(raw);
-    return r.ok ? r.value : EMPTY_STACK;
-  }, [raw]);
+  const pathname = usePathname();
+  const p = useSearchParams().get("p");
+  const stack = useMemo(() => stackAt(pathname, p), [pathname, p]);
 
   const open = useCallback(
     (entry: PanelStackEntry) => {

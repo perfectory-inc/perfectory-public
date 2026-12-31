@@ -4,6 +4,7 @@ import { clientFor } from "@perfectory/platform";
 import type { Service } from "@perfectory/platform/relay";
 import { asked } from "@perfectory/web-session/again";
 import { env } from "@/lib/env";
+import { optionalSession } from "@/lib/session/current-session";
 import { currentMember, type Member, members, renewed } from "@/lib/session/members";
 import { streamOf } from "./body";
 import { roleToken } from "./role-token";
@@ -93,6 +94,14 @@ export async function sendAsWeb(address: string, call: Call): Promise<Response> 
 /** A page's client for what the member service answers anyone. */
 export const openClient = () =>
   clientFor(SERVICE_ORIGIN.member, (address, init) => sendAsNobody(String(address), init as Call));
+
+/** A page's client for the listing service as the person who asked for the page, or as nobody when none is signed in. */
+export async function listingClient() {
+  const who = await optionalSession();
+  return clientFor(SERVICE_ORIGIN.listing, (address, init) =>
+    who ? sendAs(who, String(address), init as Call) : sendAsNobody(String(address), init as Call),
+  );
+}
 
 /** A page's client for the member service as the person who asked for the page, or null when nobody is signed in. */
 export async function memberClient() {

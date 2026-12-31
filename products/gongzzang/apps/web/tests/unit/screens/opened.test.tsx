@@ -19,6 +19,7 @@ const PARCEL: PanelStackEntry = { kind: "parcel", id: "9999900000100120003", vie
 let entries: PanelStackEntry[] = [];
 const [pop, truncate] = [vi.fn(), vi.fn()];
 const asked = vi.fn(async (_address: string) => new Response(null, { status: 404 }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/listings" }));
 vi.mock("@/lib/panel/use-panel-stack", () => ({
   usePanelStack: () => ({ stack: { v: 1, entries }, pop, truncate, push: () => {} }),
 }));

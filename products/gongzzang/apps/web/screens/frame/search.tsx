@@ -8,7 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { wordOf } from "@/lib/i18n/word-of";
-import { g1Codec } from "@/lib/panel/codec";
+import { addressOf, isMap } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { tellNumber } from "@/lib/parcels/place";
 import { ROUTES } from "@/lib/routes";
@@ -70,7 +70,7 @@ function groupsOf(found: SearchResponse, title: (kind: string) => string) {
 export function Search(): React.ReactElement {
   const t = useTranslations("frame.search");
   const router = useRouter();
-  const onMap = usePathname() === ROUTES.listings.index;
+  const onMap = isMap(usePathname());
   const { open } = usePanelStack();
   const client = useQueryClient();
   const { text, setText, found, loading, failed } = useSearch();
@@ -95,8 +95,8 @@ export function Search(): React.ReactElement {
     if (target.at) client.setQueryData(complexPointKey(target.panel.id), target.at);
     if (target.pnu) tellNumber(client, target.panel.id, target.pnu);
     if (onMap) return open(target.panel);
-    const opened = new URLSearchParams({ p: g1Codec.serialize({ v: 1, entries: [target.panel] }) });
-    router.push(`${ROUTES.listings.index}?${opened}` as Route);
+    const map = { pathname: ROUTES.listings.index, search: "" };
+    router.push(addressOf(map, { v: 1, entries: [target.panel] }) as Route);
   };
 
   return (

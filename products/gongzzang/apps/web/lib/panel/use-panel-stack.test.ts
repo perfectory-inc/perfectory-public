@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockSearchParams = new URLSearchParams();
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => mockSearchParams }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => mockSearchParams,
+}));
 
 import { usePanelStack } from "./use-panel-stack";
 
@@ -75,6 +78,18 @@ describe("usePanelStack", () => {
     act(() => result.current.pop());
     expect(address()).toBe("/listings?sort=price_asc");
     expect(went).not.toHaveBeenCalled();
+  });
+
+  it("a listing opened alone goes to its own address, and closing it back to the map's", () => {
+    const { result, rerender } = renderHook(() => usePanelStack());
+    const listing = { kind: "listing", id: TEST_LISTING_ID, view: "summary" } as const;
+    act(() => result.current.open(listing));
+    expect(went).toHaveBeenCalledOnce();
+    expect(address()).toBe(`/listings/${TEST_LISTING_ID}?sort=price_asc`);
+    rerender();
+    expect(result.current.stack.entries).toEqual([listing]);
+    act(() => result.current.pop());
+    expect(address()).toBe("/listings?sort=price_asc");
   });
 
   it("rename calls the parcel by its new name in every panel of it, in place", () => {

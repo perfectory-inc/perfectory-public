@@ -8,9 +8,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect } from "react";
 import { complexIndexQuery } from "@/lib/api/complexes";
-import { formatAreaRound, formatPricePerPyeong } from "@/lib/listings/format";
+import { formatPricePerPyeong } from "@/lib/listings/format";
 import { kindOf, type Listing, type ListingView, violatesOn } from "@/lib/listings/platform";
 import { useDealPrice } from "@/lib/listings/price";
+import { shortTownOf, sizesOf } from "@/lib/listings/said";
 import { isUnit } from "@/lib/listings/schema";
 import { dotsOf } from "@/lib/map/dots-of";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
@@ -18,19 +19,6 @@ import { HeartRoom, Split } from "@/parts/card";
 import { Thumb } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
 import { Heart } from "./heart";
-
-/** 주소에서 지번을 뺀 동네. */
-export const townOf = (address: string): string => address.replace(/\s(산\s?)?\d[\d-]*$/, "");
-
-/** 좁은 줄에 적는 자리. 동네의 마지막 이름과 지번: 「가상동 12-3」. */
-export function lotOf(address: string): string {
-  const town = townOf(address);
-  return `${town.split(" ").at(-1)}${address.slice(town.length)}`;
-}
-
-/** 카드에 적는 동네. 시·도는 빼요: 「안산시 단원구 성곡동」. 시·군·구가 없는 세종은 그대로 적어요. */
-export const shortTownOf = (address: string): string =>
-  townOf(address).replace(/^\S+\s(?=\S+\s)/, "");
 
 /** 통째가 아니면 무엇을 내놓았는지. 카드마다 건축물대장을 부르지 않으니 층과 호는 상세에서 말해요. */
 function offeredAs({ scope, spaces, category, deal_type }: Listing) {
@@ -108,7 +96,8 @@ function Body({
   const words = useTranslations("listings.values");
   const { listing } = view;
   const where = useWhere(view, inComplex);
-  const sizes = useSizes(view);
+  const pyeong = useMapStore((state) => state.pyeong);
+  const sizes = sizesOf(useTranslations("find.card"), view, pyeong);
   const as = useOfferedAs(view);
   const per = usePer()(view);
   const said = descriptionText(listing.description);
@@ -157,21 +146,6 @@ function useWhere(
   return [
     address ? shortTownOf(address) : t("addressWait"),
     building.name ?? complexes?.complexes.find((one) => one.complex_id === id)?.name,
-  ];
-}
-
-/** 토지와 건물의 넓이, 건물을 지은 해. 토지 매물이면 용도지역. */
-function useSizes({ listing, area, building, zone_name }: ListingView) {
-  const t = useTranslations("find.card");
-  const pyeong = useMapStore((state) => state.pyeong);
-  const size = (name: "land" | "floor", m2: number | null) =>
-    m2 !== null && t(name, { area: formatAreaRound(m2, pyeong) });
-  return [
-    size("land", area.land_m2),
-    size("floor", area.floor_m2),
-    listing.category === "land"
-      ? zone_name
-      : building.built_year !== null && t("built", { year: building.built_year }),
   ];
 }
 

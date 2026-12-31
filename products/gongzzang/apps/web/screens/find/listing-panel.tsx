@@ -40,10 +40,12 @@ import {
   violatesOn,
 } from "@/lib/listings/platform";
 import { useDealPrice, useDealWord } from "@/lib/listings/price";
+import { lineOf, lotOf } from "@/lib/listings/said";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { parcelPlaceQuery, tellNumber } from "@/lib/parcels/place";
+import { ROUTES } from "@/lib/routes";
 import { parcelPanel } from "@/lib/search/data-api";
 import { Split } from "@/parts/card";
 import { Photos } from "@/parts/photos";
@@ -53,7 +55,7 @@ import { useContacting } from "../deals/contacting";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Heart } from "./heart";
 import { Deals, Folds, Lost, useFolded } from "./land-facts";
-import { lotOf, useListingCard, usePer } from "./listing-card";
+import { useListingCard, usePer } from "./listing-card";
 import {
   useDealRows,
   useListingAddresses,
@@ -101,6 +103,19 @@ function useSeen({ listing, address }: ListingView): void {
   useEffect(() => sawListing({ id, label, note }), [id, label, note]);
 }
 
+/** 탭의 이름도 이 매물이에요. 판을 닫으면 사이트의 이름이에요. */
+function useTitled(view: ListingView): void {
+  const t = useTranslations("meta");
+  const title = t("of", { what: lineOf(useTranslations("listings"), view) });
+  const site = t("title");
+  useEffect(() => {
+    document.title = title;
+    return () => {
+      document.title = site;
+    };
+  }, [title, site]);
+}
+
 function Sheet({
   view,
   pnu,
@@ -133,6 +148,7 @@ function Sheet({
   const addresses = useListingAddresses(view);
   const { button, note, ask } = useContacting(view, office.data);
   useSeen(view);
+  useTitled(view);
   const kind = words(kindOf(listing));
   const tabs = [
     "deal" as const,
@@ -147,7 +163,7 @@ function Sheet({
       actions={
         <>
           {!button && <Heart head of="listing" id={id} />}
-          <ShareButton />
+          <ShareButton path={ROUTES.listings.detail(id)} />
           <IconButton
             icon="flag"
             label={t("report")}

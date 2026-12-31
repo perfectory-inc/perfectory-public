@@ -6,15 +6,16 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatAreaRound } from "@/lib/listings/format";
 import { fetchListingCount, fetchListingPage, type ListingView } from "@/lib/listings/platform";
+import { shortTownOf } from "@/lib/listings/said";
 import { dotsOf } from "@/lib/map/dots-of";
 import { Filters } from "@/screens/find/filters";
-import { shortTownOf } from "@/screens/find/listing-card";
 import { useListingCards } from "@/screens/find/listing-list";
 import { useMapStore } from "@/stores/map";
 import { words } from "@/tests/show";
 
 const params = vi.hoisted(() => new URLSearchParams());
 vi.mock("next/navigation", () => ({
+  usePathname: () => "/listings",
   useSearchParams: () => params,
   useRouter: () => ({ push: () => {} }),
 }));
