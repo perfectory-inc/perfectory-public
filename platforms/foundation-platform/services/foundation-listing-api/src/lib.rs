@@ -15,7 +15,7 @@ use foundation_shared_kernel::{
     panics::in_background,
     settings::{names, non_blank},
 };
-use service_shell::{Identities, Problem};
+use service_shell::{Identities, Problem, RoleToken};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
     PgPool,
@@ -108,7 +108,8 @@ pub struct ListingApiSettings {
     /// The member service's origin inside the VPC (contract `member_api.internal`).
     #[arg(long = "member-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value_parser = non_blank)]
     pub member_api_url: String,
-    /// The secret this service sends as its bearer on the member service's routes only it asks.
+    /// The secret this service sends as its bearer on the member service's routes only it asks, when its role token is
+    /// not taken.
     #[arg(long = "member-caller", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", hide_env_values = true, value_parser = non_blank)]
     pub member_caller: String,
     /// The data API's origin inside the VPC (contract `data_api.internal`), which says where a parcel is. Without it every
@@ -231,6 +232,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         properties: Arc::new(Properties::declared(&fields::schema()?)?),
         members: Arc::new(MemberService::new(
             &settings.member_api_url,
+            RoleToken::of_this_task("member-api").await,
             settings.member_caller.clone(),
         )?),
         places: settings

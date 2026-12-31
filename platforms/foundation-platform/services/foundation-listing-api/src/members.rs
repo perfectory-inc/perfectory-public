@@ -9,7 +9,7 @@ use anyhow::{bail, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Members, Standing};
+use service_shell::{Members, RoleToken, Standing};
 use sqlx::{PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -185,19 +185,30 @@ pub struct OwnershipPapers {
     pub seal_certificates: Vec<Uuid>,
 }
 
+/// Whether the member service refused the caller, or could not tell who it is.
+fn not_let_in(answer: &reqwest::Response) -> bool {
+    [
+        reqwest::StatusCode::UNAUTHORIZED,
+        reqwest::StatusCode::SERVICE_UNAVAILABLE,
+    ]
+    .contains(&answer.status())
+}
+
 /// The member service's routes for this service alone.
 pub struct MemberService {
     client: reqwest::Client,
     origin: reqwest::Url,
+    role: RoleToken,
+    // shortcut: what it sends when its role is not taken, until the member service has taken it for a day.
     secret: String,
 }
 
 impl MemberService {
-    /// The member service at `origin`, which knows this service by `secret`.
+    /// The member service at `origin`, which knows this service by its `role`, or by `secret`.
     ///
     /// # Errors
     /// `origin` is not a URL, or the client cannot be built.
-    pub fn new(origin: &str, secret: String) -> anyhow::Result<Self> {
+    pub fn new(origin: &str, role: RoleToken, secret: String) -> anyhow::Result<Self> {
         Ok(Self {
             client: reqwest::Client::builder()
                 .connect_timeout(std::time::Duration::from_secs(2))
@@ -205,18 +216,29 @@ impl MemberService {
                 .build()?,
             origin: reqwest::Url::parse(origin)
                 .with_context(|| format!("{origin} is not the member service's URL"))?,
+            role,
             secret,
         })
     }
 
     async fn get(&self, path: &str) -> anyhow::Result<reqwest::Response> {
-        let response = self
-            .client
-            .get(self.origin.join(path)?)
-            .bearer_auth(&self.secret)
-            .send()
-            .await
-            .context("the member service did not answer")?;
+        let address = self.origin.join(path)?;
+        let ask = |proof: &str| self.client.get(address.clone()).bearer_auth(proof).send();
+        let by_role = match self.role.get().await {
+            Ok(token) => Some(ask(&token).await),
+            Err(error) => {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "this service has no role token"
+                );
+                None
+            }
+        };
+        let response = match by_role {
+            Some(answer) if !answer.as_ref().is_ok_and(not_let_in) => answer,
+            _ => ask(&self.secret).await,
+        }
+        .context("the member service did not answer")?;
         if response.status() != reqwest::StatusCode::OK {
             bail!("the member service answered {}", response.status());
         }

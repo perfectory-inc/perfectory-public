@@ -2922,6 +2922,7 @@ name = "foundation-disposable-database"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "aws-sdk-sts",
  "base64 0.22.1",
  "chrono",
  "foundation-shared-kernel",
@@ -2951,6 +2952,7 @@ name = "foundation-identity-token"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "foundation-disposable-database",
  "foundation-workspace-hack",
  "jsonwebtoken 11.1.0",
  "reqwest 0.12.28",
@@ -3388,6 +3390,14 @@ dependencies = [
  "arrow-array 60.2.0",
  "arrow-data 60.2.0",
  "arrow-schema 60.2.0",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-sdk-sts",
+ "aws-sigv4",
+ "aws-smithy-http",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
  "base64 0.22.1",
  "base64 0.23.1",
  "bigdecimal",
@@ -7112,7 +7122,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "aws-config",
+ "aws-sdk-sts",
  "axum",
+ "foundation-disposable-database",
  "foundation-identity-token",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
@@ -7129,6 +7142,7 @@ dependencies = [
  "utoipa",
  "utoipa-axum",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]

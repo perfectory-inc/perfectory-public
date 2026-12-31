@@ -14,6 +14,8 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 async-trait = { workspace = true }
+aws-config = { workspace = true }
+aws-sdk-sts = { workspace = true }
 axum = { workspace = true }
 foundation-identity-token = { workspace = true }
 foundation-shared-kernel = { workspace = true }
@@ -32,5 +34,7 @@ utoipa-axum = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
+foundation-disposable-database = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tower = { workspace = true }
+wiremock = { workspace = true }

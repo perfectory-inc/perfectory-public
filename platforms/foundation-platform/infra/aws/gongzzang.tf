@@ -70,8 +70,14 @@ resource "aws_cloudwatch_log_group" "gongzzang" {
   retention_in_days = local.contract.logs.retention_days
 }
 
-# Execution: pull, write its log, inject its passwords and keys, the tunnel token and the member project's ids. The
-# containers call no AWS API, so the task has no role of its own.
+# The task's own role, by which the member API knows the web (service-callers.tf); it opens nothing else.
+resource "aws_iam_role" "gongzzang" {
+  name                 = local.contract.gongzzang_app.task.role
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+# Execution: pull, write its log, inject its passwords and keys, the tunnel token and the member project's ids.
 resource "aws_iam_role" "gongzzang_execution" {
   name                 = local.contract.gongzzang_app.task.execution_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -142,6 +148,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
   cpu                      = local.gongzzang_service.size.cpu
   memory                   = local.gongzzang_service.size.memory
   execution_role_arn       = aws_iam_role.gongzzang_execution.arn
+  task_role_arn            = aws_iam_role.gongzzang.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -163,6 +170,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
         { name = "DATABASE_URL", value = "${local.gongzzang_db_url}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=gongzzang-web" },
         { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },
+        { name = "AWS_REGION", value = local.contract.region },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         { name = "ZITADEL_REDIRECT_URI", value = local.gongzzang_callback },
         # Who asks: the Seoul front names each visitor's address in it (infra/cdn).
@@ -177,7 +185,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:gongzzang_app_audience::" },
         # Our load test's token (contract gongzzang_app.load_token_source): a request carrying it skips the rate limits.
         { name = "GONGZZANG_LOAD_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn },
-        # Its bearer on the member API's sign-in routes (member-api.tf member_sign_in_caller).
+        # Its bearer on the member API's sign-in routes when its role's token is not taken (member-api.tf member_sign_in_caller).
         { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
         { name = "ZITADEL_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.gongzzang.client_result}::" },
         # The members' organization the sign-in asks for (contract identity.member_login).
@@ -232,7 +240,7 @@ resource "aws_ecs_service" "gongzzang" {
   force_new_deployment  = true
   triggers              = { database_password = local.database.password_versions.gongzzang }
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.gongzzang_execution, terraform_data.gongzzang_migrate, terraform_data.identity_config]
+  depends_on = [aws_iam_role_policy.gongzzang_execution, aws_iam_role_policy.member_caller, terraform_data.gongzzang_migrate, terraform_data.identity_config]
   lifecycle {
     ignore_changes = [desired_count]
   }
