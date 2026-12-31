@@ -81,6 +81,12 @@ const SILVER_COURT_AUCTION_ITEM_COLUMNS: &[LakehouseColumn] = court_auction_colu
     column("row_state", "string", false),
     // The PNU the row's own legal-dong code and lot name, before the resolver.
     column("source_code_pnu_raw", "string", false),
+    // What the property's coming sale is held under; every row of a property says the same.
+    column("item_usage_code", "string", false),
+    column("bid_kind_code", "string", false),
+    column("bid_start_date", "date", false),
+    column("bid_end_date", "date", false),
+    column("item_remarks", "string", false),
 );
 
 const SILVER_COURT_AUCTION_SALE_RESULT_COLUMNS: &[LakehouseColumn] = court_auction_columns!();
@@ -688,6 +694,61 @@ pub const SILVER_COURT_AUCTION_CASE_OBJECT: LakehouseTableContract = LakehouseTa
         "append_only",
         "(court_office_code, case_no, object_seq, source_snapshot_id) unique",
         "a case's rows of one read are appended together, only when its list changed",
+    ],
+    load: OBJECT_LOAD,
+};
+
+const CASE_SCHEDULE_KEY: &[&str] = &[
+    "court_office_code",
+    "case_no",
+    "property_seq",
+    "list",
+    "schedule_date",
+    "schedule_kind_code",
+];
+
+/// The sale days of a case's properties as the 사건상세 says them: the coming one with its price
+/// (`dlt_dspslGdsDspslObjctLst`), and the result of the last one held (`dlt_rletCsGdsDtsDxdyInf`).
+///
+/// An answer names only the last and the coming day, so a day stays once it was said: the days
+/// held since a property's own 기일내역 was read are these.
+pub const SILVER_COURT_AUCTION_CASE_SCHEDULE: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("silver.court_auction_case_schedule"),
+    layer: LakehouseLayer::Silver,
+    physical_format: LakehousePhysicalFormat::Parquet,
+    serving_role: LakehouseServingRole::Canonical,
+    current_row_predicate: None,
+    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
+        key: CASE_SCHEDULE_KEY,
+        newest_first: LATEST,
+        removal_column: None,
+        not_content: &[],
+        keep_ties: false,
+    }),
+    columns: with_load_columns!(
+        column("court_office_code", "string", true),
+        column("case_no", "string", true),
+        column("property_seq", "int", true),
+        // coming (a sale day with no result yet) or held (a day with its result).
+        column("list", "string", true),
+        column("schedule_date", "date", true),
+        column("schedule_kind_code", "string", true),
+        column("schedule_time_raw", "string", false),
+        // Null on a coming day: the property's line has no place.
+        column("schedule_place", "string", false),
+        column("result_code", "string", false),
+        // Null on a held day: the next price may already stand in the property's line.
+        column("minimum_bid_price_krw", "long", false),
+        column("deposit_rate_percent", "int", false),
+        // 매각가; null while unsold (the site writes 0).
+        column("sale_amount_krw", "long", false),
+    ),
+    partition_spec: &[],
+    sort_order: CASE_SCHEDULE_KEY,
+    write_distribution: LakehouseWriteDistribution::Hash,
+    quality_gates: &[
+        "append_only",
+        "(court_office_code, case_no, property_seq, list, schedule_date, schedule_kind_code, source_snapshot_id) unique",
     ],
     load: OBJECT_LOAD,
 };
