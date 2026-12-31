@@ -1,6 +1,6 @@
 //! Who may be in an organization, in which role, and who may take whom out. No store and no request is known here.
 
-use super::Role;
+use super::{Duty, Role};
 use crate::organization::{Kind, Standing};
 
 /// What a member joins on.
@@ -52,6 +52,29 @@ pub const fn has_role(kind: Kind, role: Role) -> bool {
         (kind, role),
         (Kind::Brokerage, _) | (Kind::Business, Role::Representative)
     )
+}
+
+/// What a member of `role` may do in an organization of `kind`. A 중개보조원 answers for nothing: by law they only help.
+#[must_use]
+pub const fn duties(kind: Kind, role: Role) -> &'static [Duty] {
+    match (kind, role) {
+        (Kind::Brokerage, Role::Representative) => &[
+            Duty::ManagePeople,
+            Duty::WriteListings,
+            Duty::TakeCharge,
+            Duty::Answer,
+            Duty::Offer,
+        ],
+        (Kind::Brokerage, Role::Broker) => &[
+            Duty::WriteListings,
+            Duty::TakeCharge,
+            Duty::Answer,
+            Duty::Offer,
+        ],
+        (Kind::Brokerage, Role::Assistant) => &[Duty::WriteListings],
+        // A business sells what is its own, and has no one but its 대표.
+        (Kind::Business, _) => &[Duty::WriteListings, Duty::TakeCharge, Duty::Answer],
+    }
 }
 
 /// Whether a member of role `by` may give another, now `from`, the role `to`: a representative's to give, and never a
@@ -137,6 +160,15 @@ mod tests {
         for role in ROLES {
             assert!(has_role(Kind::Brokerage, role));
             assert_eq!(has_role(Kind::Business, role), role == Role::Representative);
+        }
+    }
+
+    #[test]
+    fn whoever_manages_people_is_who_gives_roles_and_takes_others_out() {
+        for by in ROLES {
+            let manages = duties(Kind::Brokerage, by).contains(&Duty::ManagePeople);
+            assert_eq!(manages, may_set_role(by, Role::Assistant, Role::Broker));
+            assert_eq!(manages, may_end(by, Role::Broker, false));
         }
     }
 

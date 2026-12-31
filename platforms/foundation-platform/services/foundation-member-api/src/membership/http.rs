@@ -13,7 +13,7 @@ use super::{
     roster::{at_office, RosterPerson},
     rules,
     store::{self, By, Change, NewPlace, Place},
-    EndedReason, Role, VerifiedThrough,
+    Duty, EndedReason, Role, VerifiedThrough,
 };
 use crate::{
     audit,
@@ -36,8 +36,19 @@ pub struct Membership {
     pub organization: Organization,
     /// 역할.
     pub role: Role,
+    /// 거기서 내가 할 수 있는 일.
+    pub can: Vec<Duty>,
     /// 들어온 때.
     pub joined_at: DateTime<Utc>,
+}
+
+/// 대표가 사람에게 줄 수 있는 역할 하나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct RoleToGive {
+    /// 역할.
+    pub role: Role,
+    /// 그 역할이 할 수 있는 일.
+    pub can: Vec<Duty>,
 }
 
 /// 대표가 보는, 함께하는 사람 하나.
@@ -47,6 +58,8 @@ pub struct OrganizationMember {
     pub member_id: Uuid,
     /// 역할.
     pub role: Role,
+    /// 대표가 이 사람에게 줄 수 있는 역할들, 지금 역할도 있다. 대표의 역할은 바꾸지 못해 빈 배열이다.
+    pub may_be: Vec<RoleToGive>,
     /// 들어온 때.
     pub joined_at: DateTime<Utc>,
     /// 본인인증한 이름. 없으면 null 이고 `contact_hint` 로 알아본다.
@@ -70,6 +83,8 @@ pub struct Colleague {
     pub name: Option<String>,
     /// 역할.
     pub role: Role,
+    /// 거기서 이 사람이 할 수 있는 일. 매물은 `take_charge` 가 있는 사람만 넘겨받는다.
+    pub can: Vec<Duty>,
 }
 
 /// 역할 바꾸기.
@@ -156,6 +171,7 @@ impl From<Place> for Membership {
     fn from(place: Place) -> Self {
         Self {
             member_id: place.member_id,
+            can: rules::duties(place.organization.kind, place.role).to_vec(),
             organization: place.organization,
             role: place.role,
             joined_at: place.joined_at,
@@ -269,6 +285,20 @@ fn email_hint(email: &str) -> Option<String> {
     Some(format!("{}***@{}***.{tld}", first(local)?, first(domain)?))
 }
 
+/// What the representative of an organization of `kind` may make of a member of role `from`.
+fn roles_to_give(kind: Kind, from: Role) -> Vec<RoleToGive> {
+    [Role::Representative, Role::Broker, Role::Assistant]
+        .into_iter()
+        .filter(|to| {
+            rules::has_role(kind, *to) && rules::may_set_role(Role::Representative, from, *to)
+        })
+        .map(|role| RoleToGive {
+            role,
+            can: rules::duties(kind, role).to_vec(),
+        })
+        .collect()
+}
+
 /// The people of `organization_id`, or `whose` alone, for its representative `member_id`: opening their names and
 /// emails is one audited read.
 async fn shown(
@@ -299,6 +329,7 @@ async fn shown(
         shown.push(OrganizationMember {
             member_id: person.member_id,
             role: person.role,
+            may_be: roles_to_give(person.kind, person.role),
             joined_at: person.joined_at,
             name,
             contact_hint: contact_hint.as_deref().and_then(email_hint),
@@ -373,6 +404,7 @@ pub(crate) async fn colleagues(
         member_id: person.member_id,
         name: names.remove(&person.member_id),
         role: person.role,
+        can: rules::duties(person.kind, person.role).to_vec(),
     };
     Ok(Json(people.into_iter().map(colleague).collect()))
 }
