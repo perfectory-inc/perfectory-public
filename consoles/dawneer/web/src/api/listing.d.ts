@@ -440,6 +440,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/waiting/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원을 기다리는 매물의 일이 목록마다 몇 건이고 언제부터인지. 이 직원이 열 수 있는 목록만 답한다. */
+        get: operations["staffListingsWaiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1597,6 +1614,16 @@ export interface components {
             /** @description 건축물대장에 위반건축물로 적혀 있다. 중개 매물이면 그렇다고 보여야 한다. 적지 않은 것은 아니라는 뜻이 아니다. */
             violation_on_register?: boolean;
         };
+        /**
+         * @description 직원을 기다리는 매물 일의 목록.
+         * @enum {string}
+         */
+        StaffQueue: "listing_review" | "listing_report";
+        /** @description 직원을 기다리는 매물 일의 수. */
+        StaffWaiting: {
+            /** @description 이 직원이 열 수 있는 목록들. 열 수 있는 것이 없으면 비었다. */
+            queues: components["schemas"]["WaitingQueue"][];
+        };
         /** @description 네, 아직 내놓고 있어요. */
         StillOffered: {
             /**
@@ -1648,6 +1675,21 @@ export interface components {
             detail: string;
             /** @description The field, `a.b[0]` for one inside another. */
             field: string;
+        };
+        /** @description 목록 하나에서 기다리는 것. */
+        WaitingQueue: {
+            /** @description 목록. */
+            queue: components["schemas"]["StaffQueue"];
+            /**
+             * Format: date-time
+             * @description 가장 오래 기다린 것이 기다리기 시작한 때. 기다리는 것이 없으면 null.
+             */
+            since: string | null;
+            /**
+             * Format: int64
+             * @description 기다리는 수. 그 목록을 끝까지 넘긴 줄의 수와 같다.
+             */
+            waiting: number;
         };
     };
     responses: never;
@@ -2650,6 +2692,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Report"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffListingsWaiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 목록마다의 수. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffWaiting"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

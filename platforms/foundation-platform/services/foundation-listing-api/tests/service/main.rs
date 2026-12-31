@@ -9,6 +9,7 @@ mod photos;
 mod restore;
 mod review;
 mod runs;
+mod staff_waiting;
 mod stage;
 mod validity;
 mod writes;

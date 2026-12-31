@@ -21,7 +21,7 @@ use crate::{
     fields::{schema, Contract},
     list,
     listing::{view, write},
-    openapi, photo, report, review, validity, AppState,
+    openapi, photo, report, review, staff_waiting, validity, AppState,
 };
 
 /// For a hand-over of all the listings one member has, and an answer for all an office has.
@@ -66,6 +66,7 @@ fn api(contract: &Contract) -> Api<AppState> {
         .route(Member, routes!(validity::still))
         .route_within(MANY_WRITES, Member, routes!(validity::all_still))
         // Staff.
+        .route(Staff::any(), routes!(staff_waiting::count))
         .route(reviewer.clone(), routes!(review::waiting_listings))
         .route(reviewer.clone(), routes!(review::waiting_reports))
         .route_within(ASKS_OTHERS, reviewer, routes!(review::case, review::decide))
