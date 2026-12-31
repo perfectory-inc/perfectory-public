@@ -101,5 +101,5 @@ gh workflow run prod-check.yml -R perfectory-inc/perfectory-ops -f check=launch-
 - 보관: 받은 날부터 3년(`config/privacy-retention.contract.json` 의 `dispute_record`). 버킷의 수명 규칙이 지웁니다.
 - 권한: 계약 `x-member.inquiry_staff` 역할만. 목록과 읽기마다 감사 기록(`inquiry.list`·`inquiry.read`)에 메일 id 만 남습니다.
 - 끝냄: 직원이 메일마다 끝냈다고 적거나 되돌립니다(`PUT /v1/staff/inquiries/{inquiry_id}/done`). 적는 것은 메일 id 와 받은 때, 직원, 때뿐이고, 메일이 지워지는 날 함께 지워집니다.
-- 본문은 글자로만, 첨부는 이름과 크기만 보입니다. 바이러스 검사를 통과하지 못했거나 10MB 를 넘는 메일은 내용을 열지 않습니다.
+- 본문은 글자로만, 첨부는 이름과 크기만 보입니다. 바이러스 검사를 통과하지 못했거나 계약의 `x-member.inquiry_mail.max_bytes` 를 넘는 메일은 내용을 열지 않습니다.
 - 받을 주소는 `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 하나입니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 직원이 회사 메일로 합니다.

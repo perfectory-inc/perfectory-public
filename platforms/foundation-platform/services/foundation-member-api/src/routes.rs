@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::{
     access, account, claim, consent, contract, conversation, deal, document, enumerated, erasure,
-    identity, inbox, inquiry, live, me, membership, organization, schema, sign_in, staff,
-    staff_waiting, suspension, AppState,
+    identity, inbox, inquiry, live, me, membership, organization, papers::Takes, schema, sign_in,
+    staff, staff_waiting, suspension, AppState,
 };
 
 /// The product's web, which signs members in on its own screens.
@@ -103,13 +103,8 @@ impl Members for StoredMembers {
     }
 }
 
-/// The most a photo's or a paper's body may be.
-const fn photo() -> DefaultBodyLimit {
-    DefaultBodyLimit::max(document::upload::MAX_BYTES)
-}
-
 /// `api` with the routes of a member's conversations; apart, for one function's stack holds only so many.
-fn with_conversations(api: Api<AppState>) -> Api<AppState> {
+fn with_conversations(api: Api<AppState>, photo: DefaultBodyLimit) -> Api<AppState> {
     api.route(MemberEvenSuspended, routes!(conversation::http::mine))
         .route(MemberEvenSuspended, routes!(conversation::http::my_one))
         .route(MemberEvenSuspended, routes!(conversation::http::messages))
@@ -125,7 +120,7 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route_within(
             TAKES_A_PHOTO,
             Member,
-            routes!(conversation::photo::upload).layer(photo()),
+            routes!(conversation::photo::upload).layer(photo),
         )
         .route(MemberEvenSuspended, routes!(conversation::photo::mine))
         .route(Member, routes!(conversation::http::close))
@@ -159,7 +154,11 @@ fn with_organizations(api: Api<AppState>) -> Api<AppState> {
 }
 
 /// `api` with the routes of the staff who work the requests, and of their conversations; apart for the same reason.
-fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
+fn with_staff_deals(
+    api: Api<AppState>,
+    doors: &StaffDoors,
+    photo: DefaultBodyLimit,
+) -> Api<AppState> {
     api.route(doors.managers.clone(), routes!(deal::assignee::list))
         .route(doors.managers.clone(), routes!(deal::assignee::release))
         .route(doors.deals.clone(), routes!(deal::staff::list))
@@ -193,7 +192,7 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route_within(
             TAKES_A_PHOTO,
             doors.agents.clone(),
-            routes!(conversation::photo::staff_upload).layer(photo()),
+            routes!(conversation::photo::staff_upload).layer(photo),
         )
         .route(
             doors.agents.clone(),
@@ -232,9 +231,13 @@ fn with_suspensions(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
 fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
     let staff_doors = StaffDoors::from_contract(contract)?;
     let public = |because| Public { because };
+    let at_most =
+        |upload| Takes::of(contract, upload).map(|takes| DefaultBodyLimit::max(takes.max_bytes));
+    let (paper, photo) = (at_most("paper_upload")?, at_most("photo_upload")?);
     let apart = with_staff_deals(
-        with_organizations(with_conversations(Api::new())),
+        with_organizations(with_conversations(Api::new(), photo)),
         &staff_doors,
+        photo,
     );
     let apart = with_suspensions(apart, &staff_doors);
     Ok(apart
@@ -264,7 +267,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route_within(
             TAKES_A_PHOTO,
             Member,
-            routes!(document::http::upload).layer(photo()),
+            routes!(document::http::upload).layer(paper),
         )
         .route(Member, routes!(document::http::mine))
         .route(Member, routes!(inbox::interests))
