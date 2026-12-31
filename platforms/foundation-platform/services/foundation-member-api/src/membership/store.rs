@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{
     roster,
     rules::{self, Ground, JoinRefusal},
-    EndedReason, Role, VerifiedThrough,
+    Duty, EndedReason, Role, VerifiedThrough,
 };
 use crate::{
     audit,
@@ -110,6 +110,44 @@ pub async fn role(
     .bind(organization_id)
     .bind(member_id)
     .fetch_optional(&mut *reads)
+    .await
+}
+
+/// What `member_id` may do in `organization_id` now, none when they are not in it.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn duties(
+    reads: &mut PgConnection,
+    organization_id: Uuid,
+    member_id: Uuid,
+) -> sqlx::Result<Option<Vec<Duty>>> {
+    sqlx::query_scalar(
+        "SELECT member.duties(kind, role) FROM member.membership \
+         WHERE organization_id = $1 AND member_id = $2 AND active",
+    )
+    .bind(organization_id)
+    .bind(member_id)
+    .fetch_optional(&mut *reads)
+    .await
+}
+
+/// Each role `organization_id` has, by its kind, with what one of it may do there.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn roles(
+    reads: &mut PgConnection,
+    organization_id: Uuid,
+) -> sqlx::Result<Vec<(Role, Vec<Duty>)>> {
+    sqlx::query_as(
+        "SELECT r.role, d.can FROM member.organization o \
+         CROSS JOIN unnest(ARRAY['representative', 'broker', 'assistant']) WITH ORDINALITY r (role, nth) \
+         CROSS JOIN LATERAL (SELECT member.duties(o.kind, r.role) AS can) d \
+         WHERE o.organization_id = $1 AND cardinality(d.can) > 0 ORDER BY r.nth",
+    )
+    .bind(organization_id)
+    .fetch_all(&mut *reads)
     .await
 }
 
@@ -269,6 +307,8 @@ pub struct Place {
     pub organization: Organization,
     /// The role.
     pub role: Role,
+    /// What it may do there.
+    pub can: Vec<Duty>,
     /// Whether the member is in it now.
     pub active: bool,
     /// On what proof they joined.
@@ -293,7 +333,7 @@ pub async fn of_member(
     ended: bool,
 ) -> sqlx::Result<Vec<Place>> {
     sqlx::query_as(&format!(
-        "SELECT m.member_id, {COLUMNS}, m.role, m.active, m.verified_through, m.joined_at, CASE WHEN NOT m.active THEN v.recorded_at END AS ended_at, \
+        "SELECT m.member_id, {COLUMNS}, m.role, member.duties(m.kind, m.role) AS can, m.active, m.verified_through, m.joined_at, CASE WHEN NOT m.active THEN v.recorded_at END AS ended_at, \
                 v.ended_reason \
          FROM member.membership m JOIN member.membership_version v USING (organization_id, member_id, version) \
          JOIN member.organization_standing s USING (organization_id) \
@@ -312,10 +352,10 @@ pub async fn of_member(
 pub struct Person {
     /// Who.
     pub member_id: Uuid,
-    /// Of what kind of organization.
-    pub kind: Kind,
     /// As what.
     pub role: Role,
+    /// What that may do there.
+    pub can: Vec<Duty>,
     /// Since when.
     pub joined_at: DateTime<Utc>,
     /// Their contact, which both are sealed for.
@@ -342,7 +382,7 @@ pub async fn people(
     member_id: Option<Uuid>,
 ) -> sqlx::Result<Vec<Person>> {
     sqlx::query_as(&format!(
-        "SELECT m.member_id, m.kind, m.role, m.joined_at, c.contact_id, c.email, \
+        "SELECT m.member_id, m.role, member.duties(m.kind, m.role) AS can, m.joined_at, c.contact_id, c.email, \
                 listed.id IS NOT NULL AS listed, listed.member_kind_name, listed.position_name, \
                 CASE WHEN EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = m.member_id) \
                      THEN c.name END AS name \
