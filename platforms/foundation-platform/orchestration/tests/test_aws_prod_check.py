@@ -1815,6 +1815,7 @@ class CloudWatch:
 
 class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
     TABLE = sorted(prod_check.collect_lane.lakekeeper_declaration()["tables"])[0]
+    AT_LAKEKEEPER = {**CONTRACT, "lakehouse": {**CONTRACT["lakehouse"], "catalog": "lakekeeper"}}
 
     def catalog(self, seen, **changed):
         namespace, name = self.TABLE.split(".", 1)
@@ -1839,7 +1840,8 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
 
     def test_it_prints_the_table_and_its_snapshots_newest_first_and_never_its_client(self):
         seen, ssm = [], Ssm(CLIENT)
-        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm}, urlopen=self.catalog(seen))
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm}, urlopen=self.catalog(seen),
+                          platform=self.AT_LAKEKEEPER)
         self.assertEqual(code, 0, lines)
         self.assertEqual(lines[0], {"table": self.TABLE, "uuid": "u", "format_version": 2, "current_snapshot": 2, "snapshots": 2,
                                     "schema_fields": 2, "updated": "1970-01-01T00:00:02+00:00",
@@ -1883,14 +1885,14 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
 
     def test_property_keeps_the_snapshots_that_carry_it(self):
         code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE, "property": "foundation.build-source-sha256", "limit": 5})],
-                          clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]))
+                          clients={"ssm": Ssm(CLIENT)}, urlopen=self.catalog([]), platform=self.AT_LAKEKEEPER)
         self.assertEqual(code, 0)
         self.assertEqual([line["snapshot"] for line in lines[1:-1]], [1])
 
     def test_a_table_it_does_not_declare_or_a_client_not_yet_there(self):
         code, lines = run(["lake-snapshot", '{"table": "gold.not_declared_here"}'], clients={"ssm": Ssm(CLIENT)})
         self.assertEqual((code, "refused" in lines[-1]), (prod_check.REFUSED, True))
-        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": Ssm({})})
+        code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": Ssm({})}, platform=self.AT_LAKEKEEPER)
         self.assertEqual(code, prod_check.FAILED)
         self.assertIn("client_secret", lines[-1]["unfinished"])
 
