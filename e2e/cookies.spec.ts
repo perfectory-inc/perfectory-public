@@ -11,7 +11,7 @@ test("two members and a staff member stay signed in", async ({ browser }) => {
     kept[who] = await page.context().cookies();
   }
   const staff = await (await browser.newContext()).newPage();
-  await staff.goto(consoleUrl);
+  await staff.goto(`${consoleUrl}/auth/login`);
   await enterConsole(staff, setting("STAFF_LOGIN"), setting("PASSWORD"));
   kept.staff = await staff.context().cookies();
   writeFileSync(setting("COOKIES"), JSON.stringify(kept));
