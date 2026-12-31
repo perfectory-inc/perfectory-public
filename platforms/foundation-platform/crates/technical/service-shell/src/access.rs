@@ -19,7 +19,7 @@ use foundation_identity_token::{
 use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
-use crate::{Behind, Problem};
+use crate::{audit::Looks, Behind, Problem};
 
 /// Verifies one project's sign-in tokens.
 #[async_trait]
@@ -96,6 +96,8 @@ pub struct Identities {
     pub passes: Option<Arc<dyn Passes>>,
     /// Knows our own services.
     pub services: Option<Arc<Services>>,
+    /// Keeps what staff were answered.
+    pub looks: Option<Arc<dyn Looks>>,
 }
 
 /// Our services that call this one, and how each shows it is the one it says.
@@ -141,6 +143,17 @@ pub trait Door: sealed::Sealed + Clone + Send + Sync + 'static {
 
     /// Why the route is anyone's, for a door open to all.
     fn because(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Which staff member's look the answer is, by their number, when the door keeps looks: before it leaves, it is on
+    /// record.
+    fn looker(&self, _: &Self::Who) -> Option<String> {
+        None
+    }
+
+    /// Why no look is kept, for a door of staff that keeps none.
+    fn why_unrecorded(&self) -> Option<&'static str> {
         None
     }
 
@@ -442,10 +455,14 @@ impl Door for GuestOrMember {
 }
 
 /// Staff who hold one of the roles a contract names, or any of staff.
+///
+/// Whatever they are answered is on record: the event the handler wrote, or else one the door writes of the route and the
+/// ids in it. A route none of whose answers show a person says so ([`Self::unrecorded`]).
 #[derive(Clone, Debug)]
 pub struct Staff {
     /// None for any of staff.
     roles: Option<Arc<[String]>>,
+    unrecorded: Option<&'static str>,
 }
 
 impl Staff {
@@ -454,13 +471,24 @@ impl Staff {
     pub fn any_of<R: Into<String>>(roles: impl IntoIterator<Item = R>) -> Self {
         Self {
             roles: Some(roles.into_iter().map(Into::into).collect()),
+            unrecorded: None,
         }
     }
 
     /// Any of staff, whatever roles they hold: for an answer that holds what their roles open.
     #[must_use]
     pub const fn any() -> Self {
-        Self { roles: None }
+        Self {
+            roles: None,
+            unrecorded: None,
+        }
+    }
+
+    /// The same door, whose looks are not kept, and why. It is in the published document.
+    #[must_use]
+    pub const fn unrecorded(mut self, because: &'static str) -> Self {
+        self.unrecorded = Some(because);
+        self
     }
 }
 
@@ -511,7 +539,25 @@ impl Door for Staff {
             identities.staff_tokens.is_some(),
             "a staff door needs staff_tokens"
         );
+        match self.unrecorded {
+            Some(because) => ensure!(
+                !because.trim().is_empty(),
+                "a staff door that keeps no look says why"
+            ),
+            None => ensure!(
+                identities.looks.is_some(),
+                "a staff door needs where looks are kept"
+            ),
+        }
         Ok(())
+    }
+
+    fn looker(&self, who: &StaffMember) -> Option<String> {
+        self.unrecorded.is_none().then(|| who.staff_id.clone())
+    }
+
+    fn why_unrecorded(&self) -> Option<&'static str> {
+        self.unrecorded
     }
 
     fn security(&self) -> Option<(&'static str, Vec<String>)> {

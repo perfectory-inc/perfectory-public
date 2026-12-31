@@ -174,10 +174,22 @@ fn with_staff_deals(
         .route(doors.deals.clone(), routes!(conversation::staff::messages))
         .route(doors.deals.clone(), routes!(conversation::staff::search))
         .route(doors.deals.clone(), routes!(conversation::photo::staffs))
-        .route(doors.deals.clone(), routes!(live::staff))
+        .route(
+            doors
+                .deals
+                .clone()
+                .unrecorded("바뀐 대화의 번호만 알리고, 그 대화는 읽을 때 남는다"),
+            routes!(live::staff),
+        )
         .route(doors.agents.clone(), routes!(conversation::staff::say))
         .route(doors.agents.clone(), routes!(conversation::staff::unsay))
-        .route(doors.agents.clone(), routes!(conversation::typing::staffs))
+        .route(
+            doors
+                .agents
+                .clone()
+                .unrecorded("입력하는 중이라고 알릴 뿐이고 답에 아무것도 없다"),
+            routes!(conversation::typing::staffs),
+        )
         .route(doors.agents.clone(), routes!(conversation::saved::staffs))
         .route(
             doors.agents.clone(),
@@ -320,7 +332,11 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         // Staff.
         .route(staff_doors.any, routes!(staff::session))
-        .route_within(ASKS_OTHERS, Staff::any(), routes!(staff_waiting::count))
+        .route_within(
+            ASKS_OTHERS,
+            Staff::any().unrecorded("몇이 기다리는지 수만 답한다"),
+            routes!(staff_waiting::count),
+        )
         .route(
             staff_doors.terms.clone(),
             routes!(consent::drafts, consent::new_draft),

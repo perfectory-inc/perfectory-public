@@ -158,6 +158,7 @@ fn identities(settings: &ListingApiSettings, pool: &PgPool) -> anyhow::Result<Id
         member_tokens: Some(Arc::new(verifier(&settings.oidc_audience)?)),
         staff_tokens: Some(Arc::new(verifier(&settings.staff_audience)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
+        looks: Some(Arc::new(audit::looks(pool.clone()))),
         ..Identities::default()
     })
 }

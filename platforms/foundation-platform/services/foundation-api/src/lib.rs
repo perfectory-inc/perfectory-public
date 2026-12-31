@@ -9,7 +9,7 @@ use foundation_shared_kernel::{
     panics::in_background,
     settings::{names, non_blank},
 };
-use service_shell::Identities;
+use service_shell::{audit::InTheLog, Identities};
 use sqlx::postgres::PgPoolOptions;
 
 mod map_edit_http_store;
@@ -104,7 +104,7 @@ pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
         pool.clone(),
     )?);
     in_background(Arc::clone(&staff_accounts).look_daily());
-    let mut state = state::AppState::new(pool, release, staff_accounts);
+    let mut state = state::AppState::new(pool.clone(), release, staff_accounts);
     if let (Some(gateway), Some(token)) = (settings.map_edit_gateway, settings.map_edit_write_token)
     {
         let store = map_edit_http_store::HttpMapEditStore::new(&gateway, token)?;
@@ -112,6 +112,12 @@ pub async fn serve(settings: StaffApiSettings) -> anyhow::Result<()> {
     }
     let identities = Identities {
         staff_tokens: Some(Arc::new(staff)),
+        looks: Some(Arc::new(InTheLog {
+            pool,
+            source: "dawneer",
+            read: "dawneer.staff_read",
+            list: "dawneer.staff_list",
+        })),
         ..Identities::default()
     };
     service_shell::serve(&settings.at.listen, routes::router(&state, identities)?).await

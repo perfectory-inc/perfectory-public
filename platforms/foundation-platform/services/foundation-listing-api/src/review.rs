@@ -20,7 +20,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    audit::{audit_object, looked, Actor},
+    audit::{audit_object, Actor},
     fields::{Contract, Fields},
     listing::{
         rules::{self, By, Facts},
@@ -79,7 +79,7 @@ struct WaitingRow {
 )]
 pub async fn waiting_listings(
     Shared(state): Shared<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<WaitingListing>>> {
     // An address is of the land the row was read for: a version that moves the listing has none yet.
@@ -106,8 +106,6 @@ pub async fn waiting_listings(
         items,
         next_page_token,
     } = page.page(rows, |row| row.listing_id);
-    let ids: Vec<Uuid> = items.iter().map(|row| row.listing_id).collect();
-    looked(&state.pool, &caller.staff_id, "listing.review_read", &ids).await?;
     let items = items
         .into_iter()
         .map(|row| {
@@ -273,7 +271,7 @@ const REPORT: &str = "SELECT r.report_id, r.listing_id, r.listing_version, r.rep
 )]
 pub async fn waiting_reports(
     Shared(state): Shared<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<Report>>> {
     let mut sql = QueryBuilder::new(REPORT);
@@ -286,19 +284,10 @@ pub async fn waiting_reports(
     sql.push(" ORDER BY r.reported_at, r.report_id LIMIT ")
         .push_bind(page.read());
     let rows: Vec<ReportRow> = sql.build_query_as().fetch_all(&state.pool).await?;
-    let page = page.page(
+    Ok(Json(page.page(
         rows.into_iter().map(Report::from).collect(),
         |row: &Report| row.report_id,
-    );
-    let ids: Vec<Uuid> = page.items.iter().map(|row| row.report_id).collect();
-    looked(
-        &state.pool,
-        &caller.staff_id,
-        "listing_report.review_read",
-        &ids,
-    )
-    .await?;
-    Ok(Json(page))
+    )))
 }
 
 /// 매물 하나를 두고 직원이 보는 것과 할 수 있는 일.
@@ -554,8 +543,8 @@ async fn papers(state: &AppState, listing: Option<&Listing>) -> Answer<Option<Ow
     Ok(Some(papers))
 }
 
-/// The case as it is answered; that `staff` looked at it is on record first.
-async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Response> {
+/// The case as it is answered.
+async fn answer(state: &AppState, listing_id: Uuid) -> Answer<Response> {
     let mut reads = state.pool.acquire().await?;
     let listing = store::load(&mut reads, listing_id).await?;
     let case = read(&mut reads, listing_id, listing)
@@ -578,7 +567,6 @@ async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Respo
         }
         None => None,
     };
-    looked(&state.pool, staff, "listing.review_read", &[listing_id]).await?;
     let said = ListingCase {
         listing,
         left_out,
@@ -607,10 +595,10 @@ async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Respo
 )]
 pub async fn case(
     Shared(state): Shared<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(listing_id): Path<Uuid>,
 ) -> Answer<Response> {
-    answer(&state, &caller.staff_id, listing_id).await
+    answer(&state, listing_id).await
 }
 
 /// 매물에 내리는 결정 하나.
@@ -793,7 +781,7 @@ pub async fn decide(
     tx.commit().await?;
     photo::mark_one(&state, listing_id).await;
     values::read_soon(&state, listing_id);
-    answer(&state, &caller.staff_id, listing_id).await
+    answer(&state, listing_id).await
 }
 
 /// One decision being written.
