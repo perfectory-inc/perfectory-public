@@ -288,7 +288,7 @@ pub(crate) async fn verified_name(
         "SELECT c.contact_id, CASE WHEN EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = v.member_id) \
                 THEN c.name END \
          FROM member.identity_verification v JOIN member.member m ON m.member_id = v.member_id \
-         JOIN member.contact_current c ON c.contact_id = m.contact_id WHERE v.member_id = $1",
+         JOIN member.contact c ON c.contact_id = m.contact_id WHERE v.member_id = $1",
     )
     .bind(member_id)
     .fetch_optional(pool)

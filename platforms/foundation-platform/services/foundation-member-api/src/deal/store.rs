@@ -96,7 +96,7 @@ pub async fn callable(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = $1) OR ( \
              EXISTS (SELECT FROM member.identity_verification v WHERE v.member_id = $1) \
-             AND EXISTS (SELECT FROM member.member m JOIN member.contact_current c USING (contact_id) \
+             AND EXISTS (SELECT FROM member.member m JOIN member.contact c USING (contact_id) \
                  WHERE m.member_id = $1 AND c.phone IS NOT NULL))",
     )
     .bind(member_id)
@@ -1436,7 +1436,7 @@ pub struct Contact {
 /// The store cannot be read.
 pub async fn contact(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Contact>> {
     sqlx::query_as(
-        "SELECT c.contact_id, c.name, c.phone FROM member.member m JOIN member.contact_current c USING (contact_id) \
+        "SELECT c.contact_id, c.name, c.phone FROM member.member m JOIN member.contact c USING (contact_id) \
          WHERE m.member_id = $1 AND m.left_at IS NULL",
     )
     .bind(member_id)

@@ -49,8 +49,8 @@ pub(crate) fn evidence(memo: &str) -> Option<&str> {
 /// Whether `member_id` is a member now (not left), the canary aside.
 pub(crate) async fn is_member(tx: &mut sqlx::PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM member.member_current \
-         WHERE member_id = $1 AND left_at IS NULL AND member_id <> member.canary_id())",
+        "SELECT EXISTS (SELECT FROM member.member \
+         WHERE member_id = $1 AND version IS NOT NULL AND left_at IS NULL AND member_id <> member.canary_id())",
     )
     .bind(member_id)
     .fetch_one(&mut *tx)
@@ -73,12 +73,10 @@ impl Queries {
         let lookup = vault.lookup(contact).await?;
         let mut tx = pool.begin().await?;
         let members: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT m.member_id FROM member.contact_version c \
+            "SELECT m.member_id FROM member.contact c \
              JOIN member.member m ON m.member_id = c.member_id AND m.contact_id = c.contact_id \
              WHERE (c.phone_lookup = $1 OR c.email_lookup = $1) AND m.left_at IS NULL \
              AND m.member_id <> member.canary_id() \
-             AND NOT EXISTS (SELECT FROM member.contact_version later \
-                             WHERE later.contact_id = c.contact_id AND later.version > c.version) \
              ORDER BY m.member_id",
         )
         .bind(&lookup)
@@ -121,10 +119,8 @@ pub async fn names(
 ) -> sqlx::Result<BTreeMap<Uuid, String>> {
     let members: Vec<Uuid> = members.into_iter().collect();
     let sealed: Vec<Sealed> = sqlx::query_as(
-        "SELECT v.member_id, v.contact_id, \
-                (SELECT c.name FROM member.contact_current c WHERE c.contact_id = v.contact_id) \
-         FROM member.member_current v \
-         WHERE v.member_id = ANY ($1) AND v.left_at IS NULL AND v.contact_id IS NOT NULL",
+        "SELECT m.member_id, c.contact_id, c.name FROM member.member m JOIN member.contact c USING (contact_id) \
+         WHERE m.member_id = ANY ($1) AND m.left_at IS NULL",
     )
     .bind(&members)
     .fetch_all(pool)
