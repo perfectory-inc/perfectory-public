@@ -367,6 +367,13 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
             self.assertEqual(code_versions.fixtures_beside(root, {"src/a.rs", "src/c/mod.rs"}),
                              ["src/a/fixtures/deep/more.csv", "src/a/fixtures/rows.json", "src/c/fixtures/rows.json"])
 
+    def test_lanes_of_dataset_folders_are_held_to_the_rows_of_their_own_tables(self):
+        # Both auctions are loaded by one engine and expect their rows beside it: an edit of one's is no change of the other's.
+        lanes = {"court_auction_silver": "court", "onbid_public_auction_silver": "onbid"}
+        self.assertEqual({lane: {pathlib.PurePosixPath(each).name.split("_")[0]
+                                 for each in code_versions.fixture_files(PLATFORM, LANES[lane])} for lane in lanes},
+                         {lane: {source} for lane, source in lanes.items()})
+
 
 class TheImageBakesTheVersions(unittest.TestCase):
     def test_a_lane_reads_its_baked_version_by_its_contract_entry(self):
