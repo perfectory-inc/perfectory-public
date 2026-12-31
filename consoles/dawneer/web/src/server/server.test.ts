@@ -10,7 +10,7 @@ import { GET as whoami } from "../app/api/session/route";
 import { GET as callback } from "../app/auth/callback/route";
 import { GET as login } from "../app/auth/login/route";
 import { POST as logout } from "../app/auth/logout/route";
-import { arrived } from "./staff";
+import { signedIn } from "./staff";
 
 const ORIGIN = "https://console.example.test";
 const ID = "00000000-0000-5000-8000-000000000001";
@@ -166,26 +166,14 @@ describe("signing in", () => {
 });
 
 describe("a page", () => {
-  it("comes with who opens it and what they may do with data, by one look at the session", async () => {
-    expect(await arrived()).toEqual({ first: null });
+  it("comes with who opens it, by one look at the session, and asks no service", async () => {
+    expect(await signedIn()).toBeNull();
     const { me } = await signIn();
-    services.answer = (response, body) =>
-      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ decision: JSON.parse(body).action === "read" ? "allow" : "deny" }));
     const sees = vi.spyOn(Pool.prototype, "query");
-    expect(await arrived()).toEqual({ first: { ...me, ends_in_seconds: expect.any(Number) }, rights: ["foundation.metadata/read"] });
+    expect(await signedIn()).toEqual({ ...me, ends_in_seconds: expect.any(Number) });
     expect(sees).toHaveBeenCalledTimes(1);
     sees.mockRestore();
-    expect(services.asked[0]).toMatchObject({ method: "POST", url: "/identity/v1/policy/decisions", headers: { authorization: `Bearer ${issuer.access}`, "x-staff-address": ADDRESS } });
-  });
-
-  it("opens for one the identity service does not know, and when it does not answer", async () => {
-    await signIn();
-    services.answer = (response) => response.writeHead(403).end();
-    expect(await arrived()).toMatchObject({ first: { sub: PERSON }, rights: [] });
-    services.answer = (response) => response.writeHead(500).end();
-    expect(await arrived()).toEqual({ first: expect.objectContaining({ sub: PERSON }) });
-    issuer.roles = [];
-    expect(await arrived()).toEqual({ first: expect.objectContaining({ sub: PERSON }) });
+    expect(services.asked).toEqual([]);
   });
 });
 

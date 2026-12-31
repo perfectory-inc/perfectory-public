@@ -8,7 +8,7 @@ use catalog_application::ports::{
 };
 use catalog_application::{AppendMapEdit, AppendMapEditError, AppendMapEditInput};
 use catalog_domain::{CatalogError, MapEditError, MapEditOperation};
-use foundation_shared_kernel::ids::{StaffId, VectorTileReleaseId};
+use foundation_shared_kernel::ids::VectorTileReleaseId;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -70,7 +70,7 @@ fn input(
         operation: operation.to_owned(),
         geometry,
         properties,
-        editor: StaffId::new(Uuid::nil()),
+        editor: "1".to_owned(),
         idempotency_key: "synthetic-key".to_owned(),
     }
 }

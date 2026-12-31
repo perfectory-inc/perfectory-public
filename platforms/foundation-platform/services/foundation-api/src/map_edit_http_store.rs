@@ -4,68 +4,19 @@
 //! only carries an edit that already passed authorization and the topology checks, with the
 //! writer token only this API holds.
 
-use std::fmt;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use catalog_application::ports::{MapEditAppended, MapEditRecord, MapEditStore, MapEditStoreError};
+use foundation_identity_token::parse_secure_endpoint_url;
+use foundation_shared_kernel::settings::names;
 use reqwest::{Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
-use crate::identity_token_verifier::parse_secure_endpoint_url;
-
-pub const MAP_EDIT_GATEWAY_BASE_URL_ENV: &str =
-    foundation_shared_kernel::settings::names::MAP_EDIT_GATEWAY_BASE_URL;
-pub const MAP_EDIT_WRITE_TOKEN_ENV: &str =
-    foundation_shared_kernel::settings::names::MAP_EDIT_WRITE_TOKEN;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The Worker refuses a shorter secret as misconfigured; refusing it here fails at startup instead.
 const MIN_WRITE_TOKEN_LENGTH: usize = 32;
-
-/// Where the edit store is and the secret that lets this API write to it.
-#[derive(Clone, Eq, PartialEq)]
-pub struct MapEditStoreConfig {
-    base_url: String,
-    write_token: String,
-}
-
-impl fmt::Debug for MapEditStoreConfig {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MapEditStoreConfig")
-            .field("base_url", &self.base_url)
-            .field("write_token", &"<redacted>")
-            .finish()
-    }
-}
-
-impl MapEditStoreConfig {
-    /// Reads both variables. Neither set means the store is not configured (edits answer 503);
-    /// only one set, a short token, or a non-https address is a startup error.
-    pub fn from_vars(lookup: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Option<Self>> {
-        let read = |key: &str| {
-            lookup(key)
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty())
-        };
-        match (read(MAP_EDIT_GATEWAY_BASE_URL_ENV), read(MAP_EDIT_WRITE_TOKEN_ENV)) {
-            (None, None) => Ok(None),
-            (Some(base_url), Some(write_token)) => {
-                parse_secure_endpoint_url(&base_url).map_err(|_| {
-                    anyhow::anyhow!("{MAP_EDIT_GATEWAY_BASE_URL_ENV} must be an https URL (http only on loopback)")
-                })?;
-                if write_token.len() < MIN_WRITE_TOKEN_LENGTH {
-                    anyhow::bail!("{MAP_EDIT_WRITE_TOKEN_ENV} must be at least {MIN_WRITE_TOKEN_LENGTH} characters");
-                }
-                Ok(Some(Self { base_url, write_token }))
-            }
-            _ => anyhow::bail!(
-                "{MAP_EDIT_GATEWAY_BASE_URL_ENV} and {MAP_EDIT_WRITE_TOKEN_ENV} must be set together"
-            ),
-        }
-    }
-}
 
 /// The edit store reached over HTTPS.
 pub struct HttpMapEditStore {
@@ -75,9 +26,22 @@ pub struct HttpMapEditStore {
 }
 
 impl HttpMapEditStore {
-    pub fn new(config: MapEditStoreConfig) -> anyhow::Result<Self> {
-        let base_url = parse_secure_endpoint_url(&config.base_url)
-            .map_err(|_| anyhow::anyhow!("{MAP_EDIT_GATEWAY_BASE_URL_ENV} is not a secure URL"))?;
+    /// The store at `base_url`, written to with `write_token`.
+    ///
+    /// # Errors
+    /// The address is not https (http only on the loopback), or the token is short.
+    pub fn new(base_url: &str, write_token: String) -> anyhow::Result<Self> {
+        let base_url = parse_secure_endpoint_url(base_url).map_err(|_| {
+            anyhow::anyhow!(
+                "{} must be an https URL (http only on loopback)",
+                names::MAP_EDIT_GATEWAY_BASE_URL
+            )
+        })?;
+        anyhow::ensure!(
+            write_token.len() >= MIN_WRITE_TOKEN_LENGTH,
+            "{} must be at least {MIN_WRITE_TOKEN_LENGTH} characters",
+            names::MAP_EDIT_WRITE_TOKEN
+        );
         let client = Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
@@ -86,7 +50,7 @@ impl HttpMapEditStore {
         Ok(Self {
             client,
             base_url,
-            write_token: config.write_token,
+            write_token,
         })
     }
 
@@ -110,7 +74,7 @@ struct AppendRequest<'a> {
     geometry: Option<&'a serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     properties: Option<&'a serde_json::Value>,
-    editor: String,
+    editor: &'a str,
     idempotency_key: &'a str,
     base_release_id: String,
 }
@@ -136,7 +100,7 @@ impl MapEditStore for HttpMapEditStore {
                 .as_ref()
                 .map(catalog_domain::MapEditGeometry::as_json),
             properties: record.properties.as_ref(),
-            editor: record.editor.to_string(),
+            editor: &record.editor,
             idempotency_key: &record.idempotency_key,
             base_release_id: record.base_release_id.to_string(),
         };
@@ -196,21 +160,11 @@ impl MapEditStore for UnconfiguredMapEditStore {
 mod tests {
     use super::*;
     use catalog_domain::{MapEditGeometry, MapEditOperation};
-    use foundation_shared_kernel::ids::StaffId;
     use serde_json::json;
     use wiremock::matchers::{bearer_token, body_json, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const TOKEN: &str = "synthetic-writer-token-0123456789abcdef";
-
-    fn vars<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
-        move |key| {
-            pairs
-                .iter()
-                .find(|(name, _)| *name == key)
-                .map(|(_, value)| (*value).to_owned())
-        }
-    }
 
     fn record() -> Result<MapEditRecord, Box<dyn std::error::Error>> {
         // The reserved synthetic coordinate namespace of tools/semgrep/rules/public-repository-safety.yml.
@@ -223,7 +177,7 @@ mod tests {
             operation: MapEditOperation::Upsert,
             geometry: Some(geometry),
             properties: Some(json!({"official_complex_code": "SYN"})),
-            editor: StaffId::new(uuid::Uuid::nil()),
+            editor: "900000000000000001".to_owned(),
             idempotency_key: "synthetic-key".to_owned(),
             base_release_id: foundation_shared_kernel::ids::VectorTileReleaseId::new(
                 uuid::Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0001),
@@ -231,37 +185,16 @@ mod tests {
         })
     }
 
-    fn store(server: &MockServer) -> Result<HttpMapEditStore, Box<dyn std::error::Error>> {
-        let config = MapEditStoreConfig::from_vars(&vars(&[
-            (MAP_EDIT_GATEWAY_BASE_URL_ENV, &server.uri()),
-            (MAP_EDIT_WRITE_TOKEN_ENV, TOKEN),
-        ]))?
-        .ok_or("configured store expected")?;
-        Ok(HttpMapEditStore::new(config)?)
+    fn store(server: &MockServer) -> anyhow::Result<HttpMapEditStore> {
+        HttpMapEditStore::new(&server.uri(), TOKEN.to_owned())
     }
 
     #[test]
-    fn configuration_is_both_or_neither_and_never_prints_the_token() -> anyhow::Result<()> {
-        assert_eq!(MapEditStoreConfig::from_vars(&vars(&[]))?, None);
-        assert!(
-            MapEditStoreConfig::from_vars(&vars(&[(MAP_EDIT_WRITE_TOKEN_ENV, TOKEN)])).is_err()
-        );
-        assert!(MapEditStoreConfig::from_vars(&vars(&[
-            (MAP_EDIT_GATEWAY_BASE_URL_ENV, "http://edits.example.test"),
-            (MAP_EDIT_WRITE_TOKEN_ENV, TOKEN),
-        ]))
-        .is_err());
-        assert!(MapEditStoreConfig::from_vars(&vars(&[
-            (MAP_EDIT_GATEWAY_BASE_URL_ENV, "https://edits.example.test"),
-            (MAP_EDIT_WRITE_TOKEN_ENV, "short"),
-        ]))
-        .is_err());
-        let config = MapEditStoreConfig::from_vars(&vars(&[
-            (MAP_EDIT_GATEWAY_BASE_URL_ENV, "https://edits.example.test"),
-            (MAP_EDIT_WRITE_TOKEN_ENV, TOKEN),
-        ]))?;
-        assert!(!format!("{config:?}").contains(TOKEN));
-        Ok(())
+    fn it_takes_an_https_address_and_a_long_token_only() {
+        let made = |address: &str, token: &str| HttpMapEditStore::new(address, token.to_owned());
+        assert!(made("https://edits.example.test", TOKEN).is_ok());
+        assert!(made("http://edits.example.test", TOKEN).is_err());
+        assert!(made("https://edits.example.test", "short").is_err());
     }
 
     #[tokio::test]
@@ -277,7 +210,7 @@ mod tests {
                 "op": "upsert",
                 "geometry": record.geometry.as_ref().map(MapEditGeometry::as_json),
                 "properties": {"official_complex_code": "SYN"},
-                "editor": uuid::Uuid::nil().to_string(),
+                "editor": "900000000000000001",
                 "idempotency_key": "synthetic-key",
                 "base_release_id": "00000000-0000-7000-8000-000000000001",
             })))
