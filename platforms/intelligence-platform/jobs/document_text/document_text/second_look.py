@@ -35,13 +35,14 @@ _OTHERS = re.compile("성명|이름|지번|소재지")
 # What a page is full of and the model takes for names: a city, a county and their notices, and a company.
 _NO_PERSON = re.compile(r"(?:시|군|시장|군수|[시군]고시?|일원)$|주식회사|건설|산업|정밀|^(?:경상남도?|유수지|임야|주소|변경)$")
 # What someone pays for a place. A bid puts down a 보증금 too, so a notice has to say whose it is.
-_RENTS = re.compile("보증금|월세|차임|전세(?:금|권)|임차(?:인|자|권|금)")
+_LEASED = "월세|전세(?:금|권)|임차(?:인|자|권|금)"
+_RENTS = re.compile(f"보증금|차임|{_LEASED}")
 # Every appraisal weighs what places like it are let for; one that is let says for how much.
 _LET_FOR = re.compile(r"월\s*임대료|임대료\s*(?:\((?:원|월)|(?:금|월|:)?\s*\d|[^\n가-힣]*\n[^\n]*\d,\d{3})")
 # A table of tenants that goes on from the page before has no word for it: a unit, a name, a deposit and a smaller rent.
 _SUM = re.compile(r"(?<![\d,])\d{1,3}(?:,\d{3})*,000(?![\d,])")
 _UNIT = re.compile(r"\d\s*[호층]|\d[ \t]|[가-하A-Z]동|층|옥탑|지하|전부|일부")
-_RENTS_IN_A_NOTICE = re.compile("(?:임대|임차|전세)[가-힣]{0,6}보증금|월세|차임(?!금)|임차인")
+_RENTS_IN_A_NOTICE = re.compile(f"(?:임대|임차|전세)[가-힣]{{0,6}}보증금|차임(?!금)|{_LEASED}")
 _FAMILY = re.compile("배우자|(?<!다)세대주(?!택)|동거인|상속인|자녀|부친|모친|장남(?![동서]?측|[동서])|장녀|차남|차녀|(?<![받모돌담])아들|남편|아내|가족관계")
 # "김철수의 처 이영희": what the one is to the other stands between two names.
 _OF_ANOTHER = re.compile(r"(?<!문)의[ \t]+(?:자|처|모|부)[ \t]+[가-힣]{2,4}")
