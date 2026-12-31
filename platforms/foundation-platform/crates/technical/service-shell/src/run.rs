@@ -119,7 +119,8 @@ pub fn log() {
         .init();
 }
 
-/// Serves `router` at `listen` until the process is asked to stop, then finishes the requests in flight.
+/// Serves `router` at `listen` until the process was asked to stop and no one asks it any more, then finishes the requests
+/// in flight.
 ///
 /// # Errors
 /// `listen` is not an address or cannot be bound, or the server fails.
@@ -130,7 +131,7 @@ pub async fn serve(listen: &str, router: Router) -> anyhow::Result<()> {
         .with_context(|| format!("{address} cannot be listened on"))?;
     tracing::info!(%address, "listening");
     axum::serve(listener, router)
-        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
+        .with_graceful_shutdown(foundation_shared_kernel::stop::unasked())
         .await?;
     Ok(())
 }

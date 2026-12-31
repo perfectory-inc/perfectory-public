@@ -711,7 +711,7 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
         app = serving_routes(&store.settings).await?.fallback_service(app);
     }
     axum::serve(listener, app)
-        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
+        .with_graceful_shutdown(foundation_shared_kernel::stop::unasked())
         .await?;
     Ok(())
 }
