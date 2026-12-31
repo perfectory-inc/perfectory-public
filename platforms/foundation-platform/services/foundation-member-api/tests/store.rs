@@ -20,7 +20,7 @@ use foundation_member_api::{
     organization::Kind,
     papers::{Area, PaperStore as _},
     schema,
-    sign_in::Records as _,
+    sign_in::{Records as _, Turned},
     suspension::{self, Suspension},
     vault::Vault as _,
     Consented, MemberKind, NewConsent, NewMember, PersonalReadError, Proof, Queries, SignUp,
@@ -967,37 +967,31 @@ async fn a_person_who_left_comes_back_as_they_were_or_joins_anew_as_suspended_as
     .await
 }
 
-/// Two copies of the service, each with its own connections, let a name give no more wrong passwords than one would.
+/// Two copies of the service, each with its own connections, let one count take no more wrong passwords than one would.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_names_wrong_passwords_are_counted_by_every_copy_together() -> TestResult {
-    run_in_production_database("member_wrong_passwords", |admin| async move {
+async fn wrong_passwords_are_counted_by_every_copy_together() -> TestResult {
+    run_in_production_database("member_password_tries", |admin| async move {
         let copies = [
             login(&admin, "foundation_member").await?,
             login(&admin, "foundation_member").await?,
         ];
         let (name, another) = ([7; 32], [8; 32]);
         for copy in copies.iter().cycle().take(20) {
-            assert!(copy.may_try(&name, 10).await?);
+            assert_eq!(copy.tried(&name).await?, Ok(()));
             copy.not_wrong(&name).await?;
         }
         for copy in copies.iter().cycle().take(10) {
-            assert!(copy.may_try(&name, 10).await?);
+            assert_eq!(copy.tried(&name).await?, Ok(()));
         }
         for copy in &copies {
-            assert!(!copy.may_try(&name, 10).await?, "it rests at both");
-            assert!(copy.may_try(&another, 10).await?);
+            assert_eq!(
+                copy.tried(&name).await?,
+                Err(Turned::Resting),
+                "it rests at both"
+            );
+            assert_eq!(copy.tried(&another).await?, Ok(()));
         }
-        // Asking while it rests makes it no longer, and what is over is gone.
-        sqlx::query("UPDATE member.wrong_password SET since = since - interval '1 minute'")
-            .execute(&admin)
-            .await?;
-        assert!(copies[1].may_try(&name, 10).await?);
-        let left: Vec<(Vec<u8>, i32)> =
-            sqlx::query_as("SELECT name_sha256, tries FROM member.wrong_password")
-                .fetch_all(&admin)
-                .await?;
-        assert_eq!(left, [(name.to_vec(), 1)]);
         Ok(())
     })
     .await

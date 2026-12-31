@@ -83,8 +83,8 @@
       "kind": "access_record",
       "on_leave": "keep",
       "days": 730,
-      "basis": "개인정보의 안전성 확보조치 기준 제8조 (at least 1 year; 2 years above 50,000 people, kept so from the start: no one watches for the day the number is passed), 통신비밀보호법 시행령 제41조 (3 months). Kept by age, not erased per person.",
-      "stores": ["member.access_record"]
+      "basis": "개인정보의 안전성 확보조치 기준 제8조 (at least 1 year; 2 years above 50,000 people, kept so from the start: no one watches for the day the number is passed), 통신비밀보호법 시행령 제41조 (3 months). Kept by age, not erased per person. How many wrong passwords a browser, or the browsers no one has signed in from, gave for a name is counted for a day by a keyed hash and says no name; the daily erasure run deletes it once the day is over.",
+      "stores": ["member.access_record", "member.password_try"]
     },
     {
       "kind": "staff_access_record",

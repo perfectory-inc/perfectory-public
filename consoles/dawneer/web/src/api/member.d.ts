@@ -4583,6 +4583,8 @@ export interface components {
         SignInFinished: {
             /** @description 브라우저를 보낼 앱의 callback 주소. */
             callback_url: string;
+            /** @description 이 회원이 들어온 브라우저라는 값. 부른 앱은 이 브라우저에만 두고, 비밀번호로 로그인할 때 함께 낸다. */
+            known_browser: string;
         };
         /** @description 쓸 수 있는 외부 로그인 제공자. */
         SignInOptions: {
@@ -4593,6 +4595,8 @@ export interface components {
         SignInPassword: {
             /** @description Zitadel 의 로그인 요청(auth request) id. */
             auth_request: string;
+            /** @description 이 브라우저가 앞서 받은 `known_browser`. 이 회원이 들어왔던 브라우저는 틀린 비밀번호를 따로 센다. 없거나 맞지 않으면 다른 브라우저들과 함께 센다. */
+            known_browser?: string | null;
             /** @description 회원의 이메일. 시험 회원은 그 아이디. */
             login_name: string;
             /** @description 비밀번호. */
@@ -4605,6 +4609,8 @@ export interface components {
         };
         /** @description 정한 이메일과 비밀번호의 주인. */
         SignInSet: {
+            /** @description 이 회원의 브라우저라는 값. 로그인을 끝낼 때 받는 것과 같다. */
+            known_browser: string;
             /** @description 이 회원의 로그인(토큰의 `sub`). 부른 앱은 이 사람의 세션을 모두 끝낸다. */
             sub: string;
         };
@@ -8884,7 +8890,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code resting: 이 이메일이나 아이디로 1분에 열 번 틀렸다. 1분 안에 풀린다(없는 것도 똑같이 답한다). */
+            /** @description code resting: 1분에 열 번 틀렸다. 1분 안에 풀린다. code resting_today: 하루에 백 번 틀렸다. 비밀번호를 다시 정하면 그 브라우저는 바로 들어온다. 이 회원이 들어왔던 브라우저는 제 것만, 나머지는 이메일이나 아이디마다 함께 센다(없는 것도 똑같이 답한다). */
             429: {
                 headers: {
                     [name: string]: unknown;

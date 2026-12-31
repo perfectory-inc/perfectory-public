@@ -5,7 +5,7 @@
 
 import { randomBytes } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { type SignInAnswer, type SignInStep, signInStep } from "./sign-in";
+import { knownBrowserCookie, type SignInAnswer, type SignInStep, signInStep } from "./sign-in";
 
 // The names a browser takes over https alone; a developer's own machine has none.
 const secure = process.env.NODE_ENV === "production";
@@ -32,6 +32,10 @@ export async function accountStep(
   return signInStep(step, { ...picked, browser });
 }
 
-/** 이메일과 비밀번호를 정했으니 이 브라우저의 본인인증은 끝나요. */
-export const accountSet = (): Response =>
-  new Response(null, { status: 204, headers: { "Set-Cookie": accountBrowserCookie("", 0) } });
+/** 이메일과 비밀번호를 정했으니 이 브라우저의 본인인증은 끝나고, 이제 이 회원의 브라우저예요. */
+export function accountSet(answer: SignInAnswer): Response {
+  const headers = new Headers({ "Set-Cookie": accountBrowserCookie("", 0) });
+  const known = knownBrowserCookie(answer);
+  if (known) headers.append("Set-Cookie", known);
+  return new Response(null, { status: 204, headers });
+}

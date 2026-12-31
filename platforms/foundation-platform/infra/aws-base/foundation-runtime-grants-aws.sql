@@ -136,9 +136,13 @@ GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO fo
 GRANT INSERT ON TABLE member.access_record TO foundation_member;
 -- A pass that opens a member's news once, within a minute: used, it is gone.
 GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member;
--- The wrong passwords of a name within a minute.
+-- What the release before this one counts wrong passwords in.
 GRANT INSERT, DELETE ON TABLE member.wrong_password TO foundation_member;
 GRANT UPDATE (tries) ON TABLE member.wrong_password TO foundation_member;
+-- How many wrong passwords came in the last minute and the last day.
+GRANT INSERT, UPDATE (minute_from, in_minute, day_from, in_day) ON TABLE member.password_try TO foundation_member;
+-- When a member last set a password.
+GRANT UPDATE (password_set_at) ON TABLE member.member TO foundation_member;
 -- When a member read a notification.
 GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A member's request for help buying as it stands now, each of its steps, and the listings sent for it.
@@ -203,7 +207,8 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
     member.paper_statement, member.access_record, member.conversation_photo, member.conversation_report,
-    member.conversation_report_memo, member.saved_reply, member.conversation TO foundation_member_erase;
+    member.conversation_report_memo, member.saved_reply, member.conversation, member.password_try
+    TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
 -- Which reports of a message taken back wait for staff.
 GRANT SELECT ON TABLE member.conversation_report_decision TO foundation_member_erase;
