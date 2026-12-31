@@ -155,6 +155,10 @@ impl Definition {
                 && (section || (read.other_sources.is_empty() && !read.every_parcel)),
             "a folder writes a table, or gives a section of a document by its title, file and value"
         );
+        ensure!(
+            read.reads.values().all(|read| !read.every_version),
+            "only a step reads every version of a table"
+        );
         Ok(read)
     }
 
@@ -216,6 +220,10 @@ pub(crate) struct Read {
     pub(crate) columns: Vec<String>,
     /// How a table of no parcel (a code list) becomes the one the SQL reads.
     pub(crate) lookup: Option<LookupDefinition>,
+    /// Whether the SQL reads every version the table keeps of its rows, their removals too, and not the current ones
+    /// alone: only a step's, to tell what changed from one to the next.
+    #[serde(default)]
+    pub(crate) every_version: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,8 +241,8 @@ pub(crate) struct LookupDefinition {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StepDefinition {
-    /// Each input by the name the step's SQL reads it under: the `columns` named here of a table's current rows, the
-    /// whole nation's.
+    /// Each input by the name the step's SQL reads it under: the `columns` named here of a table's current rows, or of
+    /// [every version](Read::every_version) of them, the whole nation's.
     reads: BTreeMap<String, Read>,
     /// The file of the statement that returns `pnu` and `columns`.
     sql: String,
@@ -247,13 +255,21 @@ pub(crate) struct StepDefinition {
 struct Step {
     /// The view its row set reads.
     view: &'static str,
-    /// `(name, table, columns)` of each input.
-    inputs: Vec<(String, &'static str, Vec<&'static str>)>,
+    inputs: Vec<StepInput>,
     /// The rows of the contract files its SQL may read.
     contracts: Vec<String>,
     sql: String,
     /// Whether the SQL reads [`DOOR`], for another lot its rows name.
     follows: bool,
+}
+
+/// What a step reads of a table, by the name its SQL has for it.
+#[derive(Debug)]
+struct StepInput {
+    name: String,
+    table: &'static str,
+    columns: Vec<&'static str>,
+    every_version: bool,
 }
 
 /// A small table of no parcel, shaped once a read.
@@ -808,15 +824,20 @@ fn step_of(
         is_free(&name)?;
         ensure!(
             read.lookup.is_none() && !read.columns.is_empty() && !contracts.contains_key(&name),
-            "{name}: a step reads a table's current rows, by the columns it names, under a name no contract has"
+            "{name}: a step reads a table's rows, by the columns it names, under a name no contract has"
         );
         let (table, columns) = columns_of(&read)?;
-        inputs.push((name, table, columns));
+        inputs.push(StepInput {
+            name,
+            table,
+            columns,
+            every_version: read.every_version,
+        });
     }
     let sql = file(&definition.sql)?;
     let given = inputs
         .iter()
-        .map(|(name, ..)| name.as_str())
+        .map(|input| input.name.as_str())
         .chain(contracts.keys().map(String::as_str))
         .chain([DOOR])
         .collect();
@@ -830,7 +851,7 @@ fn step_of(
     let view = kept(format!("{name}_step"));
     let columns = definition.columns.into_iter().map(kept).collect();
     let set = RowSet {
-        prepared: Some(inputs.iter().map(|(_, table, _)| *table).collect()),
+        prepared: Some(inputs.iter().map(|input| input.table).collect()),
         distinct: true,
         ..row_set(name.to_owned(), view, columns, &BTreeSet::new())
     };
@@ -866,9 +887,26 @@ fn newest_rows(
     current_rows_query(connection, source, table, columns, "TRUE")
 }
 
-/// The view of `table`'s current rows the steps read ([`DatasetStage::read_shared`]).
-fn step_table(table: &str) -> String {
-    format!("{}_of_steps", table.replace('.', "_"))
+/// Every row `table` keeps: each version of its rows, and their removals.
+fn every_row(
+    connection: &Connection,
+    source: &Source<'_>,
+    table: &str,
+    columns: &[&str],
+) -> anyhow::Result<String> {
+    let read = with_contract_columns(connection, contract(table)?, &source.of(table)?)?;
+    Ok(format!("SELECT {} FROM {read}", columns.join(", ")))
+}
+
+/// The view of `table`'s rows the steps read, its current ones or those of [every version](Read::every_version)
+/// ([`DatasetStage::read_shared`]).
+fn step_table(table: &str, every_version: bool) -> String {
+    let rows = if every_version {
+        "every_version"
+    } else {
+        "current"
+    };
+    format!("{}_{rows}_of_steps", table.replace('.', "_"))
 }
 
 /// `name` for as long as the process lives: the driver names tables and fields by `&'static str`, and a
@@ -942,9 +980,9 @@ impl KindVersionsStage for DatasetStage {
             .collect()
     }
 
-    // A view per table the steps read, over the columns any of them names. The registers are tens of millions of rows:
-    // one that several of the steps read this time is read from the lakehouse once, into a file and not a table, which
-    // the engine would hold in memory.
+    // A view per table the steps read, one of its current rows and one of every version, over the columns any of them
+    // names. The registers are tens of millions of rows: one that several of the steps read this time is read from the
+    // lakehouse once, into a file and not a table, which the engine would hold in memory.
     fn read_shared(
         &self,
         connection: &Connection,
@@ -953,33 +991,39 @@ impl KindVersionsStage for DatasetStage {
         suffix: &str,
         dir: &str,
     ) -> anyhow::Result<BTreeMap<String, u64>> {
-        let mut tables: BTreeMap<&'static str, (BTreeSet<&'static str>, usize)> = BTreeMap::new();
+        let mut tables: BTreeMap<(&'static str, bool), (BTreeSet<&'static str>, usize)> =
+            BTreeMap::new();
         for step in &self.steps {
             let read_now = sets.iter().any(|set| set.source == step.view);
-            for (_, table, columns) in &step.inputs {
-                let (named, readers) = tables.entry(*table).or_default();
-                named.extend(columns);
+            for input in &step.inputs {
+                let of = (input.table, input.every_version);
+                let (named, readers) = tables.entry(of).or_default();
+                named.extend(&input.columns);
                 *readers += usize::from(read_now);
             }
         }
         let mut read_millis = BTreeMap::new();
-        for (table, (columns, readers)) in tables {
+        for ((table, every_version), (columns, readers)) in tables {
             let columns: Vec<_> = columns.into_iter().collect();
-            let mut rows = newest_rows(connection, source, table, &columns)?;
+            let view = step_table(table, every_version);
+            let mut rows = if every_version {
+                every_row(connection, source, table, &columns)?
+            } else {
+                newest_rows(connection, source, table, &columns)?
+            };
             if readers > 1 {
                 let at = Instant::now();
-                let file = format!("{dir}/{table}.parquet");
+                let file = format!("{dir}/{view}.parquet");
                 connection
                     .execute_batch(&format!(
                         "COPY ({rows}) TO '{file}' (FORMAT parquet, COMPRESSION zstd);"
                     ))
                     .with_context(|| format!("reading {table} once"))?;
-                read_millis.insert(table.to_owned(), elapsed(at));
+                *read_millis.entry(table.to_owned()).or_default() += elapsed(at);
                 rows = format!("SELECT * FROM read_parquet('{file}')");
             }
             connection.execute_batch(&format!(
-                "CREATE OR REPLACE TEMP VIEW {}{suffix} AS {rows};",
-                step_table(table)
+                "CREATE OR REPLACE TEMP VIEW {view}{suffix} AS {rows};"
             ))?;
         }
         Ok(read_millis)
@@ -1031,16 +1075,22 @@ impl KindVersionsStage for DatasetStage {
         {
             let mut given = inputs
                 .iter()
-                .map(|(name, table, columns)| {
-                    let columns: Vec<_> = columns
+                .map(|input| {
+                    let columns: Vec<_> = input
+                        .columns
                         .iter()
                         .map(|column| {
-                            let read = shown(&self.hidden, table, column, (*column).to_owned());
+                            let text = (*column).to_owned();
+                            let read = shown(&self.hidden, input.table, column, text);
                             format!("{read} AS {column}")
                         })
                         .collect();
-                    let (columns, rows) = (columns.join(", "), step_table(table));
-                    format!("{name} AS (SELECT {columns} FROM {rows}{suffix})")
+                    let rows = step_table(input.table, input.every_version);
+                    format!(
+                        "{} AS (SELECT {} FROM {rows}{suffix})",
+                        input.name,
+                        columns.join(", ")
+                    )
                 })
                 .collect::<Vec<_>>();
             given.extend(contracts.iter().cloned());
