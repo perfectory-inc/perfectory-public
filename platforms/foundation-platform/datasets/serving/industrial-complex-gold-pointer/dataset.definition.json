@@ -16,15 +16,5 @@
       ]
     }
   ],
-  "dependencies": [
-    {
-      "from": "industrial-complex-gold-pointer-publish",
-      "to": "serving-industrial-complex-gold-pointer",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "publish-industrial-complex-gold-pointer"
-      ]
-    }
-  ]
+  "dependencies": []
 }

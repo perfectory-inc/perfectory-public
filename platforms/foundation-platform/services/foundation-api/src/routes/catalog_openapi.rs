@@ -1,16 +1,14 @@
 //! Deterministic `OpenAPI` document for the published Catalog v1 surface.
 
 use foundation_contracts::catalog::{
-    BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexGoldPointerResponse,
-    IndustrialComplexKindValue, IndustrialComplexListResponse,
-    IndustrialComplexLotSalesStatusValue, IndustrialComplexResponse,
-    IndustrialComplexSidoFacetEntry, MapEditRequest, MapEditResponse, ParcelCharacteristicResponse,
-    ParcelForestLedgerResponse, ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse,
-    ParcelTransferEventResponse, ParcelYearPriceResponse, ParcelZoningResponse,
-    UnitOfficialPriceResponse, UnitResponse, VectorTilePublicationUnitResponse,
-    VectorTileRuntimeLayerResponse, VectorTileRuntimeLineageResponse,
-    VectorTileRuntimeManifestResponse, VectorTileRuntimeSourceResponse,
-    VectorTileStaticPmtilesResponse,
+    BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexKindValue,
+    IndustrialComplexLotSalesStatusValue, MapEditRequest, MapEditResponse,
+    ParcelCharacteristicResponse, ParcelForestLedgerResponse, ParcelLandRightResponse,
+    ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse, ParcelYearPriceResponse,
+    ParcelZoningResponse, UnitOfficialPriceResponse, UnitResponse,
+    VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
+    VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
+    VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
 };
 use utoipa::openapi::info::LicenseBuilder;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
@@ -30,8 +28,6 @@ use super::{HealthResponse, ReadinessResponse};
     paths(
         super::health,
         super::ready,
-        super::catalog::get_complex,
-        super::catalog::complex_search::list_complexes,
         super::catalog::map_edits::append_map_edit
     ),
     components(schemas(
@@ -41,10 +37,6 @@ use super::{HealthResponse, ReadinessResponse};
         IndustrialComplexLotSalesStatusValue,
         BuildingResponse,
         HealthResponse,
-        IndustrialComplexGoldPointerResponse,
-        IndustrialComplexListResponse,
-        IndustrialComplexSidoFacetEntry,
-        IndustrialComplexResponse,
         MapEditRequest,
         MapEditResponse,
         ParcelCharacteristicResponse,

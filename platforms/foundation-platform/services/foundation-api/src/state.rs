@@ -7,8 +7,6 @@ use catalog_application::{
     ports::MapEditStore, AppendMapEdit, RecordOperatorAction, RuntimeManifestReleases,
 };
 use catalog_infrastructure::{PgAuditEventStore, PgCatalogRepository, PgOperatorActionLedger};
-use lakehouse_application::ports::IndustrialComplexGoldPointerReader;
-use lakehouse_infrastructure::PgIndustrialComplexGoldPointerReader;
 use sqlx::migrate::Migrate;
 use sqlx::postgres::PgPoolOptions;
 use stewardship_application::LineageStewardshipStore;
@@ -295,8 +293,6 @@ async fn wait_for_first_connection(pool: &sqlx::PgPool, budget: Duration) -> any
 
 pub struct AppState {
     database_pool: sqlx::PgPool,
-    pub catalog_repo: Arc<PgCatalogRepository>,
-    pub industrial_complex_gold_pointer_reader: Arc<dyn IndustrialComplexGoldPointerReader>,
     pub append_map_edit: AppendMapEdit,
     /// Review items, claims, decisions and approvals of parcel lineage.
     pub lineage_stewardship: Arc<dyn LineageStewardshipStore>,
@@ -507,10 +503,8 @@ impl AppState {
         // for its unit.
         let append_map_edit = AppendMapEdit::new(
             Arc::new(UnconfiguredMapEditStore),
-            Arc::new(RuntimeManifestReleases::new(catalog_repo.clone())),
+            Arc::new(RuntimeManifestReleases::new(catalog_repo)),
         );
-        let industrial_complex_gold_pointer_reader =
-            Arc::new(PgIndustrialComplexGoldPointerReader::new(pool.clone()));
         let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
         // The ledger row is the request: the AWS Dagster's sensor `operator_run_now` starts it.
         let record_operator_action =
@@ -519,8 +513,6 @@ impl AppState {
 
         Self {
             database_pool: pool,
-            catalog_repo,
-            industrial_complex_gold_pointer_reader,
             append_map_edit,
             lineage_stewardship,
             record_operator_action,

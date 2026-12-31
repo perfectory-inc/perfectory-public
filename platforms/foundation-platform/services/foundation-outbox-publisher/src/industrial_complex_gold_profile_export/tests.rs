@@ -6,9 +6,8 @@ use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
 use super::{
     complex_index, export_entry, parse_max_concurrency, profile_document,
-    write_artifact_create_only, ProfileExportConfig, ProfileOutput, ProfileOutputConfig,
+    write_artifact_create_only, ProfileOutput, ProfileOutputConfig,
 };
-use foundation_shared_kernel::ObjectUrlTemplate;
 use profile_document::GoldSnapshotProvenance;
 
 fn temporary_root(label: &str) -> PathBuf {
@@ -57,19 +56,6 @@ fn row() -> JsonMap<String, JsonValue> {
     map
 }
 
-fn config(root: PathBuf) -> anyhow::Result<ProfileExportConfig> {
-    Ok(ProfileExportConfig {
-        output: ProfileOutputConfig::Local { root },
-        profile_url_template: Some(ObjectUrlTemplate::parse(
-            "https://lakehouse.example.com/{object_key}",
-        )?),
-        expected_row_count: None,
-        max_concurrency: 1,
-        summary_path: None,
-        rebuild: None,
-    })
-}
-
 #[tokio::test]
 async fn re_running_the_same_snapshot_reuses_the_identical_object() -> anyhow::Result<()> {
     let root = temporary_root("idempotent");
@@ -113,28 +99,15 @@ async fn a_colliding_key_with_different_bytes_fails_instead_of_overwriting() -> 
 }
 
 #[test]
-fn export_entries_carry_the_pointer_publish_inputs() -> anyhow::Result<()> {
+fn an_export_entry_names_the_object_and_the_snapshot_it_was_read_from() -> anyhow::Result<()> {
     let provenance = provenance();
     let row = row();
     let artifact = profile_document::build(&provenance, &row)?;
 
-    let entry = export_entry(
-        &config(temporary_root("entry"))?,
-        &provenance,
-        &row,
-        &artifact,
-        true,
-    )?;
+    let entry = export_entry(&provenance, &row, &artifact, true)?;
 
     assert_eq!(entry.current_version, artifact.artifact_id.to_string());
     assert_eq!(entry.profile_object_key, artifact.object_key);
-    assert_eq!(
-        entry.profile_url,
-        Some(format!(
-            "https://lakehouse.example.com/{}",
-            artifact.object_key
-        ))
-    );
     assert_eq!(entry.profile_row_count, 1);
     assert_eq!(entry.profile_checksum_sha256, artifact.checksum_sha256);
     assert_eq!(
@@ -144,23 +117,6 @@ fn export_entries_carry_the_pointer_publish_inputs() -> anyhow::Result<()> {
     // The scanned Gold snapshot, not the `iceberg_snapshot_id` column the projection job wrote.
     assert_eq!(entry.iceberg_snapshot_id, "999990000000000001");
     assert_eq!(entry.published_at_utc, "2026-08-18T00:00:00Z");
-    Ok(())
-}
-
-/// Producing the artifact must not wait on a serving hostname; pointing at it must not proceed
-/// without one. Without a template the entry simply carries no URL.
-#[test]
-fn an_export_without_an_address_template_still_produces_the_artifact() -> anyhow::Result<()> {
-    let provenance = provenance();
-    let row = row();
-    let artifact = profile_document::build(&provenance, &row)?;
-    let mut config = config(temporary_root("no-template"))?;
-    config.profile_url_template = None;
-
-    let entry = export_entry(&config, &provenance, &row, &artifact, true)?;
-
-    assert_eq!(entry.profile_url, None);
-    assert_eq!(entry.profile_object_key, artifact.object_key);
     Ok(())
 }
 

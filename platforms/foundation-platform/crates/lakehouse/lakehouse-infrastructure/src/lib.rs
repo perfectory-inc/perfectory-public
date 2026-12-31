@@ -2,9 +2,6 @@
 
 #![deny(missing_docs)]
 
-mod gold_publication;
-mod postgres_error;
-
 /// When a current table never built may be built.
 pub mod current_first_fill;
 
@@ -21,9 +18,6 @@ pub mod outbound_http_error;
 pub mod snapshot_pin;
 
 pub use current_first_fill::{first_fill_max_history_rows, may_first_fill};
-pub use gold_publication::{
-    PgIndustrialComplexGoldPointerReader, PgLakehousePublicationUnitOfWork,
-};
 pub use iceberg_rest_catalog::{
     data_head, main_snapshot_history, rows_head, same_rows, AllowedTables, AllowedTablesSetting,
     IcebergRegisteredSnapshot, IcebergRestCatalog, IcebergSnapshotManifestList, IcebergSnapshotRef,

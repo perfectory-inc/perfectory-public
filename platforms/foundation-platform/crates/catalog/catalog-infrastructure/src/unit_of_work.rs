@@ -4,33 +4,28 @@ use async_trait::async_trait;
 use catalog_application::ports::{
     CatalogUnitOfWork, PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand,
     RegisterLakehouseTileUnitCommand, StartLakehouseBakeCommand,
-    StartStaticReleaseReaddressCommand, UpsertIndustrialComplexCommand,
-    UpsertIndustrialComplexEffect, UpsertIndustrialComplexOutcome,
+    StartStaticReleaseReaddressCommand,
 };
 use catalog_domain::{
     static_file_asset_id_for_build, static_release_id_for_build, static_release_martin_source_id,
     static_release_pmtiles_object_key, validate_build_promotion, validate_build_result_report,
-    BuildEvidenceDigest, CatalogError, CatalogMutationKind, IndustrialComplex,
-    IndustrialComplexDevelopmentStage, IndustrialComplexLotSalesStatus, IndustrialComplexStatus,
-    RequestFingerprint, RuntimeTileLayer, VectorTileBuildKind, VectorTileBuildOutcome,
-    VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict, VectorTileBuildStatus,
-    VectorTileRuntimeManifest, CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
+    BuildEvidenceDigest, CatalogError, CatalogMutationKind, RequestFingerprint, RuntimeTileLayer,
+    VectorTileBuildKind, VectorTileBuildOutcome, VectorTileBuildPromotionInput,
+    VectorTileBuildPromotionVerdict, VectorTileBuildStatus, VectorTileRuntimeManifest,
+    CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 use chrono::Utc;
 use foundation_shared_kernel::ids::{
-    ComplexId, StaffId, VectorTileBuildJobId, VectorTileReleaseId, VectorTileRuntimeManifestId,
+    StaffId, VectorTileBuildJobId, VectorTileReleaseId, VectorTileRuntimeManifestId,
 };
 use foundation_shared_kernel::vector_tile_manifest::vector_tile_runtime_manifest_object_key;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-use crate::row_map::{
-    is_unique_violation_code, map_sqlx, row_to_complex, u64_to_i64, INDUSTRIAL_COMPLEX_COLUMNS,
-};
+use crate::row_map::{map_sqlx, u64_to_i64};
 use crate::sqlx_repository::load_vector_tile_runtime_manifest_by_id;
 
-mod industrial_complex_upsert;
 mod lakehouse_bake;
 mod lakehouse_unit_birth;
 pub use lakehouse_unit_birth::RELEASE_IS_LAKEHOUSE_MADE_SQL;
@@ -39,7 +34,6 @@ mod readdress;
 mod runtime_manifest;
 mod static_release;
 
-use industrial_complex_upsert::upsert_industrial_complexes_by_official_code;
 use mutation_claim::{
     claim_build_key_tx, claim_manifest_mutation_key_tx, ensure_recorded_artifact_matches,
     validate_build_artifact_identity,
@@ -85,13 +79,6 @@ impl PgCatalogUnitOfWork {
 
 #[async_trait]
 impl CatalogUnitOfWork for PgCatalogUnitOfWork {
-    async fn upsert_complexes_by_official_code(
-        &self,
-        commands: &[UpsertIndustrialComplexCommand],
-    ) -> Result<Vec<UpsertIndustrialComplexOutcome>, CatalogError> {
-        upsert_industrial_complexes_by_official_code(&self.pool, commands).await
-    }
-
     async fn promote_vector_tile_runtime_manifest(
         &self,
         expected_manifest_id: Option<Uuid>,
@@ -300,36 +287,5 @@ impl CatalogUnitOfWork for PgCatalogUnitOfWork {
         .await?;
         tx.commit().await.map_err(map_sqlx)?;
         Ok(manifest)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::industrial_complex_upsert::map_industrial_complex_unique_violation;
-    use super::CatalogError;
-
-    /// Re-registering an archived complex's code derives its id again and hits the key.
-    #[test]
-    fn primary_key_violation_maps_to_conflict() {
-        let error =
-            map_industrial_complex_unique_violation(Some("industrial_complex_pkey"), "IC-001");
-
-        assert!(matches!(
-            error,
-            CatalogError::ComplexOfficialCodeConflict(code) if code == "IC-001"
-        ));
-    }
-
-    #[test]
-    fn active_official_code_unique_violation_maps_to_conflict() {
-        let error = map_industrial_complex_unique_violation(
-            Some("industrial_complex_active_official_code_idx"),
-            "IC-001",
-        );
-
-        assert!(matches!(
-            error,
-            CatalogError::ComplexOfficialCodeConflict(code) if code == "IC-001"
-        ));
     }
 }

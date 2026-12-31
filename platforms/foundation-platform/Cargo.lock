@@ -2849,9 +2849,7 @@ dependencies = [
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "jsonwebtoken 11.1.0",
- "lakehouse-application",
  "lakehouse-domain",
- "lakehouse-infrastructure",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -3100,9 +3098,7 @@ dependencies = [
  "arrow-schema 60.2.0",
  "async-trait",
  "base64 0.22.1",
- "catalog-application",
  "catalog-domain",
- "catalog-infrastructure",
  "chrono",
  "clap",
  "collect",
@@ -4880,7 +4876,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 1.0.69",
- "tokio",
  "uuid",
 ]
 
@@ -4888,7 +4883,6 @@ dependencies = [
 name = "lakehouse-domain"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "serde",
@@ -4901,9 +4895,7 @@ name = "lakehouse-infrastructure"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "chrono",
  "clap",
- "foundation-disposable-database",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "lakehouse-application",
@@ -4912,7 +4904,6 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
- "sqlx",
  "thiserror 1.0.69",
  "tokio",
  "uuid",

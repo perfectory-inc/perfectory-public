@@ -494,14 +494,6 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
             "export-building-register-floor-silver-handoff",
             Command::ExportBuildingRegisterFloorSilverHandoff,
         ),
-        (
-            "load-industrial-complex-canonical",
-            Command::LoadIndustrialComplexCanonical,
-        ),
-        (
-            "publish-industrial-complex-gold-pointer",
-            Command::PublishIndustrialComplexGoldPointer,
-        ),
         ("read-source-delivery", Command::ReadSourceDelivery),
     ];
 
@@ -515,8 +507,7 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The producer of `serving/industrial_complex/profile/{artifact_id}.json`. Its absence is what made
-/// `publish-industrial-complex-gold-pointer` able to point at an object nobody had written.
+/// The producer of `serving/industrial_complex/profile/{artifact_id}.json`.
 #[test]
 fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(

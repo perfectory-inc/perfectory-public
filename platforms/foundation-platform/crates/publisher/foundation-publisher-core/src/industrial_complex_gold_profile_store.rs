@@ -1,10 +1,6 @@
 //! Where industrial-complex Gold profile objects live, for every command that touches them.
 //!
-//! One definition shared by the command that writes the objects
-//! (`export-industrial-complex-gold-profiles`) and the commands that publish pointers at them
-//! (`publish-industrial-complex-gold-pointer{,s}`). The store a pointer is checked against and the
-//! store the export wrote to are then the same store by construction, rather than two enums that
-//! agree until one of them is edited.
+//! `export-industrial-complex-gold-profiles` writes them and holds what is served to them.
 //!
 //! The `r2` driver is the lakehouse connection: profile artifacts live beside the
 //! other Gold artifacts a consumer fetches, under `gold/`. Which bucket a run actually reached is

@@ -50,8 +50,6 @@ mod industrial_complex_address_resolution_build;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_silver_export;
 mod industrial_complex_bronze_raw_jsonl_export;
-mod industrial_complex_canonical_load;
-mod industrial_complex_gold_pointer_publish;
 mod industrial_complex_gold_profile_export;
 mod search_engine;
 mod search_name_index_sync;
@@ -313,10 +311,6 @@ enum Command {
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
     RecordLineageStewardFolds,
-    #[command(name = "load-industrial-complex-canonical")]
-    LoadIndustrialComplexCanonical,
-    #[command(name = "publish-industrial-complex-gold-pointer")]
-    PublishIndustrialComplexGoldPointer,
     #[command(name = "show-parcel-by-pnu-serving-state")]
     ShowParcelByPnuServingState,
     #[command(name = "show-building-by-pnu-serving-state")]
@@ -640,9 +634,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLandIndividualPriceSilverHandoff => {
             Box::pin(land_use_silver_export::run_price())
         }
-        Command::LoadIndustrialComplexCanonical => {
-            Box::pin(industrial_complex_canonical_load::run())
-        }
         Command::RunSilverRefresh => {
             Box::pin(foundation_publisher_silver::remote_lakehouse_job::run_silver_refresh())
         }
@@ -681,9 +672,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }
         Command::RecordLineageStewardFolds => Box::pin(lineage_steward_fold::record()),
-        Command::PublishIndustrialComplexGoldPointer => {
-            Box::pin(industrial_complex_gold_pointer_publish::run())
-        }
         Command::ReadSourceDelivery => Box::pin(source_delivery::run()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),

@@ -9,25 +9,6 @@ pub enum LakehouseError {
     #[error("invalid lakehouse contract: {0}")]
     InvalidContract(String),
 
-    /// The active Gold version differed from the caller expectation.
-    #[error(
-        "industrial-complex gold pointer version mismatch (expected_current_version={expected:?}, current={current:?})"
-    )]
-    IndustrialComplexGoldPointerVersionConflict {
-        /// Active version expected by the caller.
-        expected: Option<String>,
-        /// Active version currently stored.
-        current: Option<String>,
-    },
-
-    /// The canonical industrial complex required by a Lakehouse operation was not found.
-    #[error("industrial complex not found (id={0})")]
-    IndustrialComplexNotFound(String),
-
-    /// A Lakehouse publication attempted to reuse an existing object key.
-    #[error("file asset object key already exists ({0})")]
-    ObjectKeyConflict(String),
-
     /// Persistence failed behind the Lakehouse boundary.
     #[error("lakehouse persistence error: {0}")]
     Persistence(String),

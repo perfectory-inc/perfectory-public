@@ -9,15 +9,6 @@
 /// Use case for saving an administrator's polygon edit before the next bake.
 pub mod append_map_edit;
 
-/// Query shape and bounds for the paged industrial-complex search.
-pub mod complex_search;
-
-/// Shared industrial-complex input validation helpers.
-mod industrial_complex_input;
-
-/// Use case for writing source-side industrial-complex rows into Catalog.
-pub mod upsert_industrial_complex_catalog_rows;
-
 /// Outbound ports implemented by Catalog infrastructure.
 pub mod ports;
 
@@ -36,16 +27,8 @@ pub mod vector_tile_build_lifecycle;
 pub use append_map_edit::{
     AppendMapEdit, AppendMapEditError, AppendMapEditInput, RuntimeManifestReleases,
 };
-pub use complex_search::{
-    ComplexSearchPaging, ComplexSearchQuery, ComplexSearchQueryError, ComplexSearchResult,
-    ComplexSearchSort, ComplexSearchText, SidoCodeFilter,
-};
 pub use promote_tile_layer_static::PromoteTileLayerStatic;
 pub use record_operator_action::{
     RecordOperatorAction, RecordOperatorActionError, RecordOperatorActionInput,
-};
-pub use upsert_industrial_complex_catalog_rows::{
-    IndustrialComplexCatalogRow, UpsertIndustrialComplexCatalogRows,
-    UpsertIndustrialComplexCatalogRowsInput, UpsertIndustrialComplexCatalogRowsReport,
 };
 pub use vector_tile_build_lifecycle::VectorTileBuildLifecycle;
