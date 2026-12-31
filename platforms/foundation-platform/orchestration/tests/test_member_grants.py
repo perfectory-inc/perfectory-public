@@ -81,7 +81,6 @@ IMPORT_ROLE = "foundation_member_import"
 IMPORT_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_member_import",
     "GRANT SELECT ON TABLE member.contact TO foundation_member_import",
-    "GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import",
     "GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, "
     "member.identity_verification, member.identity_record, member.gongzzang_import TO foundation_member_import",
     "GRANT SELECT, UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_import",
