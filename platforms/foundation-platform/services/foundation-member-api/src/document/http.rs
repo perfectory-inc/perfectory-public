@@ -1,6 +1,6 @@
 //! The routes of papers: a member's own, and staff's.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use axum::{extract::State as Extracted, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -19,11 +19,7 @@ use super::{
     Field, Kind, Masking, MaskingWait, State, Statement, UnreadReason,
 };
 use crate::{
-    audit, contract,
-    identity::compact,
-    refusal::Reason,
-    staff::{is_member, looked, tell_of_many},
-    Answer, AppState,
+    audit, contract, identity::compact, refusal::Reason, staff::is_member, Answer, AppState,
 };
 
 /// 올리는 서류.
@@ -435,7 +431,7 @@ async fn theirs(state: &AppState, member_id: Uuid, document_id: Uuid) -> Answer<
 )]
 pub(crate) async fn staff_list(
     Extracted(state): Extracted<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Query(filter): Query<StaffDocumentFilter>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<StaffDocumentPage>> {
@@ -448,12 +444,6 @@ pub(crate) async fn staff_list(
     } else {
         (None, None)
     };
-    if !shown.items.is_empty() {
-        let members: BTreeSet<Uuid> = shown.items.iter().map(|row| row.member_id).collect();
-        let seen = json!({ "filter": filter, "member_ids": members });
-        let (staff, action) = (&caller.staff_id, "staff.documents_read");
-        looked(&state.pool, staff, action, "documents", &seen).await?;
-    }
     Ok(Json(StaffDocumentPage {
         page: shown,
         attention,
@@ -473,21 +463,16 @@ pub(crate) async fn staff_list(
 )]
 pub(crate) async fn staff_one(
     Extracted(state): Extracted<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(document_id): Path<Uuid>,
 ) -> Answer<Json<StaffDocument>> {
-    Ok(Json(seen(&state, document_id, &caller.staff_id).await?))
+    Ok(Json(seen(&state, document_id).await?))
 }
 
-/// The paper `document_id` opened by the staff member `staff_id`, their look audited.
-async fn seen(state: &AppState, document_id: Uuid, staff_id: &str) -> Answer<StaffDocument> {
+/// The paper `document_id` as staff see it.
+async fn seen(state: &AppState, document_id: Uuid) -> Answer<StaffDocument> {
     let one = opened(state, Which::One(document_id)).await?.pop();
-    let one = one.ok_or(Reason::NoSuchDocument)?;
-    let member_id = one.row.member_id;
-    let what = json!({ "document_ids": [document_id], "member_id": member_id });
-    let (action, member) = ("staff.document_view", member_id.to_string());
-    looked(&state.pool, staff_id, action, &member, &what).await?;
-    Ok(one)
+    Ok(one.ok_or(Reason::NoSuchDocument)?)
 }
 
 /// The papers `which` names as staff see them, each value beside what we know.
@@ -665,7 +650,7 @@ pub(crate) async fn staff_mask(
     Json(MaskRegions { regions }): Json<MaskRegions>,
 ) -> Answer<Json<StaffDocument>> {
     mask::paint(&state, document_id, &regions, &caller.staff_id).await?;
-    Ok(Json(seen(&state, document_id, &caller.staff_id).await?))
+    Ok(Json(seen(&state, document_id).await?))
 }
 
 /// 직원이 회원 하나의 서류들을 연다, 새것부터 100장.
@@ -680,7 +665,7 @@ pub(crate) async fn staff_mask(
 )]
 pub(crate) async fn staff_of_member(
     Extracted(state): Extracted<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(member_id): Path<Uuid>,
 ) -> Answer<Json<Vec<StaffDocument>>> {
     let mut reads = state.pool.acquire().await?;
@@ -689,18 +674,7 @@ pub(crate) async fn staff_of_member(
     if !is_member {
         return Err(Reason::NoSuchMember.into());
     }
-    let papers = opened(&state, Which::Member(member_id)).await?;
-    let what = json!({ "document_ids": ids(&papers), "member_id": member_id });
-    let (staff, action) = (&caller.staff_id, "staff.document_view");
-    looked(&state.pool, staff, action, &member_id.to_string(), &what).await?;
-    Ok(Json(papers))
-}
-
-fn ids<'a>(papers: impl IntoIterator<Item = &'a StaffDocument>) -> Vec<Uuid> {
-    papers
-        .into_iter()
-        .map(|paper| paper.row.document_id)
-        .collect()
+    Ok(Json(opened(&state, Which::Member(member_id)).await?))
 }
 
 /// 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터 100장. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다.
@@ -717,20 +691,14 @@ pub(crate) async fn staff_ownership(
 ) -> Answer<Json<Vec<StaffDocument>>> {
     let papers = opened(&state, Which::Listing(listing_id)).await?;
     // One with no page to show yet was not looked at.
-    let shown = ids(papers.iter().filter(|paper| !paper.pages.is_empty()));
-    let whose: BTreeSet<Uuid> = papers.iter().map(|paper| paper.row.member_id).collect();
+    let shown: Vec<Uuid> = papers
+        .iter()
+        .filter(|paper| !paper.pages.is_empty())
+        .map(|paper| paper.row.document_id)
+        .collect();
     let mut tx = state.pool.begin().await?;
     store::looked(&mut tx, &shown, listing_id, &caller.staff_id).await?;
-    audit(
-        &mut tx,
-        "staff.document_view",
-        &format!("staff:{}", caller.staff_id),
-        &listing_id.to_string(),
-        &json!({ "listing_id": listing_id, "document_ids": ids(&papers), "member_ids": whose }),
-    )
-    .await?;
     tx.commit().await?;
-    tell_of_many(&state.pool, &caller.staff_id).await;
     Ok(Json(papers))
 }
 

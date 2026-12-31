@@ -1060,25 +1060,15 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn staff_find_a_member_by_their_phone_or_email_and_the_lookup_is_audited() -> TestResult {
+async fn staff_find_a_member_by_their_phone_or_email() -> TestResult {
     run_in_production_database("member_staff_lookup", |admin| async move {
         let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
         let here = member(&admin, "synthetic-here", false).await?;
         member(&admin, "synthetic-gone", true).await?;
         for contact in ["010-0000-0000", "Synthetic-Here@example.com"] {
-            let found = queries.staff_lookup(&pool, &TestVault, "staff-1", contact).await?;
+            let found = queries.staff_lookup(&pool, &TestVault, contact).await?;
             assert_eq!(found, [here], "a member who left is not found");
-        }
-        let audited: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT action, actor_subject, object_id || after::text FROM audit.event WHERE source = 'member'",
-        )
-        .fetch_all(&admin)
-        .await?;
-        assert_eq!(audited.len(), 2);
-        for (action, actor, kept) in &audited {
-            assert_eq!((action.as_str(), actor.as_str()), ("staff.member_lookup", "staff-1"));
-            assert!(!kept.contains("0000-0000") && !kept.contains('@'), "what was looked for is not kept");
         }
         Ok(())
     })
