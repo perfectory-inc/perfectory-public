@@ -662,12 +662,15 @@ async fn only_a_claim_that_may_be_at_a_roster_office_of_that_name_waits_for_its_
             .await
         };
         assert_eq!(states().await?, ["joined1", "checking0", "checking0", "checking0", "checking0"]);
+        assert_eq!(decider.for_the_lane.lock().map(|known| known.len()).ok(), Some(4));
         // The lane places them all: the one decided is not decided again.
         for claim in &claims {
             placed(&rig.admin, claim, Some("a-place")).await?;
         }
         assert_eq!((decider.pass().await?, decider.pass().await?), (4, 0));
         assert_eq!(states().await?, ["joined1", "joined1", "joined1", "joined1", "joined1"]);
+        // None of them is remembered once it waits no more.
+        assert_eq!(decider.for_the_lane.lock().map(|known| known.len()).ok(), Some(0));
         Ok(())
     })
     .await

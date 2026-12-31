@@ -876,7 +876,8 @@ async fn erase_rows(
     Ok(deleted)
 }
 
-/// Ends each kept kind past its days in `keep` ([`EXPIRIES`]) and the papers nobody needs, whoever left.
+/// Ends each kept kind past its days in `keep` ([`EXPIRIES`]), the papers nobody needs and the notifications no one is
+/// shown, whoever left.
 ///
 /// # Errors
 /// `keep` is not exactly [`EXPIRIES`]' kinds, the store refuses a read or a write, or a paper is not deleted.
@@ -924,6 +925,10 @@ pub async fn end_past(
         .execute(pool)
         .await
         .context("deleting the counts of wrong passwords")?;
+    sqlx::query(crate::inbox::PAST)
+        .execute(pool)
+        .await
+        .context("deleting the notifications of over a year ago")?;
     Ok(())
 }
 
