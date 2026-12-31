@@ -8,6 +8,7 @@ import {
   LISTING_POINT_TOUCH_LAYER_ID,
   LISTING_PRESS_LAYER_IDS,
 } from "@/lib/map/listing-points";
+import { toWorld, worldAt } from "@/lib/map/mercator";
 
 /** What a price on the map is of, from afar to near. */
 export const DEAL_LEVELS = ["sigungu", "legal_dong", "parcel"] as const;
@@ -169,10 +170,10 @@ function inSight(map: Bridge, beyond: number) {
 const BEYOND = 0.2;
 
 /** A place in pixels of the whole world at `zoom`. */
-const pixelAt = (zoom: number, [lon, lat]: DealSpot["at"]) => {
-  const world = 512 * 2 ** zoom;
-  const down = 0.5 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI / 2;
-  return [((lon + 180) / 360) * world, down * world] as const;
+const pixelAt = (zoom: number, at: DealSpot["at"]) => {
+  const world = worldAt(zoom);
+  const [right, down] = toWorld(at);
+  return [right * world, down * world] as const;
 };
 type Square = readonly [left: number, top: number, right: number, bottom: number];
 /** The room of the map no price is seen in. */
@@ -430,13 +431,10 @@ export function dealAt(mb: MapboxGLLike, point: unknown): PressedDeal | undefine
 const WORLD = 2 ** PARCEL_ZOOM;
 /** The squares (`x/y` of a web map's zoom 14) the box holds a part of. */
 export function squaresIn(west: number, south: number, east: number, north: number): string[] {
-  const across = (lon: number) => Math.floor(((lon + 180) / 360) * WORLD);
-  const down = (lat: number) => {
-    const angle = (lat * Math.PI) / 180;
-    return Math.floor(((1 - Math.asinh(Math.tan(angle)) / Math.PI) / 2) * WORLD);
-  };
-  const [left, right, top, bottom] = [across(west), across(east), down(north), down(south)];
+  const [left, top] = toWorld([west, north]);
+  const [right, bottom] = toWorld([east, south]);
   const squares: string[] = [];
-  for (let x = left; x <= right; x++) for (let y = top; y <= bottom; y++) squares.push(`${x}/${y}`);
+  for (let x = Math.floor(left * WORLD); x <= right * WORLD; x++)
+    for (let y = Math.floor(top * WORLD); y <= bottom * WORLD; y++) squares.push(`${x}/${y}`);
   return squares;
 }

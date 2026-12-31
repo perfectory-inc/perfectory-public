@@ -7,10 +7,11 @@ import { reportFault } from "@/lib/faults";
 import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
 import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
 import { changeFind } from "@/lib/listings/use-find";
-import { bringToSight, fitToSight, inSight } from "@/lib/map/bring-to-sight";
+import { bringToSight, fitToSight } from "@/lib/map/bring-to-sight";
 import { PARCEL_ZOOM } from "@/lib/map/deal-prices";
 import { dotsOf } from "@/lib/map/dots-of";
 import { foundationVectorUnitLayerIds, markOpened } from "@/lib/map/foundation-vector-fill-layers";
+import { type Box, boxOf, inSight, textOf } from "@/lib/map/in-sight";
 import { LETTER_FONT } from "@/lib/map/lettering";
 import { type TagWords, tagLetters } from "@/lib/map/listing-images";
 import {
@@ -31,10 +32,7 @@ import { useOpenedParcel, useOpenedRegion, usePressInSight } from "@/lib/map/use
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { landOf } from "@/lib/panel/codec";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import { FOCUS_ZOOM, useMapStore } from "@/stores/map";
-
-/** Where a first visit starts: the capital region, whole. */
-const START: Spot = { lat: 37.5665, lon: 126.978, zoom: 8 }; // public-repository-safety: reviewed-runtime-coordinate
+import { FOCUS_ZOOM, startOf, useMapStore } from "@/stores/map";
 
 /** The map once it is drawn: the program's own, and the drawing under it that holds our layers. */
 export interface DrawnMap {
@@ -54,24 +52,6 @@ interface Wanted {
   /** Makes a new map in place of this one, which can draw no longer. */
   readonly again: () => void;
 }
-
-type Box = readonly [west: number, south: number, east: number, north: number];
-
-/** The box of the map no panel covers. */
-function boxOf(map: naver.maps.Map, container: HTMLElement): Box {
-  const { left, width, height } = inSight(container);
-  const projection = map.getProjection();
-  // A map drawn with pictures keeps its offsets from where a drag began: count from the corner it shows now.
-  const shown = map.getBounds() as naver.maps.LatLngBounds;
-  const corner = projection.fromCoordToOffset(new naver.maps.LatLng(shown.north(), shown.west()));
-  const at = (x: number, y: number) =>
-    projection.fromOffsetToCoord(new naver.maps.Point(corner.x + x, corner.y + y));
-  const [low, high] = [at(left, height), at(left + width, 0)];
-  return [low.x, low.y, high.x, high.y];
-}
-
-/** Four digits, some ten metres: a map a hair away asks the same question. */
-const textOf = (box: Box) => box.map((edge) => edge.toFixed(4)).join(",");
 
 /** Whether `box` still holds the middle of `now`. */
 const holds = (box: Box | null, now: Box) => {
@@ -93,29 +73,33 @@ export function followMap(
   start: Spot,
   addressed: RefObject<boolean>,
 ) {
-  let box: Box | null = null;
-  let stood = "";
+  /** Where a map stands, and in how large a place. */
+  const standing = ({ lat, lon, zoom }: Spot) =>
+    [lat, lon, zoom, container.clientWidth, container.clientHeight].join();
+  const first = boxOf(start, container);
+  // The list asks for where the map starts without waiting for it. A panel opened since covers more of its left alone.
+  const [, ...edges] = textOf(first).split(",");
+  const asked = useMapStore.getState().box?.endsWith(edges.join());
+  let box = asked ? first : null;
+  let stood = asked ? standing(start) : "";
   const settled = () => {
     const center = map.getCenter() as naver.maps.LatLng;
-    const { clientWidth, clientHeight } = container;
-    const stands = [center.y, center.x, map.getZoom(), clientWidth, clientHeight].join();
+    const spot = { lat: center.y, lon: center.x, zoom: map.getZoom() };
     // It may say so again where it stood: the one move of ours is not forgotten for that, nor taken for the visitor's.
-    if (stands !== stood) {
-      stood = stands;
-      const now = boxOf(map, container);
+    if (standing(spot) !== stood) {
+      stood = standing(spot);
+      const now = boxOf(spot, container);
       if (!quiet.current || !holds(box, now)) {
         box = now;
         useMapStore.setState({ box: textOf(now) });
       }
       quiet.current = false;
     }
-    const spot = { lat: center.y, lon: center.x, zoom: map.getZoom() };
     const before = useMapStore.getState();
     if (spot.zoom === start.zoom && near(spot, start) && !before.spot) return;
     useMapStore.setState({ spot });
     if (addressed.current && !(before.me && near(spot, before.me))) changeFind({ spot });
   };
-  // Not before the map first rests: until its drawing arrives it measures twice as wide and as high as it will show.
   const listener = naver.maps.Event.addListener(map, "idle", settled);
   // Naver empties `naver.maps` when it refuses the site.
   return () => naver.maps?.Event.removeListener(listener);
@@ -305,7 +289,7 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked, agai
       // What is written on the map is drawn once and kept: not in another font while the page's is on its way.
       await letters.catch(() => []);
       if (cancelled) return;
-      const start = now.current.start ?? useMapStore.getState().spot ?? START;
+      const start = startOf(now.current.start);
       const map = new program.maps.Map(box, {
         center: new program.maps.LatLng(start.lat, start.lon),
         zoom: start.zoom,

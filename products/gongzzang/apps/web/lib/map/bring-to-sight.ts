@@ -1,30 +1,6 @@
 import type { Cover } from "@/lib/map/deal-prices";
+import { inSight } from "@/lib/map/in-sight";
 import { moveToSee } from "@/lib/map/listing-points";
-
-/** The part of the map no panel covers, in pixels from its top left. */
-export interface InSight {
-  readonly left: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-/**
- * On a wide screen the panels stand on the map's left; on a phone a sheet leaves its lowest place (`.board__low`), and
- * one panel is the whole screen, which covers nothing the map can move from.
- */
-export function inSight(container: HTMLElement): InSight {
-  const box = container.getBoundingClientRect();
-  const board = container.closest(".board");
-  const slots = [...(board?.querySelectorAll(".board__slot") ?? [])];
-  const covered = Math.max(
-    0,
-    ...slots.map((slot) => slot.getBoundingClientRect().right - box.left),
-  );
-  const left = covered < box.width ? covered : 0;
-  const low = [...(board?.querySelectorAll(".board__low") ?? [])];
-  const under = Math.max(0, ...low.map((sheet) => sheet.getBoundingClientRect().height));
-  return { left, width: box.width - left, height: box.height - under };
-}
 
 /** What stands over the map beside its panels: the phone's search, and the buttons and the chips on the ground. */
 const OVER_THE_MAP = ".shell__search, .ground__chip-row > *, .ground__on > *, .ground__tools > *";
