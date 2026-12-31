@@ -153,8 +153,8 @@ impl Settings {
         })
     }
 
-    /// The settings of a lane at this catalog.
-    fn lanes(&self) -> anyhow::Result<CatalogSettings> {
+    /// The settings of a lane at this catalog; `is_set` says which names the environment holds.
+    fn lanes(&self, is_set: impl Fn(&str) -> bool) -> anyhow::Result<CatalogSettings> {
         CatalogSettings::checked(
             LakehouseCatalogConfig {
                 provider: if self.client.is_some() {
@@ -167,14 +167,14 @@ impl Settings {
                 catalog_token: None,
             },
             self.client.clone(),
-            |name| !matches!(settings::one(name), Ok(None)),
+            is_set,
         )
     }
 
     async fn open(&self) -> anyhow::Result<Arc<dyn Catalog>> {
         match &self.client {
             Some(client) => lakehouse_rest_catalog::open(self.vended(client)).await,
-            None => Ok(self.lanes()?.open(&[]).await?.0),
+            None => Ok(self.lanes(is_set)?.open(&[]).await?.0),
         }
     }
 
@@ -203,6 +203,11 @@ impl Settings {
     }
 }
 
+/// Whether the environment holds a name, an unreadable one included.
+fn is_set(name: &str) -> bool {
+    !matches!(settings::one(name), Ok(None))
+}
+
 /// The checks of one run; a failed one fails the command at the end.
 #[derive(Default)]
 struct Checks {
@@ -229,7 +234,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let held: Vec<&str> = STATIC_KEYS
         .iter()
         .copied()
-        .filter(|name| !matches!(settings::one(name), Ok(None)))
+        .filter(|name| is_set(name))
         .collect();
     ensure!(
         held.is_empty(),
@@ -276,7 +281,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
     // The lanes' own client: its refs and prefix carry the catalog session's
     // authorization, never a token of this check's.
-    let rest = settings.lanes()?.rest_catalog().await?;
+    let rest = settings.lanes(is_set)?.rest_catalog().await?;
 
     let tagged = rest.create_tag(contract_table(&table)?, TAG, first).await;
     checks.record(
@@ -686,7 +691,7 @@ mod tests {
             table: SMOKE.table_name.as_str().to_owned(),
         };
         assert!(matches!(
-            settings.lanes()?.access(),
+            settings.lanes(|_| false)?.access(),
             CatalogAccess::Role {
                 region: "xx-fixture-1"
             }

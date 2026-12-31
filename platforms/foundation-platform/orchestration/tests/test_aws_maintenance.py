@@ -73,7 +73,8 @@ class TheContractIsTheOneSource(unittest.TestCase):
         steps = CONTRACT["aws"]["steps"]
         self.assertEqual([step for step in steps if step in CONTRACT["order"]], CONTRACT["order"])
         self.assertLess(steps.index("month_end_tag"), steps.index("snapshot_expiry"), "the tag is made before expiry")
-        self.assertEqual(set(steps), set(spark_program().STEPS))
+        # The tables' move asks for the one more (table_move.py), and takes it away.
+        self.assertEqual({*steps, "reshape"}, set(spark_program().STEPS))
 
     def test_the_image_is_the_pinned_stock_spark_with_the_contracts_iceberg_and_pipes_only(self):
         dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.maintenance").read_text(encoding="utf-8")
@@ -157,6 +158,44 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         self.assertFalse([key for key in settings if re.search(r"(?i)access-key|secret-access|s3\.endpoint", key)])
         with self.assertRaises(RuntimeError):
             spark_program().catalog_settings({"CLIENT_ID": "client"})
+
+    def test_at_glue_spark_reads_each_table_from_its_own_file_as_its_tasks_role(self):
+        # A REST catalog takes Glue's answer for the table, which lacks what Glue's own entry does.
+        settings = spark_program().catalog_settings({}, glue="xx-1")
+        self.assertEqual((settings["spark.sql.catalog.lk.type"], settings["spark.sql.catalog.lk.client.region"]), ("glue", "xx-1"))
+        self.assertFalse([key for key in settings if re.search(r"(?i)credential|token|access-key|uri", key) and "redaction" not in key])
+        at_the_old = spark_program().catalog_settings(ENVIRONMENT)
+        self.assertEqual({key: value for key, value in settings.items() if ".lk." not in key},
+                         {key: value for key, value in at_the_old.items() if ".lk." not in key})
+
+    def test_the_reshape_drops_the_named_columns_writes_every_file_again_and_counts_the_rest_twice(self):
+        job, plan = spark_program(), {**maintenance.plan(TABLES, CONTRACT), "drops": ["raw_columns"]}
+        for sums, columns, dropped in (([("3", "7"), ("3", "7")], ["pnu", "raw_columns", "area"], ["raw_columns"]),
+                                       ([("3", "7"), ("3", "7")], ["pnu", "area"], []),
+                                       ([("3", "7"), ("3", "8")], ["pnu", "raw_columns", "area"], None)):
+            session = Session({"CALL lk.system.rewrite_data_files": [{"rewritten_data_files_count": 2}]})
+            answered, sums = session.sql, iter(sums)
+            session.table = lambda name, columns=columns: types.SimpleNamespace(columns=columns)
+
+            def sql(text, session=session, answered=answered, sums=sums):
+                if text.startswith("SELECT count(*)"):
+                    held, hashed = next(sums)
+                    session.answers["SELECT count(*)"] = [{"held": held, "hashed": hashed}]
+                return answered(text)
+
+            session.sql = sql
+            if dropped is None:
+                with self.assertRaisesRegex(RuntimeError, "raw_columns"):
+                    job.reshape(session, TABLES[0], plan, None)
+                continue
+            self.assertEqual(job.reshape(session, TABLES[0], plan, None),
+                             [{"dropped": dropped, "held": "3", "hashed": "7"}, {"rewritten_data_files_count": 2}])
+            count = f"FROM lk.{TABLES[0]}"
+            self.assertEqual([text.split("(")[0] for text in session.statements],
+                             ["SELECT count", *[f"ALTER TABLE lk.{TABLES[0]} DROP COLUMN `raw_columns`" for _ in dropped],
+                              "CALL lk.system.rewrite_data_files", "SELECT count"])
+            self.assertTrue(session.statements[0].endswith(count) and "xxhash64(`pnu`, `area`)" in session.statements[0])
+            self.assertIn("'rewrite-all', 'true'", session.statements[-2])
 
     def test_each_table_gets_the_upstream_procedures_in_order_and_is_reported(self):
         session = Session({"SELECT snapshot_id FROM": [{"snapshot_id": 99}], "SHOW TBLPROPERTIES": self.held()})

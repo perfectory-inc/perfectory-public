@@ -108,7 +108,7 @@ from foundation_dagster import event_log_cleanup  # noqa: E402
 from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
-from foundation_dagster import by_pnu_rollback, contract_check, refetch, rehearsal_lane  # noqa: E402
+from foundation_dagster import by_pnu_rollback, contract_check, refetch, rehearsal_lane, table_move  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
 from foundation_dagster import source_delivery  # noqa: E402
@@ -1744,7 +1744,7 @@ def definitions():
     # The console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs, platform, collect_lane.in_one_run(platform, lanes, job_list)))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
-                             jobs=[*jobs, contract_check.contract_check_job(platform, latest_evaluations),
+                             jobs=[*jobs, contract_check.contract_check_job(platform, latest_evaluations), *table_move.jobs(platform),
                                    *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
                                    *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher,
                                                          lambda job_id: AssetCheckKey(asset_key(job_id), READY))])

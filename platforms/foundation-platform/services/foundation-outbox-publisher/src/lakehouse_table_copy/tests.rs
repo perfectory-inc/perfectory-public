@@ -40,8 +40,8 @@ async fn a_copy_is_the_table_and_sends_only_what_the_new_place_lacks() -> anyhow
 
     let empty = copy().await?;
     assert_eq!(
-        (empty.files, empty.copied_files, empty.snapshot_id),
-        (1, 1, None),
+        (empty.files, empty.copied_files),
+        (1, 1),
         "a table without a row is its metadata file"
     );
 
@@ -57,13 +57,10 @@ async fn a_copy_is_the_table_and_sends_only_what_the_new_place_lacks() -> anyhow
             "{path}"
         );
     }
+    assert_eq!(first.files, held.len());
     assert_eq!(
-        (first.files, first.rows, first.snapshot_id),
-        (held.len(), Some(6), old.metadata().current_snapshot_id())
-    );
-    assert_eq!(
-        first.refs["main"]["snapshot-id"],
-        serde_json::json!(first.snapshot_id)
+        TableMetadata::read_from(&new, &first.metadata_location).await?,
+        *old.metadata()
     );
     assert!(first.differs.is_empty(), "{:?}", first.differs);
 
@@ -75,7 +72,7 @@ async fn a_copy_is_the_table_and_sends_only_what_the_new_place_lacks() -> anyhow
     let written = files_of(&old).await?.difference(&held).count();
     let later = copy().await?;
     assert_eq!(usize::try_from(later.copied_files)?, written);
-    assert_eq!(later.rows, Some(9));
+    assert_ne!(later.metadata_location, first.metadata_location);
     Ok(())
 }
 

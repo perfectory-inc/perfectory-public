@@ -858,13 +858,14 @@
     "principal": "maintenance",
     "role": "maintenance-run",
     "spark_execution_role": "maintenance-spark-execution",
+    "spark_role": "maintenance-spark",
     "spark_family": "perfectory-platform-maintenance-spark",
     "spark_container": "spark",
     "size": {"cpu": 256, "memory": 512},
     "beat": {"every": "day"},
     "check": {"table": "silver.legal_dong_code_current", "size": "small", "task": {"cpu": 2048, "memory": 8192}},
     "check_reason": "One small table's maintenance started by hand (checks.launch.jobs lakehouse_maintenance), while the sensor that starts them all is stopped. `size` and `task`, the Spark task's own (lakehouse-maintenance.contract.json aws.run), price the run.",
-    "reason": "Iceberg's own maintenance of the Lakekeeper catalog's tables. Its assets are the AWS code location's (orchestration/foundation_dagster/maintenance.py); a run is the location's own small task (`size`), with the role <tags.project>-<role> under ecs.run_role_path, and it starts one ECS task of the task definition `spark_family` through Dagster Pipes (dagster_aws.pipes.PipesECSClient): the stock Spark image with Iceberg's runtime (orchestration/deploy/Dockerfile.maintenance, the release's `maintenance_image`). That task's execution role, <tags.project>-<spark_execution_role>, is the one reader of the catalog client slot of the principal `principal` (infra/aws-lakekeeper identity.tf), which holds `write` on every declared table (the reconciler grants it as it grants a lane), and it injects the client into the container. No code server of its own: a second always-on location cost about 12 USD a month for a job of minutes a day (owner, 2026-12-02). What it does and when is contracts/lakehouse/lakehouse-maintenance.contract.json `aws`."
+    "reason": "Iceberg's own maintenance of the Lakekeeper catalog's tables. Its assets are the AWS code location's (orchestration/foundation_dagster/maintenance.py); a run is the location's own small task (`size`), with the role <tags.project>-<role> under ecs.run_role_path, and it starts one ECS task of the task definition `spark_family` through Dagster Pipes (dagster_aws.pipes.PipesECSClient): the stock Spark image with Iceberg's runtime (orchestration/deploy/Dockerfile.maintenance, the release's `maintenance_image`). That task's execution role, <tags.project>-<spark_execution_role>, is the one reader of the catalog client slot of the principal `principal` (infra/aws-lakekeeper identity.tf), which holds `write` on every declared table (the reconciler grants it as it grants a lane), and it injects the client into the container. At AWS Glue's catalog the task is known by its own role, <tags.project>-<spark_role>, and before the maintenance of a table there is turned on its plan names the Region (`glue`), so that Spark reads the table from the metadata file its entry names and not from Glue's answer. No code server of its own: a second always-on location cost about 12 USD a month for a job of minutes a day (owner, 2026-12-02). What it does and when is contracts/lakehouse/lakehouse-maintenance.contract.json `aws`."
   },
   "matching": {
     "principal": "matching",
@@ -890,6 +891,27 @@
     "role": "contract-check",
     "size": "xlarge",
     "reason": "The data contract checks of named tables as they stand, by hand (orchestration/foundation_dagster/contract_check.py): a lane's contract step judges only what its run changed, so rows a run published unjudged stay so until they change. Its role, under the run path, reads the client of checks.catalog_principal alone, which writes nothing; size is a collect size class, the one the largest table's own lane runs in."
+  },
+  "lakehouse": {
+    "glue_lanes": ["silver_refresh_building_permit_annex_parking"],
+    "reason": "The lanes whose tables are at AWS Glue's catalog, which knows a run by its task's role alone (orchestration/foundation_dagster/collect_lane.py catalog_client, infra/aws/collect.tf). Every other lane's are at the Lakekeeper catalog until the tables move; the one here shows what a lane does there first: only the permits' versions read what it writes, and they are not built until the tables have moved."
+  },
+  "table_move": {
+    "role": "table-move",
+    "size": "xlarge",
+    "task": {"cpu": 2048, "memory": 8192},
+    "stays": [
+      "gold.building_profile", "gold.building_profile__current", "gold.lineage_review_queue", "gold.lineage_review_queue__current",
+      "gold.number_without_place", "gold.parcel_building_permit", "gold.parcel_building_permit__current", "gold.parcel_court_auction",
+      "gold.parcel_court_auction__current", "gold.parcel_demolition", "gold.parcel_demolition__current", "gold.parcel_energy_use",
+      "gold.parcel_energy_use__current", "gold.parcel_factory", "gold.parcel_factory__current", "gold.parcel_ownership",
+      "gold.parcel_ownership__current", "gold.parcel_profile", "gold.parcel_profile__current", "gold.parcel_public_auction",
+      "gold.parcel_public_auction__current", "gold.parcel_register_master", "gold.parcel_register_master__current", "gold.parcel_sub_parcel",
+      "gold.parcel_sub_parcel__current", "gold.unit_official_price", "gold.unit_official_price__current", "silver.building_register_exclusive_unit",
+      "silver.building_register_exclusive_unit__current", "silver.unit_official_price", "silver.unit_official_price__current"
+    ],
+    "drops": ["raw_columns"],
+    "reason": "The tables' one move to AWS Glue's catalog, by hand (orchestration/foundation_dagster/table_move.py), gone with this block once the lanes are switched. `stays` names what is not copied: the tables a land's documents are no longer made from, and those nothing reads. `drops` names the columns its reshape takes out of whatever table holds them: raw_columns repeats a building-hub line whose fields are the table's other columns, and the file it came from is in Bronze. Its role, under the run path, reads the client of checks.catalog_principal, which writes nothing, and writes the tables at AWS Glue (infra/aws/table-move.tf). size is a collect size class; task is the Spark task of the reshape, the maintenance's (lakehouse-maintenance.contract.json aws.run), which prices a run."
   },
   "staff": {
     "service": {"name": "perfectory-platform-staff", "size": {"cpu": 256, "memory": 512}, "api_port": 8080, "console_port": 3120, "log_prefix": "staff", "log_group": "/perfectory-platform/staff"},
@@ -3679,6 +3701,8 @@
       "jobs": {
         "contract_check": {"scope": "whole", "block": "contract_check", "max_cost_usd": 0.1, "per_day": {"succeeded": 8, "failed": 5},
           "approved": "coordinator 2026-12-27: named tables judged by their data contracts as they stand, writing no row; first the four Gold tables published without their checks between 2026-12-18 and 12-24, before the national run. Coordinator 2026-12-29: eight runs a day while the tables built by place are held to those read today and the auction documents are counted, and five failed ones, once and three a day again with the commit that deletes that comparison"},
+        "table_move": {"scope": "whole", "jobs": ["job", "reshape"], "block": "table_move", "max_cost_usd": 0.1, "per_day": {"succeeded": 8, "failed": 5},
+          "approved": "coordinator 2026-12-31: one small table with those its lane reads, end to end before every table moves (thread 4): copied, registered at AWS Glue, and a trial entry of it written again without a column; at most 0.10 USD a run, about 0.02 in all"},
         "source_delivery": {"scope": "whole", "block": "source_delivery", "max_cost_usd": 0.05,
           "approved": "coordinator 2026-12-26: one run after its deployment, while automation is paused, shows that sources_delivered is judged in production"},
         "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
@@ -3736,6 +3760,7 @@
         "registered_factory": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16, 11 times); the file loads lost their fixed row floors since" },
         "silver_refresh_hub_lane_family": { "scope": "whole", "tables": ["silver.building_register_closed_main", "silver.building_register_sewage_facility"], "max_cost_usd": 0.35, "approved": "coordinator 2026-12-27: the family's two new tables alone, before the national run (thread 9), so a file they cannot read does not hold the other twenty-two that night; their rows and closure kinds are counted against the provider's files before a document is built; about 0.17 USD" },
         "silver_refresh_building_register_sub_parcel": { "scope": "whole", "max_cost_usd": 0.06, "approved": "coordinator 2026-12-23: the first build of a current table past the rows ranked at once (7.4 million, thread 4), before January fills 116 of them: its time, peak memory and disk; at most 0.10 USD with what it sends to R2 (at most 0.27 GB, 0.034 USD), once, after the national search run" },
+        "silver_refresh_building_permit_annex_parking": { "scope": "whole", "max_cost_usd": 0.08, "per_day": { "succeeded": 3 }, "approved": "coordinator 2026-12-31: the lane whose tables are at AWS Glue first (contract lakehouse.glue_lanes, thread 4), twice: the rows of its new code, then the same edition again, which must add none; about 0.04 USD the first" },
         "silver_refresh_building_energy_monthly_gas": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-29 (a small whole lane, coordinator 2026-12-18): the first build of its current table, which the energy documents of 세종 and 인천 read (thread 3)" },
         "silver_refresh_building_energy_monthly_electricity": { "scope": "whole", "max_cost_usd": 0.04, "approved": "coordinator 2026-12-20: the January readiness check, one run of the new code before the freeze — its last runs failed (2026-12-16); the refresh now also reads the editions the catalog recorded" },
         "public_closing": { "scope": "whole", "max_cost_usd": 0.02, "per_day": { "succeeded": 40, "failed": 10 }, "approved": "coordinator 2026-12-29: one thing is closed or opened a run, minutes of a small task, under 0.01 USD; its day has room for every closing a day may ask for" },

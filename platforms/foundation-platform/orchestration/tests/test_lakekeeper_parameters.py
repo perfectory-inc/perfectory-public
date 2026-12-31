@@ -109,6 +109,9 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
         # The run that judges named tables reads as the checks' reader, one principal that writes no table.
         "data.aws_iam_policy_document.contract_check":
             "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/client_secret",
+        # The runs that take the tables to AWS Glue's catalog read the one in use as that reader too.
+        "data.aws_iam_policy_document.table_move":
+            "${local.lakekeeper_parameters}/principal/${local.contract.checks.catalog_principal}/client_secret",
     }
 
     def test_a_lane_role_cannot_decrypt_another_lane_s_parameter(self) -> None:

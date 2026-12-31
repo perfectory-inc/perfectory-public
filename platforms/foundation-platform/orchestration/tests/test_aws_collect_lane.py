@@ -391,6 +391,14 @@ class ATableStateLane(unittest.TestCase):
             collect_lane.catalog_client(Parameters(values), TABLE_LANE, DECLARATION, CATALOG)
         self.assertIn("client_secret", str(raised.exception))
 
+    def test_a_lane_whose_tables_are_at_glue_asks_for_no_client_and_is_told_where_they_are(self):
+        [lane] = collect_lane.contract()["lakehouse"]["glue_lanes"]
+        parameters = Parameters({})
+        env = collect_lane.run_catalog_client(parameters, lane)
+        self.assertEqual(parameters.decrypted, [], "its task's role is all it is known by")
+        self.assertEqual(env, collect_lane.glue_client(collect_lane.contract()))
+        self.assertEqual(env[collect_lane.env_name("LAKEHOUSE_CATALOG_PROVIDER")], "aws_glue")
+
     def test_the_generated_declaration_grants_the_switched_lanes_as_decided(self):
         # The load writes both tables (the sale notices, W109e; the ILIS notices, W109f); a collector that reads what
         # it collected from Bronze itself holds no grant.

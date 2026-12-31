@@ -69,7 +69,7 @@ artifact, where a worker reads them with gh.
   no other check takes such a word. `past_editions` names the editions older than those the table holds that the run of a
   Silver lane by release sets under them, changing no current row (collect_lane.PAST_EDITIONS_TAG): months (YYYYMM), or
   days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row
-  (contract_check.py). `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
+  (contract_check.py), or what table_move takes to AWS Glue's catalog (table_move.py). `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
   columns of silver.public_closing (public_closing.py), and waits for no approval. A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
@@ -163,7 +163,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, table_move, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -1034,7 +1034,8 @@ def launch_run(args, context):
                       "(prefix), which publishes nothing: a bake starts by its inputs")
     try:
         back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args) \
-            | contract_check.run_config(lane, args) | public_closing.run_config(lane, args)
+            | (table_move.run_config(args) if lane == table_move.NAME else contract_check.run_config(lane, args)) \
+            | public_closing.run_config(lane, args)
     except ValueError as error:
         raise Refused(str(error)) from None
     stages, edition = edition_stage(lane, args, collector)

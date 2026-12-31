@@ -919,13 +919,24 @@ def client_parameters(catalog_name, principal):
             **{field: f"/{catalog_name}/catalog/{field}" for field in CATALOG_FIELDS}}
 
 
+def glue_client(platform):
+    """{env name: value} of a run whose tables are at AWS Glue's catalog, where its task's role is all it is known by."""
+    return {env_name("LAKEHOUSE_CATALOG_PROVIDER"): "aws_glue",
+            env_name("LAKEHOUSE_CATALOG_URI"): f"https://glue.{platform['region']}.amazonaws.com/iceberg",
+            env_name("LAKEHOUSE_WAREHOUSE"): platform["account"]["id"]}
+
+
 def catalog_client(parameters, job_id, declaration=None, catalog=None):
     """{env name: value} of the lane's Lakekeeper client, read by `parameters` (an SSM client) in one GetParameters,
     or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings).
     NotReady names the fields that are not there yet (an apply that has not written them). `job_id` may be the checks'
-    reader principal (contract checks.catalog_principal), which selects every declared table."""
+    reader principal (contract checks.catalog_principal), which selects every declared table. A lane whose tables are at
+    AWS Glue (contract lakehouse.glue_lanes) asks for none (glue_client)."""
+    platform = contract()
+    if job_id in platform["lakehouse"]["glue_lanes"]:
+        return glue_client(platform)
     declaration = declaration or lakekeeper_declaration()
-    if job_id not in declaration["lanes"] and job_id != contract()["checks"]["catalog_principal"]:
+    if job_id not in declaration["lanes"] and job_id != platform["checks"]["catalog_principal"]:
         return {}
     catalog = catalog or json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
     names = client_parameters(catalog["name"], job_id)
