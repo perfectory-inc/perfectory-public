@@ -1,0 +1,22 @@
+# What the Dagster daemon uses while no run is asked for, by thread and function. This branch is not landed.
+name: idle-dagster
+on:
+  push:
+    branches: [w/t1-idle-cpu]
+permissions:
+  contents: read
+concurrency:
+  group: idle-dagster
+  cancel-in-progress: true
+jobs:
+  idle:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 50
+      - run: python3 measure/idle/dagster.py "$RUNNER_TEMP/idle"
+      - if: failure()
+        run: for name in $(docker ps --all --format '{{.Names}}'); do echo "=== $name"; docker logs --tail 40 "$name" 2>&1 | cut -c1-500; done
