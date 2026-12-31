@@ -404,9 +404,9 @@ class IdentityOnAws(unittest.TestCase):
         for index, name in enumerate(names):
             start = definitions.index(f'"{name}"')
             end = definitions.index(f'"{names[index + 1]}"', start) if index + 1 < len(names) else len(definitions)
-            # The sign-in proof runs once and exits (the next test); every container that keeps running is checked.
-            if name != "sign-in-proof":
-                self.assertIn("healthCheck", definitions[start:end], name)
+            # The sign-in proof runs once and exits (the next test); every container that keeps running is checked, Zitadel by
+            # the login's question, which is asked of both.
+            self.assertEqual("healthCheck" in definitions[start:end], name in ("login", "cloudflared"), name)
 
     def test_only_the_service_takes_its_small_size(self) -> None:
         # A one-off starts a Zitadel of its own inside its health check's patience, so it does not shrink with the service.
@@ -416,10 +416,8 @@ class IdentityOnAws(unittest.TestCase):
 
     def test_a_database_that_is_away_for_a_moment_replaces_no_copy(self) -> None:
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
-        zitadel = definitions[:definitions.index('name      = "login"')]
         login = definitions[definitions.index('name      = "login"'):definitions.index('"sign-in-proof"')]
-        self.assertIn('command = local.health_commands["zitadel"], interval = 60, timeout = 10, startPeriod = 60, retries = 3', zitadel)
-        self.assertIn('command = local.health_commands["login"]', login)
+        self.assertIn('command = local.health_commands["login"], interval = 20, timeout = 10, startPeriod = 120, retries = 9', login)
 
     def test_a_health_check_asks_the_port_its_service_listens_on(self) -> None:
         contract = aws_stack.contract()
@@ -427,7 +425,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn(f"/127.0.0.1/{web['web_port']} ", checks["gongzzang-web"][-1])
         self.assertIn(f"/127.0.0.1/{contract['staff']['service']['console_port']} ", checks["console"][-1])
         self.assertIn(f"/127.0.0.1/{contract['listing_api']['service']['api_port']} ", checks["listing-api"][-1])
-        self.assertEqual(f"http://localhost:{login['login_port']}{login['login_path']}/healthy", checks["login"][-1])
+        self.assertEqual(f"http://localhost:{login['login_port']}{login['login_path']}/ready", checks["login"][-1])
 
     def test_a_copy_takes_traffic_only_after_its_own_sign_in_walked(self) -> None:
         # 2026-12-21 (owner: the sign-in must never break): cloudflared joined the tunnel as soon as Login answered its
