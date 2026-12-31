@@ -93,7 +93,6 @@ def plan(tables, maintenance, engine=None, declaration=None):
     engine = engine or json.loads(ENGINE_CONTRACT.read_text(encoding="utf-8"))
     declaration = declaration or collect_lane.lakekeeper_declaration()
     compaction = maintenance["compaction"]
-    expiry = maintenance["snapshot_expiry"]
     target = int(compaction["target_file_bytes"])
     return {
         "tables": sorted(tables),
@@ -105,11 +104,6 @@ def plan(tables, maintenance, engine=None, declaration=None):
             "min-input-files": str(int(compaction["trigger_small_file_count"])),
             "partial-progress.enabled": "true",
             "partial-progress.max-commits": str(int(compaction["partial_progress_max_commits"])),
-        },
-        "month_end_tag": {
-            "month_format": expiry["month_end_tag"]["name_format"],
-            "year_format": expiry["year_end_tag"]["name_format"],
-            "retain_days": int(expiry["month_end_tag"]["keep_months"]) * 31,
         },
         "pins": consumers(tables, declaration),
         "marks": table_release.carriers(tables),
