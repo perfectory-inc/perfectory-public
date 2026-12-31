@@ -360,7 +360,7 @@ WITH hist AS (
 bare AS (
   SELECT lot, pnu, land_category, area_m2, DATE '0001-01-01' AS valid_from, DATE '9999-12-31' AS valid_to,
          false AS from_history
-  FROM land WHERE lot IS NOT NULL AND lot NOT IN (SELECT lot FROM hist)
+  FROM land WHERE lot IS NOT NULL AND area_m2 > 0 AND lot NOT IN (SELECT lot FROM hist)
 ),
 said AS (
   SELECT r.*, coalesce(x.current_code, substr(r.pnu, 1, 10)) AS dong

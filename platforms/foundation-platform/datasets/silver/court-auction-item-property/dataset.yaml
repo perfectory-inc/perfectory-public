@@ -13,5 +13,6 @@ functions:
   court_items: datasets/functions/court_items.sql
   court_whole: datasets/functions/court_whole.sql
   court_decimal: datasets/functions/court_decimal.sql
+  court_blank_zero: datasets/functions/court_blank_zero.sql
   court_dong_code: datasets/functions/court_dong_code.sql
 sql: rows.sql

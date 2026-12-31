@@ -29,6 +29,6 @@ SELECT court_office_code, case_no,
   py_text(json_extract(base, '$.lwstDvsCd')) AS lawsuit_kind_code,
   -- 배당요구종기는 여러 번 정해질 수 있어 가장 늦은 것이 지금 것이다.
   list_max(list_transform(court_items(json_extract(data, '$.dlt_dstrtDemnLstprdDts')),
-                          lambda x: onbid_ymd(json_extract(x.item, '$.dstrtDemnLstprdYmd')))) AS dividend_demand_deadline,
+                          lambda x: onbid_ymd(json_extract(x.item, '$.dstrtDemnLstprdYmd')).value)) AS dividend_demand_deadline,
   line_number AS source_line_number
 FROM latest

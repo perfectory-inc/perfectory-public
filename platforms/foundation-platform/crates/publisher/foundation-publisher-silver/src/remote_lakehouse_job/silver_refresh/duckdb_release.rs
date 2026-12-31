@@ -23,7 +23,7 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, StagedFile, Unit, Unkept,
+    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, RowAccount, Said, StagedFile, Unit,
 };
 use foundation_publisher_core::{acceptance_gates, code_change};
 use lakehouse_domain::{
@@ -43,7 +43,7 @@ use crate::{
         fold, past, release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance,
         HistoryChange, Stamp, HISTORY_GATE,
     },
-    row_account_count::{release_account, rows_by_group, Replaces},
+    row_account_count::{add_held, release_account, rows_by_group, Replaces},
     silver_changes,
 };
 
@@ -118,9 +118,9 @@ pub struct Release<'a> {
     /// The work store the handoffs are in (W140), when they are there rather than in the lane's
     /// bucket: the stage reads them with the task role's credentials, inside AWS.
     pub work_store: Option<&'a foundation_outbox::object_storage::WorkStoreSettings>,
-    /// The rows the exports read and did not write into the handoffs, each under its reason (their
-    /// summaries' `rejected_row_reasons`): the release's row account counts them read and dropped.
-    pub unkept: &'a [Unkept],
+    /// What the exports' summaries say of the rows they read (`row_account_count::said_of_summary`): the
+    /// release's row account counts the ones they did not write as read and dropped, and the cells they read.
+    pub said: &'a Said,
     /// The code version the release is loaded again under (`code_change::rebuild`), named in its commit's summary.
     pub rebuild: Option<&'a str>,
     /// The rows are changes: they speak for the keys they name alone, a row marked in the table's removal column
@@ -1103,8 +1103,10 @@ pub async fn append_release(
             .read_all(&ended)
             .dropped_all(Reason::DUPLICATE_KEY, &ended);
     }
+    add_held(stage.connection(), table_contract, &copied, &mut account)?;
     account
-        .unkept(release.unkept)
+        .cells(&release.said.cells)
+        .unkept(&release.said.unkept)
         .read_all(&folded)
         .dropped_all(Reason::DUPLICATE_KEY, &folded);
     let started = Instant::now();
@@ -1167,7 +1169,7 @@ mod tests {
 
     use super::{
         ended_rows, fits, laid, main_copy, newer_editions, one_value, release_copy, spoken_for,
-        staged_name, within, Release, COPY_MARKER,
+        staged_name, within, Release, Said, COPY_MARKER,
     };
     use crate::{
         duckdb_parquet_stage::DuckDbParquetStage,
@@ -1558,13 +1560,14 @@ mod tests {
         };
         let urls = [handoff.to_string_lossy().replace('\\', "/")];
         let objects = ["bronze/source=synthetic/a.zip".to_owned()];
+        let said = Said::default();
         let release = |identity: &'static str| Release {
             identity,
             objects: &objects,
             handoffs: &urls,
             expected_rows: None,
             work_store: None,
-            unkept: &[],
+            said: &said,
             rebuild: None,
             changes: false,
             named_by: &[],

@@ -20,9 +20,9 @@
 //! first batch it does not hold, and a run of a loaded release writes nothing.
 use crate::legal_dong_code_change_stage::PairInForce;
 use crate::legal_dong_code_snapshot_stage::{ABOLISHED, EXISTS};
-use crate::row_account_count::unkept_of_summary;
+use crate::row_account_count::said_of_summary;
 use foundation_outbox::object_storage::WorkStoreSettings;
-use foundation_publisher_core::lakehouse_data_commit::Unkept;
+use foundation_publisher_core::lakehouse_data_commit::Said;
 use std::{
     collections::{btree_map::Entry, BTreeMap, BTreeSet},
     path::Path,
@@ -1182,15 +1182,15 @@ pub(in crate::remote_lakehouse_job) fn change_list(
 /// task (orchestration/foundation_dagster/edition_lane.py), and the commit takes them in order ([`load`]): no run holds two
 /// editions, so none sizes a pool of its own (the regions' pool of 2026-10-11 went with W144). Keeps each region's
 /// export summary as the edition's evidence and returns the handoffs and the rows each converted, in region order (no
-/// rows: the handoff was already in the work store), with the rows each read and rejected, by reason (the summary's
-/// `rejected_row_reasons`, `row_account_count::unkept_of_summary`).
+/// rows: the handoff was already in the work store), with what its summary says of the rows it read
+/// (`row_account_count::said_of_summary`).
 pub(in crate::remote_lakehouse_job) fn export_edition(
     contract: &LaneContract,
     rule: &LandRule,
     release: &LandRelease,
     runtime: &Runtime,
     sido: Option<&SidoCalendar>,
-) -> anyhow::Result<Vec<(String, Option<u64>, Vec<Unkept>)>> {
+) -> anyhow::Result<Vec<(String, Option<u64>, Said)>> {
     let ExportKind::Land { env_prefix } = contract.kind else {
         bail!("a land release runs a land export");
     };
@@ -1240,10 +1240,10 @@ pub(in crate::remote_lakehouse_job) fn export_edition(
         execute::export(runtime, contract, &environment)?;
         let raw = std::fs::read_to_string(&summary)
             .with_context(|| format!("the export left no {}", summary.display()))?;
-        let unkept = unkept_of_summary(
+        let said = said_of_summary(
             &serde_json::from_str(&raw).context("the export summary is not JSON")?,
         )?;
-        handoffs.push((handoff, export_rows(&raw, &identity)?, unkept));
+        handoffs.push((handoff, export_rows(&raw, &identity)?, said));
         evidence.push(name);
     }
     execute::keep_files(
@@ -1270,7 +1270,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
     catalog: &IcebergRestCatalog,
 ) -> anyhow::Result<u64> {
     let identity = release.source_snapshot_id(rule)?;
-    let mut unkept = exported.unkept()?;
+    let mut said = exported.said()?;
     let mut objects = release.object_keys();
     runtime.reset_work()?;
     // W140: the exports wrote their handoffs to the work store, and the commit reads them there.
@@ -1282,7 +1282,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
     };
     let base = base
         .map(|(vintage, exported)| {
-            unkept.extend(exported.unkept()?);
+            said.add(exported.said()?);
             objects.extend(vintage.object_keys());
             anyhow::Ok((
                 vintage.source_snapshot_id(rule)?,
@@ -1291,6 +1291,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             ))
         })
         .transpose()?;
+    let nothing = Said::default();
     let laid_on = base
         .as_ref()
         .map(|(identity, handoffs, rows)| duckdb_release::Release {
@@ -1299,7 +1300,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             handoffs,
             expected_rows: *rows,
             work_store: Some(&work_store),
-            unkept: &[],
+            said: &nothing,
             rebuild: None,
             changes: false,
             named_by: &[],
@@ -1317,7 +1318,7 @@ pub(in crate::remote_lakehouse_job) async fn load(
             handoffs: &urls(release)?,
             expected_rows: exported.rows,
             work_store: Some(&work_store),
-            unkept: &unkept,
+            said: &said,
             rebuild: runtime.rebuild.as_deref(),
             changes: !release.changes.is_empty(),
             named_by: crate::land_use_silver_export::export_command(&contract.export)

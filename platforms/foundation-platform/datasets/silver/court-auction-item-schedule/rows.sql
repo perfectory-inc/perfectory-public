@@ -1,7 +1,7 @@
 WITH answers_read AS (
   SELECT line_number, py_text(json_extract(request, '$.*.cortOfcCd')[1]) AS court_office_code,
          py_text(json_extract(request, '$.*.csNo')[1]) AS case_no,
-         court_whole(json_extract(request, '$.*.dspslGdsSeq')[1]) AS property_seq,
+         court_whole(json_extract(request, '$.*.dspslGdsSeq')[1]).value AS property_seq,
          json_extract(court_data(read_outcome, body), '$.dma_result') AS data
   FROM answers
 ), latest AS (
@@ -17,8 +17,8 @@ SELECT court_office_code, case_no, property_seq, n AS schedule_seq,
   py_text(json_extract(item, '$.auctnDxdyRsltCd')) AS result_code,
   py_text(json_extract(item, '$.auctnDxdyGdsStatCd')) AS schedule_item_status_code,
   -- 값이 없는 기일은 0 으로 온다.
-  nullif(court_whole(json_extract(item, '$.tsLwsDspslPrc')), 0) AS minimum_bid_price_krw,
-  nullif(court_whole(json_extract(item, '$.dspslAmt')), 0) AS sale_amount_krw,
+  court_blank_zero(court_whole(json_extract(item, '$.tsLwsDspslPrc'))) AS minimum_bid_price_krw,
+  court_blank_zero(court_whole(json_extract(item, '$.dspslAmt'))) AS sale_amount_krw,
   onbid_ymd(json_extract(item, '$.bidBgngYmd')) AS bid_start_date,
   onbid_ymd(json_extract(item, '$.bidEndYmd')) AS bid_end_date,
   line_number AS source_line_number

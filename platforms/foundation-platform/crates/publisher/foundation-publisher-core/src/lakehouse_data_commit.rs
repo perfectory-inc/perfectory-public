@@ -38,7 +38,7 @@ pub use current_table::{
 use head_snapshot::snapshot_on_head;
 pub use head_snapshot::{forget_start, reshape_start};
 use over_inner::catalog_over_inner;
-pub use row_account::{Reason, RowAccount, Unit, Unkept};
+pub use row_account::{Cells, Reason, RowAccount, Said, Unit, Unkept};
 pub use together::CommitTables;
 use together::Written;
 
@@ -618,6 +618,7 @@ impl LakehouseDataCommitter {
         if keep_record {
             table_properties.extend(durable_records(&table, &batch));
         }
+        table_properties.extend(account.newer_days(table.metadata().properties()));
         let location = table.metadata().location().trim_end_matches('/').to_owned();
         let mut data_files = Vec::with_capacity(request.files.len());
         let mut uploads = Vec::with_capacity(request.files.len());

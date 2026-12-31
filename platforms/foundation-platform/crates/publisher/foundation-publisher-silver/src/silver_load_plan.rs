@@ -12,7 +12,7 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use serde_json::Value;
 
 /// The plan's format.
@@ -40,6 +40,16 @@ pub fn snapshot_id(entry: &Value) -> anyhow::Result<String> {
     Ok(instant(entry, "collected_at")?
         .format(SNAPSHOT_FORMAT)
         .to_string())
+}
+
+/// The day in Korea of a snapshot id ([`snapshot_id`]): what the rows of a source asked again and again are as of.
+///
+/// # Errors
+/// Another text than a snapshot id.
+pub fn day_of_snapshot(source_snapshot_id: &str) -> anyhow::Result<String> {
+    let at = NaiveDateTime::parse_from_str(source_snapshot_id, SNAPSHOT_FORMAT)
+        .with_context(|| format!("{source_snapshot_id:?} is no snapshot id"))?;
+    Ok((at + TimeDelta::hours(9)).format("%Y-%m-%d").to_string())
 }
 
 /// When a planned object landed: its ledger row's creation, which a re-key keeps.
@@ -144,7 +154,7 @@ pub fn plan_dirs(root: &Path) -> anyhow::Result<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{landed_at, plan_dirs, planned_objects, snapshot_id, PLAN_SCHEMA};
+    use super::{day_of_snapshot, landed_at, plan_dirs, planned_objects, snapshot_id, PLAN_SCHEMA};
     use serde_json::json;
 
     #[test]
@@ -231,6 +241,14 @@ mod tests {
         assert_eq!(landed_at(&entry)?.to_rfc3339(), "2099-01-02T03:09:00+00:00");
         assert!(snapshot_id(&json!({"object_key": "x"})).is_err());
         assert!(snapshot_id(&json!({"collected_at": "yesterday"})).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_snapshots_day_is_the_day_in_korea() -> anyhow::Result<()> {
+        assert_eq!(day_of_snapshot("20990102T145959Z")?, "2099-01-02");
+        assert_eq!(day_of_snapshot("20990102T150000Z")?, "2099-01-03");
+        assert!(day_of_snapshot("price:1|exclusive:2|vintage:209901").is_err());
         Ok(())
     }
 }

@@ -48,10 +48,10 @@ async fn ownership_rows_keep_owner_facts_and_drop_the_facts_other_lanes_own() ->
         "AL_D401_99_20991201.csv",
     )
     .await?;
-    assert_eq!(report.output_row_count, 2);
+    assert_eq!(report.output_row_count, 3);
     assert_eq!(
-        report.rejected_row_reasons.get("invalid_co_owner_count"),
-        Some(&1)
+        json!(report.unread_values),
+        json!({"co_owner_count": {"written": 3, "unread": 1}})
     );
     let rows: Vec<serde_json::Value> = body
         .lines()
@@ -77,6 +77,7 @@ async fn ownership_rows_keep_owner_facts_and_drop_the_facts_other_lanes_own() ->
     assert_eq!(rows[1]["dong_name"], " 110 ");
     assert_eq!(rows[1]["ho_name"], "204");
     assert_eq!(rows[1]["ownership_kind_name"], "개인");
+    assert!(rows[2]["co_owner_count"].is_null());
     let keys: std::collections::BTreeSet<_> = rows[0]
         .as_object()
         .unwrap()

@@ -23,6 +23,7 @@ use std::{
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
+use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use foundation_publisher_silver::building_register_zip_lines::decode_zip_lines;
 use foundation_publisher_silver::register_handoff::{
     bronze_object_key, locate_zip_object, utc_from_env, write_file, JsonlWriter,
@@ -31,7 +32,7 @@ use foundation_publisher_silver::sigungu_crosswalk::{hub_sido_tally, hub_sigungu
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::building_register_title_silver_plan::{
     building_register_title_silver_row_to_jsonl, normalize_building_register_title_silver_rows,
-    parse_building_register_title_source_row_from_hub_bulk_text_line_via,
+    number_cells, parse_building_register_title_source_row_from_hub_bulk_text_line_via,
     BuildingRegisterTitleSilverRowsInput,
 };
 
@@ -116,6 +117,7 @@ fn export_handoff_via(
     let mut floor_area_present = 0u64;
     let mut approval_year_present = 0u64;
     let mut pnu_present = 0u64;
+    let mut cells = BTreeMap::<&str, Cells>::new();
 
     let mut sido_tally = hub_sido_tally(sigungu_crosswalk)?;
     decode_zip_lines(&object_path, config.max_rows, |line, line_number| {
@@ -158,6 +160,11 @@ fn export_handoff_via(
             if row.pnu.is_some() {
                 pnu_present += 1;
             }
+            for (column, text, read) in number_cells(&record, row) {
+                let cell = cells.entry(column).or_default();
+                cell.written += u64::from(!text.is_empty());
+                cell.unread += u64::from(!text.is_empty() && !read);
+            }
         }
         Ok(())
     })?;
@@ -179,6 +186,7 @@ fn export_handoff_via(
             floor_area_present,
             approval_year_present,
             pnu_present,
+            &cells,
             &sido,
             summary_path,
         )?;
@@ -199,6 +207,7 @@ fn write_summary(
     floor_area_present: u64,
     approval_year_present: u64,
     pnu_present: u64,
+    cells: &BTreeMap<&str, Cells>,
     sido: &serde_json::Value,
     summary_path: &Path,
 ) -> anyhow::Result<()> {
@@ -222,6 +231,7 @@ fn write_summary(
         "floor_area_present_count": floor_area_present,
         "approval_year_present_count": approval_year_present,
         "pnu_present_count": pnu_present,
+        UNREAD_VALUES: cells,
         "sigungu_sido": sido,
     });
     let bytes = serde_json::to_vec(&summary).context("failed to serialize the title summary")?;
@@ -337,6 +347,14 @@ mod tests {
         assert_eq!(summary["main_or_annex_kind_counts"]["main"], 2);
         // Reported even at zero: absent and zero are different claims.
         assert_eq!(summary["main_or_annex_kind_counts"]["unknown"], 0);
+        assert_eq!(
+            summary["unread_values"]["floor_area_m2"],
+            serde_json::json!({"written": 2, "unread": 0})
+        );
+        assert_eq!(
+            summary["unread_values"]["height_m"],
+            serde_json::json!({"written": 0, "unread": 0})
+        );
         // The real seed declares the reserved 99999 a hub placeholder: no PNU, counted.
         assert_eq!(summary["pnu_present_count"], 0);
         assert_eq!(summary["sigungu_sido"]["placeholder_rows"]["99999"], 2);

@@ -1,7 +1,7 @@
 WITH answers_read AS (
   SELECT line_number, py_text(json_extract(request, '$.*.cortOfcCd')[1]) AS court_office_code,
          py_text(json_extract(request, '$.*.csNo')[1]) AS case_no,
-         court_whole(json_extract(request, '$.*.dspslGdsSeq')[1]) AS property_seq,
+         court_whole(json_extract(request, '$.*.dspslGdsSeq')[1]).value AS property_seq,
          json_extract(court_data(read_outcome, body), '$.dma_result') AS data
   FROM answers
 ), latest AS (
@@ -15,7 +15,7 @@ WITH answers_read AS (
   FROM latest
 )
 SELECT court_office_code, case_no, property_seq,
-  court_whole(json_extract(item, '$.dspslObjctSeq')) AS object_seq,
+  court_whole(json_extract(item, '$.dspslObjctSeq')).value AS object_seq,
   row_number() OVER (PARTITION BY court_office_code, case_no, property_seq, object_seq ORDER BY place, n) AS annex_seq,
   py_text(json_extract(item, '$.etcUsgCtt')) AS usage_raw,
   py_text(json_extract(item, '$.bldStrcDts')) AS structure_raw,

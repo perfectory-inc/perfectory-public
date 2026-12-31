@@ -38,8 +38,8 @@
         "company_name": "nullif(trim(\"사업장명\", py_ws()), '')",
         "workplace_address_raw": "nullif(trim(\"사업장주소\", py_ws()), '')",
         "industry_code": "CASE WHEN regexp_full_match(trim(\"고용보험 업종코드(제11차)\", py_ws()), '[0-9]{4,5}') THEN lpad(trim(\"고용보험 업종코드(제11차)\", py_ws()), 5, '0') END",
-        "employment_worker_count": "try_cast(trim(\"고용보험 상시근로자수\", py_ws()) AS INTEGER)",
-        "accident_worker_count": "try_cast(trim(\"산재보험 상시근로자수\", py_ws()) AS INTEGER)",
+        "employment_worker_count": "{'value': try_cast(trim(\"고용보험 상시근로자수\", py_ws()) AS INTEGER), 'text': nullif(trim(\"고용보험 상시근로자수\", py_ws()), '')}",
+        "accident_worker_count": "{'value': try_cast(trim(\"산재보험 상시근로자수\", py_ws()) AS INTEGER), 'text': nullif(trim(\"산재보험 상시근로자수\", py_ws()), '')}",
         "business_first_line": "CASE WHEN length(regexp_replace(\"사업자등록번호\", '[^0-9]', '', 'g')) = 10 THEN min(source_line_number) OVER (PARTITION BY regexp_replace(\"사업자등록번호\", '[^0-9]', '', 'g')) END"
       },
       "place_link": {
@@ -67,7 +67,7 @@
       },
       "silver_columns": {
         "$comment": "The table keeps the provider's columns typed: each column is one DuckDB expression over the header's names, as the Spark job read them (py_ws() is Python's str.strip() white space). 순번 is a per-file surrogate, so the table keeps editions, not keys: silver.registered_factory's contract reads the newest source_snapshot_id, the 기준일 the member pattern captures.",
-        "serial_no": "CASE WHEN regexp_full_match(trim(\"순번\", py_ws()), '[0-9]+') THEN CAST(trim(\"순번\", py_ws()) AS BIGINT) END",
+        "serial_no": "{'value': CASE WHEN regexp_full_match(trim(\"순번\", py_ws()), '[0-9]+') THEN CAST(trim(\"순번\", py_ws()) AS BIGINT) END, 'text': nullif(trim(\"순번\", py_ws()), '')}",
         "company_name": "nullif(trim(\"회사명\", py_ws()), '')",
         "complex_name": "nullif(trim(\"단지명\", py_ws()), '')",
         "products": "nullif(trim(\"생산품\", py_ws()), '')",

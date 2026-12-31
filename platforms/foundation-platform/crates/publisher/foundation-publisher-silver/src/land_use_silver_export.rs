@@ -23,8 +23,9 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::Utc;
 use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
+use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use lakehouse_domain::{
-    LakehouseTableContract, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
+    LakehouseColumn, LakehouseTableContract, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
     SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
     SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES,
 };
@@ -67,8 +68,6 @@ struct Lane {
     member_matches: fn(&str) -> bool,
     /// Which CSV position carries a PNU that must parse, if any.
     pnu_position: Option<usize>,
-    /// Current attribute lanes require positive area; event timelines preserve historic zeroes.
-    positive_area: bool,
     /// Defaults to comma; provider-specific separators only change field boundaries.
     delimiter: Option<u8>,
     /// The provider's daily change files, for a lane that lays them on its full ones.
@@ -114,7 +113,6 @@ const PLAN_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D155_") && name.ends_with(".csv"),
     pnu_position: Some(0),
-    positive_area: true,
     delimiter: None,
     changes: None,
 };
@@ -162,7 +160,6 @@ const ZONE_CODE_LANE: Lane = Lane {
     ],
     member_matches: |name| name == "LART_LMISZONE.csv",
     pnu_position: None,
-    positive_area: true,
     delimiter: None,
     changes: None,
 };
@@ -203,7 +200,6 @@ const PRICE_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D151_") && name.ends_with(".csv"),
     pnu_position: Some(0),
-    positive_area: true,
     delimiter: None,
     changes: None,
 };
@@ -270,7 +266,6 @@ const LAND_CHARACTERISTIC_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D195_") && name.ends_with(".csv"),
     pnu_position: Some(0),
-    positive_area: true,
     delimiter: None,
     changes: None,
 };
@@ -316,7 +311,6 @@ const LAND_FOREST_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D003_") && name.ends_with(".csv"),
     pnu_position: Some(0),
-    positive_area: true,
     delimiter: None,
     changes: Some(land_changes::Changes {
         member_prefix: "CH_D003_",
@@ -371,7 +365,6 @@ const LAND_TRANSFER_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D157_") && name.ends_with(".csv"),
     pnu_position: Some(0),
-    positive_area: false,
     delimiter: None,
     changes: Some(land_changes::Changes {
         member_prefix: "CH_D157_",
@@ -427,7 +420,6 @@ const LAND_RIGHT_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D006_") && name.ends_with(".csv"),
     pnu_position: Some(0),
-    positive_area: false,
     delimiter: Some(b'|'),
     changes: Some(land_changes::Changes {
         member_prefix: "CH_D006_",
@@ -504,7 +496,6 @@ const LAND_OWNERSHIP_LANE: Lane = Lane {
     ],
     member_matches: |name| name.starts_with("AL_D401_") && name.ends_with(".csv"),
     pnu_position: Some(0),
-    positive_area: false,
     delimiter: None,
     changes: None,
 };
@@ -856,6 +847,7 @@ struct ExportReport {
     output_row_count: u64,
     rejected_row_count: u64,
     rejected_row_reasons: BTreeMap<String, u64>,
+    unread_values: BTreeMap<String, Cells>,
     output_bytes: u64,
     elapsed_milliseconds: u128,
     transcode_milliseconds: u128,
@@ -900,6 +892,7 @@ fn convert(
         output_row_count: mapped.output_row_count,
         rejected_row_count: mapped.rejected_row_count,
         rejected_row_reasons: mapped.rejected_row_reasons,
+        unread_values: mapped.unread_values,
         output_bytes,
         elapsed_milliseconds: started.elapsed().as_millis(),
         transcode_milliseconds,
@@ -992,6 +985,7 @@ struct MappedReport {
     output_row_count: u64,
     rejected_row_count: u64,
     rejected_row_reasons: BTreeMap<String, u64>,
+    unread_values: BTreeMap<String, Cells>,
 }
 
 /// Maps the records of `member_utf8` past its header onto the lane's contract and writes the rows
@@ -1034,7 +1028,7 @@ fn map_member(
         })?;
     connection
         .execute_batch(&format!(
-            "COPY (SELECT * EXCLUDE ({REASON}) FROM read_parquet('{mapped}') WHERE {REASON} IS NULL) \
+            "COPY (SELECT * EXCLUDE ({REASON}, {UNREAD}) FROM read_parquet('{mapped}') WHERE {REASON} IS NULL) \
              TO '{}' (FORMAT parquet, COMPRESSION zstd)",
             sql_path(handoff)?,
             mapped = sql_path(&mapped)?,
@@ -1049,6 +1043,14 @@ fn map_member(
         output_row_count: 0,
         rejected_row_count: 0,
         rejected_row_reasons: BTreeMap::new(),
+        unread_values: cells_of(
+            connection,
+            lane,
+            &format!(
+                "read_parquet('{}') WHERE {REASON} IS NULL",
+                sql_path(&mapped)?
+            ),
+        )?,
     };
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
@@ -1071,6 +1073,50 @@ fn map_member(
 
 /// The column a mapped record carries its refusal in (`NULL` for a row the handoff holds).
 const REASON: &str = "refused_for";
+/// The column a mapped record names its cells in that hold no number and were left empty ([`leaves_empty`]).
+const UNREAD: &str = "unread_in";
+
+/// Whether a cell of `column` that is no number is left empty rather than its row refused: the table can do
+/// without the number, and the row holds the rest of what the provider says of the parcel.
+fn leaves_empty(contract: &LakehouseTableContract, column: &LakehouseColumn) -> bool {
+    matches!(column.logical_type, "int" | "long" | "double")
+        && !column.required
+        && !keyed(contract, column.name)
+}
+
+/// Of each column [`leaves_empty`] names, the cells `rows` (mapped records) hold written and those left empty.
+fn cells_of(
+    connection: &duckdb::Connection,
+    lane: &Lane,
+    rows: &str,
+) -> anyhow::Result<BTreeMap<String, Cells>> {
+    let columns: Vec<&str> = lane
+        .contract
+        .columns
+        .iter()
+        .filter(|column| {
+            lane.csv_columns.contains(&Some(column.name)) && leaves_empty(lane.contract, column)
+        })
+        .map(|column| column.name)
+        .collect();
+    let mut cells = BTreeMap::new();
+    for name in columns {
+        let (read, unread): (i64, i64) = connection.query_row(
+            &format!("SELECT count({name}), count(*) FILTER (list_contains({UNREAD}, '{name}')) FROM {rows}"),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let unread = u64::try_from(unread)?;
+        cells.insert(
+            name.to_owned(),
+            Cells {
+                written: u64::try_from(read)? + unread,
+                unread,
+            },
+        );
+    }
+    Ok(cells)
+}
 
 /// The cell names [`provider_csv::read_csv`] gives a record.
 fn cell(position: usize) -> String {
@@ -1089,7 +1135,7 @@ fn trimmed(position: usize) -> String {
 }
 
 /// The `SELECT` that maps every record of `records` (a [`provider_csv::read_csv_after_header`])
-/// onto the lane's contract: its columns, the lineage columns, and [`REASON`], the first reason
+/// onto the lane's contract: its columns, the lineage columns, [`UNREAD`] and [`REASON`], the first reason
 /// it is refused for, in the order the record-at-a-time export checked them: a cell `encoding_rs`
 /// could not decode (U+FFFD), a record of another width, the PNU, then each column in CSV order.
 /// `carried` are columns of `records` the rows keep beside them (`, name…`).
@@ -1124,6 +1170,7 @@ fn mapping_select(
         ));
     }
     let mut values = Vec::new();
+    let mut unread = Vec::new();
     for (position, name) in lane.csv_columns.iter().enumerate() {
         let Some(name) = name else { continue };
         let column = lane
@@ -1180,8 +1227,9 @@ fn mapping_select(
                 format!(
                     "regexp_full_match({text}, '[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?') \
                      AND isfinite(TRY_CAST({text} AS DOUBLE)){}",
-                    if lane.positive_area && column.name == "area_m2" {
-                        format!(" AND TRY_CAST({text} AS DOUBLE) > 0")
+                    // An area the provider writes 0 for stays 0: what it means is said where it is read.
+                    if column.name == "area_m2" {
+                        format!(" AND TRY_CAST({text} AS DOUBLE) >= 0")
                     } else {
                         String::new()
                     }
@@ -1189,14 +1237,20 @@ fn mapping_select(
             )),
             _ => None,
         };
-        match valid {
-            Some((read, valid)) => {
-                reasons.push(format!(
-                    "CASE WHEN {text} <> '' AND NOT coalesce({valid}, false) THEN 'invalid_{name}' END"
-                ));
-                values.push(format!("TRY_CAST(nullif({text}, '') AS {read}) AS {name}"));
-            }
-            None => values.push(format!("nullif({text}, '') AS {name}")),
+        let Some((read, valid)) = valid else {
+            values.push(format!("nullif({text}, '') AS {name}"));
+            continue;
+        };
+        let invalid = format!("{text} <> '' AND NOT coalesce({valid}, false)");
+        let value = format!("TRY_CAST(nullif({text}, '') AS {read})");
+        if leaves_empty(lane.contract, column) {
+            unread.push(format!("CASE WHEN {invalid} THEN '{name}' END"));
+            values.push(format!(
+                "CASE WHEN {invalid} THEN NULL ELSE {value} END AS {name}"
+            ));
+        } else {
+            reasons.push(format!("CASE WHEN {invalid} THEN 'invalid_{name}' END"));
+            values.push(format!("{value} AS {name}"));
         }
     }
     let width = all
@@ -1215,10 +1269,11 @@ fn mapping_select(
         })
         .collect::<Vec<_>>();
     Ok(format!(
-        "SELECT coalesce({reasons}) AS {REASON}, {values}, {record} AS source_record_id, \
+        "SELECT coalesce({reasons}) AS {REASON}, CAST([{unread}] AS VARCHAR[]) AS {UNREAD}, {values}, {record} AS source_record_id, \
          {snapshot} AS source_snapshot_id, TIMESTAMP '{ingested_at_utc}' AS ingested_at_utc{carried} \
          FROM (SELECT *, {trims}{comma}{READ_WIDTH} - ({width}) AS width FROM {records})",
         reasons = reasons.join(", "),
+        unread = unread.join(", "),
         values = values.join(", "),
         record = literal(source_record_id),
         snapshot = literal(source_snapshot_id),
@@ -1265,6 +1320,7 @@ fn write_summary(
         },
         "rejected_row_count": report.rejected_row_count,
         "rejected_row_reasons": report.rejected_row_reasons,
+        UNREAD_VALUES: report.unread_values,
         // The part before `DuckDB` (inflating the member and making it UTF-8, one core) apart.
         "performance": {
             "elapsed_milliseconds": report.elapsed_milliseconds,

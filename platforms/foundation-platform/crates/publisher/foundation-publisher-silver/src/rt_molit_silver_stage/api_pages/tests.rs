@@ -225,13 +225,13 @@ fn the_rent_kind_is_derived_and_an_empty_month_stages_nothing() -> anyhow::Resul
                "dealDay": "9", "contractTerm": "", "contractType": "", "useRRRight": "", "preDeposit": "",
                "preMonthlyRent": "", "buildYear": "2001"})
     };
-    let items = json!({"item": [rent("0"), rent("50")]});
+    let items = json!({"item": [rent("0"), rent("50"), rent(""), rent("미정")]});
     let (_directory, stage, staged) =
         stage_pages("real_transaction_apartment_rent", &[page("000", &items)])?;
-    assert_eq!(staged.rows, 2, "{staged:?}");
-    let kinds = rows(&stage, "SELECT rent_kind, CAST(monthly_rent_10k_krw AS VARCHAR) FROM rt_deals_0 ORDER BY monthly_rent_10k_krw")?;
-    assert_eq!(kinds[0][0].as_deref(), Some("전세"));
-    assert_eq!(kinds[1][0].as_deref(), Some("월세"));
+    assert_eq!(staged.rows, 4, "{staged:?}");
+    let kinds = rows(&stage, "SELECT rent_kind, CAST(monthly_rent_10k_krw AS VARCHAR) FROM rt_deals_0 ORDER BY monthly_rent_10k_krw NULLS LAST")?;
+    let kinds: Vec<_> = kinds.iter().map(|row| row[0].as_deref()).collect();
+    assert_eq!(kinds, [Some("전세"), Some("월세"), None, None]);
     // A month with no deal writes `items` as "": no row, nothing rejected, not refused.
     let (_directory, _stage, empty) =
         stage_pages("real_transaction_land_trade", &[page("000", &json!(""))])?;
