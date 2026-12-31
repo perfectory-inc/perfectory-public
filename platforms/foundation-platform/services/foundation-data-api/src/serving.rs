@@ -12,12 +12,12 @@ use std::time::Duration;
 use anyhow::Context as _;
 use arrow_array::cast::AsArray as _;
 use arrow_array::types::Float64Type;
-use arrow_array::{Float64Array, RecordBatch, StringArray};
+use arrow_array::{Float64Array, RecordBatch};
 use axum::http::HeaderValue;
 use bytes::Bytes;
 use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
 use foundation_serving_files::read::{Files, Keys, Served, Store};
-use foundation_serving_files::shape::{Fact, KEY};
+use foundation_serving_files::shape::{texts, Fact, KEY};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 
@@ -161,7 +161,7 @@ impl Open {
             named: HeaderValue::from_str(&served.edition.edition)?,
             served,
             complexes,
-            listed_complexes: listed(&complex_rows, "summary")?.context("no complex")?,
+            listed_complexes: listed(&column(&complex_rows, "summary")?)?.context("no complex")?,
             regions,
             other_codes,
         })
@@ -180,29 +180,29 @@ impl Open {
     }
 }
 
-/// The texts of a column.
+/// The texts a column has in all of these rows.
 ///
 /// # Errors
 ///
 /// The rows have no such column of texts.
-pub fn texts<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a StringArray> {
-    rows.column_by_name(column)
-        .and_then(|column| column.as_string_opt())
-        .with_context(|| format!("no texts {column}"))
+pub fn column<'a>(batches: &'a [RecordBatch], column: &str) -> anyhow::Result<Vec<&'a str>> {
+    let mut all = Vec::new();
+    for rows in batches {
+        all.extend(texts(rows, column)?.iter().flatten());
+    }
+    Ok(all)
 }
 
-/// The JSON texts of a column as one array; none when there is no row.
+/// These JSON texts as one array; none when there is none of them.
 ///
 /// # Errors
 ///
-/// The rows have no such column of texts, or one is no JSON.
-pub fn listed(batches: &[RecordBatch], column: &str) -> anyhow::Result<Option<Box<RawValue>>> {
+/// One is no JSON.
+pub fn listed(texts: &[&str]) -> anyhow::Result<Option<Box<RawValue>>> {
     let mut array = String::new();
-    for rows in batches {
-        for text in texts(rows, column)?.iter().flatten() {
-            array.push(if array.is_empty() { '[' } else { ',' });
-            array.push_str(text);
-        }
+    for text in texts {
+        array.push(if array.is_empty() { '[' } else { ',' });
+        array.push_str(text);
     }
     if array.is_empty() {
         return Ok(None);

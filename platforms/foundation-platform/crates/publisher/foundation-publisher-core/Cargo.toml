@@ -30,6 +30,7 @@ clap = { workspace = true }
 collection-domain = { workspace = true }
 flate2 = { workspace = true }
 foundation-outbox = { workspace = true }
+foundation-serving-files = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 iceberg = { workspace = true }
 iceberg-catalog-rest = { workspace = true }

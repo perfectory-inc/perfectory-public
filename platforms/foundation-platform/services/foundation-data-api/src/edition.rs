@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use foundation_serving_files::shape::Source;
+use foundation_serving_files::shape::Fact;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -25,7 +25,8 @@ use crate::{
 pub struct ServedEdition<'a> {
     /// Its name, which the header `Foundation-Parcel-Edition` of the answers read from it says too.
     edition: &'a str,
-    /// Where each section of its answers comes from, by the section's name.
+    /// Where each section of its answers comes from, by the section's name; `place` is what a parcel's answer says above
+    /// its sections, its numbers and where it is.
     sections: BTreeMap<&'a str, SectionSources<'a>>,
 }
 
@@ -42,18 +43,24 @@ pub struct SectionSources<'a> {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OfficialSource<'a> {
     name: &'a str,
-    /// The day or the month whose state it tells, by the 시도 a parcel was first registered in (its `as_of_region`). One
-    /// it is not read for yet is not among them.
-    as_of: &'a BTreeMap<String, String>,
+    /// The day or the month whose state it tells, by the 시도 a parcel was first registered in (its `as_of_region`); of
+    /// what is no parcel's, under `00`. One it is not read for yet is not among them.
+    as_of: BTreeMap<&'a str, &'a str>,
 }
 
-impl<'a> From<&'a Source> for OfficialSource<'a> {
-    fn from(source: &'a Source) -> Self {
-        Self {
-            name: &source.name,
-            as_of: &source.as_of,
+/// The sources `names` of a section, with their dates.
+fn sources<'a>(names: &'a [String], fact: &'a Fact) -> Vec<OfficialSource<'a>> {
+    let source = |name: &'a String| {
+        let dates = fact.built.iter().filter_map(|(region, built)| {
+            let date = built.as_of.get(name)?;
+            Some((region.as_str(), date.as_str()))
+        });
+        OfficialSource {
+            name,
+            as_of: dates.collect(),
         }
-    }
+    };
+    names.iter().map(source).collect()
 }
 
 /// The edition in service: its name, and every section's sources with their dates.
@@ -76,8 +83,8 @@ pub async fn edition(State(serving): State<Serving>) -> Result<Response, Refusal
         .map_err(|error| Refusal::unread(&error))?;
     let sections = facts.into_iter().map(|(name, fact)| {
         let sources = SectionSources {
-            sources: fact.sources.iter().map(Into::into).collect(),
-            other_sources: fact.other_sources.iter().map(Into::into).collect(),
+            sources: sources(&fact.section.sources, fact),
+            other_sources: sources(&fact.section.other_sources, fact),
         };
         (name, sources)
     });

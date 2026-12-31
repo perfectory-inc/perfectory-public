@@ -4,12 +4,14 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use bytes::Bytes;
+use chrono::{DateTime, TimeDelta, Utc};
 use parquet::file::metadata::{PageIndexPolicy, ParquetMetaData, ParquetMetaDataPushDecoder};
 use parquet::DecodeResult;
 use serde_json::json;
 
 use super::{
-    file_key, file_of, files_of, list_key, Edition, FileLine, List, Name, EDITION_KEY, KEYS_A_FILE,
+    file_key, file_of, files_of, list_key, Document, Edition, FileLine, List, Name, Pointer,
+    EDITION_KEY, KEYS_A_FILE,
 };
 use crate::synthetic::{lands, rows, RUN};
 
@@ -239,32 +241,56 @@ fn a_list_keeps_its_files_in_order_and_no_key_in_two_of_them() -> anyhow::Result
 }
 
 #[test]
-fn a_list_tells_where_its_rows_come_from_once_for_all_of_them() -> anyhow::Result<()> {
+fn a_list_tells_what_its_rows_were_built_from_once_for_all_of_them() -> anyhow::Result<()> {
     let list: List = serde_json::from_value(json!({
         "files": [
             {"first_key": "a", "last_key": "b", "name": {"sha256": "ff", "run": RUN}, "bytes": 10, "tail_bytes": 4},
         ],
         "facts": {
-            "energy": {"sources": [{"name": "건물에너지", "as_of": {"99": "2026-09"}}]},
+            "energy": {
+                "sources": ["건물에너지"],
+                "built": {"99": {"as_of": {"건물에너지": "2026-09"}}},
+            },
             "ownership": {
-                "sources": [{"name": "토지소유정보", "as_of": {"99": "2026-11-20"}}],
-                "other_sources": [{"name": "토지(임야)대장", "as_of": {}}],
+                "sources": ["토지소유정보"],
+                "other_sources": ["토지(임야)대장"],
                 "every_parcel": true,
-                "closed_revision": 7,
+                "built": {"99": {
+                    "as_of": {"토지소유정보": "2026-11-20"},
+                    "tables": {"silver.ownership": 12},
+                    "version": "3",
+                    "closed_revision": 7,
+                    "places": 41,
+                }},
             },
         },
     }))?;
 
     assert_eq!(list.files(), [line("a", "b")]);
     let (energy, ownership) = (&list.facts()["energy"], &list.facts()["ownership"]);
-    assert_eq!(energy.sources[0].as_of["99"], "2026-09");
-    assert!(energy.other_sources.is_empty() && !energy.every_parcel && energy.closed_revision == 0);
-    assert_eq!(ownership.other_sources[0].name, "토지(임야)대장");
-    assert!(ownership.every_parcel && ownership.closed_revision == 7);
+    assert_eq!(energy.built["99"].as_of["건물에너지"], "2026-09");
+    assert!(energy.section.other_sources.is_empty() && !energy.section.every_parcel);
+    assert_eq!(energy.built["99"].closed_revision, 0);
+    assert_eq!(ownership.section.other_sources, ["토지(임야)대장"]);
+    let built = &ownership.built["99"];
+    assert!(ownership.section.every_parcel && built.closed_revision == 7);
+    assert_eq!((built.tables["silver.ownership"], built.places), (12, 41));
     assert_eq!(
         serde_json::from_value::<List>(serde_json::to_value(&list)?)?,
         list
     );
+    Ok(())
+}
+
+#[test]
+fn a_document_keeps_the_text_of_each_section() -> anyhow::Result<()> {
+    for text in [
+        r#"{"sections":{"energy":{"kwh": 1.50},"place":[1,  2]},"other_source":["energy"]}"#,
+        r#"{"sections":{"place":null}}"#,
+    ] {
+        let document: Document<'_> = serde_json::from_str(text)?;
+        assert_eq!(serde_json::to_string(&document)?, text);
+    }
     Ok(())
 }
 
@@ -331,12 +357,112 @@ fn the_pointer_names_a_list_for_each_dataset() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn hour(hour: i64) -> DateTime<Utc> {
+    DateTime::UNIX_EPOCH + TimeDelta::hours(hour)
+}
+
+/// The lists the pointer names, each with its dataset, in order.
+fn named(pointer: &Pointer) -> Vec<String> {
+    let lists = pointer.lists();
+    let mut lists: Vec<String> = lists
+        .map(|(dataset, list)| format!("{dataset} {}", list.sha256))
+        .collect();
+    lists.sort_unstable();
+    lists
+}
+
+/// A pointer to the lists `a1` of lands and `u1` of units, in the edition `e1`.
+fn first() -> Pointer {
+    Pointer::default()
+        .with("e1", "land", name("a1"), hour(0))
+        .with("e1", "unit", name("u1"), hour(0))
+        .switched(hour(0))
+}
+
+#[test]
+fn a_list_that_stepped_down_is_named_for_a_day_and_the_last_of_its_dataset_longer() {
+    let pointer =
+        first()
+            .with("e1", "land", name("a2"), hour(1))
+            .with("e1", "land", name("a3"), hour(2));
+    assert_eq!(pointer.edition.datasets["land"].list, name("a3"));
+    assert_eq!(
+        named(&pointer),
+        ["land a1", "land a2", "land a3", "unit u1"]
+    );
+
+    let back = pointer.clone().with("e1", "land", name("a2"), hour(3));
+    assert_eq!(back.edition.datasets["land"].list, name("a2"));
+    let former: Vec<_> = back.former.iter().map(|former| &former.list).collect();
+    assert_eq!(former, [&name("a1"), &name("a3")], "a2 is in service again");
+
+    // The day after, by the move of another dataset.
+    let pointer = pointer.with("e1", "unit", name("u2"), hour(26));
+    assert_eq!(
+        named(&pointer),
+        ["land a2", "land a3", "unit u1", "unit u2"]
+    );
+    assert_eq!(pointer.former[0].until, hour(2));
+
+    assert_eq!(
+        pointer.clone().with("e1", "unit", name("u2"), hour(27)),
+        pointer,
+        "the same list again is no step"
+    );
+}
+
+#[test]
+fn what_is_built_for_another_edition_comes_into_service_at_once() {
+    let first = first();
+    assert_eq!(first.edition.edition, "e1");
+    assert_eq!((&first.next, first.former.len()), (&None, 0));
+
+    let building = first.clone().with("e2", "land", name("b1"), hour(1));
+    assert_eq!(building.edition, first.edition, "what is read stays");
+    assert_eq!(building.list_of("e1", "land"), Some(&name("a1")));
+    assert_eq!(building.list_of("e2", "land"), Some(&name("b1")));
+    assert_eq!(building.list_of("e2", "unit"), Some(&name("u1")));
+    assert_eq!(building.list_of("e2", "other"), None);
+    assert!(building.names("e1") && building.names("e2") && !building.names("e3"));
+    assert_eq!(named(&building), ["land a1", "land b1", "unit u1"]);
+
+    let another = building.clone().with("e3", "unit", name("c1"), hour(2));
+    assert_eq!(another.list_of("e3", "land"), Some(&name("a1")));
+    assert_eq!(named(&another), ["land a1", "unit c1", "unit u1"]);
+
+    let after = building.switched(hour(3));
+    assert_eq!((after.edition.edition.as_str(), &after.next), ("e2", &None));
+    assert_eq!(after.edition.datasets["land"].list, name("b1"));
+    assert_eq!(after.edition.datasets["unit"].list, name("u1"));
+    assert_eq!(named(&after), ["land a1", "land b1", "unit u1"]);
+}
+
+#[test]
+fn a_reader_sees_of_the_pointer_what_is_in_service_alone() -> anyhow::Result<()> {
+    let before = first();
+    let after = before.clone().with("e2", "land", name("b1"), hour(1)).with(
+        "e2",
+        "land",
+        name("b2"),
+        hour(2),
+    );
+    let read = |pointer: &Pointer| -> anyhow::Result<Edition> {
+        Ok(serde_json::from_str(&serde_json::to_string(pointer)?)?)
+    };
+    assert_ne!(before, after);
+    assert_eq!(read(&before)?, read(&after)?);
+    assert_eq!(read(&after)?, after.edition);
+    let written = serde_json::to_string(&after)?;
+    assert_eq!(serde_json::from_str::<Pointer>(&written)?, after);
+    Ok(())
+}
+
 #[test]
 fn everything_lies_under_one_prefix_and_no_two_runs_write_one_name() {
     assert_eq!(EDITION_KEY, "serving/edition.json");
     assert_eq!(
         file_key("land", &name("ab")),
-        "serving/land/files/ab-0a1b2c3d.parquet"
+        "serving/land/files/ab-0a1b2c3d"
     );
     assert_eq!(
         list_key("land", &name("ab")),
