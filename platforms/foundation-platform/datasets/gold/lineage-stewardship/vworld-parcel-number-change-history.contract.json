@@ -113,7 +113,6 @@
         "provider_updated_on": "CAST(provider_updated_at() AS DATE)"
       },
       "row_key": {
-        "kind": "columns",
         "columns": [
           "old_pnu",
           "new_pnu",

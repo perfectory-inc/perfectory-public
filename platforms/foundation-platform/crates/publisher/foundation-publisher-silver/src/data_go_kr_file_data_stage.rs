@@ -5,9 +5,8 @@
 //! - [`read_file`] reads its data (the CSV, every zip member the contract's name pattern matches, or
 //!   a 표준데이터 pass of gzip JSON lines) strictly in the contract's encoding, refuses a header that
 //!   is not the contract's, and puts every data row on the stage with its line number;
-//! - [`keyed`] gives each row its `row_key` (the provider key's values joined by U+001F, or the
-//!   SHA-256 of the row's cells joined so) and `provider_fields_json` (every cell under its header
-//!   name, written as Spark's `to_json` wrote it);
+//! - [`keyed`] gives each row its `row_key` (the values of its key's columns joined by U+001F) and
+//!   `provider_fields_json` (every cell under its header name, written as Spark's `to_json` wrote it);
 //! - [`link`] links each row by the contract's `place_link`: an address or the provider's lot code
 //!   through `place_identity_stage`, 도·시군구·읍면동 names to a 법정동 code, or a 행정동 code kept as it is;
 //! - [`changes`] keeps the keys that are new or changed and one removal marker per key the edition
@@ -413,14 +412,10 @@ impl FileEntry {
         self.entry["row_key"]["period_column"].as_str()
     }
 
-    /// The provider key's columns; `None` for a row keyed by its own SHA-256.
-    fn key_columns(&self) -> anyhow::Result<Option<Vec<String>>> {
-        let rule = &self.entry["row_key"];
-        Ok(match text(&rule["kind"], "row_key.kind")? {
-            "sha256_of_row" => None,
-            "columns" => Some(texts(&rule["columns"], "row_key.columns")?),
-            other => bail!("{}: unknown row_key kind {other:?}", self.slug),
-        })
+    /// The columns whose values name a row.
+    fn key_columns(&self) -> anyhow::Result<Vec<String>> {
+        texts(&self.entry["row_key"]["columns"], "row_key.columns")
+            .with_context(|| format!("{}: no column names a row", self.slug))
     }
 
     /// What a change is: the row (kept whole, or the columns its SQL made) and its link (a re-link
@@ -824,11 +819,12 @@ fn rows_with(header: &[String], made: &[(String, String)]) -> anyhow::Result<Str
 /// written and those that gave none.
 ///
 /// # Errors
-/// A provider key is empty or repeats, the key names a column the header lacks, a made column has no
-/// value, or `DuckDB` fails.
+/// A key is empty, or repeats in a table that keeps one row a key, the key names a column the header
+/// lacks, a made column has no value, or `DuckDB` fails.
 pub fn keyed(
     stage: &DuckDbParquetStage,
     file: &FileEntry,
+    contract: &LakehouseTableContract,
 ) -> anyhow::Result<BTreeMap<String, Cells>> {
     let mut header = file.header()?;
     if let Some(made) = file.silver_columns()? {
@@ -871,18 +867,15 @@ pub fn keyed(
         Ok(format!("c[{}]", at + 1))
     };
     let key_columns = file.key_columns()?;
-    let key = match &key_columns {
-        None => format!("sha256(array_to_string(c, chr({})))", u32::from(SEPARATOR)),
-        Some(columns) => format!(
-            "concat_ws(chr({}), {})",
-            u32::from(SEPARATOR),
-            columns
-                .iter()
-                .map(|column| cell(column))
-                .collect::<anyhow::Result<Vec<_>>>()?
-                .join(", ")
-        ),
-    };
+    let key = format!(
+        "concat_ws(chr({}), {})",
+        u32::from(SEPARATOR),
+        key_columns
+            .iter()
+            .map(|column| cell(column))
+            .collect::<anyhow::Result<Vec<_>>>()?
+            .join(", ")
+    );
     // Spark's to_json of a struct of strings: the names in order, each value as Jackson writes a
     // string. DuckDB's to_json writes a string the same way (the short escapes, then \u00XX).
     let fields = header
@@ -912,19 +905,21 @@ pub fn keyed(
             file.slug
         );
     }
-    if let Some(columns) = key_columns {
-        ensure!(
-            count(stage, "file_keyed WHERE row_key = ''")? == 0,
-            "{}: a row has an empty provider key {columns:?}",
-            file.slug
-        );
-        ensure!(
-            count(stage, "(SELECT DISTINCT row_key FROM file_keyed)")?
+    ensure!(
+        count(stage, "file_keyed WHERE row_key = ''")? == 0,
+        "{}: a row has an empty key {key_columns:?}",
+        file.slug
+    );
+    let a_set_a_key = contract
+        .current_row_latest()
+        .is_some_and(|latest| latest.keep_ties);
+    ensure!(
+        a_set_a_key
+            || count(stage, "(SELECT DISTINCT row_key FROM file_keyed)")?
                 == count(stage, "file_keyed")?,
-            "{}: the provider key {columns:?} repeats",
-            file.slug
-        );
-    }
+        "{}: the key {key_columns:?} repeats",
+        file.slug
+    );
     Ok(BTreeMap::new())
 }
 
@@ -1208,12 +1203,6 @@ pub fn changes(
     if keeps_events(contract) {
         let same = file
             .key_columns()?
-            .with_context(|| {
-                format!(
-                    "{}: a table of events names its event's columns (row_key)",
-                    file.slug
-                )
-            })?
             .iter()
             .map(|column| Ok(format!("h.{0} IS NOT DISTINCT FROM s.{0}", quoted(column)?)))
             .collect::<anyhow::Result<Vec<_>>>()?
