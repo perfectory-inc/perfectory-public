@@ -262,6 +262,8 @@ fn wanted() -> Value {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One request from its asking to its listing, in the order it happens.
+#[allow(clippy::too_many_lines)]
 async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_alone() -> TestResult
 {
     run_in_production_database("deal_sent", |admin| async move {
@@ -270,7 +272,10 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
         let theirs = (deals.brokerage, "brokerage");
         let hidden = out(store, theirs, "private", ("factory", 900_000_000)).await?;
         let dear = out(store, theirs, "public", ("factory", 1_100_000_000)).await?;
-        let direct = (rows::business(store, "9999900001", "sub-owner").await?, "business");
+        let direct = (
+            rows::business(store, "9999900001", "sub-owner").await?,
+            "business",
+        );
         let owners = out(store, direct, "public", ("factory", 800_000_000)).await?;
         let secret = out(store, direct, "private", ("factory", 800_000_000)).await?;
 
@@ -280,7 +285,10 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
 
         // The list names nobody; the request says what was asked, and still nobody.
         let (status, listed) = deals.rig.get(&deals.agent, STAFF).await?;
-        assert_eq!((status, listed["items"].as_array().map(Vec::len)), (200, Some(1)));
+        assert_eq!(
+            (status, listed["items"].as_array().map(Vec::len)),
+            (200, Some(1))
+        );
         assert_eq!(listed["items"][0]["status"], "received");
         let seen = deals.staff(request_id).await?;
         assert_eq!(seen["note"], "합성 부탁");
@@ -289,9 +297,12 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
         // Their name and phone, each look on record without them.
         let contact = format!("{STAFF}/{request_id}/contact");
         let (status, opened) = deals.rig.post(&deals.admin, &contact, json!({})).await?;
-        assert_eq!((status, &opened["name"], &opened["phone"]), (200, &json!(NAME), &json!("010-0000-0000")));
+        assert_eq!(
+            (status, &opened["name"], &opened["phone"]),
+            (200, &json!(NAME), &json!("010-0000-0000"))
+        );
         let looks: Vec<String> = sqlx::query_scalar(
-            "SELECT row_to_json(e)::text FROM member.audit_event e WHERE action = 'staff.deal_contact'",
+            "SELECT row_to_json(e)::text FROM audit.event e WHERE action = 'staff.deal_contact'",
         )
         .fetch_all(store)
         .await?;
@@ -309,7 +320,12 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
                 let items = page["items"].as_array().cloned().unwrap_or_default();
                 let mut ids = Vec::new();
                 for item in &items {
-                    ids.push(item["listing_id"].as_str().ok_or("no id")?.parse::<Uuid>()?);
+                    ids.push(
+                        item["listing_id"]
+                            .as_str()
+                            .ok_or("no id")?
+                            .parse::<Uuid>()?,
+                    );
                 }
                 TestResult::Ok(ids)
             }
@@ -318,17 +334,34 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
         assert_eq!(candidates("region").await?, [owners, dear, hidden]);
         assert_eq!(candidates("region&handled_by=direct").await?, [owners]);
 
-        let (status, taken) = deals.step(&deals.agent, request_id, json!({ "kind": "assigned" })).await?;
-        assert_eq!((status, &taken["status"], &taken["assigned_to"]), (200, &json!("working"), &json!("agent-1")));
+        let (status, taken) = deals
+            .step(&deals.agent, request_id, json!({ "kind": "assigned" }))
+            .await?;
+        assert_eq!(
+            (status, &taken["status"], &taken["assigned_to"]),
+            (200, &json!("working"), &json!("agent-1"))
+        );
         assert!(!deals.opens(hidden).await?);
         for _ in 0..2 {
-            assert_eq!(deals.send(request_id, hidden).await?.0, 200, "sent once, however often");
+            assert_eq!(
+                deals.send(request_id, hidden).await?.0,
+                200,
+                "sent once, however often"
+            );
         }
         assert_eq!(deals.send(request_id, owners).await?.0, 200);
-        assert_eq!(code(&deals.send(request_id, secret).await?), (409, "not_offered"));
+        assert_eq!(
+            code(&deals.send(request_id, secret).await?),
+            (409, "not_offered")
+        );
         assert!(deals.opens(hidden).await?);
         assert_eq!(
-            deals.told("sub-buyer").await?.iter().filter(|kind| *kind == "deal_listing_sent").count(),
+            deals
+                .told("sub-buyer")
+                .await?
+                .iter()
+                .filter(|kind| *kind == "deal_listing_sent")
+                .count(),
             1,
             "two sent before they looked are one piece of news"
         );
@@ -336,28 +369,71 @@ async fn a_listing_kept_from_the_public_is_sent_to_who_asked_and_opens_to_them_a
         let mine = deals.mine(request_id).await?;
         assert_eq!(mine["request"]["new_listings"], 2);
         let card = &mine["listings"][1]["card"];
-        assert_eq!((&card["not_public"], &card["photo"]), (&json!(true), &Value::Null));
+        assert_eq!(
+            (&card["not_public"], &card["photo"]),
+            (&json!(true), &Value::Null)
+        );
         assert_eq!(card["price_krw"], 900_000_000);
-        assert_eq!(deals.rig.post(&deals.theirs, &format!("{MINE}/{request_id}/seen"), json!({})).await?.0, 204);
+        assert_eq!(
+            deals
+                .rig
+                .post(
+                    &deals.theirs,
+                    &format!("{MINE}/{request_id}/seen"),
+                    json!({})
+                )
+                .await?
+                .0,
+            204
+        );
         assert_eq!(deals.mine(request_id).await?["request"]["new_listings"], 0);
         assert_eq!(deals.answer(request_id, hidden, "visit").await?.0, 200);
-        assert_eq!(deals.answer(request_id, owners, "visit").await?.0, 422, "no agent shows an owner's own");
+        assert_eq!(
+            deals.answer(request_id, owners, "visit").await?.0,
+            422,
+            "no agent shows an owner's own"
+        );
         assert_eq!(deals.answer(request_id, owners, "no").await?.0, 200);
-        assert_eq!(code(&deals.answer(request_id, dear, "no").await?), (409, "not_offered"));
-        assert_eq!(deals.staff(request_id).await?["listings"][1]["answer"], "visit");
+        assert_eq!(
+            code(&deals.answer(request_id, dear, "no").await?),
+            (409, "not_offered")
+        );
+        assert_eq!(
+            deals.staff(request_id).await?["listings"][1]["answer"],
+            "visit"
+        );
 
         // Taken back, it closes; and so it does with the request.
         let unsent = json!({ "kind": "unsent", "listing_id": hidden });
         assert_eq!(deals.step(&deals.agent, request_id, unsent).await?.0, 200);
         assert!(!deals.opens(hidden).await?);
-        assert_eq!(deals.mine(request_id).await?["listings"][1]["card"], Value::Null);
+        assert_eq!(
+            deals.mine(request_id).await?["listings"][1]["card"],
+            Value::Null
+        );
         assert_eq!(deals.send(request_id, hidden).await?.0, 200);
         assert!(deals.opens(hidden).await?);
-        let (status, ended) = deals.rig.post(&deals.theirs, &format!("{MINE}/{request_id}/end"), json!({})).await?;
-        assert_eq!((status, &ended["request"]["end_reason"]), (200, &json!("withdrawn")));
+        let (status, ended) = deals
+            .rig
+            .post(
+                &deals.theirs,
+                &format!("{MINE}/{request_id}/end"),
+                json!({}),
+            )
+            .await?;
+        assert_eq!(
+            (status, &ended["request"]["end_reason"]),
+            (200, &json!("withdrawn"))
+        );
         assert!(!deals.opens(hidden).await?);
-        assert_eq!(code(&deals.send(request_id, owners).await?), (409, "request_ended"));
-        assert_eq!(code(&deals.rig.post(&deals.agent, &contact, json!({})).await?), (409, "request_ended"));
+        assert_eq!(
+            code(&deals.send(request_id, owners).await?),
+            (409, "request_ended")
+        );
+        assert_eq!(
+            code(&deals.rig.post(&deals.agent, &contact, json!({})).await?),
+            (409, "request_ended")
+        );
         assert!(rows::told_in_other_words(store).await?.is_empty());
         Ok(())
     })
@@ -578,7 +654,7 @@ async fn a_leavers_open_requests_go_back_to_no_one_as_far_as_they_had_come() -> 
         }
         // Who gave them back is on the audit record once, for the press that found any.
         let records: Vec<(String, String, Value)> = sqlx::query_as(
-            "SELECT actor_subject, object_id, after FROM member.audit_event WHERE action = 'staff.deal_requests_release'",
+            "SELECT actor_subject, object_id, after FROM audit.event WHERE action = 'staff.deal_requests_release'",
         )
         .fetch_all(&deals.rig.admin)
         .await?;
@@ -861,7 +937,7 @@ async fn an_open_request_goes_on_under_new_terms_and_a_new_one_asks_them_first()
         let by = |step: usize| &done["steps"][step]["actor"];
         assert_eq!((by(0), by(2)), (&json!("agent-1"), &json!("member")));
         let reads: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.audit_event WHERE action = 'staff.deal_request_read'",
+            "SELECT count(*) FROM audit.event WHERE action = 'staff.deal_request_read'",
         )
         .fetch_one(&deals.rig.admin)
         .await?;
@@ -1245,7 +1321,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         assert_eq!(page["messages"][2]["author"], json!({ "name": "합성담당", "division": "중개보조원" }));
         assert!(deals.told("sub-buyer").await?.contains(&"conversation_message".to_owned()));
         let looks: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT action, count(*) FROM member.audit_event WHERE action LIKE 'staff.conversation%' GROUP BY 1 ORDER BY 1",
+            "SELECT action, count(*) FROM audit.event WHERE action LIKE 'staff.conversation%' GROUP BY 1 ORDER BY 1",
         )
         .fetch_all(store)
         .await?;
@@ -1259,7 +1335,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         let none = format!("{staff}/{}", Uuid::now_v7());
         assert_eq!(code(&deals.rig.get(&deals.agent, &none).await?), (404, "no_such_conversation"));
         let on_record: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.audit_event WHERE action = 'staff.conversation_list'",
+            "SELECT count(*) FROM audit.event WHERE action = 'staff.conversation_list'",
         )
         .fetch_one(store)
         .await?;
@@ -1296,7 +1372,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
             assert_eq!(deals.rig.get(&deals.admin, &format!("{looked_at}?size={size}")).await?.0, 200);
         }
         let on_record: Vec<Value> = sqlx::query_scalar(
-            "SELECT after - 'address' FROM member.audit_event WHERE action = 'staff.conversation_read' AND after ? 'photo_id'",
+            "SELECT after - 'address' FROM audit.event WHERE action = 'staff.conversation_read' AND after ? 'photo_id'",
         )
         .fetch_all(store)
         .await?;

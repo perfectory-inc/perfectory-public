@@ -92,7 +92,8 @@ impl Routes {
     /// How many versions, events, reports, proposals and answers there are.
     async fn written(&self) -> TestResult<(i64, i64, i64, i64, i64)> {
         Ok(sqlx::query_as(
-            "SELECT (SELECT count(*) FROM listing.listing_version), (SELECT count(*) FROM listing.audit_event), \
+            "SELECT (SELECT count(*) FROM listing.listing_version), \
+                    (SELECT count(*) FROM audit.event WHERE source = 'listing' AND NOT coalesce(after ? 'route', false)), \
                     (SELECT count(*) FROM listing.listing_report), (SELECT count(*) FROM listing.proposal), \
                     (SELECT count(*) FROM listing.validity_answer)",
         )

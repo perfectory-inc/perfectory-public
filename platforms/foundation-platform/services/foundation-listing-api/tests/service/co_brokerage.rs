@@ -210,7 +210,7 @@ async fn an_office_proposes_its_own_listing_for_a_buyer_it_was_told_of_and_learn
         assert_eq!(market.offered(listing).await?.as_deref(), Some("co_broker"));
         // Nor does its answer, or what is on record of it, name the buyer or the request.
         let record: String = sqlx::query_scalar(
-            "SELECT string_agg(row_to_json(e)::text, '') FROM listing.audit_event e WHERE action = 'listing.co_broker'",
+            "SELECT string_agg(row_to_json(e)::text, '') FROM audit.event e WHERE action = 'listing.co_broker'",
         )
         .fetch_one(&stage.admin)
         .await?;
