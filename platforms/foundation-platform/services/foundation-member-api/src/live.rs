@@ -103,6 +103,9 @@ pub struct Bell {
 struct Lately {
     /// From when on every change is here; none until the store was first heard.
     from: Option<DateTime<Utc>>,
+    /// Until when every change was heard. A screen is numbered by it and never by the clock: another server, which heard
+    /// what this one did not, then knows what the screen missed here.
+    heard_to: DateTime<Utc>,
     changes: VecDeque<Changed>,
 }
 
@@ -194,25 +197,20 @@ impl Drop for Listening {
 
 /// Rings `bell` for what the store says, while the service runs. It holds one connection of `pool`.
 pub async fn follow_the_store(pool: PgPool, bell: Bell) {
-    let mut heard_to = Utc::now() - KEPT_FOR;
+    bell.lately().heard_to = Utc::now() - KEPT_FOR;
     loop {
-        let Err(error) = follow(&pool, &bell, &mut heard_to).await;
+        let Err(error) = follow(&pool, &bell).await;
         tracing::warn!(%error, "the store's rings are not heard");
         tokio::time::sleep(LOOKS_AGAIN).await;
     }
 }
 
-/// `heard_to` is until when every change was heard.
-async fn follow(
-    pool: &PgPool,
-    bell: &Bell,
-    heard_to: &mut DateTime<Utc>,
-) -> anyhow::Result<Infallible> {
+async fn follow(pool: &PgPool, bell: &Bell) -> anyhow::Result<Infallible> {
     let mut store = PgListener::connect_with(pool).await?;
     store.listen_all([CHANNEL, SIGNED_OUT, TYPING]).await?;
     loop {
         // What changed while nobody heard: it listens again already, so none falls between.
-        let from = *heard_to - HEARD_WITHIN;
+        let from = bell.lately().heard_to - HEARD_WITHIN;
         let asked = Utc::now();
         let left: Vec<Uuid> = sqlx::query_scalar(
             "SELECT DISTINCT m.member_id FROM member.access_record a JOIN member.member m USING (zitadel_sub) \
@@ -239,23 +237,19 @@ async fn follow(
                 bell.ring(Rung::Conversation(changed));
             }
         }
+        bell.lately().heard_to = asked;
         if first {
             bell.lately().from = Some(from);
             // Whoever opened a screen before was not heard for.
             bell.ring(Rung::Everything);
         }
-        *heard_to = asked;
         // Until the connection was lost and made anew.
-        while hear(&mut store, bell, heard_to).await? {}
+        while hear(&mut store, bell).await? {}
     }
 }
 
 /// Waits for the next ring; whether the connection it came by is the same one still.
-async fn hear(
-    store: &mut PgListener,
-    bell: &Bell,
-    heard_to: &mut DateTime<Utc>,
-) -> anyhow::Result<bool> {
+async fn hear(store: &mut PgListener, bell: &Bell) -> anyhow::Result<bool> {
     // Waiting for a ring loses none when it is given up (sqlx's `recv_unchecked`).
     match timeout(QUIET, store.try_recv()).await {
         Ok(Ok(Some(news))) if news.channel() == SIGNED_OUT => {
@@ -266,7 +260,7 @@ async fn hear(
         }
         Ok(Ok(Some(news))) => {
             let changed: Changed = serde_json::from_str(news.payload())?;
-            *heard_to = changed.rung_at;
+            bell.lately().heard_to = changed.rung_at;
             bell.ring(Rung::Conversation(changed));
         }
         Ok(Ok(None)) => return Ok(false),
@@ -276,7 +270,7 @@ async fn hear(
             timeout(ANSWERS, store.execute("SELECT 1"))
                 .await
                 .context("the store does not answer")??;
-            *heard_to = asked;
+            bell.lately().heard_to = asked;
         }
     }
     Ok(true)
@@ -410,9 +404,11 @@ fn heard(
     listening: Listening,
     heard_to: Option<DateTime<Utc>>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let now = Utc::now();
-    let missed = heard_to.is_none_or(|at| state.live.lately().missed(&ear, at, now));
-    let first = numbered(if missed { again() } else { still() }, now);
+    let first = {
+        let lately = state.live.lately();
+        let missed = heard_to.is_none_or(|at| lately.missed(&ear, at, Utc::now()));
+        numbered(if missed { again() } else { still() }, lately.heard_to)
+    };
     let quiet = tokio::time::interval_at(Instant::now() + SAYS_IT_IS_THERE, SAYS_IT_IS_THERE);
     let news = stream::unfold(
         (state, ear, listening, quiet),
@@ -423,7 +419,7 @@ fn heard(
                     biased;
                     rung = listening.rungs.recv() => rung,
                     _ = quiet.tick() => {
-                        let event = numbered(still(), Utc::now());
+                        let event = numbered(still(), state.live.lately().heard_to);
                         return Some((event, (state, ear, listening, quiet)));
                     }
                 };
@@ -442,7 +438,7 @@ fn heard(
                     Ok(Rung::SignedOut(who)) if ear.is(who) => return None,
                     Ok(Rung::Conversation(_) | Rung::Typing(_) | Rung::SignedOut(_)) => continue,
                     Ok(Rung::Everything) | Err(broadcast::error::RecvError::Lagged(_)) => {
-                        numbered(again(), Utc::now())
+                        numbered(again(), state.live.lately().heard_to)
                     }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 };
