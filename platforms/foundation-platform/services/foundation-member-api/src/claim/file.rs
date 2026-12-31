@@ -614,3 +614,44 @@ impl Decider {
         Ok(refused)
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use serde_json::json;
+
+    use super::{papers, NewBusinessClaim, Uuid};
+    use crate::claim::{rules, Claimant};
+
+    #[test]
+    fn a_claim_names_the_papers_its_claimant_is_told_of() {
+        let id = Uuid::nil();
+        for (claimant, delegated) in [
+            (Claimant::BusinessRepresentative, None),
+            (
+                Claimant::BusinessAgent,
+                Some(json!({ "power_of_attorney_id": id, "seal_certificate_id": id })),
+            ),
+        ] {
+            for certificate in [None, Some(id)] {
+                let claim: NewBusinessClaim = serde_json::from_value(json!({
+                    "registration_number": "9999900001",
+                    "opened_on": "2020-01-01",
+                    "representative_name": "합성 대표",
+                    "trade_name": "합성 공장",
+                    "address": "합성시 합성로 1",
+                    "certificate_id": certificate,
+                    "delegated": delegated,
+                }))
+                .expect("a claim");
+                let named: Vec<_> = papers(&claim).into_iter().map(|(_, kind)| kind).collect();
+                let told: Vec<_> = rules::papers(claimant)
+                    .iter()
+                    .filter(|paper| paper.required || certificate.is_some())
+                    .map(|paper| paper.kind)
+                    .collect();
+                assert_eq!(named, told, "{claimant:?}");
+            }
+        }
+    }
+}

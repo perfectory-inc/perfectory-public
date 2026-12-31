@@ -293,7 +293,8 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         }
         // They see why and until when, never the note, and what is theirs to see and to end.
         let (_, hears) = ask(&app, Method::GET, standing, &theirs, None).await?;
-        assert_eq!(hears, json!({ "state": "suspended", "identity_verified": false, "suspension": theirs_now, "may_return_until": null }));
+        assert_eq!((&hears["state"], &hears["identity_verified"]), (&json!("suspended"), &json!(false)));
+        assert_eq!((&hears["suspension"], &hears["may_return_until"]), (&theirs_now, &Value::Null));
         for path in ["/v1/me", "/v1/me/consents"] {
             assert_eq!(ask(&app, Method::GET, path, &theirs, None).await?.0, 200, "{path}");
         }
@@ -348,6 +349,10 @@ async fn who_left_signs_in_hears_until_when_and_comes_back_as_the_same_person_al
             let app = app.clone();
             async move {
                 let (_, now) = ask(&app, Method::GET, standing, &who, None).await?;
+                assert_eq!(
+                    now["return_within_days"], 30,
+                    "what they read before they leave"
+                );
                 TestResult::Ok((now["state"].clone(), now["may_return_until"].is_string()))
             }
         };

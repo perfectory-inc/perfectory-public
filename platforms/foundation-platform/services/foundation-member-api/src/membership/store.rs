@@ -312,6 +312,8 @@ pub async fn of_member(
 pub struct Person {
     /// Who.
     pub member_id: Uuid,
+    /// Of what kind of organization.
+    pub kind: Kind,
     /// As what.
     pub role: Role,
     /// Since when.
@@ -340,7 +342,7 @@ pub async fn people(
     member_id: Option<Uuid>,
 ) -> sqlx::Result<Vec<Person>> {
     sqlx::query_as(&format!(
-        "SELECT m.member_id, m.role, m.joined_at, c.contact_id, c.email, \
+        "SELECT m.member_id, m.kind, m.role, m.joined_at, c.contact_id, c.email, \
                 listed.id IS NOT NULL AS listed, listed.member_kind_name, listed.position_name, \
                 CASE WHEN EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = m.member_id) \
                      THEN c.name END AS name \
