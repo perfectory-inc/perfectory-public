@@ -145,7 +145,7 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
         self.assertEqual(aws_stack.contract()["ci"]["stacks"]["platform"]["after"], "base")
         job = aws_stack.yaml_file(aws_stack.ROOT / ".github" / "workflows" / "aws-apply.yml")["jobs"]["platform"]
         self.assertIn("base", job["needs"])
-        self.assertIn("needs.base.result == 'success'", job["if"])
+        self.assertNotIn("if", job)  # GitHub skips it unless the base's job succeeded.
         self.assertIn("${terraform_data.database_bootstrap}", body("terraform_data.database_migrate")["depends_on"])
         self.assertEqual([step["name"] for step in body("local.migrate_steps")], ["open", "migrate", "grants", "finalize"])
 

@@ -473,6 +473,13 @@ test_the_aws_apply_runs_after_the_release_build_only_and_signs_nothing if {
 	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/target/permissions", "value": {"contents": "read", "id-token": "write"}}]))))
 }
 
+test_the_front_is_applied_after_the_aws_apply_only if {
+	front := json.patch(aws_apply, [{"op": "replace", "path": "/true/workflow_run/workflows", "value": ["aws-apply"]}, {"op": "move", "from": "/jobs/platform", "path": "/jobs/cdn"}, {"op": "remove", "path": "/jobs/lakekeeper-prod"}])
+	accepted(array.concat(one(valid), named("cloudflare-apply.yml", front)))
+	refused(array.concat(one(valid), named("cloudflare-apply.yml", json.patch(front, [{"op": "replace", "path": "/true/workflow_run/workflows", "value": ["release"]}]))))
+	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "replace", "path": "/true/workflow_run/workflows", "value": ["aws-apply"]}]))))
+}
+
 # W123n: the alert job runs on its verdict whatever its ancestors' result (run 47215116513's skipped green-after-red).
 test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
 	token := {"contents": "read", "id-token": "write"}

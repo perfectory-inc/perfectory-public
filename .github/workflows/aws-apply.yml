@@ -12,13 +12,12 @@ name: aws-apply
 # image; W133: an older release undid a newer fix, and runs that chose no release left a rollback applied), never older
 # than the commit its state recorded: when they changed, a job of aws-platform-prod plans every stack at main's HEAD
 # as the plan role and, if one fails, a fresh aws-ci-iam job applies infra/aws-ci as
-# it was last applied, so a merged change cannot leave every pull request unable to plan. Then, as the apply role (it
-# trusts only environment aws-platform-prod; every environment lets only main in), whatever the CI's apply gave: the
+# it was last applied, so a merged change cannot leave every pull request unable to plan. Then, only when the CI's job
+# applied them, as the apply role (it trusts only environment aws-platform-prod; every environment lets only main in): the
 # Lakekeeper canary (a job, not a stack; it runs only when prod's plan changes its inputs,
 # terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first); beside them the base
 # (the network, the database and its migrations, the alarm channel) as its own role in aws-base-prod, then platform,
-# only when the base was applied. The
-# canary and the base run after the CI's job whatever its result: the order only.
+# only when the base was applied. The front comes last (cloudflare-apply.yml, after this run).
 # The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job plans main's HEAD on every run,
 # fails while that stack has changes, and stops nothing. One job per stack and one concurrency group per stack. A
 # failed job tells the platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's
@@ -86,9 +85,9 @@ jobs:
 
   base:
     # What the other stacks stand on (infra/aws-base), the database's bootstrap and migrations with it. After the CI's own
-    # job, whatever its result.
+    # job, only when it applied: a stack that needs a new right would stop halfway without it.
     needs: [target, ci]
-    if: ${{ !cancelled() && needs.target.outputs.commit != '' }}
+    if: ${{ needs.target.outputs.commit != '' }}
     name: Apply base
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 230
@@ -139,7 +138,6 @@ jobs:
     # catalog's canary and its prod apply, which runs on every release, held every platform apply 6-11 min); a lane that
     # meets a catalog slot not yet written waits for it (contract collect.waiting_load_cron).
     needs: [target, base]
-    if: ${{ !cancelled() && needs.base.result == 'success' }}
     name: Apply platform
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 230
@@ -230,9 +228,9 @@ jobs:
     # warehouse under this run's own prefix of the dev bucket, and canary.sh runs the contract's steps
     # (config/lakekeeper-canary.contract.json); the job removes all of it, the prefix included. The R2 credential is
     # the canary role's one secret (infra/aws-ci canary.tf), read after the plan says the inputs change and masked first.
-    # The arm runner, because the release's code-location image is arm64. After the CI's own job, whatever its result.
+    # The arm runner, because the release's code-location image is arm64. After the CI's own job, only when it applied.
     needs: [target, ci]
-    if: ${{ !cancelled() && needs.target.outputs.commit != '' }}
+    if: ${{ needs.target.outputs.commit != '' }}
     name: Lakekeeper canary
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90

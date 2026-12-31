@@ -99,7 +99,7 @@ release_trigger(document) if {
 }
 
 # aws-apply.yml runs once the release on main has finished, daily (every stack whole, the release runs plan only
-# the stacks they change) and by hand, like cloudflare-apply.yml (after_release_trigger). The release build runs on no
+# the stacks they change) and by hand (after_release_trigger). The release build runs on no
 # pull request, and the apply takes none of its artifacts.
 # W126f item 7, W126g: codeql.yml analyzes main by schedule or by hand, never on a push (a superseded analysis left
 # every main commit a cancelled check the host's deploy refused) nor a pull request (the shared runners are the bound).
@@ -107,13 +107,17 @@ codeql_trigger(document) if {
 	trigger_names(document) == {"schedule", "workflow_dispatch"}
 }
 
-# After each release of main, by hand, and on a schedule: cloudflare-apply.yml applies the edge
-# stacks after the same release build and plans them daily to tell drift; W123o's CI-health reports (main-health.yml,
-# security-alerts.yml) run after it because GitHub runs this repository's schedules about once a day. By hand it
+# After each release of main, by hand, and on a schedule: aws-apply.yml, and W123o's CI-health reports (main-health.yml,
+# security-alerts.yml), because GitHub runs this repository's schedules about once a day. By hand it
 # takes nothing but the release aws-apply.yml puts the services back on.
-after_release_trigger(document) if {
+after_release_trigger(document) if after_run_of("release", document)
+
+# cloudflare-apply.yml applies the edge stacks after the AWS stacks they stand on, and plans them daily to tell drift.
+after_aws_apply_trigger(document) if after_run_of("aws-apply", document)
+
+after_run_of(name, document) if {
 	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
-	triggers(document).workflow_run == {"workflows": ["release"], "types": ["completed"], "branches": ["main"]}
+	triggers(document).workflow_run == {"workflows": [name], "types": ["completed"], "branches": ["main"]}
 	object.keys(object.get(triggers(document), ["workflow_dispatch", "inputs"], {})) - {"back_to"} == set()
 }
 
@@ -236,7 +240,7 @@ extra_writes(path, document) := {"id-token", "checks"} if {
 	after_release_trigger(document)
 } else := {"id-token"} if {
 	file_name(path) == "cloudflare-apply.yml"
-	after_release_trigger(document)
+	after_aws_apply_trigger(document)
 } else := {"id-token"} if {
 	file_name(path) == "edge-probe-after-deploy.yml"
 	after_deploy_trigger(document)
@@ -262,8 +266,13 @@ scheduled(path, document) if {
 }
 
 scheduled(path, document) if {
-	file_name(path) in {"cloudflare-apply.yml", "main-health.yml", "rerun-runner-failures.yml", "security-alerts.yml"}
+	file_name(path) in {"main-health.yml", "rerun-runner-failures.yml", "security-alerts.yml"}
 	after_release_trigger(document)
+}
+
+scheduled(path, document) if {
+	file_name(path) == "cloudflare-apply.yml"
+	after_aws_apply_trigger(document)
 }
 
 scheduled(path, document) if {

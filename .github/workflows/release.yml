@@ -1,7 +1,7 @@
 name: release
 # Main's images: each AWS image whose inputs changed is built, checked and pushed to the private registry under the hash of
-# those inputs (scripts/deploy/images.py), and an apply (aws-apply.yml, cloudflare-apply.yml) follows a release that
-# succeeded. Going back is a revert on main (the images of the commit it goes back to are there already), after
+# those inputs (scripts/deploy/images.py). A release that succeeded is applied (aws-apply.yml), then the front
+# (cloudflare-apply.yml). Going back is a revert on main (the images of the commit it goes back to are there already), after
 # aws-apply.yml's `back_to` when people cannot wait for it.
 on:
   push:
