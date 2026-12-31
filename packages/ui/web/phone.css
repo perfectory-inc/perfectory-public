@@ -32,6 +32,11 @@
   visibility: hidden;
 }
 
+/* 서버가 그린 판은 코드가 오기 전에도 제 높이에 선다. 그 그림을 못 읽는 옛 브라우저에는 `template` 이 그대로 남는다. */
+.bottom-sheet[data-drawn]:not(:defined, :has(> template)) {
+  visibility: inherit;
+}
+
 .bottom-sheet > [slot="snap"] {
   /* 멈추는 자리는 높이 1px 이다. 화면이 바깥 여백을 0 으로 지워도 자리마다 1px 씩 밀리지 않는다. */
   margin-bottom: -1px;

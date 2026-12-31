@@ -1232,6 +1232,16 @@ test("BottomSheet 는 서기 전의 바닥을 내린 것으로 치지 않고, �
   expect(close).toHaveBeenCalledOnce();
 });
 
+test("서버가 그린 BottomSheet 를 이어받아도 선 자리를 듣는다", () => {
+  const stop = vi.fn();
+  const container = document.body.appendChild(document.createElement("div"));
+  container.innerHTML = renderToString(<Sheet onStop={stop} />);
+  render(<Sheet onStop={stop} />, { container, hydrate: true });
+  stand(1);
+  stand(2);
+  expect(stop).toHaveBeenLastCalledWith(1);
+});
+
 test("BottomSheet 의 높이는 단추로도 바뀌고, 글칸을 누르면 다 올라온다", async () => {
   // 시험의 브라우저는 끼운 칸이 판에서 물려받는 것을 모른다.
   const user = userEvent.setup({ pointerEventsCheck: 0 });

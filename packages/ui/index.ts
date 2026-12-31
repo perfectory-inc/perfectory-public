@@ -71,4 +71,4 @@ export {
 } from "./parts/TextField";
 export { Toasts, toast } from "./parts/Toast";
 export { Tooltip, type TooltipProps } from "./parts/Tooltip";
-export { useNarrow } from "./parts/useNarrow";
+export { NarrowGuess, useNarrow } from "./parts/useNarrow";
