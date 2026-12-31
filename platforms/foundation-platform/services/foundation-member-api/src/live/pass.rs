@@ -39,6 +39,10 @@ pub struct StoredPasses(pub PgPool);
 #[async_trait]
 impl Passes for StoredPasses {
     async fn holder(&self, pass: &str) -> anyhow::Result<Option<PassHolder>> {
+        // The token of another door is no pass: the store is not asked.
+        if Uuid::try_parse(pass).is_err() {
+            return Ok(None);
+        }
         let pass = kept(pass);
         let held: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT m.member_id, m.zitadel_sub FROM member.stream_pass p JOIN member.member m USING (member_id) \
