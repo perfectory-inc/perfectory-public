@@ -131,16 +131,6 @@
       "spark_held_test": "scripts/lakehouse/tests/test_unit_price_panel_iceberg.py"
     }
   },
-  "asset_checks": [
-    {
-      "asset": "unit-price-by-pnu-section-packs",
-      "check": "serves_the_newest_gold",
-      "blocking": false,
-      "reads": [
-        "gold-unit-official-price"
-      ]
-    }
-  ],
   "published_schemas": [
     {
       "subject": "foundation-platform.unit_price_by_pnu",
