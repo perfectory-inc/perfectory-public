@@ -54,7 +54,7 @@ pub(crate) fn storage(role: Option<&TaskRole>) -> Arc<dyn StorageFactory> {
 }
 
 /// The files of Glue's tables in `region`, opened by the task's role.
-pub(crate) async fn files(region: &str) -> FileIO {
+pub async fn files(region: &str) -> FileIO {
     FileIOBuilder::new(storage(Some(&TaskRole::of_process(region).await)))
         .with_props(properties(region))
         .build()
