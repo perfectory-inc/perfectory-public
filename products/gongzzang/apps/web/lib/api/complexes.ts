@@ -1,7 +1,7 @@
 // apps/web/lib/api/complexes.ts
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
-import { publicRead } from "@/lib/http/public-read";
+import { publicRead, ReadError } from "@/lib/http/public-read";
 import { env } from "@/lib/public-env";
 import { IndustrialComplexIndexSchema } from "./complex-index.generated";
 import { IndustrialComplexGoldProfileSchema } from "./complex-profile.generated";
@@ -31,11 +31,11 @@ async function edgeJson(path: string, signal?: AbortSignal): Promise<unknown> {
     signal,
     headers: { accept: "application/json" },
   });
-  if (!response.ok) throw new Error(`complex edge fetch failed: ${response.status}`);
+  if (!response.ok) throw new ReadError("complex edge fetch", response.status);
   return response.json();
 }
 
-export async function fetchComplexIndex(signal?: AbortSignal): Promise<ComplexIndex> {
+async function fetchComplexIndex(signal?: AbortSignal): Promise<ComplexIndex> {
   return IndustrialComplexIndexSchema.parse(await edgeJson(COMPLEX_INDEX_PATH, signal));
 }
 
@@ -112,11 +112,11 @@ export type ComplexInfo = z.infer<typeof ComplexInfoSchema>;
  * One complex's summary: its index entry names its current profile, which carries the Gold row.
  * A complex the index does not list is null: an answer, not a failure.
  */
-export async function fetchComplex(
+async function fetchComplex(
   lakehouseComplexId: string,
+  index: ComplexIndex,
   signal?: AbortSignal,
 ): Promise<ComplexInfo | null> {
-  const index = await fetchComplexIndex(signal);
   const entry = index.complexes.find((complex) => complex.complex_id === lakehouseComplexId);
   if (entry === undefined) return null;
   const profile = IndustrialComplexGoldProfileSchema.parse(
@@ -138,7 +138,9 @@ export async function fetchComplex(
 export const complexQuery = (id: string) =>
   queryOptions({
     queryKey: ["panel", "complex", "summary", id],
-    queryFn: ({ signal }) => fetchComplex(id, signal),
+    // The index is a megabyte to read: the one the list or a card has read already is not read again for each panel.
+    queryFn: async ({ signal, client }) =>
+      fetchComplex(id, await client.fetchQuery(complexIndexQuery), signal),
     // A designation changes on the order of years, and the panel is opened again and again while panning.
     staleTime: 5 * 60_000,
   });

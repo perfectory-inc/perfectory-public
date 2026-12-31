@@ -1,5 +1,6 @@
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchComplex, wholeSquareMetres } from "./complexes";
+import { complexQuery, wholeSquareMetres } from "./complexes";
 
 vi.mock("@/lib/public-env", () => ({
   env: { NEXT_PUBLIC_PROFILE_EDGE_BASE_URL: "https://profiles.example.test" },
@@ -44,14 +45,18 @@ const profile = {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("fetchComplex", () => {
-  it("reads the profile the index names and maps it to the summary", async () => {
+const read = (id: string, client = new QueryClient()) => client.fetchQuery(complexQuery(id));
+
+describe("complexQuery", () => {
+  it("reads the profile the index names, maps it to the summary, and does not read the index again", async () => {
     const fetched: string[] = [];
     vi.stubGlobal("fetch", async (url: string) => {
       fetched.push(url);
       return Response.json(url.endsWith("/index/current.json") ? index : profile);
     });
-    const info = await fetchComplex(ID);
+    const client = new QueryClient();
+    const info = await read(ID, client);
+    expect(await read("0196e7e0-3c20-5000-8000-000000000009", client)).toBeNull();
     expect(fetched).toEqual([
       "https://profiles.example.test/v1/industrial-complexes/index/current.json",
       "https://profiles.example.test/v1/industrial-complexes/profile/0196e7e0-3c20-5000-9000-000000000001.json",
@@ -64,7 +69,7 @@ describe("fetchComplex", () => {
 
   it("reads a complex the index does not list as none", async () => {
     vi.stubGlobal("fetch", async () => Response.json(index));
-    expect(await fetchComplex("0196e7e0-3c20-5000-8000-000000000009")).toBeNull();
+    expect(await read("0196e7e0-3c20-5000-8000-000000000009")).toBeNull();
   });
 });
 
