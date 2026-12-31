@@ -278,8 +278,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                 if "place_identity_stage" in counted and LANES[name]["command"] != "run-data-go-kr-file-data-silver":
                     self.assertIn("silver.legal_dong_code_current", inputs)
                 if LANES[name]["command"] == "run-by-pnu-bake":
-                    self.assertEqual({each for each in counted if each.endswith("_stage")},
-                                     {"duckdb_parquet_stage", "release_compare_stage"})
+                    self.assertEqual({each for each in counted if each.endswith("_stage")}, {"duckdb_parquet_stage"})
         self.assertEqual(seen, readers.keys())
 
     def test_a_shared_runner_that_declares_counts_by_its_declaration(self):
