@@ -4,7 +4,7 @@
 //!
 //! Every table has one shape. A row keeps every raw column under its header name in
 //! `provider_fields_json` (the header is the contract's, so Iceberg names stay identifiers) and its
-//! key in `row_key`: the provider key's values when the file has one, else the SHA-256 of the row.
+//! key in `row_key`: the values of the columns the file's contract names it by.
 //! An edition appends only its new and changed keys and one removal marker per key it no longer
 //! holds. A parcel file adds the PNU its place resolved to and how; a 법정동 or
 //! 행정동 file adds the code it links by.
@@ -88,7 +88,7 @@ const fn table(
             key: &["row_key"],
             newest_first: &["ingested_at_utc"],
             removal_column: Some("row_state"),
-            // A row keyed by its own SHA-256 may repeat in a file; repeats stay one key's set.
+            // Where the columns that name a row repeat in the file, a key's rows are one set.
             not_content: &[],
             keep_ties,
         }),
@@ -110,7 +110,8 @@ const fn table(
     }
 }
 
-/// 한국도로공사 출입시설: the 법정동 its 도·시군구·읍면동 names name (no lot, so no PNU).
+/// 한국도로공사 출입시설, a set of rows per (노선번호, 출입시설): the 법정동 its 도·시군구·읍면동 names
+/// name (no lot, so no PNU).
 pub const SILVER_HIGHWAY_ACCESS_POINT: LakehouseTableContract =
     table("silver.highway_access_point", AREA_COLUMNS, true);
 /// 행정안전부 행정동 세대원수별 세대수, one row per (행정기관코드, 기준연월).
@@ -144,8 +145,8 @@ pub const SILVER_SCHOOL_LOCATION: LakehouseTableContract =
 /// address resolved to.
 pub const SILVER_UNIVERSITY: LakehouseTableContract =
     table("silver.university", PARCEL_COLUMNS, false);
-/// 전국도시철도역사정보 (표준데이터 내려받기), keyed by the row's SHA-256 (no provider key), with the
-/// PNU its road address resolved to.
+/// 전국도시철도역사정보 (표준데이터 내려받기), a set of rows per (역번호, 노선번호), with the PNU its
+/// road address resolved to.
 pub const SILVER_SUBWAY_STATION: LakehouseTableContract =
     table("silver.subway_station", PARCEL_COLUMNS, true);
 /// 국토교통부 표준지공시지가, one row per 표준지 (its PNU), with the current PNU the place-identity
@@ -156,7 +157,7 @@ pub const SILVER_STANDARD_LAND_PRICE: LakehouseTableContract =
 /// 건물주소 resolved to.
 pub const SILVER_ELEVATOR_INSTALLATION: LakehouseTableContract =
     table("silver.elevator_installation", PARCEL_COLUMNS, false);
-/// 한국산업단지공단 전국지식산업센터현황, keyed by the row's SHA-256 (no provider key), with the PNU its
+/// 한국산업단지공단 전국지식산업센터현황, a set of rows per (지식산업센터명, 회사명), with the PNU its
 /// 지번 then 도로명 address resolved to.
 pub const SILVER_KNOWLEDGE_INDUSTRY_CENTER: LakehouseTableContract =
     table("silver.knowledge_industry_center", PARCEL_COLUMNS, true);

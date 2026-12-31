@@ -104,7 +104,7 @@ fn station() -> FileEntry {
         "railway_station",
         json!({
             "format": "csv", "encoding": "cp949", "header": ["역이름", "주소", "비고"],
-            "row_key": {"kind": "columns", "columns": ["역이름"]},
+            "row_key": {"columns": ["역이름"]},
             "place_link": {"kind": "address_pnu", "address_column": "주소"},
         }),
     )
@@ -137,7 +137,7 @@ fn a_csv_edition_is_keyed_by_its_provider_key_and_keeps_every_cell() -> anyhow::
             rows: 1,
         }]
     );
-    keyed(&stage, &file)?;
+    keyed(&stage, &file, contract(&file.table())?)?;
     let rows: Vec<(String, String, i32)> = stage
         .connection()
         .prepare("SELECT row_key, provider_fields_json, source_line_number FROM file_keyed ORDER BY _row")?
@@ -166,15 +166,6 @@ fn a_csv_edition_is_keyed_by_its_provider_key_and_keeps_every_cell() -> anyhow::
         anyhow::bail!("another header was read");
     };
     assert!(refused.to_string().contains("header"), "{refused}");
-    let repeated = write_cp949(
-        directory.path(),
-        "역이름,주소,비고\r\n가상역,,\r\n가상역,,\r\n",
-    )?;
-    read_file(&stage, &file, &repeated)?;
-    let Err(refused) = keyed(&stage, &file) else {
-        anyhow::bail!("a repeated key was kept");
-    };
-    assert!(refused.to_string().contains("repeats"), "{refused}");
     Ok(())
 }
 
@@ -186,7 +177,7 @@ fn a_column_an_edition_may_leave_out_reads_as_an_empty_cell() -> anyhow::Result<
     file.entry["optional_header"] = json!(["입력일", "비고"]);
     let path = write_cp949(directory.path(), "역이름,주소\r\n가상역,합성도\r\n")?;
     assert_eq!(read_file(&stage, &file, &path)?.rows, 1);
-    keyed(&stage, &file)?;
+    keyed(&stage, &file, contract(&file.table())?)?;
     let fields: String =
         stage
             .connection()
@@ -211,31 +202,31 @@ fn a_column_an_edition_may_leave_out_reads_as_an_empty_cell() -> anyhow::Result<
 }
 
 #[test]
-fn a_row_without_a_provider_key_is_keyed_by_its_sha256() -> anyhow::Result<()> {
+fn a_key_repeats_only_in_a_table_that_keeps_a_set_of_rows_a_key() -> anyhow::Result<()> {
     let (directory, stage) = stage()?;
-    let file = entry(
-        "highway_access_point",
-        json!({
-            "format": "csv", "encoding": "cp949", "header": ["도", "시군구"],
-            "row_key": {"kind": "sha256_of_row"},
-            "place_link": {"kind": "legal_dong_by_names", "names": ["도", "시군구"]},
-        }),
-    );
-    let path = write_cp949(directory.path(), "도,시군구\n합성도,가상시\n")?;
-    read_file(&stage, &file, &path)?;
-    keyed(&stage, &file)?;
-    let key: String =
-        stage
-            .connection()
-            .query_row("SELECT row_key FROM file_keyed", [], |row| row.get(0))?;
-    // hashlib.sha256("합성도\x1f가상시".encode()).hexdigest()
-    let expected: String = stage.connection().query_row(
-        "SELECT sha256('합성도' || chr(31) || '가상시')",
-        [],
-        |row| row.get(0),
+    let rule = json!({
+        "format": "csv", "encoding": "cp949", "header": ["노선번호", "출입시설", "준공년도"],
+        "row_key": {"columns": ["노선번호", "출입시설"]},
+        "place_link": {"kind": "none"},
+    });
+    let path = write_cp949(
+        directory.path(),
+        "노선번호,출입시설,준공년도\n1,가상,2098\n1,가상,2099\n1,나상,2099\n",
     )?;
-    assert_eq!(key, expected);
-    assert_eq!(key.len(), 64);
+    let sets = entry("highway_access_point", rule.clone());
+    read_file(&stage, &sets, &path)?;
+    keyed(&stage, &sets, contract(&sets.table())?)?;
+    let keys: Vec<String> = stage
+        .connection()
+        .prepare("SELECT replace(row_key, chr(31), '|') FROM file_keyed ORDER BY _row")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(keys, ["1|가상", "1|가상", "1|나상"]);
+    let one_a_key = entry("railway_station", rule);
+    let Err(refused) = keyed(&stage, &one_a_key, contract(&one_a_key.table())?) else {
+        anyhow::bail!("a repeated key was kept as one row");
+    };
+    assert!(refused.to_string().contains("repeats"), "{refused}");
     Ok(())
 }
 
@@ -246,7 +237,7 @@ fn a_standard_pass_is_read_in_header_order_and_counted() -> anyhow::Result<()> {
         "school_location",
         json!({
             "format": "standard_pages", "header": ["SCHOOL_ID", "NM", "N"],
-            "row_key": {"kind": "columns", "columns": ["SCHOOL_ID"]},
+            "row_key": {"columns": ["SCHOOL_ID"]},
             "place_link": {"kind": "address_pnu", "address_columns": ["NM"]},
         }),
     );
@@ -308,7 +299,7 @@ fn names_link_to_the_legal_dong_they_name_or_say_why_not() -> anyhow::Result<()>
     reference(&stage)?;
     let file = entry(
         "highway_access_point",
-        json!({"format": "csv", "header": ["도", "시군구", "읍면동"], "row_key": {"kind": "sha256_of_row"},
+        json!({"format": "csv", "header": ["도", "시군구", "읍면동"], "row_key": {"columns": ["읍면동"]},
                "place_link": {"kind": "legal_dong_by_names", "names": ["도", "시군구", "읍면동"]}}),
     );
     stage.connection().execute_batch(
@@ -549,7 +540,7 @@ fn a_typed_edition_is_its_data_member_its_columns_made_by_the_contract_s_sql() -
         unread: 1,
     };
     assert_eq!(
-        keyed(&stage, &file)?,
+        keyed(&stage, &file, contract(&file.table())?)?,
         BTreeMap::from([("serial_no".to_owned(), serials)])
     );
     let rows: Vec<Row> = stage
@@ -711,7 +702,7 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
     file.check_bronze_key(&planned)?;
     read_file(&stage, &file, &planned.path)?;
     file_values(&stage, &file, &planned)?;
-    keyed(&stage, &file)?;
+    keyed(&stage, &file, contract(&file.table())?)?;
     let rows = stage
         .connection()
         .prepare(
@@ -838,7 +829,7 @@ fn a_standard_land_price_is_keyed_by_its_lot_and_year_in_either_layout() -> anyh
         let file = entry.as_laid_out(&planned.path)?;
         read_file(&stage, &file, &planned.path)?;
         file_values(&stage, &file, &planned)?;
-        keyed(&stage, &file)?;
+        keyed(&stage, &file, contract(&file.table())?)?;
         let rows = stage
             .connection()
             .prepare(
@@ -982,7 +973,7 @@ fn an_insurance_edition_reads_its_three_members_as_one_file() -> anyhow::Result<
     };
     write(&[one.as_bytes(), two.as_bytes(), &three])?;
     assert_eq!(read_file(&stage, file, &path)?.rows, 4);
-    keyed(&stage, file)?;
+    keyed(&stage, file, table)?;
     let rows = stage
         .connection()
         .prepare(

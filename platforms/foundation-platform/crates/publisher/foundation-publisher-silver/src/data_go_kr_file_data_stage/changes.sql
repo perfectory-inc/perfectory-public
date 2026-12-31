@@ -1,7 +1,7 @@
 -- The rows an edition appends: every staged row of a key that is new or whose rows
 -- changed, and one removal marker per key with current rows and none staged. It was
 -- `silver_release_compare.release_changes`: a key is compared by the multiset of its rows' content
--- (a row keyed by its own SHA-256 may repeat), null-safe.
+-- (a table that keeps ties may hold several rows a key), null-safe.
 --
 -- Input: file_staged (the linked rows, the table's columns) and file_current (the table's current
 -- rows the edition is compared with, the same columns). Parameters: {content} (the content columns),

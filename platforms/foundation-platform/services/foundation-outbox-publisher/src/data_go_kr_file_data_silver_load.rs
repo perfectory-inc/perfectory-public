@@ -170,7 +170,7 @@ impl Run {
             let rows = read.rows;
             of_the_file(file_values(stage, file, planned))?;
             let snapshot = of_the_file(snapshot_of(stage, file, table_contract, planned))?;
-            let cells = of_the_file(keyed(stage, file))?;
+            let cells = of_the_file(keyed(stage, file, table_contract))?;
             let before = newest_period_rows(stage, file, table_contract, pass.current())?;
             let held = current(
                 stage,
