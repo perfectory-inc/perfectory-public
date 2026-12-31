@@ -57,7 +57,7 @@ beforeAll(async () => {
   issuer = await fakeIssuer();
   genuine = { ...issuer };
   vi.stubEnv("DAWNEER_ZITADEL_ISSUER_URL", issuer.base);
-  for (const name of ["FOUNDATION", "IDENTITY", "LISTING"]) vi.stubEnv(`DAWNEER_${name}_API_BASE_URL`, services.base);
+  for (const name of ["FOUNDATION", "LISTING"]) vi.stubEnv(`DAWNEER_${name}_API_BASE_URL`, services.base);
 });
 afterAll(async () => {
   server.closeAllConnections();

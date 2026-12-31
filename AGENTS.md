@@ -14,7 +14,7 @@
 | 바꾼 곳 | 명령 |
 |---|---|
 | 어디든 (push 전) | `python scripts/ci/verify_change.py` — 생성물, 저장소 전체 검사, 바뀐 크레이트 하나 clippy, 바뀐 시험 |
-| Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|tooling>` (CI 가 돌린다) |
+| Rust 영역 전체 | `cargo xtask verify <foundation\|tooling>` (CI 가 돌린다) |
 | `products/gongzzang` 웹 | `pnpm -C products/gongzzang lint && pnpm -C products/gongzzang typecheck && pnpm -C products/gongzzang test` |
 | `consoles/dawneer/web` | `pnpm -C consoles/dawneer/web lint && pnpm -C consoles/dawneer/web typecheck && pnpm -C consoles/dawneer/web test` |
 | 마크다운 링크 | `cargo xtask docs` |
@@ -48,8 +48,8 @@
 
 | 경로 | 가진 것 |
 |---|---|
-| `platforms/foundation-platform` | 필지·건물·산단 카탈로그, 매물·회원의 정본과 API, 공공데이터 수집, 레이크하우스 |
-| `platforms/identity-platform` | 직원·서비스 인증과 인가 |
+| `platforms/foundation-platform` | 필지·건물·산단 카탈로그, 매물·회원·직원 계정의 정본과 API, 공공데이터 수집, 레이크하우스 |
+| `platforms/identity-platform` | 로그인 서버(Zitadel)의 앱·로그인 정책 설정과 운영 안내 |
 | `platforms/intelligence-platform` | 문서에서 글자·사실을 뽑는 작업과 AI 노드 설정 |
 | `products/gongzzang` | B2C 제품의 웹. 매물·회원·카탈로그는 플랫폼의 공개 계약으로만 읽고 쓴다 |
 | `consoles/dawneer` | 직원 콘솔 |

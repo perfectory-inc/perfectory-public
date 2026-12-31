@@ -1,6 +1,6 @@
 """Identity on AWS (infra/aws identity.tf; owner 2026-12-08 D2: a fresh Zitadel v4): the master key never changes, the
 first tokens are written by the setup task alone, the owner's first password and the admin token never reach the
-service, and nothing runs before the release's identity image (whose record mirrored Zitadel's images)."""
+service, and nothing runs before the release's console image (whose record mirrored Zitadel's images)."""
 
 import json
 import re
@@ -11,9 +11,8 @@ import unittest
 import aws_stack
 from aws_stack import blocks, body, reaching, references, statements
 
-RUNNING = ("aws_ecs_task_definition.identity_setup", "aws_ecs_task_definition.identity_migrate",
-           "aws_ecs_task_definition.identity", "aws_ecs_service.identity", "terraform_data.identity_setup",
-           "terraform_data.identity_migrate", "aws_iam_role.identity_setup", "aws_iam_role.identity_service",
+RUNNING = ("aws_ecs_task_definition.identity_setup", "aws_ecs_task_definition.identity", "aws_ecs_service.identity",
+           "terraform_data.identity_setup", "aws_iam_role.identity_setup", "aws_iam_role.identity_service",
            "aws_ecs_task_definition.identity_config", "terraform_data.identity_config", "aws_iam_role.identity_config")
 
 
@@ -144,8 +143,7 @@ class IdentityOnAws(unittest.TestCase):
         readers = sorted(address for address, value in blocks() if address.startswith("data.aws_iam_policy_document.")
                          and "aws_ssm_parameter.identity_staff_rights" in json.dumps(value))
         self.assertEqual(readers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.staff_execution"])
-        audit = "${aws_ssm_parameter.identity_audit_reader.arn}"
-        self.assertEqual(statements("data.aws_iam_policy_document.staff_execution")["InjectTheStaffRights"]["resources"], [parameter, audit])
+        self.assertEqual(statements("data.aws_iam_policy_document.staff_execution")["InjectTheStaffRights"]["resources"], [parameter])
 
     def test_access_admits_only_its_zitadel_client(self) -> None:
         zitadel = aws_stack.STACK.parent / "identity-zitadel"
@@ -225,7 +223,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertEqual(body("aws_secretsmanager_secret_version.identity_config")["secret_string_wo_version"], 1)
 
     def test_the_config_task_configures_its_own_zitadel_and_nothing_reaches_the_service_s(self) -> None:
-        # The configuration runs before the service (identity-api reads its results at start), so it cannot call the
+        # The configuration runs before the services (foundation-api reads its results at start), so it cannot call the
         # service's Zitadel: it runs one of its own on localhost, and its end stops it.
         definitions = body("aws_ecs_task_definition.identity_config")["container_definitions"]
         self.assertRegex(definitions, r'name\s*=\s*"zitadel"[^}]*essential\s*=\s*false[^}]*command\s*=\s*\["start"')
@@ -234,8 +232,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_tokens.arn}:admin::", definitions)
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
                    and "aws_security_group.identity" in json.dumps(value)]
-        # Nothing comes in but the contract's callers' generated rule (identity-internal.tf): identity-api runs in the
-        # staff plane's task, on its loopback (staff.tf).
+        # Nothing comes in but the contract's callers' generated rule (identity-internal.tf).
         self.assertEqual(ingress, ["aws_vpc_security_group_ingress_rule.identity_internal"])
 
     def test_zitadel_inside_the_vpc_answers_the_contract_s_callers_alone(self) -> None:
@@ -502,36 +499,32 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn('command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"]', tunnel)
         self.assertIs(body("aws_ecs_service.identity")["wait_for_steady_state"], True)
 
-    def test_identity_api_checks_the_configured_project_and_its_url_carries_no_password(self) -> None:
-        # identity-api runs in the staff plane's task (staff.tf).
+    def test_the_staff_s_api_takes_the_configured_project_s_tokens_and_starts_after_it_is_made(self) -> None:
         definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
-        api = definitions[definitions.index('name      = "identity"'):definitions.index('name      = "api"')]
-        self.assertIn('{ name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" }', api)
-        self.assertIn('{ name = "PGPASSWORD", valueFrom = "${aws_secretsmanager_secret.identity_database.arn}:api::" }', api)
-        url = api[api.index("IDENTITY_DATABASE_URL"):].split("value = ", 1)[1].split(" }", 1)[0]
-        self.assertRegex(url, r'^"postgres://\$\{local\.identity\.database\.api\}@[^:@/]+\}:\$\{[^}]+\}/\$\{local\.identity\.database\.name\}\?sslmode=verify-full&sslrootcert=\$\{module\.database_trust\.file\}"$')
+        api = definitions[definitions.index('name      = "api"'):definitions.index('name      = "console"')]
+        self.assertIn('{ name = "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" }', api)
         self.assertIn("aws_secretsmanager_secret.identity_results.arn", json.dumps(body("data.aws_iam_policy_document.staff_execution")))
         self.assertNotIn("aws_secretsmanager_secret.identity_results.arn", json.dumps(body("local.identity_execution_secrets")["service"]))
-        # The results exist before the task starts: the service waits for the configuration that writes them.
-        self.assertIn("${terraform_data.identity_config}", body("aws_ecs_service.identity")["depends_on"])
+        for service in ("aws_ecs_service.identity", "aws_ecs_service.staff"):
+            self.assertIn("${terraform_data.identity_config}", body(service)["depends_on"], service)
 
     def test_the_tunnel_token_is_the_edge_stacks_secret(self) -> None:
         self.assertEqual(body("data.aws_secretsmanager_secret.identity_tunnel")["name"], "${local.identity.tunnel_secret}")
         self.assertIn("data.aws_secretsmanager_secret.identity_tunnel.arn", references(body("aws_ecs_task_definition.identity")))
 
-    def test_nothing_runs_before_the_identity_image(self) -> None:
+    def test_nothing_runs_before_the_console_image(self) -> None:
         for address in RUNNING:
             self.assertIn("local.identity_runs", references(body(address)), address)
-        self.assertEqual(body("local.identity_runs"), "${var.identity_image != null}")
+        self.assertEqual(body("local.identity_runs"), "${var.console_image != null}")
         # The release that made the image also mirrored every image the task runs.
         pins = [pin.split("@")[0] for pin in body("local.zitadel_pins").values()]
         self.assertEqual(len(pins), 2)
         for image in (*pins, *aws_stack.contract()["identity"]["sidecar_images"].values()):
             self.assertIn(image, aws_stack.contract()["images"]["mirrors"], image)
 
-    def test_the_service_moves_after_setup_the_migrations_and_the_configuration(self) -> None:
+    def test_the_service_moves_after_the_setup_and_the_configuration(self) -> None:
         depends = body("aws_ecs_service.identity")["depends_on"]
-        for step in ("${terraform_data.identity_setup}", "${terraform_data.identity_migrate}", "${terraform_data.identity_config}"):
+        for step in ("${terraform_data.identity_setup}", "${terraform_data.identity_config}"):
             self.assertIn(step, depends)
         # The configuration needs the instance the setup made, never the service; a new run restarts the service.
         self.assertIn("${terraform_data.identity_setup}", body("terraform_data.identity_config")["depends_on"])
@@ -542,7 +535,6 @@ class IdentityOnAws(unittest.TestCase):
             self.assertEqual(body(service)["triggers"]["configuration"], "${local.identity_configuration}", service)
         self.assertEqual(body("local.identity_configuration"), "${sha256(jsonencode(local.identity_config_inputs))}")
         self.assertIn("local.identity_config_inputs", references(body("aws_ecs_task_definition.identity_config")))
-        self.assertEqual([step["name"] for step in body("local.identity_migrate_steps")], ["open", "migrate", "grants", "finalize"])
 
     def test_every_security_group_description_is_one_ec2_accepts(self) -> None:
         # 2026-12-09: the identity group's description said "Cloudflare's"; EC2 refuses an apostrophe there

@@ -22,13 +22,13 @@ const ROUTES = relayed.routes.map(({ method, api, path }) => ({
 
 /** Where each API is, by the name the screens call it. */
 const bases = () => {
-  const { foundation, identity, edge } = settings();
+  const { foundation, edge } = settings();
   return new Map([
     ["foundation", `${foundation}/catalog/v1`],
     ["data-catalog", `${foundation}/data-catalog/v1`],
     ["listing", `${edge}/v1`],
     ["member", `${edge}/v1`],
-    ["identity", `${identity}/identity/v1`],
+    ["identity", `${foundation}/identity/v1`],
   ]);
 };
 

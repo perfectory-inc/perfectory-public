@@ -59,7 +59,7 @@ class EveryLoginInOneBudget(unittest.TestCase):
         worst = sorted(costs.values(), reverse=True)
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 66, 53))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 70, 53))
 
     def test_each_pool_in_the_budget_is_where_its_code_or_task_sets_it(self):
         # A pool grown where it is set, without its share here, would pass the budget unseen.
@@ -73,8 +73,6 @@ class EveryLoginInOneBudget(unittest.TestCase):
             return (root / areas[area] / path).read_text(encoding="utf-8")
 
         pinned = {
-            "staff_identity_api": (r"\.max_connections\((\d+)\)\s*\.connect_lazy", "identity",
-                                   "services/identity-api/src/state.rs"),
             "staff_dawneer": (r"new Pool\([^)]*max: (\d+)", "dawneer", "web/src/server/staff.ts"),
             "member_api": (r"PgPoolOptions::new\(\)\s*(?://[^\n]*\s*)?\.max_connections\((\d+)\)", "foundation",
                            "services/foundation-member-api/src/lib.rs"),

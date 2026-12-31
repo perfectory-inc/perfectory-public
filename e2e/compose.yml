@@ -158,12 +158,6 @@ services:
       ZITADEL_SERVICE_USER_TOKEN: ${LOGIN_TOKEN:?run.sh sets it}
       ZITADEL_SESSION_COOKIE_SECRET: ${LONG_SECRET:?run.sh sets it}
 
-  identity-migrate:
-    <<: *service
-    profiles: [once]
-    image: e2e-identity:local
-    entrypoint: [/usr/local/bin/identity-database-migrator]
-    environment: { <<: *trust, IDENTITY_MIGRATOR_DATABASE_URL: "postgres://identity_migrator:${SECRET}@db:5432/identity?sslmode=verify-full" }
   foundation-migrate:
     <<: *service
     profiles: [once]
@@ -171,38 +165,20 @@ services:
     entrypoint: [/usr/local/bin/foundation-migrate]
     environment: { <<: *trust, FOUNDATION_MIGRATOR_DATABASE_URL: "postgres://foundation_migrator:${SECRET}@db:5432/foundation?sslmode=verify-full" }
 
-  # The staff service is one task: its three containers meet on the loopback. Its identity API is open to this machine too,
-  # for the calls whose screens are not there yet (staff.spec.ts).
-  identity-api: &identity-api
-    <<: *service
-    image: e2e-identity:local
-    ports: ["127.0.0.1:18082:18082"]
-    environment:
-      <<: *trust
-      IDENTITY_API_BIND_ADDR: 0.0.0.0:18082
-      IDENTITY_DATABASE_URL: postgres://identity_api@db:5432/identity?sslmode=verify-full
-      PGPASSWORD: ${SECRET:?run.sh sets it}
-      IDENTITY_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
-      IDENTITY_API_AUDIENCE: ${PROJECT_ID:-}
-      IDENTITY_ZITADEL_INTERNAL_URL: http://zitadel:8080
-      IDENTITY_STAFF_DIRECTORY: ${STAFF_RIGHTS:?run.sh sets it}
-      IDENTITY_AUDIT_READER: ${SECRET:?run.sh sets it}
-      # Production's first staff member came by the ledger's move; an empty ledger takes its first one from here.
-      IDENTITY_BOOTSTRAP_ADMIN_ZITADEL_SUBJECT: ${OWNER_SUBJECT:-}
-      IDENTITY_BOOTSTRAP_ADMIN_EMAIL: ${STAFF_LOGIN}
-      IDENTITY_BOOTSTRAP_ADMIN_DISPLAY_NAME: E2E staff
+  # The staff service is one task: its containers meet on the loopback. Its API is open to this machine too, for the
+  # calls whose screens are not there yet (staff.spec.ts).
   foundation-api: &foundation-api
     <<: *service
     image: e2e-runtime:local
-    network_mode: service:identity-api
+    ports: ["127.0.0.1:18082:8080"]
     environment:
       <<: *trust
       DATABASE_URL: postgres://foundation_staff@db:5432/foundation?sslmode=verify-full
       PGPASSWORD: ${SECRET:?run.sh sets it}
-      FOUNDATION_PLATFORM_API_BIND_ADDR: 127.0.0.1:8080
+      FOUNDATION_PLATFORM_API_BIND_ADDR: 0.0.0.0:8080
       FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS: "4"
-      IDENTITY_API_BASE_URL: http://127.0.0.1:18082
-      IDENTITY_AUDIT_READER: ${SECRET:?run.sh sets it}
+      FOUNDATION_PLATFORM_ZITADEL_INTERNAL_URL: http://zitadel:8080
+      FOUNDATION_PLATFORM_STAFF_DIRECTORY: ${STAFF_RIGHTS:?run.sh sets it}
       ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       FOUNDATION_PLATFORM_ZITADEL_AUDIENCE: ${PROJECT_ID:-}
       FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL: https://${API_HOST}
@@ -210,7 +186,7 @@ services:
   console: &console
     <<: *service
     image: e2e-console:local
-    network_mode: service:identity-api
+    network_mode: service:foundation-api
     environment:
       <<: *trust
       HOSTNAME: 0.0.0.0
@@ -220,7 +196,6 @@ services:
       DAWNEER_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       DAWNEER_ZITADEL_INTERNAL_URL: http://zitadel:8080
       DAWNEER_FOUNDATION_API_BASE_URL: http://127.0.0.1:8080
-      DAWNEER_IDENTITY_API_BASE_URL: http://127.0.0.1:18082
       DAWNEER_LISTING_API_BASE_URL: https://${API_HOST}
       DAWNEER_DOCUMENT_PHOTO_ORIGIN: https://${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
       DAWNEER_GONGZZANG_BASE_URL: https://${WEB_HOST}
@@ -230,10 +205,9 @@ services:
       DAWNEER_ZITADEL_ORG_ID: ${STAFF_ORG_ID:-}
       OIDC_CLIENT_ID: ${CONSOLE_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${CONSOLE_CLIENT_SECRET:?run.sh sets it}
-  # A second staff task. An empty ledger takes its first staff member once: the first task puts them in.
-  identity-api-2: { <<: *identity-api, ports: [], depends_on: { identity-api: { condition: service_healthy } } }
-  foundation-api-2: { <<: *foundation-api, network_mode: "service:identity-api-2" }
-  console-2: { <<: *console, network_mode: "service:identity-api-2" }
+  # A second staff task.
+  foundation-api-2: { <<: *foundation-api, ports: [] }
+  console-2: { <<: *console, network_mode: "service:foundation-api-2" }
 
   member-api:
     <<: *service
