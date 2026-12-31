@@ -124,6 +124,7 @@ TICK_BUDGET = datetime.timedelta(seconds=30)
 CHECK_INCIDENT = "check:"
 # An open incident of a load behind its inputs, and of a sensor or schedule whose stored state is not its code's.
 BEHIND_INCIDENT = "behind:"
+ROLLBACK_HOLDS = "a rollback holds it until its release (its last run says why)"
 DRIFT_INCIDENT = "drift:"
 # How long the console's data status may go unwritten before it is an incident, and what the incident is called.
 UNWRITTEN_FOR = datetime.timedelta(minutes=15)
@@ -183,10 +184,9 @@ def lane_stale(name, asset):
                         ["dagster", "freshness", name])
 
 
-def lane_behind(name, asset, rolled_back=False):
-    why = " · a rollback holds it until its release (its last run says why)" if rolled_back else ""
+def lane_behind(name, asset, why=""):
     return notification(f":hourglass: {says(data_status.LATE, name)}",
-                        f"lane `{name}` · asset `{asset}` has not caught up for a day{why} · location `{LOCATION}`",
+                        f"lane `{name}` · asset `{asset}` has not caught up for a day{why and ' · ' + why} · location `{LOCATION}`",
                         ["dagster", "behind", name])
 
 
@@ -685,13 +685,14 @@ class TickReads(LoadingContext):
 
 
 def behind_loads(instance, asset_graph):
-    """{asset: (lane, when it last settled, whether a rollback holds it)} of each load's table behind
+    """{asset: (lane, when it last settled, why where it is known: a rollback holds it, or what it left out)} of each load's table behind
     now: Dagster's stale status (the UI's "Unsynced") by a cause of its own, an input's data version or its own code version past what its latest
     materialization read; both start a load (definitions.start_condition). A table stale only because an input is
     behind itself (DEPENDENCIES) is that input's lane's. A load whose latest materialization is of a run that waited
     or was held (waited) is behind too: that materialization records the inputs' current versions, so the resolver
     reads it fresh (W129). The lane and the time are of what it last settled (settled), so a run that waits does not
-    restart the day; one that never settled has no time (-inf). A partitioned asset has no stale status without its
+    restart the day; one that never settled has no time (-inf). Nor has one whose latest run left out what Bronze holds
+    newer (left_out): it is behind until a run loads that, however often it runs. A partitioned asset has no stale status without its
     partition (dagster 1.13 data_version.py): a table cut into 시도 (sido_partitions) is judged a partition at a time,
     `<table>[<시도>]`; a files or editions partition is no load's table. An input of files is asked for itself (new_files):
     the stale status leaves one of 100 partitions or more out.
@@ -713,22 +714,23 @@ def behind_loads(instance, asset_graph):
         shown = key.to_user_string() + (f"[{partition}]" if partition is not None else "")
         if latest is None:
             if ops[key] in lanes and never_made(reads, asset_graph, key):
-                found[shown] = (ops[key], float("-inf"), False)
+                found[shown] = (ops[key], float("-inf"), "")
             continue
-        if not (waited(latest.event_log_entry) or new_files(reads, asset_graph, key, latest.event_log_entry)) and (
+        lacks = left_out(latest.event_log_entry)
+        if not (lacks or waited(latest.event_log_entry) or new_files(reads, asset_graph, key, latest.event_log_entry)) and (
                 resolver.get_status(key, partition) != StaleStatus.STALE or all(
                 cause.category == StaleCauseCategory.DEPENDENCIES
                 for cause in resolver.get_stale_causes(key, partition))):
             continue
-        record = latest if settles(latest, partition) else settled(instance, key, partition)
+        record = None if lacks else latest if settles(latest, partition) else settled(instance, key, partition)
         held = by_pnu_rollback.ROLLED_BACK in (latest.event_log_entry.asset_materialization.metadata or {})
-        behind[shown] = ((record or latest).run_id, record, held)
+        behind[shown] = ((record or latest).run_id, record, ROLLBACK_HOLDS if held else lacks)
     runs = {run.run_id: run for run in instance.get_runs(RunsFilter(run_ids=sorted({run_id for run_id, _, _ in behind.values()})))
             } if behind else {}
-    for shown, (run_id, record, held) in behind.items():
+    for shown, (run_id, record, why) in behind.items():
         name = runs[run_id].tags.get(collect_lane.LANE_TAG) if run_id in runs else None
         if name in lanes:
-            found[shown] = (name, record.timestamp if record is not None else float("-inf"), held)
+            found[shown] = (name, record.timestamp if record is not None else float("-inf"), why)
     return found
 
 
@@ -783,6 +785,13 @@ def waited(entry):
     return outcome is not None and outcome.value in (collect_lane.WAITING, collect_lane.HELD)
 
 
+def left_out(entry):
+    """What Bronze holds newer than the rows of materialization `entry` and its run could not load, in words; "" when it
+    loaded all."""
+    said = (entry.asset_materialization.metadata or {}).get(collect_lane.LEFT_OUT)
+    return f"left out: {said.value}" if said is not None else ""
+
+
 def judge_behind(instance, asset_graph, state, now):
     """Once a BEHIND_EVERY, in its first BEHIND_WINDOW, the loads' tables behind their inputs (behind_loads): one behind at every read since a day and
     not settled for a day opens its lane's incident unless one is open; it caught up (no longer behind) ends it.
@@ -803,11 +812,11 @@ def judge_behind(instance, asset_graph, state, now):
         if str(why).startswith(BEHIND_INCIDENT) and asset not in behind:
             del opened[name]
             sent += publish(lane_recovered(name, f"asset `{asset}` caught up with its inputs"))
-    for asset, (name, materialized, rolled_back) in sorted(behind.items()):
+    for asset, (name, materialized, why) in sorted(behind.items()):
         start = max(since.setdefault(asset, now), materialized)
         if now - start >= BEHIND_FOR.total_seconds() and name not in opened:
             opened[name] = BEHIND_INCIDENT + asset
-            sent += publish(lane_behind(name, asset, rolled_back))
+            sent += publish(lane_behind(name, asset, why))
     return sent
 
 

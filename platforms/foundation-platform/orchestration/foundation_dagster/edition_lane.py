@@ -178,16 +178,20 @@ def definitions(job_id, lane, platform, job_list, deps, version, rebuild, starte
         # The older editions a person named for this run are listed with the new ones (collect_lane.PAST_EDITIONS_TAG).
         answer = run(context, owed_key, {**step_environment(lane, EDITIONS), **under,
                                          **collect_lane.attended_environment(lane, context.run.tags)})
-        owed = (answer["report"].summary or {}).get(EDITIONS)
+        summary = answer["report"].summary or {}
+        owed = summary.get(EDITIONS)
         if not isinstance(owed, list):
-            raise collect_lane.deterministic_failure(context, f"{job_id}: the editions step reported {answer['report'].summary!r}")
+            raise collect_lane.deterministic_failure(context, f"{job_id}: the editions step reported {summary!r}")
         known = set(context.instance.get_dynamic_partitions(parts.name))
         added = [edition for edition in owed if edition not in known]
         if added:
             context.instance.add_dynamic_partitions(parts.name, added)
             context.log.info(f"{job_id}: new editions {added}")
+        # What the lane's one table lacks and no run can list yet (alerts.behind_loads tells it after a day).
+        lacks = ", ".join(sum((summary.get(collect_lane.LEFT_OUT) or {}).values(), []))
         yield MaterializeResult(data_version=DataVersion(digest(owed)),
-                                metadata={EDITIONS: owed, REBUILD: under, "added": added, "outcome": answer["outcome"]})
+                                metadata={EDITIONS: owed, REBUILD: under, "added": added, "outcome": answer["outcome"],
+                                          **({collect_lane.LEFT_OUT: lacks} if lacks else {})})
 
     @asset(key=export_key, group_name=group, partitions_def=parts, deps=[owed_key], code_version=version,
            retry_policy=retry_policy, automation_condition=export_condition(), kinds={"parquet"}, output_required=False,

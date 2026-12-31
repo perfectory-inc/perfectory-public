@@ -243,6 +243,16 @@ fn a_newer_vintage_missing_a_region_is_skipped_not_loaded() -> anyhow::Result<()
     let release = select(&["97", "98"], &measured)?;
     assert_eq!(release.vintage, "20990101");
     assert_eq!(release.skipped_incomplete, ["20990301 regions=97"]);
+    // What the run leaves out: that vintage, and of the files its export refuses the ones filed after the release's own.
+    let filed = |day| anyhow::Ok(ledger(PRICE, "SYNTHETIC-04", day, None)?.snapshot_date);
+    let refused = [
+        (filed(1)?, "filed with them".to_owned()),
+        (filed(2)?, "filed after them".to_owned()),
+    ];
+    assert_eq!(
+        land::left_out(&release, &refused),
+        ["20990301 regions=97", "filed after them"]
+    );
     // A vintage with more regions than the contract's is not a release either.
     let error = select(&["97"], &measured[..2])
         .err()
@@ -583,8 +593,8 @@ fn an_object_the_export_would_refuse_is_left_out_and_named() -> anyhow::Result<(
     let candidates = land::candidates(&rule(), &measured, converts_price)?;
     assert_eq!(candidates.found.len(), 1);
     assert_eq!(candidates.refused.len(), 2, "{:?}", candidates.refused);
-    assert!(candidates.refused[0].contains("SYNTHETIC-02"));
-    assert!(candidates.refused[1].contains("no date"));
+    assert!(candidates.refused[0].1.contains("SYNTHETIC-02"));
+    assert!(candidates.refused[1].1.contains("no date"));
     // Without it 98 is uncovered, so there is no release rather than a guessed one.
     assert!(land::select(&rule(), &candidates.found, Some(&sido(&["97", "98"])?)).is_err());
     Ok(())
