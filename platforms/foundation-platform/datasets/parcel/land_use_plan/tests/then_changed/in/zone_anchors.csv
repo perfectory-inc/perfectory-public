@@ -1,0 +1,11 @@
+ucode,parent_ucode,row_state
+UQA001,000000,active
+UQA100,UQA001,active
+UQA120,UQA100,active
+UQA122,UQA120 ,active
+UQA130,ZA0013,active
+UQA220,UQA200,active
+UQQ300,UQQ000,active
+ZA0013,,active
+ZA0014,ZA0015,active
+ZA0015,ZA0014,active

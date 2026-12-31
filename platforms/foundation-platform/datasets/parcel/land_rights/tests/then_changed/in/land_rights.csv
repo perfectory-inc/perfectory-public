@@ -1,0 +1,5 @@
+right_serial_no,dong_name,floor_name,ho_name,room_name,pnu,row_state
+1,101동,1층,101호,,9999910100100010000,active
+2,101동,1층,101호,,9999910100100010000,removed
+1,101동,1층,101호,,9999910200100010000,active
+2,101동,1층,101호,,9999910200100010000,active

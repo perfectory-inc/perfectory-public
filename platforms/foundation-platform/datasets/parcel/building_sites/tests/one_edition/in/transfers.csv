@@ -1,0 +1,5 @@
+pnu,reason_code,reason,transfer_history_seq,parcel_history_seq,row_state
+9999910100100010000,30," 9-2, 산 4번과 합병 ",1,1,active
+9999910100100020000,30,8번 합병함,1,1,active
+9999910100100020000,20,8번과 합병,2,2,active
+9999910100100030000,30,합병,3,3,active
