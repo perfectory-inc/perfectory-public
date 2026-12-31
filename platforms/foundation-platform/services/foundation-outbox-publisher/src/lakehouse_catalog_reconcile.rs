@@ -620,13 +620,13 @@ fn renamed_schema(
 /// contract no longer names left out. It is one when the live columns the contract names are the
 /// contract's in the contract's order, each the same or required where the contract has it
 /// optional, every column they lack is optional and primitive, wherever the contract places it, and
-/// every column the contract dropped is optional (an identifier field never is) and no source of a
-/// partition spec or sort order the table holds (`pinned`). Iceberg's schema evolution adds a column at any
-/// place and drops one without rewriting a row: a file written before holds no column of a new id
-/// and reads it as null, and a dropped column's id is never given again, since the table's last
-/// column id stays (spec, "Schema Evolution", "Column Projection"). A required column, a reordered
-/// one, a changed type, an optional one made required and a required or pinned one dropped are
-/// none: those take a declared rebuild. None when there is nothing to change or the change is not
+/// every column the contract dropped is no identifier field and no source of a partition spec or sort
+/// order the table holds (`pinned`). Iceberg's schema evolution adds a column at any
+/// place and drops one, required or not, without rewriting a row: a file written before holds no column
+/// of a new id and reads it as null, and a dropped column's id is never given again, since the table's
+/// last column id stays (spec, "Schema Evolution", "Column Projection"). A new required column, a
+/// reordered one, a changed type, an optional one made required and an identifier or pinned one dropped
+/// are none: those take a declared rebuild. None when there is nothing to change or the change is not
 /// one. That nothing reads a dropped column is CI's to prove (lakekeeper-migration-check).
 fn evolved_schema(
     live: &Schema,
@@ -640,7 +640,7 @@ fn evolved_schema(
     for field in live.as_struct().fields() {
         if declared.as_struct().field_by_name(&field.name).is_some() {
             kept.push(field);
-        } else if field.required || pinned.contains(&field.id) {
+        } else if identifiers.contains(&field.id) || pinned.contains(&field.id) {
             return Ok(None);
         } else {
             evolution.removed.push(field.name.clone());

@@ -14,16 +14,16 @@ use super::*;
 const BRANCH: &str = "rebuild-synthetic";
 const ROWS: u64 = 5;
 
-/// `contract` as it was with two more optional columns, one between the others and one after them.
+/// `contract` as it was with two more columns, a required one between the others and an optional one after them.
 fn with_two_more(contract: &LakehouseTableContract) -> LakehouseTableContract {
-    let more = |name| LakehouseColumn {
+    let more = |name, required| LakehouseColumn {
         name,
         logical_type: "string",
-        required: false,
+        required,
     };
     let mut columns = contract.columns.to_vec();
-    columns.insert(columns.len() / 2, more("w_dropped_between"));
-    columns.push(more("w_dropped_last"));
+    columns.insert(columns.len() / 2, more("w_dropped_between", true));
+    columns.push(more("w_dropped_last", false));
     LakehouseTableContract {
         columns: columns.leak(),
         ..*contract

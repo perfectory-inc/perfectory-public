@@ -48,6 +48,5 @@ fn a_permit_with_several_rows_keys_each_row_by_its_own_content() -> anyhow::Resu
     assert_eq!(rows[0]["main_purpose_name"], "창고시설");
     assert_eq!(rows[0]["structure_name"], "컨테이너조");
     assert_eq!(rows[0]["ground_floor_count"], "1");
-    assert_eq!(rows[0]["raw_columns"].as_array().context("raw")?.len(), 23);
     Ok(())
 }

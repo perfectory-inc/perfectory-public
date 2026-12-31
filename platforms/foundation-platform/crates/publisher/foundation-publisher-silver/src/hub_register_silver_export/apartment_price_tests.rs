@@ -59,7 +59,7 @@ fn parts_written_by_parallel_workers_keep_the_source_order_and_count() -> anyhow
 }
 
 #[test]
-fn streams_zip64_preserves_raw_columns_counts_pnus_and_rotates() -> anyhow::Result<()> {
+fn streams_zip64_counts_pnus_and_rotates() -> anyhow::Result<()> {
     let text = format!(
         "{}\r\n{}\n{}\n{}\n",
         row("0"),
@@ -87,15 +87,6 @@ fn streams_zip64_preserves_raw_columns_counts_pnus_and_rotates() -> anyhow::Resu
     assert_eq!(rows[1]["pnu"], "9999900101200120003");
     assert!(rows[2]["pnu"].is_null());
     assert!(rows[3]["pnu"].is_null());
-    assert_eq!(rows[0]["raw_columns"][7], " 이름,\"원문\" ");
-    assert_eq!(
-        rows[0]["raw_columns"]
-            .as_array()
-            .context("expected JSON array")?
-            .len(),
-        25
-    );
-    assert_eq!(rows[0]["raw_columns"][13], "");
     assert_eq!(rows[0]["source_part_id"], rows[1]["source_part_id"]);
     assert_ne!(rows[1]["source_part_id"], rows[2]["source_part_id"]);
     assert_eq!(rows[3]["source_line_number"], 4);
@@ -233,6 +224,12 @@ fn layout_refuses_duplicate_or_missing_positions() -> anyhow::Result<()> {
         .context("expected fixture value")?
         .index = out_of_range.column_count;
     assert!(out_of_range.validate().is_err());
+    let mut unsaid = original.clone();
+    unsaid
+        .unused
+        .pop()
+        .context("a column the lane leaves unread")?;
+    assert!(unsaid.validate().is_err());
     let mut missing = original;
     missing.columns.remove("price_won");
     assert!(missing.validate().is_err());

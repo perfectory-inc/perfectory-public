@@ -11,16 +11,16 @@ group's, or the pushed range's) to this tree; steps it allows one by one, the re
 The reconciler takes a step in two ways (services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs):
 it adds the optional primitive columns the contract declares, each at its declared place (the live columns keep their
 order), it makes optional a required column the contract has optional (2026-12-11 addendum 4, Iceberg's
-makeColumnOptional), it removes an optional column the contract dropped that no partition spec or sort order reads
-(Iceberg's deleteColumn: the column's field id is never given again), it renames the columns reconciler.renamed names
+makeColumnOptional), it removes a column the contract dropped, required or not, that no partition spec or sort order
+reads (Iceberg's deleteColumn: the column's field id is never given again), it renames the columns reconciler.renamed names
 (renameColumn: the field id stays), and it starts the rebuild of a table whose rebuild id (config/lakekeeper-prod.contract.json
 reconciler.rebuild) changed. A change of the rule a declared table's rows pile up under (the rows written
 under one rule are not rows of another; #2204 turned an editions table into a latest-per-key one) must change the
 table's rebuild id in the same change.
 
 A rebuild is built on a branch of the same table and published by its writer's contract step (2026-12-15 addendum 5),
-so it keeps the table's schema and needs that writer: any other change of a declared table's columns (a required one, a
-list or other nested one, a changed type, an optional one made required, a required or partition or sort column
+so it keeps the table's schema and needs that writer: any other change of a declared table's columns (a required one
+added, a list or other nested one, a changed type, an optional one made required, a partition or sort column
 removed, a reordered one) is refused, rebuild or not, and a new rebuild id is refused for a table whose one writer is not an AWS load lane that runs
 whole (no files, slices or task) with a data contract for the table. A rebuild names a declared table and never migrated
 state, whose ids are served (config/lakekeeper-prod.contract.json migrated_state). With no base (a dispatched or
@@ -106,10 +106,10 @@ def pinned(contract: dict) -> set[str]:
 
 def appended(before: list, after: list, held_by_layout: set[str] = frozenset()) -> bool:
     """Whether `after` is `before` in its order with optional primitive columns added at any place, required
-    columns made optional and optional columns no partition or sort field reads (`held_by_layout`) removed: the
-    change the reconciler makes itself."""
+    columns made optional and columns no partition or sort field reads (`held_by_layout`) removed: the change
+    the reconciler makes itself."""
     removed = dropped(before, after)
-    if any(column[2] or column[0] in held_by_layout for column in removed):
+    if any(column[0] in held_by_layout for column in removed):
         return False
     held = iter([column for column in before if column not in removed])
     pending = next(held, None)
@@ -214,7 +214,7 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
         layout = {renames.get(name, name) for name in pinned(base[table])}
         if before != after and not appended(before, after, layout):
             found.append(f"{table}: columns {before} become {after}: the reconciler only adds optional primitive "
-                         "columns, makes required ones optional and removes optional ones no partition or sort field "
+                         "columns, makes required ones optional and removes ones no partition or sort field "
                          "reads, the live ones kept in their order, and a rebuild keeps the table's schema, since it "
                          "is built on a branch of the same table: make the change such an evolution, or give the "
                          "reconciler the evolution Iceberg allows (a rename, a type promotion)")

@@ -28,11 +28,6 @@ const COLUMNS: &[LakehouseColumn] = &[
     text("inspection_start_date"),
     text("processed_date"),
     LakehouseColumn {
-        name: "raw_columns",
-        logical_type: "array<string>",
-        required: true,
-    },
-    LakehouseColumn {
         name: "vintage",
         logical_type: "string",
         required: true,

@@ -57,10 +57,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "raw_columns"
-        physicalType: "array<string>"
-        logicalType: "array"
-        required: true
       - name: "vintage"
         physicalType: "string"
         logicalType: "string"
@@ -95,8 +91,6 @@ schema:
       - type: "text"
         description: "append_only"
       - type: "text"
-        description: "raw_columns_not_null"
-      - type: "text"
         description: "vintage_not_null"
       - type: "text"
         description: "source_part_id_not_null"
@@ -113,7 +107,6 @@ schema:
             - "bubeon"
             - "usage_amount"
             - "pnu"
-            - "raw_columns"
             - "vintage"
             - "source_record_id"
             - "source_part_id"

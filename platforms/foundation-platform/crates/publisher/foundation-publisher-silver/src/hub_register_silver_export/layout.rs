@@ -73,6 +73,9 @@ pub struct Layout {
     has_header: bool,
     pub(super) column_count: usize,
     pub(super) columns: BTreeMap<String, Column>,
+    /// What the file holds at every index `columns` does not read.
+    #[serde(default)]
+    pub(super) unused: Vec<(usize, String)>,
     #[serde(default)]
     pub(super) row_key: Option<RowKey>,
     /// A second parcel a row names (부속지번's other 지번): each Silver column here is
@@ -199,11 +202,13 @@ impl Layout {
             }),
             "an extra PNU must be its own column composed from consumed columns"
         );
-        let positions: BTreeSet<_> = self.columns.values().map(|c| c.index).collect();
         ensure!(
-            positions.len() == self.columns.len()
-                && positions.iter().all(|i| *i < self.column_count),
-            "duplicate or out-of-range HUB column index"
+            lakehouse_domain::every_column_is_said(
+                self.column_count,
+                self.columns.values().map(|column| column.index),
+                &self.unused,
+            ),
+            "columns and unused are not every column of the HUB row, each once"
         );
         ensure!(
             self.source.starts_with("bronze/source=hubgokr__") && !self.source.ends_with('/'),

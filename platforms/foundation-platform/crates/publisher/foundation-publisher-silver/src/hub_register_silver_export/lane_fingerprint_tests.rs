@@ -1,8 +1,13 @@
 //! Every lane named in code writes the rows it wrote before its table and its export became one row
 //! of a list: the row count and the digest of every row of one set of synthetic lines.
 
+use std::io::Write as _;
+
 use super::*;
-use crate::hub_register_lanes as lanes;
+use crate::{
+    hub_register_lanes as lanes,
+    release_compare_stage::{compare_bucket, json_lines_relation, CompareRule, Stamp},
+};
 
 const LINES: usize = 50;
 
@@ -132,23 +137,130 @@ fn every_lane_writes_the_rows_it_wrote() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Measured on the code before the lanes became a list.
+/// How many rows each of three loads leaves to append to a lane's table: a month's file, the same file again, and the next
+/// month's, which differs from it only in the columns no lane reads.
+fn appended(layout: &Layout, contract: &str) -> anyhow::Result<[usize; 3]> {
+    let refresh: Value = serde_json::from_str::<Value>(contract)?["silver_refresh"].take();
+    let table = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
+        refresh["table"].as_str().context("the lane's table")?,
+    )
+    .context("a table with a contract")?;
+    let content: Vec<String> =
+        serde_json::from_value(refresh["compare"]["content_columns"].clone())?;
+    let rule = CompareRule::of(table, &content)?;
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let mut appended = [0; 3];
+    for (load, (edition, unread)) in [
+        ("209908", None),
+        ("209908", None),
+        ("209909", Some("다른 값")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text: String = (0..LINES)
+            .map(|n| {
+                let line = line(layout, n);
+                let mut fields: Vec<&str> = line.split('|').collect();
+                for (index, field) in fields.iter_mut().enumerate() {
+                    if layout.unused.iter().any(|(at, _)| *at == index) {
+                        *field = unread.unwrap_or(field);
+                    }
+                }
+                fields.join("|") + "\n"
+            })
+            .collect();
+        let zip =
+            test_support::fixture_named(&text, &layout.inner_file.replace("{YYYYMM}", "209908"))?;
+        let report = test_support::convert_fixture(zip, layout.clone(), 1_000)?;
+        let rows = report["decoded_rows"].as_array().context("rows")?;
+        let handoff = stage.directory().join(format!("{load}.jsonl"));
+        let mut lines = std::fs::File::create(&handoff)?;
+        for row in rows {
+            writeln!(lines, "{row}")?;
+        }
+        let release = json_lines_relation(table, &[sql_path(&handoff)?])?;
+        stage.connection().execute_batch(&format!(
+            "CREATE OR REPLACE TABLE release_rows AS {release}; \
+             CREATE TABLE IF NOT EXISTS main_rows AS FROM release_rows LIMIT 0"
+        ))?;
+        compare_bucket(
+            &stage,
+            table,
+            &rule,
+            "release_rows",
+            "main_rows",
+            "TRUE",
+            Stamp {
+                source_snapshot_id: edition,
+                edition: Some(edition),
+                run_at: chrono::DateTime::from_timestamp(4_071_000_000 + i64::try_from(load)?, 0)
+                    .context("an instant")?,
+            },
+        )?;
+        stage.connection().execute_batch(
+            "CREATE OR REPLACE TABLE changes AS FROM rc_changes; \
+             INSERT INTO main_rows FROM changes",
+        )?;
+        appended[load] = usize::try_from(stage.connection().query_row(
+            "SELECT count(*) FROM changes",
+            [],
+            |row| row.get::<_, i64>(0),
+        )?)?;
+    }
+    Ok(appended)
+}
+
+/// The second load and the third append nothing, except that a lane whose key is the row's own text takes a row of the
+/// third for another.
+fn appends_only_what_it_reads(layout: &Layout, contract: &str) -> anyhow::Result<()> {
+    let [first, again, unread] =
+        appended(layout, contract).with_context(|| layout.source.clone())?;
+    assert!(
+        first > 40 && again == 0,
+        "{}: {first}, then {again}",
+        layout.source
+    );
+    let by_text = layout.row_key == Some(layout::RowKey::Sha256OfRow);
+    assert_eq!(unread > 0, by_text, "{}: {unread}", layout.source);
+    Ok(())
+}
+
+#[test]
+fn a_release_loaded_again_appends_nothing_to_a_lane_named_in_code() -> anyhow::Result<()> {
+    for lane in lanes::ALL {
+        appends_only_what_it_reads(&lane.layout()?, lane.contract)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_release_loaded_again_appends_nothing_to_a_lane_of_a_family() -> anyhow::Result<()> {
+    for lane in lakehouse_domain::hub_family_lanes() {
+        let layout = crate::hub_family_silver_export::layout(lane)?;
+        appends_only_what_it_reads(&layout, lane.source_document)?;
+    }
+    Ok(())
+}
+
+/// Measured on the code before the lanes became a list, whose rows also held the line's text.
 const WRITTEN: &str = "\
-ENERGY_ELECTRICITY 48 ea402e7ce9d2eb8e597eb55f27961fa6f3e86286dbdaa4a6e134cbf6168dd85d
-ENERGY_GAS 48 dc2119df4e714354f1036682373d4106d9c34ac3f655c170e1b115918cffe591
-MAINTENANCE_REGULAR_INSPECTION 48 03501d52a18e4ae020e4ae154bb18eaf7fe3e7ce1428f574d764a4da50a582bb
-PERMIT_ANNEX_PARKING 48 d1fb9ab6eea80f1c7895fff21b43cbb28b61ac7e3068655eac691d838535ba7c
-PERMIT_BASIS 48 62d76f4ce9e1dc91b45ec6d29030cbbc6c1b4b9b39a042ee287ca5511f6b806b
-PERMIT_BUILDING_OUTLINE 48 baa7e0bf62d5d6cc9aa1b85f38861914f106db1a02a52ae3e72e7a2873626962
-PERMIT_DEMOLITION_LOSS 48 06070ebabcc992699dc237ffe58a38d70d0876dba95416ecefd546725ae7df30
-PERMIT_FLOOR_OVERVIEW 48 c64701082e8ad93e16274635f76fa6239497b8109a388f967602edb1e2fa5b34
-PERMIT_MAJOR_REPAIR 48 d89a3ab95c6d86418212ff3fb591d3da665ad6f7238f4271b0baa7d0fd9e020b
-PERMIT_PARKING 48 bbb7812f26333df6ad72ec294de9d6e5d011cb52b5105610089d003aa588cf6c
-PERMIT_SITE_LOCATION 48 5aab130bbb06eb55029ba3863b7ed145c3b9c4c592e3f316cb4724469cf07bda
-PERMIT_STRUCTURE_LEDGER 48 e4668405e3f45b384ac1be7b84a4083370781acc18d1499f0792613cde2f157c
-PERMIT_TEMPORARY_BUILDING 48 afcedf1f53831b533d5e1d257cbac2e3dcefaac9d8b1aa8c68f7ea2615c426b7
-APARTMENT_PRICE 48 7e5a20f8d787cc9910427e556c61f2eafb3b657a4f478801a657dead91f2bce6
-EXCLUSIVE_UNIT 48 37ae818e2a23c64a02668a066e552037eca4b4fdcbf780a52774e367e7a859cd
-REGISTER_MASTER 48 facfc3ce63bd3d8335aa7527f9bc387e2ec48c43838370670d4b041324526223
-REGISTER_SUB_PARCEL 48 602bc60b637eb4e3d69b50d55396e91b6c334307361945864d819f69259ac3a0
-HOUSING_PERMIT_BASIS_OUTLINE 48 91ccecb501fd4dc671f4d841d1259d8f1402d8d5f1d0dbca83ceca048bd64103";
+ENERGY_ELECTRICITY 48 b3f7c1375ad1948e750a05fbd540901286ac9e2aed5407d36a57f4c3f4187ac5
+ENERGY_GAS 48 183c7331ef744d4811984ac314deaec25f37b1dc26927fc1b37d1f2b11684122
+MAINTENANCE_REGULAR_INSPECTION 48 06765598e3e7ef804a67c88a71cc71796fce3502d21ff1a34efc32a8100ab8de
+PERMIT_ANNEX_PARKING 48 94dfd5f4478e27a8cf9c165744a0791aa6da001b331f85a11aa6e4ea6c3d2440
+PERMIT_BASIS 48 4842e5acfdf65a9b1610ac5b1f7cdc8168a8349ff5de80515ac2219950c99297
+PERMIT_BUILDING_OUTLINE 48 dd25558eec0e484bf5b1c7549d5dd46831e39ae8dd5bb1f2e040dec39864ac09
+PERMIT_DEMOLITION_LOSS 48 a74a6721d2a95861c82866918e594d2703f728f40ba516572a4c8a93a482665e
+PERMIT_FLOOR_OVERVIEW 48 0d1214981bd2e28497275a2d21b4d136d680673cf66cfefed531629dfb7a23ff
+PERMIT_MAJOR_REPAIR 48 d7eb2f137453c890eb0491ad26addd15f447132c93105110c190b94975f8688a
+PERMIT_PARKING 48 367bef4b5f2abdb5c6979d0fd485508200db9329f6b41780af8ecb03b4bf1fcf
+PERMIT_SITE_LOCATION 48 2d4ebf0390071b96a31f6f6af14c10e5423282953bb39fd2cc0c5568c696f26e
+PERMIT_STRUCTURE_LEDGER 48 c1893b7f68c264b272cbc6b3301aecf2eb10f2e25d848250a8af3bdf30ef3ff4
+PERMIT_TEMPORARY_BUILDING 48 9f154110d26ba0cbc1935052e75267ac406729d5dcfe6c37f6774746e165af91
+APARTMENT_PRICE 48 5ff185737061d449b404fc72a34ae9ef19ae33257b02cf6a8073033a75fa0697
+EXCLUSIVE_UNIT 48 fef988b8efcf15f4302507814ad6963cab0cfe3f7ef3fc6dc46c8b19eabc92a4
+REGISTER_MASTER 48 f0ce9f1661352d57f1fa4283c71ddd7f84510ae6835e4a7d82115762578954a1
+REGISTER_SUB_PARCEL 48 8f26eaf28365f57ec3b76f3d0bace60b409a8b3486b3fda0e066282697561d46
+HOUSING_PERMIT_BASIS_OUTLINE 48 fa696277c4253a5f6da4c5c63c2bf1000874bfcb74a823058363c256ca21d970";
