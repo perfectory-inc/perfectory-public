@@ -843,6 +843,10 @@ static FOLDERS: [Folder; 48] = [
                 include_str!("../../../../datasets/silver/court-auction-case-schedule/rows.sql"),
             ),
             (
+                "datasets/functions/court_blank_zero.sql",
+                include_str!("../../../../datasets/functions/court_blank_zero.sql"),
+            ),
+            (
                 "datasets/functions/court_data.sql",
                 include_str!("../../../../datasets/functions/court_data.sql"),
             ),
