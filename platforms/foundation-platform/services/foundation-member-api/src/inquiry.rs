@@ -24,8 +24,6 @@ use crate::{audit, contract, erasure::s3_at, refusal::Reason, Answer, AppState};
 const PAGE: usize = 30;
 /// What the list reads of a mail: its header fields are at its start.
 const HEAD_BYTES: u64 = 64 * 1024;
-/// A mail larger than this is not opened here; it stays in the bucket.
-const MAX_BYTES: u64 = 10 * 1024 * 1024;
 /// The text shown of a mail, in characters.
 const MAX_TEXT: usize = 200_000;
 /// The object SES writes to a rule's prefix when the rule is made; it is no mail.
@@ -233,15 +231,22 @@ fn verdicts(message: Option<&Message<'_>>) -> (bool, bool) {
     )
 }
 
-/// The mail `id` as the list shows it (`StaffInquiry` without its text), `ended` when staff are done with it.
-fn listed(id: &str, mail: &Mail, message: Option<&Message<'_>>, ended: Option<&Ended>) -> Value {
+/// The mail `id` as the list shows it (`StaffInquiry` without its text), `ended` when staff are done with it. One of more
+/// than `most` bytes is not opened.
+fn listed(
+    id: &str,
+    mail: &Mail,
+    message: Option<&Message<'_>>,
+    ended: Option<&Ended>,
+    most: u64,
+) -> Value {
     let from = message
         .and_then(Message::from)
         .and_then(|from| from.first());
     let (spam, virus) = verdicts(message);
     let blocked = if virus {
         Some("virus")
-    } else if mail.size > MAX_BYTES {
+    } else if mail.size > most {
         Some("too_large")
     } else {
         None
@@ -258,9 +263,9 @@ fn listed(id: &str, mail: &Mail, message: Option<&Message<'_>>, ended: Option<&E
 
 /// The mail `id` as a read shows it: `listed`, and its text and its attachments' names and sizes unless it is blocked.
 /// A mail of HTML alone is read as its text.
-fn opened(id: &str, mail: &Mail, ended: Option<&Ended>) -> Value {
+fn opened(id: &str, mail: &Mail, ended: Option<&Ended>, most: u64) -> Value {
     let message = MessageParser::new().parse(&mail.bytes);
-    let mut shown = listed(id, mail, message.as_ref(), ended);
+    let mut shown = listed(id, mail, message.as_ref(), ended, most);
     let open = message.filter(|_| shown["blocked"].is_null());
     shown["text"] = json!(open
         .as_ref()
@@ -274,7 +279,8 @@ fn opened(id: &str, mail: &Mail, ended: Option<&Ended>) -> Value {
     shown
 }
 
-/// The mails after `before`, newest first, a page (`StaffInquiryPage`); of all, or of those that wait for staff. The look
+/// The mails after `before`, newest first, a page (`StaffInquiryPage`); of all, or of those that wait for staff, one of
+/// more than `most` bytes marked. The look
 /// is audited as `staff`'s.
 ///
 /// # Errors
@@ -285,6 +291,7 @@ pub async fn inquiries(
     staff: &str,
     before: Option<&str>,
     show: Show,
+    most: u64,
 ) -> anyhow::Result<Value> {
     let ended = ended(pool, None).await?;
     let none = BTreeMap::new();
@@ -303,6 +310,7 @@ pub async fn inquiries(
                 mail,
                 MessageParser::new().parse(&mail.bytes).as_ref(),
                 ended.get(id),
+                most,
             ))
         })
         .collect();
@@ -319,8 +327,8 @@ pub async fn inquiries(
     Ok(json!({ "inquiries": inquiries, "next_before": ids.last().filter(|_| more) }))
 }
 
-/// The mail `id` as staff read it (`StaffInquiry`), or `None`: no such mail, or its retention ended. The read is audited
-/// as `staff`'s.
+/// The mail `id` as staff read it (`StaffInquiry`), or `None`: no such mail, or its retention ended. One of more than
+/// `most` bytes is not opened. The read is audited as `staff`'s.
 ///
 /// # Errors
 /// The mailbox cannot be read, or the audit event cannot be written.
@@ -329,11 +337,12 @@ pub async fn inquiry(
     mailbox: &dyn Mailbox,
     staff: &str,
     id: &str,
+    most: u64,
 ) -> anyhow::Result<Option<Value>> {
     if !is_mail(id) {
         return Ok(None);
     }
-    let Some(mail) = mailbox.read(id, MAX_BYTES).await? else {
+    let Some(mail) = mailbox.read(id, most).await? else {
         return Ok(None);
     };
     looked(
@@ -345,7 +354,7 @@ pub async fn inquiry(
     )
     .await?;
     let ended = ended(pool, Some(id)).await?;
-    Ok(Some(opened(id, &mail, ended.get(id))))
+    Ok(Some(opened(id, &mail, ended.get(id), most)))
 }
 
 /// Whether staff are done with a mail, as `staff` says now, or `None`: no such mail, or its retention ended. Said again
@@ -474,7 +483,15 @@ pub(crate) async fn staff_list(
     let (mailbox, before) = (customers(&state)?, page.before.as_deref());
     let show = page.show.unwrap_or(Show::All);
     Ok(Json(
-        inquiries(&state.pool, mailbox, &caller.staff_id, before, show).await?,
+        inquiries(
+            &state.pool,
+            mailbox,
+            &caller.staff_id,
+            before,
+            show,
+            state.queries.inquiry_max_bytes,
+        )
+        .await?,
     ))
 }
 
@@ -499,6 +516,7 @@ pub(crate) async fn staff_read(
         customers(&state)?,
         &caller.staff_id,
         &inquiry_id,
+        state.queries.inquiry_max_bytes,
     )
     .await?;
     Ok(Json(mail.ok_or(Reason::NoSuchInquiry)?))
@@ -576,24 +594,24 @@ mod tests {
     fn the_first_verdict_is_ses_s_and_a_mail_not_passed_or_too_large_is_not_opened() {
         let bad = b"X-SES-Spam-Verdict: FAIL\r\nX-SES-Virus-Verdict: FAIL\r\n\
             From: a@example.test\r\nX-SES-Virus-Verdict: PASS\r\nX-SES-Spam-Verdict: PASS\r\n\r\nhi\r\n";
-        let shown = opened("m", &mail(bad, 9), None);
+        let shown = opened("m", &mail(bad, 9), None, 9);
         assert_eq!(
             (&shown["spam"], &shown["blocked"], &shown["text"]),
             (&json!(true), &json!("virus"), &Value::Null)
         );
         let good = b"X-SES-Spam-Verdict: GRAY\r\nX-SES-Virus-Verdict: PASS\r\n\r\nhi\r\n";
-        let shown = opened("m", &mail(good, 9), None);
+        let shown = opened("m", &mail(good, 9), None, 9);
         assert_eq!(
             (&shown["spam"], &shown["blocked"]),
             (&json!(false), &Value::Null)
         );
         assert_eq!(shown["text"].as_str().map(str::trim), Some("hi"));
         assert_eq!(
-            opened("m", &mail(good, MAX_BYTES + 1), None)["blocked"],
+            opened("m", &mail(good, 10), None, 9)["blocked"],
             "too_large"
         );
         assert_eq!(
-            opened("m", &mail(b"\r\nhi\r\n", 9), None)["blocked"],
+            opened("m", &mail(b"\r\nhi\r\n", 9), None, 9)["blocked"],
             "virus"
         );
     }
@@ -607,7 +625,7 @@ mod tests {
             PHA+ua7AxzwvcD48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+\r\n\
             --b\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-Disposition: attachment; filename=a.pdf\r\n\
             Content-Transfer-Encoding: base64\r\n\r\nAAECAw==\r\n--b--\r\n";
-        let shown = opened("m", &self::mail(raw, 9), None);
+        let shown = opened("m", &self::mail(raw, 9), None, 9);
         assert_eq!(shown["subject"], "문의");
         assert_eq!(shown["from_address"], "a@example.test");
         let text = shown["text"].as_str().unwrap_or_default();

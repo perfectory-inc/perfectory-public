@@ -111,7 +111,7 @@ async fn keep(
     if file.is_empty() {
         return Err(Reason::PhotoEmpty.into());
     }
-    if file.starts_with(b"%PDF-") {
+    if state.queries.photo_upload.media_type(file).is_none() {
         return Err(Reason::NotAPhoto.into());
     }
     let opened = state.papers.opener.open(file, 1, OPENS_WITHIN).await;

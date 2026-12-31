@@ -13,7 +13,7 @@ pub mod store;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::document::{self, upload};
+use crate::{document, papers::Takes};
 
 /// 신청하는 사람. `brokerage_representative` 중개사무소의 대표, `business_representative` 사업자의 대표, `business_agent` 사업자의 대표를 대신하는 직원.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema)]
@@ -56,13 +56,13 @@ pub struct ClaimPapers {
     /// 파일 하나의 가장 큰 크기.
     pub max_bytes: usize,
     /// 받는 파일의 `Content-Type` 들.
-    pub media_types: Vec<&'static str>,
+    pub media_types: Vec<String>,
 }
 
 impl ClaimPapers {
-    /// What every claim is asked for.
+    /// What every claim is asked for, in files as `takes` says.
     #[must_use]
-    pub fn asked() -> Self {
+    pub fn asked(takes: &Takes) -> Self {
         Self {
             by_claimant: [
                 Claimant::BrokerageRepresentative,
@@ -74,8 +74,8 @@ impl ClaimPapers {
                 papers: rules::papers(claimant).to_vec(),
             })
             .into(),
-            max_bytes: upload::MAX_BYTES,
-            media_types: upload::MEDIA_TYPES.to_vec(),
+            max_bytes: takes.max_bytes,
+            media_types: takes.media_types.clone(),
         }
     }
 }

@@ -222,7 +222,8 @@ describe("the relay", () => {
     const { cookie, csrf } = await signIn();
     const upload = (path: string, body: string) => relay(path, { cookie, method: "POST", headers: { ...csrf, "content-type": "image/jpeg", "content-length": `${body.length}` }, body });
     const photos = `member/staff/conversations/${ID}/photos`;
-    const photo = "x".repeat(10 * 1024 * 1024);
+    const contract = await readFile("../../../platforms/foundation-platform/config/member.contract.json", "utf8");
+    const photo = "x".repeat(JSON.parse(contract)["x-member"].photo_upload.max_bytes);
     expect((await upload(photos, `${photo}x`)).status).toBe(413);
     expect((await upload(`member/staff/conversations/${ID}/messages`, photo)).status).toBe(413);
     expect(services.asked).toEqual([]);

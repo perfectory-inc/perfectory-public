@@ -14,11 +14,11 @@ use shared::TwoMails;
 async fn each_look_at_a_mail_is_one_audit_event_of_ids_and_the_staff_address_alone() -> TestResult {
     run_in_production_database("member_inquiry", |admin| async move {
         let pool = login(&admin, "foundation_member").await?;
-        let page = inquiries(&pool, &TwoMails, "s1", None, Show::All).await?;
+        let page = inquiries(&pool, &TwoMails, "s1", None, Show::All, 9).await?;
         assert_eq!(page["inquiries"][0]["inquiry_id"], "b");
         assert_eq!(page["inquiries"][1]["from_address"], "x@example.test");
-        assert!(inquiry(&pool, &TwoMails, "s1", "gone").await?.is_none());
-        let read = within(Some("192.0.2.7"), inquiry(&pool, &TwoMails, "s1", "a"))
+        assert!(inquiry(&pool, &TwoMails, "s1", "gone", 9).await?.is_none());
+        let read = within(Some("192.0.2.7"), inquiry(&pool, &TwoMails, "s1", "a", 9))
             .await?
             .unwrap_or_default();
         assert_eq!(read["subject"], "s");
