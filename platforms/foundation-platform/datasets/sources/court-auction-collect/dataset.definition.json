@@ -30,20 +30,6 @@
       "catalog": "lakekeeper"
     },
     {
-      "id": "silver-court-auction-item-detail",
-      "type": "silver_table",
-      "title": "법원경매 물건상세 읽은 기록",
-      "description": "물건상세를 읽을 때마다(실패 포함) 한 행을 쌓는다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
-      ],
-      "catalog": "lakekeeper",
-      "load_record": true
-    },
-    {
       "id": "silver-court-auction-item-photo",
       "type": "silver_table",
       "title": "법원경매 사건 사진",
@@ -148,20 +134,6 @@
       "catalog": "lakekeeper"
     },
     {
-      "id": "silver-court-auction-case-document-fetch-attempt",
-      "type": "silver_table",
-      "title": "법원경매 사건 문서 읽은 기록",
-      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함).",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
-      ],
-      "catalog": "lakekeeper",
-      "load_record": true
-    },
-    {
       "id": "silver-court-auction-related-case",
       "type": "silver_table",
       "title": "법원경매 관련사건",
@@ -257,33 +229,6 @@
       "type": "silver_table",
       "title": "법원경매 감정평가서",
       "description": "감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "silver-court-auction-appraisal-report-fetch-attempt",
-      "type": "silver_table",
-      "title": "법원경매 감정평가서 읽은 기록",
-      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패). 2026-12-02 뒤로는 묻지 않는다. 캡차는 기록만 하고 풀지 않는다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
-      ],
-      "catalog": "lakekeeper",
-      "load_record": true
-    },
-    {
-      "id": "silver-court-auction-sale-specification-fetch-attempt",
-      "type": "silver_table",
-      "title": "법원경매 매각물건명세서 읽은 기록",
-      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -419,19 +364,6 @@
     },
     {
       "from": "source-courtauction-go-kr",
-      "to": "silver-court-auction-item-detail",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
-      ],
-      "source_slugs": [
-        "courtauctiongokr__item_detail"
-      ],
-      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 목록을 끝까지 읽은 밤, 같은 실행이 바뀌었거나 때가 된 물건의 물건상세를 예의대로 묻고 읽은 기록을 쌓는다."
-    },
-    {
-      "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-item-photo",
       "relation": "feeds",
       "status": "implemented",
@@ -549,21 +481,6 @@
         "courtauctiongokr__common_code"
       ],
       "description": "목록을 끝까지 읽은 실행이 공통코드를 한 번 묻고(courtauction-go-kr.contract.json common_codes 의 묶음 전부를 한 요청으로), 이름이 바뀐 코드를 쌓는다."
-    },
-    {
-      "from": "source-courtauction-go-kr",
-      "to": "silver-court-auction-case-document-fetch-attempt",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
-      ],
-      "source_slugs": [
-        "courtauctiongokr__case_detail",
-        "courtauctiongokr__case_survey",
-        "courtauctiongokr__case_appraisal"
-      ],
-      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 사건상세·현황조사·감정평가 요청마다 한 행(실패 포함)."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -791,32 +708,6 @@
       "description": "저장한 감정평가서 PDF 를 감정평가(법원·사건·회차·평가번호·작성일)마다 해시로 싣는다. 제공처에 새로 묻지는 않는다. 미디어 대조기의 색인이다."
     },
     {
-      "from": "source-courtauction-go-kr",
-      "to": "silver-court-auction-appraisal-report-fetch-attempt",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
-      ],
-      "source_slugs": [
-        "courtauctiongokr__appraisal_report"
-      ],
-      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패). 2026-12-02 뒤로는 묻지 않는다. 캡차는 기록만 하고 풀지 않는다."
-    },
-    {
-      "from": "source-courtauction-go-kr",
-      "to": "silver-court-auction-sale-specification-fetch-attempt",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
-      ],
-      "source_slugs": [
-        "courtauctiongokr__sale_specification"
-      ],
-      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다."
-    },
-    {
       "from": "silver-court-auction-dividend-property",
       "to": "parcel-daily-document",
       "relation": "feeds",
@@ -835,16 +726,6 @@
         "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
       ],
       "description": "계획: 매각공고의 머리(장소·시각·담당계 전화)를 땅 문서의 경매 갈래에 싣는다. 지금은 어느 빌드도 이 표를 읽지 않는다."
-    },
-    {
-      "from": "silver-court-auction-sale-specification-fetch-attempt",
-      "to": "parcel-daily-document",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "platforms/foundation-platform/datasets/parcel/court_auction/dataset.yaml"
-      ],
-      "description": "매각물건명세서 PDF 의 색인. 땅 문서의 경매 갈래는 아직 읽지 않는다."
     }
   ],
   "aws_jobs": [
@@ -856,10 +737,8 @@
       "pipeline_graph_edges": [
         "source-courtauction-go-kr-to-silver-court-auction-item",
         "source-courtauction-go-kr-to-silver-court-auction-sale-result",
-        "source-courtauction-go-kr-to-silver-court-auction-item-detail",
         "source-courtauction-go-kr-to-silver-court-auction-item-photo",
         "source-courtauction-go-kr-to-silver-court-auction-code",
-        "source-courtauction-go-kr-to-silver-court-auction-case-document-fetch-attempt",
         "source-courtauction-go-kr-to-silver-court-auction-related-case",
         "source-courtauction-go-kr-to-silver-court-auction-case-property",
         "source-courtauction-go-kr-to-silver-court-auction-case-schedule",
@@ -868,8 +747,6 @@
         "source-courtauction-go-kr-to-silver-court-auction-survey-property",
         "source-courtauction-go-kr-to-silver-court-auction-appraisal",
         "source-courtauction-go-kr-to-silver-court-auction-appraisal-report",
-        "source-courtauction-go-kr-to-silver-court-auction-appraisal-report-fetch-attempt",
-        "source-courtauction-go-kr-to-silver-court-auction-sale-specification-fetch-attempt",
         "source-courtauction-go-kr-to-silver-court-auction-case-filing",
         "source-courtauction-go-kr-to-silver-court-auction-case-delivery",
         "source-courtauction-go-kr-to-silver-court-auction-survey-tenant",
