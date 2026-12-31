@@ -145,6 +145,18 @@ describe("목록", () => {
     expect(screen.getAllByRole("button", { name: /^토지 매매/ })).toHaveLength(1);
   });
 
+  it("아직 안 올린 매물의 사진은 줄인 크기를 내게 온 표로 열어요", async () => {
+    const key = `media/listing-photo/sha256/${"a".repeat(64)}.jpg`;
+    const pass = `4102444800.${"b".repeat(64)}`;
+    const photos = { items: [{ key, pass }], expires_at: "2099-01-01T00:00:00Z" };
+    pages["view=mine"] = page([held({}, {}, { photos })]);
+    list();
+    await screen.findByRole("button", { name: /^토지 매매/ });
+    expect(document.querySelector("img")?.src).toContain(
+      `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/${pass}/${key}`,
+    );
+  });
+
   it("꼭 말할 것이 빠진 중개 매물은 묻기 전에도 목록에서 채울 수 있어요", async () => {
     const missing = [{ field: "spaces[0].facilities.toilet_count", detail: "합성" }];
     const shown = { publication: "published", revision: "none", missing };

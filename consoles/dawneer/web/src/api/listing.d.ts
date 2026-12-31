@@ -935,7 +935,7 @@ export interface components {
             occupancy?: components["schemas"]["Occupancy"];
             /** @description 매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다. */
             parcels: components["schemas"]["Parcel"][];
-            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
+            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. 누구나 보는 매물의 사진은 `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{키}` 로 받고, 나머지는 답의 `photos` 가 주는 표를 끼워 받는다. */
             photos?: string[];
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
@@ -1050,7 +1050,7 @@ export interface components {
             occupancy?: components["schemas"]["Occupancy"];
             /** @description 매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다. */
             parcels: components["schemas"]["Parcel"][];
-            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. */
+            /** @description 사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키. 누구나 보는 매물의 사진은 `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{키}` 로 받고, 나머지는 답의 `photos` 가 주는 표를 끼워 받는다. */
             photos?: string[];
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
@@ -1544,18 +1544,23 @@ export interface components {
          * @enum {string}
          */
         Revision: "none" | "draft" | "in_review" | "rejected";
-        /** @description 사진 하나의 주소. */
+        /** @description 사진 하나를 보는 표. */
         SignedPhoto: {
             /** @description 사진의 키. */
             key: string;
-            /** @description 받을 주소. */
-            url: string;
+            /**
+             * @description 줄인 사진을 여는 표. 누구나 보는 사진의 주소에서 크기와 키 사이에 끼운다:
+             *     `/media/sized/width=400,fit=scale-down,format=webp,metadata=none/{pass}/{key}`.
+             */
+            pass: string;
+            /** @description 올린 파일 그대로의 주소. 직원이 매물을 확인할 때만 있다. */
+            url?: string | null;
         };
-        /** @description 부른 사람만 쓰는 사진 주소. */
+        /** @description 부른 사람이 사진을 보는 표. */
         SignedPhotos: {
             /**
              * Format: date-time
-             * @description 주소가 끝나는 때.
+             * @description 이때까지는 쓸 수 있다.
              */
             expires_at: string;
             /** @description 매물의 `photos` 차례대로. */

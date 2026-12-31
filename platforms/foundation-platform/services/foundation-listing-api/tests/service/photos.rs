@@ -1,10 +1,19 @@
-//! How many photos a member uploads in a day, and which a listing names.
+//! How many photos a member uploads in a day, which a listing names, and how one not everyone sees is seen.
 
+use aws_credential_types::Credentials;
 use axum::http::StatusCode;
+use chrono::Utc;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
-use foundation_listing_api::{erase::photos_of_no_listing, photo::counted};
+use foundation_listing_api::{
+    erase::photos_of_no_listing,
+    photo::{counted, Photos},
+};
 use serde_json::{json, Value};
 use uuid::Uuid;
+use wiremock::{
+    matchers::{method, path},
+    Mock, MockServer, ResponseTemplate,
+};
 
 use crate::stage::{land_but, As, Stage, ERASER, LISTING};
 
@@ -113,6 +122,98 @@ async fn a_listing_names_its_writers_photos_and_those_it_had() -> TestResult {
                 status
             );
         }
+        Ok(())
+    })
+    .await
+}
+
+/// Who sees a listing not everyone sees opens its photos' display sizes with passes, and staff who check it their files too.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_photo_not_everyone_sees_opens_to_a_pass() -> TestResult {
+    run_in_production_database("listing_photo_passes", |admin| async move {
+        let store = MockServer::start().await;
+        // Another task made the key first. The marker is the one of the photo everyone sees.
+        for (verb, key, answer) in [
+            ("PUT", "pass-key".to_owned(), ResponseTemplate::new(412)),
+            (
+                "GET",
+                "pass-key".to_owned(),
+                ResponseTemplate::new(200).set_body_string("a1".repeat(32)),
+            ),
+            (
+                "PUT",
+                format!("public/{:064}.webp", 3),
+                ResponseTemplate::new(200),
+            ),
+        ] {
+            Mock::given(method(verb))
+                .and(path(format!("/photos/media/listing-photo/{key}")))
+                .respond_with(answer)
+                .expect(1)
+                .mount(&store)
+                .await;
+        }
+        let keys = Credentials::new("synthetic", "synthetic", None, None, "test");
+        let photos = Photos::new("photos", &store.uri(), keys)?;
+        let stage = Stage::storing(admin, Some(photos)).await?;
+        let (owner, buyer) = (stage.member().await?, stage.member().await?);
+        let firm = stage.business(&[owner]).await?;
+        stage.business(&[buyer]).await?;
+        let mut quiet = with(&[1, 2]);
+        quiet["visibility"] = json!("verified_business");
+        let quiet = stage.shown(owner, firm, &quiet).await?;
+        let open = stage.shown(owner, firm, &with(&[3])).await?;
+        for (who, uri, at, named) in [
+            (
+                As::Member(buyer),
+                format!("/v1/listings/{quiet}"),
+                "/photos",
+                &[1, 2][..],
+            ),
+            (
+                As::Member(owner),
+                format!("/v1/listings/{quiet}?view=mine"),
+                "/photos",
+                &[1, 2],
+            ),
+            (
+                As::Member(owner),
+                "/v1/listings?view=mine".to_owned(),
+                "/items/0/photos",
+                &[3],
+            ),
+            (
+                As::Reviewer,
+                format!("/v1/staff/cases/listing/{quiet}"),
+                "/listing/photos",
+                &[1, 2],
+            ),
+        ] {
+            let answer = stage.get(who, &uri).await?.ok()?;
+            let shown = answer.pointer(at).ok_or(uri)?;
+            let items = shown["items"].as_array().ok_or("no items")?;
+            assert_eq!(items.len(), named.len(), "{who:?}");
+            for (item, number) in items.iter().zip(named) {
+                let key = photo(*number);
+                assert_eq!(item["key"], json!(key));
+                let (ends, signature) = item["pass"]
+                    .as_str()
+                    .and_then(|pass| pass.split_once('.'))
+                    .ok_or("no pass")?;
+                assert!((590..=1200).contains(&(ends.parse::<i64>()? - Utc::now().timestamp())));
+                assert_eq!(signature.len(), 64);
+                let file = item["url"].as_str().map(|url| url.split('?').next());
+                let staffs = Some(format!("{}/photos/{key}", store.uri()));
+                let theirs = matches!(who, As::Reviewer).then_some(staffs.as_deref());
+                assert_eq!(file, theirs, "{who:?}");
+            }
+        }
+        let everyones = stage
+            .get(As::Guest, &format!("/v1/listings/{open}"))
+            .await?
+            .ok()?;
+        assert_eq!(everyones.get("photos"), None, "the edge serves it");
         Ok(())
     })
     .await
