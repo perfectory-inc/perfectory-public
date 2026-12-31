@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -32,13 +33,22 @@ class ATagIsWhatTheImageIsMadeOf(unittest.TestCase):
             patch = mock.patch.object(module, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        self.addCleanup(self.forget)
+        self.before = self.committed()
+
+    @staticmethod
+    def forget() -> None:
         images.made_of.cache_clear()
-        self.addCleanup(images.made_of.cache_clear)
-        self.before = images.tag("top")
+        inputs.files.cache_clear()
 
     def after(self) -> str:
-        images.made_of.cache_clear()
+        self.forget()
         return images.tag("top")
+
+    def committed(self) -> str:
+        subprocess.run(["git", "-C", str(self.root), "add", "--all"], check=True, capture_output=True)
+        return self.after()
 
     def test_a_file_either_dockerfile_copies_moves_it(self) -> None:
         for name in ("top/own.txt", "base/src/a.py", "base/more.txt", "base/Dockerfile"):
@@ -56,19 +66,43 @@ class ATagIsWhatTheImageIsMadeOf(unittest.TestCase):
             self.assertNotEqual(self.after(), runs)
             still = self.after()
             (self.root / "base/src/b.py").write_text("b", encoding="utf-8")
-            self.assertNotEqual(self.after(), still)
+            self.assertNotEqual(self.committed(), still)
 
-    def test_a_file_no_dockerfile_copies_and_what_a_tool_left_do_not(self) -> None:
+    def test_a_file_no_dockerfile_copies_does_not(self) -> None:
         (self.root / "base/README.md").write_text("changed", encoding="utf-8")
+        self.assertEqual(self.after(), self.before)
+
+    def test_what_a_step_left_does_not_whatever_its_name(self) -> None:
         # One job builds the images and another names them: 2026-12-31 the second had bundled a function first, and asked
         # the registry for names nothing had pushed.
-        for made in ("__pycache__/a.pyc", "node_modules/x/index.js", "dist/index.mjs"):
-            (self.root / "base/src" / made).parent.mkdir(parents=True)
+        for made in ("node_modules/x/index.js", "a folder of any name/left.txt", "left", ".left/index.mjs"):
+            (self.root / "base/src" / made).parent.mkdir(parents=True, exist_ok=True)
             (self.root / "base/src" / made).write_text("left", encoding="utf-8")
         self.assertEqual(self.after(), self.before)
 
+    def test_a_file_docker_leaves_out_does_not(self) -> None:
+        (self.root / "base/.dockerignore").write_text("# said once\n**/tests\n*.txt\n!more.txt\nsrc/kept/no.py\n", encoding="utf-8")
+        for name in ("base/src/tests/deep/test_a.py", "base/src/kept/no.py", "base/src/kept/yes.py"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("new", encoding="utf-8")
+        before = self.committed()
+        for name, moves in (("base/src/tests/deep/test_a.py", False), ("base/src/kept/no.py", False), ("base/src/kept/yes.py", True),
+                            ("base/more.txt", True), ("base/.dockerignore", True)):
+            with self.subTest(name=name):
+                kept = (self.root / name).read_text(encoding="utf-8")
+                (self.root / name).write_text(kept + "\n# changed\n", encoding="utf-8")
+                self.assertEqual(self.after() != before, moves)
+                (self.root / name).write_text(kept, encoding="utf-8")
+
 
 class EveryImageIsBuiltAndChecked(unittest.TestCase):
+    def test_every_dockerignore_says_what_the_name_reads(self) -> None:
+        # images.left_out was compared with Docker on these forms: a word, `*`, `**/` and a leading `!`.
+        for build in images.BAKE["target"].values():
+            for path in (f"{build['context']}/.dockerignore", f"{build['context']}/{build.get('dockerfile', 'Dockerfile')}.dockerignore"):
+                lines = (images.ROOT / path).read_text(encoding="utf-8").splitlines() if (images.ROOT / path).is_file() else []
+                self.assertEqual([line for line in lines if line and line[0] != "#" and not re.fullmatch(r"!?[\w.*][\w.*/-]*", line)], [], path)
+
     def test_each_image_has_a_build_a_job_and_a_check(self) -> None:
         self.assertEqual(sorted(image_checks.CHECKS), sorted(images.IMAGES))
         self.assertLessEqual(set(images.IMAGES), set(images.BAKE["target"]))

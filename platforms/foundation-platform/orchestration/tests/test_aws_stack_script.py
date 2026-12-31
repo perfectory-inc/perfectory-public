@@ -705,6 +705,22 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
             load().main(["plan", "nowhere"])
         self.assertIn("nowhere", str(raised.exception))
 
+    def test_an_apply_names_no_image_the_registry_lacks(self) -> None:
+        module = load()
+        values = {"dagster_image": "x", "console_image": "x", "alarm_email": "x"}
+        with mock.patch.object(module, "account_is_the_contract_s"), mock.patch.object(module, "work_root", return_value=scratch(self)), \
+                mock.patch.object(module, "variables", return_value=values), mock.patch.object(module, "inputs_digest", return_value=None), \
+                mock.patch.object(module.images, "held", side_effect=lambda name, _: name != "code-location") as held, \
+                mock.patch.object(module, "tofu", side_effect=RuntimeError("went on")):
+            with self.assertRaises(SystemExit) as raised:
+                module.main(["apply", "platform", "--commit", "1" * 40])
+            self.assertIn(module.images.reference("code-location"), str(raised.exception))
+            self.assertNotIn("console", str(raised.exception))
+            self.assertEqual(sorted(call.args[0] for call in held.call_args_list), ["code-location", "console"])
+            # A branch plans the images it has not built.
+            with self.assertRaisesRegex(RuntimeError, "went on"):
+                module.main(["plan", "platform", "--commit", "1" * 40])
+
     def test_the_wrong_account_stops_before_anything_else(self) -> None:
         module = load()
         with mock.patch.object(module, "aws", return_value=json.dumps({"Account": "286958704196"})), \

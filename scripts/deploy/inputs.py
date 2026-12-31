@@ -3,15 +3,22 @@ scripts/deploy/aws-stack.py plans a stack again only when it moved."""
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
 import pathlib
 import re
+import sys
+from typing import Callable
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-# Below these a tool keeps what it made, never what anyone wrote.
-NOT_INPUTS = {".terraform", ".build", "__pycache__", "node_modules", "dist"}
+sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+from change_scope import checkout_files  # noqa: E402
+
+# What git tracks and what the declared definitions generate. What a step made in the checkout is neither, whatever its
+# name: one job builds the images and others name them, each after steps of its own.
+files = functools.cache(checkout_files)
 
 
 def glob_pattern(glob: str) -> re.Pattern:
@@ -34,21 +41,24 @@ def glob_pattern(glob: str) -> re.Pattern:
     return re.compile(out + r"\Z")
 
 
-def files_digest(paths: set[str]) -> str:
-    """The SHA-256 of every file the paths name, as this checkout holds them (generated files included: several are
-    generated, never committed), by name and by whether it runs; a path that names nothing counts as missing."""
+def files_under(path: str, root: pathlib.Path) -> list[str]:
+    """The files of `root`'s checkout that a path, a folder or a glob names."""
+    if re.search(r"[*?{]", path):
+        pattern = glob_pattern(path)
+        return [each for each in files(root) if pattern.match(each)]
+    folder = "" if path == "." else f"{path}/"
+    return [each for each in files(root) if each == path or each.startswith(folder)]
+
+
+def files_digest(paths: set[str], left_out: Callable[[str], bool] = lambda _: False) -> str:
+    """The SHA-256 of every file the paths name but those left out, as this checkout holds them, by name and by whether it
+    runs; a path that names nothing counts as missing."""
     found: dict[str, str] = {}
     for path in sorted(paths):
-        wild = re.search(r"[*?{]", path)
-        start = ROOT / (path[:path.rfind("/", 0, wild.start()) + 1] if wild else path)
-        names = [start] if start.is_file() else sorted(p for p in start.rglob("*") if p.is_file()) if start.is_dir() else []
-        if wild:
-            pattern = glob_pattern(path)
-            names = [p for p in names if pattern.match(p.relative_to(ROOT).as_posix())]
-        names = [p for p in names if not NOT_INPUTS & set(p.relative_to(ROOT).parts)]
+        names = [each for each in files_under(path, ROOT) if not left_out(each)]
         for each in names:
-            runs = " runs" if os.access(each, os.X_OK) else ""
-            found[each.relative_to(ROOT).as_posix()] = hashlib.sha256(each.read_bytes()).hexdigest() + runs
+            runs = " runs" if os.access(ROOT / each, os.X_OK) else ""
+            found[each] = hashlib.sha256((ROOT / each).read_bytes()).hexdigest() + runs
         if not names:
             found[path] = "missing"
     return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()

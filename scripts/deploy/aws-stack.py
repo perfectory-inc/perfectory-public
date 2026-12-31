@@ -95,7 +95,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/
 from redact import redact  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import images  # noqa: E402
-from inputs import NOT_INPUTS, files_digest  # noqa: E402
+from inputs import files_digest, files_under  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
@@ -161,8 +161,9 @@ def aws(*args: str) -> str:
     return result.stdout
 
 
-# code_location_image is a Lakekeeper stack's name for one of them.
 RELEASE_VARIABLES = frozenset(images.VARIABLES)
+# code_location_image is a Lakekeeper stack's name for one of them.
+IMAGE_OF = {**images.VARIABLES, "code_location_image": images.VARIABLES["dagster_image"]}
 # The newest commit of the release that changed the AI node's files (infra/aws ai-node.tf's association).
 COMMIT_VARIABLE = "ai_node_commit"
 
@@ -307,9 +308,8 @@ def stack_reads(c: dict, name: str, stack: dict) -> tuple[set[str], set[str] | N
     base = PLATFORM / stack["dir"]
     paths, keys, undeclared = {posix(base), *c["ci"]["stack_inputs"]["shared"]}, set(), set()
     by_directory: dict[pathlib.Path, list[str]] = {}
-    for tf in sorted(base.rglob("*.tf")):
-        if not NOT_INPUTS & set(tf.relative_to(base).parts):
-            by_directory.setdefault(tf.parent, []).append(tf.read_text(encoding="utf-8"))
+    for tf in (ROOT / each for each in files_under(posix(base), ROOT) if each.endswith(".tf")):
+        by_directory.setdefault(tf.parent, []).append(tf.read_text(encoding="utf-8"))
     for directory, texts in by_directory.items():
         path_locals = {local: value for text in texts for local, value in PATH_LOCAL.findall(text)}
         holders = {local for text in texts for local in CONTRACT_LOCAL.findall(text)}
@@ -817,6 +817,11 @@ def run(arguments: argparse.Namespace) -> int:
     override = stack_dir / "state_copy_override.tf.json"
     try:
         values = variables(c, stack, commit)
+        if arguments.command == "apply":
+            unknown = images.lacking(sorted({IMAGE_OF[name] for name in IMAGE_OF.keys() & values.keys()}))
+            if unknown:
+                raise fail(f"the registry holds no {', '.join(map(images.reference, unknown))}, so {arguments.stack} stays as it is. "
+                           "Either their release has not pushed them, or this checkout is not the one it built from")
         inputs.write_text(json.dumps(values), encoding="utf-8")
         inputs.chmod(0o600)
         digest = None if arguments.rollback or arguments.tree else inputs_digest(c, arguments.stack, stack, values)

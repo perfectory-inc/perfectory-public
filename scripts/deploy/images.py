@@ -26,6 +26,7 @@ import shlex
 import subprocess
 import sys
 import tarfile
+from typing import Callable
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import image_checks  # noqa: E402
@@ -70,24 +71,43 @@ def under(target: str) -> list[str]:
     return [target, *(each for context in contexts if context.startswith("target:") for each in under(context.removeprefix("target:")))]
 
 
-def sources(target: str) -> set[str]:
+def sources(target: str) -> tuple[set[str], set[str]]:
     """The repository paths and globs one target reads: what its Dockerfile copies from the context, never another
-    stage's or image's files, the Dockerfile, what says which files the context leaves out, and the pins it fetches by."""
+    stage's or image's files; and beside those the Dockerfile, what says which files the context leaves out, and the
+    pins it fetches by."""
     build = BAKE["target"][target]
     context, dockerfile = build["context"], posixpath.join(build["context"], build.get("dockerfile", "Dockerfile"))
-    found = {dockerfile, f"{dockerfile}.dockerignore", posixpath.normpath(f"{context}/.dockerignore")}
+    copied, found = set(), {dockerfile, f"{dockerfile}.dockerignore", posixpath.normpath(f"{context}/.dockerignore")}
     for line in (ROOT / dockerfile).read_text(encoding="utf-8").replace("\\\n", " ").splitlines():
         words = line.split()
         if words and words[0].upper() in ("COPY", "ADD") and not any(word.startswith("--from=") for word in words):
-            found |= {posixpath.normpath(f"{context}/{word}") for word in words[1:-1] if not word.startswith("--") and "://" not in word}
+            copied |= {posixpath.normpath(f"{context}/{word}") for word in words[1:-1] if not word.startswith("--") and "://" not in word}
     for each in build.get("contexts", {}).values():
         found |= FETCHED.get(each, set())
-    return found | ({AGENT} if target == "raon-batch" else set())
+    return copied, found | ({AGENT} if target == "raon-batch" else set())
+
+
+def left_out(target: str) -> Callable[[str], bool]:
+    """Whether Docker leaves a file out of the target's context: the last line of its .dockerignore that names the file
+    or a folder above it says (https://docs.docker.com/build/concepts/context/#dockerignore-files)."""
+    build = BAKE["target"][target]
+    context, own = build["context"], ROOT / build["context"] / f"{build.get('dockerfile', 'Dockerfile')}.dockerignore"
+    ignore = own if own.is_file() else ROOT / context / ".dockerignore"
+    lines = ignore.read_text(encoding="utf-8").splitlines() if ignore.is_file() else []
+    rules = [(not line.startswith("!"), inputs.glob_pattern(line.removeprefix("!"))) for line in reversed(lines) if line and line[0] != "#"]
+
+    def says(path: str) -> bool:
+        file = pathlib.PurePosixPath(path).relative_to(context)
+        names = [str(file), *map(str, file.parents)][:-1]
+        return next((out for out, pattern in rules if any(map(pattern.match, names))), False)
+
+    return says
 
 
 @functools.cache
 def made_of(target: str) -> list:
-    return [BAKE["target"][target], inputs.files_digest(sources(target))]
+    copied, beside = sources(target)
+    return [BAKE["target"][target], inputs.files_digest(beside), inputs.files_digest(copied, left_out(target))]
 
 
 def tag(image: str) -> str:
