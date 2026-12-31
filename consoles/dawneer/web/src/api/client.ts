@@ -1063,35 +1063,6 @@ export class DawneerClient {
 		return found;
 	}
 
-	/** Whether the person may do `action` on `resource`, as the identity service answers each data route. */
-	async mayDo(resource: string, action: string): Promise<boolean> {
-		try {
-			const answer = await this.call<
-				IdentityComponents["schemas"]["PolicyDecisionResponse"]
-			>(
-				"policy/decisions",
-				{
-					method: "POST",
-					body: JSON.stringify({
-						resource,
-						action,
-						trace_id: crypto.randomUUID(),
-					}),
-				},
-				"identity",
-			);
-			return answer.decision === "allow";
-		} catch (error) {
-			// Someone the identity service does not know may do nothing with data.
-			if (
-				error instanceof NotSignedIn ||
-				(error instanceof ApiError && error.status === 403)
-			)
-				return false;
-			throw error;
-		}
-	}
-
 	/** The names of the staff with these sign-in numbers, those let go too; at most 100 numbers. */
 	async staffNames(
 		ids: readonly string[],

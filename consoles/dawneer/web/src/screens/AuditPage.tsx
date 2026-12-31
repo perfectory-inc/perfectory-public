@@ -38,6 +38,7 @@ import {
   resultText,
   SOURCE_LABELS,
   sourceText,
+  staffOf,
 } from "../lib/audit";
 import { useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
@@ -84,11 +85,9 @@ export function AuditPage({
     getNextPageParam: (last) => last.next_before_seq ?? null,
   });
   const rows = events.data?.pages.flatMap((page) => page.events);
-  const staffName = useStaffNames(client, rows?.map((event) => event.actor_subject) ?? []);
-  // Every row of one person's record is theirs, so the first says who they are.
-  const actor_subject = rows?.find((event) => event.actor_staff_id === filter.actor)?.actor_subject ?? null;
+  const staffName = useStaffNames(client, rows?.map(staffOf) ?? []);
   const one = [
-    filter.actor && filter.actor !== "me" && actorText({ actor_kind: "staff", actor_staff_id: filter.actor, actor_subject }, staffName),
+    filter.actor && filter.actor !== "me" && staffName(filter.actor),
     filter.actorExternal && actorText({ actor_kind: "unlinked", actor_external: filter.actorExternal }, staffName),
     filter.objectType && objectText(filter.objectType, filter.objectId ?? "", rows?.[0]?.action),
   ].filter(Boolean);
@@ -158,7 +157,8 @@ export function AuditPage({
                 title: "누가",
                 nowrap: true,
                 cell: (event) => {
-                  const { actor_staff_id: staff, actor_external: external, actor_kind: kind } = event;
+                  const staff = staffOf(event);
+                  const { actor_external: external, actor_kind: kind } = event;
                   if (!staff && (!external || kind === "system")) return actorText(event, staffName);
                   return (
                     <TextButton
@@ -284,6 +284,7 @@ function EventDetail({ client, event }: { client: DawneerClient; event: AuditEve
             ),
           ],
           ["기록 번호", formatNumber(event.seq)],
+          event.request_id && ["요청 번호", event.request_id],
         ]}
       />
       {changes.length > 0 && (

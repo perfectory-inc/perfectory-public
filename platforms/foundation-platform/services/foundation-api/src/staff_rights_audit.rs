@@ -10,14 +10,13 @@ use std::time::Duration;
 use anyhow::{bail, ensure, Context as _};
 use catalog_application::ports::{AuditAppend, AuditEventFilter, AuditEventStore};
 use chrono::{DateTime, TimeDelta, Utc};
+use foundation_identity_token::parse_secure_endpoint_url;
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::identity_token_verifier::parse_secure_endpoint_url;
-
 /// The secret the identity service knows this reader by.
-pub const READER_ENV: &str = "IDENTITY_AUDIT_READER";
+const READER_ENV: &str = "IDENTITY_AUDIT_READER";
 
 const EVENTS: &str = "/identity/v1/staff-audit-events";
 const SOURCE: &str = "identity";
@@ -83,6 +82,7 @@ impl From<Row> for AuditAppend {
             result: row.result,
             error: row.error,
             change_id: Some(row.change_id),
+            request_id: None,
         }
     }
 }

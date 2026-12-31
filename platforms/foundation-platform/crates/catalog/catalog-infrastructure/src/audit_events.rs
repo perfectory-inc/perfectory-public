@@ -11,6 +11,7 @@ use catalog_application::ports::{
 };
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
+use uuid::Uuid;
 
 /// The most rows one read answers.
 pub const AUDIT_PAGE_MAX: u32 = 500;
@@ -18,7 +19,7 @@ pub const AUDIT_PAGE_MAX: u32 = 500;
 const EVENT_COLUMNS: &str = "seq, event_id, occurred_at, recorded_at, source, source_event_id,
     action, operation, actor_kind, actor_staff_id, actor_subject, actor_external, actor_verified,
     on_behalf_of, object_type, object_id, before, after, reason, applied_via_kind,
-    applied_via_ref, result, error, change_id, txid::text AS txid";
+    applied_via_ref, result, error, change_id, request_id, txid::text AS txid";
 
 const DIGEST_COLUMNS: &str = "d.digest_no, d.from_snapshot::text AS from_snapshot,
     d.to_snapshot::text AS to_snapshot, d.row_count, encode(d.rows_sha256, 'hex') AS rows_sha256,
@@ -44,7 +45,7 @@ pub async fn append_in(
         });
     sqlx::query_scalar(
         "SELECT audit.append($1, $2, $3, $4, $5, $6, $7, $8, $19, NULL, $9, NULL, $10, $11,
-                             $20, $12, $13, $14, $15, $16, $17, $18)",
+                             $20, $12, $13, $14, $15, $16, $17, $18, $21)",
     )
     .bind(event.event_id)
     .bind(event.occurred_at)
@@ -54,7 +55,7 @@ pub async fn append_in(
     .bind(&event.operation)
     .bind(&event.actor_kind)
     .bind(event.actor_staff_id)
-    .bind(event.actor_staff_id.is_some())
+    .bind(event.actor_kind == "staff")
     .bind(&event.object_type)
     .bind(&event.object_id)
     .bind(&event.after)
@@ -66,6 +67,7 @@ pub async fn append_in(
     .bind(event.change_id)
     .bind(&event.actor_subject)
     .bind(&event.before)
+    .bind(&event.request_id)
     .fetch_one(&mut **tx)
     .await
 }
@@ -105,8 +107,17 @@ fn select_events(filter: &AuditEventFilter) -> QueryBuilder<'static, Postgres> {
     let mut query = QueryBuilder::<Postgres>::new(format!(
         "SELECT {EVENT_COLUMNS} FROM audit.event WHERE true"
     ));
-    if let Some(staff) = filter.actor_staff_id {
-        query.push(" AND actor_staff_id = ").push_bind(staff);
+    if let Some(actor) = &filter.actor {
+        match Uuid::parse_str(actor) {
+            Ok(account) => query.push(" AND actor_staff_id = ").push_bind(account),
+            // The member service wrote `staff:<number>` before.
+            Err(_) => query
+                .push(" AND actor_subject IN (")
+                .push_bind(actor.clone())
+                .push(", ")
+                .push_bind(format!("staff:{actor}"))
+                .push(")"),
+        };
     }
     if let Some(external) = &filter.actor_external {
         query
@@ -182,6 +193,7 @@ fn event_from(row: &PgRow) -> Result<AuditEvent, sqlx::Error> {
         result: row.try_get("result")?,
         error: row.try_get("error")?,
         change_id: row.try_get("change_id")?,
+        request_id: row.try_get("request_id")?,
         txid: row.try_get("txid")?,
     })
 }
