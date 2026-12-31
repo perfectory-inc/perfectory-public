@@ -667,11 +667,9 @@ function fileSource(reads: PackReads, name: string, key: string): FileSource {
 
 const editionSource = (reads: PackReads) => fileSource(reads, "edition", editionPolicy.object_key);
 
-/// What is not served now. It throws only where the file was never read and cannot be read now, or, `required`, is not there.
-async function closedNow(reads: PackReads, required = false): Promise<Closed> {
-  const closed = await closedFile.served(fileSource(reads, "closed", closedPolicy.object_key));
-  if (closed === null && required) throw new Error("there is no closed file");
-  return closed ?? NOTHING_CLOSED;
+/// What is not served now. It throws only where the file was never read and cannot be read now.
+async function closedNow(reads: PackReads): Promise<Closed> {
+  return (await closedFile.served(fileSource(reads, "closed", closedPolicy.object_key))) ?? NOTHING_CLOSED;
 }
 
 /// `answer` in the edition in service, whose name it then carries. It is found in the last edition read while the file
@@ -771,12 +769,8 @@ async function laneAnswer(
   // its first publish, which that very gate opens. 2026-10-13 every zoning probe read answered
   // 503 here, the manifest read failing first.
   const timing = env[lanePacks.preview_binding] === "true" ? { started } : null;
-  // Read beside the lane's list. Only the lanes whose documents name people wait for a file that was never read, but where
-  // the file is required, all do.
-  const required = env[closedPolicy.file_required_binding] === "true";
-  const closing = closedNow(reads, required).catch(() =>
-    required || closedPolicy.lanes_that_wait.includes(lane.name) ? null : NOTHING_CLOSED,
-  );
+  // Read beside the lane's list. Only the lanes whose documents name people wait for a file that was never read.
+  const closing = closedNow(reads).catch(() => (closedPolicy.lanes_that_wait.includes(lane.name) ? null : NOTHING_CLOSED));
   if (previewGeneration !== null && timing !== null) {
     const preview = previewPlan(previewGeneration, workerVersion(env), lane, previewRun);
     return packResponse(request, reads, preview, canonical, origin, allowed, timing, closing);
@@ -860,7 +854,6 @@ export {
   canonicalRequest,
   fetchByPnu,
   MANIFEST_SCHEMA_VERSIONS,
-  OWN,
   parseManifest,
   warmRequestPath,
 };

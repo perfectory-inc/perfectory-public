@@ -287,8 +287,6 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         lanes = " ".join(lanes.split())
         self.assertIn("tile_prefixes = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])", lanes)
         self.assertIn("tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []", lanes)
-        # The documents' one copy to the work store reaches every lane's: that same lane makes it, and no other.
-        self.assertIn("if id == local.collect.serving_edition_lane &&", " ".join(aws_stack.body("local.served_copy").split()))
 
     def test_the_worker_smoke_alias_reads_the_gate_samples_only(self):
         import aws_stack

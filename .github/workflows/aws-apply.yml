@@ -154,8 +154,6 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Build the function the platform stack ships
-        uses: ./.github/actions/by-pnu-function
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
       - name: Name the AWS roles from the platform contract (SSOT item 8)
@@ -410,8 +408,6 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Build the function the platform stack ships
-        uses: ./.github/actions/by-pnu-function
       - name: Install OpenTofu
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
       - name: Name the AWS roles from the platform contract (SSOT item 8)

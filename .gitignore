@@ -30,8 +30,6 @@ __pycache__/
 .terraform/
 # The AWS stack's vendor package, zipped by OpenTofu's archive_file at plan time.
 platforms/foundation-platform/infra/aws/.build/
-# The bundle of the function beside the work store, built before the AWS stack is planned (build-function.mjs).
-platforms/foundation-platform/services/foundation-by-pnu-gateway/dist/
 *.tfstate
 *.tfstate.*
 *.tfvars
