@@ -19,6 +19,7 @@ describe("proxy", () => {
     const res = await proxy(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(res.headers.get("content-security-policy")).toContain("object-src 'none'");
   });
 
   it("redirects root to the listings app entry", async () => {

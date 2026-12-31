@@ -145,6 +145,7 @@ function buildCspHeader(nonce: string): string {
       ? `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' http: https:`
       : `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' https://oapi.map.naver.com https://*.map.naver.net https://*.pstatic.net`,
     `worker-src 'self' blob:`,
+    `object-src 'none'`,
     `style-src 'self' 'unsafe-inline'`,
     `img-src ${imgSrc}`,
     `font-src 'self' data:`,
