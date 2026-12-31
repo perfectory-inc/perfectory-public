@@ -226,8 +226,9 @@ resource "aws_ecs_service" "code_server" {
   triggers = {
     database_password = local.database.password_versions.dagster_database
   }
-  # A location's code reads the schema the release migrated (infra/aws-base, applied before this stack), and Dagster's.
-  depends_on = [aws_ecs_cluster_capacity_providers.platform, terraform_data.dagster_migrate]
+  # A location's code reads the schema the release migrated (infra/aws-base, applied before this stack), and Dagster's,
+  # and its runs the tables as the release declares them.
+  depends_on = [aws_ecs_cluster_capacity_providers.platform, terraform_data.dagster_migrate, terraform_data.lakehouse_tables]
   # A new capacity provider replaces the service (see aws_ecs_service.dagster).
   lifecycle {
     replace_triggered_by = [terraform_data.code_server_capacity[each.key]]

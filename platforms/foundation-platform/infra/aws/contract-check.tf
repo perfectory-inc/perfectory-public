@@ -1,7 +1,8 @@
 # The role of the run that judges named tables by their data contracts as they stand (orchestration contract_check.py),
 # under the run path Dagster may pass (dagster.tf). It reads the checks' reader principal's client (check.tf
-# check_catalog_client), which selects every declared table and writes none, and the answers it was asked to keep, in one
-# prefix of the work store that expires (work.tf).
+# check_catalog_client), which selects every declared table and writes none, of tables at AWS Glue reads as much
+# (lakehouse-tables.tf read_tables), and the answers it was asked to keep, in one prefix of the work store that expires
+# (work.tf).
 
 resource "aws_iam_role" "contract_check" {
   name                 = "${local.project}-${local.contract.contract_check.role}"
@@ -11,6 +12,7 @@ resource "aws_iam_role" "contract_check" {
 }
 
 data "aws_iam_policy_document" "contract_check" {
+  source_policy_documents = [data.aws_iam_policy_document.read_tables.json]
   statement {
     sid       = "ReadTheReadersCatalogClient"
     actions   = ["ssm:GetParameters"]
