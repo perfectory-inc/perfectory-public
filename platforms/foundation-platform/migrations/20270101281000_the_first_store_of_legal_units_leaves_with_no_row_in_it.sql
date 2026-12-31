@@ -42,9 +42,12 @@ BEGIN
 END
 $$;
 
+-- squawk-ignore ban-drop-view
 DROP VIEW serving_postgis.administrative_unit_boundary_current;
+-- squawk-ignore ban-drop-view
 DROP VIEW serving_postgis.industrial_complex_boundary_current;
 -- The column stays a release longer, empty: the release before this one names it in its INSERT.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE catalog.publication_revision DROP CONSTRAINT publication_revision_administrative_lineage_fkey;
 
 -- squawk-ignore ban-drop-table

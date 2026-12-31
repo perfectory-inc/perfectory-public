@@ -176,22 +176,22 @@ def plant_faults() -> None:
         check("dropped serving copy is reconciled")
         migration.write_text('DROP SCHEMA catalog;\n', encoding="utf-8", newline="")
         check("schema drop remains unsupported", "unsupported serving table lifecycle")
-        migration.write_text('ALTER TABLE catalog.parcel_identifier RENAME TO parcel_identifier_archive;\n'
-                             'CREATE TABLE catalog.parcel_identifier (id integer);\n', encoding="utf-8", newline="")
+        migration.write_text('ALTER TABLE catalog.industrial_complex RENAME TO industrial_complex_archive;\n'
+                             'CREATE TABLE catalog.industrial_complex (id integer);\n', encoding="utf-8", newline="")
         tables = migration_tables(root)
-        assert {"catalog.parcel_identifier", "catalog.parcel_identifier_archive"} <= tables
+        assert {"catalog.industrial_complex", "catalog.industrial_complex_archive"} <= tables
         check("renamed table must be represented", "serving tables")
         for statement in ['ALTER TABLE catalog.absent RENAME TO archived;',
-                          'ALTER TABLE catalog.parcel_identifier RENAME TO bronze_object;']:
+                          'ALTER TABLE catalog.industrial_complex RENAME TO bronze_object;']:
             migration.write_text(statement, encoding="utf-8", newline="")
             check("invalid rename", "invalid serving table rename")
-        migration.write_text('ALTER TABLE catalog.parcel_identifier SET SCHEMA member;\n', encoding="utf-8", newline="")
+        migration.write_text('ALTER TABLE catalog.industrial_complex SET SCHEMA member;\n', encoding="utf-8", newline="")
         tables = migration_tables(root)
-        assert "member.parcel_identifier" in tables and "catalog.parcel_identifier" not in tables
+        assert "member.industrial_complex" in tables and "catalog.industrial_complex" not in tables
         check("moved table must be represented", "serving tables")
         migration.write_text('ALTER TABLE catalog.absent SET SCHEMA member;', encoding="utf-8", newline="")
         check("invalid move", "invalid serving table rename")
-        migration.write_text('ALTER TABLE IF EXISTS catalog.parcel_identifier SET SCHEMA member;\n', encoding="utf-8", newline="")
+        migration.write_text('ALTER TABLE IF EXISTS catalog.industrial_complex SET SCHEMA member;\n', encoding="utf-8", newline="")
         check("other schema move forms remain unsupported", "unsupported serving table lifecycle")
         migration.write_text('', encoding="utf-8", newline="")
 
