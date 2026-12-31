@@ -1,7 +1,8 @@
 //! What was done to staff accounts past the console, found by holding Zitadel against the record.
 //!
 //! The rights are held against it before every change and once a day; who set a password, once a day. A difference is an
-//! error in the log, which the staff log's alarm carries on.
+//! error in the log, which the staff log's alarm carries on. After the database was put back to an earlier time, what was
+//! taken since is held again: the first look takes it away as the record says.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -10,14 +11,15 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::account::{Account, Rights};
+use super::account::{last_admin, Account, Rights};
 use super::ledger::{Entry, Outcome, Recorded};
 use super::zitadel::Event;
 use super::{Refusal, StaffAccounts};
+use crate::roles::ADMIN;
 
 const DAY: TimeDelta = TimeDelta::hours(24);
 /// How long after a look that failed the next one is.
-const AGAIN: std::time::Duration = std::time::Duration::from_hours(1);
+const AGAIN: std::time::Duration = std::time::Duration::from_mins(5);
 /// How far a row of the record and Zitadel's own time of one call may be apart.
 const APART: TimeDelta = TimeDelta::minutes(2);
 
@@ -47,6 +49,37 @@ fn verdict(recorded: Option<&Recorded>, held: &Rights) -> Verdict {
         }
         _ => Verdict::Different,
     }
+}
+
+/// The first account that holds more than the record says it does, or than was asked last, and what is left of it. The last
+/// working administrator is left to a person: without one nobody could give a right.
+fn beyond<'a>(
+    accounts: &'a [Account],
+    recorded: &BTreeMap<String, Recorded>,
+) -> Option<(&'a Account, Rights)> {
+    accounts.iter().find_map(|account| {
+        let nothing = Rights {
+            console: false,
+            roles: Vec::new(),
+        };
+        let said = match recorded.get(&account.user_id)? {
+            Recorded::Known(rights) | Recorded::Unsettled { asked: rights, .. } => rights,
+            Recorded::Gone => &nothing,
+        };
+        let held = account.rights();
+        let left = Rights {
+            console: held.console && said.console,
+            roles: held
+                .roles
+                .iter()
+                .filter(|role| said.roles.contains(role))
+                .cloned()
+                .collect(),
+        };
+        let works = left.console && left.roles.iter().any(|role| role == ADMIN);
+        let last = last_admin(accounts) == Some(account.user_id.as_str());
+        (left != held && (works || !last)).then_some((account, left))
+    })
 }
 
 /// The lines of `history` since `since` that nobody here did: a password set by neither the login pages nor the person,
@@ -90,8 +123,14 @@ impl StaffAccounts {
     async fn look_when_due(&self) -> Result<std::time::Duration, Refusal> {
         let _alone = self.ledger.alone().await?;
         let last = self.ledger.last_look().await?;
+        let put_back = match last {
+            Some(last) => self.ledger.put_back_since(last).await?,
+            None => false,
+        };
         let left = last.map_or(TimeDelta::zero(), |last| last + DAY - Utc::now());
-        if let Ok(left) = left.to_std() {
+        if put_back {
+            self.take_again().await?;
+        } else if let Ok(left) = left.to_std() {
             if !left.is_zero() {
                 return Ok(left);
             }
@@ -109,6 +148,24 @@ impl StaffAccounts {
         );
         DAY.to_std()
             .map_err(|error| Refusal::Unavailable(error.to_string()))
+    }
+
+    /// Takes every right away that the record says was taken, or never given.
+    async fn take_again(&self) -> Result<(), Refusal> {
+        loop {
+            let accounts = self.directory.accounts().await?;
+            let recorded = self.ledger.recorded().await?;
+            let Some((account, left)) = beyond(&accounts, &recorded) else {
+                return Ok(());
+            };
+            tracing::warn!(account = %account.user_id, said = ?recorded.get(&account.user_id), ?left, "a right that was taken before the database was put back is taken again");
+            let reason = "되살린 뒤 기록대로 다시 거둠".to_owned();
+            if left.console {
+                self.set_roles(account, None, reason, left.roles).await?;
+            } else {
+                self.deactivate(account, None, reason).await?;
+            }
+        }
     }
 
     /// Holds every account's rights against the record and answers how many differ. The first time, it writes them down;
@@ -206,9 +263,12 @@ const fn never_was(known: &Recorded) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use chrono::{DateTime, TimeDelta, Utc};
 
-    use super::{strange, verdict, Verdict, PASSWORD_CODE, PASSWORD_SET};
+    use super::{beyond, strange, verdict, Verdict, PASSWORD_CODE, PASSWORD_SET};
+    use crate::staff_accounts::account::tests::person;
     use crate::staff_accounts::account::Rights;
     use crate::staff_accounts::ledger::Recorded;
     use crate::staff_accounts::zitadel::Event;
@@ -253,6 +313,50 @@ mod tests {
         }
         let more = rights(true, &["Admin", "BrokerVerifier"]);
         assert_eq!(verdict(Some(&unsettled), &more), Verdict::Different);
+    }
+
+    #[test]
+    fn what_was_taken_is_taken_again_but_not_the_last_administrator() {
+        let accounts = [
+            person("1", &["Admin"]),
+            person("2", &["Admin", "Operator"]),
+            person("3", &["Operator"]),
+            person("4", &["Operator"]),
+        ];
+        let said = |rights: &[(&str, Recorded)]| -> BTreeMap<String, Recorded> {
+            rights
+                .iter()
+                .map(|(account, recorded)| ((*account).to_owned(), recorded.clone()))
+                .collect()
+        };
+        let mut recorded = said(&[
+            ("1", Recorded::Known(rights(true, &["Admin", "Operator"]))),
+            ("2", Recorded::Known(rights(true, &["Operator"]))),
+            ("3", Recorded::Gone),
+            (
+                "4",
+                Recorded::Unsettled {
+                    before: rights(true, &["Operator"]),
+                    asked: rights(false, &[]),
+                },
+            ),
+        ]);
+        // The first holds less than the record says: a difference, and nothing to take.
+        for (number, left) in [
+            ("2", rights(true, &["Operator"])),
+            ("3", rights(false, &[])),
+            ("4", rights(false, &[])),
+        ] {
+            let found = beyond(&accounts, &recorded)
+                .map(|(account, left)| (account.user_id.as_str(), left));
+            assert_eq!(found, Some((number, left)));
+            recorded.remove(number);
+        }
+        // An account the record never names is told as a difference.
+        assert_eq!(beyond(&accounts, &recorded), None);
+        // Alone, an administrator stays though the record took it from them.
+        recorded.insert("1".to_owned(), Recorded::Known(rights(false, &[])));
+        assert_eq!(beyond(&accounts[..1], &recorded), None);
     }
 
     #[test]

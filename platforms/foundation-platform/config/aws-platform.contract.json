@@ -4061,6 +4061,11 @@
       "size": "small",
       "beat": {"every": "hour"}
     },
+    "copy": {
+      "prefix": "audit/rows/",
+      "locked_days": 1096,
+      "reason": "The record outside the database: audit/digest writes each digest with the rows it covers to prefix<digest_no>.jsonl of the bucket, once (If-None-Match), locked for locked_days (S3 Object Lock, compliance mode: until that day nobody deletes or changes it, not the account's root either), and holds the whole copy against the record each week. A row names a member by number and a field by name, never a member's name, address or paper, so it may stay that long: three years, the time the safety standard keeps the record of rights given and taken (개인정보의 안전성 확보조치 기준 제5조 제3항). A database put back to an earlier time has lost the rows since, a right that was taken among them, and the login server beside it holds that right again: the rollout's migrate step puts the lost rows back from here before a service starts, and the staff service then takes such a right again."
+    },
     "cloudtrail": {
       "regions": [
         "ap-northeast-2",
@@ -4082,6 +4087,6 @@
       ],
       "reason": "CloudTrail's event history (LookupEvents, the last 90 days, no trail) read for write events (ReadOnly false) made by a person (an SSO role, the organization's access role, an IAM user, the root user) or by CI (the roles under ci.path and ci.root.path); a sign-in is access, not a change. Measured 2026-12-08 in Seoul: 1,896 write events in two days, 420 of them by people and CI (about 210 a day), the rest by AWS services and the platform's own run roles, which Dagster's run records already hold. Each run reads from its last event time less the overlap, since an event can appear in the history some minutes after the call."
     },
-    "reason": "the audit chain on AWS. audit/import (daily) imports CloudTrail's changes and the GitHub events the workflow audit-events writes under github_prefix of the bucket (merged pull requests and aws-apply runs, written as the apply role through GitHub's OIDC, no stored credential), through the publisher's import-audit-events; audit/digest (hourly) keeps the digest, signs its hash with the KMS witness key through the pinned cosign (awskms://, the key never leaves KMS) into the public Rekor log, and keeps the bundle. The bucket is versioned and private; its objects are inputs, the chain is the record. Each run role reads the database role's secret and only its own source or key."
+    "reason": "the audit chain on AWS. audit/import (daily) imports CloudTrail's changes and the GitHub events the workflow audit-events writes under github_prefix of the bucket (merged pull requests and aws-apply runs, written as the apply role through GitHub's OIDC, no stored credential), through the publisher's import-audit-events; audit/digest (hourly) keeps the digest, signs its hash with the KMS witness key through the pinned cosign (awskms://, the key never leaves KMS) into the public Rekor log, and keeps the bundle. The bucket is versioned and private; its GitHub events are inputs, the chain is the record, and copy is the record outside the database. Each run role reads the database role's secret and only its own source or key."
   }
 }

@@ -45,6 +45,32 @@ class TheWitnessKeySignsForTheDigestOnly(unittest.TestCase):
         self.assertEqual(role["SignWithTheWitnessKey"]["resources"], ["${aws_kms_key.audit_witness.arn}"])
 
 
+class TheRecordsCopyIsAddedToAndNeverChanged(unittest.TestCase):
+    def test_the_digest_adds_a_locked_object_once_and_reads_none(self):
+        self.assertEqual(aws_stack.body("aws_s3_bucket_object_lock_configuration.audit")["object_lock_enabled"], "Enabled")
+        self.assertGreaterEqual(AUDIT["copy"]["locked_days"], 3 * 365)
+        place = "${aws_s3_bucket.audit.arn}/${local.contract.audit.copy.prefix}*"
+        role = aws_stack.statements("data.aws_iam_policy_document.audit_digest")
+        self.assertEqual({sid: each["actions"] for sid, each in role.items() if "aws_s3_bucket" in str(each["resources"])},
+                         {"ListTheCopy": ["s3:ListBucketVersions"], "AddToTheCopy": ["s3:PutObject"],
+                          "LockWhatItAdds": ["s3:PutObjectRetention"]})
+        self.assertEqual(role["AddToTheCopy"]["condition"],
+                         [{"test": "Null", "variable": "s3:if-none-match", "values": ["false"]}])
+        self.assertEqual([role[sid]["resources"] for sid in ("AddToTheCopy", "LockWhatItAdds")], [[place], [place]])
+
+    def test_the_migrate_step_reads_the_copy_where_the_digest_writes_it(self):
+        role = aws_stack.statements("data.aws_iam_policy_document.database_migrate")
+        self.assertEqual({sid: each["actions"] for sid, each in role.items()},
+                         {"FindTheAuditCopy": ["s3:ListBucket"], "ReadTheAuditCopy": ["s3:GetObject"]})
+        self.assertEqual(role["ReadTheAuditCopy"]["resources"],
+                         ["${aws_s3_bucket.audit.arn}/${local.contract.audit.copy.prefix}*"])
+        self.assertEqual(aws_stack.body("local.audit_copy"),
+                         "s3://${aws_s3_bucket.audit.id}/${local.contract.audit.copy.prefix}")
+        task = aws_stack.body("aws_ecs_task_definition.database_migrate")
+        self.assertEqual(task["task_role_arn"], "${aws_iam_role.database_migrate.arn}")
+        self.assertIn("FOUNDATION_AUDIT_COPY", str(task["container_definitions"]))
+
+
 class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
     def test_its_role_reads_the_database_role_the_event_history_and_the_github_prefix(self):
         policy = aws_stack.statements("data.aws_iam_policy_document.audit_import")

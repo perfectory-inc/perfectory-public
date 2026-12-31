@@ -267,7 +267,7 @@ impl StaffAccounts {
                 {
                     return Err(Refusal::LastAdmin);
                 }
-                self.set_roles(account, actor, reason, roles).await
+                self.set_roles(account, Some(actor), reason, roles).await
             }
             Change::Name { user_id, name } => {
                 let account = found(&accounts, &user_id)?;
@@ -279,7 +279,7 @@ impl StaffAccounts {
                 if last_admin(&accounts) == Some(user_id.as_str()) {
                     return Err(Refusal::LastAdmin);
                 }
-                self.deactivate(account, actor, reason).await
+                self.deactivate(account, Some(actor), reason).await
             }
             Change::PasswordLink { user_id } => {
                 let account = found(&accounts, &user_id)?;
@@ -321,7 +321,14 @@ impl StaffAccounts {
         };
         let entry = Entry {
             before: there.map(|there| json!(there.rights())),
-            ..entry(actor, "staff.invite", "create", &account, &asked, reason)
+            ..entry(
+                Some(actor),
+                "staff.invite",
+                "create",
+                &account,
+                &asked,
+                reason,
+            )
         };
         self.ledger.append(&entry, Outcome::Requested).await?;
         let mut steps = Steps::default();
@@ -388,7 +395,7 @@ impl StaffAccounts {
     async fn set_roles(
         &self,
         account: &Account,
-        actor: Actor,
+        actor: Option<Actor>,
         reason: String,
         roles: Vec<String>,
     ) -> Result<Done, Refusal> {
@@ -422,7 +429,14 @@ impl StaffAccounts {
         name: String,
     ) -> Result<Done, Refusal> {
         let rights = account.rights();
-        let entry = entry(actor, "staff.name", "modify", account, &rights, reason);
+        let entry = entry(
+            Some(actor),
+            "staff.name",
+            "modify",
+            account,
+            &rights,
+            reason,
+        );
         self.recorded(&entry, async {
             self.directory.call(&account.user_id, &name).await?;
             let accounts = self.directory.accounts().await?;
@@ -439,7 +453,7 @@ impl StaffAccounts {
     async fn deactivate(
         &self,
         account: &Account,
-        actor: Actor,
+        actor: Option<Actor>,
         reason: String,
     ) -> Result<Done, Refusal> {
         let asked = Rights {
@@ -478,7 +492,7 @@ impl StaffAccounts {
             before: None,
             after: None,
             ..entry(
-                actor,
+                Some(actor),
                 "staff.password_link",
                 "execute",
                 account,
@@ -522,7 +536,7 @@ impl StaffAccounts {
 }
 
 fn entry(
-    actor: Actor,
+    actor: Option<Actor>,
     action: &'static str,
     operation: &'static str,
     account: &Account,
@@ -531,7 +545,7 @@ fn entry(
 ) -> Entry {
     Entry {
         change_id: Uuid::now_v7(),
-        actor: Some(actor),
+        actor,
         action,
         operation,
         account: account.user_id.clone(),
