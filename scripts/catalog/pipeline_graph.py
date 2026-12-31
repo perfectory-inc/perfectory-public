@@ -328,7 +328,8 @@ def place_id_problems(nodes: list[dict], edges: list[dict], columns_by_table: di
     (RESOLVER_VIA), the set held here; a Gold without `pnu` (a region's statistics) is keyed by
     something else and is not held here."""
     by_id = {n["id"]: n for n in nodes}
-    live = [e for e in edges if e.get("relation") == DATA_RELATION and e["from"] in by_id and e["to"] in by_id]
+    live = [e for e in edges if e.get("relation") == DATA_RELATION and e.get("status") != "disabled"
+            and e["from"] in by_id and e["to"] in by_id]
     placed = {e["to"] for e in live if by_id[e["from"]]["type"] == "source_group"
               and isinstance(e.get("via"), list) and set(e["via"]) & RESOLVER_VIA}
     doors = {n["id"] for n in nodes if n.get("table_name") in PLACE_ID_SOURCES}

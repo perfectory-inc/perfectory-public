@@ -1,19 +1,7 @@
 {
   "schema_version": 1,
   "decision": "ADR-0139",
-  "purpose": "What is left of the panel Gold rebuild's contract once its Spark producers were deleted (2026-12-17, the Gold tables are built on AWS as tables of appended row versions): the pins the unit prices follow (read by the publisher's kind_versions_build and by_pnu_bake_lane follow) and the contract fields that cannot change a row (read by the AWS lanes' code version, orchestration/foundation_dagster/job_code_version.py). Its acceptance gates are in acceptance-gates.contract.json.",
-  "tables": {
-    "gold.unit_official_price": {
-      "pins_from": {
-        "gold_table": "gold.building_profile",
-        "inputs": [
-          "silver.building_register_title",
-          "silver.building_register_unit"
-        ],
-        "reason": "A unit's price is served under the parcel its building document carries it on, so both documents must place each unit from the same register snapshots: a unit relinked to another title between two separate pins would be on one parcel in the building document and on another in the price document. The rebuild pins these inputs to the snapshots the current building Gold was built from (it runs after the building panel in `all`), never to their heads."
-      }
-    }
-  },
+  "purpose": "What is left of the panel Gold rebuild's contract: the contract fields that cannot change a row (read by the AWS lanes' code version, orchestration/foundation_dagster/job_code_version.py). Its acceptance gates are in acceptance-gates.contract.json.",
   "code_version": {
     "decision": "ADR-0321",
     "purpose": "A field under row_neutral (a gate's number, a description, a reason) cannot change a row: a lane's code version compares a contract without it (job_code_version._lane_digest), so editing one re-runs no lane.",
