@@ -405,6 +405,23 @@ fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
 }
 
 #[test]
+fn lakehouse_ask_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
+    assert_eq!(
+        parse_command([
+            "foundation-outbox-publisher",
+            "lakehouse-ask",
+            "--answers",
+            "answers.jsonl"
+        ])?,
+        Command::LakehouseAsk(crate::answers_file::AnswersFile {
+            path: "answers.jsonl".into()
+        })
+    );
+    assert!(parse_command(["foundation-outbox-publisher", "lakehouse-ask"]).is_err());
+    Ok(())
+}
+
+#[test]
 fn copy_lakehouse_tables_names_its_tables_and_the_region_they_go_to() -> anyhow::Result<()> {
     let (program, command) = ("foundation-outbox-publisher", "copy-lakehouse-tables");
     let to = ["--answers", "answers.jsonl", "--region", "xx-fixture-1"];

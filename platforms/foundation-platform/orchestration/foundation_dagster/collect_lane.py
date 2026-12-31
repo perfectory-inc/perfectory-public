@@ -1351,7 +1351,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     launcher accepted (accepted_rows). `settings`: the load's, as settle_candidates takes them, for a candidate's rows
     are chosen on the lane's disk as its current table will take them. `principal`: read as this catalog client, not the
     lane's, each table as readers read it (contract_check.py). `beside(read)`: what else its run asks of them
-    (door_comparison.py, and deleted with it)."""
+    (deals_comparison.py, and deleted with it)."""
     from foundation_dagster import contract_judge
 
     paths = [CONTRACTS / f"{table}.odcs.yaml" for table in tables]
