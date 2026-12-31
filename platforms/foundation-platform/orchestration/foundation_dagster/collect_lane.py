@@ -836,8 +836,8 @@ class Report(typing.NamedTuple):
     cpu_seconds: float | None = None
     peak_disk_mib: int | None = None
     disk_mib: int | None = None
-    # The memory in MiB of the ECS task the command ran in when that is a task of the lane's own (task_lane: its
-    # `task` or `files.task`); None for the run's own task, whose memory is the lane's size class.
+    # The memory in MiB of the ECS task the command ran in when that is the lane's own (`task`, task_lane.py); None for
+    # the run's own task, whose memory is the lane's size class.
     memory_mib: int | None = None
 
 
@@ -916,14 +916,18 @@ def credential_process_answer(credentials, role="writer"):
             "SessionToken": pair["session_token"], "Expiration": pair["expiration"]}
 
 
+def source_slot(platform, name):
+    """The secret that holds the source key `name` (infra/aws collect.tf makes it)."""
+    return f"{platform['tags']['project']}/source/{platform['collect']['source_secrets'][name]}"
+
+
 def source_keys(client, platform, lane):
     """{env name: value} of the lane's source keys; NotReady names a slot that has no value yet, or a field of a
     slot of several values (collect.source_secret_fields) that it lacks. No message holds a value."""
-    project = platform["tags"]["project"]
     fields = platform["collect"].get("source_secret_fields", {})
     found = {}
     for name in lane["secrets"]:
-        slot = f"{project}/source/{platform['collect']['source_secrets'][name]}"
+        slot = source_slot(platform, name)
         try:
             value = client.get_secret_value(SecretId=slot)["SecretString"].strip()
         except client.exceptions.ResourceNotFoundException:
@@ -1265,19 +1269,17 @@ def task_of(lane):
     return lane.get("task") or lane.get("files", {}).get("task")
 
 
-def command(lane, program=None, files=None, task=False):
-    """The argv of the lane's command, of its files' command when `files` are given, or of its files' task's command
-    (`files.task.command`, task_lane.py) with `task`."""
+def command(lane, program=None, files=None):
+    """The argv of the lane's command, or of its files' command when `files` are given."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    name = lane["command"] if files is None else lane["files"]["task"]["command"] if task else lane["files"]["command"]
+    name = lane["command"] if files is None else lane["files"]["command"]
     return [*program, name] if isinstance(program, (list, tuple)) else [program, name]
 
 
 def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, log, launch, program=None,
-            store_factory=object_store, files=None, task=False):
+            store_factory=object_store, files=None):
     """One run of lane `job_id`: {"outcome", "state_read", "state_written", "seconds", "report"}. With `files` (the
-    provider files of the run's partitions), the run of the lane's files command (`files.command`) for them; with
-    `task` too, of its files' task's command with that task's environment (task_lane.py, in the task).
+    provider releases of the run's partitions), the run of the lane's files command (`files.command`) for them.
 
     `launch(argv, env)` runs the command and returns its Report (lanes.py: through Dagster Pipes). A command
     that reported no outcome counts as `changed`. NotReady when it asked nothing; one that wrote and waits for more
@@ -1317,13 +1319,10 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
             env.update(credential_profiles.environment(work, env.get(READER_CREDENTIAL_PROCESS_ENV), READER_PROFILE_ENV))
             if files is not None:
                 env[f"{lane['env_prefix']}_FILE_IDS"] = ",".join(files)
-            if task:
-                env.update({f"{lane['env_prefix']}_{name}": value
-                            for name, value in task_of(lane).get("environment", {}).items()})
             # What the command used is read here, beside the one launch every launcher is called from, so no launcher
             # measures it or can leave it out.
             with run_usage.measured(work) as used:
-                report = launch(command(lane, program, files, task), unblank(env))
+                report = launch(command(lane, program, files), unblank(env))
             report = report._replace(**used)
         finally:
             written = None
@@ -1333,7 +1332,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
                 written = save(fresh, bucket, prefix, run_id, work / "state")
                 log(f"{job_id}: state saved as {written}")
         seconds = round((datetime.datetime.now(datetime.timezone.utc) - started).total_seconds(), 1)
-    name = command(lane, ["publisher"], files, task)[-1]
+    name = command(lane, ["publisher"], files)[-1]
     if report.failed:
         raise RunFailed(f"{name} failed after {seconds} s: {report.failed}", report)
     if report.waiting and report.outcome != MATERIALIZES:

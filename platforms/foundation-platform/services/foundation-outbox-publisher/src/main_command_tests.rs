@@ -422,18 +422,6 @@ fn copy_lakehouse_tables_names_its_tables_and_the_region_they_go_to() -> anyhow:
 }
 
 #[test]
-fn import_provider_acquisition_landing_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "import-provider-acquisition-landing",
-        ])?,
-        Command::ImportProviderAcquisitionLanding
-    );
-    Ok(())
-}
-
-#[test]
 fn verify_lakehouse_engine_extensions_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([

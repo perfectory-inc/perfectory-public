@@ -73,6 +73,17 @@ impl WorkStoreSettings {
     }
 }
 
+/// An object of the work store, open for reading.
+#[derive(Debug)]
+pub struct OpenObject {
+    /// Its length.
+    pub bytes: u64,
+    /// What its writer said it holds.
+    pub content_type: String,
+    /// What it holds, as it arrives.
+    pub body: ByteStream,
+}
+
 /// The credentials of the role this process runs as: the SDK's default chain, which in a task is its task role's.
 /// Nothing is kept: each asking asks the task's credential address.
 pub async fn task_role_credentials(region: &str) -> SharedCredentialsProvider {
@@ -248,6 +259,36 @@ impl R2ObjectStorage {
         Ok(parts)
     }
 
+    /// Opens `key` for reading as it arrives (an object can pass the task's memory).
+    ///
+    /// # Errors
+    ///
+    /// Returns `PublishError` when S3 refuses the read or says no length.
+    pub async fn open_object(&self, key: &str) -> Result<OpenObject, PublishError> {
+        let failed = |error: &dyn std::fmt::Display| {
+            PublishError::Infrastructure(format!("cannot get {key} from the work store: {error}"))
+        };
+        let answer = self
+            .client
+            .get_object()
+            .bucket(&self.bucket_name)
+            .key(key)
+            .send()
+            .await
+            .map_err(|error| failed(&aws_sdk_s3::error::DisplayErrorContext(error)))?;
+        Ok(OpenObject {
+            bytes: answer
+                .content_length()
+                .and_then(|bytes| u64::try_from(bytes).ok())
+                .ok_or_else(|| failed(&"S3 said no length"))?,
+            content_type: answer
+                .content_type()
+                .unwrap_or("application/octet-stream")
+                .to_owned(),
+            body: answer.body,
+        })
+    }
+
     /// Downloads `key` into a new file at `path`, streamed (an object can pass the task's memory),
     /// and returns its bytes.
     ///
@@ -259,15 +300,7 @@ impl R2ObjectStorage {
         let failed = |what: &str, error: &dyn std::fmt::Display| {
             PublishError::Infrastructure(format!("{what} {key} from the work store: {error}"))
         };
-        let mut body = self
-            .client
-            .get_object()
-            .bucket(&self.bucket_name)
-            .key(key)
-            .send()
-            .await
-            .map_err(|error| failed("cannot get", &aws_sdk_s3::error::DisplayErrorContext(error)))?
-            .body;
+        let mut body = self.open_object(key).await?.body;
         let mut file = tokio::fs::File::create(path)
             .await
             .map_err(|error| failed("cannot create the file for", &error))?;

@@ -92,7 +92,7 @@ def sources(target: str) -> tuple[set[str], set[str]]:
             copied |= {posixpath.normpath(f"{context}/{word}") for word in words[1:-1] if not word.startswith("--") and "://" not in word}
     for each in build.get("contexts", {}).values():
         found |= FETCHED.get(each, set())
-    return copied, found | ({AGENT} if target == "raon-batch" else set())
+    return copied, found | ({AGENT} if target == "raon" else set())
 
 
 def left_out(target: str) -> Callable[[str], bool]:

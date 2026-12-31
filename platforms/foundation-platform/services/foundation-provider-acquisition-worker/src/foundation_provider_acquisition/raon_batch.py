@@ -1,443 +1,158 @@
+"""The task that brings the files V-World gives only through the RAON K agent (orchestration/foundation_dagster/task_lane.py
+`bring`): each goes whole to the work store, one object a release, and the lane's own `collect-files` lands it from there.
+
+`raon_batch <work prefix> <login slot> <release>,...`, under the run's Dagster Pipes session. It holds no key of the lakehouse and no
+address of a database: its role reads the V-World login and writes the prefix, and its one message says of each release that did not
+come why (`missed`)."""
+
 from __future__ import annotations
 
-import argparse
+import base64
 import json
 import os
-import re
-import shutil
-import subprocess
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+import sys
+import tempfile
+import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
+import boto3
+import requests
+from dagster_pipes import open_dagster_pipes
+
 from foundation_provider_acquisition.raon import (
     DEFAULT_BROWSER_USER_AGENT,
+    RaonRefused,
+    RaonReplayRequest,
     acquire_raon_replay,
     fetch_vworld_cookie_header,
-    load_env_file,
-    write_private_replay_request,
-    write_replay_proof,
 )
 
-
-@dataclass(frozen=True)
-class RaonBatchJob:
-    source_slug: str
-    operation: str
-    download_ds_id: str
-    file_no: str
-    provider_file_id: str
-    provider_file_name: str
-    dataset_name: str
-    base_ym: str | None = None
-    updated_at: str | None = None
-    # The source's catalog name as the VWorld inventory gives it (provider acquisition plan v2), so
-    # the importer upserts the same source entry the daily sweep's VWorld lane does.
-    source_name: str | None = None
+# Where the agent's container says that it listens (the contract's files.task.agent.ready_file), and how long that may take.
+AGENT_READY_FILE = Path("/run/raon-agent/agent.out")
+AGENT_BOOT_SECONDS = 60
+# The provider closes long bodies early, and gives the rest by range: so many requests one file may take, and so many in a row
+# that add nothing to it.
+REQUESTS = 32
+FRUITLESS = 4
+# How many bytes at hand a resumed request asks for again. The range must repeat them, or it is of another body: without this two
+# files were put together into archives that did not read (2026-11-29, 2026-12-02).
+OVERLAP = 64 * 1024
 
 
-@dataclass(frozen=True)
-class RaonBatchPaths:
-    job_root: Path
-    public_proof_path: Path
-    private_replay_request_path: Path
-    import_report_path: Path
-    staging_dir: Path
-    landing_object_key: str
+def wait_for_the_agent() -> None:
+    for _ in range(AGENT_BOOT_SECONDS * 5):
+        if AGENT_READY_FILE.is_file() and "Opened http port" in AGENT_READY_FILE.read_text(errors="replace"):
+            return
+        time.sleep(0.2)
+    raise SystemExit(f"the RAON agent did not open its port ({AGENT_READY_FILE})")
 
 
-@dataclass(frozen=True)
-class RaonBatchAcquireResult:
-    observed_filename: str
+def login(slot: str, region: str) -> str:
+    """The cookies of a V-World session: the slot holds base64 of a JSON object, as collect_lane.source_keys reads it."""
+    held = boto3.client("secretsmanager", region_name=region).get_secret_value(SecretId=slot)["SecretString"]
+    return fetch_vworld_cookie_header(**json.loads(base64.b64decode(held)), user_agent=DEFAULT_BROWSER_USER_AGENT)
 
 
-AcquireFn = Callable[[RaonBatchJob, RaonBatchPaths], RaonBatchAcquireResult]
-ImportFn = Callable[[RaonBatchJob, dict[str, str], RaonBatchPaths], dict[str, object]]
-
-
-def load_selection(
-    path: Path,
-    *,
-    source_slugs: set[str] | None = None,
-    provider_file_ids: set[str] | None = None,
-    shard_index: int | None = None,
-    shard_count: int | None = None,
-    limit: int | None = None,
-) -> list[RaonBatchJob]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    items = payload.get("items") or payload.get("jobs")
-    if not isinstance(items, list):
-        raise ValueError("selection must contain an items or jobs array")
-
-    jobs = [_job_from_item(item) for item in items]
-    if source_slugs is not None:
-        jobs = [job for job in jobs if job.source_slug in source_slugs]
-    if provider_file_ids is not None:
-        jobs = [job for job in jobs if job.provider_file_id in provider_file_ids]
-    if shard_count is not None:
-        if shard_count <= 0:
-            raise ValueError("shard_count must be positive")
-        if shard_index is None or shard_index < 0 or shard_index >= shard_count:
-            raise ValueError("shard_index must be in [0, shard_count)")
-        jobs = [job for index, job in enumerate(jobs) if index % shard_count == shard_index]
-    if limit is not None:
-        if limit < 0:
-            raise ValueError("limit must be non-negative")
-        jobs = jobs[:limit]
-    return jobs
-
-
-def run_batch(
-    *,
-    jobs: Sequence[RaonBatchJob],
-    batch_id: str,
-    output_root: Path,
-    acquire: AcquireFn,
-    import_replay: ImportFn,
-    base_env: Mapping[str, str] | None = None,
-) -> dict[str, object]:
-    batch_root = output_root / batch_id
-    batch_root.mkdir(parents=True, exist_ok=True)
-    results: list[dict[str, object]] = []
-    env = dict(base_env or os.environ)
-
-    for job in jobs:
-        paths = _paths_for_job(batch_root, batch_id, job)
-        paths.job_root.mkdir(parents=True, exist_ok=True)
-        paths.staging_dir.mkdir(parents=True, exist_ok=True)
+def download(replay: RaonReplayRequest, path: Path) -> str:
+    """The whole body of `replay` into `path`, asked again from where the provider broke off; its content type."""
+    headers = {
+        "content-type": replay.request_content_type,
+        "cookie": replay.cookie_header,
+        "referer": replay.referer_url,
+        "user-agent": replay.user_agent,
+    }
+    headers = {name: value for name, value in headers.items() if value}
+    ranges, fruitless = False, 0
+    for _ in range(REQUESTS):
+        held = path.stat().st_size if ranges else 0
+        start = max(held - OVERLAP, 0)
+        resumed = False
         try:
-            acquired = acquire(job, paths)
-            import_env = _build_import_env(
-                env,
-                job=job,
-                paths=paths,
-                observed_filename=acquired.observed_filename,
-            )
-            report = import_replay(job, import_env, paths)
-            result = _committed_result(job, paths, report, acquired.observed_filename)
-        except Exception as error:
-            result = _failed_result(job, paths, error)
-        finally:
-            _remove_private_artifacts(paths)
+            with requests.request(
+                replay.method,
+                replay.replay_url,
+                headers=headers | ({"range": f"bytes={start}-"} if held else {}),
+                data=replay.post_data or None,
+                stream=True,
+                timeout=60,
+            ) as answer:
+                if not answer.ok:
+                    raise RaonRefused(f"the provider answered HTTP {answer.status_code}")
+                resumed = answer.status_code == 206 and answer.headers.get("content-range", "").startswith(f"bytes {start}-")
+                ranges = resumed or answer.headers.get("accept-ranges", "").lower() == "bytes"
+                with path.open("r+b" if resumed else "wb") as file:
+                    file.seek(start if resumed else 0)
+                    repeats = held - start if resumed else 0
+                    for chunk in answer.iter_content(1024 * 1024):
+                        again, chunk = chunk[:repeats], chunk[repeats:]
+                        if again and file.read(len(again)) != again:
+                            ranges = resumed = False
+                            raise requests.RequestException("the range is of another body")
+                        repeats -= len(again)
+                        file.write(chunk)
+                return answer.headers.get("content-type") or "application/octet-stream"
+        except requests.RequestException as error:
+            size = path.stat().st_size if path.exists() else 0
+            print(f"the body broke off at {size} bytes ({type(error).__name__}); asking again", flush=True)
+            if not resumed or size <= held:
+                fruitless += 1
+                if fruitless == FRUITLESS:
+                    break
+                time.sleep(2**fruitless)
+            else:
+                fruitless = 0
+    raise RaonRefused("the provider's body broke off every time")
 
-        results.append(result)
-        _write_summary(batch_root / "summary.json", batch_id, len(jobs), results)
 
-    return _summary(batch_id, len(jobs), results)
+def check(path: Path, declared: int) -> None:
+    """Refuses what is no whole archive: the provider answers a request it does not take with a page, and has put its pages into
+    archives."""
+    size = path.stat().st_size
+    if size * 2 < declared:
+        raise RaonRefused(f"{size} bytes came of the {declared} the page declares")
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for entry in archive.infolist():
+                with archive.open(entry) as body:
+                    if body.read(512).lstrip().lower().startswith((b"<html", b"<!doctype")):
+                        raise RaonRefused(f"{entry.filename} in the archive is a page of the provider")
+    except zipfile.BadZipFile as error:
+        raise RaonRefused(f"no archive that reads came: {error}") from error
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run a V-World RAON direct-to-Bronze batch")
-    parser.add_argument("--selection", required=True)
-    parser.add_argument("--batch-id", required=True)
-    parser.add_argument("--output-root", required=True)
-    parser.add_argument("--env-file")
-    parser.add_argument("--source-slug", action="append", dest="source_slugs")
-    parser.add_argument("--provider-file-id", action="append", dest="provider_file_ids")
-    parser.add_argument("--limit", type=int)
-    parser.add_argument("--shard-index", type=int)
-    parser.add_argument("--shard-count", type=int)
-    parser.add_argument("--rust-binary", default="foundation-outbox-publisher")
-    parser.add_argument("--headed", action="store_true")
-    parser.add_argument("--no-vworld-login", action="store_true")
-    args = parser.parse_args(argv)
-
-    env = dict(os.environ)
-    if args.env_file:
-        env.update(load_env_file(Path(args.env_file)))
-
-    jobs = load_selection(
-        Path(args.selection),
-        source_slugs=set(args.source_slugs) if args.source_slugs else None,
-        provider_file_ids=set(args.provider_file_ids) if args.provider_file_ids else None,
-        shard_index=args.shard_index,
-        shard_count=args.shard_count,
-        limit=args.limit,
+def bring(release: str, cookies: str, store: Any, bucket: str, key: str) -> None:
+    download_ds_id, file_no = release.split("-")[:2]
+    replay = acquire_raon_replay(
+        download_ds_id=download_ds_id, file_no=file_no, cookie_header=cookies, user_agent=DEFAULT_BROWSER_USER_AGENT
     )
-    acquire = _default_acquire_fn(
-        env,
-        headed=args.headed,
-        use_vworld_login=not args.no_vworld_login,
-    )
-    import_replay = _default_import_fn(args.rust_binary)
-    summary = run_batch(
-        jobs=jobs,
-        batch_id=args.batch_id,
-        output_root=Path(args.output_root),
-        acquire=acquire,
-        import_replay=import_replay,
-        base_env=env,
-    )
-    return 0 if summary["failed_count"] == 0 else 2
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "file"
+        content_type = download(replay, path)
+        check(path, replay.provider_declared_size_bytes)
+        store.upload_file(str(path), bucket, key, ExtraArgs={"ContentType": content_type})
+        print(f"{release}: {path.stat().st_size} bytes", flush=True)
 
 
-def _job_from_item(item: object) -> RaonBatchJob:
-    if not isinstance(item, dict):
-        raise ValueError("selection item must be an object")
-    return RaonBatchJob(
-        source_slug=_required(item, "source_slug"),
-        operation=_required(item, "operation"),
-        download_ds_id=_required(item, "download_ds_id"),
-        file_no=_required(item, "file_no"),
-        provider_file_id=_required(item, "provider_file_id"),
-        provider_file_name=_required(item, "provider_file_name"),
-        dataset_name=_required(item, "dataset_name"),
-        base_ym=_optional(item, "base_ym"),
-        updated_at=_optional(item, "updated_at"),
-        source_name=_optional(item, "source_name"),
-    )
+def why(error: Exception) -> str:
+    """What a run may say of `error`: the words of `requests` hold the address asked, whose query is the session's."""
+    return type(error).__name__ if isinstance(error, requests.RequestException) else str(error)
 
 
-def _paths_for_job(batch_root: Path, batch_id: str, job: RaonBatchJob) -> RaonBatchPaths:
-    job_id = _safe_job_id(f"{batch_id}-{job.provider_file_id}")
-    job_root = batch_root / job_id
-    landing_object_key = (
-        "landing/provider=vworldkr/acquisition=raon_kupload_browser/"
-        f"job_id={job_id}/download_ds_id={job.download_ds_id}/file_no={job.file_no}/download.zip"
-    )
-    return RaonBatchPaths(
-        job_root=job_root,
-        public_proof_path=job_root / "raon-agent-proof.json",
-        private_replay_request_path=job_root / "private-replay-request.json",
-        import_report_path=job_root / "rust-import-bronze-report.json",
-        staging_dir=job_root / "staging",
-        landing_object_key=landing_object_key,
-    )
-
-
-def _build_import_env(
-    base_env: Mapping[str, str],
-    *,
-    job: RaonBatchJob,
-    paths: RaonBatchPaths,
-    observed_filename: str,
-) -> dict[str, str]:
-    env = dict(base_env)
-    env.pop("FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_LANDING_PAYLOAD_PATH", None)
-    env["FOUNDATION_PLATFORM_BRONZE_OBJECT_STORAGE_DRIVER"] = "r2"
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_REPLAY_REQUEST_PATH"] = str(
-        paths.private_replay_request_path
-    )
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_IMPORT_OUTPUT_PATH"] = str(paths.import_report_path)
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_STAGING_DIR"] = str(paths.staging_dir)
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_COMMIT_BRONZE"] = "1"
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_DIRECT_TO_BRONZE"] = "1"
-    # VWorld reuses a file number across releases, so the key names the bytes,
-    # as the daily sweep's VWorld lane keys what it lands.
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BRONZE_KEY"] = "content_addressed"
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_SOURCE_SLUG"] = job.source_slug
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_SOURCE_NAME"] = (
-        job.source_name or f"vworld.kr {job.operation} dataset file"
-    )
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER"] = "vworld.kr"
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_DATASET_NAME"] = job.dataset_name
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_BASE_URI"] = "https://www.vworld.kr"
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_TERMS_URL"] = (
-        "https://www.vworld.kr/dtmk/dtmk_ntads_s001.do"
-    )
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_OPERATION"] = job.operation
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER_FILE_ID"] = job.provider_file_id
-    env["FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER_FILE_NAME"] = (
-        observed_filename or job.provider_file_name
-    )
-    period, snapshot_date = _snapshot_parts(job.base_ym)
-    _set_optional_env(env, "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER_FILE_PERIOD", period)
-    _set_optional_env(
-        env,
-        "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER_SNAPSHOT_DATE",
-        snapshot_date,
-    )
-    _set_optional_env(
-        env,
-        "FOUNDATION_PLATFORM_PROVIDER_ACQUISITION_PROVIDER_UPDATED_AT",
-        job.updated_at,
-    )
-    return env
-
-
-def _default_acquire_fn(
-    env: Mapping[str, str],
-    *,
-    headed: bool,
-    use_vworld_login: bool,
-) -> AcquireFn:
-    cookie_header = env.get("FOUNDATION_PLATFORM_VWORLD_DATASET_COOKIE_HEADER")
-    user_agent = env.get(
-        "FOUNDATION_PLATFORM_VWORLD_DATASET_FILE_USER_AGENT",
-        env.get("FOUNDATION_PLATFORM_VWORLD_USER_AGENT", DEFAULT_BROWSER_USER_AGENT),
-    )
-    if use_vworld_login and not cookie_header:
-        cookie_header = fetch_vworld_cookie_header(
-            username=env.get("FOUNDATION_PLATFORM_VWORLD_USERNAME", ""),
-            password=env.get("FOUNDATION_PLATFORM_VWORLD_PASSWORD", ""),
-            user_agent=user_agent,
-        )
-
-    def acquire(job: RaonBatchJob, paths: RaonBatchPaths) -> RaonBatchAcquireResult:
-        acquisition = acquire_raon_replay(
-            download_ds_id=job.download_ds_id,
-            file_no=job.file_no,
-            headless=not headed,
-            cookie_header=cookie_header,
-            user_agent=user_agent,
-            landing_object_key=paths.landing_object_key,
-        )
-        write_replay_proof(paths.public_proof_path, acquisition.proof)
-        if acquisition.private_request is None:
-            raise RuntimeError("missing_private_replay_request")
-        write_private_replay_request(paths.private_replay_request_path, acquisition.private_request)
-        if not acquisition.proof.replay_looks_zip:
-            raise RuntimeError(acquisition.proof.error_message or "replay_not_zip")
-        return RaonBatchAcquireResult(
-            observed_filename=acquisition.proof.download_event_filename
-            or job.provider_file_name
-        )
-
-    return acquire
-
-
-def _default_import_fn(rust_binary: str) -> ImportFn:
-    def import_replay(
-        job: RaonBatchJob,
-        env: dict[str, str],
-        paths: RaonBatchPaths,
-    ) -> dict[str, object]:
-        completed = subprocess.run(
-            [rust_binary, "import-provider-acquisition-landing"],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        (paths.job_root / "rust-import.stdout.log").write_text(
-            completed.stdout,
-            encoding="utf-8",
-        )
-        (paths.job_root / "rust-import.stderr.log").write_text(
-            completed.stderr,
-            encoding="utf-8",
-        )
-        if completed.returncode != 0:
-            raise RuntimeError(f"rust_import_exit_{completed.returncode}")
-        return json.loads(paths.import_report_path.read_text(encoding="utf-8"))
-
-    return import_replay
-
-
-def _committed_result(
-    job: RaonBatchJob,
-    paths: RaonBatchPaths,
-    report: Mapping[str, object],
-    observed_filename: str,
-) -> dict[str, object]:
-    return {
-        "source_slug": job.source_slug,
-        "operation": job.operation,
-        "download_ds_id": job.download_ds_id,
-        "file_no": job.file_no,
-        "provider_file_id": job.provider_file_id,
-        "status": "committed",
-        "job_id": paths.job_root.name,
-        "object_key": report.get("object_key"),
-        "bronze_object_key": report.get("bronze_object_key"),
-        "bronze_object_id": report.get("bronze_object_id"),
-        "size_bytes": report.get("size_bytes"),
-        "checksum_sha256": report.get("checksum_sha256"),
-        "observed_filename": observed_filename,
-        "snapshot_input": job.base_ym,
-        "updated_at": job.updated_at,
-    }
-
-
-def _failed_result(job: RaonBatchJob, paths: RaonBatchPaths, error: Exception) -> dict[str, object]:
-    return {
-        "source_slug": job.source_slug,
-        "operation": job.operation,
-        "download_ds_id": job.download_ds_id,
-        "file_no": job.file_no,
-        "provider_file_id": job.provider_file_id,
-        "status": "failed",
-        "job_id": paths.job_root.name,
-        "error_kind": str(error),
-        "snapshot_input": job.base_ym,
-        "updated_at": job.updated_at,
-    }
-
-
-def _write_summary(
-    path: Path,
-    batch_id: str,
-    selected_count: int,
-    results: Sequence[Mapping[str, object]],
-) -> None:
-    path.write_text(
-        json.dumps(_summary(batch_id, selected_count, results), ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-
-def _summary(
-    batch_id: str,
-    selected_count: int,
-    results: Sequence[Mapping[str, object]],
-) -> dict[str, object]:
-    return {
-        "schema_version": "foundation-platform.provider_acquisition_raon_batch.v1",
-        "batch_id": batch_id,
-        "selected_count": selected_count,
-        "attempted_count": len(results),
-        "committed_count": sum(1 for result in results if result.get("status") == "committed"),
-        "failed_count": sum(1 for result in results if result.get("status") == "failed"),
-        "direct_to_bronze": True,
-        "full_collection_started": bool(results),
-        "full_collection_finished": len(results) == selected_count,
-        "results": list(results),
-    }
-
-
-def _remove_private_artifacts(paths: RaonBatchPaths) -> None:
-    paths.private_replay_request_path.unlink(missing_ok=True)
-    if paths.staging_dir.exists():
-        shutil.rmtree(paths.staging_dir)
-
-
-def _snapshot_parts(value: str | None) -> tuple[str | None, str | None]:
-    if value is None or not value.strip() or value == "-":
-        return None, None
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-        return None, value
-    if re.fullmatch(r"\d{4}-\d{2}", value):
-        return value, None
-    return None, None
-
-
-def _safe_job_id(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]", "-", value)
-
-
-def _required(item: Mapping[str, Any], key: str) -> str:
-    value = item.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"selection item missing {key}")
-    return value
-
-
-def _optional(item: Mapping[str, Any], key: str) -> str | None:
-    value = item.get(key)
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(f"selection item {key} must be a string")
-    return value
-
-
-def _set_optional_env(env: dict[str, str], name: str, value: str | None) -> None:
-    if value is None or not value.strip() or value == "-":
-        env.pop(name, None)
-    else:
-        env[name] = value
+def main(prefix: str, slot: str, releases: str) -> None:
+    bucket, region = os.environ["FOUNDATION_PLATFORM_WORK_BUCKET"], os.environ["FOUNDATION_PLATFORM_WORK_REGION"]
+    with open_dagster_pipes() as pipes:
+        wait_for_the_agent()
+        cookies, store = login(slot, region), boto3.client("s3", region_name=region)
+        missed = {}
+        for release in releases.split(","):
+            try:
+                bring(release, cookies, store, bucket, prefix + release)
+            except Exception as error:
+                missed[release] = why(error)
+        pipes.report_custom_message({"missed": missed})
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main(*sys.argv[1:])

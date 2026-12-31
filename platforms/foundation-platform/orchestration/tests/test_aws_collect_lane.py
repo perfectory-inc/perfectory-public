@@ -817,7 +817,7 @@ class TheLaneAsDeclared(unittest.TestCase):
 
     def test_a_build_records_its_asset_s_version_and_a_task_the_one_its_run_gave_it(self):
         # The version comes from the baked file where the run is; a lane's task runs in an image without
-        # it (the tile tools, RAON's), so its run passes the version (task_lane.version_environment) and the task uses it.
+        # it (the tile tools'), so its run passes the version (task_lane.version_environment) and the task uses it.
         lane = LANES["silver_refresh_building_register_titles"]
         work = pathlib.Path(tempfile.gettempdir()) / "w"
         env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, work, "refresh")
@@ -1299,17 +1299,13 @@ class ARunsMemoryIsRecordedBesideItsTasks(unittest.TestCase):
         self.assertEqual(len(warned), 1)
         self.assertIn("tiles", warned[0])
 
-    def test_a_task_lane_answer_carries_its_task_s_peak_and_the_largest_of_its_tasks(self):
+    def test_a_task_lane_answer_carries_its_task_s_peak(self):
         from foundation_dagster import task_lane
 
         one = task_lane.answer("x", [{"outcome": "changed", "seconds": 1.0, "ran": True, "summary": {},
                                       "peak_rss_kib": 2048, "cpu_seconds": 3.0, "peak_disk_mib": 700}], 4096)
-        two = task_lane.answer("x", [{"outcome": "unchanged", "seconds": 1.0, "ran": True, "summary": {},
-                                      "peak_rss_kib": 4096, "cpu_seconds": 4.5}], 4096)
         self.assertEqual((one["report"].peak_rss_kib, one["report"].memory_mib), (2048, 4096))
-        merged = task_lane.merged([one, two], "")
-        self.assertEqual((merged["report"].peak_rss_kib, merged["report"].memory_mib), (4096, 4096))
-        self.assertEqual((merged["report"].cpu_seconds, merged["report"].peak_disk_mib), (7.5, 700))
+        self.assertEqual((one["report"].cpu_seconds, one["report"].peak_disk_mib), (3.0, 700))
 
     def test_every_size_class_names_its_memory(self):
         sizes = collect_lane.contract()["collect"]["size_classes"]
