@@ -9,7 +9,10 @@ use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
 
 use super::{due::Listed, *};
 use crate::{
-    media_store::MediaStore, recording_ledger::RecordingLedger, seen::Seen, sources::named,
+    media_store::MediaStore,
+    recording_ledger::RecordingLedger,
+    seen::{Seen, Told},
+    sources::named,
 };
 
 // Synthetic only: made-up courts, cases and answers (public repository).
@@ -207,8 +210,7 @@ fn what_is_asked_and_how_it_is_answered_make_one_source() -> anyhow::Result<()> 
 #[test]
 fn a_night_s_detail_objects_fit_one_silver_load() -> anyhow::Result<()> {
     let budgets = Court::compiled()?.site()?.budget_seconds;
-    let asking = budgets.run - budgets.specifications - budgets.cases;
-    let most = asking / crate::bronze_line_objects::close_after_seconds()? + 1;
+    let most = budgets.details / crate::bronze_line_objects::close_after_seconds()? + 1;
     let contract: JsonValue = serde_json::from_str(CONTRACT)?;
     let taken = contract["silver_load"]["max_objects"].as_u64();
     assert!(Some(most) <= taken, "{most} objects of 물건상세 a night");
@@ -263,13 +265,9 @@ async fn a_run_lands_every_screen_under_the_names_it_always_had() -> anyhow::Res
         let key = object(slug).context("it landed")?;
         let bytes = rig.storage.read_object_bytes(&key).await?;
         let out = outs.all.get_mut(slug).context("a dataset")?;
-        let dataset = &rig.spec.datasets[slug];
-        out.seen
-            .count(&bytes, told(dataset).context("it is told")?, night())?;
+        let rule = rule(&rig.spec.datasets[slug]).context("it is told")?;
+        out.seen.count(&bytes, rule.told, night())?;
     }
-    let details = &outs.all["item_detail"].seen;
-    let told = details.get("B999999|20990130000001|1").unwrap_or_default();
-    assert!(told.ends_with(" 20990115"), "{told}");
     let again = Screens::new(ordinary);
     let failed = collect(&rig.spec, &again, &mut outs, night(), night).await;
     assert!(failed.is_empty(), "{failed:?}");
@@ -308,7 +306,10 @@ async fn an_empty_country_is_no_list_and_the_rest_lands() -> anyhow::Result<()> 
         LIST => Some(page(&[], 0)),
         _ => ordinary(path, body),
     });
-    let gone = [("item_detail", "B999999|20990130000001|1", "p 20990101")];
+    let gone = [
+        ("case_detail", "B999999|20990130000001", "p open"),
+        ("case_detail", "B999999|20990130000001|1", "D/1 20990101"),
+    ];
     let mut outs = rig.outs(&gone).await?;
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     let said: Vec<_> = failed.iter().map(|(_, error)| error.to_string()).collect();
@@ -319,7 +320,7 @@ async fn an_empty_country_is_no_list_and_the_rest_lands() -> anyhow::Result<()> 
     let landed = rig.landed()?;
     assert!(!landed.contains(&"item".to_owned()) && landed.contains(&"sale-result".to_owned()));
     assert!(
-        site.asked(DETAIL).is_empty(),
+        site.asked(CASE).is_empty(),
         "nothing left a list that is none"
     );
     Ok(())
@@ -333,14 +334,17 @@ async fn a_page_that_keeps_failing_leaves_a_warning_and_no_property_is_taken_as_
         let last = body["dma_pageInfo"]["pageNo"] == 2;
         (!(path == LIST && last)).then(|| ordinary(path, body))?
     });
-    let gone = [("item_detail", "B999999|20990130009999|1", "p 20990101")];
+    let gone = [
+        ("case_detail", "B999999|20990130009999", "p open"),
+        ("case_detail", "B999999|20990130009999|1", "D/1 20990101"),
+    ];
     let mut outs = rig.outs(&gone).await?;
     let failed = collect(&rig.spec, &site, &mut outs, night(), night).await;
     let names: Vec<_> = failed.iter().map(|(what, _)| what.as_str()).collect();
     assert_eq!(names, ["item_search"]);
     assert!(failed[0].1.is::<Stopped>(), "the next run asks it again");
     assert_eq!(
-        site.asked(DETAIL).len(),
+        site.asked(CASE).len(),
         50,
         "those listed, and not the one that is not"
     );
@@ -372,7 +376,8 @@ async fn what_is_not_known_is_not_asked_and_the_lists_land() -> anyhow::Result<(
     Ok(())
 }
 
-/// The keys `left` asks, of what was last read as `details`, `cases` and `results` say.
+/// The cases that left the list and are asked, of what was last read as `seen` says, and the properties that wait for the
+/// result of a sale.
 async fn left(
     seen: &[(&str, &str, &str)],
     whole: bool,
@@ -400,92 +405,212 @@ async fn left(
         &results,
         today.parse()?,
     )?;
-    let keys = |left: Vec<Listed>| left.into_iter().map(|one| one.key).collect();
-    Ok((keys(left.properties), keys(left.cases)))
+    let of = |name: &str| name.replace("B999999|", "");
+    Ok((
+        left.cases.iter().map(|case| of(&case.key)).collect(),
+        left.waiting.iter().map(|(name, _)| of(name)).collect(),
+    ))
 }
 
 #[tokio::test]
-async fn a_property_off_the_list_is_asked_until_its_result_came_and_its_case_until_it_closed(
+async fn a_case_off_the_list_is_asked_until_the_results_of_its_sales_came_and_it_closed(
 ) -> anyhow::Result<()> {
-    // Read on 2099-01-01 in Korea.
-    let seen = [
-        // Still listed; sold with a result to come; its sale to come; nothing to come; closed.
-        ("item_detail", "B999999|C1|1", "p 20990105"),
-        ("item_detail", "B999999|C2|1", "p 20990105"),
-        ("item_detail", "B999999|C3|1", "p 20990301"),
-        ("item_detail", "B999999|C4|1", "p open"),
-        ("item_detail", "B999999|C4|2", "p closed"),
+    // Read on 2099-01-01 in Korea. A sale is named until its result came.
+    let cases = [
+        // One property still listed and one that left; sold, with the result to come; its sale to come; none to come.
+        ("C1", "p open", vec![("1", "20990105"), ("10", "20990105")]),
+        ("C2", "p open", vec![("1", "20990105")]),
+        ("C3", "p open", vec![("1", "20990301")]),
+        ("C4", "p open", vec![("1", "-")]),
         // Its result is in this run's list; in an earlier run's; an earlier sale's only.
-        ("item_detail", "B999999|C5|1", "p 20990105"),
-        ("item_detail", "B999999|C6|1", "p 20990105"),
-        ("item_detail", "B999999|C7|1", "p 20990104"),
-        ("sale_result", "B999999|C6|1", "20990105"),
-        ("sale_result", "B999999|C7|1", "20981101"),
-        // Its case was closed since.
-        ("item_detail", "B999999|C8|1", "p 20990105"),
-        ("case_detail", "B999999|C8", "p closed"),
-        ("case_detail", "B999999|C1", "p open"),
-        ("case_detail", "B999999|C2", "p open"),
+        ("C5", "p open", vec![("1", "20990105")]),
+        ("C6", "p open", vec![("1", "20990105")]),
+        ("C7", "p open", vec![("1", "20990104")]),
+        ("C8", "p closed", vec![("1", "20990105")]),
+        // Sold before the last read, and too long ago for every day.
+        ("C9", "p open", vec![("1", "20981201")]),
     ];
-    let none: Vec<String> = Vec::new();
-    let two = ["B999999|C2|1".to_owned(), "B999999|C7|1".to_owned()];
-    // On the day of the sale it has none yet.
-    assert_eq!(
-        left(&seen, true, "2099-01-04").await?,
-        (none.clone(), none.clone())
-    );
-    assert_eq!(
-        left(&seen, true, "2099-01-06").await?,
-        (two.to_vec(), none.clone())
-    );
+    let mut seen = vec![
+        (
+            "sale_result".to_owned(),
+            "B999999|C6|1".to_owned(),
+            "20990105".to_owned(),
+        ),
+        (
+            "sale_result".to_owned(),
+            "B999999|C7|1".to_owned(),
+            "20981101".to_owned(),
+        ),
+    ];
+    for (case, state, properties) in cases {
+        let case = format!("B999999|{case}");
+        for (order, sale) in properties {
+            let property = format!("{case}|{order}");
+            seen.push(("case_detail".to_owned(), property, format!("D/1 {sale}")));
+        }
+        seen.push(("case_detail".to_owned(), case, state.to_owned()));
+    }
+    let seen: Vec<_> = seen
+        .iter()
+        .map(|(slug, item, told)| (slug.as_str(), item.as_str(), told.as_str()))
+        .collect();
+    let on = |today| left(&seen, true, today);
+    let named = |names: &[&str]| -> Vec<String> { names.iter().map(|&name| name.into()).collect() };
+    // On the day of a sale it has no result yet.
+    assert_eq!(on("2099-01-04").await?, (named(&[]), named(&[])));
+    let waiting = named(&["C1|10", "C2|1", "C7|1"]);
+    let asked = named(&["C1", "C2", "C7"]);
+    assert_eq!(on("2099-01-06").await?, (asked.clone(), waiting.clone()));
     // A list not read whole says of nothing that it left.
+    let unknown = left(&seen, false, "2099-01-06").await?;
+    assert_eq!(unknown, (named(&[]), named(&[])));
+    // Past the days of every day it is still asked once: none ran since the sale.
+    assert_eq!(on("2099-01-25").await?, (asked, waiting));
+    // Every open case off the list is asked every 30 days, whatever it waits for.
+    let (asked, waiting) = on("2099-02-01").await?;
     assert_eq!(
-        left(&seen, false, "2099-01-06").await?,
-        (none.clone(), none.clone())
+        asked,
+        named(&["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C9"])
     );
-    // Two weeks after the sale both are asked only every 30 days, and so is the open case that left the list.
-    assert_eq!(left(&seen, true, "2099-01-25").await?, (none.clone(), none));
-    let cases = vec!["B999999|C2".to_owned()];
-    assert_eq!(
-        left(&seen, true, "2099-02-01").await?,
-        (two.to_vec(), cases)
-    );
+    assert_eq!(waiting, named(&["C1|10", "C2|1", "C7|1", "C9|1"]));
     Ok(())
+}
+
+fn listed(case: &str, sale: &str) -> Listed {
+    Listed {
+        key: format!("B999999|{case}"),
+        sale_date: sale.parse().ok(),
+        status_code: "0002100001".to_owned(),
+        print: "p".to_owned(),
+        ..Listed::default()
+    }
 }
 
 #[tokio::test]
 async fn what_failed_is_due_the_next_day_and_what_is_new_goes_first() -> anyhow::Result<()> {
     let rig = Rig::new()?;
     let site = rig.spec.site.as_ref().context("site")?;
-    let one = |case: &str, sale: &str| Listed {
-        key: format!("B999999|{case}|1"),
-        sale_date: sale.parse().ok(),
-        status_code: "0002100001".to_owned(),
-        print: "p".to_owned(),
-    };
-    let listed = || {
+    let cases = || {
         vec![
-            one("CHANGED", "2099-01-12"),
-            one("FAILED", "2099-01-20"),
-            one("LATE", "2099-02-01"),
-            one("SAME", "2099-01-20"),
-            one("SOON", "2099-01-11"),
+            listed("CHANGED", "2099-01-12"),
+            listed("FAILED", "2099-01-20"),
+            listed("LATE", "2099-02-01"),
+            listed("SAME", "2099-01-20"),
+            listed("SOON", "2099-01-11"),
         ]
     };
     let seen = [
-        ("item_detail", "B999999|CHANGED|1", "q open"),
-        ("item_detail", "B999999|FAILED|1", "p open failed"),
-        ("item_detail", "B999999|SAME|1", "p open"),
+        ("case_detail", "B999999|CHANGED", "q open"),
+        ("case_detail", "B999999|FAILED", "p open failed"),
+        ("case_detail", "B999999|SAME", "p open"),
     ];
     let outs = rig.outs(&seen).await?;
-    let known = &outs.all["item_detail"].seen;
+    let known = &outs.all["case_detail"].seen;
     let due = |today: &str| -> anyhow::Result<Vec<String>> {
-        let due = due::due(listed(), known, &site.recrawl, today.parse()?);
+        let due = due::cases(cases(), known, &site.recrawl, today.parse()?);
         let case = |one: Listed| one.key.split(PARTS).nth(1).map(str::to_owned);
         Ok(due.into_iter().filter_map(case).collect())
     };
     assert_eq!(due("2099-01-02")?, ["SOON", "LATE", "CHANGED", "FAILED"]);
     assert_eq!(due("2099-01-01")?, ["SOON", "LATE", "CHANGED"]);
+    // Seven days before its sale the 매각물건명세서 opens.
+    assert_eq!(
+        due("2099-01-13")?,
+        ["SOON", "LATE", "CHANGED", "FAILED", "SAME"]
+    );
+    Ok(())
+}
+
+/// Its photos come with every answer: a sale that nears, passes or moves asks a property's case again, not the property.
+#[tokio::test]
+async fn a_property_is_asked_again_only_for_new_papers_or_a_resale() -> anyhow::Result<()> {
+    let rig = Rig::new()?;
+    // Read on 2099-01-01 in Korea.
+    let seen = [
+        ("item_detail", "B999999|FAILED|1", "D/1 failed"),
+        ("item_detail", "B999999|PRICE|1", "D/1"),
+        ("item_detail", "B999999|RESALE|1", "D/1"),
+        ("item_detail", "B999999|SAME|1", "D/1"),
+        ("item_detail", "B999999|SPEC|1", "D/1"),
+    ];
+    let outs = rig.outs(&seen).await?;
+    let details = &outs.all["item_detail"].seen;
+    let property = |case: &str, sale: &str| listed(&format!("{case}|1"), sale);
+    let properties = || {
+        let mut all = vec![
+            property("FAILED", "2099-01-20"),
+            property("NEW", "2099-03-01"),
+            property("PRICE", "2099-01-18"),
+            property("RESALE", "2099-01-19"),
+            property("SAME", "2099-01-03"),
+            property("SPEC", "2099-01-17"),
+        ];
+        all[3].resale_ordered = "2099-01-01".parse().ok();
+        all
+    };
+    let due = |cases: Option<&Seen>, today: &str| -> anyhow::Result<Vec<String>> {
+        let due = due::details(properties(), details, cases, today.parse()?);
+        let case = |one: Listed| one.key.split(PARTS).nth(1).map(str::to_owned);
+        Ok(due.into_iter().filter_map(case).collect())
+    };
+    let mut cases = Seen::nothing("case_detail");
+    for (name, papers) in [("PRICE", "D/2"), ("SAME", "D/1"), ("SPEC", "E/1")] {
+        let property = format!("B999999|{name}|1");
+        cases
+            .note(&property, &format!("{papers} 20990120"), night())
+            .await?;
+    }
+    let all = ["NEW", "SPEC", "PRICE", "RESALE", "FAILED"];
+    assert_eq!(due(Some(&cases), "2099-01-02")?, all);
+    assert_eq!(due(None, "2099-01-02")?, ["NEW", "RESALE", "FAILED"]);
+    // Nothing asks again on the day of its read.
+    assert_eq!(due(None, "2099-01-01")?, ["NEW"]);
+    // A case that said it before the property was read says nothing new.
+    let mut earlier = Seen::nothing("case_detail");
+    let before = night() - chrono::Duration::days(2);
+    earlier
+        .note("B999999|SPEC|1", "E/1 20990120", before)
+        .await?;
+    assert_eq!(
+        due(Some(&earlier), "2099-01-02")?,
+        ["NEW", "RESALE", "FAILED"]
+    );
+    Ok(())
+}
+
+/// The cases are asked before the properties: what one just said of its papers is acted on that same night.
+#[tokio::test]
+async fn new_papers_a_case_names_are_read_the_same_night() -> anyhow::Result<()> {
+    let answers = |path: &str, body: &JsonValue| match path {
+        LIST => Some(page(&[row(1)], 1)),
+        CASE => Some(
+            json!({"ipcheck": true, "dma_csBasInf": {"ultmtDvsCd": "000"}, "dlt_dspslGdsDspslObjctLst": [
+                {"dspslGdsSeq": 1, "dspslGdsSpcfcEcdocId": "E", "aeeEvlAmt": 1, "dspslDxdyYmd": "20990115"}]}),
+        ),
+        _ => ordinary(path, body),
+    };
+    let the_next_night = || night() + chrono::Duration::days(1);
+    for (read, asked) in [("D/1", 1), ("E/1", 0)] {
+        let rig = Rig::new()?;
+        let site = Screens::new(answers);
+        // The list says something new of the property, so its case is asked.
+        let seen = [
+            ("case_detail", "B999999|20990130000001", "before open"),
+            ("item_detail", "B999999|20990130000001|1", read),
+        ];
+        let mut outs = rig.outs(&seen).await?;
+        let failed = collect(
+            &rig.spec,
+            &site,
+            &mut outs,
+            the_next_night(),
+            the_next_night,
+        )
+        .await;
+        assert!(failed.is_empty(), "{failed:?}");
+        let both = (site.asked(CASE).len(), site.asked(DETAIL).len());
+        assert_eq!(both, (1, asked), "{read}");
+    }
     Ok(())
 }
 
@@ -506,36 +631,78 @@ fn the_landed_lines_tell_what_was_asked() -> anyhow::Result<()> {
         json!({"request": court.item_detail.body(property), "list_fingerprint": "aa",
                "read_outcome": outcome, "body": body(json!({"dma_result": result}))})
     };
-    let sale = |day: &str, result: &str| json!({"dxdyYmd": day, "auctnDxdyRsltCd": result});
-    let days = json!([
-        sale("20990115", "002"),
-        sale("20990215", ""),
-        sale("20990315", "")
-    ]);
-    let open = json!({"csBaseInfo": {"ultmtDvsCd": "000"}, "gdsDspslDxdyLst": days});
-    let closed = json!({"csBaseInfo": {"ultmtDvsCd": "001"}, "gdsDspslDxdyLst": days});
-    let read = detail("read", open);
+    let papers = json!({"dspslGdsSpcfcEcdocId": "D1", "aeeEvlAmt": 90});
+    let read = detail("read", json!({ "dspslGdsDxdyInfo": papers }));
     assert_eq!(
         tell(told::details, vec![read.clone()])?,
-        said(property, "aa 20990215")
+        said(property, "D1/90")
     );
+    let none = json!({ "dspslGdsDxdyInfo": {} });
     assert_eq!(
-        tell(told::details, vec![detail("read", closed)])?,
-        said(property, "aa closed")
+        tell(told::details, vec![detail("read", none)])?,
+        said(property, "-/-")
     );
-    // A failure keeps how far it had come.
-    let failed = detail("failed", json!({}));
-    assert_eq!(
-        tell(told::details, vec![read, failed])?,
-        said(property, "aa 20990215 failed")
-    );
+    // A failure keeps what the read before named, and an answer with nothing in it is one.
+    for failed in [
+        detail("failed", json!({})),
+        detail("read", json!({})),
+        detail("read", JsonValue::Null),
+    ] {
+        assert_eq!(
+            tell(told::details, vec![read.clone(), failed.clone()])?,
+            said(property, "D1/90 failed")
+        );
+        assert_eq!(
+            tell(told::details, vec![failed])?,
+            said(property, "- failed")
+        );
+    }
     assert!(tell(told::details, vec![json!({"request": {}})])?.is_empty());
 
     let (documents, case) = (&court.case_documents, "B999999|20990130099999");
     let request = documents.body(documents.case_detail()?, case, None);
-    let line = json!({"request": request, "list_fingerprint": "bb", "read_outcome": "read",
-                      "body": body(json!({"dma_csBasInf": {"ultmtDvsCd": "001"}}))});
-    assert_eq!(tell(told::cases, vec![line])?, said(case, "bb closed"));
+    let answer = |outcome: &str, data: JsonValue| json!({"request": request, "list_fingerprint": "bb", "read_outcome": outcome, "body": body(data)});
+    let lot = |order: u32, sale: &str| json!({"dspslGdsSeq": order, "dspslDxdyYmd": sale, "dspslGdsSpcfcEcdocId": "D1", "aeeEvlAmt": 90});
+    let held = |order: u32, kind: &str, day: &str, result: &str| json!({"dspslGdsSeq": order, "auctnDxdyKndCd": kind, "dxdyYmd": day, "auctnDxdyRsltCd": result});
+    // A row for each lot of a property. The first's next sale is to come; the second's was held; the third's was held and
+    // its result is not said, though that of an earlier day is; the fourth has none.
+    let open = json!({
+        "dma_csBasInf": {"ultmtDvsCd": "000"},
+        "dlt_dspslGdsDspslObjctLst": [
+            lot(1, "20990215"), lot(1, "20990215"), lot(2, "20990115"), lot(3, "20990115"), lot(4, "")
+        ],
+        "dlt_rletCsGdsDtsDxdyInf": [
+            held(1, "01", "20990115", "002"), held(2, "01", "20990115", "001"), held(2, "02", "20990122", ""),
+            held(3, "01", "20981215", "002"), held(3, "01", "20990115", ""),
+        ],
+    });
+    let told = tell(told::cases, vec![answer("read", open)])?;
+    let of = |order: &str, sale: &str| (format!("{case}|{order}"), format!("D1/90 {sale}"));
+    assert_eq!(
+        told,
+        [
+            (case.to_owned(), "bb open".to_owned()),
+            of("1", "20990215"),
+            of("2", "-"),
+            of("3", "20990115"),
+            of("4", "-"),
+        ]
+    );
+    let closed = json!({"dma_csBasInf": {"ultmtDvsCd": "001"}});
+    let closed = answer("read", closed);
+    assert_eq!(
+        tell(told::cases, vec![closed.clone()])?,
+        said(case, "bb closed")
+    );
+    let failed = answer("failed", json!({}));
+    assert_eq!(
+        tell(told::cases, vec![closed, failed.clone()])?,
+        said(case, "bb closed failed")
+    );
+    assert_eq!(
+        tell(told::cases, vec![failed])?,
+        said(case, "bb open failed")
+    );
 
     let results = |day: &str| {
         let row =
@@ -595,10 +762,12 @@ async fn a_viewer_that_refuses_ends_the_specifications_of_the_run() -> anyhow::R
                         "dma_dspslSpcfcInfo": {"url": format!("{}/viewer", viewer.uri()), "encParam": "opaque"}});
     let site = Screens::new(move |path: &str, body: &JsonValue| match path {
         "/pgj/pgj15B/insertDspslGdsSpecArtcWdrwInf.on" => Some(opened.clone()),
-        DETAIL => Some(json!({"ipcheck": true, "dma_result": {"dspslGdsDxdyInfo": {
-            "cortOfcCd": "B999999", "csNo": body["dma_srchGdsDtlSrch"]["csNo"], "dspslGdsSeq": "1",
-            "realMulKind": "1", "bidDvsCd": "000331", "dspslDxdyYmd": "20990105",
-            "orvParam": "opaque", "dspslGdsSpcfcEcdocId": "DOC1"}}})),
+        CASE => Some(
+            json!({"ipcheck": true, "dma_csBasInf": {"ultmtDvsCd": "000"}, "dlt_dspslGdsDspslObjctLst": [{
+                "cortOfcCd": "B999999", "csNo": body["dma_srchCsDtlInf"]["csNo"], "dspslGdsSeq": 1,
+                "realGdsProgStat": "1", "bidDvsCd": "000331", "dspslDxdyYmd": "20990105",
+                "orvParam": "opaque", "dspslGdsSpcfcEcdocId": "DOC1"}]}),
+        ),
         _ => ordinary(path, body),
     });
     let mut outs = rig.outs(&[]).await?;
