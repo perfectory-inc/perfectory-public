@@ -353,6 +353,8 @@ enum Command {
     CheckLakehouseCatalogWrites,
     #[command(name = "reconcile-lakehouse-catalog")]
     ReconcileLakehouseCatalog,
+    #[command(name = "reconcile-lakehouse-tables")]
+    ReconcileLakehouseTables,
     #[command(name = "run-data-go-kr-file-data-silver")]
     RunDataGoKrFileDataSilver,
     #[command(name = "run-legal-dong-code-snapshot-silver")]
@@ -727,6 +729,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::VerifySearchEngine => Box::pin(search_engine::verify()),
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
+        Command::ReconcileLakehouseTables => Box::pin(lakehouse_catalog_reconcile::run_tables()),
         Command::RunDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run_lane())
         }

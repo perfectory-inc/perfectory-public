@@ -751,6 +751,10 @@ fn reconcile_lakehouse_catalog_command_is_explicit() -> anyhow::Result<()> {
         parse_command(["foundation-outbox-publisher", "reconcile-lakehouse-catalog"])?,
         Command::ReconcileLakehouseCatalog
     );
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "reconcile-lakehouse-tables"])?,
+        Command::ReconcileLakehouseTables
+    );
     Ok(())
 }
 
