@@ -55,6 +55,7 @@ pub struct Limits {
 pub struct MediaRules {
     /// The only host asked for a file.
     pub host: String,
+    /// How long the provider may send nothing of a file.
     pub timeout_seconds: u64,
     /// A larger file is not stored.
     pub max_file_bytes: u64,
