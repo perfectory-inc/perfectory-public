@@ -12,7 +12,7 @@ use foundation_shared_kernel::industry_codes::IndustryCodes;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::{places::with, regions::Level, search::Refusal, AppState};
+use crate::{places::with, refusal::Refusal, regions::Level, AppState};
 
 /// The file's tables.
 #[derive(Debug, Deserialize)]

@@ -18,7 +18,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     places::{parcel_of, with, with_copy},
-    search::Refusal,
+    refusal::Refusal,
     AppState,
 };
 

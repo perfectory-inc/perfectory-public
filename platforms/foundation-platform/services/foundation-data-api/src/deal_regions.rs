@@ -6,7 +6,7 @@ use utoipa::ToSchema;
 
 use crate::{
     places::{holds, holds_column, with_copy},
-    search::Refusal,
+    refusal::Refusal,
     AppState, RegionCopy,
 };
 

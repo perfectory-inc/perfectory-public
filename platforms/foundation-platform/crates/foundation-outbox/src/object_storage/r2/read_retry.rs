@@ -37,6 +37,13 @@ impl R2ReadPolicy {
         max_wait: Duration::from_secs(30),
     };
 
+    /// No second asking.
+    pub const ONCE: Self = Self {
+        max_attempts: 1,
+        min_wait: Duration::ZERO,
+        max_wait: Duration::ZERO,
+    };
+
     /// The wait after failed attempt `attempt` (1-based), with `unit` in `[0, 1)` as the random part.
     pub fn delay(&self, attempt: usize, unit: f64) -> Duration {
         let doublings = u32::try_from(attempt.saturating_sub(1))

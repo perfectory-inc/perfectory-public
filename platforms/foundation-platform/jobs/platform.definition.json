@@ -208,7 +208,7 @@
         "object_key": "serving/closed.json",
         "schema_version": 1,
         "hold_seconds": 60,
-        "fields_reason": "revision: raised by every write. files: the hashes that name public files (404). lanes: by-PNU lanes (403). documents: {lane: [place_id]}, closed until opened by name (403). case_documents: {lane: {place_id: revision}}, the places whose document names a closed case and the revision that closed it (403), until the lane's list says closed_revision of that revision or later: the bake writes it after it counted none of the cases of that revision in what it baked.",
+        "fields_reason": "revision: raised by every write. files: the hashes that name public files (404). lanes: by-PNU lanes (403). documents: {lane: [place_id]}, closed until opened by name (403). case_documents: {lane: {place_id: revision}}, the places whose document names a closed case and the revision that closed it (403), until the lane's list says closed_revision of that revision or later: the bake writes it after it counted none of the cases of that revision in what it baked. sections: {section: {whole, places, cases}}, the same closings by the sections of the data API's answers, which withhold a closed section and nothing beside it.",
         "lanes_that_wait": [
           "parcel-court-auction",
           "parcel-public-auction"

@@ -239,6 +239,7 @@ catalog-application             = { path = "crates/catalog/catalog-application" 
 catalog-infrastructure           = { path = "crates/catalog/catalog-infrastructure" }
 outbound-http-infrastructure = { path = "crates/technical/outbound-http-infrastructure" }
 foundation-provider-pace = { path = "crates/technical/foundation-provider-pace" }
+foundation-serving-files = { path = "crates/technical/foundation-serving-files" }
 foundation-publisher-silver = { path = "crates/publisher/foundation-publisher-silver" }
 foundation-shapefile = { path = "crates/technical/foundation-shapefile" }
 foundation-media-originals = { path = "crates/technical/foundation-media-originals" }

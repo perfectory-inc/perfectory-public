@@ -281,16 +281,76 @@ struct DoorFile {
     lanes: BTreeSet<String>,
     documents: BTreeMap<String, BTreeSet<String>>,
     case_documents: BTreeMap<String, BTreeMap<String, i64>>,
+    /// The last three again, by the section of the data API's answer that says what the lane's document said.
+    #[serde(default)]
+    sections: BTreeMap<String, ClosedSection>,
+}
+
+/// What is closed of one section.
+#[derive(Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+struct ClosedSection {
+    whole: bool,
+    places: BTreeSet<String>,
+    cases: BTreeMap<String, i64>,
+}
+
+impl ClosedSection {
+    fn close(&mut self, thing: &Thing, closed_at: i64) {
+        match &thing.place_id {
+            None => self.whole = true,
+            Some(place) if thing.sale().is_some() => {
+                let latest = self.cases.entry(place.clone()).or_default();
+                *latest = (*latest).max(closed_at);
+            }
+            Some(place) => {
+                self.places.insert(place.clone());
+            }
+        }
+    }
+}
+
+/// The sections of the data API's answers that say what the documents of `lane` said.
+fn sections_of(lane: &str) -> anyhow::Result<&'static [&'static str]> {
+    Ok(match lane {
+        "parcel" => &[
+            "land_register",
+            "characteristics",
+            "land_use_plan",
+            "official_price",
+            "movements",
+            "land_rights",
+            "road_addresses",
+        ],
+        "building" => &["buildings", "units"],
+        "parcel-building-permits" => &["building_permits"],
+        "parcel-court-auction" => &["court_auction"],
+        "parcel-demolitions" => &["demolitions"],
+        "parcel-energy" => &["energy"],
+        "parcel-factories" => &["factories"],
+        "parcel-ownership" => &["ownership"],
+        "parcel-public-auction" => &["public_auction"],
+        "parcel-real-transaction" => &["deals"],
+        "parcel-register-masters" => &["register_masters"],
+        "parcel-sub-parcels" => &["building_sites"],
+        "unit-price" => &["unit_prices"],
+        _ => bail!("no section says what the documents of {lane} said"),
+    })
 }
 
 impl DoorFile {
-    fn of(closed: &Closed, schema_version: u32, revision: i64) -> Self {
+    fn of(closed: &Closed, schema_version: u32, revision: i64) -> anyhow::Result<Self> {
         let mut file = Self {
             schema_version,
             revision,
             ..Self::default()
         };
         for (thing, closed_at) in closed {
+            if let Some(lane) = &thing.lane {
+                for section in sections_of(lane)? {
+                    let of_section = file.sections.entry((*section).to_owned()).or_default();
+                    of_section.close(thing, *closed_at);
+                }
+            }
             if let Some(hash) = &thing.file_hash {
                 file.files.insert(hash.clone());
             } else if let (Some(lane), Some(place)) = (&thing.lane, &thing.place_id) {
@@ -306,7 +366,7 @@ impl DoorFile {
                 file.lanes.insert(lane.clone());
             }
         }
-        file
+        Ok(file)
     }
 }
 
@@ -448,7 +508,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
     let closed = after(closed, &moves, revision);
     // While nothing is closed too: where there is no file, the documents' door stays shut.
-    let door = DoorFile::of(&closed, policy.schema_version, revision);
+    let door = DoorFile::of(&closed, policy.schema_version, revision)?;
     let written = write(policy, &door, before).await?;
 
     // Every closed file, not this run's: a run tried again finds its rows there and has none of its own.
@@ -647,10 +707,11 @@ mod tests {
         assert_eq!(second.len(), 3);
         let closed = after(closed, &second, 2);
         assert_eq!(
-            serde_json::to_value(DoorFile::of(&closed, 1, 2))?,
+            serde_json::to_value(DoorFile::of(&closed, 1, 2)?)?,
             json!({"schema_version": 1, "revision": 2, "files": [HASH], "lanes": [],
                    "documents": {"parcel-public-auction": [PLACE]},
-                   "case_documents": {"parcel-public-auction": {PLACE: 2}}})
+                   "case_documents": {"parcel-public-auction": {PLACE: 2}},
+                   "sections": {"public_auction": {"whole": false, "places": [PLACE], "cases": {PLACE: 2}}}})
         );
         // Asked again, and by a run its inputs started: nothing moves until the sale names another place.
         assert!(moves(Some(&Request::Close(case.clone())), &closed, &named)?.is_empty());
@@ -672,6 +733,26 @@ mod tests {
         assert!(moves(Some(&Request::Open(alone)), &closed, &BTreeMap::new()).is_err());
         let third = moves(Some(&Request::Open(case)), &closed, &named)?;
         assert_eq!(after(closed, &third, 3), Closed::from([(own, 1)]));
+        Ok(())
+    }
+
+    #[test]
+    fn a_lane_closed_whole_closes_every_section_it_became() -> anyhow::Result<()> {
+        let closed = Closed::from([(thing(json!({"lane": "building"}))?, 3)]);
+        let file = DoorFile::of(&closed, 1, 3)?;
+        assert_eq!(
+            file.sections.keys().collect::<Vec<_>>(),
+            ["buildings", "units"]
+        );
+        assert!(file.sections.values().all(|section| section.whole));
+        for lane in ByPnuLane::all()? {
+            assert!(!sections_of(lane.name())?.is_empty(), "{}", lane.name());
+        }
+        // The file there was written before the sections were.
+        let before = json!({"schema_version": 1, "revision": 2, "files": [], "lanes": ["building"], "documents": {},
+                            "case_documents": {}});
+        let before: DoorFile = serde_json::from_value(before)?;
+        assert_ne!(before, DoorFile::of(&closed, 1, 2)?, "it is written anew");
         Ok(())
     }
 
