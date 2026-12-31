@@ -104,11 +104,12 @@ for (const [stage] of stageEnds.entries()) {
 }
 
 const shape = Object.assign({}, scenario, { exec: scenario.flow });
-for (const own of ["round", "instances", "flow", "budget_requests", "size", "beside", "typing", "cut_at", "egress"]) delete shape[own];
+for (const own of ["round", "instances", "flow", "budget_requests", "size", "beside", "typing", "saying", "cut_at", "egress"]) delete shape[own];
 const scenarios = { [SCENARIO]: shape };
 if (scenario.beside) scenarios.beside = Object.assign({ exec: "beside_the_talk" }, scenario.beside);
 for (const [nth, each] of (scenario.typing || []).entries())
-  scenarios["typing_" + nth] = Object.assign({ exec: "typing_in_a_talk", executor: "constant-arrival-rate", timeUnit: "3s", preAllocatedVUs: 20, maxVUs: 200 }, each);
+  scenarios["typing_" + nth] = Object.assign({ exec: "typing_in_a_talk", executor: "constant-arrival-rate", timeUnit: "3s", preAllocatedVUs: 50, maxVUs: 700 }, each);
+if (scenario.saying) scenarios.saying = Object.assign({ exec: "saying_in_a_talk" }, scenario.saying);
 
 export const options = {
   scenarios,
@@ -482,8 +483,19 @@ export function typing_in_a_talk(data) {
   const headers = Object.assign({ Accept: "application/json", Cookie: data.sessions[nth], Origin: gongzzang.site }, siteHeaders);
   const url = gongzzang.site + signedIn.member_talks + "/" + data.talks[nth][loud ? "loud" : "silent"] + "/typing";
   const said = http.post(url, null, { headers, redirects: 0, tags: { kind: "typing", name: "typing" }, responseType: "none", responseCallback: http.expectedStatuses(204) });
-  if (loud && said.status === 204) typingLoud.add(1);
+  if (said.headers["X-Dropped"]) typingDropped.add(1);
+  else if (loud && said.status === 204) typingLoud.add(1);
 }
+const typingDropped = new Counter("typing_dropped");
+
+// And meanwhile someone sends what they wrote.
+export function saying_in_a_talk(data) {
+  const nth = Math.floor(Math.random() * data.sessions.length);
+  const headers = Object.assign({ Accept: "application/json", "Content-Type": "application/json", Cookie: data.sessions[nth], Origin: gongzzang.site, "Idempotency-Key": uuid() }, siteHeaders);
+  http.post(gongzzang.site + signedIn.member_talks + "/" + data.talks[nth].loud + "/messages", JSON.stringify({ text: "합성 글" }),
+    { headers, redirects: 0, tags: { kind: "saying", name: "saying" }, responseType: "none", responseCallback: http.expectedStatuses(200) });
+}
+const uuid = () => "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 
 export function beside_the_talk(data) {
   begin();

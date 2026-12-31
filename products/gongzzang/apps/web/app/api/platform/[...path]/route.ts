@@ -167,4 +167,19 @@ async function relay(req: NextRequest): Promise<Response> {
   }
 }
 
-export { relay as DELETE, relay as GET, relay as PATCH, relay as POST, relay as PUT };
+const TYPING = new URLPattern({ pathname: `${RELAY_BASE}/v1/me/conversations/:id/typing` });
+const TYPING_AT_ONCE = Number(process.env.TYPING_AT_ONCE);
+let typing = 0;
+
+async function write(req: NextRequest): Promise<Response> {
+  if (!TYPING.test({ pathname: new URL(req.url).pathname })) return relay(req);
+  if (typing >= TYPING_AT_ONCE) return new Response(null, { status: 204, headers: { ...GUARD, "x-dropped": "1" } });
+  typing += 1;
+  try {
+    return await relay(req);
+  } finally {
+    typing -= 1;
+  }
+}
+
+export { relay as DELETE, relay as GET, relay as PATCH, relay as PUT, write as POST };

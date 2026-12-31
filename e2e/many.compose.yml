@@ -3,8 +3,7 @@ services:
     cpus: 0.25
     mem_limit: 512m
     memswap_limit: 512m
-    environment: { NODE_OPTIONS: "--import=file:///watch/many-watch.mjs" }
-    volumes: ["./many-watch.mjs:/watch/many-watch.mjs:ro"]
+    environment: { KEEP_ALIVE_TIMEOUT: "${WEB_KEEPS}", TYPING_AT_ONCE: "${WEB_TYPING}" }
     healthcheck: { interval: 30s, timeout: 5s, retries: 5, start_period: 60s, start_interval: 2s }
   member-api:
     cpus: 0.25
