@@ -17,10 +17,14 @@ function manifest(servingGeneration: number, url: string) {
         active_release_id: "0196e7e0-3c20-7000-8000-000000000062",
         canonical_iceberg_snapshot_id: "70000000000000001",
         source: {
-          kind: "dynamic_postgis",
-          martin_source_id: "parcels",
+          kind: "static_pmtiles",
+          martin_source_id: "parcels-0196e7e0-3c20-7000-8000-000000000062",
           tiles_url_template: url,
-          cache_policy: "no_store",
+          pmtiles_object_key:
+            "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000062/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
+          pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
+          pmtiles_sha256: "a".repeat(64),
+          pmtiles_bytes: 123,
         },
         layers: {
           parcels: {
@@ -50,7 +54,10 @@ function staticManifest(patch: number | null) {
     patch === null
       ? `https://tiles.example.com/${id}/{z}/{x}/{y}`
       : `https://tiles.example.com/${id}/p${patch}/{z}/{x}/{y}`;
-  const base = manifest(3, "https://tiles.example.com/parcels/{z}/{x}/{y}");
+  const base = manifest(
+    3,
+    "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+  );
   const parcels = base.publication_units.parcels;
   if (!parcels) throw new Error("test manifest must contain parcels");
   return parseVectorTileRuntimeManifest({
@@ -58,16 +65,7 @@ function staticManifest(patch: number | null) {
     publication_units: {
       parcels: {
         ...parcels,
-        source: {
-          kind: "static_pmtiles",
-          martin_source_id: id,
-          tiles_url_template: url,
-          pmtiles_object_key: `gold/vector-tiles/releases/${id}.pmtiles`,
-          pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000067",
-          pmtiles_sha256: "a".repeat(64),
-          pmtiles_bytes: 10,
-          patch_generation: patch,
-        },
+        source: { ...parcels.source, tiles_url_template: url, patch_generation: patch },
       },
     },
   });
@@ -93,7 +91,7 @@ describe("Foundation vector source refresh", () => {
   it("refuses a static URL that does not name the patch the manifest selects", () => {
     const patched = staticManifest(2);
     const parcels = patched.publication_units.parcels;
-    if (parcels?.source.kind !== "static_pmtiles") throw new Error("static parcels expected");
+    if (!parcels) throw new Error("test manifest must contain parcels");
     expect(() =>
       parseVectorTileRuntimeManifest({
         ...patched,
@@ -113,18 +111,30 @@ describe("Foundation vector source refresh", () => {
   });
 
   it("retargets the existing source only when its serving generation changes", () => {
-    const tiles = ["http://127.0.0.1:3110/parcels/{z}/{x}/{y}"];
+    const tiles = [
+      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+    ];
     const source = { setTiles: (next: string[]) => tiles.splice(0, tiles.length, ...next) };
     const mapbox = { getSource: () => source };
-    const previous = manifest(1, "http://127.0.0.1:3110/parcels/{z}/{x}/{y}");
+    const previous = manifest(
+      1,
+      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+    );
     const unchanged = refreshFoundationVectorSources(mapbox, previous, previous);
     expect(unchanged).toEqual([]);
-    expect(tiles).toEqual(["http://127.0.0.1:3110/parcels/{z}/{x}/{y}"]);
+    expect(tiles).toEqual([
+      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+    ]);
 
-    const next = manifest(2, "https://tiles.example.com/parcels/{z}/{x}/{y}");
+    const next = manifest(
+      2,
+      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+    );
     const changed = refreshFoundationVectorSources(mapbox, previous, next);
     expect(changed).toEqual(["parcels"]);
-    expect(tiles).toEqual(["https://tiles.example.com/parcels/{z}/{x}/{y}"]);
+    expect(tiles).toEqual([
+      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+    ]);
   });
 
   it("retargets every zoom band of a unit to the new release", () => {
@@ -135,20 +145,26 @@ describe("Foundation vector source refresh", () => {
       "parcels@z14": band("parcels@z14"),
     };
     const mapbox = { getSource: (id: string) => sources[id] };
-    const next = manifest(2, "https://tiles.example.com/parcels/{z}/{x}/{y}");
+    const next = manifest(
+      2,
+      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+    );
     refreshFoundationVectorSources(
       mapbox,
-      manifest(1, "http://127.0.0.1:3110/parcels/{z}/{x}/{y}"),
+      manifest(1, "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}"),
       next,
     );
     expect([...retargeted.keys()].sort()).toEqual(["parcels", "parcels@z14"]);
     expect(retargeted.get("parcels@z14")).toEqual([
-      "https://tiles.example.com/parcels/{z}/{x}/{y}",
+      "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
     ]);
   });
 
   it("fails closed when the manifest layer identity drifts from the registry", () => {
-    const previous = manifest(1, "http://127.0.0.1:3110/parcels/{z}/{x}/{y}");
+    const previous = manifest(
+      1,
+      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+    );
     const previousParcels = previous.publication_units.parcels;
     if (!previousParcels) throw new Error("test manifest must contain parcels");
     const previousLayer = previousParcels.layers.parcels;
@@ -180,7 +196,10 @@ describe("Foundation vector source refresh", () => {
   });
 
   it("skips a unit the Catalog publishes that this client does not own", () => {
-    const previous = manifest(1, "http://127.0.0.1:3110/parcels/{z}/{x}/{y}");
+    const previous = manifest(
+      1,
+      "http://127.0.0.1:3110/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+    );
     const parcels = previous.publication_units.parcels;
     if (!parcels) throw new Error("test manifest must contain parcels");
     const parcelLayer = parcels.layers.parcels;
@@ -196,8 +215,11 @@ describe("Foundation vector source refresh", () => {
           serving_generation: 1,
           source: {
             ...parcels.source,
-            martin_source_id: "anchors",
-            tiles_url_template: "https://tiles.example.com/anchors/{z}/{x}/{y}",
+            martin_source_id: "anchors-0196e7e0-3c20-7000-8000-000000000066",
+            tiles_url_template:
+              "https://tiles.example.com/anchors-0196e7e0-3c20-7000-8000-000000000066/{z}/{x}/{y}",
+            pmtiles_object_key:
+              "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000066/anchors-0196e7e0-3c20-7000-8000-000000000066.pmtiles",
           },
           layers: {
             anchors: {
@@ -222,50 +244,15 @@ describe("Foundation vector source refresh", () => {
   });
 
   it("requires static Martin source ids to match the immutable release filename", () => {
-    const dynamic = manifest(1, "http://127.0.0.1:3110/parcels/{z}/{x}/{y}");
-    const parcels = dynamic.publication_units.parcels;
-    if (!parcels) throw new Error("test manifest must contain parcels");
-    const staticManifest = parseVectorTileRuntimeManifest({
-      ...dynamic,
-      publication_units: {
-        parcels: {
-          ...parcels,
-          source: {
-            kind: "static_pmtiles",
-            martin_source_id: "parcels-0196e7e0-3c20-7000-8000-000000000062",
-            tiles_url_template:
-              "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-            pmtiles_object_key:
-              "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000062/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
-            pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
-            pmtiles_sha256: "a".repeat(64),
-            pmtiles_bytes: 123,
-          },
-        },
-      },
-    });
-    expect(() => validateFoundationVectorManifest(staticManifest)).not.toThrow();
+    const served = staticManifest(null);
+    expect(() => validateFoundationVectorManifest(served)).not.toThrow();
 
-    const staticParcels = staticManifest.publication_units.parcels;
-    if (!staticParcels) throw new Error("static manifest must contain parcels");
+    const parcels = served.publication_units.parcels;
+    if (!parcels) throw new Error("test manifest must contain parcels");
     const drifted = {
-      ...staticManifest,
+      ...served,
       publication_units: {
-        ...staticManifest.publication_units,
-        parcels: {
-          ...staticParcels,
-          source: {
-            kind: "static_pmtiles" as const,
-            martin_source_id: "parcels",
-            tiles_url_template:
-              "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
-            pmtiles_object_key:
-              "gold/vector-tiles/releases/0196e7e0-3c20-7000-8000-000000000062/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
-            pmtiles_file_asset_id: "0196e7e0-3c20-7000-8000-000000000063",
-            pmtiles_sha256: "a".repeat(64),
-            pmtiles_bytes: 123,
-          },
-        },
+        parcels: { ...parcels, source: { ...parcels.source, martin_source_id: "parcels" } },
       },
     };
     expect(() => validateFoundationVectorManifest(drifted)).toThrow(
