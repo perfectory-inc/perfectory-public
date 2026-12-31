@@ -1,7 +1,7 @@
+import { formatSourceDay } from "@perfectory/korean";
 import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
-import { dayLabel } from "../../provider-values";
 import { ParcelDemolitionsByPnuSchema as Generated } from "./demolitions.generated";
 
 // A parcel's buildings that are gone are their own by-PNU document on the parcel edge
@@ -29,9 +29,9 @@ export async function fetchDemolitions(
 
 /** The report's date line: 철거멸실일, or else 철거시작일~철거종료일, or null when it has none. */
 export function reportDates(record: DemolitionRecord): string | null {
-  if (record.demolition_loss_date) return dayLabel(record.demolition_loss_date);
+  if (record.demolition_loss_date) return formatSourceDay(record.demolition_loss_date);
   const span = [record.demolition_start_date, record.demolition_end_date].filter(
     (d): d is string => !!d,
   );
-  return span.length > 0 ? span.map(dayLabel).join("~") : null;
+  return span.length > 0 ? span.map(formatSourceDay).join("~") : null;
 }

@@ -75,6 +75,12 @@ export function formatAreaM2(m2: number): string {
   return `${formatNumber(m2, { maximumFractionDigits: 2 })}${UNITS.m2}`;
 }
 
+/** 거리: "850m", 1km부터는 소수 한 자리까지 "1.2km". */
+export function formatDistance(metres: number): string {
+  if (metres < 1000) return `${formatNumber(metres)}m`;
+  return `${formatNumber(metres / 1000, { maximumFractionDigits: 1 })}km`;
+}
+
 /** "3,305.5㎡ (1,000평)" */
 export function formatArea(m2: number): string {
   return `${formatAreaM2(m2)} (${formatAreaPyeong(m2)})`;

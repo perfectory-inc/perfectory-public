@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatAreaM2, formatPrice } from "@perfectory/korean";
+import { formatAreaM2, formatPrice, formatSourceDay } from "@perfectory/korean";
 import { Accordion, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
@@ -10,7 +10,6 @@ import { useAgainst } from "@/lib/deals/use-against";
 import { wordOf } from "@/lib/i18n/word-of";
 import type { TownDeals } from "@/lib/search/data-api";
 import { Dated, Quiet, UNSAID } from "../../fact";
-import { dayLabel } from "../../provider-values";
 import {
   accuracyOf,
   type Deal,
@@ -146,7 +145,7 @@ function dealRow(t: T, deal: Deal, placed: string | false): Row {
     ],
     marks: marksOf([
       placed,
-      deal.cancelled && t("cancelled", { date: dayLabel(deal.cancel_date ?? "") }).trim(),
+      deal.cancelled && t("cancelled", { date: formatSourceDay(deal.cancel_date ?? "") }).trim(),
       kind && pricedOf(deal, kind).sold === "unit" && t("unit"),
       // The provider's own word (지분구분): with it the areas are the share's.
       deal.share_dealing_type,

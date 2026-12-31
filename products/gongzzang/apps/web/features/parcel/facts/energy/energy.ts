@@ -20,11 +20,6 @@ export async function fetchEnergy(pnu: string, signal?: AbortSignal): Promise<En
   return document.energy;
 }
 
-/** `YYYYMM` as `YYYY.MM`, the panel's month label; anything else as it came. */
-export function monthLabel(useYm: string): string {
-  return /^\d{6}$/.test(useYm) ? `${useYm.slice(0, 4)}.${useYm.slice(4)}` : useYm;
-}
-
 /** The months oldest first, for a chart read left to right. */
 export function chronological(energy: Energy): EnergyMonth[] {
   return [...energy.months].sort((a, b) => a.use_ym.localeCompare(b.use_ym));

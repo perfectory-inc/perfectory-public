@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatArea, formatAreaM2 } from "@perfectory/korean";
+import { formatArea, formatAreaM2, formatSourceDay } from "@perfectory/korean";
 import {
   Alert,
   Badge,
@@ -18,7 +18,6 @@ import {
 import { mediaFileSrc } from "@perfectory/ui/photo-src";
 import { useRead } from "@perfectory/ui/read";
 import { useTranslations } from "next-intl";
-import { dayLabel } from "@/features/parcel/provider-values";
 import { type ComplexDocumentFacts, type ComplexInfo, complexQuery } from "@/lib/api/complexes";
 import {
   COMPLEX_VALUES_NAMESPACE,
@@ -259,7 +258,7 @@ const industriesSaid = (read: Kinds["industries"]) => {
 
 const dayOf = (day: Parameters<typeof stated>[0]) => {
   const said = stated(day);
-  return said && dayLabel(said);
+  return said && formatSourceDay(said);
 };
 
 function About({ of }: { readonly of: ComplexInfo }) {
@@ -271,7 +270,7 @@ function About({ of }: { readonly of: ComplexInfo }) {
     ["designated", dayOf(of.designated_date)],
     ["started", dayOf(of.construction_start_date)],
     ["completed", dayOf(of.completion_date)],
-    ["period", stated(of.business_period_raw)?.split("~").map(dayLabel).join("~")],
+    ["period", stated(of.business_period_raw)?.split("~").map(formatSourceDay).join("~")],
     // The provider writes a 시군구 agency as `<시도>_<시군구>`.
     ["agency", stated(of.management_agency_name)?.replaceAll("_", " ")],
     ["developer", stated(of.developer_name)],
@@ -306,7 +305,7 @@ function FromNotice({ of }: { readonly of: PlanFacts }) {
 
 function NoticeName({ of }: { readonly of: PlanFacts["notice"] }) {
   const t = useTranslations("find.complex.notice");
-  const date = of.notice_date ? dayLabel(of.notice_date) : t("undated");
+  const date = of.notice_date ? formatSourceDay(of.notice_date) : t("undated");
   return (
     <Stack gap="4">
       {of.notice_title && (
@@ -467,7 +466,7 @@ function Plan({ of }: { readonly of: PlanFacts }) {
 function Ahead({ of }: { readonly of: PlanFacts }) {
   const t = useTranslations("find.complex.notice");
   if (of.standing !== "newer_than_official" || !of.register || of.total_m2 == null) return null;
-  const date = dayLabel(of.notice.notice_date ?? "");
+  const date = formatSourceDay(of.notice.notice_date ?? "");
   return (
     <Stack gap="12">
       <Alert>{t("ahead", { notice: of.notice.notice_number ?? t("notice"), date })}</Alert>
@@ -476,7 +475,7 @@ function Ahead({ of }: { readonly of: PlanFacts }) {
         rows={[
           [t("noticeTotal", { date }), formatAreaM2(of.total_m2)],
           [
-            t("registerTotal", { date: dayLabel(of.register.as_of) }),
+            t("registerTotal", { date: formatSourceDay(of.register.as_of) }),
             formatAreaM2(of.register.area_m2),
           ],
         ]}

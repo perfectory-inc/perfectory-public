@@ -1,7 +1,6 @@
-import { formatArea } from "@perfectory/korean";
+import { formatArea, formatSourceDay } from "@perfectory/korean";
 import { useTranslations } from "next-intl";
 import type { Building } from "@/lib/api/buildings";
-import { dayLabel } from "./provider-values";
 
 /**
  * A building in the register's words, to be told from its neighbours: its name, or its purpose where it has none, and
@@ -14,7 +13,7 @@ export function useBuildingWords(): (building: Building) => {
 } {
   const t = useTranslations("panels.parcel.buildings");
   const approvedOf = ({ approved_at, built_year }: Building) => {
-    if (approved_at) return t("approvedOn", { day: dayLabel(approved_at) });
+    if (approved_at) return t("approvedOn", { day: formatSourceDay(approved_at) });
     return built_year != null ? t("builtYear", { year: built_year }) : null;
   };
   return (b) => ({

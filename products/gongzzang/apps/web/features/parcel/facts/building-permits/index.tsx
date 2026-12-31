@@ -1,10 +1,11 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatSourceDay } from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import { Group, type ParcelFact, Records, UNSAID } from "../../fact";
-import { day, dayLabel, figure, labelled, squareMetres } from "../../provider-values";
+import { day, figure, labelled, squareMetres } from "../../provider-values";
 import {
   type BuildingPermits,
   fetchBuildingPermits,
@@ -76,7 +77,7 @@ function PermitDetailGroup({
   const value = (record: PermitDetailRecord, field: string) => {
     const raw = record[field];
     if (field.endsWith("_m2")) return squareMetres(raw);
-    return raw && PERMIT_DETAIL_DATES.has(field) ? dayLabel(raw) : figure(raw);
+    return raw && PERMIT_DETAIL_DATES.has(field) ? formatSourceDay(raw) : figure(raw);
   };
   const { records, total } = listed;
   return (

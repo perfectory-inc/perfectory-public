@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatPrice, m2ToPyeong } from "@perfectory/korean";
+import { formatPrice, formatSourceDay, m2ToPyeong } from "@perfectory/korean";
 import {
   type ChartPick,
   LineChart,
@@ -19,7 +19,6 @@ import {
   isInferred,
   kindOf,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
-import { dayLabel } from "@/features/parcel/provider-values";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import {
   type Basis,
@@ -167,7 +166,7 @@ const byBuildingIn = (shown: Shown, year: number): Built | undefined => {
 function dotSays(t: T, placed: string, dot: Dot): Said {
   const { day, value, share, inferred, prices, byBuilding } = dot;
   return {
-    title: t("ownOn", { day: dayLabel(day) }),
+    title: t("ownOn", { day: formatSourceDay(day) }),
     price: say(value),
     byBuilding: byBuilding === undefined ? undefined : { price: say(byBuilding), count: 0 },
     notes: [
@@ -207,7 +206,7 @@ function zoneSays(
   if (!sold) return undefined;
   const { median_10k_krw_per_m2: middle, deal_count: count } = sold.whole_price;
   const title = t("zoneIn", { zone: name });
-  const days = t("zoneFrom", { from: dayLabel(from), to: dayLabel(to) });
+  const days = t("zoneFrom", { from: formatSourceDay(from), to: formatSourceDay(to) });
   const left = sold.deal_count - count;
   return middle == null
     ? { title, few: count, notes: [days, left > 0 && t("left", { all: sold.deal_count, left })] }

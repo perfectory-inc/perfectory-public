@@ -8,12 +8,15 @@ import {
   formatBusinessNo,
   formatClock,
   formatDay,
+  formatDistance,
   formatManwon,
   formatPnu,
   formatPrice,
   formatPriceKrw,
   formatPriceShort,
+  formatSourceDay,
   formatTime,
+  koreaClock,
   koreaToday,
   lotOfPnu,
 } from "./index";
@@ -54,6 +57,10 @@ describe("금액과 면적", () => {
     expect(formatAreaPyeong(330.45)).toBe("100평");
     expect(formatArea(3305.5)).toBe("3,305.5㎡ (1,000평)");
   });
+
+  it("거리", () => {
+    expect([850, 1000, 1249].map(formatDistance)).toEqual(["850m", "1km", "1.2km"]);
+  });
 });
 
 describe("날짜는 보는 컴퓨터가 아니라 서울의 것", () => {
@@ -66,7 +73,19 @@ describe("날짜는 보는 컴퓨터가 아니라 서울의 것", () => {
     expect(formatTime(at)).toBe("2026. 12. 1. 오전 12:05");
     expect(formatClock(at)).toBe("오전 12:05");
     expect(koreaToday(new Date(at))).toBe("2026-12-01");
+    expect(koreaClock(at)).toBe("00:05");
   });
+
+  it.each([
+    ["20990113", "2099.01.13"],
+    ["2099-01-13", "2099.01.13"],
+    ["2099-01", "2099.01"],
+    ["209901", "2099.01"],
+    ["209901131400", "2099.01.13 14:00"],
+    ["20990113140030", "2099.01.13 14:00"],
+    ["2099", "2099"],
+    ["2099년 봄", "2099년 봄"],
+  ])("공공 자료의 날 %s", (said, day) => expect(formatSourceDay(said)).toBe(day));
 
   it.each([
     [-5, "방금"],

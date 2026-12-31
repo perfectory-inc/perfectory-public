@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDistance, formatNumber } from "@perfectory/korean";
 import { Button, Form, SegmentedControl, Skeleton, Stack, Text, TextField } from "@perfectory/ui";
 import { Read, useRead } from "@perfectory/ui/read";
 import { queryOptions } from "@tanstack/react-query";
@@ -14,8 +15,9 @@ import { Group, Quiet } from "../../fact";
 const FARTHEST = 3000;
 const OWN = "own";
 
+/** A distance the visitor wrote is said as written, not rounded. */
 const reachLabel = (metres: number): string =>
-  metres % 1000 === 0 ? `${metres / 1000}km` : `${metres.toLocaleString("ko-KR")}m`;
+  metres % 1000 === 0 ? formatDistance(metres) : `${formatNumber(metres)}m`;
 
 /** How many 상가 there are around the parcel, within a distance the answer offers or one the visitor writes. */
 export function Stores({ pnu, around }: { pnu: string; around: Nearby["stores"] }) {

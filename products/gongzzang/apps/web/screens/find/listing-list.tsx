@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatNumber } from "@perfectory/korean";
 import { Button, Icon, type PanelCard, type PanelProps, Result, Stack, Text } from "@perfectory/ui";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
@@ -107,7 +108,7 @@ function useLocked(count: number): PanelCard[] {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   if (count === 0) return [];
-  const label = t("locked", { count: count.toLocaleString("ko-KR") });
+  const label = t("locked", { count: formatNumber(count) });
   return [
     {
       id: "locked",

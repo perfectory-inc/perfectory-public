@@ -1,13 +1,19 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatArea, formatAreaM2, formatPrice, UNITS } from "@perfectory/korean";
+import {
+  formatArea,
+  formatAreaM2,
+  formatNumber,
+  formatPrice,
+  formatSourceDay,
+  UNITS,
+} from "@perfectory/korean";
 import { Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { mainZoning, type ParcelDocument } from "@/lib/api/parcels";
 import { Group, type ParcelFact, Quiet, Records, Rows, UNSAID, useSource } from "../../fact";
-import { dayLabel } from "../../provider-values";
 import text from "./ko.json";
 import { fetchOwnership, latestChange, type Ownership, ownerKinds } from "./ownership";
 
@@ -63,7 +69,7 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
     .join(" · ");
   const latest = latestChange(ownership);
   const units = ownership.unit_owner_kinds
-    .map((k) => `${k.ownership_kind_name ?? UNSAID} ${k.count.toLocaleString("ko-KR")}`)
+    .map((k) => `${k.ownership_kind_name ?? UNSAID} ${formatNumber(k.count)}`)
     .join(" · ");
   const rows: [string, ReactNode][] = [];
   if (ownership.owners.length > 0) {
@@ -72,14 +78,14 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
     rows.push([
       t("latestChange"),
       latest
-        ? `${dayLabel(latest.ownership_changed_on ?? "")} ${latest.ownership_change_reason ?? ""}`.trim()
+        ? `${formatSourceDay(latest.ownership_changed_on ?? "")} ${latest.ownership_change_reason ?? ""}`.trim()
         : UNSAID,
     ]);
   }
   if (ownership.unit_owner_total > 0) {
     rows.push([
       t("unitOwners"),
-      `${units} (${t("unitOwnerCount", { count: ownership.unit_owner_total.toLocaleString("ko-KR") })})`,
+      `${units} (${t("unitOwnerCount", { count: formatNumber(ownership.unit_owner_total) })})`,
     ]);
   }
   if (rows.length === 0) return null;
@@ -88,7 +94,7 @@ function OwnershipGroup({ ownership }: { ownership: Ownership }) {
       title={t("name")}
       note={
         ownership.base_year_month
-          ? t("ownershipLaneSource", { month: dayLabel(ownership.base_year_month) })
+          ? t("ownershipLaneSource", { month: formatSourceDay(ownership.base_year_month) })
           : t("ownershipLaneSourceUndated")
       }
     >
@@ -124,7 +130,7 @@ function LandSection({
             ? t("priceBase", {
                 year: price.base_year,
                 month: price.base_month,
-                announced: dayLabel(price.announced_date ?? UNSAID),
+                announced: formatSourceDay(price.announced_date ?? UNSAID),
               })
             : undefined
         }
@@ -132,7 +138,7 @@ function LandSection({
         {price ? (
           <Rows
             rows={[
-              [t("pricePerM2"), `${price.price_per_m2.toLocaleString("ko-KR")}${UNITS.krw}`],
+              [t("pricePerM2"), `${formatNumber(price.price_per_m2)}${UNITS.krw}`],
               ...(area != null
                 ? ([[t("priceTotal"), formatPrice(price.price_per_m2 * area)]] as [
                     string,
@@ -170,7 +176,7 @@ function LandSection({
           <Records
             of={moves.map(({ reason, moved_at }) => ({
               title: reason ?? UNSAID,
-              notes: [dayLabel(moved_at ?? UNSAID)],
+              notes: [formatSourceDay(moved_at ?? UNSAID)],
             }))}
           />
         ) : (

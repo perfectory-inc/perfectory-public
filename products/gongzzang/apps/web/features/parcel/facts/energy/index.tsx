@@ -1,11 +1,12 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatNumber, formatSourceDay } from "@perfectory/korean";
 import { Stack, Table } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Group, type ParcelFact, Quiet, Rows, UNSAID } from "../../fact";
-import { chronological, type Energy, fetchEnergy, gasConnection, monthLabel } from "./energy";
+import { chronological, type Energy, fetchEnergy, gasConnection } from "./energy";
 import text from "./ko.json";
 
 /**
@@ -51,13 +52,13 @@ export const energy: ParcelFact<Energy | null, "energy"> = {
 function EnergySection({ energy }: { energy: Energy }) {
   const t = useTranslations("parcel.energy");
   const number = (value: number | null | undefined) =>
-    value == null ? UNSAID : value.toLocaleString("ko-KR", { maximumFractionDigits: 3 });
+    value == null ? UNSAID : formatNumber(value, { maximumFractionDigits: 3 });
   return (
     <Group
       title={t("title")}
       note={
         energy.latest_use_ym
-          ? t("source", { month: monthLabel(energy.latest_use_ym) })
+          ? t("source", { month: formatSourceDay(energy.latest_use_ym) })
           : t("sourceUndated")
       }
     >
@@ -66,7 +67,12 @@ function EnergySection({ energy }: { energy: Energy }) {
         rows={chronological(energy)}
         rowKey={(month) => month.use_ym}
         columns={[
-          { title: t("month"), rowHeader: true, nowrap: true, cell: (m) => monthLabel(m.use_ym) },
+          {
+            title: t("month"),
+            rowHeader: true,
+            nowrap: true,
+            cell: (m) => formatSourceDay(m.use_ym),
+          },
           {
             title: t("electricity", { unit: energy.electricity_unit }),
             align: "end",
@@ -89,7 +95,7 @@ function UtilitySection({
 }) {
   const t = useTranslations("parcel.energy.utility");
   const rows: [string, ReactNode][] = [];
-  if (gas) rows.push([t("gas"), t("gasUsed", { month: monthLabel(gas.latestUseYm) })]);
+  if (gas) rows.push([t("gas"), t("gasUsed", { month: formatSourceDay(gas.latestUseYm) })]);
   if (road) rows.push([t("roadContact"), road]);
   return (
     <Group title={t("title")}>
