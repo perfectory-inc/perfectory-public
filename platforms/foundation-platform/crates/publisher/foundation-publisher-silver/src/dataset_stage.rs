@@ -22,7 +22,8 @@ use serde::Deserialize;
 use serde_json::json;
 use serde_json::Value;
 
-pub use self::section::{DocumentFile, Section};
+use self::section::wholly_ordered;
+pub use self::section::{DocumentFile, Section, SectionRows};
 use crate::{
     duckdb_parquet_stage::{duckdb_type, open_engine, with_contract_columns},
     input_source::Source,
@@ -250,7 +251,7 @@ struct Step {
     inputs: Vec<(String, &'static str, Vec<&'static str>)>,
     /// The rows of the contract files its SQL may read.
     contracts: Vec<String>,
-    sql: &'static str,
+    sql: String,
     /// Whether the SQL reads [`DOOR`], for another lot its rows name.
     follows: bool,
 }
@@ -376,11 +377,11 @@ pub(crate) fn contract_rows(literals: &BTreeMap<String, String>) -> BTreeMap<Str
 
 /// The statement that makes each function of `functions`, the contract files `held` filled in. `given` are the names the
 /// folder's SQL reads its inputs by, and `every_sql` is that SQL. `held_already` makes the functions its session has.
-pub(crate) fn functions_of(
+pub(crate) fn functions_of<'a>(
     functions: &BTreeMap<String, String>,
     held: &BTreeMap<String, String>,
     given: &BTreeSet<&str>,
-    every_sql: impl Iterator<Item = &'static str>,
+    every_sql: impl Iterator<Item = &'a str>,
     file: &impl Fn(&str) -> anyhow::Result<&'static str>,
     held_already: &str,
 ) -> anyhow::Result<Vec<String>> {
@@ -491,11 +492,9 @@ fn section_of(contract: &'static LakehouseTableContract) -> anyhow::Result<&'sta
         .with_context(|| format!("{} has no document column (*_json)", contract.table_name))
 }
 
-/// Refuses `sql` when it reads anything but `inputs` and its own `WITH` names: a table by its catalog's
-/// name, a file, or a function that opens one. The session it runs in has the lakehouse attached. Returns the names it
-/// reads.
-pub(crate) fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<BTreeSet<String>> {
-    let parsed: String = open_engine(None, None)?.query_row(
+/// The statement `sql`, as `engine` parses it.
+fn parsed(engine: &Connection, sql: &str) -> anyhow::Result<Value> {
+    let parsed: String = engine.query_row(
         "SELECT CAST(json_serialize_sql(CAST(? AS VARCHAR)) AS VARCHAR)",
         [sql],
         |row| row.get(0),
@@ -506,6 +505,14 @@ pub(crate) fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<B
         "not one SELECT: {}",
         parsed["error_message"]
     );
+    Ok(parsed)
+}
+
+/// Refuses `sql` when it reads anything but `inputs` and its own `WITH` names: a table by its catalog's
+/// name, a file, or a function that opens one. The session it runs in has the lakehouse attached. Returns the names it
+/// reads.
+pub(crate) fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<BTreeSet<String>> {
+    let parsed = parsed(&open_engine(None, None)?, sql)?;
     let (mut read, mut own) = (BTreeSet::new(), BTreeSet::new());
     names_in(&parsed, &mut read, &mut own);
     let others: Vec<_> = read
@@ -650,9 +657,16 @@ impl DatasetStage {
             .collect();
         reads_only(sql, &given).with_context(|| format!("the SQL of {named}"))?;
         let hides = (!hidden.is_empty()).then_some("SELECT names_a_person('')");
-        let every_sql = made.iter().map(|step| step.sql).chain([sql]).chain(hides);
+        let every_sql = made.iter().map(|step| step.sql.as_str());
+        let every_sql = every_sql.chain([sql]).chain(hides);
         let functions = functions_of(&functions, &literals, &given, every_sql, &file, "")?;
-        let sql = beside(sql, &held.into_values().collect::<Vec<_>>());
+        let mut sql = sql.to_owned();
+        if let Output::Section(_) = output {
+            for sql in made.iter_mut().map(|step| &mut step.sql).chain([&mut sql]) {
+                *sql = wholly_ordered(sql)?;
+            }
+        }
+        let sql = beside(&sql, &held.into_values().collect::<Vec<_>>());
         Ok(Self {
             output,
             parcels,
@@ -826,7 +840,7 @@ fn step_of(
             view,
             inputs,
             contracts,
-            sql,
+            sql: sql.to_owned(),
             follows,
         },
         set,
