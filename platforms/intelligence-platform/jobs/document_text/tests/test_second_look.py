@@ -64,6 +64,7 @@ class SecondLookTest(unittest.TestCase):
             self.assertTrue(told(text, "홍길동", "홍 길 동", of_a_notice=True), text)
             self.assertTrue(told(text, "홍길동", "홍 길 동"), text)
         self.assertTrue(told("성 명 주 소\n홍길동 임꺽정", "홍길동", "임꺽정"))
+        self.assertTrue(told("성 명 주 소\n홍길동\n가\n나\n다\n라\n합성시 가상구 합성로 12", "홍길동"), "far from the one name")
         for text in (
             "성 명 : 홍길동\n주 소 : 합성시 합성로 12",
             "지번 지목 성명 주소\n경기도 합성시 합성동\n999-1 답 99 홍길동\n12-3",
@@ -83,7 +84,8 @@ class SecondLookTest(unittest.TestCase):
 
     def test_a_name_shown_in_part_is_one_beside_a_whole_home(self):
         head = "지번 지목 성명 주소\n"
-        for text in (head + "999-1 답 홍** 합성시 가상로 12, 3동 45호", head + "999-1 답 홍ㅇ동\n합성시 가상동 3동 45호", "전입 2099.9.9. 홍*동 101호",
+        for text in (head + "999-1 답 홍** 합성시 가상로 12, 3동 45호", head + "999-1 답 홍ㅇ동\n합성시 가상동 3동 45호", "전입 2099.9.9. 홍*동 101호", "전입 2099.9.9. 홍길* 101호", "전입 2099.9.9. 홍〇동 101호", "전입 2099.9.9. 홍●동 101호",
+            head + "999-1 답 홍＊＊ 합성시 가상로 12",
             "가상면 999-1 답 99 99 홍**\n합성시 가상동 12-3\n가상면 999-2 전 99 99", "999-1 9-1 도 도 9.9 9.9 국(가상부)\n999-2 전 9.9 홍** 9-9 합성아파트"):
             self.assertTrue(told(text, of_a_notice=True), text)
         for text in (head + "999-1 답 홍** 합성시 가상로 **, *동 ***호", head + "999-1 답 홍*동 합성시 가상동", head + "999-1 답 국(가상부) 합성시 가상로 12", "전입 2099.9.9. 홍** 101호"):

@@ -71,9 +71,11 @@ AN_ADDRESS = re.compile(rf"{_HOME}|[가-힣]{{2,}}[로길]\s?\d")
 _RARER_SURNAMES = "갈감경공국금기단맹명모목반복빈사소승시어연예왕용은음좌편팽표피"
 # A lot, and no day, sum or unit.
 _LOT = r"[^\S\n]*(?:산\s*)?\d{1,4}(?:\s?-\s?\d{1,4})?(?![\d,.\-]|\s?[호동층세㎡%])"
+# What an office writes over the letters of a name it hides.
+_HIDDEN = "*＊ㅇ○◯〇●"
 # A name its office hides one letter of, and one it shows any part of.
-ALMOST_A_NAME = re.compile(rf"(?<![가-힣*ㅇ○])[{_SURNAMES}][ \t]?[*ㅇ○◯][ \t]?[가-힣](?![가-힣*ㅇ○◯])")
-_PART_OF_A_NAME = re.compile(rf"(?<![가-힣*ㅇ○])[{_SURNAMES}][ \t]?[*ㅇ○◯]{{1,3}}(?![*ㅇ○◯])[가-힣]?(?![가-힣])")
+ALMOST_A_NAME = re.compile(rf"(?<![가-힣{_HIDDEN}])[{_SURNAMES}][ \t]?(?:[{_HIDDEN}][ \t]?[가-힣]|[가-힣][ \t]?[{_HIDDEN}])(?![가-힣{_HIDDEN}])")
+_PART_OF_A_NAME = re.compile(rf"(?<![가-힣{_HIDDEN}])[{_SURNAMES}][ \t]?[가-힣]?[{_HIDDEN}]{{1,3}}(?![{_HIDDEN}])[가-힣]?(?![가-힣])")
 # A row of a list of land: a lot, what the land is, or was and is, and how much of it.
 _KINDS = "(?:전|답|대|임야?|도로?|구거?|목|목장용지|잡|잡종지|장|공장용지|하?천|유지?|제방?|과|과수원|묘지?|종|창|창고용지|주|주차장|체|공원?|수|철|학|사|광|염|양)"
 _LAND = re.compile(rf"\d\s*{_KINDS}(?:\s+{_KINDS})?\s+[\d*]")
@@ -168,7 +170,7 @@ def lives_at(names: Collection[str], text: str) -> bool:
     theirs = [(at, found) for name in names for at, line in enumerate(lines) for found in re.finditer(r"\s*".join(map(re.escape, name)), line)]
     theirs = [(at, found) for at, found in theirs if not is_of_a_company(lines[at], found.start())]
     if theirs and ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) and (
-        len(names) > 1 or any(AN_ADDRESS.search("\n".join(lines[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1])) for at, _ in theirs)
+        len(names) > 1 or HOME_BY_ROAD.search(text) or any(AN_ADDRESS.search("\n".join(lines[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1])) for at, _ in theirs)
     ):
         return True
     return any(
