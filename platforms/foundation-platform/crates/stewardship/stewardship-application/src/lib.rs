@@ -36,8 +36,14 @@ pub struct DecisionRecord {
     pub requires_approval: bool,
     /// The approval verdict, once given (`approved` or `rejected`).
     pub approval: Option<String>,
-    /// The decision this one replaces.
-    pub supersedes_decision_id: Option<Uuid>,
+    /// Why the second person ruled so, in words.
+    pub approval_note: Option<String>,
+    /// The second person, by the number they sign in as.
+    pub approved_by: Option<String>,
+    /// When they ruled.
+    pub approved_at: Option<DateTime<Utc>>,
+    /// Whether this is the item's decision now: none after it is in effect, and its evidence has not changed.
+    pub in_effect: bool,
 }
 
 /// A queue row with who holds it and its latest decision.

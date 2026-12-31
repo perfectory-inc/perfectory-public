@@ -48,7 +48,7 @@ GRANT UPDATE (item_id) ON TABLE staff.lineage_review_item TO foundation_staff;
 GRANT UPDATE (decision_id) ON TABLE staff.lineage_steward_decision TO foundation_staff;
 GRANT EXECUTE ON FUNCTION staff.lineage_waiting_counts() TO foundation_staff;
 -- The lineage load fills the stewards' queue anew, reads what they decided, and says which decisions it has folded in.
-GRANT SELECT ON TABLE staff.lineage_review_item, staff.lineage_steward_decision, staff.lineage_steward_approval,
+GRANT SELECT ON TABLE staff.lineage_review_item, staff.lineage_steward_decision, staff.lineage_standing_decision,
     staff.lineage_steward_fold TO foundation_api;
 GRANT INSERT, DELETE ON TABLE staff.lineage_review_item TO foundation_api;
 -- It keeps since when each item waits.

@@ -38,9 +38,7 @@ impl PgLineageStewardshipStore {
         Self { pool }
     }
 
-    /// Every standing decision that writes lineage: lineage-writing, standing (not
-    /// superseded), in effect (no second person needed, or approved), and on an item whose
-    /// snapshots are known. Oldest first, so a correction folds after what it corrects.
+    /// The decision in effect of every parcel item whose snapshots are known. Oldest first.
     ///
     /// A fold record is not read: a table rebuilt from Bronze lost every row an earlier fold put in
     /// it, so the decisions come back from here and the append leaves out those the table holds
@@ -55,11 +53,8 @@ impl PgLineageStewardshipStore {
                     i.candidates_json, i.from_snapshot_id, i.to_snapshot_id
              FROM staff.lineage_steward_decision d
              JOIN staff.lineage_review_item i USING (item_id)
-             LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
-             WHERE d.unit = 'parcel' AND d.outcome IN ('link', 'not_a_link')
-               AND (NOT d.requires_approval OR a.verdict = 'approved')
-               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision s
-                               WHERE s.supersedes_decision_id = d.decision_id)
+             JOIN staff.lineage_standing_decision standing USING (decision_id)
+             WHERE d.unit = 'parcel' AND standing.in_effect
                AND i.from_snapshot_id IS NOT NULL AND i.to_snapshot_id IS NOT NULL
                -- A decision on evidence that has since changed has lapsed.
                AND d.evidence_etag = i.evidence_etag
@@ -91,8 +86,8 @@ impl PgLineageStewardshipStore {
             .collect()
     }
 
-    /// The 법정동 pairs a steward approved: approvals (`link`) that stand — not
-    /// superseded, the latest lineage-writing decision of their item, on the item's current evidence.
+    /// The 법정동 pairs a steward approved: approvals (`link`) in effect, on the
+    /// item's current evidence.
     /// A decision whose item left the list (the change was paired since) or whose evidence changed has
     /// lapsed and is not exported. Oldest first.
     ///
@@ -114,16 +109,9 @@ impl PgLineageStewardshipStore {
                     d.reason_code, d.note
              FROM staff.lineage_steward_decision d
              JOIN staff.lineage_review_item i USING (item_id)
-             LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
-             WHERE d.unit = 'legal_dong' AND d.outcome = 'link'
-               AND (NOT d.requires_approval OR a.verdict = 'approved')
+             JOIN staff.lineage_standing_decision standing USING (decision_id)
+             WHERE d.unit = 'legal_dong' AND d.outcome = 'link' AND standing.in_effect
                AND d.evidence_etag = i.evidence_etag
-               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision s
-                               WHERE s.supersedes_decision_id = d.decision_id)
-               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision l
-                               WHERE l.item_id = d.item_id
-                                 AND l.outcome IN ('link', 'not_a_link')
-                                 AND (l.decided_at, l.decision_id) > (d.decided_at, d.decision_id))
              ORDER BY d.decided_at, d.decision_id",
         )
         .fetch_all(&self.pool)
@@ -310,7 +298,13 @@ fn map_sqlx(error: sqlx::Error) -> StewardshipError {
 
 const DECISION_COLUMNS: &str = "d.decision_id, d.item_id, d.subject_code, d.outcome, \
      d.predecessor_code, d.reason_code, d.note, d.decided_by, d.decided_at, d.requires_approval, \
-     d.supersedes_decision_id, a.verdict";
+     a.verdict, a.note AS approval_note, a.approved_by, a.approved_at, \
+     coalesce(standing.in_effect AND d.evidence_etag = i.evidence_etag, false) AS in_effect";
+
+const DECISION_TABLES: &str = "staff.lineage_steward_decision d \
+     LEFT JOIN staff.lineage_review_item i USING (item_id) \
+     LEFT JOIN staff.lineage_steward_approval a USING (decision_id) \
+     LEFT JOIN staff.lineage_standing_decision standing USING (decision_id)";
 
 const ITEM_COLUMNS: &str =
     "i.item_id, i.unit, i.subject_code, i.status, i.candidates_json, i.evidence_json";
@@ -380,7 +374,10 @@ fn row_to_decision(row: &PgRow) -> Result<DecisionRecord, StewardshipError> {
         decided_at: row.try_get("decided_at").map_err(map_sqlx)?,
         requires_approval: row.try_get("requires_approval").map_err(map_sqlx)?,
         approval: row.try_get("verdict").map_err(map_sqlx)?,
-        supersedes_decision_id: row.try_get("supersedes_decision_id").map_err(map_sqlx)?,
+        approval_note: row.try_get("approval_note").map_err(map_sqlx)?,
+        approved_by: row.try_get("approved_by").map_err(map_sqlx)?,
+        approved_at: row.try_get("approved_at").map_err(map_sqlx)?,
+        in_effect: row.try_get("in_effect").map_err(map_sqlx)?,
     })
 }
 
@@ -419,8 +416,7 @@ where
 {
     let rows = sqlx::query(&format!(
         "SELECT {DECISION_COLUMNS}
-         FROM staff.lineage_steward_decision d
-         LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
+         FROM {DECISION_TABLES}
          WHERE d.item_id = ANY($1)
          ORDER BY d.decided_at DESC, d.decision_id DESC"
     ))
@@ -437,8 +433,7 @@ async fn decision_by_id(
 ) -> Result<Option<DecisionRecord>, StewardshipError> {
     let row = sqlx::query(&format!(
         "SELECT {DECISION_COLUMNS}
-         FROM staff.lineage_steward_decision d
-         LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
+         FROM {DECISION_TABLES}
          WHERE d.decision_id = $1"
     ))
     .bind(decision_id)
@@ -668,9 +663,9 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
             "INSERT INTO staff.lineage_steward_decision
              (decision_id, item_id, unit, subject_code, outcome, predecessor_code, reason_code, note,
               evidence_etag, idempotency_key, request_sha256, decided_by, decided_at,
-              supersedes_decision_id, requires_approval)
-             SELECT $1, i.item_id, i.unit, i.subject_code, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
-             FROM staff.lineage_review_item i WHERE i.item_id = $13",
+              requires_approval)
+             SELECT $1, i.item_id, i.unit, i.subject_code, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+             FROM staff.lineage_review_item i WHERE i.item_id = $12",
         )
         .bind(decision_id)
         .bind(outcome_wire(draft.outcome))
@@ -682,7 +677,6 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         .bind(&request_sha256)
         .bind(&command.decider)
         .bind(command.now)
-        .bind(draft.supersedes_decision_id)
         .bind(requires_approval)
         .bind(command.item_id)
         .execute(&mut *tx)
@@ -741,15 +735,16 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         let decision = decision_by_id(&mut tx, decision_id)
             .await?
             .ok_or_else(|| StewardshipError::InvalidState("decision not found".to_owned()))?;
-        check_approval(&decision.decided_by, decision.requires_approval, approver)?;
+        check_approval(
+            &decision.decided_by,
+            decision.requires_approval,
+            approver,
+            accept,
+            &note,
+        )?;
         if decision.approval.is_some() {
             return Err(StewardshipError::InvalidState(
                 "decision already has a verdict".to_owned(),
-            ));
-        }
-        if note.chars().count() > stewardship_domain::NOTE_MAX_CHARS {
-            return Err(StewardshipError::InvalidInput(
-                "note is too long".to_owned(),
             ));
         }
         sqlx::query(
@@ -772,8 +767,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
     }
 }
 
-/// The rules that need other stored decisions: a superseded decision belongs to this item, and
-/// one older parcel is not already the same land as another newer one. Several
+/// The rule that needs other stored decisions: one older parcel is not already the same land as another newer one. Several
 /// abolished 법정동 codes may go into one new code (a merger), so that rule is the parcels' only.
 async fn check_references(
     tx: &mut Transaction<'_, Postgres>,
@@ -781,14 +775,6 @@ async fn check_references(
     item: &ReviewItem,
 ) -> Result<(), StewardshipError> {
     let subject_code = item.subject_code.as_str();
-    if let Some(superseded) = command.draft.supersedes_decision_id {
-        let target = decision_by_id(tx, superseded).await?;
-        if target.is_none_or(|d| d.item_id != command.item_id) {
-            return Err(StewardshipError::InvalidInput(
-                "supersedes_decision_id names no decision of this item".to_owned(),
-            ));
-        }
-    }
     if let (ItemKind::Parcel, Outcome::Link, Some(predecessor)) = (
         item.kind,
         command.draft.outcome,
@@ -797,12 +783,9 @@ async fn check_references(
         // One older parcel cannot be the same land as two newer ones.
         let taken = sqlx::query(
             "SELECT d.subject_code FROM staff.lineage_steward_decision d
-             LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
+             JOIN staff.lineage_standing_decision USING (decision_id)
              WHERE d.unit = 'parcel' AND d.outcome = 'link' AND d.predecessor_code = $1
                AND d.subject_code <> $2
-               AND a.verdict IS DISTINCT FROM 'rejected'
-               AND NOT EXISTS (SELECT 1 FROM staff.lineage_steward_decision s
-                               WHERE s.supersedes_decision_id = d.decision_id)
              LIMIT 1",
         )
         .bind(predecessor)

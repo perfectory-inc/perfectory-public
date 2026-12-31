@@ -38,7 +38,10 @@ fn record() -> DecisionRecord {
             .unwrap_or_default(),
         requires_approval: false,
         approval: None,
-        supersedes_decision_id: None,
+        approval_note: None,
+        approved_by: None,
+        approved_at: None,
+        in_effect: true,
     }
 }
 

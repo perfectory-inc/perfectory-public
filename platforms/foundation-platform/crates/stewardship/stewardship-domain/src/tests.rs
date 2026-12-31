@@ -40,7 +40,6 @@ fn draft(item: &ReviewItem, outcome: Outcome, predecessor: Option<&str>) -> Deci
             .then_some(ReasonCode::BuildingRegister),
         note: String::new(),
         evidence_etag: item.evidence_etag(),
-        supersedes_decision_id: None,
     }
 }
 
@@ -191,14 +190,23 @@ fn overturning_a_link_in_effect_needs_a_second_person() -> Result<(), Stewardshi
 #[test]
 fn the_decider_cannot_approve_their_own_decision() {
     assert_eq!(
-        check_approval(steward(1), true, steward(1)),
+        check_approval(steward(1), true, steward(1), true, ""),
         Err(StewardshipError::SelfApproval)
     );
-    assert!(check_approval(steward(1), true, steward(2)).is_ok());
+    assert!(check_approval(steward(1), true, steward(2), true, "").is_ok());
     assert!(matches!(
-        check_approval(steward(1), false, steward(2)),
+        check_approval(steward(1), false, steward(2), true, ""),
         Err(StewardshipError::InvalidState(_))
     ));
+}
+
+#[test]
+fn a_rejection_says_why() {
+    assert!(matches!(
+        check_approval(steward(1), true, steward(2), false, " "),
+        Err(StewardshipError::InvalidInput(_))
+    ));
+    assert!(check_approval(steward(1), true, steward(2), false, "다른 필지입니다").is_ok());
 }
 
 #[test]
@@ -333,7 +341,6 @@ fn dong_draft(item: &ReviewItem, outcome: Outcome, code: Option<&str>) -> Decisi
             .then_some(ReasonCode::OfficialDocument),
         note: "합성 사유".to_owned(),
         evidence_etag: item.evidence_etag(),
-        supersedes_decision_id: None,
     }
 }
 
@@ -525,7 +532,6 @@ fn a_place_reference_takes_no_link_but_a_note() {
             reason_code: Some(ReasonCode::OfficialDocument),
             note: String::new(),
             evidence_etag: item.evidence_etag(),
-            supersedes_decision_id: None,
         };
         assert!(
             matches!(
@@ -541,7 +547,6 @@ fn a_place_reference_takes_no_link_but_a_note() {
         reason_code: None,
         note: "해석기 규칙 필요".to_owned(),
         evidence_etag: item.evidence_etag(),
-        supersedes_decision_id: None,
     };
     assert_eq!(
         check_decision(&item, &note, steward(0), None, now()),

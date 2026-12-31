@@ -389,8 +389,6 @@ pub struct DecisionDraft {
     pub note: String,
     /// The fingerprint of the item the steward decided on.
     pub evidence_etag: String,
-    /// The decision this one replaces, if any.
-    pub supersedes_decision_id: Option<Uuid>,
 }
 
 impl DecisionDraft {
@@ -609,15 +607,28 @@ pub fn check_idempotency_key(key: &str) -> Result<(), StewardshipError> {
     Ok(())
 }
 
-/// A second person may approve; the decider may not.
+/// A second person may rule; the decider may not, and a rejection says why.
 ///
 /// # Errors
-/// Returns [`StewardshipError::SelfApproval`] or [`StewardshipError::InvalidState`].
+/// Returns [`StewardshipError::SelfApproval`], [`StewardshipError::InvalidState`] or
+/// [`StewardshipError::InvalidInput`].
 pub fn check_approval(
     decided_by: &str,
     requires: bool,
     approver: &str,
+    accept: bool,
+    note: &str,
 ) -> Result<(), StewardshipError> {
+    if note.chars().count() > NOTE_MAX_CHARS {
+        return Err(StewardshipError::InvalidInput(format!(
+            "note is longer than {NOTE_MAX_CHARS} characters"
+        )));
+    }
+    if !accept && note.trim().is_empty() {
+        return Err(StewardshipError::InvalidInput(
+            "a rejection needs a note saying why".to_owned(),
+        ));
+    }
     if !requires {
         return Err(StewardshipError::InvalidState(
             "this decision needs no approval".to_owned(),

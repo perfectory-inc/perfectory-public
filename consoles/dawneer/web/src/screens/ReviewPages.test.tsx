@@ -68,7 +68,7 @@ const dong: ReviewItem = {
       decided_at: "2099-07-02T00:00:00Z",
       requires_approval: false,
       approval: null,
-      supersedes_decision_id: null,
+      in_effect: true,
     },
   ],
 };
@@ -195,16 +195,47 @@ describe("a parcel item's page", () => {
   });
 
   it("lets another staff member rule on a waiting decision, never the one who made it", async () => {
-    const waiting = { ...dong.decisions[0], candidate_code: old, requires_approval: true } as ReviewItem["decisions"][number];
+    const waiting = {
+      ...dong.decisions[0],
+      candidate_code: old,
+      requires_approval: true,
+      in_effect: false,
+    } as ReviewItem["decisions"][number];
     const rule = vi.fn().mockResolvedValue({});
     open({ ...parcel, decisions: [waiting] }, { rule });
     await userEvent.click(await screen.findByRole("button", { name: "승인" }));
     await userEvent.click(dialog().getByRole("button", { name: "승인" }));
     expect(rule).toHaveBeenCalledExactlyOnceWith(waiting.decision_id, { verdict: "approved", note: "" });
+    await userEvent.click(screen.getByRole("button", { name: "거절" }));
+    await userEvent.click(dialog().getByRole("button", { name: "거절" }));
+    expect(rule).toHaveBeenCalledOnce();
+    await userEvent.type(dialog().getByRole("textbox", { name: "거절하는 이유" }), "다른 땅");
+    await userEvent.click(dialog().getByRole("button", { name: "거절" }));
+    expect(rule).toHaveBeenLastCalledWith(waiting.decision_id, { verdict: "rejected", note: "다른 땅" });
     cleanup();
     open({ ...parcel, decisions: [{ ...waiting, decided_by: me }] }, {});
     expect(await screen.findByText("다른 직원이 승인해야 합니다.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
+  });
+
+  it("says which decision stands and why a second person refused the later one", async () => {
+    const stands = { ...dong.decisions[0], candidate_code: old } as ReviewItem["decisions"][number];
+    const refused = {
+      ...stands,
+      decision_id: "00000000-0000-7000-8000-000000000010",
+      outcome: "not_a_link",
+      requires_approval: true,
+      in_effect: false,
+      approval: "rejected",
+      approval_note: "같은 땅입니다",
+      approved_by: me,
+      approved_at: "2099-07-03T00:00:00Z",
+    } as ReviewItem["decisions"][number];
+    open({ ...parcel, decisions: [refused, stands] }, {});
+    const [first, second] = (await screen.findAllByRole("listitem")).slice(-2);
+    expect(first?.textContent).toMatch(/거절됨.*거절: 나 · .*같은 땅입니다/);
+    expect(first?.textContent).not.toContain("지금 따르는 결정");
+    expect(second?.textContent).toContain("지금 따르는 결정");
   });
 });
 

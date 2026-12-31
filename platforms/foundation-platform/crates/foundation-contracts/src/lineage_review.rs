@@ -174,8 +174,14 @@ pub struct LineageStewardDecision {
     pub requires_approval: bool,
     /// `approved` or `rejected`, once a second person has ruled.
     pub approval: Option<String>,
-    /// The decision this one replaces.
-    pub supersedes_decision_id: Option<String>,
+    /// Why the second person ruled so, in words.
+    pub approval_note: Option<String>,
+    /// The second person, by the number they sign in as.
+    pub approved_by: Option<String>,
+    /// When they ruled.
+    pub approved_at: Option<DateTime<Utc>>,
+    /// Whether this is the item's decision now: none after it is in effect, and its evidence has not changed.
+    pub in_effect: bool,
 }
 
 /// A review item with its claim and decisions.
@@ -252,8 +258,6 @@ pub struct LineageDecisionRequest {
     pub note: String,
     /// The `evidence_etag` of the item as read.
     pub evidence_etag: String,
-    /// The decision this one replaces.
-    pub supersedes_decision_id: Option<String>,
 }
 
 /// What a decision call did.
@@ -295,7 +299,7 @@ pub enum LineageApprovalVerdict {
 pub struct LineageApprovalRequest {
     /// The ruling.
     pub verdict: LineageApprovalVerdict,
-    /// Free text.
+    /// Why, in words; a rejection needs it.
     #[serde(default)]
     pub note: String,
 }

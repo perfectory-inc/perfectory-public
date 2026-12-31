@@ -221,9 +221,9 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
               client={client}
               item={data}
               me={me}
-              onRule={(decision, verdict) =>
+              onRule={(decision, verdict, note) =>
                 record(async () => {
-                  await client.rule(decision.decision_id, { verdict, note: "" });
+                  await client.rule(decision.decision_id, { verdict, note });
                   return { requires_approval: false };
                 })
               }
@@ -442,7 +442,8 @@ export function LegalDongPanel({ item, decide }: { item: ReviewItem; decide: Dec
   );
 }
 
-/** Every decision on the item, newest first: what, which code, why, who and when; one that waits is ruled on here. */
+/** Every decision on the item, newest first: what, which code, why, who and when, and what a second person said of it; one
+ * that waits is ruled on here. */
 export function DecisionTrail({
   client,
   item,
@@ -452,11 +453,11 @@ export function DecisionTrail({
   client: DawneerClient;
   item: ReviewItem;
   me: string;
-  onRule: (decision: StewardDecision, verdict: "approved" | "rejected") => Promise<void>;
+  onRule: (decision: StewardDecision, verdict: "approved" | "rejected", note: string) => Promise<void>;
 }) {
   const staffName = useStaffNames(
     client,
-    item.decisions.map((one) => one.decided_by),
+    item.decisions.flatMap((one) => [one.decided_by, ...(one.approved_by ? [one.approved_by] : [])]),
   );
   if (item.decisions.length === 0)
     return (
@@ -466,14 +467,14 @@ export function DecisionTrail({
     );
   const said = (one: StewardDecision) =>
     [outcomeLabels(item)[one.outcome], one.candidate_code && formatCode(item.kind, one.candidate_code)].filter(Boolean).join(": ");
-  const who = (one: StewardDecision) => (one.decided_by === me ? "나" : staffName(one.decided_by));
+  const who = (staff: string) => (staff === me ? "나" : staffName(staff));
   return (
     <Stack as="ul" gap="16">
       {item.decisions.map((one) => {
         const waits = one.requires_approval && !one.approval;
         const now: [string, ReactNode][] = [
           ["결정", said(one)],
-          ["결정한 직원", who(one)],
+          ["결정한 직원", who(one.decided_by)],
         ];
         return (
           <li key={one.decision_id}>
@@ -482,6 +483,7 @@ export function DecisionTrail({
                 <Text typography="body-small" strong>
                   {said(one)}
                 </Text>
+                {one.in_effect && <Badge color="blue">지금 따르는 결정</Badge>}
                 {one.requires_approval && (
                   <Badge color={waits ? "yellow" : one.approval === "approved" ? "green" : "red"}>
                     {waits ? "승인 기다림" : one.approval === "approved" ? "승인됨" : "거절됨"}
@@ -489,11 +491,21 @@ export function DecisionTrail({
                 )}
               </Stack>
               <Text typography="caption" color="tertiary">
-                {[who(one), formatTime(one.decided_at), one.reason_code && REASON_LABEL[one.reason_code]].filter(Boolean).join(" · ")}
+                {[who(one.decided_by), formatTime(one.decided_at), one.reason_code && REASON_LABEL[one.reason_code]].filter(Boolean).join(" · ")}
               </Text>
               {one.note && (
                 <Text as="p" typography="body-small" lines>
                   {one.note}
+                </Text>
+              )}
+              {one.approved_by && one.approved_at && (
+                <Text typography="caption" color="tertiary">
+                  {`${one.approval === "approved" ? "승인" : "거절"}: ${who(one.approved_by)} · ${formatTime(one.approved_at)}`}
+                </Text>
+              )}
+              {one.approval_note && (
+                <Text as="p" typography="body-small" lines>
+                  {one.approval_note}
                 </Text>
               )}
               {waits &&
@@ -508,19 +520,26 @@ export function DecisionTrail({
                       title="이 결정을 승인할까요?"
                       now={now}
                       effects={["이 결정대로 번호를 잇거나 끊습니다."]}
+                      memo="메모"
+                      memoHelp="직원만 봅니다."
+                      memoOptional
+                      memoMax={2000}
                       size="s"
                       refusal={lineageRefusal}
-                      onConfirm={() => onRule(one, "approved")}
+                      onConfirm={(note) => onRule(one, "approved", note)}
                     />
                     <ConfirmAction
                       label="거절"
                       title="이 결정을 거절할까요?"
                       now={now}
                       effects={["이 결정은 반영되지 않습니다. 이어진 번호는 그대로입니다."]}
+                      memo="거절하는 이유"
+                      memoHelp="직원만 봅니다."
+                      memoMax={2000}
                       size="s"
                       danger
                       refusal={lineageRefusal}
-                      onConfirm={() => onRule(one, "rejected")}
+                      onConfirm={(note) => onRule(one, "rejected", note)}
                     />
                   </Stack>
                 ))}

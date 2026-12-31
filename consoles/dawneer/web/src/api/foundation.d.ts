@@ -122,7 +122,7 @@ export interface components {
     schemas: {
         /** @description A second person's ruling on a decision that needs one. */
         LineageApprovalRequest: {
-            /** @description Free text. */
+            /** @description Why, in words; a rejection needs it. */
             note?: string;
             /** @description The ruling. */
             verdict: components["schemas"]["LineageApprovalVerdict"];
@@ -153,8 +153,6 @@ export interface components {
             /** @description What was decided. */
             outcome: components["schemas"]["LineageDecisionOutcome"];
             reason_code?: null | components["schemas"]["LineageReasonCode"];
-            /** @description The decision this one replaces. */
-            supersedes_decision_id?: string | null;
         };
         /** @description The result of a decision call. */
         LineageDecisionResponse: {
@@ -318,6 +316,15 @@ export interface components {
         LineageStewardDecision: {
             /** @description `approved` or `rejected`, once a second person has ruled. */
             approval?: string | null;
+            /** @description Why the second person ruled so, in words. */
+            approval_note?: string | null;
+            /**
+             * Format: date-time
+             * @description When they ruled.
+             */
+            approved_at?: string | null;
+            /** @description The second person, by the number they sign in as. */
+            approved_by?: string | null;
             /** @description The linked candidate, for a link: an older PNU, or a new 법정동 code. */
             candidate_code?: string | null;
             /**
@@ -329,6 +336,8 @@ export interface components {
             decided_by: string;
             /** @description Decision id. */
             decision_id: string;
+            /** @description Whether this is the item's decision now: none after it is in effect, and its evidence has not changed. */
+            in_effect: boolean;
             /** @description Why, in words. */
             note: string;
             /** @description What was decided. */
@@ -336,8 +345,6 @@ export interface components {
             reason_code?: null | components["schemas"]["LineageReasonCode"];
             /** @description Whether a second person must approve before it takes effect. */
             requires_approval: boolean;
-            /** @description The decision this one replaces. */
-            supersedes_decision_id?: string | null;
         };
         /** @description An answer that is not the one asked for. */
         Problem: {

@@ -266,12 +266,6 @@ async fn decide_item(
     {
         return Err(bad_decision("고른 후보의 코드를 읽지 못했습니다."));
     }
-    let supersedes_decision_id = body
-        .supersedes_decision_id
-        .as_deref()
-        .map(Uuid::parse_str)
-        .transpose()
-        .map_err(|_| bad_decision("supersedes_decision_id 가 UUID 가 아닙니다."))?;
     let outcome = state
         .lineage_stewardship
         .decide(DecideCommand {
@@ -282,7 +276,6 @@ async fn decide_item(
                 reason_code: body.reason_code.map(domain_reason),
                 note: body.note,
                 evidence_etag: body.evidence_etag,
-                supersedes_decision_id,
             },
             decider: caller.staff_id.clone(),
             idempotency_key,
@@ -460,7 +453,10 @@ fn decision_view(record: DecisionRecord) -> LineageStewardDecision {
         decided_at: record.decided_at,
         requires_approval: record.requires_approval,
         approval: record.approval,
-        supersedes_decision_id: record.supersedes_decision_id.map(|id| id.to_string()),
+        approval_note: record.approval_note,
+        approved_by: record.approved_by,
+        approved_at: record.approved_at,
+        in_effect: record.in_effect,
     }
 }
 

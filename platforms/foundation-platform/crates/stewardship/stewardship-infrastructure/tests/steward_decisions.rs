@@ -67,7 +67,6 @@ fn decide(item_id: Uuid, etag: &str, decider: &str, key: &str, outcome: Outcome)
                 .then_some(ReasonCode::BuildingRegister),
             note: String::new(),
             evidence_etag: etag.to_owned(),
-            supersedes_decision_id: None,
         },
         decider: decider.to_owned(),
         idempotency_key: key.to_owned(),
@@ -233,6 +232,97 @@ async fn overturning_a_link_in_effect_waits_for_a_second_person() -> TestResult 
 
         let approved = store.approve(decision.decision_id, bob, true, String::new()).await?;
         assert_eq!(approved.approval.as_deref(), Some("approved"));
+        assert!(approved.in_effect);
+        assert_eq!((approved.approved_by.as_deref(), approved.approval_note.as_deref()), (Some(bob), Some("")));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_newest_decision_in_effect_is_the_items_and_the_others_let_go() -> TestResult {
+    run_in_production_database("steward_correction", |admin| async move {
+        let pool = login(&admin, "foundation_staff").await?;
+        let store = PgLineageStewardshipStore::new(pool.clone());
+        let (a, etag_a) = item(&admin, NEW_A, ReviewStatus::Sample, true).await?;
+        let (b, etag_b) = item(&admin, NEW_B, ReviewStatus::NeedsReview, false).await?;
+        let (alice, bob) = ("1", "2");
+        sqlx::query(
+            "UPDATE staff.lineage_review_item SET from_snapshot_id = 's1', to_snapshot_id = 's2'",
+        )
+        .execute(&admin)
+        .await?;
+        let in_effect = async || -> Result<Vec<Outcome>, StewardshipError> {
+            let foldable = store.foldable_decisions().await?;
+            Ok(foldable
+                .iter()
+                .filter(|one| one.subject_code == NEW_A)
+                .map(|one| one.outcome)
+                .collect())
+        };
+        let correct = |key: &str, at| DecideCommand {
+            now: at,
+            ..decide(a, &etag_a, alice, key, Outcome::NotALink)
+        };
+
+        store
+            .decide(decide(a, &etag_a, alice, "link-a-to-old-01", Outcome::Link))
+            .await?;
+        // One that waits for a second person, or was rejected, takes nothing back.
+        for (key, minutes) in [("correct-a-000001", 1), ("correct-a-000002", 2)] {
+            let DecideOutcome::Recorded(correction) = store
+                .decide(correct(key, now() + chrono::Duration::minutes(minutes)))
+                .await?
+            else {
+                return Err("expected a recorded decision".into());
+            };
+            assert!(correction.requires_approval && !correction.in_effect);
+            assert_eq!(in_effect().await?, [Outcome::Link]);
+            let taken = store
+                .decide(decide(b, &etag_b, alice, "link-b-too-early", Outcome::Link))
+                .await;
+            assert!(
+                matches!(taken, Err(StewardshipError::PredecessorTaken { .. })),
+                "{taken:?}"
+            );
+            if minutes == 1 {
+                let unsaid = store
+                    .approve(correction.decision_id, bob, false, String::new())
+                    .await;
+                assert!(
+                    matches!(unsaid, Err(StewardshipError::InvalidInput(_))),
+                    "{unsaid:?}"
+                );
+                let ruled = store
+                    .approve(
+                        correction.decision_id,
+                        bob,
+                        false,
+                        "같은 땅입니다".to_owned(),
+                    )
+                    .await?;
+                assert_eq!(ruled.approval_note.as_deref(), Some("같은 땅입니다"));
+                assert_eq!(in_effect().await?, [Outcome::Link]);
+            } else {
+                store
+                    .approve(correction.decision_id, bob, true, String::new())
+                    .await?;
+            }
+        }
+        assert_eq!(in_effect().await?, [Outcome::NotALink]);
+        let decisions = store.get_item(a, now()).await?.decisions;
+        assert_eq!(
+            decisions
+                .iter()
+                .map(|one| one.in_effect)
+                .collect::<Vec<_>>(),
+            [true, false, false]
+        );
+        // The older parcel is free again, so the parcel it belongs to can have it.
+        store
+            .decide(decide(b, &etag_b, alice, "link-b-to-old-01", Outcome::Link))
+            .await?;
         Ok(())
     })
     .await
@@ -452,7 +542,6 @@ fn pair(
             reason_code: None,
             note: String::new(),
             evidence_etag: item.evidence_etag(),
-            supersedes_decision_id: None,
         },
         decider: decider.to_owned(),
         idempotency_key: key.to_owned(),
