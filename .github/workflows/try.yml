@@ -1,0 +1,20 @@
+# Whether the site answers a browser on GitHub's machine. This branch is not landed.
+name: try
+on:
+  push:
+    branches: [w/t12-try-outside]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: |
+          export WEB_HOST="$(jq -er '.applications[0].login_base_uri | ltrimstr("https://")' platforms/identity-platform/config/member-applications.v1.json)"
+          cd e2e
+          npx --yes pnpm@12.21.0 install --frozen-lockfile
+          timeout 300 node look.mjs
