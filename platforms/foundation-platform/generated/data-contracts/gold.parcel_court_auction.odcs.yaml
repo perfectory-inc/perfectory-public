@@ -131,7 +131,6 @@ customProperties:
       - "silver.court_auction_sale_notice"
       - "silver.court_auction_sale_notice_item"
       - "silver.court_auction_sale_result"
-      - "silver.court_auction_sale_specification_fetch_attempt"
       - "silver.court_auction_survey"
       - "silver.court_auction_survey_property"
       - "silver.court_auction_survey_tenant"
