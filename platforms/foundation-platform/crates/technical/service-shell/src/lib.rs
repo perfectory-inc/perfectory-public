@@ -40,8 +40,8 @@ pub mod role_token;
 pub mod run;
 
 pub use access::{
-    Caller, Door, GuestOrMember, Identities, Member, MemberEvenSuspended, Members, Public, Service,
-    Services, SignedIn, Staff, Standing, Tokens,
+    Caller, Door, GuestOrMember, Identities, Joined, Member, MemberEvenSuspended, Members, Public,
+    Service, Services, SignedIn, Staff, Standing, Tokens,
 };
 pub use api::{Api, At, Behind};
 pub use outward::outward;

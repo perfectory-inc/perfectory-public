@@ -12,7 +12,7 @@ use anyhow::{anyhow, Context as _};
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, MemberEvenSuspended, Path, Problem, Staff, Violation};
+use service_shell::{Caller, Joined, Json, Path, Problem, Staff, Violation};
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
@@ -667,6 +667,29 @@ pub async fn action_terms(State(state): State<AppState>, Path(action): Path<Stri
     before_action(&state, terms)
 }
 
+/// Whether `member_id` (with none, anyone) has some of the terms `action` asks left to consent to; none while those are
+/// not published.
+pub(crate) async fn unconsented(
+    state: &AppState,
+    reads: &mut sqlx::PgConnection,
+    action: &str,
+    member_id: Option<Uuid>,
+) -> Answer<Option<bool>> {
+    let terms = state
+        .queries
+        .action_terms(reads, action, member_id)
+        .await?
+        .ok_or_else(|| anyhow!("x-member.consents has no {action}"))?;
+    if terms["published"] != true {
+        return Ok(None);
+    }
+    Ok(Some(
+        terms["required"]
+            .as_array()
+            .is_none_or(|required| !required.is_empty()),
+    ))
+}
+
 /// 한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 403(code `consent_required`)으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다.
 #[utoipa::path(
     get,
@@ -680,7 +703,7 @@ pub async fn action_terms(State(state): State<AppState>, Path(action): Path<Stri
 )]
 pub async fn my_action_terms(
     State(state): State<AppState>,
-    caller: Caller<MemberEvenSuspended>,
+    caller: Caller<Joined>,
     Path(action): Path<String>,
 ) -> Answer {
     let terms = state
@@ -699,10 +722,7 @@ pub async fn my_action_terms(
         (status = 200, description = "지금의 동의.", body = [contract::Consent]),
     )
 )]
-pub async fn consents(
-    State(state): State<AppState>,
-    caller: Caller<MemberEvenSuspended>,
-) -> Answer {
+pub async fn consents(State(state): State<AppState>, caller: Caller<Joined>) -> Answer {
     let consents = state
         .queries
         .consents(&state.pool, caller.member_id)
@@ -724,7 +744,7 @@ pub async fn consents(
 )]
 pub async fn consent(
     State(state): State<AppState>,
-    caller: Caller<MemberEvenSuspended>,
+    caller: Caller<Joined>,
     Json(new): Json<NewConsent>,
 ) -> Answer<(StatusCode, Json<Value>)> {
     match state

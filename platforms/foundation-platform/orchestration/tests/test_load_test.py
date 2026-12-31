@@ -187,6 +187,22 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertIn("GONGZZANG_LOAD", SCRIPTS["services.js"])
         self.assertIn(gongzzang["service"], LOAD["watch"]["services"])
 
+    def test_a_deploy_s_last_look_asks_both_services_as_a_member_who_has_not_verified_who_they_are(self):
+        flow = LOAD["flows"][LOAD["scenarios"]["gongzzang_smoke"]["flow"]]
+        self.assertTrue(PLATFORM_CONTRACT["identity"]["synthetic_members"][flow["members_of"]])
+        # The start, the authorize, the form, the callback and the standing twice, the doors, and a sign-out.
+        self.assertEqual(flow["setup_requests"], 2 * 5 + len(flow["doors"]) + LOAD["flows"]["gongzzang_member"]["setup_sign_out_requests"])
+        said = []
+        for name in ("member", "listing"):
+            paths = json.loads((PLATFORM / "generated" / "openapi" / f"{name}.v1.json").read_text(encoding="utf-8"))["paths"]
+            asked = [door for door in flow["doors"] for path, ways in paths.items()
+                     if "get" in ways and re.fullmatch(re.sub(r"\{\w+\}", "[^/]+", path), door.removeprefix("/api/platform"))]
+            self.assertEqual(len(asked), 1, name)
+            said += asked
+        self.assertEqual(sorted(said), sorted(flow["doors"]))
+        door = (PLATFORM / "crates" / "technical" / "service-shell" / "src" / "access.rs").read_text(encoding="utf-8")
+        self.assertIn(f'"{flow["refusal"]}"', door)
+
     def test_the_screens_flow_holds_no_more_streams_a_member_than_the_service_opens_for_one_and_stands_under_the_site_s_limits(self):
         flow, signed_in = LOAD["flows"]["gongzzang_stream"], LOAD["flows"]["gongzzang_member"]
         made = PLATFORM_CONTRACT["identity"]["synthetic_members"]["load"]["count"]
