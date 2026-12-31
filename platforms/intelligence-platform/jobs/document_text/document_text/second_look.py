@@ -12,7 +12,7 @@ import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from .person import in_a_register, is_a_place, lives_at, may_have_an_address, may_be_called
+from .person import ALMOST_A_NAME, in_a_register, is_a_company, is_a_place, lists_homes_of_the_half_named, lives_at, lives_beside_land, may_have_an_address, may_be_called
 
 # The image's own copy (`Dockerfile`): the model, in whole numbers, and its table of words.
 MODEL = Path("/opt/intelligence/models/korean-pii-e5")
@@ -42,6 +42,9 @@ _LET_FOR = re.compile(r"월\s*임대료|임대료\s*(?:\((?:원|월)|(?:금|월|
 # A table of tenants that goes on from the page before has no word for it: a unit, a name, a deposit and a smaller rent.
 _SUM = re.compile(r"(?<![\d,])\d{1,3}(?:,\d{3})*,000(?![\d,])")
 _UNIT = re.compile(r"\d\s*[호층]|\d[ \t]|[가-하A-Z]동|층|옥탑|지하|전부|일부")
+# A table of rents that has a column for who pays them: each of its rows is someone's, whom the model may not know for a name.
+_WHO_PAYS = re.compile("임차인|임차자|점유자|세입자|입주자|성명")
+_WORDS_OF_A_ROW = re.compile(r"제?\s*\d+\s*[호층동]|(?<![가-힣])[가-하]동|지층|옥탑|전부|일부|공실|미상|없음|[합소]?계(?![가-힣])|[^가-힣A-Za-z\s]")
 _RENTS_IN_A_NOTICE = re.compile(f"(?:임대|임차|전세)[가-힣]{{0,6}}보증금|차임(?!금)|{_LEASED}")
 _FAMILY = re.compile("배우자|(?<!다)세대주(?!택)|동거인|상속인|자녀|부친|모친|장남(?![동서]?측|[동서])|장녀|차남|차녀|(?<![받모돌담])아들|남편|아내|가족관계")
 # "김철수의 처 이영희": what the one is to the other stands between two names.
@@ -52,12 +55,15 @@ _LIVES = re.compile("전입(?!니|시)|(?<!주)거주(?!환경|된|여건|지역
 
 def tells_of_a_life(text: str, is_told_everyone: bool = False) -> bool:
     """Whether a page names a person and what they pay for the place, their home or their family."""
-    if in_a_register(text):
+    # What stands beside a tenant's name in a sale's papers is the sold place's own address.
+    if in_a_register(text) or _is_let_to_one_unknown(text) or is_told_everyone and lists_homes_of_the_half_named(text):
         return True
     said = re.sub(r"[^가-힣]", "", text)
     rents = _RENTS_IN_A_NOTICE if is_told_everyone else _RENTS
     is_of_a_life = any(words.search(said) for words in (rents, _FAMILY, _LIVES)) or any(words.search(text) for words in (_LET_FOR, _OF_ANOTHER))
     pays = [] if is_told_everyone else [re.sub(r"\s", "", line) for line in text.splitlines() if _is_a_tenants_row(line)]
+    if is_of_a_life and ALMOST_A_NAME.search(text):
+        return True
     if not is_of_a_life and not pays and not may_have_an_address(text):
         return False
     people = {
@@ -65,12 +71,26 @@ def tells_of_a_life(text: str, is_told_everyone: bool = False) -> bool:
         for name in names(text)
         if not _NO_PERSON.search(name) and not (is_told_everyone and (_heads_a_company(name, text) or _is_in_charge(name, text)))
     }
-    return bool(people) and (is_of_a_life or any(name in line for name in people for line in pays) or lives_at(people, text))
+    return bool(people) and (is_of_a_life or any(name in line for name in people for line in pays) or lives_at(people, text) or is_told_everyone and lives_beside_land(people, text))
 
 
 def _is_a_tenants_row(line: str) -> bool:
     sums = _SUM.findall(line)
     return len(sums) > 1 and len(sums[0]) > len(sums[1]) and _UNIT.search(line[: line.index(sums[0])]) is not None
+
+
+def _is_let_to_one_unknown(text: str) -> bool:
+    """Whether a row of a table of tenants says someone who is not a company in so many words."""
+    is_of_tenants, before = False, ""
+    for line in text.splitlines():
+        said = re.sub(r"\s", "", line)
+        if not _SUM.search(line):
+            # The head of a table may be of two lines.
+            is_of_tenants = is_of_tenants or all(words.search(before + said) for words in (_WHO_PAYS, _RENTS)) and "니다" not in said
+            before = said
+        elif is_of_tenants and re.search(r"[가-힣A-Za-z]{2}", _WORDS_OF_A_ROW.sub(" ", line)) and not is_a_company(said):
+            return True
+    return False
 
 
 def _is_in_charge(name: str, text: str) -> bool:
