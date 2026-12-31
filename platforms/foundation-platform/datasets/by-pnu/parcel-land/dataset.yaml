@@ -15,7 +15,7 @@ reads:
     lookup: {key: zone_code, sql: zone_anchors.sql}
   legal_dongs:
     table: silver.legal_dong_code
-    columns: [region_cd, full_name, lowest_name, status]
+    columns: [region_cd, full_name, lowest_name]
     # 필지의 지금 공식 번호가 가리키는 법정동. 이름이나 번호가 바뀌면 그 동의 필지만 다시 짓는다.
     lookup: {key: legal_dong_code, sql: legal_dongs.sql}
   # 필지마다 해마다 한 줄, 7월 1일에 다시 매긴 해는 두 줄. 지난 해의 값은 그 해의 번호로 적혀 있어 번호도 읽는다.

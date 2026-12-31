@@ -51,8 +51,8 @@ const TAKEN_NAMES: [&str; 6] = ["source", "document", "places", "built", "target
 /// What `parcels` gives beside a place and its number when a lookup is keyed by it: the 법정동 of that number.
 const LEGAL_DONG_KEY: &str = "legal_dong_code";
 
-/// The acceptance gate of the served parcels a build leaves without a current 법정동 name: a code change the registry
-/// does not carry yet, said where the document is built and not by a person whose screen showed a raw code.
+/// The acceptance gate of the served parcels a build leaves without a 법정동 name: a code the code table does not hold,
+/// said where the document is built and not by a person whose screen showed a raw code.
 const CURRENT_NAME_GATE: &str = "served_parcel_current_name";
 
 /// The places a build was asked for a document of ([`Definition::documents_of`]), part by part: of a partial run, those of
@@ -1088,7 +1088,7 @@ impl KindVersionsStage for DatasetStage {
     }
 }
 
-/// Reports per 시도 how many served parcels the build leaves without a current 법정동 name
+/// Reports per 시도 how many served parcels the build leaves without a 법정동 name
 /// ([`CURRENT_NAME_GATE`]).
 ///
 /// It counts every served parcel of the 시도, not only those a partial run builds again; the documents
