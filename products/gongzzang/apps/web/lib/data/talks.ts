@@ -52,6 +52,7 @@ import { whenLoggedOut } from "@/lib/auth/log-out";
 import { env } from "@/lib/public-env";
 import { KEPT_MS } from "@/lib/query";
 import { uploadPhoto } from "./talk-photos";
+import { TALKS_KEY } from "./talks-key";
 
 /** 목록을 다시 묻는 간격. 가려진 창에서는 묻지 않아요. */
 const TALKS_MS = 30_000;
@@ -64,7 +65,6 @@ type Heard = {
 };
 export const TalksHeard = createContext<Heard>({ heard: false, typed: new Map() });
 
-export const TALKS_KEY = ["talks"] as const;
 const at = (conversation_id: string) => ({ path: { conversation_id } });
 
 type Talks = InfiniteData<{

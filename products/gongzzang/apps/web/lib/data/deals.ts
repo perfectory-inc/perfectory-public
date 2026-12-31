@@ -28,7 +28,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { TALKS_KEY } from "./talks";
+import { TALKS_KEY } from "./talks-key";
 
 const DEALS_KEY = ["deals"] as const;
 const dealKey = (id: string) => ["deal", id] as const;

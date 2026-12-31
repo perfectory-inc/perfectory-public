@@ -30,7 +30,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { businessChanged, formatBusinessNo, organizationName } from "@/lib/data/business";
-import { TALKS_KEY } from "@/lib/data/talks";
+import { TALKS_KEY } from "@/lib/data/talks-key";
 import { wordOf } from "@/lib/i18n/word-of";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
