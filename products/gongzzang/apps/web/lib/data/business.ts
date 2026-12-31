@@ -208,9 +208,6 @@ export function inviteLink(origin: string, code: string): string {
   return `${origin}${ROUTES.invite(code)}`;
 }
 
-/** 올릴 수 있는 서류 파일: 사진(JPEG·PNG)이나 PDF. */
-export const DOCUMENT_ACCEPT = "image/jpeg,image/png,application/pdf";
-
 /** 위임장·인감증명서를 낼 때 회원이 확인하는 글(`organization.paper.statement`)의 판. */
 export const PAPER_STATEMENT: NonNullable<UploadDocumentData["query"]["statement"]> = "2026-12-24";
 

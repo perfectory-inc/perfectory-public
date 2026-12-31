@@ -6,8 +6,8 @@ import { openPaper, usePhotoAccept } from "@perfectory/ui/photo";
 import { useTranslations } from "next-intl";
 import { useRef, useState } from "react";
 import { PaperRefused } from "@/lib/api/refusal";
-import { DOCUMENT_ACCEPT } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
+import { useMembership } from "../frame/member";
 
 /** 서류 하나를 고르는 칸. 고른 자리에서 열어 보고, 열리지 않으면 바로 말해요. 올린 뒤 서비스가 거절해도 여기서 말해요. 올리는 일은 받는 쪽이 해요. */
 export function PaperUpload({
@@ -26,7 +26,8 @@ export function PaperUpload({
 }): React.ReactElement {
   const t = useTranslations("organization.refused");
   const refusal = useRefusal();
-  const accept = usePhotoAccept(DOCUMENT_ACCEPT);
+  const types = useMembership()?.claim_papers.media_types.join(",");
+  const accept = usePhotoAccept(types ?? "");
   const [state, setState] = useState<"opening" | "wrong">();
   const last = useRef<File>(undefined);
   const open = async (picked: File) => {
@@ -44,7 +45,7 @@ export function PaperUpload({
     <FileUpload
       {...field}
       done={done}
-      accept={accept.split(",")}
+      {...(types && { accept: accept.split(",") })}
       loading={state === "opening"}
       wrong={wrong ? refusal(refused && error, t("unreadable")) : undefined}
       onPick={(picked) => void open(picked)}

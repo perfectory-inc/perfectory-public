@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BusinessPage from "@/app/(authenticated)/me/business/page";
+import type { Membership } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
 import { Verify } from "@/screens/business/verify";
 import { answerPlatform, notPhoto, openPhotos, press, refusal, show, words } from "../../show";
@@ -61,6 +62,20 @@ const member = (kind: "brokerage" | "business") => ({
 });
 
 let memberships: unknown[] = [];
+/** 서버가 말하는 서류의 조건. 지금의 값과 일부러 달라요. */
+const ASKED = {
+  max_bytes: 7 * 1024 ** 2,
+  media_types: ["image/png"],
+  by_claimant: [
+    {
+      claimant: "business_agent",
+      papers: [
+        { kind: "power_of_attorney", required: true, issued_within_months: null },
+        { kind: "seal_certificate", required: true, issued_within_months: 5 },
+      ],
+    },
+  ],
+} as unknown as Membership["claim_papers"];
 let claims: unknown[] = [];
 let answer: (body: unknown) => Response = () => Response.json(claimed("checking"));
 let uploads = 0;
@@ -419,6 +434,22 @@ it("이 화면이 아직 모르는 답이 와도 할 일이 있어요", async ()
 
 it("맞지 않았던 서류는 그 자리에서 그것만 다시 보내요", async () => {
   const claim_id = "c";
+it("파일의 크기와 형식, 몇 달 안에 뗀 것인지는 서버가 준 대로 말해요", async () => {
+  const member = { claim_papers: ASKED };
+  show(<Verify more={false} />, { member });
+  await pick(T.which.business);
+  press(T.which.next);
+  expect(await screen.findByText("사진이나 PDF, 7MB까지")).toBeTruthy();
+  expect(document.querySelector('input[type="file"]')?.getAttribute("accept")).toMatch(
+    /^image\/png/,
+  );
+  cleanup();
+  claims = [claimed("refused", "replace_seal_certificate")];
+  show(<Verify more={false} />, { member });
+  expect(await screen.findByText("5개월 안에 뗀 대표의 인감증명서가 필요해요.")).toBeTruthy();
+  expect(screen.getByText("5개월 안에 뗀 것")).toBeTruthy();
+});
+
   claims = [claimed("refused", "replace_seal_certificate", { claim_id })];
   show(<Verify more={false} />);
   expect(await screen.findByText(T.answer.replace_seal_certificate.title)).toBeTruthy();

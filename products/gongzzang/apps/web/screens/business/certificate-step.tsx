@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
 import { isBeingRead, paperOptions, uploadPaper } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
+import { useMembership } from "../frame/member";
 import { Inquiry } from "../inquiry";
 import { CertificatePaper } from "./certificate-paper";
 import { PaperUpload } from "./paper-upload";
@@ -70,6 +71,7 @@ export function CertificateStep({
 }): React.ReactElement {
   const t = useTranslations("business.certificate");
   const refusal = useRefusal();
+  const most = useMembership()?.claim_papers.max_bytes;
   useEffect(() => {
     if (reading && id !== taken) onRead(reading);
   }, [reading, id, taken, onRead]);
@@ -78,7 +80,7 @@ export function CertificateStep({
     <PaperUpload
       icon="camera"
       label={label}
-      help={t("help")}
+      help={t("help", { size: most ? most / 1024 ** 2 : "none" })}
       {...(taken && { done: t("uploaded") })}
       onPick={upload}
     />
