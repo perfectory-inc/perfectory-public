@@ -11,6 +11,8 @@ target
 **/__pycache__
 **/.pytest_cache
 **/tests
+# What the service says of itself to the stacks: their plans read it, no image does.
+**/service.json
 **/*.pyc
 **/*.pyo
 **/*.pyd

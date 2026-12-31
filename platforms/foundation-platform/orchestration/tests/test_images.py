@@ -94,6 +94,17 @@ class ATagIsWhatTheImageIsMadeOf(unittest.TestCase):
                 self.assertEqual(self.after() != before, moves)
                 (self.root / name).write_text(kept, encoding="utf-8")
 
+    def test_what_a_service_says_of_itself_moves_the_stack_that_reads_it_and_no_image(self) -> None:
+        for context in ("platforms/foundation-platform/.dockerignore", "products/gongzzang/apps/web/Dockerfile.dockerignore"):
+            self.assertIn("**/service.json", (aws_stack.ROOT / context).read_text(encoding="utf-8").splitlines())
+        (self.root / "base/.dockerignore").write_text("**/service.json\n", encoding="utf-8")
+        said = self.root / "base/src/service.json"
+        said.write_text('{"calls": []}', encoding="utf-8")
+        image, stack = self.committed(), inputs.files_digest({"base/src/service.json"})
+        said.write_text('{"calls": ["another"]}', encoding="utf-8")
+        self.assertEqual(self.after(), image)
+        self.assertNotEqual(inputs.files_digest({"base/src/service.json"}), stack)
+
 
 class EveryImageIsBuiltAndChecked(unittest.TestCase):
     def test_every_dockerignore_says_what_the_name_reads(self) -> None:
