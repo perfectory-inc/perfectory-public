@@ -100,7 +100,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 53] = [
+static FOLDERS: [Folder; 61] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -410,6 +410,54 @@ static FOLDERS: [Folder; 53] = [
         ],
     ),
     Folder::new(
+        "parcel/building_sites",
+        include_str!("../../../../datasets/parcel/building_sites/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/building_sites/document.sql"),
+            ),
+            (
+                "sites.sql",
+                include_str!("../../../../datasets/parcel/building_sites/sites.sql"),
+            ),
+            (
+                "datasets/functions/if_disagrees.sql",
+                include_str!("../../../../datasets/functions/if_disagrees.sql"),
+            ),
+            (
+                "datasets/functions/if_unread.sql",
+                include_str!("../../../../datasets/functions/if_unread.sql"),
+            ),
+            (
+                "datasets/functions/number_of.sql",
+                include_str!("../../../../datasets/functions/number_of.sql"),
+            ),
+            (
+                "datasets/functions/one_value.sql",
+                include_str!("../../../../datasets/functions/one_value.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/characteristics",
+        include_str!("../../../../datasets/parcel/characteristics/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/characteristics/document.sql"),
+            ),
+            (
+                "datasets/functions/if_disagrees.sql",
+                include_str!("../../../../datasets/functions/if_disagrees.sql"),
+            ),
+            (
+                "datasets/functions/one_value.sql",
+                include_str!("../../../../datasets/functions/one_value.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
         "parcel/court_auction",
         include_str!("../../../../datasets/parcel/court_auction/dataset.yaml"),
         &[
@@ -514,6 +562,108 @@ static FOLDERS: [Folder; 53] = [
         ],
     ),
     Folder::new(
+        "parcel/land_register",
+        include_str!("../../../../datasets/parcel/land_register/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/land_register/document.sql"),
+            ),
+            (
+                "datasets/functions/if_disagrees.sql",
+                include_str!("../../../../datasets/functions/if_disagrees.sql"),
+            ),
+            (
+                "datasets/functions/one_value.sql",
+                include_str!("../../../../datasets/functions/one_value.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/land_rights",
+        include_str!("../../../../datasets/parcel/land_rights/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/land_rights/document.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/land_use_plan",
+        include_str!("../../../../datasets/parcel/land_use_plan/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/land_use_plan/document.sql"),
+            ),
+            (
+                "zone_anchors.sql",
+                include_str!("../../../../datasets/parcel/land_use_plan/zone_anchors.sql"),
+            ),
+            (
+                "datasets/functions/if_disagrees.sql",
+                include_str!("../../../../datasets/functions/if_disagrees.sql"),
+            ),
+            (
+                "datasets/functions/if_unread.sql",
+                include_str!("../../../../datasets/functions/if_unread.sql"),
+            ),
+            (
+                "datasets/functions/one_value.sql",
+                include_str!("../../../../datasets/functions/one_value.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/movements",
+        include_str!("../../../../datasets/parcel/movements/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/movements/document.sql"),
+            ),
+            (
+                "datasets/functions/day_of.sql",
+                include_str!("../../../../datasets/functions/day_of.sql"),
+            ),
+            (
+                "datasets/functions/if_unread.sql",
+                include_str!("../../../../datasets/functions/if_unread.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/official_price",
+        include_str!("../../../../datasets/parcel/official_price/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/official_price/document.sql"),
+            ),
+            (
+                "datasets/functions/day_of.sql",
+                include_str!("../../../../datasets/functions/day_of.sql"),
+            ),
+            (
+                "datasets/functions/if_disagrees.sql",
+                include_str!("../../../../datasets/functions/if_disagrees.sql"),
+            ),
+            (
+                "datasets/functions/if_unread.sql",
+                include_str!("../../../../datasets/functions/if_unread.sql"),
+            ),
+            (
+                "datasets/functions/number_of.sql",
+                include_str!("../../../../datasets/functions/number_of.sql"),
+            ),
+            (
+                "datasets/functions/one_value.sql",
+                include_str!("../../../../datasets/functions/one_value.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
         "parcel/ownership",
         include_str!("../../../../datasets/parcel/ownership/dataset.yaml"),
         &[
@@ -552,6 +702,10 @@ static FOLDERS: [Folder; 53] = [
                 include_str!("../../../../datasets/functions/html_plain.sql"),
             ),
             (
+                "datasets/functions/if_disagrees.sql",
+                include_str!("../../../../datasets/functions/if_disagrees.sql"),
+            ),
+            (
                 "datasets/functions/not_served.sql",
                 include_str!("../../../../datasets/functions/not_served.sql"),
             ),
@@ -562,6 +716,10 @@ static FOLDERS: [Folder; 53] = [
             (
                 "datasets/functions/onbid_paper_kind.sql",
                 include_str!("../../../../datasets/functions/onbid_paper_kind.sql"),
+            ),
+            (
+                "datasets/functions/one_value.sql",
+                include_str!("../../../../datasets/functions/one_value.sql"),
             ),
             (
                 "datasets/functions/person_name.sql",
@@ -600,6 +758,20 @@ static FOLDERS: [Folder; 53] = [
             (
                 "datasets/functions/number_of.sql",
                 include_str!("../../../../datasets/functions/number_of.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "parcel/road_addresses",
+        include_str!("../../../../datasets/parcel/road_addresses/dataset.yaml"),
+        &[
+            (
+                "addresses.sql",
+                include_str!("../../../../datasets/parcel/road_addresses/addresses.sql"),
+            ),
+            (
+                "document.sql",
+                include_str!("../../../../datasets/parcel/road_addresses/document.sql"),
             ),
         ],
     ),

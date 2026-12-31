@@ -1,0 +1,6 @@
+land_use_situation,terrain_height,terrain_shape,road_contact,pnu,row_state
+상업용,평지,정방형,중로한면,9999910100100010000,active
+상업용,평지,가장형,중로한면,9999910100100020000,active
+상업용,평지,부정형,중로한면,9999910100100020000,active
+상업용,급경사,정방형,중로한면,9999910100100030000,active
+전,평지,정방형,중로한면,9999910200100010000,active

@@ -1,0 +1,3 @@
+{"place_id":"one","value":{"price_per_m2":100,"total_krw":null,"base_year":2097,"base_month":1,"announced_date":"2097-05-31","history":[{"base_year":2097,"price_per_m2":100}]},"other_source":false}
+{"place_id":"two","value":{"price_per_m2":300,"total_krw":null,"base_year":2099,"base_month":1,"announced_date":"2099-05-30","history":[{"base_year":2099,"price_per_m2":300}]},"other_source":false}
+{"place_id":"renumbered","value":{"price_per_m2":80,"total_krw":null,"base_year":2098,"base_month":7,"announced_date":null,"history":[{"base_year":2098,"price_per_m2":80},{"base_year":2097,"price_per_m2":70}]},"other_source":false}

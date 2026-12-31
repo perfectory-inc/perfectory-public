@@ -1,0 +1,4 @@
+{"place_id":"one","value":{"land_category":"대","area_m2":100.5},"other_source":false}
+{"place_id":"two","value":{"land_category":"답","area_m2":200.25},"other_source":true}
+{"place_id":"three","value":{"land_category":null,"area_m2":10.0},"other_source":false}
+{"place_id":"renumbered","value":{"land_category":"임야","area_m2":60.0},"other_source":false}
