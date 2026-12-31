@@ -34,8 +34,6 @@ ERASE_GRANTS = {
     "GRANT SELECT, DELETE ON TABLE member.consent TO foundation_member_erase",
     "GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundation_member_erase",
     *AUDIT_GRANTS,
-    "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
-    "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.membership_version, member.identity_verification, member.refused_attempt, "
     "member.claim, member.document, member.listing_document, "
@@ -100,8 +98,6 @@ IMPORT_GRANTS = {
     "GRANT USAGE ON SCHEMA listing TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION listing.old_listing_gets_its_owner(uuid, uuid, uuid, uuid) TO foundation_member_import",
     *AUDIT_GRANTS,
-    "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
-    "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_import",
 }
 RESTORE_CHECK_ROLE = "platform_admin"
 # The monthly restore check opens the canary member's contact in a restored copy as the master login: the canary's row

@@ -29,8 +29,6 @@ WITHOUT = {
     "foundation_broker_roster": LOADS,
     "foundation_migrator": MIGRATES,
     "gongzzang_migrator": MIGRATES,
-    "identity_migrator": MIGRATES,
-    "identity_provisioner": LOADS,
     "zitadel_config": "OpenTofu's state: it waits on the state's lock",
 }
 
