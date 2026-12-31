@@ -323,16 +323,14 @@ async fn steps(
         let whole: BTreeSet<_> = asked.iter().map(|case| case.key.as_str()).collect();
         left.cases.retain(|case| !whole.contains(case.key.as_str()));
         let until = (Instant::now() + seconds(budgets.cases)).min(end);
-        let read = cases::read(documents, &asking, &asked, &left.cases, until).await?;
-        report.steps.insert("case_documents", json!(read));
-        for (document, lines) in documents.documents.iter().zip(&read.lines) {
-            outs.lands(&document.dataset_slug)?
-                .screen(&document.operation, lines)
-                .await?;
+        let mut into = Vec::new();
+        for document in &documents.documents {
+            let out = outs.lands(&document.dataset_slug)?;
+            into.push(out.parts(&document.operation)?);
         }
-        // What the cases just said decides what is asked of their properties.
-        let answers = read.lines.last().context("a case has no document")?;
-        let mut answers = answers.iter().map(|line| {
+        // What the cases say decides what is asked of their properties.
+        let seen = &mut outs.lands(case_detail)?.seen;
+        let mut said = |line: &str| {
             let line = serde_json::from_str(line)?;
             for property in told::properties_of(&line) {
                 offered.extend(specifications::offered(
@@ -340,11 +338,20 @@ async fn steps(
                     &property,
                 ));
             }
-            Ok(line)
-        });
-        let seen = &mut outs.lands(case_detail)?.seen;
-        seen.hear(&mut answers, told::cases, at)?;
-        let results = left.results(seen, at);
+            seen.hear(&mut std::iter::once(Ok(line)), told::cases, at)?;
+            Ok(())
+        };
+        let left_cases = &left.cases;
+        let read = cases::read(
+            documents, &asking, &asked, left_cases, &mut into, &mut said, until,
+        )
+        .await;
+        for (document, lines) in documents.documents.iter().zip(into) {
+            let out = outs.lands(&document.dataset_slug)?;
+            out.came(&lines.finish().await?);
+        }
+        report.steps.insert("case_documents", json!(read?));
+        let results = left.results(&outs.lands(case_detail)?.seen, at);
         report.steps.insert("results_waited_for", json!(results));
     }
 
@@ -364,7 +371,6 @@ async fn steps(
         let specs = &court.sale_specifications;
         let read = specifications::read(spec, specs, &asking, &wanted, out, end).await?;
         report.steps.insert("sale_specifications", json!(read));
-        out.screen(&specs.operation, &read.lines).await?;
         if read.refused {
             failed.push(left_over(
                 "sale_specifications",

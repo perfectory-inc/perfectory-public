@@ -14,6 +14,7 @@ use super::{
     due::Listed,
     text, PARTS,
 };
+use crate::bronze::LineWriter;
 
 /// A case's documents, in the order they are asked. The last is the 사건상세, so that its line says the others were asked.
 #[derive(Clone, Debug, Deserialize)]
@@ -88,7 +89,7 @@ impl CaseDocument {
     }
 }
 
-/// What a run read of the cases.
+/// What a run read of the cases; their lines went to Bronze as they came.
 #[derive(Debug, Default, Serialize)]
 pub struct Cases {
     /// How many were due.
@@ -98,21 +99,20 @@ pub struct Cases {
     asked: usize,
     requests: usize,
     failed: usize,
-    /// The lines of each document.
-    #[serde(skip)]
-    pub lines: Vec<Vec<String>>,
 }
 
-/// Asks every document of `asked`, then the 사건상세 of `left`, until `until`. A case the time cuts short keeps what it
-/// got and is due again.
+/// Asks every document of `asked`, then the 사건상세 of `left`, until `until`: each document's lines go to its writer of
+/// `into` as they come, a 사건상세 to `said` too. A case the time cuts short keeps what it got and is due again.
 ///
 /// # Errors
-/// `source.yaml` has no such pace group.
+/// `source.yaml` has no such pace group, or the store or the ledger refuses.
 pub async fn read(
     documents: &CaseDocuments,
     asking: &Asking<'_>,
     asked: &[Listed],
     left: &[Listed],
+    into: &mut [LineWriter<'_>],
+    said: &mut (dyn FnMut(&str) -> anyhow::Result<()> + Send),
     until: Instant,
 ) -> anyhow::Result<Cases> {
     let last = documents.documents.len().saturating_sub(1);
@@ -126,17 +126,21 @@ pub async fn read(
     let mut read = Cases {
         due: reads.len(),
         left: left.len(),
-        lines: vec![Vec::new(); documents.documents.len()],
         ..Cases::default()
     };
     let at_once = asking.at_once(&documents.case_detail()?.pace_group);
     let mut cases = stream::iter(reads).buffered(at_once);
     while let Some(case) = cases.next().await {
         let (answers, whole) = case?;
+        let mut lines = vec![Vec::new(); documents.documents.len()];
         for (document, answer) in answers {
             read.requests += 1;
             read.failed += usize::from(answer.read.is_err());
-            read.lines[document].push(answer.into_line());
+            lines[document].push(answer.into_line());
+        }
+        LineWriter::push_together(into, &lines).await?;
+        for line in &lines[last] {
+            said(line)?;
         }
         if !whole {
             break;

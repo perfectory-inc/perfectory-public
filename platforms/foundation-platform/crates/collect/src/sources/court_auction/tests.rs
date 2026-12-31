@@ -218,7 +218,7 @@ fn a_night_s_detail_objects_fit_one_silver_load() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_run_lands_every_screen_under_the_names_it_always_had() -> anyhow::Result<()> {
+async fn a_run_lands_every_screen() -> anyhow::Result<()> {
     let rig = Rig::new()?;
     let site = Screens::new(ordinary);
     let mut outs = rig.outs(&[]).await?;
@@ -227,11 +227,11 @@ async fn a_run_lands_every_screen_under_the_names_it_always_had() -> anyhow::Res
     assert_eq!(
         rig.landed()?,
         [
-            "case-appraisal",
-            "case-detail",
-            "case-filing",
-            "case-survey",
-            "case-survey-report",
+            "case-appraisal-part0001",
+            "case-detail-part0001",
+            "case-filing-part0001",
+            "case-survey-part0001",
+            "case-survey-report-part0001",
             "common-code",
             "dividend-notice",
             "item",
@@ -777,6 +777,7 @@ async fn a_viewer_that_refuses_ends_the_specifications_of_the_run() -> anyhow::R
     assert!(failed[0].1.is::<Stopped>());
     let asked = viewer.received_requests().await.unwrap_or_default().len();
     assert!((1..=4).contains(&asked), "{asked} of 51 versions");
-    assert!(rig.landed()?.contains(&"sale-specification".to_owned()));
+    let landed = rig.landed()?;
+    assert!(landed.contains(&"sale-specification-part0001".to_owned()));
     Ok(())
 }

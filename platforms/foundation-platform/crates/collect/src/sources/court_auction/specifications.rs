@@ -25,7 +25,7 @@ use super::{
     text, PARTS,
 };
 use crate::{
-    bronze::Bronze,
+    bronze::{Bronze, LineWriter},
     media_store::{spool_response, store_spooled_document, MediaStore, Stored},
     seen::Seen,
     sources::onbid,
@@ -175,11 +175,9 @@ fn says_gone(status: StatusCode) -> bool {
     matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE)
 }
 
-/// What a run read of the specifications.
+/// What a run read of the specifications; their lines went to Bronze as they came.
 #[derive(Debug, Default, Serialize)]
 pub struct Specifications {
-    #[serde(skip)]
-    pub lines: Vec<String>,
     owed: usize,
     asked: usize,
     stored: usize,
@@ -199,16 +197,16 @@ struct Viewing<'a> {
     refused: AtomicBool,
 }
 
-/// Asks `wanted` until `until`, or until the viewer refuses.
+/// Asks `wanted` until `until`, or until the viewer refuses, and lands the lines as they come.
 ///
 /// # Errors
-/// The store refuses.
+/// The store or the ledger refuses; what was read lands all the same.
 pub async fn read(
     spec: &Spec,
     specs: &SaleSpecifications,
     asking: &Asking<'_>,
     wanted: &[Offered],
-    out: &Bronze<'_>,
+    out: &mut Bronze<'_>,
     until: Instant,
 ) -> anyhow::Result<Specifications> {
     let viewing = Viewing {
@@ -222,12 +220,25 @@ pub async fn read(
         store: out.media.context("the documents have no store")?,
         refused: AtomicBool::new(false),
     };
+    let mut lines = out.parts(&specs.operation)?;
+    let read = into(&viewing, asking, wanted, &mut lines, until).await;
+    out.came(&lines.finish().await?);
+    read
+}
+
+async fn into(
+    viewing: &Viewing<'_>,
+    asking: &Asking<'_>,
+    wanted: &[Offered],
+    lines: &mut LineWriter<'_>,
+    until: Instant,
+) -> anyhow::Result<Specifications> {
     // Built here, run only as the stream polls them: a closure held by the stream is not general enough to be sent.
     let reads: Vec<_> = wanted
         .iter()
         .map(|spec| viewing.one(asking, spec, until))
         .collect();
-    let mut answers = stream::iter(reads).buffered(specs.at_once.max(1));
+    let mut answers = stream::iter(reads).buffered(viewing.specs.at_once.max(1));
     let mut read = Specifications {
         owed: wanted.len(),
         ..Specifications::default()
@@ -246,7 +257,7 @@ pub async fn read(
             Some(Stored::Deduplicated(_)) => read.deduplicated += 1,
             _ => {}
         }
-        read.lines.push(line);
+        lines.push_group(&[line]).await?;
     }
     drop(answers);
     read.refused = viewing.refused.load(Ordering::SeqCst);
