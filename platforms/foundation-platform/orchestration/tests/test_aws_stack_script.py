@@ -84,6 +84,24 @@ class APlanShowsNamesOnly(unittest.TestCase):
         self.assertNotIn("aws_sns_topic.alarms", summary)
         self.assertNotIn("data.aws_vpc.platform", summary)
 
+    def test_a_task_made_again_says_which_parts_of_its_containers_differ(self) -> None:
+        module = load()
+
+        def containers(**api):
+            return json.dumps([{"name": "api", **api}, {"name": "cloudflared", "image": "hunter2"}])
+
+        def told(before, after):
+            plan = {"resource_changes": [{"address": "aws_ecs_task_definition.it", "change": {
+                "actions": ["delete", "create"], "before": {"container_definitions": before}, "after": {"container_definitions": after},
+                "replace_paths": [["container_definitions"]]}}]}
+            return module.changes(plan)[0]["forces_replacement"]
+        one, two = {"name": "A", "value": "hunter2"}, {"name": "B", "value": "hunter2"}
+        held = containers(image="hunter2", environment=[one, two], mountPoints=[], cpu=0)
+        self.assertEqual(told(held, containers(image="hunter3", environment=[two, one])), ["container_definitions", "api.image"])
+        self.assertEqual(told(held, containers(image="hunter2", environment=[one, {**two, "value": "hunter3"}])),
+                         ["container_definitions", "api.environment.B"])
+        self.assertEqual(told(held, None), ["container_definitions"], "a definition known only at the apply")
+
     def test_an_empty_plan_says_so(self) -> None:
         module = load()
         self.assertEqual(module.render("ci", [], []), "#### `ci`: no changes\n")
@@ -1298,6 +1316,9 @@ class OnlyTheStacksAReleaseChanges(unittest.TestCase):
         self.assertNotIn("platforms/foundation-platform/infra/cdn", paths)
         self.assertLessEqual(set(self.contract["ci"]["stack_inputs"]["shared"]), paths)
         self.assertEqual(keys, set(), "it reads no key of the platform contract")
+        platform = self.module.stack_reads(self.contract, "platform", self.stacks["platform"])[0]
+        self.assertLessEqual({f"platforms/foundation-platform/infra/{ours}" for ours in ("service", "database-trust")}, platform,
+                             "a module of ours beside the stack counts whole")
         once = self.module.inputs_digest(self.contract, "shape-ledger", stack, {"a": 1, self.module.SOURCE_VARIABLE: "x"})
         self.assertEqual(once, self.module.inputs_digest(self.contract, "shape-ledger", stack, {"a": 1, self.module.SOURCE_VARIABLE: "y"}),
                          "the release's own commit is not an input")

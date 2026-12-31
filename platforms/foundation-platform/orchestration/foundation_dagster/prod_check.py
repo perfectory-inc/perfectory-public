@@ -1656,7 +1656,10 @@ def watch(spec, platform, started, context):
     context.sleep(spec["settle_seconds"])
     minutes = -(-(context.now() - started) // 60) + spec["before_minutes"]
     cluster = platform["ecs"]["cluster"]
-    targets = [({"ClusterName": cluster, "ServiceName": platform[name]["service"]["name"]}, metric)
+    # A service whose folder says what it is (infra/aws service/) has the folder's name.
+    named = {name: platform[name].get("service", {}).get("name", f"{platform['tags']['project']}-{name.replace('_', '-')}")
+             for name in spec["services"]}
+    targets = [({"ClusterName": cluster, "ServiceName": named[name]}, metric)
                for name in spec["services"] for metric in spec["service_metrics"]]
     targets += [({"DBInstanceIdentifier": platform["database"]["identifier"]}, metric) for metric in spec["database_metrics"]]
     rows = []

@@ -578,7 +578,7 @@
         "staff_foundation_api": { "per_task": 4, "tasks": 1 },
         "staff_identity_api": { "per_task": 4, "tasks": 1 },
         "staff_dawneer": { "per_task": 3, "tasks": 1 },
-        "listing_api": { "per_task": 2, "tasks": "listing_api.service.scaling.max_tasks" },
+        "listing_api": "services/foundation-listing-api/service.json",
         "member_api": { "per_task": 5, "tasks": 1 },
         "gongzzang_web": { "per_task": 2, "tasks": "gongzzang_app.service.scaling.max_tasks" },
         "one_off": { "per_task": 5, "tasks": 1 }
@@ -3831,28 +3831,6 @@
       "status": 200
     },
     "health_reason": "The one read the edge probe asks of the listing API on the API edge (config/public-services.v1.json, generated): a route of its OpenAPI document that needs no parameter, so a 200 says the edge, the tunnel and the service answer.",
-    "service": {
-      "name": "perfectory-platform-listing-api",
-      "size": {
-        "cpu": 256,
-        "memory": 512
-      },
-      "scaling": {
-        "min_tasks": 1,
-        "max_tasks": 3,
-        "cpu_target_percent": 60
-      },
-      "api_port": 8080,
-      "log_prefix": "listing-api"
-    },
-    "scaling_reason": "Scales out as Gongzzang and the data API do (coordinator 2026-12-22): its least stays the one task, so no cost moves, and up to 3 on CPU. Several tasks are safe: the store is its state (a write appends one past the newest version or answers 412, a report or decision is one locked transaction, a round of the background reads writes only what did not change meanwhile), the photo purge queue's consumers compete for its messages, the hourly photo reconcile only makes the markers what the store says, so a second one finds nothing to do, and a task keeps nothing of its own. Its pool is the task's (FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS, database.connection_budget.clients.listing_api) at the max_tasks. Before: Owner 2026-12-17 (coordinator: the listing server is on now, the platform account only): one always-on task of 0.25 vCPU and 0.5 GB, Fargate's least, about 8.3 USD a month (0.25 x 0.037248 + 0.5 x 0.004088 USD an hour, ARM in Seoul, 730 hours).",
-    "task": {
-      "family": "perfectory-platform-listing-api",
-      "execution_role": "perfectory-platform-listing-api-execution",
-      "role": "perfectory-platform-listing-api",
-      "security_group": "perfectory-platform-listing-api",
-      "log_group": "/perfectory-platform/listing-api"
-    },
     "photos": { "vend_alias": "listing_photos" },
     "photos_reason": "A member's listing photo upload (services/foundation-listing-api src/photo.rs): the task's role (task.role) may invoke only this alias of the R2 credential vendor (infra/aws collect.tf r2_vend), which mints an hour's read-write keys on the photo keys alone, the naming contract's listing_photo_upload, listing_photo and listing_photo_public prefixes; the service presigns each PUT and GET and copies each confirmed upload with them, puts and deletes the markers of shown photos, and asks again before they expire. No key is placed by hand. Cost: a vendor call an hour, inside Lambda's free tier, 0 USD a month.",
     "photo_purge": {
@@ -3870,7 +3848,7 @@
     "internal": {"name": "listing-api", "callers": ["gongzzang_app"]},
     "internal_reason": "As member_api.internal (infra/aws internal-apis.tf makes every rule from callers): Gongzzang's server asks for its members by the private name, so they do not share the public edge's allowance of one address, and the call does not leave the VPC. The browser's reads stay on the edge.",
     "hostname": "listing-api.perfectory.io",
-    "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api on api_port (the code location's image) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads and writes the listings in the store as database.foundation.listing_username, and learns of the places they stand on from the data API and the served documents. Nothing comes in to the task: the tunnel is its one way in."
+    "reason": "The domain-2 listing API (services/foundation-listing-api) is one always-on task of two containers: foundation-listing-api (the code location's image; its size, count, port, pool and whom it calls are its own service.json's) and cloudflared (the tunnel named tunnel, made by infra/identity-edge, its token in tunnel_secret), as the data API's (data_api). It reads and writes the listings in the store as database.foundation.listing_username, and learns of the places they stand on from the data API and the served documents. Nothing comes in to the task: the tunnel is its one way in."
   },
   "member_import": {
     "family": "perfectory-platform-member-import",

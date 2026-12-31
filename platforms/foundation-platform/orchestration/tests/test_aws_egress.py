@@ -113,10 +113,8 @@ class TheWayOutOverIpv6(unittest.TestCase):
         internet = {(group(rule), str(rule["from_port"])) for rule in rules.values() if rule.get("cidr_ipv4") == "0.0.0.0/0"}
         # Named in ipv6-rules.tf: SES's SMTP endpoint has no IPv6 address.
         internet -= {("identity_mail", "${local.contract.identity.smtp.port}")}
-        text = (STACK / "ipv6-rules.tf").read_text(encoding="utf-8")
-        https, tunnels = text.split("ipv6_https = {", 1)[1].split("ipv6_tunnels = ", 1)
-        named = {(name, "443") for name in re.findall(r"aws_security_group\.(\w+)\.id", https)}
-        named |= {(name, "${local.tunnel_edge_port}") for name in re.findall(r"aws_security_group\.(\w+)\.id", tunnels.split("resource ", 1)[0])}
+        named = {(name, port) for local, port in (("ipv6_https", "443"), ("ipv6_tunnels", "${local.tunnel_edge_port}"))
+                 for name in re.findall(r"aws_security_group\.(\w+)\.id", str(body(f"local.{local}")))}
         self.assertEqual(internet, named)
         catalog = aws_stack.stack(self.LAKEKEEPER)["resource"]["aws_vpc_security_group_egress_rule"]
         internet = {group(rule) for rule in catalog.values() if isinstance(rule.get("for_each"), (dict, str)) and "0.0.0.0/0" in str(rule["for_each"])}

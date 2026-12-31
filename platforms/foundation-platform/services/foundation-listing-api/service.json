@@ -1,0 +1,9 @@
+{
+  "command": ["/opt/foundation-platform/release/foundation-listing-api"],
+  "port": 8080,
+  "size": { "cpu": 256, "memory": 512 },
+  "scaling": { "min_tasks": 1, "max_tasks": 3, "cpu_target_percent": 60 },
+  "scaling_reason": "Several tasks are safe: the store is its state (a write appends one past the newest version or answers 412, a report or decision is one locked transaction), the photo purge queue's consumers compete for its messages, and a second hourly photo reconcile finds nothing to do.",
+  "calls": ["member-api", "data-api"],
+  "database": { "connections": 2 }
+}

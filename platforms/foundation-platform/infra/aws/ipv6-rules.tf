@@ -12,7 +12,7 @@ locals {
     data_api    = aws_security_group.data_api.id
     gongzzang   = aws_security_group.gongzzang.id
     identity    = aws_security_group.identity.id
-    listing_api = aws_security_group.listing_api.id
+    listing_api = module.listing_api.security_group
     member_api  = aws_security_group.member_api.id
   }, local.staff_cutover ? { staff = aws_security_group.staff.id } : {})
 }
