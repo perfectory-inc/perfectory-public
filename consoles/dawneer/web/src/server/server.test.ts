@@ -121,7 +121,7 @@ describe("signing in", () => {
     issuer.staffName = "한보기";
     const { me } = await signIn();
     expect(me).toMatchObject({ sub: PERSON, name: "한보기", email: "steward@example.test", roles: ["Admin"], gongzzang: "https://site.example.test" });
-    expect(Object.keys(me).sort()).toEqual(["csrf", "email", "ends_in_seconds", "gongzzang", "name", "roles", "sub"]);
+    expect(Object.keys(me).sort()).toEqual(["can", "csrf", "email", "ends_in_seconds", "gongzzang", "name", "roles", "sub"]);
     expect(me.ends_in_seconds).toBeGreaterThan(12 * 3600 - 10);
     expect(me.ends_in_seconds).toBeLessThanOrEqual(12 * 3600);
   });
@@ -240,7 +240,10 @@ describe("the relay", () => {
     issuer.roles = ["Operator"];
     await relay(LIST, { cookie });
     expect(services.asked[0]?.headers.authorization).toBe(`Bearer ${issuer.access}`);
-    expect((await (await whoami()).json()).roles).toEqual(["Operator"]);
+    const me = await (await whoami()).json();
+    expect(me.roles).toEqual(["Operator"]);
+    expect(me.can).toEqual(expect.arrayContaining(["staffListings", "staffSuspendMember", "staffMembersWaiting"]));
+    expect(me.can).not.toContain("listStaffAccounts");
     issuer.roles = [];
     expect((await relay(LIST, { cookie })).status).toBe(403);
     expect((await whoami()).status).toBe(200);
