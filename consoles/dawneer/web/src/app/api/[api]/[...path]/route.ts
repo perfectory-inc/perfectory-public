@@ -1,7 +1,7 @@
 import type { Opened } from "@perfectory/web-session";
 import { asked } from "@perfectory/web-session/again";
 import type { NextRequest } from "next/server";
-import { addressOf } from "../../../../server/relay";
+import { addressOf, OPEN } from "../../../../server/relay";
 import { ANSWERS_WITHIN_MS, asStaff } from "../../../../server/services";
 import { staff } from "../../../../server/staff";
 
@@ -61,7 +61,7 @@ async function relay(request: NextRequest, { params }: RouteContext<"/api/[api]/
   const stop = new AbortController();
   request.signal.addEventListener("abort", () => stop.abort());
   const ask = async (token: string) => {
-    const headers = asStaff(request, token);
+    const headers = api === OPEN ? new Headers() : asStaff(request, token);
     for (const name of PASSED_IN) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);

@@ -147,6 +147,53 @@
               "required": false
             }
           ]
+        },
+        {
+          "name": "dawneer",
+          "at": "consoles/dawneer/web/src/api/complexes.d.ts",
+          "reason": "the staff console's 산업단지 list, found, picked and sorted in the browser over this one document, and the lookup of the opened one's profile",
+          "reads": [
+            {
+              "path": "complexes",
+              "required": true
+            },
+            {
+              "path": "complexes[].complex_id",
+              "required": true
+            },
+            {
+              "path": "complexes[].official_complex_code",
+              "required": true
+            },
+            {
+              "path": "complexes[].name",
+              "required": true
+            },
+            {
+              "path": "complexes[].kind",
+              "required": true
+            },
+            {
+              "path": "complexes[].profile_object_key",
+              "required": true
+            },
+            {
+              "path": "complexes[].development_stage",
+              "required": false
+            },
+            {
+              "path": "complexes[].sido_code",
+              "required": false
+            },
+            {
+              "path": "complexes[].sido_name",
+              "required": false
+            },
+            {
+              "path": "complexes[].official_area_sqm",
+              "required": false
+            }
+          ]
         }
       ]
     },
@@ -550,6 +597,105 @@
             {
               "path": "document_facts.kinds.management_zones.register.as_of",
               "required": true
+            }
+          ]
+        },
+        {
+          "name": "dawneer",
+          "at": "consoles/dawneer/web/src/api/complexes.d.ts",
+          "reason": "the staff console's opened 산업단지",
+          "reads": [
+            {
+              "path": "attributes",
+              "required": true
+            },
+            {
+              "path": "attributes.official_complex_code",
+              "required": true
+            },
+            {
+              "path": "attributes.name",
+              "required": true
+            },
+            {
+              "path": "attributes.kind",
+              "required": true
+            },
+            {
+              "path": "attributes.published_at_utc",
+              "required": true
+            },
+            {
+              "path": "attributes.kind_raw",
+              "required": false
+            },
+            {
+              "path": "attributes.status_raw",
+              "required": false
+            },
+            {
+              "path": "attributes.development_stage",
+              "required": false
+            },
+            {
+              "path": "attributes.address_text",
+              "required": false
+            },
+            {
+              "path": "attributes.official_area_sqm",
+              "required": false
+            },
+            {
+              "path": "attributes.development_progress_percent",
+              "required": false
+            },
+            {
+              "path": "attributes.lot_sales_status",
+              "required": false
+            },
+            {
+              "path": "attributes.lot_sales_status_raw",
+              "required": false
+            },
+            {
+              "path": "attributes.invited_industries_raw",
+              "required": false
+            },
+            {
+              "path": "attributes.management_agency_name",
+              "required": false
+            },
+            {
+              "path": "attributes.developer_name",
+              "required": false
+            },
+            {
+              "path": "attributes.designated_date",
+              "required": false
+            },
+            {
+              "path": "attributes.construction_start_date",
+              "required": false
+            },
+            {
+              "path": "attributes.completion_date",
+              "required": false
+            },
+            {
+              "path": "attributes.business_period_raw",
+              "required": false
+            },
+            {
+              "path": "attributes.designation_basis_law_raw",
+              "required": false
+            },
+            {
+              "path": "attributes.development_method_raw",
+              "required": false
+            },
+            {
+              "path": "attributes.development_purpose_raw",
+              "required": false
             }
           ]
         }

@@ -26,6 +26,8 @@ rules:
       exclude:
         # The builder itself.
         - /packages/ui/photo-src.ts
+        # Generated types repeat the documents' own descriptions and build nothing.
+        - /consoles/dawneer/web/src/api/*.d.ts
         # Tests assert the URLs the builder makes.
         - "*.test.ts"
         - "*.test.tsx"

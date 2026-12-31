@@ -1,0 +1,40 @@
+import type { Complex } from "../api/client";
+
+export interface ComplexFilter {
+  /** Part of a name or of an official number. */
+  q?: string;
+  sidoCode?: string | undefined;
+  developmentStage?: string | undefined;
+  /** By name when unsaid. */
+  sort?: keyof typeof ORDER | undefined;
+}
+
+const korean = new Intl.Collator("ko");
+const area = ({ official_area_sqm }: Complex) => Number(official_area_sqm ?? Number.NaN);
+const byCode = (a: Complex, b: Complex) => (a.official_complex_code < b.official_complex_code ? -1 : 1);
+const ORDER = {
+  name: (a: Complex, b: Complex) => korean.compare(a.name, b.name),
+  // One without an area comes last.
+  area: (a: Complex, b: Complex) => (area(b) || 0) - (area(a) || 0),
+  code: byCode,
+};
+
+/** The complexes a filter finds, in its order. */
+export function complexesFound(all: readonly Complex[], { q = "", sidoCode, developmentStage, sort = "name" }: ComplexFilter): Complex[] {
+  const words = q.trim().toLowerCase();
+  return all
+    .filter(
+      (one) =>
+        (one.name.toLowerCase().includes(words) || one.official_complex_code.toLowerCase().includes(words)) &&
+        (!sidoCode || one.sido_code === sidoCode) &&
+        (!developmentStage || one.development_stage === developmentStage),
+    )
+    .sort((a, b) => ORDER[sort](a, b) || byCode(a, b));
+}
+
+/** The 시도 the complexes are in, by code. */
+export function sidosOf(all: readonly Complex[]): { value: string; label: string }[] {
+  const names = new Map<string, string>();
+  for (const { sido_code: code, sido_name: name } of all) if (code) names.set(code, name ?? names.get(code) ?? code);
+  return [...names].sort(([a], [b]) => (a < b ? -1 : 1)).map(([value, label]) => ({ value, label }));
+}
