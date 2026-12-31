@@ -22,10 +22,14 @@ const inspect = async (copy: string, format: string) => (await docker("inspect",
 const after = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
 
 const FORM = "application/x-www-form-urlencoded";
-/** What each program listens on, and a request of which one half is sent before the signal and the other after it. */
-const SERVICES: Record<string, { port: number; half?: { path: string; headers: Record<string, string>; body: string; answers: number[] } }> = {
+/**
+ * What each program listens on, and a request of which one half is sent before it takes no new one and the other after it.
+ * `named`: other services ask it by a name whose address they may hold for 10 seconds, so it takes new ones that long.
+ */
+const SERVICES: Record<string, { port: number; named?: true; half?: { path: string; headers: Record<string, string>; body: string; answers: number[] } }> = {
   "member-api": {
     port: 8080,
+    named: true,
     half: {
       path: "/v1/sign-in/options",
       headers: { "content-type": "application/json", authorization: `Bearer ${setting("SECRET")}` },
@@ -33,7 +37,7 @@ const SERVICES: Record<string, { port: number; half?: { path: string; headers: R
       answers: [403, 404],
     },
   },
-  "listing-api": { port: 8080 },
+  "listing-api": { port: 8080, named: true },
   "gongzzang-web": {
     port: 3000,
     half: {
@@ -153,18 +157,23 @@ test("대가 늘고 주는 동안에도 요청은 하나도 실패하지 않고,
   await docker(...stack, "up", "--detach", "--wait", "--no-recreate", "--no-deps", ...scaled, ...names);
   console.log(`한 대씩 더했다: ${JSON.stringify(answered)}`);
 
-  for (const [name, { port, half }] of Object.entries(SERVICES)) {
+  for (const [name, { port, named, half }] of Object.entries(SERVICES)) {
     const all = await copies(name);
     expect(all, name).toHaveLength(3);
     const [oldest] = all;
     const host = await inspect(oldest, "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}");
-    const middle = half && (await halfSent(host, port, half));
+    let middle = half && !named ? await halfSent(host, port, half) : undefined;
     expect(await taken(host, port), `${name} 가 신호 앞에서 받는다`).toBe(true);
     const signal = Date.now();
     const stopping = docker("stop", "--time", `${STOP_SECONDS}`, oldest);
+    if (named) {
+      await after(11_000);
+      expect(await taken(host, port), `${name} 가 이름이 묵는 동안 받는다`).toBe(true);
+      middle = half && (await halfSent(host, port, half));
+    }
     if (half && middle) {
       // It takes no new one, and still holds the one it had.
-      await expect.poll(() => taken(host, port), { message: `${name} 가 새 요청을 안 받는다`, timeout: 5_000 }).toBe(false);
+      await expect.poll(() => taken(host, port), { message: `${name} 가 새 요청을 안 받는다`, timeout: 10_000 }).toBe(false);
       await after(1_000);
       expect(half.answers, `${name} 가 하던 것을 끝낸다`).toContain(await middle.finish());
     }
