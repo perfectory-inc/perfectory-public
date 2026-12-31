@@ -3,9 +3,10 @@
 //!
 //! `fixtures/inputs.json` is a synthetic group (every PNU under sido `99`, 시군구 `999`): both
 //! editions' parcels, code change rows, relation lines and `VWorld` 30527 records that reach every
-//! rule and every way a source makes no link: a 동 renamed in the window; a pair by 지번 sets and a
-//! steward's pair, not read; an official pair before the window that carries the lots the provider
-//! left under the old code; two 동 paired into one, each holding the same lot number; a pair a
+//! rule and every way a source makes no link: a 동 renamed in the window and one a steward paired, both
+//! told by their lots; a pair by 지번 sets, not read; an official pair before the window that carries the
+//! lots the provider left under the old code; two 동 paired into one, alike to it by the one lot number
+//! each holds; a pair a
 //! supersession withdraws; a conversion both parcels' lines state, one only the new parcel's line
 //! states, and one two new parcels claim; a number change one to one and one two parcels claim; an
 //! unparsed line; a conversion dated before the window; a 30527 record that splits a lot; a 30527
@@ -72,7 +73,7 @@ fn all_methods() -> anyhow::Result<Vec<LinkMethod>> {
         {"method": "registration_conversion", "kind": "official", "version": 1},
         {"method": "jibun_change", "kind": "official", "version": 1},
         {"method": "parcel_number_change", "kind": "official", "version": 1},
-        {"method": "code_change_by_name", "kind": "inferred", "version": 1},
+        {"method": "code_change_by_lots", "kind": "inferred", "version": 1},
     ]}))
 }
 
@@ -452,7 +453,7 @@ fn the_contract_declares_known_methods_each_as_its_own_kind() -> anyhow::Result<
     assert_eq!(
         rules_version(&methods),
         "parcel-lineage.v3+code_change_official.1,registration_conversion.2,jibun_change.2,\
-         parcel_number_change.2,code_change_by_name.1"
+         parcel_number_change.2,code_change_by_lots.1"
     );
     assert_eq!(
         all_methods()?
@@ -460,11 +461,11 @@ fn the_contract_declares_known_methods_each_as_its_own_kind() -> anyhow::Result<
             .filter(|method| method.kind == MethodKind::Inferred)
             .map(|method| method.name.as_str())
             .collect::<Vec<_>>(),
-        ["code_change_by_name"]
+        ["code_change_by_lots"]
     );
     for refused in [
         serde_json::json!({"link_methods": [{"method": "boundary_overlap", "kind": "inferred", "version": 1}]}),
-        serde_json::json!({"link_methods": [{"method": "code_change_by_name", "kind": "official", "version": 1}]}),
+        serde_json::json!({"link_methods": [{"method": "code_change_by_lots", "kind": "official", "version": 1}]}),
         serde_json::json!({"link_methods": [
             {"method": "jibun_change", "kind": "official", "version": 1},
             {"method": "jibun_change", "kind": "official", "version": 2},
@@ -487,7 +488,7 @@ fn a_method_turned_off_makes_no_link_and_other_rules() -> anyhow::Result<()> {
     let group = fixture(&stage, false)?;
     let methods = all_methods()?
         .into_iter()
-        .filter(|method| method.name != "code_change_by_name")
+        .filter(|method| method.name != "code_change_by_lots")
         .collect::<Vec<_>>();
     let staged = stage_group(&stage, &shape()?, &group, PINS, &methods, derived_at()?)?;
     assert_eq!(
@@ -523,7 +524,7 @@ fn an_official_link_overrules_an_inferred_one_at_either_end() -> anyhow::Result<
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(root.path())?;
     let group = fixture(&stage, false)?;
-    // A 30527 record takes the renamed 동's lot 2 to the parcel the name rule gives its lot 3.
+    // A 30527 record takes the renamed 동's lot 2 to the parcel the 동 pair gives its lot 3.
     stage.connection().execute_batch(
         "INSERT INTO number_changes VALUES \
          ('9999920100100020000', '9999930100100030000', false, '31', DATE '2099-07-01', NULL)",
@@ -555,7 +556,7 @@ fn an_official_link_overrules_an_inferred_one_at_either_end() -> anyhow::Result<
         staged
             .summary
             .not_linked
-            .get("official_overruled_code_change_by_name"),
+            .get("official_overruled_code_change_by_lots"),
         Some(&2)
     );
     Ok(())
@@ -596,5 +597,144 @@ fn a_record_of_a_lots_past_leaves_its_code_change_standing() -> anyhow::Result<(
             "{link}: {lines:?}"
         );
     }
+    Ok(())
+}
+
+/// Lots before and after a reform: the edition, the 동, and its first and last lot.
+const REFORM: [(&str, u32, u32, u32); 17] = [
+    ("before", 10100, 901, 901),
+    ("after", 10100, 901, 901),
+    // Renamed.
+    ("before", 20100, 1, 10),
+    ("after", 30100, 1, 10),
+    // Split in two; both parts hold a lot 106.
+    ("before", 20200, 101, 110),
+    ("after", 30200, 101, 106),
+    ("after", 30300, 106, 110),
+    // Two of a size made one.
+    ("before", 20400, 201, 210),
+    ("before", 20500, 301, 310),
+    ("after", 30400, 201, 210),
+    ("after", 30400, 301, 310),
+    // One that took in a small one.
+    ("before", 20600, 401, 409),
+    ("before", 20700, 501, 501),
+    ("after", 30600, 401, 409),
+    ("after", 30600, 501, 501),
+    // Land made, and land nothing tells of.
+    ("after", 30800, 601, 604),
+    ("after", 30900, 701, 703),
+];
+
+/// Where the lots of a 동 new to the later edition came from, and which of them the registry waits for.
+///
+/// A 동 renamed, the two parts of one split and a 동 that took in another are linked by the lots they hold. One
+/// made of two of a size is not, and waits until the records take its lots one by one. A 동 whose lots the
+/// movement history says were made waits for nothing; one it says so of only a third of waits.
+#[test]
+fn a_new_dong_is_linked_by_its_lots_or_waits_for_a_record_of_where_they_came_from(
+) -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(root.path())?;
+    let group = fixture(&stage, false)?;
+    let connection = stage.connection();
+    connection.execute_batch(
+        "DELETE FROM before_raw; DELETE FROM after_raw; DELETE FROM code_changes; DELETE FROM relation_lines; \
+         DELETE FROM number_changes; CREATE TABLE moves (pnu VARCHAR, parcel_history_seq VARCHAR, \
+         reason_code VARCHAR, moved_at VARCHAR, legal_dong_name VARCHAR)",
+    )?;
+    let lots = |dong: u32, first: u32, last: u32| {
+        format!("(SELECT '99999{dong}1' || lpad(lot::VARCHAR, 4, '0') || '0000' AS pnu FROM range({first}, {last} + 1) t(lot))")
+    };
+    for (edition, dong, first, last) in REFORM {
+        connection.execute_batch(&format!(
+            "INSERT INTO {edition}_raw SELECT pnu FROM {}",
+            lots(dong, first, last)
+        ))?;
+    }
+    let told = |dong: u32, first: u32, last: u32, code: &str, day: &str| {
+        connection.execute_batch(&format!(
+            "INSERT INTO moves SELECT pnu, '1', '{code}', '{day}', '가상리' FROM {}",
+            lots(dong, first, last)
+        ))
+    };
+    // The 동 pairs of the links, with how many lots each links, and the 동 the registry waits for.
+    let answer = |run: i64| -> anyhow::Result<(Vec<String>, Vec<String>)> {
+        let pins = LineagePins {
+            boundaries: run,
+            ..PINS
+        };
+        stage_group(
+            &stage,
+            &shape()?,
+            &group,
+            pins,
+            &all_methods()?,
+            derived_at()?,
+        )?;
+        let links = connection
+            .prepare(
+                "SELECT concat_ws('|', old, new, how, lots) FROM (SELECT substr(predecessor_pnu, 6, 5) AS old, \
+                 substr(successor_pnu, 6, 5) AS new, evidence_kind AS how, count(*) AS lots FROM lineage_rows \
+                 GROUP BY ALL) ORDER BY 1",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        let unknown = crate::parcel_registry_stage::unknown_among(
+            connection,
+            "after_raw",
+            "before_raw",
+            "lineage_rows",
+            |among| Ok(format!("SELECT * FROM moves WHERE {among}")),
+        )?
+        .into_iter()
+        .map(|dong| {
+            format!(
+                "{}|{}|{}",
+                dong.code,
+                dong.name.unwrap_or_default(),
+                dong.lots
+            )
+        })
+        .collect();
+        Ok((links, unknown))
+    };
+
+    told(30800, 601, 604, "01", "2099-07-10")?;
+    // Made once, and renumbered since: from what, nothing says.
+    told(30900, 701, 703, "01", "2050-01-01")?;
+    told(30900, 701, 703, "52", "2099-07-01")?;
+    let by_lots = [
+        "20100|30100|code_change_by_lots|10",
+        "20200|30200|code_change_by_lots|5",
+        "20200|30300|code_change_by_lots|4",
+        "20600|30600|code_change_by_lots|9",
+    ];
+    let (links, unknown) = answer(1)?;
+    assert_eq!(links, by_lots);
+    assert_eq!(unknown, ["9999930400||20", "9999930900|가상리|3"]);
+
+    connection.execute_batch(
+        "INSERT INTO number_changes SELECT pnu, '9999930400' || substr(pnu, 11), false, '31', DATE '2099-07-01', NULL \
+         FROM before_raw WHERE substr(pnu, 6, 5) IN ('20400', '20500')",
+    )?;
+    told(30900, 701, 701, "47", "2099-07-20")?;
+    let (links, unknown) = answer(2)?;
+    assert_eq!(
+        links,
+        [
+            &by_lots[..3],
+            &[
+                "20400|30400|parcel_number_change|10",
+                "20500|30400|parcel_number_change|10"
+            ],
+            &by_lots[3..]
+        ]
+        .concat()
+    );
+    assert_eq!(unknown, ["9999930900|가상리|3"]);
+
+    told(30900, 702, 702, "47", "2099-07-20")?;
+    assert_eq!(answer(3)?.1, Vec::<String>::new());
     Ok(())
 }

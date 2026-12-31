@@ -3025,6 +3025,8 @@
       "legal_dong_code_changes": {
         "role": "collect-code-go-kr-legal-dong",
         "command": "collect",
+        "paused": true,
+        "paused_reason": "법정동 코드표가 이름을 바꾼 동은 짝이 기록될 때까지 주소로 읽히지 않는다: 필지가 있는 동이면 주소와 검색에서 살아 있다고 보는 것이 배포되면 다시 받는다",
         "beat": {"every": "day"},
         "freshness": "@datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json#/projection/max_age_days",
         "size": "small",
@@ -3743,7 +3745,6 @@
         "complex_document_facts": { "scope": "whole", "max_cost_usd": 0.18, "per_day": { "succeeded": 4 }, "approved": "coordinator 2026-12-29: every complex read again in four runs of 360 (MAX_COMPLEXES), 0.72 USD for the four with what they send, each started once the one before it was checked and published; the longest of the last four took 31 minutes, about 46 with the excerpts read as they are drawn too, and 0.18 is 55; its own task (4 vCPU, 8 GiB) is in the price" },
         "data_go_kr_file_data_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-22: one small real collection of the household counts (at most 0.10 USD) to see the portal's edition of 11-30 arrive now that each run reads the file's number from its page (thread 7); the lane asks for its 14 files together, about 0.01 USD (medium)" },
         "pension_workplace_collect": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-23: one small real collection beside data_go_kr_file_data_collect, to see that the workplaces of the national pension, stopped at October's edition by the same cause, take the portal's edition of 11-23 (thread 7); about 0.01 USD (medium)" },
-        "legal_dong_code_changes": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-26: one real collection of the new collect engine before the automations of every collector start at once; it takes only what the source has published since the last run, about 0.001 USD" },
         "employment_insurance_workplace_collect": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-26: one real collection of the new collect engine before the automations of every collector start at once; it takes only what the source has published since the last run, about 0.001 USD" },
         "registered_factory_collect": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-26: one real collection of the new collect engine before the automations of every collector start at once; it takes only what the source has published since the last run, about 0.001 USD" },
         "industrial_land_sale_notice_ilis_collect": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-26: one real collection of the new collect engine before the automations of every collector start at once; it takes only what the source has published since the last run, about 0.001 USD" },

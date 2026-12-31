@@ -25,8 +25,8 @@ const LEVELS: [&str; 4] = ["sido", "sigungu", "eupmyeondong", "ri"];
 const LEAF_LEVELS: [&str; 2] = ["eupmyeondong", "ri"];
 /// A pair from these sources is an inference: official evidence of the same change supersedes it.
 const DERIVED_SOURCES: [&str; 2] = ["derived:parcel-jibun:", "derived:code-go-kr:date+name:"];
-/// The sources the parcel lineage reads a 동 pair from.
-const LINEAGE_PAIR_SOURCES: [&str; 2] = ["official:", "derived:code-go-kr:"];
+/// A code a pair of these sources names is left as it is by the date + name rule.
+const NAME_RULE_KEEPS: [&str; 2] = ["official:", "derived:code-go-kr:"];
 const OFFICIAL_HISTORY_MISSING: &str =
     "the official parcel-number history (필지고유번호변동연혁), not collected";
 
@@ -556,7 +556,7 @@ impl<'a> Pairing<'a> {
             .entry(old.to_owned())
             .or_default()
             .insert(new.to_owned());
-        if LINEAGE_PAIR_SOURCES
+        if NAME_RULE_KEEPS
             .iter()
             .any(|prefix| source.starts_with(prefix))
         {
