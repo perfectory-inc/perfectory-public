@@ -1,0 +1,4 @@
+road_address_management_no,pnu,road_name,underground,building_main_no,building_sub_no,row_state
+k1,9999910100100010000,새합성로,false,12,3,active
+k3,9999910100100020000,합성로,false,1,0,removed
+k4,9999910100100040000,옛길,false,1,0,active

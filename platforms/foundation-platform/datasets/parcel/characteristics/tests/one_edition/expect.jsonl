@@ -1,0 +1,3 @@
+{"place_id":"one","value":{"land_use_situation":null,"terrain_height":"평지","terrain_shape":"정방형","road_contact":"중로한면"},"other_source":false}
+{"place_id":"two","value":{"land_use_situation":"상업용","terrain_height":null,"terrain_shape":"정방형","road_contact":null},"other_source":false}
+{"place_id":"renumbered","value":{"land_use_situation":"답","terrain_height":"평지","terrain_shape":"정방형","road_contact":"중로한면"},"other_source":false}

@@ -1,0 +1,4 @@
+{"place_id":"one","value":[{"road_name":"가나길","underground":false,"building_main_no":7,"building_sub_no":0,"representative_lot":true},{"road_name":"합성로","underground":false,"building_main_no":12,"building_sub_no":3,"representative_lot":true},{"road_name":"합성로","underground":true,"building_main_no":1,"building_sub_no":0,"representative_lot":false}],"other_source":false}
+{"place_id":"two","value":[{"road_name":"합성로","underground":true,"building_main_no":1,"building_sub_no":0,"representative_lot":true}],"other_source":false}
+{"place_id":"three","value":[{"road_name":"합성로","underground":false,"building_main_no":12,"building_sub_no":3,"representative_lot":false}],"other_source":false}
+{"place_id":"renumbered","value":[{"road_name":"옛길","underground":false,"building_main_no":1,"building_sub_no":0,"representative_lot":true}],"other_source":false}

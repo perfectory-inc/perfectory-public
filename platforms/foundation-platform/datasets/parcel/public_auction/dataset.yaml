@@ -8,9 +8,11 @@ functions:
   auction_lot: datasets/functions/auction_lot.sql
   homes_hidden: datasets/functions/homes_hidden.sql
   html_plain: datasets/functions/html_plain.sql
+  if_disagrees: datasets/functions/if_disagrees.sql
   not_served: datasets/functions/not_served.sql
   onbid_list: datasets/functions/onbid_list.sql
   onbid_paper_kind: datasets/functions/onbid_paper_kind.sql
+  one_value: datasets/functions/one_value.sql
   person_name: datasets/functions/person_name.sql
   personal_numbers_hidden: datasets/functions/personal_numbers_hidden.sql
 steps:
@@ -209,7 +211,7 @@ steps:
           - atch_file_list_json
           - source_snapshot_id
     sql: rounds.sql
-    columns: [onbid_pbanc_no, cltr_mng_no, pbct_cdtn_no, bid_ends_at, round, item, announcement]
+    columns: [onbid_pbanc_no, cltr_mng_no, pbct_cdtn_no, bid_ends_at, round, item, announcement, disagrees]
 documents_of: [rounds]
 value:
   type: object

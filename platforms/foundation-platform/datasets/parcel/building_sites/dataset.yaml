@@ -1,0 +1,90 @@
+# 건물 하나가 여러 땅에 걸쳐 서면 대장이 나머지 땅을 부속지번으로 적는다. 그 건물이 선 땅 전부와 넓이의 합을 땅마다 낸다.
+title: 건물이 선 땅
+file: slow
+steps:
+  sites:
+    reads:
+      sub_parcels:
+        table: silver.building_register_sub_parcel
+        columns:
+          - mgmt_key
+          - register_kind_name
+          - pnu
+          - sigungu_cd
+          - bjdong_cd
+          - san_gubun
+          - bonbeon
+          - bubeon
+          - sub_pnu
+          - sub_sigungu_cd
+          - sub_bjdong_cd
+          - sub_san_gubun
+          - sub_bonbeon
+          - sub_bubeon
+      # 끝난 땅의 번호까지 있다.
+      known:
+        table: gold.place_number
+        columns: [pnu, place_id]
+      ledgers:
+        table: silver.land_forest_ledger
+        columns: [pnu, area_m2]
+      characteristics:
+        table: silver.land_characteristic
+        columns: [pnu, area_m2]
+      transfers:
+        table: silver.land_transfer_history
+        columns: [pnu, reason_code, reason]
+      recaps:
+        table: silver.building_register_master
+        columns: [mgmt_key, plot_area_m2]
+    sql: sites.sql
+    columns:
+      - register_pk
+      - register_kind_name
+      - lots
+      - lot_total
+      - land_area_m2
+      - land_area_unknown_reason
+      - register_plot_area_m2
+      - disagrees
+      - unread
+functions:
+  if_disagrees: datasets/functions/if_disagrees.sql
+  if_unread: datasets/functions/if_unread.sql
+  number_of: datasets/functions/number_of.sql
+  one_value: datasets/functions/one_value.sql
+value:
+  type: array
+  items:
+    type: object
+    properties:
+      register_pk: {title: 관리건축물대장PK, type: string}
+      register_kind_name: {title: 대장종류, type: [string, "null"]}
+      lots:
+        title: 건물이 선 땅
+        description: 대지부터 백 곳까지.
+        type: array
+        items:
+          type: object
+          properties:
+            place_id: {title: 장소 번호, type: [string, "null"]}
+            pnu: {title: 필지고유번호, type: [string, "null"]}
+            jibun: {title: 지번, type: [string, "null"]}
+            role: {title: 대지(site)인지 부속지번(attached)인지, type: string, enum: [site, attached]}
+            state:
+              title: 지금 있는 땅인지
+              description: gone 은 끝났다는 공식 기록이 있는 땅이라 넓이에 넣지 않는다. unknown 은 기록이 없는 땅이다.
+              type: string
+              enum: [live, gone, unknown]
+            area_m2: {title: 넓이, type: [number, "null"], x-unit: ㎡}
+      lot_total: {title: 땅의 수, type: integer, x-unit: 필지}
+      land_area_m2:
+        title: 땅의 넓이의 합
+        description: 하나라도 모르는 땅이 있으면 비우고 까닭을 적는다.
+        type: [number, "null"]
+        x-unit: ㎡
+      land_area_unknown_reason:
+        title: 넓이의 합을 비운 까닭
+        type: [string, "null"]
+        enum: [lot_without_pnu, lot_unknown, lot_without_area, null]
+      register_plot_area_m2: {title: 총괄표제부가 적은 대지면적, type: [number, "null"], x-unit: ㎡}
