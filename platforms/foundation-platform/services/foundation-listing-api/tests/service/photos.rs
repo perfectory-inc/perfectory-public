@@ -10,6 +10,7 @@ use foundation_listing_api::{
     erase::photos_of_no_listing,
     photo::{counted, mark, Photos},
 };
+use futures_util::future::join_all;
 use serde_json::{json, Value};
 use uuid::Uuid;
 use wiremock::{
@@ -323,6 +324,72 @@ async fn a_listing_closes_while_its_photos_are_marked() -> TestResult {
             assert!(Instant::now() < ends, "it stopped with who asked");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        Ok(())
+    })
+    .await
+}
+
+/// Ten listings of twenty photos are put out together while the photo store takes 300 ms for each marker, with one
+/// connection left for them all: who reads another listing meanwhile waits for none of them.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_is_read_while_ten_others_wait_for_the_photo_store() -> TestResult {
+    run_in_production_database("listing_photo_crowd", |admin| async move {
+        let slow = Duration::from_millis(300);
+        let store = keyed_store().await;
+        Mock::given(method("PUT"))
+            .respond_with(ResponseTemplate::new(200).set_delay(slow))
+            .mount(&store)
+            .await;
+        let stage = Stage::storing(admin, Some(photos_in(&store)?)).await?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let another = stage.shown(broker, office, &with(&[])).await?;
+        let photos = |listing: u32| Vec::from_iter(listing * 20 + 1..=listing * 20 + 20);
+        let mut crowd = Vec::new();
+        for listing in 0..10 {
+            crowd.push(stage.draft(broker, office, &with(&photos(listing))).await?);
+        }
+        let others = stage.all_but_one().await?;
+        let (published, longest) = tokio::join!(
+            join_all(
+                crowd
+                    .iter()
+                    .map(|listing| stage.step(broker, *listing, "publish", None))
+            ),
+            async {
+                loop {
+                    let asked = store.received_requests().await.unwrap_or_default();
+                    let asked_for = |photo: u32| {
+                        let marker = marker(photo);
+                        asked.iter().any(|one| one.url.path() == marker)
+                    };
+                    if (0..10).all(|listing| photos(listing).into_iter().any(asked_for)) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let mut longest = Duration::ZERO;
+                for _ in 0..5 {
+                    let began = Instant::now();
+                    assert!(stage.sees(As::Guest, another).await?);
+                    longest = longest.max(began.elapsed());
+                }
+                TestResult::Ok(longest)
+            }
+        );
+        let longest = longest?;
+        assert!(longest < slow, "it waited for the photo store: {longest:?}");
+        for answer in published {
+            answer?.ok()?;
+        }
+        drop(others);
+        let marked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM listing.listing WHERE photos_marked_version = published_version",
+        )
+        .fetch_one(&stage.admin)
+        .await?;
+        assert_eq!(marked, 11, "every one's photos are marked");
         Ok(())
     })
     .await
