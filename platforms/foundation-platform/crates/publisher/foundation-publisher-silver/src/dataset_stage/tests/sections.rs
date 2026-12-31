@@ -2,7 +2,8 @@
 //!
 //! A case is `tests/<case>/in/places.csv`, the standing places with the numbers each has had (the first is the one it
 //! shows, the last the one it was born under); `tests/<case>/in/<input>.csv`, the rows of an input by the name the
-//! folder's SQL reads it under, as its table holds them; and `tests/<case>/expect.jsonl`, the rows the section gives.
+//! folder's SQL reads it under, as its table holds them; `tests/<case>/expect.jsonl`, the rows the section gives; and
+//! `tests/<case>/empty.json`, how many places leave each field empty and why, when any does.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,9 +13,9 @@ use std::{
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::{contract, json_paths, schema_paths, DatasetStage};
+use super::{contract, json_paths, schema_paths, section::wholly_ordered, DatasetStage};
 use crate::{
     dataset_folders::sections,
     dataset_stage::Definition,
@@ -48,6 +49,8 @@ struct Case {
     places: Vec<(String, Vec<String>)>,
     /// The table and the file of each input that has rows.
     rows: Vec<(String, PathBuf)>,
+    /// Whether the inputs hold their rows the other way round.
+    turned: bool,
 }
 
 impl Folder {
@@ -150,17 +153,32 @@ impl Case {
             let local = table.replace('.', "_");
             connection.execute_batch(&format!("CREATE OR REPLACE TABLE {local} ({columns});"))?;
         }
+        let order = if self.turned { "DESC" } else { "ASC" };
         for (table, file) in &self.rows {
             connection
                 .execute_batch(&format!(
-                    "INSERT INTO {} BY NAME SELECT * FROM read_csv('{}', header = true, delim = ',', quote = '\"', \
-                       all_varchar = true, allow_quoted_nulls = false);",
+                    "INSERT INTO {} BY NAME SELECT * EXCLUDE (nth) FROM ( \
+                       SELECT *, row_number() OVER () AS nth FROM read_csv('{}', header = true, delim = ',', \
+                         quote = '\"', all_varchar = true, allow_quoted_nulls = false)) ORDER BY nth {order};",
                     table.replace('.', "_"),
                     sql_dir(file)?
                 ))
                 .with_context(|| file.display().to_string())?;
         }
         Ok(())
+    }
+
+    /// How many places leave each field empty, by why.
+    fn empty(&self) -> anyhow::Result<Value> {
+        let file = self.path.join("empty.json");
+        let mut empty = json!({"disagrees": {}, "unread": {}});
+        if file.exists() {
+            let told: BTreeMap<String, Value> = serde_json::from_str(&fs::read_to_string(file)?)?;
+            for (why, fields) in told {
+                empty[why] = fields;
+            }
+        }
+        Ok(empty)
     }
 
     fn expected(&self) -> anyhow::Result<Rows> {
@@ -177,8 +195,12 @@ fn by_place(row: Value) -> anyhow::Result<(String, Value)> {
     Ok((place.to_owned(), row))
 }
 
-/// The rows `stage` writes of the loaded 시도, each value as its text.
-fn rows(stage: &DatasetStage, connection: &Connection, whole: bool) -> anyhow::Result<Rows> {
+/// The rows `stage` writes of the loaded 시도, each value as its text, and how many places leave each field empty.
+fn rows(
+    stage: &DatasetStage,
+    connection: &Connection,
+    whole: bool,
+) -> anyhow::Result<(Rows, Value)> {
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("rows.parquet");
     let written = stage.section_rows(connection, SIDO, whole, &file)?;
@@ -186,7 +208,7 @@ fn rows(stage: &DatasetStage, connection: &Connection, whole: bool) -> anyhow::R
     each_json_row(
         connection,
         &format!(
-            "SELECT place_id, value, other_source FROM read_parquet('{}')",
+            "SELECT substr(key, 11) AS place_id, value, other_source FROM read_parquet('{}')",
             sql_dir(&file)?
         ),
         |row| {
@@ -195,15 +217,16 @@ fn rows(stage: &DatasetStage, connection: &Connection, whole: bool) -> anyhow::R
         },
     )?;
     ensure!(
-        u64::try_from(rows.len())? == written,
-        "{written} rows of {} places",
+        u64::try_from(rows.len())? == written.rows,
+        "{} rows of {} places",
+        written.rows,
         rows.len()
     );
-    Ok(rows)
+    Ok((rows, serde_json::to_value(written.empty)?))
 }
 
-/// The rows a build of `case` from nothing gives.
-fn at_once(stage: &DatasetStage, folder: &Folder, case: &Case) -> anyhow::Result<Rows> {
+/// What a build of `case` from nothing gives.
+fn at_once(stage: &DatasetStage, folder: &Folder, case: &Case) -> anyhow::Result<(Rows, Value)> {
     let connection = open_engine(None, None)?;
     case.put(&connection, &folder.inputs)?;
     read_for_test(stage, &connection, EDITION, "")?;
@@ -230,7 +253,8 @@ fn a_section_gives_what_its_cases_say_and_the_fields_its_folder_declares() -> an
         let (mut given, mut filled, mut declared) =
             (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for case in &folder.cases {
-            let mut rows = at_once(stage, &folder, case)?;
+            let (mut rows, empty) = at_once(stage, &folder, case)?;
+            assert_eq!(empty, case.empty()?, "{}", case.path.display());
             for row in rows.values_mut() {
                 let value = row["value"].as_str().context("a value is text")?;
                 row["value"] = serde_json::from_str(value)?;
@@ -260,7 +284,7 @@ fn a_section_changed_from_case_to_case_is_the_one_built_at_once() -> anyhow::Res
         let mut states = vec![&nothing];
         states.extend(&folder.cases);
         states.push(&gone);
-        let mut held = at_once(stage, &folder, &nothing)?;
+        let (mut held, _) = at_once(stage, &folder, &nothing)?;
         for change in states.windows(2) {
             let (before, now) = (change[0], change[1]);
             let connection = open_engine(None, None)?;
@@ -279,17 +303,43 @@ fn a_section_changed_from_case_to_case_is_the_one_built_at_once() -> anyhow::Res
                 &|| before.put(&connection, &folder.inputs),
                 &|| now.put(&connection, &folder.inputs),
             )?;
-            for (place, row) in rows(stage, &connection, false)? {
+            for (place, row) in rows(stage, &connection, false)?.0 {
                 if row["value"].is_null() {
                     held.remove(&place);
                 } else {
                     held.insert(place, row);
                 }
             }
-            let built = at_once(stage, &folder, now)?;
+            let (built, _) = at_once(stage, &folder, now)?;
             assert_eq!(held, built, "{name}: {}", now.path.display());
         }
         assert!(held.is_empty(), "{name}: {held:?}");
+    }
+    Ok(())
+}
+
+/// The engine meets rows in no order of its own: a value says the same whichever way its rows lie.
+#[test]
+fn a_section_is_the_same_text_whichever_way_its_rows_lie() -> anyhow::Result<()> {
+    assert_eq!(
+        wholly_ordered(
+            "WITH kept AS (SELECT a, list(b ORDER BY c DESC) AS b FROM t GROUP BY a) \
+             SELECT any_value(b), max(b), row_number() OVER (ORDER BY a) FROM kept"
+        )?,
+        "WITH kept AS (SELECT a, list(b ORDER BY c DESC, b) AS b FROM t GROUP BY a) \
+         SELECT any_value(b ORDER BY b), max(b), row_number() OVER (ORDER BY a) FROM kept"
+    );
+    for (name, stage) in sections("parcel")? {
+        let mut folder = Folder::of(name)?;
+        for case in std::mem::take(&mut folder.cases) {
+            let straight = at_once(stage, &folder, &case)?;
+            let turned = Case {
+                turned: true,
+                ..case
+            };
+            let given = at_once(stage, &folder, &turned)?;
+            assert_eq!(straight, given, "{}", turned.path.display());
+        }
     }
     Ok(())
 }
@@ -390,10 +440,21 @@ fn a_folder_is_a_section_by_its_title_file_and_value_and_has_nothing_of_a_table(
     assert!(of(&table).is_err(), "a table says nothing of every lot");
 }
 
-/// A row no reader could take stops the section before any is written.
-#[test]
-fn two_values_of_a_place_an_empty_one_and_one_the_schema_does_not_say_are_refused(
-) -> anyhow::Result<()> {
+/// The section of one row a place owners are told of, whose SQL gives `columns`, with its rows loaded.
+fn read_by(
+    definition: &str,
+    connection: &Connection,
+    columns: &str,
+) -> anyhow::Result<DatasetStage> {
+    let sql = format!("SELECT place_id, {columns} FROM owners GROUP BY place_id");
+    // A folder's SQL is the binary's: this one is kept for as long.
+    let stage = DatasetStage::of(definition, &[("document.sql", &*sql.leak())])?;
+    read_for_test(&stage, connection, EDITION, "")?;
+    Ok(stage)
+}
+
+/// A lot whose owner two rows tell of.
+fn owned_by_two() -> anyhow::Result<Connection> {
     let connection = open_engine(None, None)?;
     let case = Case {
         places: vec![("owned".to_owned(), vec!["9999910100100010000".to_owned()])],
@@ -405,6 +466,14 @@ fn two_values_of_a_place_an_empty_one_and_one_the_schema_does_not_say_are_refuse
         "INSERT INTO silver_land_ownership (pnu, ownership_kind_name) VALUES \
            ('9999910100100010000', '개인'), ('9999910100100010000', '법인');",
     )?;
+    Ok(connection)
+}
+
+/// A row no reader could take stops the section before any is written.
+#[test]
+fn two_values_of_a_place_an_empty_one_and_one_the_schema_does_not_say_are_refused(
+) -> anyhow::Result<()> {
+    let connection = owned_by_two()?;
     for (value, refused) in [
         (
             "list(ownership_kind_name ORDER BY ownership_kind_name)",
@@ -418,18 +487,62 @@ fn two_values_of_a_place_an_empty_one_and_one_the_schema_does_not_say_are_refuse
             Some("1 values more than places"),
         ),
     ] {
-        let sql = format!("SELECT place_id, {value} AS value FROM owners GROUP BY place_id");
-        // A folder's SQL is the binary's: this one is kept for as long.
-        let stage = DatasetStage::of(DEFINITION, &[("document.sql", &*sql.leak())])?;
-        read_for_test(&stage, &connection, EDITION, "")?;
+        let stage = read_by(DEFINITION, &connection, &format!("{value} AS value"))?;
         let given = rows(&stage, &connection, true);
         match (given, refused) {
-            (Ok(rows), None) => assert_eq!(rows["owned"]["value"], "[\"개인\",\"법인\"]"),
+            (Ok((rows, _)), None) => assert_eq!(rows["owned"]["value"], "[\"개인\",\"법인\"]"),
             (Err(error), Some(why)) => {
                 let said = format!("{error:#}");
                 assert!(said.contains(why), "{value}: {said}");
             }
             (given, _) => anyhow::bail!("{value}: {given:?}"),
+        }
+    }
+    Ok(())
+}
+
+/// A customer reads "not known" of a field left empty whatever the reason: how many there are, and why, is told apart.
+#[test]
+fn a_field_left_empty_is_counted_by_its_name_and_a_row_of_nothing_else_is_no_value(
+) -> anyhow::Result<()> {
+    let connection = owned_by_two()?;
+    let definition = DEFINITION.replace(
+        "{type: array, items: {type: string}}",
+        "{type: object, properties: {people: {type: integer}, \
+          kinds: {type: [array, 'null'], items: {type: object, properties: {name: {type: string}}}}}}",
+    );
+    for (columns, rows_told, told) in [
+        (
+            "count(*) AS people, NULL::VARCHAR AS kinds, ['kinds.name', NULL] AS disagrees",
+            1,
+            Ok(json!({"disagrees": {"kinds.name": 1}, "unread": {}})),
+        ),
+        (
+            "NULL::INTEGER AS people, ['people', 'people'] AS unread, ['kinds'] AS disagrees",
+            0,
+            Ok(json!({"disagrees": {"kinds": 1}, "unread": {"people": 1}})),
+        ),
+        (
+            "NULL::INTEGER AS people, [NULL]::VARCHAR[] AS unread",
+            0,
+            Err("1 that say nothing"),
+        ),
+        (
+            "count(*) AS people, ['name'] AS disagrees",
+            0,
+            Err("its disagrees names name, no field of its value"),
+        ),
+    ] {
+        let stage = read_by(&definition, &connection, columns)?;
+        match (rows(&stage, &connection, true), told) {
+            (Ok((rows, empty)), Ok(told)) => {
+                assert_eq!((rows.len(), empty), (rows_told, told), "{columns}");
+            }
+            (Err(error), Err(why)) => {
+                let said = format!("{error:#}");
+                assert!(said.contains(why), "{columns}: {said}");
+            }
+            (given, _) => anyhow::bail!("{columns}: {given:?}"),
         }
     }
     Ok(())
