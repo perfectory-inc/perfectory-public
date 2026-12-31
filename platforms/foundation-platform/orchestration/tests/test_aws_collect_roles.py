@@ -101,24 +101,29 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
                          "the unqualified function would serve any lane")
 
     def test_at_glue_a_lane_moves_the_tables_it_writes_and_makes_or_takes_away_none(self) -> None:
-        policy = statements("data.aws_iam_policy_document.lane_tables")
-        self.assertEqual({sid: statement["actions"] for sid, statement in policy.items()}, {
-            "ReadWhatItSelects": ["glue:GetCatalog", "glue:GetDatabase", "glue:GetTable"],
-            "MoveWhatItWrites": ["glue:GetTable", "glue:UpdateTable"],
-            "ReadTheTablesFiles": ["s3:GetObject"],
-            "AddFilesToItsOwn": ["s3:AbortMultipartUpload", "s3:PutObject"]})
-        for sid in ("MoveWhatItWrites", "AddFilesToItsOwn"):
-            self.assertIn("each.value.writes", references(policy[sid]["resources"]), sid)
-        # What it writes is the declaration's word, as at the Lakekeeper catalog, and its role alone takes it. It reads what
-        # it selects and the tables whose release mark says where to.
-        lanes = body("data.aws_iam_policy_document.lane_tables")["for_each"]
-        self.assertIn("local.contract.lakehouse.glue_lanes", references(lanes))
-        self.assertIn('for right in ["select", "mark"]', str(lanes))
-        self.assertLessEqual(set(aws_stack.contract()["lakehouse"]["glue_lanes"]), set(collect_lane.lakekeeper_declaration()["lanes"]))
+        document = body("data.aws_iam_policy_document.lane_tables")
+        self.assertEqual({sid: statement["actions"] for sid, statement in statements("data.aws_iam_policy_document.lane_tables").items()},
+                         {"ReadWhatItSelects": ["glue:GetCatalog", "glue:GetDatabase", "glue:GetTable"], "ReadTheTablesFiles": ["s3:GetObject"]})
+        # Those of a lane that writes a table.
+        own = {dynamic["content"][0]["sid"]: dynamic for dynamic in document["dynamic"]["statement"]}
+        self.assertEqual({sid: dynamic["content"][0]["actions"] for sid, dynamic in own.items()}, {
+            "MoveWhatItWrites": ["glue:GetTable", "glue:UpdateTable"], "AddFilesToItsOwn": ["s3:AbortMultipartUpload", "s3:PutObject"]})
+        for sid, dynamic in own.items():
+            self.assertIn("statement.value", references(dynamic["content"][0]["resources"]), sid)
+            self.assertIn("local.lane_changes", references(dynamic["for_each"]), sid)
+        # Every lane's are the declaration's word, as at the Lakekeeper catalog, and its role alone takes them.
+        self.assertEqual(references(document["for_each"]), ["local.lakekeeper_lanes"])
+        rights = {right for grants in collect_lane.lakekeeper_declaration()["lanes"].values() for right in grants}
+        spoken = str(document) + str(body("local.lane_changes"))
+        self.assertEqual({right for right in rights if f".{right}, []" not in spoken}, set(), "a right no role is given")
         taken = body("data.aws_iam_policy_document.lane")["source_policy_documents"]
         self.assertIn("data.aws_iam_policy_document.lane_work", references(taken))
         self.assertIn("data.aws_iam_policy_document.lane_tables", references(taken))
         self.assertIn("if id == each.key", taken)
+
+    def test_a_folder_of_an_older_name_is_a_declared_table_s(self) -> None:
+        declared = {table.removesuffix("__current") for table in collect_lane.lakekeeper_declaration()["tables"]}
+        self.assertLessEqual(set(aws_stack.contract()["lakehouse"]["folders"]), declared)
 
     def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
         # W135: the tile lanes connect as the publisher, which alone may write the

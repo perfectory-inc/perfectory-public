@@ -391,13 +391,16 @@ class ATableStateLane(unittest.TestCase):
             collect_lane.catalog_client(Parameters(values), TABLE_LANE, DECLARATION, CATALOG)
         self.assertIn("client_secret", str(raised.exception))
 
-    def test_a_lane_whose_tables_are_at_glue_asks_for_no_client_and_is_told_where_they_are(self):
-        [lane] = collect_lane.contract()["lakehouse"]["glue_lanes"]
-        parameters = Parameters({})
-        env = collect_lane.run_catalog_client(parameters, lane)
+    def test_with_the_tables_at_glue_a_lane_asks_for_no_client_and_is_told_where_they_are(self):
+        contract, parameters = collect_lane.contract(), Parameters({})
+        at_glue = {**contract, "lakehouse": {**contract["lakehouse"], "catalog": "glue"}}
+        with mock.patch.object(collect_lane, "contract", lambda: at_glue):
+            told = {who: collect_lane.run_catalog_client(parameters, who)
+                    for who in (TABLE_LANE, contract["checks"]["catalog_principal"], "pension_workplace_collect")}
         self.assertEqual(parameters.decrypted, [], "its task's role is all it is known by")
-        self.assertEqual(env, collect_lane.glue_client(collect_lane.contract()))
-        self.assertEqual(env[collect_lane.env_name("LAKEHOUSE_CATALOG_PROVIDER")], "aws_glue")
+        client = collect_lane.glue_client(contract)
+        self.assertEqual(client[collect_lane.env_name("LAKEHOUSE_CATALOG_PROVIDER")], "aws_glue")
+        self.assertEqual(told, {TABLE_LANE: client, contract["checks"]["catalog_principal"]: client, "pension_workplace_collect": {}})
 
     def test_the_generated_declaration_grants_the_switched_lanes_as_decided(self):
         # The load writes both tables (the sale notices, W109e; the ILIS notices, W109f); a collector that reads what

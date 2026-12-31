@@ -17,6 +17,7 @@ import pathlib
 import re
 import types
 import unittest
+from unittest import mock
 
 try:
     import dagster
@@ -128,6 +129,15 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
         self.assertIn("-Djava.net.preferIPv6Addresses=true", container["command"])
         self.assertIn({"name": "SPARK_PREFER_IPV6", "value": "true"}, container["environment"])
 
+    def test_the_task_works_at_the_catalog_the_tables_are_at_unless_the_plan_asked_says_which(self):
+        client = mock.Mock()
+        modules = {"boto3": mock.Mock(), "dagster_aws.pipes": mock.Mock(PipesECSClient=mock.Mock(return_value=client))}
+        with mock.patch.dict("sys.modules", modules), mock.patch.object(collect_lane, "child_task_kwargs", return_value={}):
+            for catalog, asked in (("lakekeeper", None), ("glue", None), ("lakekeeper", {"glue": "synthetic-1"})):
+                maintenance.run_spark(None, TABLES, {**PLATFORM_CONTRACT, "lakehouse": {"catalog": catalog}}, CONTRACT, asked)
+        self.assertEqual([call.kwargs["extras"]["plan"].get("glue") for call in client.run.call_args_list],
+                         [None, PLATFORM_CONTRACT["region"], "synthetic-1"])
+
     def test_the_runs_carry_the_maintenance_role_under_the_run_path_and_their_kind(self):
         tags = maintenance.run_tags(PLATFORM_CONTRACT)
         role = json.loads(tags["ecs/task_overrides"])["taskRoleArn"]
@@ -170,34 +180,36 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         self.assertEqual({key: value for key, value in settings.items() if ".lk." not in key},
                          {key: value for key, value in at_the_old.items() if ".lk." not in key})
 
-    def test_the_reshape_drops_the_named_columns_writes_every_file_again_and_counts_the_rest_twice(self):
-        job, plan = spark_program(), {**maintenance.plan(TABLES, CONTRACT), "drops": ["raw_columns"]}
-        for sums, columns, dropped in (([("3", "7"), ("3", "7")], ["pnu", "raw_columns", "area"], ["raw_columns"]),
-                                       ([("3", "7"), ("3", "7")], ["pnu", "area"], []),
-                                       ([("3", "7"), ("3", "8")], ["pnu", "raw_columns", "area"], None)):
-            session = Session({"CALL lk.system.rewrite_data_files": [{"rewritten_data_files_count": 2}]})
-            answered, sums = session.sql, iter(sums)
-            session.table = lambda name, columns=columns: types.SimpleNamespace(columns=columns)
+    def test_the_reshape_writes_every_file_again_in_the_tables_order_and_counts_its_rows_twice(self):
+        job, plan = spark_program(), maintenance.plan(TABLES, CONTRACT)
+        job.order_id = lambda spark, table: 2
+        for others, sums in (([{"1": 1}], [("3", "7"), ("3", "7")]), ([{"1": 1}], [("3", "7"), ("3", "8")]), ([], [])):
+            session = Session({"SELECT 1": others, "CALL lk.system.rewrite_data_files": [{"rewritten_data_files_count": 2}]})
+            session.table = lambda name: types.SimpleNamespace(columns=["pnu", "area"])
+            answered, left = session.sql, iter(sums)
 
-            def sql(text, session=session, answered=answered, sums=sums):
+            def sql(text, session=session, answered=answered, left=left):
                 if text.startswith("SELECT count(*)"):
-                    held, hashed = next(sums)
+                    held, hashed = next(left)
                     session.answers["SELECT count(*)"] = [{"held": held, "hashed": hashed}]
                 return answered(text)
 
             session.sql = sql
-            if dropped is None:
-                with self.assertRaisesRegex(RuntimeError, "raw_columns"):
+            if sums and sums[0] != sums[1]:
+                with self.assertRaisesRegex(RuntimeError, "are not now"):
                     job.reshape(session, TABLES[0], plan, None)
                 continue
-            self.assertEqual(job.reshape(session, TABLES[0], plan, None),
-                             [{"dropped": dropped, "held": "3", "hashed": "7"}, {"rewritten_data_files_count": 2}])
-            count = f"FROM lk.{TABLES[0]}"
-            self.assertEqual([text.split("(")[0] for text in session.statements],
-                             ["SELECT count", *[f"ALTER TABLE lk.{TABLES[0]} DROP COLUMN `raw_columns`" for _ in dropped],
-                              "CALL lk.system.rewrite_data_files", "SELECT count"])
-            self.assertTrue(session.statements[0].endswith(count) and "xxhash64(`pnu`, `area`)" in session.statements[0])
-            self.assertIn("'rewrite-all', 'true'", session.statements[-2])
+            made = job.reshape(session, TABLES[0], plan, None)
+            asked = [text.split("(")[0] for text in session.statements]
+            self.assertIn(f"FROM lk.{TABLES[0]}.data_files WHERE sort_order_id IS DISTINCT FROM 2", session.statements[0])
+            if not others:
+                self.assertEqual((made, len(asked)), ([{"in_order": 2}], 1), "a table in its order is passed over")
+                continue
+            self.assertEqual(made, [{"order": 2, "held": "3", "hashed": "7"}, {"rewritten_data_files_count": 2}])
+            self.assertEqual(asked[1:], ["SELECT count", "CALL lk.system.rewrite_data_files", "SELECT count"])
+            self.assertTrue(session.statements[1].endswith(f"FROM lk.{TABLES[0]}") and "xxhash64(`pnu`, `area`)" in session.statements[1])
+            for said in ("strategy => 'sort'", "'rewrite-all', 'true'"):
+                self.assertIn(said, session.statements[2])
 
     def test_each_table_gets_the_upstream_procedures_in_order_and_is_reported(self):
         session = Session({"SELECT snapshot_id FROM": [{"snapshot_id": 99}], "SHOW TBLPROPERTIES": self.held()})

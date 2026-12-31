@@ -1494,7 +1494,21 @@ def metric_stats(args, context):
 
 
 def catalog_tables(context, missing_ok=False):
-    """table -> its catalog metadata, as the check task's reader principal reads it; None of one not there if `missing_ok`."""
+    """table -> its catalog metadata, as the check task's reader principal reads it, or, of tables at AWS Glue (contract
+    lakehouse.catalog), its role; None of one not there if `missing_ok`."""
+    if context.contract["lakehouse"]["catalog"] == "glue":
+        glue, s3 = context.client("glue"), context.client("s3")
+
+        def held(table):
+            namespace, name = table.split(".", 1)
+            try:
+                entry = glue.get_table(DatabaseName=namespace, Name=name)["Table"]
+            except glue.exceptions.EntityNotFoundException:
+                if missing_ok:
+                    return None
+                raise Unfinished(f"AWS Glue holds no {table}") from None
+            return collect_lane.metadata_at(s3, entry["Parameters"]["metadata_location"])
+        return held
     uri, warehouse, token = catalog_token(context)
     config = catalog_get(context, token, f"{uri}/v1/config?{urllib.parse.urlencode({'warehouse': warehouse})}", "the catalog's config")
     prefix = (config.get("overrides") or {}).get("prefix") or (config.get("defaults") or {}).get("prefix")

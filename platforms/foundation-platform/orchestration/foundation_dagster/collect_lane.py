@@ -49,6 +49,7 @@ import base64
 import binascii
 import datetime
 import functools
+import gzip
 import hashlib
 import importlib
 import io
@@ -963,18 +964,25 @@ def glue_client(platform):
             env_name("LAKEHOUSE_WAREHOUSE"): platform["account"]["id"]}
 
 
+def metadata_at(s3, location):
+    """A table's metadata as the file at `location` holds it, which is where AWS Glue's entry of it points."""
+    bucket, _, key = location.removeprefix("s3://").partition("/")
+    held = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+    return json.loads(gzip.decompress(held) if held.startswith(b"\x1f\x8b") else held)
+
+
 def catalog_client(parameters, job_id, declaration=None, catalog=None):
-    """{env name: value} of the lane's Lakekeeper client, read by `parameters` (an SSM client) in one GetParameters,
-    or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings).
-    NotReady names the fields that are not there yet (an apply that has not written them). `job_id` may be the checks'
-    reader principal (contract checks.catalog_principal), which selects every declared table. A lane whose tables are at
-    AWS Glue (contract lakehouse.glue_lanes) asks for none (glue_client)."""
+    """{env name: value} of the lane's client of the catalog the tables are at (contract lakehouse.catalog), or {} for a
+    lane that holds no grant. The Lakekeeper client is read by `parameters` (an SSM client) in one GetParameters: the
+    publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings), and NotReady names the fields that are not
+    there yet (an apply that has not written them). `job_id` may be the checks' reader principal (contract
+    checks.catalog_principal), which selects every declared table."""
     platform = contract()
-    if job_id in platform["lakehouse"]["glue_lanes"]:
-        return glue_client(platform)
     declaration = declaration or lakekeeper_declaration()
     if job_id not in declaration["lanes"] and job_id != platform["checks"]["catalog_principal"]:
         return {}
+    if platform["lakehouse"]["catalog"] == "glue":
+        return glue_client(platform)
     catalog = catalog or json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
     names = client_parameters(catalog["name"], job_id)
     answer = parameters.get_parameters(Names=list(names.values()), WithDecryption=True)
