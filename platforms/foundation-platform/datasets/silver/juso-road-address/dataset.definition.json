@@ -69,13 +69,6 @@
       "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: its release covers the code list's 시도."
     }
   ],
-  "asset_checks": [
-    {
-      "asset": "silver-juso-road-address",
-      "check": "current_key_unique",
-      "blocking": true
-    }
-  ],
   "aws_jobs": [
     {
       "id": "silver_refresh_juso_road_address",

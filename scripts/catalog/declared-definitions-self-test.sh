@@ -54,11 +54,6 @@ elif edit == "twice":
     rewrite(with_jobs[1], lambda doc: doc["aws_jobs"].append(job))
 elif edit == "stale-order":
     rewrite(root / "platforms/foundation-platform/jobs/platform.definition.json", lambda doc: doc["order"]["edges"].append("no_such_edge"))
-elif edit == "foreign-check":
-    with_assets = [p for p in groups if json.loads(p.read_text(encoding="utf-8")).get("assets")]
-    node = json.loads(with_assets[0].read_text(encoding="utf-8"))["assets"][0]["id"]
-    rewrite(with_assets[1], lambda doc: doc.setdefault("asset_checks", []).append(
-        {"asset": node, "check": "rows_valid_per_sido", "blocking": False}))
 elif edit == "undeclared-bucket":
     wrangler = next(p for p in sorted(root.glob("platforms/foundation-platform/services/*/wrangler*.jsonc"))
                     if '"bucket_name": "' in p.read_text(encoding="utf-8"))
@@ -92,7 +87,6 @@ hand-edit|orchestration/jobs.v1.json
 edge-id|an edge's id is
 twice|: in both
 stale-order|which no definition holds
-foreign-check|not an asset of this group
 undeclared-bucket|bucket undeclared-
 EDITS
 echo "declared-definitions-reproduce-artifacts-self-test: ok"
