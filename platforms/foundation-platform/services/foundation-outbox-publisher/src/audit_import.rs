@@ -537,11 +537,10 @@ pub async fn run() -> anyhow::Result<()> {
     let vocabulary = vocabulary(&contract)?;
 
     let mut conn = importer_connection().await?;
-    let chained = chain_service_events(&mut conn).await?;
     if let Some(path) = settings::one(EVENTS_FILE_ENV)? {
         let appended =
             crate::audit_import_file::append_file(&mut conn, Path::new(&path), &vocabulary).await?;
-        return finish(&mut conn, chained + appended).await;
+        return finish(&mut conn, appended).await;
     }
     let cursors: BTreeMap<String, (String, String)> = sqlx::query(
         "SELECT DISTINCT ON (source) source, cursor, state FROM audit.import_cursor
@@ -558,7 +557,7 @@ pub async fn run() -> anyhow::Result<()> {
     })
     .collect::<Result<_, _>>()?;
 
-    let mut appended = chained;
+    let mut appended = 0;
     for source in WAITING_SOURCES {
         if !cursors.contains_key(source) {
             append_all(
@@ -663,26 +662,6 @@ pub async fn run() -> anyhow::Result<()> {
     }
 
     finish(&mut conn, appended).await
-}
-
-/// Takes every unchained audit event of the listing and member services into the chain, a batch per call of
-/// `audit.chain_service_events` (which reads their tables; the importer holds no right on them).
-async fn chain_service_events(conn: &mut PgConnection) -> anyhow::Result<u64> {
-    let batch = i32::try_from(BATCH)?;
-    let mut appended = 0;
-    loop {
-        let (taken, added): (i64, i64) =
-            sqlx::query_as("SELECT taken, appended FROM audit.chain_service_events($1)")
-                .bind(batch)
-                .fetch_one(&mut *conn)
-                .await
-                .context("failed to chain the services' audit events")?;
-        appended += u64::try_from(added)?;
-        // Each table gives at most a batch; fewer than a batch from both means both are drained.
-        if taken < i64::from(batch) {
-            return Ok(appended);
-        }
-    }
 }
 
 /// The check every import ends with, and its one line.

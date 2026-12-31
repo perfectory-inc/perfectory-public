@@ -52,8 +52,6 @@ GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_listing;
 -- What staff wrote as they decided on it, appended with their version; and why review rejected it, for its owner.
 GRANT SELECT, INSERT ON TABLE listing.staff_act TO foundation_listing;
 GRANT SELECT ON TABLE listing.rejection TO foundation_listing;
--- What the release before this one asks for both.
-GRANT SELECT ON TABLE listing.rejection_reason, listing.restriction_reason TO foundation_listing;
 -- That staff took it down, and why.
 GRANT SELECT ON TABLE listing.removed TO foundation_listing;
 -- For a reviewer: each time staff did, and gave it back.
@@ -93,11 +91,6 @@ GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
 GRANT UPDATE (photo) ON TABLE listing.photo_upload TO foundation_listing;
 -- What it held in the catalog goes.
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
--- The door of the release before this one.
-GRANT EXECUTE ON FUNCTION
-    listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
-    TO foundation_listing;
 
 -- The member service reads a member, an office and a membership, and an office's name and standing from its copy of
 -- the broker roster (its _office and _member), which the roster lane loads into the schema member.
@@ -194,11 +187,6 @@ GRANT EXECUTE ON FUNCTION member.seen_by_staff(text), member.passwords_set(times
     member.staff_waiting_counts(jsonb) TO foundation_member;
 -- Which mails to the inquiry address staff are done with.
 GRANT INSERT ON TABLE member.inquiry_done TO foundation_member;
--- The door of the release before this one.
-GRANT EXECUTE ON FUNCTION
-    member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
-    TO foundation_member;
 
 -- The erasure run (config/privacy-retention.contract.json, kinds member_contact and member_activity) is the only role that
 -- deletes in the schema member: it reads who left and deletes a left member's contact, interests, notifications,
@@ -226,10 +214,6 @@ GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundati
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.
 GRANT SELECT, DELETE ON TABLE member.consent TO foundation_member_erase;
-GRANT EXECUTE ON FUNCTION
-    member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
-    TO foundation_member_erase;
 
 -- The old Gongzzang members' import (config/gongzzang-member-import.contract.json, one-off): it makes a member, its
 -- version, contact, CI HMAC and sealed verification for each old member it maps, records which member it made, and on a
@@ -257,10 +241,6 @@ GRANT SELECT, INSERT ON TABLE member.document, member.document_reading TO founda
 GRANT SELECT ON TABLE member.organization_standing, member.organization_open TO foundation_member_import;
 GRANT USAGE ON SCHEMA listing TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION listing.old_listing_gets_its_owner(uuid, uuid, uuid, uuid) TO foundation_member_import;
-GRANT EXECUTE ON FUNCTION
-    member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
-    TO foundation_member_import;
 
 -- The listing side of erasure (config/privacy-retention.contract.json listing_advertisement): the listing API's
 -- erase-owner ends a leaving owner's listings, or lets their office have its own, with a version and one audit event of
@@ -280,10 +260,6 @@ GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_l
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.photos_of_no_listing(uuid[]),
     listing.listings_past_retention(integer),
     listing.listing_reports_past_retention(integer), listing.photo_uploads_ended(uuid[]) TO foundation_listing_eraser;
-GRANT EXECUTE ON FUNCTION
-    listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
-    TO foundation_listing_eraser;
 
 -- The daily standing run's listing side: wind-up gives the listings whose contract with the brokerage is over back to who
 -- answers for them, and ends those of an office or business that is over, with a version and one audit event of source
@@ -296,10 +272,6 @@ GRANT SELECT ON TABLE member.organization_ending TO foundation_listing_holder;
 GRANT SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current TO foundation_listing_holder;
 GRANT SELECT ON TABLE listing.entrusted TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.validity_notice TO foundation_listing_holder;
-GRANT EXECUTE ON FUNCTION
-    listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
-    TO foundation_listing_holder;
 
 -- The old Gongzzang listings' import (one-off: 옛 공짱 매물 이전 완료): a listing's version and the row that says what it is now.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_import;
@@ -334,9 +306,6 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid, text)
     TO foundation_listing, foundation_listing_eraser, foundation_listing_holder, foundation_member,
        foundation_member_erase, foundation_member_import;
--- The importer takes in what the release before this one wrote to its own tables (listing.audit_event,
--- member.audit_event), and holds no right on them.
-GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
 COMMIT;
 
 -- Counts only, for the deploy's log (prod-check logs-query, contains "unfilled rows"): what the tables no code fills
