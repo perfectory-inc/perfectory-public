@@ -13,6 +13,7 @@ const opened = await members.open(cookie); // before every call to a service: op
 
 - `read` answers from the table alone, for a page that only shows who is signed in. What calls a service uses `open`.
 - `session.accessToken` and `session.claims` stay on the server.
+- `browsers(cookie, person)` tells the person where they are signed in, and `endOne(person, id)` ends one of those.
 - `endAll(person)` ends every browser's session of one person. A turned-off account needs it: turned on again, Zitadel
   takes its old refresh tokens.
 

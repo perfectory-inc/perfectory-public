@@ -35,6 +35,16 @@ export interface Row {
   readonly held: Held;
 }
 
+/** One browser a person is signed in with. */
+export interface SignedInBrowser {
+  readonly id: string;
+  /** Its `User-Agent` at the sign-in, null when it sent none. */
+  readonly browser: string | null;
+  readonly signedInAt: Date;
+  /** To within the life of an access token, whose renewal says it. */
+  readonly usedAt: Date;
+}
+
 export interface Pending {
   readonly verifier: string;
   readonly nonce: string;
@@ -46,6 +56,8 @@ export interface Pending {
 /** How long one request may take to renew a session's tokens before another tries: longer than its calls' time limits. */
 const RENEWING_SECONDS = 30;
 const PENDING_SECONDS = 600;
+/** Longer than any browser's own name for itself. */
+const BROWSER_CHARACTERS = 400;
 
 const COLUMNS = `id, person, signed_in_at AS "signedInAt", expires_at AS "endsAt", held`;
 
@@ -80,11 +92,17 @@ export class Store {
     return rows[0]?.returnTo as string | undefined;
   }
 
-  async insert(cookie: string, person: string, held: Held, seconds: number): Promise<Row> {
+  async insert(
+    cookie: string,
+    person: string,
+    held: Held,
+    seconds: number,
+    browser: string | null,
+  ): Promise<Row> {
     const { rows } = await this.db.query(
-      `INSERT INTO open_session (id, person, held, expires_at)
-       VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING ${COLUMNS}`,
-      [hashOf(cookie), person, held, seconds],
+      `INSERT INTO open_session (id, person, held, expires_at, browser)
+       VALUES ($1, $2, $3, now() + make_interval(secs => $4), left($5, ${BROWSER_CHARACTERS})) RETURNING ${COLUMNS}`,
+      [hashOf(cookie), person, held, seconds, browser],
     );
     return rows[0] as unknown as Row;
   }
@@ -117,18 +135,32 @@ export class Store {
    */
   async renew(current: Row, tokens: Tokens): Promise<Row | null> {
     const { rows } = await this.db.query(
-      `UPDATE open_session SET held = held || $3::jsonb, renewing_until = '-infinity'
+      `UPDATE open_session SET held = held || $3::jsonb, renewing_until = '-infinity', used_at = now()
        WHERE id = $1 AND expires_at > now() AND held->>'accessToken' = $2 RETURNING ${COLUMNS}`,
       [current.id, current.held.accessToken, tokens],
     );
     return (rows[0] as unknown as Row) ?? null;
   }
 
-  /** Reads and ends a session in one statement, so what it answers is the last it ever held. */
-  async take(id: string): Promise<Row | null> {
+  /** The browsers `person` is signed in with, the last used first. */
+  async of(person: string): Promise<SignedInBrowser[]> {
     const { rows } = await this.db.query(
-      `DELETE FROM open_session WHERE id = $1 RETURNING ${COLUMNS}, expires_at > now() AS live`,
-      [id],
+      `SELECT id, browser, signed_in_at AS "signedInAt", used_at AS "usedAt"
+         FROM open_session WHERE person = $1 AND expires_at > now() ORDER BY used_at DESC, id`,
+      [person],
+    );
+    return rows as unknown as SignedInBrowser[];
+  }
+
+  /**
+   * Reads and ends a session in one statement, so what it answers is the last it ever held; with `person`, one of theirs
+   * alone.
+   */
+  async take(id: string, person: string | null = null): Promise<Row | null> {
+    const { rows } = await this.db.query(
+      `DELETE FROM open_session WHERE id = $1 AND person = coalesce($2, person)
+       RETURNING ${COLUMNS}, expires_at > now() AS live`,
+      [id, person],
     );
     return rows[0]?.live ? (rows[0] as unknown as Row) : null;
   }

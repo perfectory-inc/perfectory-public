@@ -12,6 +12,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined })
 
 const { POST } = await import("@/app/api/auth/withdraw/route");
 const { POST: signOut } = await import("@/app/api/auth/logout/everywhere/route");
+const { GET: browsers, DELETE: signOutOne } = await import("@/app/api/auth/browsers/route");
 const { POST: start } = await import("@/app/api/auth/sign-in/identity/route");
 const { POST: set } = await import("@/app/api/auth/sign-in/password/new/route");
 
@@ -86,7 +87,7 @@ describe("withdraw route", () => {
   it("asks for sign-in without a session", async () => {
     signedInAs(null);
 
-    for (const route of [POST, signOut]) {
+    for (const route of [POST, signOut, browsers, signOutOne]) {
       expect((await route(signedInRequest())).status).toBe(401);
     }
     expect(fetchMock).not.toHaveBeenCalled();
@@ -106,6 +107,39 @@ describe("withdraw route", () => {
     expect(web.end).toHaveBeenCalledExactlyOnceWith("cookie_1");
     expect(web.endAll).toHaveBeenCalledExactlyOnceWith("user_1");
     expect(response.headers.get("set-cookie")).toBe(web.signedOutCookie);
+  });
+
+  it("names the browsers a member is signed in with, and signs out of one", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    const at = new Date("2099-01-01");
+    const chrome =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+    const times = { signedInAt: at, usedAt: at };
+    web.browsers.mockResolvedValue([
+      { id: "a", browser: chrome, here: true, ...times },
+      { id: "b", browser: null, here: false, ...times },
+    ]);
+    const seen = await browsers(signedInRequest());
+    expect(web.browsers).toHaveBeenCalledExactlyOnceWith("cookie_1", "user_1");
+    const said = { signed_in_at: at.toISOString(), used_at: at.toISOString() };
+    expect(await seen.json()).toEqual([
+      { id: "a", system: "Windows", browser: "Chrome", here: true, ...said },
+      { id: "b", system: null, browser: null, here: false, ...said },
+    ]);
+
+    web.endOne.mockImplementation(async (person, id) => person === "user_1" && id === "b");
+    const ending = (id: string) =>
+      signOutOne(
+        new NextRequest(`http://localhost:3000/api/auth/browsers?id=${id}`, {
+          method: "DELETE",
+          headers: { cookie: COOKIE },
+        }),
+      );
+    expect((await ending("b")).status).toBe(204);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // One that is gone already, or another person's.
+    expect((await ending("c")).status).toBe(404);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([

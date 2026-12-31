@@ -61,16 +61,16 @@ async function begin(staff: Web, askAgain = false) {
   return { query, state: query.get("state") ?? "", cookie, pair: cookie.split(";")[0] ?? "" };
 }
 
-const callback = (staff: Web, state: string, pair?: string) =>
+const callback = (staff: Web, state: string, pair?: string, browser = "Synthetic/1") =>
   staff.finishSignIn(
     new Request(`${ORIGIN}/api/auth/callback?code=code-ok&state=${state}`, {
-      headers: pair ? { cookie: `other=1; ${pair}` } : {},
+      headers: { "user-agent": browser, ...(pair && { cookie: `other=1; ${pair}` }) },
     }),
   );
 
-async function signIn(staff: Web) {
+async function signIn(staff: Web, browser?: string) {
   const { state, pair } = await begin(staff);
-  const done = await callback(staff, state, pair);
+  const done = await callback(staff, state, pair, browser);
   if (done.outcome !== "signed-in") throw new Error(done.outcome);
   return { ...done, cookie: cookieValue(done.cookies, "__Host-session") ?? "" };
 }
@@ -471,6 +471,34 @@ describe("signing out", () => {
     for (const { cookie } of [first, second])
       expect((await staff.open(cookie)).state).toBe("signed-out");
     expect(issuer.revoked).toHaveLength(2);
+  });
+});
+
+describe("where a person is signed in", () => {
+  it("names each browser and when it was last used, and ends one of the person's own", async () => {
+    const staff = web();
+    const desk = await signIn(staff, "Desk/2");
+    const phone = await signIn(staff, "Phone/1");
+    await db.query("UPDATE open_session SET used_at = used_at - interval '2 days'");
+    // A renewal says it is in use.
+    await staff.open(phone.cookie, phone.session.accessToken);
+    const seen = await staff.browsers(desk.cookie, PERSON);
+    expect(seen.map(({ browser, here }) => [browser, here])).toEqual([
+      ["Phone/1", false],
+      ["Desk/2", true],
+    ]);
+    const days = seen.map(({ usedAt }) => Math.round((Date.now() - usedAt.getTime()) / 86_400_000));
+    expect(days).toEqual([0, 2]);
+    expect(await staff.browsers(desk.cookie, "999990000000000043")).toEqual([]);
+
+    const id = seen[0]?.id ?? "";
+    expect(await staff.endOne("999990000000000043", id)).toBe(false);
+    expect(await staff.read(phone.cookie)).not.toBeNull();
+    expect(await staff.endOne(PERSON, id)).toBe(true);
+    expect(await staff.endOne(PERSON, id)).toBe(false);
+    expect(await staff.read(phone.cookie)).toBeNull();
+    expect(await staff.read(desk.cookie)).not.toBeNull();
+    expect(issuer.revoked).toHaveLength(1);
   });
 });
 
