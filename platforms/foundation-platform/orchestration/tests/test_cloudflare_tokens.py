@@ -10,7 +10,7 @@ import importlib.util
 import unittest
 
 import aws_stack
-from test_aws_ci_identity import PLATFORM, ceiling, ci, contract
+from test_aws_ci_identity import PLATFORM, ci, contract
 
 SCRIPT = PLATFORM.parents[1] / "scripts" / "deploy" / "aws-stack.py"
 
@@ -34,11 +34,7 @@ class TheTokenStack(unittest.TestCase):
         made = aws_stack.stack(PLATFORM / tokens["dir"])
         self.assertNotIn("aws_secretsmanager_secret_version", made.get("data", {}))
         self.assertIn("ephemeral.aws_secretsmanager_secret_version.maker.secret_string", main)
-        # The CI may neither read nor write what only people use: the ceiling holds them.
-        held = ceiling()["NeverTheRoot"]["resources"]
-        for resource in ("arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.ci.root.sso_only_secret_prefix}*",
-                         "${local.state_bucket}/${dirname(local.ci.cloudflare.tokens.state_key)}/*"):
-            self.assertIn(resource, held)
+        # The CI may write neither what only people use nor its state: infra/aws-ci-root/tests.
         self.assertTrue(tokens["maker_secret_arn"].split(":secret:")[1].startswith(ci()["root"]["sso_only_secret_prefix"]))
 
     def test_each_secret_is_read_only_by_people_the_purge_s_by_its_task_and_the_purge_token_only_purges_perfectory_io(self) -> None:

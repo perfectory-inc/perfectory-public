@@ -1213,16 +1213,21 @@ def task_roots() -> list[str]:
     return [directory for directory in found if directory not in named]
 
 
+def tested(directory: str) -> bool:
+    """Whether the root has tests of its own."""
+    return any((PLATFORM / directory / "tests").glob("*.tftest.hcl"))
+
+
 def validate_every_stack(edge_only: bool = False) -> bool:
-    """`tofu fmt -check` of every file; `tofu validate` of every stack directory (or only the edge stacks') and every
-    task root, with no backend and no credentials; then `tofu test` where a root has tests (tests/*.tftest.hcl, which ask
-    no provider anything): validate cannot
+    """`tofu fmt -check` of every file; `tofu validate` of every stack directory (or only the edge stacks' and those with
+    tests, which no plan runs) and every task root, with no backend and no credentials; then `tofu test` where a root
+    has tests (tests/*.tftest.hcl, which ask no provider anything): validate cannot
     evaluate what depends on a provider's answer (aws-apply 48532733225, W130c: "string" + "string" in a local of
     infra/identity-zitadel passed validate and failed in the task)."""
     ok = tofu(PLATFORM / "infra", dict(os.environ), "fmt", "-check", "-diff", "-recursive", "-no-color", inputs=None) == 0
     if not ok:
         print("FAIL aws-stack: run `tofu fmt -recursive` in infra/ (the difference is above)", file=sys.stderr, flush=True)
-    chosen = [stack["dir"] for stack in stacks(contract()).values() if stack.get("edge") or not edge_only]
+    chosen = [stack["dir"] for stack in stacks(contract()).values() if stack.get("edge") or tested(stack["dir"]) or not edge_only]
     for directory in dict.fromkeys([*chosen, *task_roots()]):
         env = dict(os.environ, TF_DATA_DIR=str(work_root() / "validate" / directory.replace("/", "-")), TF_INPUT="0",
                    TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
@@ -1232,7 +1237,7 @@ def validate_every_stack(edge_only: bool = False) -> bool:
                                "-lockfile=readonly", inputs=None, stdout=quiet) == 0
         valid = initialized and tofu(PLATFORM / directory, env, "validate", "-no-color", inputs=None) == 0
         print(f"aws-stack: {directory} {'is valid' if valid else 'is NOT valid'}", flush=True)
-        if valid and any((PLATFORM / directory / "tests").glob("*.tftest.hcl")):
+        if valid and tested(directory):
             valid = tofu(PLATFORM / directory, env, "test", "-no-color", inputs=None) == 0
             print(f"aws-stack: {directory}'s tests {'pass' if valid else 'FAIL'}", flush=True)
         ok = ok and valid
