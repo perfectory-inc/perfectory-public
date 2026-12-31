@@ -86,8 +86,8 @@ LANE_COMMANDS = {
     "run-complex-document-facts": {},
     # So does the check of the sales' papers.
     "check-media-papers": {},
-    # A closing appends to the catalog and writes the doors' file.
-    "close-public": {},
+    # A closing or an opening writes what was asked to Bronze, and so its row in the ledger.
+    "close-public": {f"{SERVICE}/public_closing_lane.rs": {"connect"}},
     # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
     "export-industrial-complex-gold-profiles": {},
     # A tile step: a prefix's bake and the merge read the active release, the release writes
