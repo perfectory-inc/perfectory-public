@@ -91,6 +91,7 @@ impl LedgerDatabase {
 }
 
 /// The pool of a command whose database work runs one step at a time.
+#[expect(clippy::disallowed_methods, reason = "what every run calls instead")]
 pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
     Ok(PgPoolOptions::new()
         .max_connections(publisher_pool()?.sequential)
@@ -99,6 +100,7 @@ pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
 }
 
 /// The pool of a command that runs `width` database tasks side by side (`buffer_unordered(width)`).
+#[expect(clippy::disallowed_methods, reason = "what every run calls instead")]
 pub async fn connect_concurrent(url: &str, width: usize) -> anyhow::Result<PgPool> {
     Ok(PgPoolOptions::new()
         .max_connections(concurrent_connections(width)?)

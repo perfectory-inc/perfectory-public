@@ -13,6 +13,7 @@ use uuid::Uuid;
 /// the test instead of yielding `None`: these tests run only when a harness asked
 /// for them, so an absent database is a provisioning failure — not a reason to
 /// report success.
+#[expect(clippy::disallowed_methods, reason = "the harness's own database")]
 async fn pool() -> Result<PgPool, sqlx::Error> {
     let url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must be set; run `cargo xtask integration foundation`");

@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::audit::{record, By, Event};
 use service_shell::{Caller, Joined, Problem};
-use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -943,12 +943,8 @@ pub async fn end_past(
 pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
     // Refused before anyone is erased.
     expiries(&settings.keep)?;
-    let pool = PgPoolOptions::new()
-        // One member's transaction at a time, inside a run's share of the connection budget.
-        .max_connections(1)
-        .connect(&settings.database_url)
-        .await
-        .context("the member store does not connect")?;
+    // One member's transaction at a time, inside a run's share of the connection budget.
+    let pool = service_shell::store(&settings.database_url, 1).await?;
     let papers = S3Papers::new(&settings.papers).await?;
     let stores = Stores {
         pool: &pool,

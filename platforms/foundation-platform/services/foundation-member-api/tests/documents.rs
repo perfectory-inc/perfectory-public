@@ -481,6 +481,10 @@ impl TextReader for Beyond {
 }
 
 /// The service with [`Beyond`] beyond it, on one connection, and a member who signed up on it: their token and id.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "one connection of the test's own"
+)]
 async fn on_one_connection(admin: PgPool) -> TestResult<(Rig, String, Uuid)> {
     let pool = login(&admin, "foundation_member").await?;
     let one = PgPoolOptions::new()
