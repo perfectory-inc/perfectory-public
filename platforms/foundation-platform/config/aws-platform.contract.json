@@ -889,7 +889,11 @@
   "contract_check": {
     "role": "contract-check",
     "size": "xlarge",
-    "reason": "The data contract checks of named tables as they stand, by hand (orchestration/foundation_dagster/contract_check.py): a lane's contract step judges only what its run changed, so rows a run published unjudged stay so until they change. Its role, under the run path, reads the client of checks.catalog_principal alone, which writes nothing; size is a collect size class, the one the largest table's own lane runs in."
+    "reason": "The data contract checks of named tables as they stand, by hand (orchestration/foundation_dagster/contract_check.py): a lane's contract step judges only what its run changed, so rows a run published unjudged stay so until they change. Its role, under the run path, reads the client of checks.catalog_principal alone, which writes nothing; size is a collect size class, the one the largest table's own lane runs in. It answers questions too, whose text comes with the run (the publisher's lakehouse_ask.rs).",
+    "answer_rows": 200,
+    "answer_rows_reason": "The most rows of one answer, which is refused past it and never cut: an answer is counts, which a person reads in the run's log.",
+    "kept_prefix": "work/contract-check/",
+    "kept_prefix_reason": "Where an answer asked for with `keep` stays, in the work store under its expiring prefix (collect.work_store.expire_days), and where a lane leaves files a question compares with it: rows, which the run's log never holds."
   },
   "lakehouse": {
     "glue_lanes": ["silver_refresh_building_permit_annex_parking"],
@@ -3673,7 +3677,7 @@
     "launch": {
       "jobs": {
         "contract_check": {"scope": "whole", "block": "contract_check", "max_cost_usd": 0.1, "per_day": {"succeeded": 8, "failed": 5},
-          "approved": "coordinator 2026-12-27: named tables judged by their data contracts as they stand, writing no row; first the four Gold tables published without their checks between 2026-12-18 and 12-24, before the national run. Coordinator 2026-12-29: eight runs a day while the tables built by place are held to those read today and the auction documents are counted, and five failed ones, once and three a day again with the commit that deletes that comparison"},
+          "approved": "coordinator 2026-12-27: named tables judged by their data contracts as they stand, writing no row; first the four Gold tables published without their checks between 2026-12-18 and 12-24, before the national run. Coordinator 2027-01-01: a question of the lakehouse comes with the run that asks it, one run at a time, each within this cost, so eight that answer a day and five that fail"},
         "table_move": {"scope": "whole", "jobs": ["job", "reshape"], "block": "table_move", "max_cost_usd": 0.1, "per_day": {"succeeded": 8, "failed": 5},
           "approved": "coordinator 2026-12-31: one small table with those its lane reads, end to end before every table moves (thread 4): copied, registered at AWS Glue, and a trial entry of it written again without a column; at most 0.10 USD a run, about 0.02 in all"},
         "source_delivery": {"scope": "whole", "block": "source_delivery", "max_cost_usd": 0.05,

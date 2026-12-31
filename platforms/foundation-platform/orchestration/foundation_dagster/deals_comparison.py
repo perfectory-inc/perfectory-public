@@ -14,8 +14,6 @@ import tempfile
 import time
 from functools import partial
 
-from foundation_dagster import door_comparison
-
 NAME = "deals_comparison"
 # {step or fragment: its text} of deals_comparison.sql.
 TEXT = dict(re.findall(r"^--! ([^\n]+)\n(.*?)(?=^--! |\Z)", pathlib.Path(__file__).with_suffix(".sql").read_text(encoding="utf-8"),
@@ -33,6 +31,16 @@ SIDES = {
     "dayx": ("old", "kept.dayx,kept.old,kept.main", EXACT),
     "exact": ("new", "kept.exact,kept.main", EXACT),
 }
+
+
+def answered(read, name, table, sql):
+    """The rows `sql` answers of `table`, `read` as contract_checks reads; NotCounted when it answered none."""
+    from foundation_dagster import contract_judge  # reads YAML, which the image's code-versions stage has not
+
+    [answer] = read([(table, sql, None)])
+    if answer.get("error") or answer.get("absent"):
+        raise contract_judge.NotCounted(f"{name}: {answer.get('error', 'no such table')}")
+    return answer["rows"]
 
 
 def filled(text, values):
@@ -119,7 +127,7 @@ def opened(table, sido, read, log):
             started = time.monotonic()
             # A question is one SELECT, whose text the publisher closes: this one ends it, runs what the answer needs
             # and opens another.
-            rows = door_comparison.answered(quiet, f"{NAME} {sido} {name}", table, (
+            rows = answered(quiet, f"{NAME} {sido} {name}", table, (
                 f"FROM {{source}} LIMIT 0) AS q; ATTACH '{work}/kept.duckdb' AS kept; USE kept;\n{made}\n"
                 f"SELECT to_json(q)::VARCHAR FROM ({answer}"))
             seconds = round(time.monotonic() - started)
