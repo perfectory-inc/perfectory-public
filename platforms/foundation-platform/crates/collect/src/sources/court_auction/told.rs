@@ -1,84 +1,103 @@
 //! What the landed lines tell of what need not be asked again, or not yet.
 
-use std::{
-    collections::{btree_map::Entry, BTreeMap},
-    fmt,
-};
+use std::collections::{btree_map::Entry, BTreeMap};
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value as JsonValue;
 
-use super::{asking::at, due::ymd, text, Court, PARTS};
-use crate::{data_go_kr::kst_date, seen::Seen};
+use super::{asking::at, details::is_said, due::ymd, text, Court, PARTS};
+use crate::{
+    data_go_kr::kst_date,
+    seen::{Lines, Seen},
+};
 
-type Lines<'a> = &'a mut dyn Iterator<Item = anyhow::Result<JsonValue>>;
 type Items = anyhow::Result<BTreeMap<String, String>>;
 
-/// How far a property or a case had come.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum State {
-    /// The site closed the case.
-    Closed,
-    /// The first day of its schedule that has no result.
-    Sale(NaiveDate),
-    /// Neither: nothing is known to come.
-    Open,
-}
-
-/// The last read of a property or a case.
+/// The last read of a case.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Known {
     /// The day in Korea of the run that read it.
     pub day: NaiveDate,
     /// What the list said of it then.
     pub print: String,
-    pub state: State,
-    /// The site did not answer it: the state is the one before.
+    /// The site closed it.
+    pub closed: bool,
+    /// The site did not answer: whether it is closed is as of the read before.
+    pub failed: bool,
+}
+
+/// What the last answer of a case says of one of its properties.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Property {
+    pub at: DateTime<Utc>,
+    /// Its papers ([`papers`]).
+    pub papers: String,
+    /// The day of its next sale, or of the last one while that has no result.
+    pub sale: Option<NaiveDate>,
+}
+
+/// The last 물건상세 of a property.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Detail {
+    pub at: DateTime<Utc>,
+    /// Its papers ([`papers`]) then.
+    pub papers: String,
+    /// The site did not answer: the papers are those of the read before.
     pub failed: bool,
 }
 
 const CLOSED: &str = "closed";
 const OPEN: &str = "open";
 const FAILED: &str = "failed";
+/// Nothing is said.
+const NONE: &str = "-";
 
-impl fmt::Display for State {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Closed => f.write_str(CLOSED),
-            Self::Sale(day) => write!(f, "{}", day.format("%Y%m%d")),
-            Self::Open => f.write_str(OPEN),
-        }
-    }
-}
+/// How many parts the name of a case has, and that of a property.
+const CASE: usize = 2;
+const PROPERTY: usize = 3;
 
-impl State {
-    fn of(word: &str) -> Self {
-        match (word, NaiveDate::parse_from_str(word, "%Y%m%d")) {
-            (CLOSED, _) => Self::Closed,
-            (_, Ok(day)) => Self::Sale(day),
-            _ => Self::Open,
-        }
-    }
+/// The words said of `key`, a name of `parts`, and when; none of another name, or of one never asked. An object's own
+/// landing is an item too, and its name has no parts.
+fn words<'a>(seen: &'a Seen, key: &str, parts: usize) -> Option<(Vec<&'a str>, DateTime<Utc>)> {
+    (key.split(PARTS).count() == parts).then_some(())?;
+    Some((seen.get(key)?.split(' ').collect(), seen.when(key)?))
 }
 
 impl Known {
-    /// What `seen` holds of `key`; none when it was never asked.
-    pub fn of(seen: &Seen, key: &str) -> Option<Self> {
-        // An object's own landing is an item too, and its name is no key.
-        key.contains(PARTS).then_some(())?;
-        let told = seen.get(key)?;
-        let day = kst_date(seen.when(key)?);
-        Some(Self::read(told, day))
+    /// What `cases` holds of the case `key`.
+    pub fn of(cases: &Seen, key: &str) -> Option<Self> {
+        let (words, at) = words(cases, key, CASE)?;
+        Some(Self {
+            day: kst_date(at),
+            print: words[0].to_owned(),
+            closed: words.get(1) == Some(&CLOSED),
+            failed: words.last() == Some(&FAILED),
+        })
     }
+}
 
-    fn read(told: &str, day: NaiveDate) -> Self {
-        let mut words = told.split(' ');
-        Self {
-            day,
-            print: words.next().unwrap_or_default().to_owned(),
-            state: State::of(words.next().unwrap_or_default()),
-            failed: words.next() == Some(FAILED),
-        }
+impl Property {
+    /// What `cases` holds of the property `key`.
+    pub fn of(cases: &Seen, key: &str) -> Option<Self> {
+        let (words, at) = words(cases, key, PROPERTY)?;
+        let sale = words.get(1)?;
+        Some(Self {
+            at,
+            papers: words[0].to_owned(),
+            sale: NaiveDate::parse_from_str(sale, "%Y%m%d").ok(),
+        })
+    }
+}
+
+impl Detail {
+    /// What `details` holds of the property `key`.
+    pub fn of(details: &Seen, key: &str) -> Option<Self> {
+        let (words, at) = words(details, key, PROPERTY)?;
+        Some(Self {
+            at,
+            papers: words[0].to_owned(),
+            failed: words.last() == Some(&FAILED),
+        })
     }
 }
 
@@ -97,79 +116,108 @@ fn payload(line: &JsonValue) -> Option<JsonValue> {
     Some(body["data"].take())
 }
 
-/// The last read of each key, `state` telling how far an answer says it had come.
-fn reads(
-    seen: &Seen,
-    lines: Lines<'_>,
-    key: impl Fn(&JsonValue) -> Option<String>,
-    state: impl Fn(&JsonValue) -> State,
-) -> Items {
+/// The payload of a property's or a case's line; none when the site did not answer it.
+fn read(line: &JsonValue) -> Option<JsonValue> {
+    (line["read_outcome"] == "read").then(|| payload(line).unwrap_or_default())
+}
+
+/// The word `at` of what was last told of `key`, by the lines before it or by an earlier object.
+fn before<'a>(
+    told: &'a BTreeMap<String, String>,
+    seen: &'a Seen,
+    key: &str,
+    at: usize,
+) -> Option<&'a str> {
+    let told = told.get(key).map(String::as_str).or_else(|| seen.get(key));
+    told?.split(' ').nth(at)
+}
+
+/// The papers of a property as a 사건상세 and a 물건상세 both name them: its 매각물건명세서 and its appraisal. What a 물건상세
+/// alone holds is written anew with one of them.
+fn papers(property: &JsonValue) -> String {
+    let word = |field: &str| text(&property[field]).unwrap_or_else(|| NONE.to_owned());
+    format!("{}/{}", word("dspslGdsSpcfcEcdocId"), word("aeeEvlAmt"))
+}
+
+/// Each property asked, and its papers.
+pub fn details(seen: &Seen, lines: Lines<'_>) -> Items {
+    let court = Court::compiled()?;
+    let detail = &court.item_detail;
     let mut told = BTreeMap::new();
     for line in lines {
         let line = line?;
-        let Some(key) = key(&line["request"]) else {
+        let request = &line["request"][&detail.request_object];
+        let Some(key) = asked(request, detail.key_fields.keys()) else {
             continue;
         };
-        let print = text(&line["list_fingerprint"]).unwrap_or_else(|| "-".to_owned());
-        let now = if line["read_outcome"] == "read" {
-            let state = payload(&line).map_or(State::Open, |data| state(&data));
-            format!("{print} {state}")
-        } else {
-            let before = told
-                .get(&key)
-                .map(String::as_str)
-                .or_else(|| seen.get(&key));
-            let before = before.and_then(|told| told.split(' ').nth(1));
-            format!("{print} {} {FAILED}", before.unwrap_or(OPEN))
-        };
+        let data = read(&line).unwrap_or_default();
+        let result = at(&data, &detail.result_pointer).filter(|result| is_said(result));
+        let now = result.map_or_else(
+            || format!("{} {FAILED}", before(&told, seen, &key, 0).unwrap_or(NONE)),
+            |result| papers(&result["dspslGdsDxdyInfo"]),
+        );
         told.insert(key, now);
     }
     Ok(told)
 }
 
-/// Each property asked, and how far it had come.
-pub fn details(seen: &Seen, lines: Lines<'_>) -> Items {
-    let court = Court::compiled()?;
-    let (detail, open) = (&court.item_detail, &court.site()?.open_case_code);
-    let state = |data: &JsonValue| {
-        let Some(result) = at(data, &detail.result_pointer) else {
-            return State::Open;
-        };
-        if closed(&result["csBaseInfo"], open) {
-            return State::Closed;
-        }
-        let schedule = result["gdsDspslDxdyLst"].as_array();
-        schedule
-            .into_iter()
-            .flatten()
-            .filter(|day| text(&day["auctnDxdyRsltCd"]).is_none())
-            .filter_map(|day| ymd(&day["dxdyYmd"]))
-            .min()
-            .map_or(State::Open, State::Sale)
-    };
-    let key =
-        |request: &JsonValue| asked(&request[&detail.request_object], detail.key_fields.keys());
-    reads(seen, lines, key, state)
-}
-
-/// Each case asked, and whether it was closed.
+/// Each case asked and whether it was closed, and of each property its answer lists the papers and the sale without a result.
 pub fn cases(seen: &Seen, lines: Lines<'_>) -> Items {
     let court = Court::compiled()?;
     let (documents, open) = (&court.case_documents, &court.site()?.open_case_code);
     let object = &documents.case_detail()?.request_object;
-    let state = |data: &JsonValue| {
-        if closed(&data["dma_csBasInf"], open) {
-            State::Closed
-        } else {
-            State::Open
+    let mut told = BTreeMap::new();
+    for line in lines {
+        let line = line?;
+        let Some(case) = asked(&line["request"][object], &documents.key_fields) else {
+            continue;
+        };
+        let print = text(&line["list_fingerprint"]).unwrap_or_else(|| NONE.to_owned());
+        let Some(data) = read(&line) else {
+            let state = before(&told, seen, &case, 1).unwrap_or(OPEN);
+            let now = format!("{print} {state} {FAILED}");
+            told.insert(case, now);
+            continue;
+        };
+        for property in properties(&data) {
+            let Some(order) = text(&property["dspslGdsSeq"]) else {
+                continue;
+            };
+            let sale =
+                ymd(&property["dspslDxdyYmd"]).filter(|day| !has_result(&data, &order, *day));
+            let sale = sale.map_or_else(|| NONE.to_owned(), |day| day.format("%Y%m%d").to_string());
+            let name = format!("{case}{PARTS}{order}");
+            told.insert(name, format!("{} {sale}", papers(property)));
         }
-    };
-    let key = |request: &JsonValue| asked(&request[object], &documents.key_fields);
-    reads(seen, lines, key, state)
+        let ended = text(&data["dma_csBasInf"]["ultmtDvsCd"]).is_some_and(|how| how != *open);
+        told.insert(
+            case,
+            format!("{print} {}", if ended { CLOSED } else { OPEN }),
+        );
+    }
+    Ok(told)
 }
 
-fn closed(case: &JsonValue, open: &str) -> bool {
-    text(&case["ultmtDvsCd"]).is_some_and(|how| how != open)
+/// The rows of a 사건상세 for its properties: one for each lot of each, that say the same of the property.
+fn properties(data: &JsonValue) -> impl Iterator<Item = &JsonValue> {
+    let rows = data["dlt_dspslGdsDspslObjctLst"].as_array();
+    rows.into_iter().flatten()
+}
+
+/// The rows of `line`, a 사건상세, for its properties; none when the site did not answer it.
+pub fn properties_of(line: &JsonValue) -> Vec<JsonValue> {
+    read(line).map_or_else(Vec::new, |data| properties(&data).cloned().collect())
+}
+
+/// Whether a 사건상세 says how the sale of a property on `day` ended. It gives the last day held of each kind; 01 is a sale.
+fn has_result(data: &JsonValue, order: &str, day: NaiveDate) -> bool {
+    let held = data["dlt_rletCsGdsDtsDxdyInf"].as_array();
+    held.into_iter().flatten().any(|held| {
+        text(&held["dspslGdsSeq"]).as_deref() == Some(order)
+            && held["auctnDxdyKndCd"] == "01"
+            && ymd(&held["dxdyYmd"]) == Some(day)
+            && text(&held["auctnDxdyRsltCd"]).is_some()
+    })
 }
 
 /// The property a row of the sale results names, and the day of that sale (`YYYYMMDD`).

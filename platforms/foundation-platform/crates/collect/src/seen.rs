@@ -24,11 +24,30 @@ struct Given {
     at: DateTime<Utc>,
 }
 
+/// The lines of an object, as they come.
+pub type Lines<'a> = &'a mut dyn Iterator<Item = anyhow::Result<JsonValue>>;
+
 /// What the lines of one landed object tell of the items they answer, given what was seen before them.
-pub type Told = fn(
-    &Seen,
-    &mut dyn Iterator<Item = anyhow::Result<JsonValue>>,
-) -> anyhow::Result<BTreeMap<String, String>>;
+pub type Told = fn(&Seen, Lines<'_>) -> anyhow::Result<BTreeMap<String, String>>;
+
+/// How a source's landed objects are counted.
+#[derive(Clone, Copy, Debug)]
+pub struct Rule {
+    pub told: Told,
+    /// One more when the same lines tell something else: every object is then counted again.
+    pub version: u32,
+}
+
+impl Rule {
+    /// The first way a source's objects are counted.
+    #[must_use]
+    pub const fn first(told: Told) -> Self {
+        Self { told, version: 1 }
+    }
+}
+
+/// The item whose fingerprint is the version of the [`Rule`] a source was counted by; a source without it, the first.
+const COUNTED_BY: &str = "counted by rule";
 
 /// What one Bronze source has given, as this run found it and has added to it.
 pub struct Seen {
@@ -75,6 +94,7 @@ impl Seen {
 
     /// As [`Self::load`], for a source whose gzip JSON Lines objects each hold many answers. What the lines of an object not
     /// counted yet tell is noted with its landing, as of when it was collected; a run only lands, and the next load counts it.
+    /// Under another version of `rule` every object is read again, oldest first, as if none had been.
     ///
     /// # Errors
     /// The database refuses, or an object cannot be read back.
@@ -82,41 +102,49 @@ impl Seen {
         ledger: &PgPool,
         source: &str,
         storage: &dyn ObjectStorageService,
-        told: Told,
+        rule: Rule,
     ) -> anyhow::Result<Self> {
         let mut seen = Self::read(ledger, source).await?;
-        let uncounted: Vec<(String, String, String, Uuid, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT object.object_key, held.item, held.fingerprint, held.run_id, held.seen_at
+        let version = rule.version.to_string();
+        let anew = seen.get(COUNTED_BY).unwrap_or("1") != version;
+        if anew {
+            seen.items.clear();
+        }
+        let held: Vec<(String, String, String, Uuid, DateTime<Utc>, bool)> = sqlx::query_as(
+            "SELECT object.object_key, held.item, held.fingerprint, held.run_id, held.seen_at,
+                    EXISTS (
+                        SELECT FROM collect.seen
+                         WHERE seen.source = held.source AND seen.item = held.item
+                           AND seen.run_id = held.run_id AND seen.fingerprint = held.fingerprint)
                FROM collect.seen_in_bronze AS held
                JOIN catalog.source_catalog AS source ON source.slug = held.source
                JOIN catalog.bronze_object AS object
                  ON object.source_catalog_id = source.id AND object.ingestion_run_id = held.run_id
                     AND object.checksum_sha256 = held.fingerprint
               WHERE held.source = $1
-                AND NOT EXISTS (
-                    SELECT FROM collect.seen
-                     WHERE seen.source = held.source AND seen.item = held.item
-                       AND seen.run_id = held.run_id AND seen.fingerprint = held.fingerprint)
               ORDER BY held.seen_at, object.object_key",
         )
         .bind(source)
         .fetch_all(ledger)
         .await
         .with_context(|| format!("failed to read what Bronze holds of {source}"))?;
-        for (key, item, sha256, run, at) in uncounted {
+        for (key, item, sha256, run, at, landed) in held {
+            if landed && !anew {
+                continue;
+            }
             let object = storage
                 .read_object_bytes(&key)
                 .await
                 .with_context(|| format!("failed to read {key} back"))?;
             let (items, fingerprints): (Vec<_>, Vec<_>) = seen
-                .count(&object, told, at)
+                .count(&object, rule.told, at)
                 .with_context(|| format!("failed to read the lines of {key}"))?
                 .into_iter()
                 .unzip();
             sqlx::query(
                 "WITH landed AS (
                     INSERT INTO collect.seen (source, item, fingerprint, state, run_id, seen_at)
-                    VALUES ($1, $2, $3, 'landed', $4, $5))
+                    SELECT $1, $2, $3, 'landed', $4, $5 WHERE NOT $8)
                  INSERT INTO collect.seen (source, item, fingerprint, state, seen_at)
                  SELECT $1, item, fingerprint, 'noted', $5
                    FROM unnest($6::text[], $7::text[]) AS answered(item, fingerprint)",
@@ -128,11 +156,16 @@ impl Seen {
             .bind(at)
             .bind(items)
             .bind(fingerprints)
+            .bind(landed)
             .execute(ledger)
             .await
             .with_context(|| format!("failed to record what {key} answered"))?;
             seen.give(&item, &sha256, at);
             seen.last_landed = Some((item, at));
+        }
+        // Said once all of them are counted: a run killed before counts them again.
+        if let (true, Some(at)) = (anew, seen.last_landed_at()) {
+            seen.note(COUNTED_BY, &version, at).await?;
         }
         Ok(seen)
     }
@@ -150,7 +183,20 @@ impl Seen {
         let mut lines = std::io::BufReader::new(MultiGzDecoder::new(object))
             .lines()
             .map(|line| Ok(serde_json::from_str(&line?)?));
-        let told = told(self, &mut lines)?;
+        self.hear(&mut lines, told, at)
+    }
+
+    /// Adds what `lines` tell, and returns it.
+    ///
+    /// # Errors
+    /// A line is no answer.
+    pub fn hear(
+        &mut self,
+        lines: Lines<'_>,
+        told: Told,
+        at: DateTime<Utc>,
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        let told = told(self, lines)?;
         for (item, fingerprint) in &told {
             self.give(item, fingerprint, at);
         }

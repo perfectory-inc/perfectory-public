@@ -30,7 +30,7 @@ use crate::{
         releases::{distinct, newest_first, receive, Catalogue, Spool},
         windows,
     },
-    seen::Seen,
+    seen::{Rule, Seen},
     source::Source,
     sources::{self, code_go_kr, court_auction, ilis, Make},
     spec::{Dataset, FileFormat, Files, Mode, Spec},
@@ -300,13 +300,16 @@ async fn seen_of(
 ) -> anyhow::Result<Seen> {
     let source = spec.bronze_source(dataset)?;
     match (kind, &dataset.mode) {
-        (_, Mode::Posts(_)) => Seen::load_answers(ledger, &source, storage, posts::told).await,
-        (Make::Site, _) => match court_auction::told(dataset) {
-            Some(told) => Seen::load_answers(ledger, &source, storage, told).await,
+        (_, Mode::Posts(_)) => {
+            Seen::load_answers(ledger, &source, storage, Rule::first(posts::told)).await
+        }
+        (Make::Site, _) => match court_auction::rule(dataset) {
+            Some(rule) => Seen::load_answers(ledger, &source, storage, rule).await,
             None => Seen::load(ledger, &source).await,
         },
         (Make::Answers(_, told), _) => {
-            Seen::load_answers(ledger, &source, storage, told(dataset.answers()?)?).await
+            let rule = Rule::first(told(dataset.answers()?)?);
+            Seen::load_answers(ledger, &source, storage, rule).await
         }
         _ => Seen::load(ledger, &source).await,
     }

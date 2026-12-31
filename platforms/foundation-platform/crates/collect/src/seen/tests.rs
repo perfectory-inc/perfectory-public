@@ -237,7 +237,8 @@ async fn what_the_answers_of_bronze_tell_is_counted_once() -> TestResult {
         }
         Ok(told)
     };
-    let seen = Seen::load_answers(&pool, &source, &storage, told).await?;
+    let rule = Rule::first(told);
+    let seen = Seen::load_answers(&pool, &source, &storage, rule).await?;
     let mut out = Bronze::new(&spec, &spec.datasets[&slug], seen, &ledger, &storage, at);
     for lines in [["A", "B"], ["B", "C"]] {
         let lines = lines.map(|item| format!("{{\"item\": \"{item}\"}}"));
@@ -247,7 +248,7 @@ async fn what_the_answers_of_bronze_tell_is_counted_once() -> TestResult {
     assert_eq!(out.landed(), 2);
     assert!(landed(&pool, &source).await?[0].is_empty());
 
-    let seen = Seen::load_answers(&pool, &source, &storage, told).await?;
+    let seen = Seen::load_answers(&pool, &source, &storage, rule).await?;
     let [ledger, bronze] = landed(&pool, &source).await?;
     assert_eq!(ledger.len(), 2);
     assert_eq!(ledger, bronze);
@@ -259,11 +260,40 @@ async fn what_the_answers_of_bronze_tell_is_counted_once() -> TestResult {
         );
     }
 
-    let again = Seen::load_answers(&pool, &source, &storage, told).await?;
+    let again = Seen::load_answers(&pool, &source, &storage, rule).await?;
     assert_eq!(landed(&pool, &source).await?[0].len(), 2);
     assert_eq!(again.items, seen.items);
     assert_eq!(again.last_landed(), seen.last_landed());
     assert_eq!(again.last_landed_at(), Some(later));
+
+    // Another way of reading the same lines counts every object again, from nothing, and once.
+    let last: Told = |_, lines| {
+        let items = lines.map(|line| Ok(line?["item"].as_str().context("item")?.to_owned()));
+        items
+            .map(|item: anyhow::Result<_>| Ok((item?, "read".to_owned())))
+            .collect()
+    };
+    let rule = Rule {
+        told: last,
+        version: 2,
+    };
+    for _ in 0..2 {
+        let seen = Seen::load_answers(&pool, &source, &storage, rule).await?;
+        for (item, when) in [("A", at), ("B", later), ("C", later)] {
+            assert_eq!(
+                (seen.get(item), seen.when(item)),
+                (Some("read"), Some(when))
+            );
+        }
+        assert_eq!(landed(&pool, &source).await?[0].len(), 2);
+        let noted: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM collect.seen WHERE source = $1 AND fingerprint = 'read'",
+        )
+        .bind(&source)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(noted, 4);
+    }
     Ok(())
 }
 
