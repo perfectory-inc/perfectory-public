@@ -112,7 +112,7 @@ fn the_rows_are_those_the_spark_job_built() -> anyhow::Result<()> {
 /// then by the road.
 #[test]
 fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<()> {
-    let expected = fixture("court_item_search_rows.txt")?;
+    let expected = fixture("court_auction_item.txt")?;
     let (header, expected) = expected.split_once('\n').context("a header")?;
     let header: Vec<_> = header.trim_start_matches("# ").split('|').collect();
     for (name, first) in [
