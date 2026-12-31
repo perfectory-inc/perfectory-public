@@ -2,10 +2,9 @@
 
 use catalog_domain::{
     static_file_asset_id_for_build, static_release_id_for_build, validate_build_promotion,
-    validate_build_result_report, validate_build_snapshot_binding, BuildEvidenceDigest,
-    CanonicalIcebergSnapshotId, PmtilesChecksum, RuntimeTilesUrlTemplate, ValidatedPmtilesArtifact,
-    VectorTileBuildOutcome, VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict,
-    VectorTileBuildStatus, VectorTileRuntimeManifest,
+    validate_build_result_report, BuildEvidenceDigest, PmtilesChecksum, RuntimeTilesUrlTemplate,
+    ValidatedPmtilesArtifact, VectorTileBuildOutcome, VectorTileBuildPromotionInput,
+    VectorTileBuildPromotionVerdict, VectorTileBuildStatus, VectorTileRuntimeManifest,
 };
 use foundation_shared_kernel::ids::{FileAssetId, VectorTileBuildJobId, VectorTileReleaseId};
 use serde_json::json;
@@ -62,28 +61,9 @@ fn v2_manifest_accepts_one_complete_static_source() -> Result<(), String> {
 }
 
 #[test]
-fn v2_manifest_rejects_unknown_source_and_dynamic_cache_busting_query() {
+fn v2_manifest_rejects_an_unknown_source_and_a_route_to_another_source() {
     let mut value = valid_manifest();
     value["publication_units"]["parcels"]["source"]["kind"] = json!("overlay");
-    assert!(serde_json::from_value::<VectorTileRuntimeManifest>(value).is_err());
-
-    let mut value = valid_manifest();
-    value["publication_units"]["parcels"]["source"]["kind"] = json!("dynamic_postgis");
-    value["publication_units"]["parcels"]["source"] = json!({
-        "kind": "dynamic_postgis",
-        "martin_source_id": "parcels",
-        "tiles_url_template": "http://127.0.0.1:3000/parcels/{z}/{x}/{y}",
-        "cache_policy": "no_store"
-    });
-    assert!(serde_json::from_value::<VectorTileRuntimeManifest>(value).is_ok());
-
-    let mut value = valid_manifest();
-    value["publication_units"]["parcels"]["source"] = json!({
-        "kind": "dynamic_postgis",
-        "martin_source_id": "parcels",
-        "tiles_url_template": "http://127.0.0.1:3000/parcels/{z}/{x}/{y}?generation=42",
-        "cache_policy": "no_store"
-    });
     assert!(serde_json::from_value::<VectorTileRuntimeManifest>(value).is_err());
 
     let mut value = valid_manifest();
@@ -104,35 +84,11 @@ fn v2_manifest_rejects_javascript_unsafe_generation_and_bad_snapshot() {
 }
 
 #[test]
-fn v2_manifest_rejects_duplicate_source_ids_and_unsafe_unit_names() {
-    // Both units are dynamic and internally consistent, so manifest-wide Martin source uniqueness
-    // is the only invariant left to fail. A static fixture would fail its release-addressed
-    // filename check first and the assertion could not tell the two reasons apart.
-    let mut duplicate = valid_manifest();
-    duplicate["publication_units"]["parcels"]["source"] = shared_dynamic_source();
-    duplicate["publication_units"]["anchors"] = duplicate["publication_units"]["parcels"].clone();
-    let message = serde_json::from_value::<VectorTileRuntimeManifest>(duplicate)
-        .err()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
-    assert!(
-        message.contains("already used by another publication unit"),
-        "expected a manifest-wide source id conflict, got: {message}"
-    );
-
+fn v2_manifest_rejects_unsafe_unit_names() {
     let mut unsafe_name = valid_manifest();
     let parcels_unit = unsafe_name["publication_units"]["parcels"].clone();
     unsafe_name["publication_units"] = serde_json::json!({"bad/name": parcels_unit});
     assert!(serde_json::from_value::<VectorTileRuntimeManifest>(unsafe_name).is_err());
-}
-
-fn shared_dynamic_source() -> serde_json::Value {
-    json!({
-        "kind": "dynamic_postgis",
-        "martin_source_id": "shared",
-        "tiles_url_template": "https://tiles.example.com/shared/{z}/{x}/{y}",
-        "cache_policy": "no_store"
-    })
 }
 
 #[test]
@@ -159,9 +115,8 @@ fn v2_manifest_rejects_static_source_identity_that_does_not_match_release_filena
 
 // --- static build lifecycle (guide Task 6 steps 2-3) ---------------------------
 //
-// A static release is only meaningful for the revision it was built from. These tests fix the two
-// ways a build can become invalid while it runs: the unit moved on, or the build reported a
-// snapshot that its input release was never pinned to.
+// A static release is only meaningful for the release it was built from. These tests fix how a build
+// becomes invalid while it runs: the unit moved on.
 
 const fn release_id(seed: u128) -> VectorTileReleaseId {
     VectorTileReleaseId::new(Uuid::from_u128(seed))
@@ -233,16 +188,6 @@ fn only_promoted_superseded_and_failed_are_terminal() {
     assert!(!VectorTileBuildStatus::Planned.is_terminal());
     assert!(!VectorTileBuildStatus::Running.is_terminal());
     assert!(!VectorTileBuildStatus::Validated.is_terminal());
-}
-
-#[test]
-fn a_build_must_report_the_snapshot_its_input_release_is_pinned_to() -> Result<(), String> {
-    let pinned = CanonicalIcebergSnapshotId::new("7412".to_owned())?;
-    let other = CanonicalIcebergSnapshotId::new("7413".to_owned())?;
-
-    validate_build_snapshot_binding(&pinned, &pinned)?;
-    assert!(validate_build_snapshot_binding(&other, &pinned).is_err());
-    Ok(())
 }
 
 #[test]

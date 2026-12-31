@@ -16,10 +16,13 @@ fn valid_v2() -> serde_json::Value {
                 "active_release_id": "0196e7e0-3c20-7000-8000-000000000062",
                 "canonical_iceberg_snapshot_id": "70000000000000001",
                 "source": {
-                    "kind": "dynamic_postgis",
-                    "martin_source_id": "parcels",
-                    "tiles_url_template": "http://127.0.0.1:3000/parcels/{z}/{x}/{y}",
-                    "cache_policy": "no_store"
+                    "kind": "static_pmtiles",
+                    "martin_source_id": "parcels-0196e7e0-3c20-7000-8000-000000000062",
+                    "tiles_url_template": "https://tiles.example.com/parcels-0196e7e0-3c20-7000-8000-000000000062/{z}/{x}/{y}",
+                    "pmtiles_object_key": "gold/vector-tiles/releases/parcels-0196e7e0-3c20-7000-8000-000000000062.pmtiles",
+                    "pmtiles_file_asset_id": "0196e7e0-3c20-7000-8000-000000000063",
+                    "pmtiles_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "pmtiles_bytes": 987_654_321
                 },
                 "layers": {
                     "parcels": {

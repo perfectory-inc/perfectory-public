@@ -647,15 +647,6 @@ export interface components {
             /** @description 주용도명, reconciled from 전유공용면적. Empty when unmatched. */
             usage_name: string;
         };
-        /** @description Dynamic `PostGIS` source response. */
-        VectorTileDynamicPostgisResponse: {
-            /** @description Must be `no_store` for the dynamic source. */
-            cache_policy: string;
-            /** @description Stable configured Martin source name. */
-            martin_source_id: string;
-            /** @description Complete Martin tile URL template. */
-            tiles_url_template: string;
-        };
         /** @description One v2 publication unit response. */
         VectorTilePublicationUnitResponse: {
             /**
@@ -752,14 +743,11 @@ export interface components {
              */
             schema_version: number;
         };
-        /** @description Closed v2 source union. */
-        VectorTileRuntimeSourceResponse: (components["schemas"]["VectorTileDynamicPostgisResponse"] & {
-            /** @enum {string} */
-            kind: "dynamic_postgis";
-        }) | (components["schemas"]["VectorTileStaticPmtilesResponse"] & {
+        /** @description The complete source a unit serves, spelled with its `kind`. */
+        VectorTileRuntimeSourceResponse: components["schemas"]["VectorTileStaticPmtilesResponse"] & {
             /** @enum {string} */
             kind: "static_pmtiles";
-        });
+        };
         /** @description Immutable `PMTiles` source response. */
         VectorTileStaticPmtilesResponse: {
             /** @description Release-addressed Martin source name. */

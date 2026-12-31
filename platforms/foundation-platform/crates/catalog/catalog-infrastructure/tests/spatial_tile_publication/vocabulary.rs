@@ -111,7 +111,7 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
     run_in_production_database("database_vocabulary", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
 
-        let vocabularies: [(&str, Vec<&str>); 4] = [
+        let vocabularies: [(&str, Vec<&str>); 3] = [
             (
                 "catalog_mutation_idempotency_command_kind_check",
                 CatalogMutationKind::ALL
@@ -131,13 +131,6 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
                 VectorTileBuildKind::ALL
                     .into_iter()
                     .map(VectorTileBuildKind::as_str)
-                    .collect(),
-            ),
-            (
-                "vector_tile_release_source_kind_check",
-                ServingSourceKind::ALL
-                    .into_iter()
-                    .map(ServingSourceKind::as_str)
                     .collect(),
             ),
         ];
@@ -176,8 +169,8 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
 /// A command carries an outcome manifest in the ledger exactly when the domain says it answers with
 /// one.
 ///
-/// `catalog_mutation_idempotency_manifest_outcome_check` names its kinds across two branches rather
-/// than as one list, so it cannot be read the way the vocabularies above are. It is compared by
+/// `catalog_mutation_idempotency_manifest_outcome_check` names only the kinds that answer with one,
+/// so it cannot be read the way the vocabularies above are. It is compared by
 /// offering the database every kind both with and without an outcome and asking which pairs it
 /// takes — which tests the constraint as installed rather than as parsed.
 #[tokio::test]

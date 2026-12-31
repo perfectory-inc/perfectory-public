@@ -102,10 +102,6 @@ id_newtype!(
     "Catalog logical vector tile data revision identifier."
 );
 id_newtype!(
-    PostgisProjectionRevisionId,
-    "Catalog complete `PostGIS` serving projection revision identifier."
-);
-id_newtype!(
     VectorTileBuildJobId,
     "Catalog static vector tile build job identifier."
 );

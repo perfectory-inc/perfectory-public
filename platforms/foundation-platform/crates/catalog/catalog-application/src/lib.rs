@@ -18,9 +18,6 @@ mod industrial_complex_input;
 /// Use case for writing source-side industrial-complex rows into Catalog.
 pub mod upsert_industrial_complex_catalog_rows;
 
-/// Use case for activating a complete dynamic `PostGIS` tile source for one publication unit.
-pub mod mark_tile_layer_dynamic;
-
 /// Outbound ports implemented by Catalog infrastructure.
 pub mod ports;
 
@@ -29,9 +26,6 @@ pub mod promote_tile_layer_static;
 
 /// Recording an operator's run_now of an AWS lane.
 pub mod record_operator_action;
-
-/// Use case for returning one publication unit to its preserved dynamic release.
-pub mod rollback_tile_layer_source;
 
 /// Use case for checking one person against the 부동산중개업 roster.
 pub mod verify_real_estate_broker;
@@ -46,12 +40,10 @@ pub use complex_search::{
     ComplexSearchPaging, ComplexSearchQuery, ComplexSearchQueryError, ComplexSearchResult,
     ComplexSearchSort, ComplexSearchText, SidoCodeFilter,
 };
-pub use mark_tile_layer_dynamic::MarkTileLayerDynamic;
 pub use promote_tile_layer_static::PromoteTileLayerStatic;
 pub use record_operator_action::{
     RecordOperatorAction, RecordOperatorActionError, RecordOperatorActionInput,
 };
-pub use rollback_tile_layer_source::RollbackTileLayerSource;
 pub use upsert_industrial_complex_catalog_rows::{
     IndustrialComplexCatalogRow, UpsertIndustrialComplexCatalogRows,
     UpsertIndustrialComplexCatalogRowsInput, UpsertIndustrialComplexCatalogRowsReport,

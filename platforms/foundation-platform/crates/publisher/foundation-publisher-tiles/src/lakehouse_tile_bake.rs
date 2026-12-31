@@ -570,7 +570,7 @@ impl ActiveStatic {
 async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<ActiveStatic> {
     let unit_key = config.unit_key.as_str();
     let row = sqlx::query(&format!(
-        "SELECT unit.active_release_id, unit.serving_generation, release.source_kind,
+        "SELECT unit.active_release_id, unit.serving_generation,
                 release.canonical_iceberg_snapshot_id, release.pmtiles_object_key,
                 release.bake_inputs_sha256,
                 {RELEASE_IS_LAKEHOUSE_MADE_SQL} AS produced_by_lakehouse_bake,
@@ -591,11 +591,6 @@ async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<Ac
         row.len()
     );
     let row = &row[0];
-    let kind: String = row.try_get("source_kind")?;
-    ensure!(
-        kind == "static_pmtiles",
-        "the active {unit_key} release is {kind}; a lakehouse bake replaces a static one"
-    );
     let filters: Value = row.try_get("feature_filter_properties")?;
     let feature_id_property: String = row.try_get("feature_id_property")?;
     let mut properties = vec![feature_id_property.clone()];

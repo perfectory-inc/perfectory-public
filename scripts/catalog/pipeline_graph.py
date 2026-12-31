@@ -131,7 +131,7 @@ def migration_tables(root: Path) -> set[str]:
     ignored = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|\$(\w*)\$.*?\$\1\$", re.S)
     ident = r'"?([a-z_][a-z_0-9]*)"?'
     # `audit` holds the audit chain: its tables are datasets like the others.
-    qualified = rf'"?(catalog|serving_postgis|audit)"?\s*\.\s*{ident}'
+    qualified = rf'"?(catalog|audit)"?\s*\.\s*{ident}'
     create = re.compile(rf"\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?{qualified}", re.I)
     rename = re.compile(rf"\bALTER\s+TABLE\s+{qualified}\s+RENAME\s+TO\s+{ident}\s*;", re.I)
     drop = re.compile(rf"\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?{qualified}\s*;", re.I)
@@ -139,7 +139,7 @@ def migration_tables(root: Path) -> set[str]:
     move = re.compile(rf"\bALTER\s+TABLE\s+{qualified}\s+SET\s+SCHEMA\s+{ident}\s*;", re.I)
     # DROP TABLE, RENAME and a plain SET SCHEMA are handled by the ordered replay below; refuse only the
     # lifecycle changes this bounded scanner still cannot reconcile (DROP SCHEMA, any other SET SCHEMA form).
-    lifecycle = re.compile(rf"\b(?:DROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?\"?(?:catalog|serving_postgis|audit)\b|ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?{qualified}[^;]*\bSET\s+SCHEMA\b)", re.I)
+    lifecycle = re.compile(rf"\b(?:DROP\s+SCHEMA\s+(?:IF\s+EXISTS\s+)?\"?(?:catalog|audit)\b|ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?{qualified}[^;]*\bSET\s+SCHEMA\b)", re.I)
     for path in files:
         sql = ignored.sub(" ", path.read_text(encoding="utf-8-sig"))
         if lifecycle.search(move.sub(" ", drop.sub(" ", rename.sub(" ", sql)))):
@@ -169,7 +169,7 @@ def migration_tables(root: Path) -> set[str]:
             else:
                 tables.add(name)
     if not tables:
-        raise ValueError("no catalog/serving_postgis CREATE TABLE declarations found")
+        raise ValueError("no catalog CREATE TABLE declarations found")
     return tables
 
 

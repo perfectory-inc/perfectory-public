@@ -4,27 +4,12 @@
 use super::{
     invalid_runtime, map_sqlx, static_file_asset_id_for_build, static_release_id_for_build,
     static_release_martin_source_id, static_release_pmtiles_object_key, BuildEvidenceDigest,
-    CatalogError, CatalogMutationKind, MarkTileLayerDynamicCommand, MutationClaim, Postgres,
-    RequestFingerprint, Row, StaffId, StartVectorTileBuildCommand, Transaction, Uuid,
-    VectorTileBuildJobId, VectorTileRuntimeManifestId, CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
+    CatalogError, CatalogMutationKind, MutationClaim, Postgres, RequestFingerprint, Row, StaffId,
+    Transaction, Uuid, VectorTileBuildJobId, VectorTileRuntimeManifestId,
+    CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 
 /// Claims a build-start idempotency key; `false` means the identical committed start is replayed.
-pub(super) async fn claim_build_start_key_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    command: &StartVectorTileBuildCommand,
-) -> Result<bool, CatalogError> {
-    let fingerprint = command.request_fingerprint();
-    claim_build_key_tx(
-        tx,
-        &command.idempotency_key,
-        CatalogMutationKind::StartVectorTileBuild,
-        &fingerprint,
-        command.operator_staff_id,
-    )
-    .await
-}
-
 pub(super) async fn claim_build_key_tx(
     tx: &mut Transaction<'_, Postgres>,
     idempotency_key: &str,
@@ -57,6 +42,13 @@ pub(super) async fn claim_build_key_tx(
     Ok(false)
 }
 
+/// Claims the idempotency key, or resolves what a prior use of it recorded.
+///
+/// `ON CONFLICT DO NOTHING RETURNING` rather than a plain insert: a bare unique violation raises
+/// `23505`, and Postgres has no continuable error — the transaction would be aborted and the replay
+/// would need a second one, losing the atomicity the ledger exists for. `DO NOTHING` waits for the
+/// conflicting transaction, then returns zero rows and leaves this transaction usable. There is
+/// deliberately no `SELECT` before `begin()`: two callers would both find nothing and race.
 pub(super) async fn claim_manifest_mutation_key_tx(
     tx: &mut Transaction<'_, Postgres>,
     idempotency_key: &str,
@@ -237,103 +229,6 @@ pub(super) fn ensure_recorded_artifact_matches(
         ));
     }
     Ok(())
-}
-
-/// Claims the idempotency key, or resolves what a prior use of it recorded.
-///
-/// `ON CONFLICT DO NOTHING RETURNING` rather than a plain insert: a bare unique violation raises
-/// `23505`, and Postgres has no continuable error — the transaction would be aborted and the replay
-/// would need a second one, losing the atomicity the ledger exists for. `DO NOTHING` waits for the
-/// conflicting transaction, then returns zero rows and leaves this transaction usable. There is
-/// deliberately no `SELECT` before `begin()`: two callers would both find nothing and race.
-pub(super) async fn claim_mutation_key_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    command: &MarkTileLayerDynamicCommand,
-    manifest_id: Uuid,
-) -> Result<MutationClaim, CatalogError> {
-    let fingerprint = command.request_fingerprint();
-    let claimed: Option<String> = sqlx::query_scalar(
-        "INSERT INTO catalog.catalog_mutation_idempotency
-         (idempotency_key, command_kind, request_fingerprint_sha256,
-          request_fingerprint_schema_version, outcome_manifest_id, operator_staff_id)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (idempotency_key) DO NOTHING
-         RETURNING idempotency_key",
-    )
-    .bind(&command.idempotency_key)
-    .bind(CatalogMutationKind::MarkTileLayerDynamic.as_str())
-    .bind(fingerprint.as_str())
-    .bind(CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION)
-    .bind(manifest_id)
-    .bind(command.operator_staff_id.as_uuid())
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|error| map_contention_error(&command.idempotency_key, error))?;
-    if claimed.is_some() {
-        return Ok(MutationClaim::Claimed);
-    }
-
-    let recorded = sqlx::query(
-        "SELECT command_kind, request_fingerprint_sha256, request_fingerprint_schema_version,
-                outcome_manifest_id
-         FROM catalog.catalog_mutation_idempotency
-         WHERE idempotency_key = $1",
-    )
-    .bind(&command.idempotency_key)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|error| map_contention_error(&command.idempotency_key, error))?;
-    // The conflicting transaction rolled back after this one waited on it, so the key is free again
-    // but this statement already lost its chance to take it. Retryable, and named as such.
-    let Some(recorded) = recorded else {
-        return Err(CatalogError::MutationContended {
-            idempotency_key: command.idempotency_key.clone(),
-        });
-    };
-
-    // Read before the digest is compared, because it decides whether comparing is meaningful at all.
-    // Two digests from different encodings say nothing about each other, and reporting that as a key
-    // reuse would blame the caller for a deployment change.
-    let recorded_version: String = recorded
-        .try_get("request_fingerprint_schema_version")
-        .map_err(map_sqlx)?;
-    if recorded_version.trim() != CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION {
-        return Err(CatalogError::MutationFingerprintVersionChanged {
-            idempotency_key: command.idempotency_key.clone(),
-            recorded: recorded_version,
-            current: CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION.to_owned(),
-        });
-    }
-
-    let recorded_fingerprint: String = recorded
-        .try_get("request_fingerprint_sha256")
-        .map_err(map_sqlx)?;
-    let recorded_kind: String = recorded.try_get("command_kind").map_err(map_sqlx)?;
-    if recorded_fingerprint.trim() != fingerprint.as_str() {
-        return Err(CatalogError::MutationIdempotencyKeyReused {
-            idempotency_key: command.idempotency_key.clone(),
-            command_kind: recorded_kind,
-        });
-    }
-    // The command kind is inside the fingerprint, so a matching digest already proves it. Reading it
-    // back keeps the check honest if the encoding is ever versioned apart from the kind.
-    if recorded_kind != CatalogMutationKind::MarkTileLayerDynamic.as_str() {
-        return Err(CatalogError::MutationIdempotencyKeyReused {
-            idempotency_key: command.idempotency_key.clone(),
-            command_kind: recorded_kind,
-        });
-    }
-
-    let recorded_manifest_id: Option<Uuid> =
-        recorded.try_get("outcome_manifest_id").map_err(map_sqlx)?;
-    recorded_manifest_id
-        .map(|id| MutationClaim::Replay(VectorTileRuntimeManifestId::new(id)))
-        .ok_or_else(|| {
-            CatalogError::Infrastructure(format!(
-                "ledger key {} recorded no manifest for a manifest-answering command",
-                command.idempotency_key
-            ))
-        })
 }
 
 /// Maps a bounded lock wait to a retryable conflict instead of an opaque infrastructure failure.
