@@ -3,8 +3,8 @@ task's program, started by the AWS code location's maintenance assets through Da
 (orchestration/foundation_dagster/maintenance.py), against the catalog `lk`.
 
 The run's plan comes as the Pipes session's extras: the tables, the steps in the contract's order and each step's
-values. The catalog's client comes from the task's environment, which the task's execution role fills from the
-maintenance principal's slot; Spark reaches storage only with the credentials the catalog vends per table. Every step
+values. Spark enters the catalog by the task's own role (catalog_tokens.py) and reaches storage only with the
+credentials the catalog vends per table. Every step
 is an upstream procedure or DDL of Iceberg 1.12 for Spark 4.1: rewrite_data_files, rewrite_manifests,
 CREATE TAG ... RETAIN, the input pins' CREATE OR REPLACE TAG and DROP TAG, expire_snapshots (with no age argument: the table's history.expire.* properties, which the
 catalog's reconciler writes) and remove_orphan_files with prefix listing.
@@ -22,8 +22,8 @@ from datetime import datetime, timedelta, timezone
 
 CATALOG = "lk"
 LINE = "maintenance-step"
-# The task's environment: the fields of the maintenance principal's slot (infra/aws maintenance.tf injects them).
-CLIENT_ENVIRONMENT = ("CLIENT_ID", "CLIENT_SECRET", "TOKEN_URI", "SCOPE", "CATALOG_URI", "WAREHOUSE")
+# The task's environment (infra/aws maintenance.tf).
+CATALOG_ENVIRONMENT = ("CATALOG_NAME", "CATALOG_URI", "WAREHOUSE")
 
 
 def emit(**fields):
@@ -41,9 +41,10 @@ def quoted(table):
 def catalog_settings(environment):
     """Spark's settings for the catalog `lk`: T11b's REST settings with vended credentials only, no key of Spark's
     own; s3.delete-enabled=true overrides the false a soft-deletion warehouse sends."""
-    missing = [name for name in CLIENT_ENVIRONMENT if not environment.get(name)]
+    import catalog_tokens
+    missing = [name for name in CATALOG_ENVIRONMENT if not environment.get(name)]
     if missing:
-        raise RuntimeError(f"the task's environment lacks {missing} (the maintenance principal's slot)")
+        raise RuntimeError(f"the task's environment lacks {missing}")
     return {
         "spark.sql.session.timeZone": "UTC",
         "spark.redaction.regex": "(?i)secret|password|token|access[.]?key|credential",
@@ -52,9 +53,11 @@ def catalog_settings(environment):
         "spark.sql.catalog.lk.type": "rest",
         "spark.sql.catalog.lk.uri": environment["CATALOG_URI"],
         "spark.sql.catalog.lk.warehouse": environment["WAREHOUSE"],
-        "spark.sql.catalog.lk.credential": f"{environment['CLIENT_ID']}:{environment['CLIENT_SECRET']}",
-        "spark.sql.catalog.lk.oauth2-server-uri": environment["TOKEN_URI"],
-        "spark.sql.catalog.lk.scope": environment["SCOPE"],
+        "spark.sql.catalog.lk.credential": "maintenance:role",
+        "spark.sql.catalog.lk.oauth2-server-uri": catalog_tokens.window(environment["CATALOG_NAME"]),
+        "spark.sql.catalog.lk.scope": environment["CATALOG_NAME"],
+        # Iceberg would exchange the old token for a new one, which this endpoint does not do; it asks as it did first.
+        "spark.sql.catalog.lk.token-exchange-enabled": "false",
         "spark.sql.catalog.lk.header.X-Iceberg-Access-Delegation": "vended-credentials",
         "spark.sql.catalog.lk.io-impl": "org.apache.iceberg.aws.s3.S3FileIO",
         "spark.sql.catalog.lk.rest-catalog-purge": "true",

@@ -1391,7 +1391,7 @@ def catalog_token(context, seconds=catalog_tokens.ROLE_TOKEN_SECONDS):
         address = collect_lane.catalog_address(context.client("ssm"), name)
     except collect_lane.NotReady as error:
         raise Unfinished(str(error)) from None
-    return address["catalog_uri"], address["warehouse"], catalog_tokens.role_token(context.client("sts"), name, seconds)
+    return address["catalog_uri"], address["warehouse"], catalog_tokens.role_token(context.client("sts"), name, seconds)[0]
 
 
 def catalog_get(context, token, url, what):

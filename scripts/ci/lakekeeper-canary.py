@@ -154,13 +154,13 @@ def issuer_config(c: dict) -> dict:
     """navikt/mock-oauth2-server JSON_CONFIG: a client-credentials token of Cognito's shape (sub and client_id the
     client, token_use access, scope the scope asked for), and one of the shape AWS gives a role (sts GetWebIdentityToken:
     sub the role's ARN, aud the audience asked for)."""
-    def issuer(name: str, claims: dict) -> dict:
-        return {"issuerId": c["identity"][name], "tokenExpiry": c["identity"]["token_minutes"] * 60,
+    def issuer(name: str, seconds: int, claims: dict) -> dict:
+        return {"issuerId": c["identity"][name], "tokenExpiry": seconds,
                 "requestMappings": [{"requestParam": "grant_type", "match": "client_credentials", "claims": claims}]}
 
     return {"interactiveLogin": False, "tokenCallbacks": [
-        issuer("issuer_id", {"sub": "${clientId}", "client_id": "${clientId}", "token_use": "access", "scope": "${scope}"}),
-        issuer("role_issuer_id", {"sub": f"{ROLE}${{clientId}}", "aud": ["${scope}"]}),
+        issuer("issuer_id", c["identity"]["token_minutes"] * 60, {"sub": "${clientId}", "client_id": "${clientId}", "token_use": "access", "scope": "${scope}"}),
+        issuer("role_issuer_id", c["identity"]["role_token_seconds"], {"sub": f"{ROLE}${{clientId}}", "aud": ["${scope}"]}),
     ]}
 
 

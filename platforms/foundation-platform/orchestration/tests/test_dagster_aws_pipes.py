@@ -34,14 +34,13 @@ def collectors():
     return test_dagster_aws_collectors
 
 
-def catalog_client(job_id):
-    """The parameters lane `job_id` reads its client of the catalog from."""
+def catalog_address():
+    """The parameters a lane reads the catalog's address from."""
     import test_aws_collect_lane as plain
 
     _, collect_lane = collectors().load()
     name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
-    return {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
-            **{f"/{name}/catalog/{field}": plain.CLIENT[field] for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
+    return {f"/{name}/catalog/{field}": value for field, value in plain.CLIENT.items()}
 
 
 # A publisher command as foundation_publisher_core::pipes reports under a Pipes session: the bootstrap variables
@@ -219,7 +218,7 @@ class UnderPipes(unittest.TestCase):
         # check fails, and the waiting cron asks again (start_condition).
         _, collect_lane = collectors().load()
         self.JOB = "industrial_land_sale_notice_silver"
-        result, _ = self.run_lane("not-ready", catalog=catalog_client(self.JOB))
+        result, _ = self.run_lane("not-ready", catalog=catalog_address())
         self.assertTrue(result.success)
         self.assertFalse(self.checks(result)["ready"].passed)
         self.assertTrue(self.versions(result), "every table of the load is materialized")
@@ -238,7 +237,7 @@ class UnderPipes(unittest.TestCase):
             with self.subTest(planned=planned):
                 instance = dagster.DagsterInstance.ephemeral()
                 result, _ = self.run_lane(
-                    "changed", instance=instance, catalog=catalog_client(self.JOB),
+                    "changed", instance=instance, catalog=catalog_address(),
                     snapshots={table.to_user_string(): "101"}, summary={"tables": [".".join(table.path[1:])]},
                     tags={collect_lane.PLAN_TAG: f"{self.JOB}@0"} if planned else None)
                 self.assertEqual(result.success, not planned)
@@ -271,17 +270,13 @@ class UnderPipes(unittest.TestCase):
         platform = collect_lane.contract()
         rehearsal = module.rehearsal_lane.rehearsal_job(job_id, platform["collect"]["lanes"][job_id], platform,
                                                         collect_lane.jobs(), module.pipes_launcher)
-        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
-        client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
-                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
-                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
         real = collect_lane.collect
         with tempfile.TemporaryDirectory() as scratch:
             fake = pathlib.Path(scratch) / "publisher.py"
             fake.write_text(REHEARSED, encoding="utf-8")
 
             def collect(job, run_id, secrets, parameters, vendor, log, launch):
-                return real(job, run_id, plain.secrets_for(), plain.Parameters(client), plain.Vendor(), log, launch,
+                return real(job, run_id, plain.secrets_for(), plain.Parameters(catalog_address()), plain.Vendor(), log, launch,
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}))
 
             with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
@@ -308,17 +303,13 @@ class UnderPipes(unittest.TestCase):
         import test_aws_collect_lane as plain
 
         module, collect_lane = collectors().load()
-        name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
-        client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
-                  **{f"/{name}/catalog/{field}": plain.CLIENT[field]
-                     for field in ("token_uri", "scope", "catalog_uri", "warehouse")}}
         real = collect_lane.collect
         with tempfile.TemporaryDirectory() as scratch:
             fake, said = pathlib.Path(scratch) / "publisher.py", pathlib.Path(scratch) / "said.json"
             fake.write_text(ROLLED_BACK, encoding="utf-8")
 
             def collect(job, run_id, secrets, parameters, vendor, log, launch):
-                return real(job, run_id, plain.secrets_for(), plain.Parameters(client), plain.Vendor(), log, launch,
+                return real(job, run_id, plain.secrets_for(), plain.Parameters(catalog_address()), plain.Vendor(), log, launch,
                             program=[sys.executable, str(fake)], store_factory=lambda credentials: plain.Store({}))
 
             with mock.patch.object(collect_lane, "collect", collect), fake_boto3(), \
@@ -469,7 +460,7 @@ class TableVersion(unittest.TestCase):
 
     def run_table_lane(self, instance, snapshots=None):
         result, _ = self.run_lane("changed" if snapshots else "unchanged", instance=instance,
-                                  catalog=catalog_client(self.JOB), snapshots=snapshots)
+                                  catalog=catalog_address(), snapshots=snapshots)
         self.assertTrue(result.success)
         return self.versions(result)[self.KEY]
 

@@ -217,8 +217,8 @@ echo '{"check": "another", "ok": true}'
             text = (STACK / name).read_text(encoding="utf-8")
             definition = text[text.index(f'resource "aws_ecs_task_definition" "{family}"'):]
             definition = definition[:definition.index("\n}\n")]
-            self.assertIn("image      = local.release_image", definition, name)
-            self.assertNotIn("image      = var.code_location_image", definition, name)
+            self.assertRegex(definition, r"image +=\x20local\.release_image\n", name)
+            self.assertNotIn("= var.code_location_image", definition.partition("lifecycle")[0], name)
 
     def test_a_run_s_warehouse_is_its_own_prefix_of_the_dev_bucket(self) -> None:
         warehouse = self.module.warehouse(self.contract, "123-1")

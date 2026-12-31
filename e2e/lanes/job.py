@@ -55,7 +55,7 @@ def found(job_id, tables):
     import boto3
     from foundation_dagster import collect_lane, contract_judge
 
-    client = collect_lane.run_catalog_client(boto3.client("ssm"), job_id)
+    client = collect_lane.catalog_client(boto3.client("ssm"), job_id)
     asked = [(table, f"SELECT {'count(*) AS n' if isinstance(rows, int) else ', '.join(rows[0])} FROM {{current}} ORDER BY ALL", None)
              for table, rows in tables.items()]
     with tempfile.TemporaryDirectory() as work:

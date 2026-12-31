@@ -56,12 +56,12 @@
     "scope": "catalog",
     "other_scope": null,
     "operator": "reconciler",
-    "deletion_protection": "ACTIVE",
+    "deletion_protection": "INACTIVE",
     "principals": {
       "reconciler": { "declared": true, "scopes": ["catalog"], "access_token_minutes": 60 }
     },
     "lane_access_token_minutes": 60,
-    "reason": "One Cognito app client per principal with the client-credentials flow. The operator the reconciler runs as is the contract's (it bootstraps Lakekeeper, so it is the first to call it); every other principal is a lane the generated declaration grants a table (config/lakekeeper-declaration.v1.json, from the pipeline graph: W109e, the first switch, adds the industrial land sale notice's four), with the catalog scope and a 60-minute token, the operator's; its slot holds the catalog's address too and is read only by that lane's run role (coordinator 2026-11-27, 2026-11-28). Lakekeeper admits a token only with the catalog scope, token_use=access and the client_id of a declared principal. The pool is deletion-protected."
+    "reason": "One Cognito app client per principal with the client-credentials flow. The operator the reconciler runs as is the contract's (it bootstraps Lakekeeper, so it is the first to call it); every other principal is a lane the generated declaration grants a table (config/lakekeeper-declaration.v1.json, from the pipeline graph: W109e, the first switch, adds the industrial land sale notice's four), with the catalog scope and a 60-minute token, the operator's; its slot holds the catalog's address too and is read only by that lane's run role (coordinator 2026-11-27, 2026-11-28). Lakekeeper admits a token only with the catalog scope, token_use=access and the client_id of a declared principal. Every principal enters by its AWS role now, so the pool is let go of: the next release deletes it."
   },
   "warehouse": {
     "bucket": "foundation-platform-lakehouse-prod",

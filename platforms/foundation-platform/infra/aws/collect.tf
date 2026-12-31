@@ -336,6 +336,8 @@ resource "aws_iam_role" "lane" {
 
 data "aws_iam_policy_document" "lane" {
   for_each = local.collect.lanes
+  # Into the catalog as itself (check.tf catalog_entry), for a lane that holds a grant there.
+  source_policy_documents = contains(keys(local.lakekeeper_lanes), each.key) ? [data.aws_iam_policy_document.catalog_entry.json] : []
   statement {
     sid       = "AskTheVendorForThisLane"
     actions   = ["lambda:InvokeFunction"]
@@ -407,9 +409,9 @@ data "aws_iam_policy_document" "lane" {
       }
     }
   }
-  # Its catalog client: its own client's parameters and the catalog's address, in one GetParameters, and the decryption
-  # of its own client secret alone, through SSM (the parameters' key hands the run roles' decryption to their IAM,
-  # infra/aws-lakekeeper/parameters.tf DelegateTheRunRoles).
+  # Its catalog client, for a run that started before the lanes entered as their roles: its own client's parameters and
+  # the catalog's address, in one GetParameters, and the decryption of its own client secret alone, through SSM (the
+  # parameters' key hands the run roles' decryption to their IAM, infra/aws-lakekeeper/parameters.tf DelegateTheRunRoles).
   dynamic "statement" {
     for_each = contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []
     content {
