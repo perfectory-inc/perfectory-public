@@ -3,6 +3,7 @@ groups as the lanes write them (search_name_index_sync.rs, deals_sync.rs, nearby
 usage: nation.py <directory> [share of the nation, 1.0]"""
 import hashlib
 import json
+import math
 import pathlib
 import sys
 import time
@@ -38,48 +39,68 @@ def part(engine, name, table, select, order):
 
 
 def parcels(engine):
-    each = max(1, round(PARCELS * SHARE / 17_340))
     # 17 시도 of 15 시군구 of 14 읍면동, six of those with ten 리 each: 17,340 places a parcel's number can begin with. Each
-    # 시도 is a square of the map, each 리 or 동 a square in it, about 2 km by 3.
-    engine.execute("""
-        CREATE TABLE leaf AS
-        SELECT *, sigungu || lpad((101 + k)::VARCHAR, 3, '0') || CASE WHEN r = 0 THEN '00' ELSE (20 + r)::VARCHAR END AS code,
-               126.2 + (i % 5) * 0.64 + ((j * 68 + n) % 32) * 0.02 AS west, 34.4 + (i // 5) * 0.95 + ((j * 68 + n) // 32) * 0.029 AS south
-        FROM (SELECT i, j, k, r, (83 + i)::VARCHAR || lpad((110 + 10 * j)::VARCHAR, 3, '0') AS sigungu,
-                     row_number() OVER (PARTITION BY i, j ORDER BY k, r) - 1 AS n
-              FROM range(17) a(i), range(15) b(j), range(14) c(k), range(11) d(r) WHERE (k < 8 AND r = 0) OR (k >= 8 AND r > 0));""")
+    # 시도 is a square of the map, each 리 or 동 a square in it, about 2 km by 3. Every row of the four large tables is worked
+    # out from its own place in the order, so nothing is sorted: a place's id begins with its place among all ids, and `mix`
+    # says which parcel, ended parcel or 리 has it.
+    leaves = 17_340
+    each, gone = (max(4, round(rows * SHARE / leaves)) for rows in (PARCELS, ENDED))
+    held, ended = each * leaves, gone * leaves
+    places = held + ended + leaves
+    mix = next(step for step in range(round(places * 0.618), places) if math.gcd(step, places) == 1)
+    back = pow(mix, -1, places)
     engine.execute(f"""
-        CREATE TABLE codes AS
-        SELECT code || '1' || lpad((1 + m // 4)::VARCHAR, 4, '0') || lpad((m % 4)::VARCHAR, 4, '0') AS pnu, uuid()::VARCHAR AS place_id,
-               round(south + random() * 0.029, 6) AS lat, round(west + random() * 0.02, 6) AS lon
-        FROM leaf, range({each}) t(m);
-        CREATE TABLE ended AS
-        SELECT left(pnu, 11) || '9' || substr(pnu, 13, 3) || right(pnu, 4) AS pnu, uuid()::VARCHAR AS place_id, place_id AS there, random() < 0.7 AS historic
-        FROM codes USING SAMPLE {max(1, round(ENDED * SHARE))} ROWS;""")
-    told("parcels made")
+        CREATE MACRO code_at(leaf) AS (83 + leaf // 1020)::VARCHAR || (110 + 10 * (leaf // 68 % 15))::VARCHAR ||
+          CASE WHEN leaf % 68 < 8 THEN (101 + leaf % 68)::VARCHAR || '00' ELSE (109 + (leaf % 68 - 8) // 10)::VARCHAR || (21 + (leaf % 68 - 8) % 10)::VARCHAR END;
+        CREATE MACRO west_at(leaf) AS 126.2::DOUBLE + (leaf // 1020 % 5) * 0.64 + (leaf % 1020 % 32) * 0.02;
+        CREATE MACRO south_at(leaf) AS 34.4::DOUBLE + (leaf // 1020 // 5) * 0.95 + (leaf % 1020 // 32) * 0.029;
+        CREATE MACRO pnu_at(leaf, lot) AS code_at(leaf) || '1' || lpad((1 + lot // 4)::VARCHAR, 4, '0') || lpad((lot % 4)::VARCHAR, 4, '0');
+        CREATE MACRO gone_at(leaf, lot) AS code_at(leaf) || '19' || lpad((1 + lot // 4)::VARCHAR, 3, '0') || lpad((lot % 4)::VARCHAR, 4, '0');
+        CREATE MACRO id_at(g) AS lpad(lower(to_hex(g * 4294967296 // {places})), 8, '0') || '-' || substr(md5(g::VARCHAR), 1, 4) || '-7' || substr(md5(g::VARCHAR), 5, 3) || '-8' ||
+          substr(md5(g::VARCHAR), 8, 3) || '-' || substr(md5(g::VARCHAR), 11, 12);
+        CREATE MACRO id_of(t) AS id_at(t * {back} % {places});
+        CREATE TABLE leaf AS SELECT leaf // 1020 AS i, leaf // 68 % 15 AS j, CASE WHEN leaf % 68 < 8 THEN leaf % 68 ELSE 8 + (leaf % 68 - 8) // 10 END AS k,
+               CASE WHEN leaf % 68 < 8 THEN 0 ELSE 1 + (leaf % 68 - 8) % 10 END AS r, left(code_at(leaf), 5) AS sigungu, leaf % 68 AS n, code_at(leaf) AS code,
+               west_at(leaf) AS west, south_at(leaf) AS south FROM range({leaves}) l(leaf);
+        CREATE TABLE line AS SELECT i FROM range({places}) l(i);
+        SET preserve_insertion_order = true;""")
     engine.execute(f"ATTACH '{OUT / 'parcels.duckdb'}' AS copy (ROW_GROUP_SIZE 16384);")
-    engine.execute("CREATE TABLE copy.parcel_codes AS SELECT pnu, place_id, lat, lon FROM codes ORDER BY pnu;")
+    engine.execute(f"""
+        CREATE TABLE copy.parcel_codes AS
+        SELECT pnu_at(i // {each}, i % {each}) AS pnu, id_of(i) AS place_id, round(south_at(i // {each}) + hash(i) % 100003 / 100003 * 0.029, 6) AS lat,
+               round(west_at(i // {each}) + hash(-i) % 100003 / 100003 * 0.02, 6) AS lon FROM line WHERE i < {held};""")
     told("parcel_codes")
-    engine.execute("""
-        CREATE TABLE copy.place_current AS SELECT * FROM (
-          SELECT 'parcel' AS unit, left(pnu, 2) AS scope, place_id, 'current' AS status, pnu AS current_code, NULL::VARCHAR AS redirect_to,
-                 NULL::VARCHAR AS now_at, 1::BIGINT AS version_seq FROM codes
-          UNION ALL SELECT 'parcel', left(pnu, 2), place_id, CASE WHEN historic THEN 'historic' ELSE 'redirected' END, NULL,
-                 CASE WHEN historic THEN NULL ELSE there END, CASE WHEN historic THEN there END, 2 FROM ended
-          UNION ALL SELECT 'legal_dong', 'national', uuid()::VARCHAR, 'current', code, NULL, NULL, 1 FROM leaf) ORDER BY place_id;""")
+    # t < held: a parcel; then the ended ones; then the 리 and 동.
+    known = f"""SELECT *, id_at(g) AS place_id, t >= {held} AND t < {held + ended} AS over, hash(t) % 10 < 7 AS historic,
+                       CASE WHEN t < {held} THEN pnu_at(t // {each}, t % {each}) WHEN t < {held + ended} THEN gone_at((t - {held}) // {gone}, (t - {held}) % {gone})
+                            ELSE code_at(t - {held + ended}) END AS code,
+                       CASE WHEN t >= {held} AND t < {held + ended} THEN id_of((t - {held}) // {gone} * {each} + (t - {held}) % {gone}) END AS there
+                FROM (SELECT i AS g, i * {mix} % {places} AS t FROM line)"""
+    engine.execute(f"""
+        CREATE TABLE copy.place_current AS
+        SELECT CASE WHEN t < {held + ended} THEN 'parcel' ELSE 'legal_dong' END AS unit, CASE WHEN t < {held + ended} THEN left(code, 2) ELSE 'national' END AS scope, place_id,
+               CASE WHEN NOT over THEN 'current' WHEN historic THEN 'historic' ELSE 'redirected' END AS status, CASE WHEN NOT over THEN code END AS current_code,
+               CASE WHEN NOT historic THEN there END AS redirect_to, CASE WHEN historic THEN there END AS now_at, (CASE WHEN over THEN 2 ELSE 1 END)::BIGINT AS version_seq
+        FROM ({known});""")
     told("place_current")
-    engine.execute("""
-        CREATE TABLE copy.place_versions AS SELECT * FROM (
-          SELECT 'parcel' AS unit, left(pnu, 2) AS scope, place_id, 1::BIGINT AS version_seq, 'current' AS status, pnu AS current_code,
-                 NULL::VARCHAR AS redirect_to, 'release-2026-06' AS release_id, '2026-06-01T00:00:00Z' AS published_at, false AS removed FROM codes
-          UNION ALL SELECT 'parcel', left(pnu, 2), place_id, 1, 'current', pnu, NULL, 'release-2026-06', '2026-06-01T00:00:00Z', false FROM ended WHERE random() < 0.1
-          UNION ALL SELECT 'parcel', left(pnu, 2), place_id, 2, CASE WHEN historic THEN 'historic' ELSE 'redirected' END, NULL,
-                 CASE WHEN historic THEN NULL ELSE there END, 'release-2026-09', '2026-09-01T00:00:00Z', false FROM ended) ORDER BY place_id, version_seq;""")
+    engine.execute(f"""
+        CREATE TABLE copy.place_versions AS
+        SELECT 'parcel' AS unit, left(code, 2) AS scope, place_id, version_seq, CASE WHEN version_seq = 1 THEN 'current' WHEN historic THEN 'historic' ELSE 'redirected' END AS status,
+               CASE WHEN version_seq = 1 THEN code END AS current_code, CASE WHEN version_seq = 2 AND NOT historic THEN there END AS redirect_to,
+               CASE WHEN version_seq = 1 THEN 'release-2026-06' ELSE 'release-2026-09' END AS release_id,
+               CASE WHEN version_seq = 1 THEN '2026-06-01T00:00:00Z' ELSE '2026-09-01T00:00:00Z' END AS published_at, false AS removed
+        FROM (SELECT *, unnest(CASE WHEN NOT over THEN [1] WHEN hash(-t) % 10 = 0 THEN [1, 2] ELSE [2] END)::BIGINT AS version_seq FROM ({known}) WHERE t < {held + ended});""")
     told("place_versions")
+    engine.execute(f"""
+        CREATE TABLE copy.place_of_code AS
+        SELECT CASE WHEN lot < {each} THEN pnu_at(leaf, lot) ELSE gone_at(leaf, lot - {each}) END AS pnu,
+               id_of(CASE WHEN lot < {each} THEN leaf * {each} + lot ELSE {held} + leaf * {gone} + lot - {each} END) AS place_id, left(code_at(leaf), 5) AS place_unit,
+               CASE WHEN lot >= {each} THEN '2026-08-01' END AS place_code_until
+        FROM (SELECT i // {each + gone} AS leaf, i % {each + gone} AS lot FROM line WHERE i < {held + ended});
+        SET preserve_insertion_order = false;
+        CREATE TABLE ended AS SELECT gone_at(e // {gone}, e % {gone}) AS pnu, id_of({held} + e) AS place_id, id_of(e // {gone} * {each} + e % {gone}) AS there, hash({held} + e) % 10 < 7 AS historic
+        FROM (SELECT hash(x) % {ended} AS e FROM range(5000) r(x));""")
     engine.execute("""
-        CREATE TABLE copy.place_of_code AS SELECT * FROM (
-          SELECT pnu, place_id, left(pnu, 5) AS place_unit, NULL::VARCHAR AS place_code_until FROM codes
-          UNION ALL SELECT pnu, place_id, left(pnu, 5), '2026-08-01' FROM ended) ORDER BY pnu;
         CREATE TABLE copy.other_codes AS SELECT * FROM (
           SELECT left(code, 2) || '9' || substr(code, 4) AS code, code AS held FROM leaf
           UNION ALL SELECT left(code, 2) || '8' || substr(code, 4), code FROM leaf WHERE k < 6) ORDER BY code, held;
@@ -88,8 +109,8 @@ def parcels(engine):
           UNION ALL SELECT left(code, 2) || '7' || substr(code, 4), NULL, 'split' FROM leaf WHERE k = 1) ORDER BY code;
         CREATE TABLE copy.regions AS SELECT * FROM (
           SELECT DISTINCT left(code, 2) || '00000000' AS code, '가상' || i || '도' AS name, '가상' || i || '도' AS full_name,
-                 34.8 + (i // 5) * 0.95 AS lat, 126.5 + (i % 5) * 0.64 AS lon FROM leaf
-          UNION ALL SELECT DISTINCT sigungu || '00000', '나' || j || '시', '가상' || i || '도 나' || j || '시', 34.8 + (i // 5) * 0.95, 126.5 + (i % 5) * 0.64 FROM leaf
+                 34.8::DOUBLE + (i // 5) * 0.95 AS lat, 126.5::DOUBLE + (i % 5) * 0.64 AS lon FROM leaf
+          UNION ALL SELECT DISTINCT sigungu || '00000', '나' || j || '시', '가상' || i || '도 나' || j || '시', 34.8::DOUBLE + (i // 5) * 0.95, 126.5::DOUBLE + (i % 5) * 0.64 FROM leaf
           UNION ALL SELECT DISTINCT left(code, 8) || '00', '다' || k || CASE WHEN k < 8 THEN '동' ELSE '면' END,
                  '가상' || i || '도 나' || j || '시 다' || k || CASE WHEN k < 8 THEN '동' ELSE '면' END, min(south) OVER w, min(west) OVER w FROM leaf WINDOW w AS (PARTITION BY left(code, 8))
           UNION ALL SELECT code, '라' || r || '리', '가상' || i || '도 나' || j || '시 다' || k || '면 라' || r || '리', south, west FROM leaf WHERE r > 0) ORDER BY code;""")
@@ -98,7 +119,7 @@ def parcels(engine):
         CREATE TABLE copy.road_addresses AS
         SELECT left(pnu, 5) AS sigungu, '마' || (hash(pnu) % 700) || CASE WHEN hash(pnu) % 3 = 0 THEN '로' ELSE '번길' END AS road_name,
                1 + (hash(place_id) % 240)::INTEGER AS main_no, (hash(lat) % 6)::INTEGER AS sub_no, false AS underground, pnu, place_id
-        FROM codes USING SAMPLE {max(1, round(ROADS * SHARE))} ROWS ORDER BY road_name, sigungu, main_no, sub_no, underground, pnu;""")
+        FROM copy.parcel_codes WHERE hash(place_id) % 100000 < {round(100000 * ROADS / PARCELS)} ORDER BY road_name, sigungu, main_no, sub_no, underground, pnu;""")
     # A boundary of 200 edges about the middle of every twelfth 리 or 동, about 500 m across.
     engine.execute(f"""
         CREATE TABLE complex AS SELECT 'complex-' || lpad(row_number() OVER (ORDER BY code)::VARCHAR, 5, '0') AS complex_id, code, south + 0.0145 AS lat, west + 0.01 AS lon
@@ -110,7 +131,8 @@ def parcels(engine):
               FROM complex, range(200) s(t)) WHERE ya <> yb ORDER BY floor(y1 * 50), complex_id;
         CREATE TABLE copy.complex_regions AS SELECT complex_id, code, false AS partial, true AS drawn FROM complex
         UNION ALL SELECT c.complex_id, l.code, false, true FROM complex c JOIN leaf l ON l.sigungu = left(c.code, 5) AND l.n IN (1, 2) AND l.code <> c.code;
-        CREATE TABLE standing AS SELECT row_number() OVER () - 1 AS nth, * FROM codes USING SAMPLE {max(1000, round(1_500_000 * SHARE))} ROWS;
+        CREATE TABLE standing AS SELECT row_number() OVER (ORDER BY hash(place_id)) - 1 AS nth, * FROM copy.parcel_codes WHERE hash(pnu) % 100000 < {round(100000 * 1_500_000 / PARCELS)};
+        CREATE TABLE stores AS SELECT lat, lon, (1 + hash(pnu) % 6)::BIGINT AS stores FROM copy.parcel_codes WHERE hash(lat) % 100000 < {round(100000 * STORES / PARCELS)};
         DETACH copy;""")
     told(f"parcels.duckdb {(OUT / 'parcels.duckdb').stat().st_size:,} bytes")
 
@@ -165,7 +187,7 @@ def beside(engine):
                round(34.4 + random() * 3.8, 6) AS lat, round(126.2 + random() * 3.2, 6) AS lon
         FROM (VALUES ('school', 12004), ('highway_access_point', 718), ('railway_station', 203), ('subway_station', 898), ('airport', 14), ('university', 1265)) k(kind, held), LATERAL range(held) r(nth)
         ORDER BY kind, row_key;
-        CREATE TABLE near.nearby_stores AS SELECT lat, lon, (1 + hash(pnu) % 6)::BIGINT AS stores FROM codes USING SAMPLE {max(1, round(STORES * SHARE))} ROWS ORDER BY lat, lon;
+        CREATE TABLE near.nearby_stores AS SELECT * FROM stores ORDER BY lat, lon;
         CREATE TABLE near.nearby_highway_access_points AS SELECT sigungu, '사' || n % 40 || '선' AS route_name, '아' || n || ' IC' AS facility_name
         FROM (SELECT DISTINCT sigungu FROM leaf), range(3) t(n) ORDER BY ALL;
         DETACH near;
@@ -195,7 +217,8 @@ def main():
     # What the questions are made of.
     engine.execute(f"""COPY (SELECT * FROM standing USING SAMPLE 40000 ROWS) TO '{OUT / 'ask-parcels.json'}' (ARRAY true);
                        COPY (SELECT * FROM leaf) TO '{OUT / 'ask-leaves.json'}' (ARRAY true); COPY (SELECT * FROM complex) TO '{OUT / 'ask-complexes.json'}' (ARRAY true);
-                       COPY (SELECT * FROM ended USING SAMPLE 5000 ROWS) TO '{OUT / 'ask-ended.json'}' (ARRAY true);""")
+                       COPY (SELECT * FROM ended) TO '{OUT / 'ask-ended.json'}' (ARRAY true);""")
+    (OUT / "ask-shape.json").write_text(json.dumps({"each": max(4, round(PARCELS * SHARE / 17_340))}))
     engine.close()
     work.unlink()
     told("done")

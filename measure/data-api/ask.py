@@ -1,6 +1,7 @@
 """What one question costs the released data API, by route: CPU of the service and of the engine beside it, the wait, the
 answer's bytes and the memory held. Files of the nation's size (nation.py), each question asked once and alone, so nothing
-answered before helps the next but what the service keeps open. usage: ask.py <nation directory> [questions a route, 60]"""
+answered before helps the next but what the service keeps open. usage: ask.py <nation directory> <edge directory>
+[questions a route, 60]"""
 import http.client
 import http.server
 import json
@@ -16,7 +17,8 @@ import urllib.parse
 import urllib.request
 
 NATION = pathlib.Path(sys.argv[1])
-EACH = int(sys.argv[2]) if len(sys.argv) > 2 else 60
+EDGE = pathlib.Path(sys.argv[2])
+EACH = int(sys.argv[3]) if len(sys.argv) > 3 else 60
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 API, ENGINE, TASK, KEY = 8080, 7700, 9990, "synthetic-synthetic-synthetic"
@@ -87,6 +89,33 @@ def names(leaves, complexes, parcels):
     return out
 
 
+def stand(asked, others, each):
+    """The gateway's documents of `asked`, whose building stands on `others` parcels beside it, and of those."""
+    folder = EDGE / "documents/v1/parcels"
+
+    def leave(lane, pnu, document):
+        path = folder / lane / pnu
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(document, ensure_ascii=False))
+
+    def own(pnu):
+        leave("by-pnu", pnu, {"schema_version": "1", "pnu": pnu, "characteristics": {"area_m2": rng.randint(100, 90_000) / 10, "land_category": "공장용지", "use_zone": "일반공업지역", "terrain": "평지", "shape": "사다리형"},
+              "official_prices": [{"year": year, "krw_per_m2": 100_000 + year * 13} for year in range(1990, 2027)],
+              "transfer_history": [{"moved_on": f"20{n:02}-03-02", "reason_code": "20", "reason": "분할되어 본번에 -1을 부함"} for n in range(12)]})
+
+    for pnu in (parcel["pnu"] for parcel in asked):
+        own(pnu)
+        if not others:
+            continue
+        lot = (int(pnu[11:15]) - 1) * 4 + int(pnu[15:])
+        beside = [f"{pnu[:11]}{1 + (lot + n) % each // 4:04}{(lot + n) % each % 4:04}" for n in range(1, min(others, each - 1) + 1)]
+        for other in beside:
+            own(other)
+        leave("sub-parcels/by-pnu", pnu, {"pnu": pnu, "sub_parcels": {"on_other_parcels": [{"mgmt_key": f"K{pnu}", "register_kind_name": "총괄표제부", "other_pnu": other, "other_jibun": None} for other in beside],
+              "on_other_total": len(beside), "from_other_parcels": [], "from_other_total": 0}})
+        leave("register-masters/by-pnu", pnu, {"register_masters": {"records": [{"plot_area_m2": "1600.00"}]}})
+
+
 def start(leaves, complexes, parcels):
     newest = run("python3", str(ROOT / "scripts/deploy/aws-release-images.py"), "--newest")
     images = {line.split()[0]: line.split()[-1] for line in newest.splitlines() if "arm64" in line}
@@ -127,7 +156,7 @@ def start(leaves, complexes, parcels):
     print(subprocess.run(["docker", "logs", "api"], check=False, capture_output=True, text=True).stdout[-1500:], flush=True)
 
 
-def questions(leaves, complexes, parcels, ended):
+def questions(leaves, complexes, parcels, ended, sites):
     """route -> its questions, each a new one."""
     some = lambda rows: rng.sample(rows, min(EACH + 5, len(rows)))
     q = lambda text: urllib.parse.quote(text)
@@ -148,7 +177,7 @@ def questions(leaves, complexes, parcels, ended):
         "/v1/places:lookup 옛 번호": [f"/v1/places:lookup?pnu={p['pnu'][:2]}9{p['pnu'][3:]}" for p in some(parcels)],
         "/v1/places/{id}/nearby": [f"/v1/places/{p['place_id']}/nearby" for p in some(parcels)],
         "/v1/places/{id}/nearby 거리 정함": [f"/v1/places/{p['place_id']}/nearby?store_reach_m={rng.randint(200, 3000)}" for p in some(parcels)],
-        "/v1/places/{id}/building-sites": [f"/v1/places/{p['place_id']}/building-sites" for p in some(parcels)],
+        **{f"/v1/places/{{id}}/building-sites {name}": [f"/v1/places/{p['place_id']}/building-sites" for p in held] for name, held in sites.items()},
         "/v1/industries": ["/v1/industries"] * EACH,
         "/v1/industries/regions 시·군·구": [f"/v1/industries/regions?level=sigungu&under={leaf['code'][:2]}" for leaf in some(leaves)],
         "/v1/factories/points (전국 점)": ["/v1/factories/points"] * min(EACH, 20),
@@ -174,6 +203,11 @@ def questions(leaves, complexes, parcels, ended):
 def main():
     read = lambda name: json.loads((NATION / f"ask-{name}.json").read_text())
     leaves, complexes, parcels, ended = read("leaves"), read("complexes"), read("parcels"), read("ended")
+    # Parcels with a building of their own land alone, on four parcels and on sixty-one.
+    sites = {}
+    for at, (name, others, some) in enumerate((("땅 하나", 0, EACH + 5), ("땅 넷", 3, EACH + 5), ("땅 예순하나", 60, 25))):
+        sites[name] = parcels[at * 100 : at * 100 + some]
+        stand(sites[name], others, read("shape")["each"])
     start(leaves, complexes, parcels)
     kept = http.client.HTTPConnection("127.0.0.1", API, timeout=30)
 
@@ -190,7 +224,7 @@ def main():
     idle = [(after - was) / 8000 for after, was in zip(used(), before, strict=True)]
     print(f"idle: api {idle[0] * 100:.2f}% of one core, engine {idle[1] * 100:.2f}%", flush=True)
     rows = []
-    for route, urls in questions(leaves, complexes, parcels, ended).items():
+    for route, urls in questions(leaves, complexes, parcels, ended, sites).items():
         for path in urls[:5]:
             ask(path)
         # An address asked every time is asked again; one of many is asked once.
@@ -209,4 +243,5 @@ def main():
         print(f"| {row['route']} | {row['asked']} | {row['status']} | {row['api_ms']} | {row['engine_ms']} | {row['wait_p50']}/{row['wait_p95']} | {row['bytes']:,} |")
 
 
-main()
+if __name__ == "__main__":
+    main()
