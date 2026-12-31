@@ -1326,6 +1326,19 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, _ = self.launch({"lane": "complex_document_facts", "reason": "the next 360"}, today=today, jobs=[job])
             self.assertEqual(code == 0, launched, before)
 
+    def test_a_whole_lane_whose_entry_says_so_is_tried_on_one_sido_first(self):
+        lane, jobs = "parcel_places_sync", ["parcel_places_sync_job"]
+        code, _, sent = self.launch({"lane": lane, "sido": "36", "reason": "one first"}, jobs=jobs)
+        self.assertEqual(code, 0)
+        params = sent[-1]["variables"]["params"]
+        self.assertEqual(params["runConfigData"], {"ops": {lane: {"config": {"sido": "36"}}}})
+        self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+        code, _, sent = self.launch({"lane": lane, "reason": "then the country"}, jobs=jobs)
+        self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]), (0, {}))
+        for wrong in ("", "1", "11,26", 36):
+            code, _, sent = self.launch({"lane": lane, "sido": wrong, "reason": "x"}, jobs=jobs)
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
+
     def test_the_closing_lane_is_told_one_thing_which_no_tag_names(self):
         job, sale = "public_closing_job", {"cltr_mng_no": "9999-1"}
         code, output, sent = self.launch({"lane": "public_closing", "close": sale, "reason": "asked"}, jobs=[job])
@@ -1390,7 +1403,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(entry["scope"] == "partition", cut, lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
-                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day", "tables"}, lane)
+                self.assertLessEqual(set(entry), {"scope", "one_sido", "max_cost_usd", "approved", "jobs", "per_day", "tables"}, lane)
                 if "tables" in entry:  # only a lane whose command reads the selection runs some of its tables
                     self.assertTrue(CONTRACT["collect"]["lanes"][lane]["selects_tables"], lane)
                     self.assertLessEqual(set(entry["tables"]), set(prod_check.collect_lane.judged_tables(
@@ -1456,7 +1469,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                    (PLATFORM / "services" / "foundation-outbox-publisher" / "src").rglob("*.rs")]
         lanes = CONTRACT["collect"]["lanes"]
         prefixes = CONTRACT["collect"]["command_env_prefixes"]
-        for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido"]:
+        for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido" or "one_sido" in entry]:
             prefix = prefixes[lanes[lane]["command"]]
             # The setting as one literal, or as the file's PREFIX const and `{PREFIX}_SIDO`.
             self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)

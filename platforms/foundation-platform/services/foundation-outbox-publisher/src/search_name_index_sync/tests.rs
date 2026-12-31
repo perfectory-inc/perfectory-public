@@ -510,9 +510,9 @@ fn a_snapshots_record_from_before_the_said_words_still_reads() -> anyhow::Result
 
 #[test]
 fn a_scope_is_sorted_two_digit_sido() -> anyhow::Result<()> {
-    assert_eq!(scope_from(Some(" 99, 98,99 "))?, ["98", "99"]);
-    assert!(scope_from(None)?.is_empty());
-    assert!(scope_from(Some("9a")).is_err());
+    assert_eq!(scope_from("SIDO", Some(" 99, 98,99 "))?, ["98", "99"]);
+    assert!(scope_from("SIDO", None)?.is_empty());
+    assert!(scope_from("SIDO", Some("9a")).is_err());
     Ok(())
 }
 

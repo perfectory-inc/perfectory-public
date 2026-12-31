@@ -44,7 +44,8 @@ artifact, where a worker reads them with gh.
   its run config names (sido_partitions.RunScope) and a `partition` lane, partitioned by 시도, runs that 시도's partition
   (`dagster/partition`): each takes one, two digits. A `partition` lane with an approved cost builds in one run every
   시도 from `sido` to `last_sido`, in the contract's order (collect.sido_partitions). A `whole` lane is small, its run cost approved
-  (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
+  (`max_cost_usd`, `approved`): it takes no 시도 but where its entry says `one_sido` (as a `sido` lane does, so it is
+  tried on one before the country), succeeds at most once a day from here under each code version of its
   job (CODE_VERSION_TAG: a new version is built the day it lands; a failed run is retried, checks.launch.whole_per_day)
   and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks
   the industrial-complex profile export to hold that area's served documents to Gold,
@@ -1012,10 +1013,12 @@ def launch_now(args, context):
     if entry is None:
         raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes), or a verifying lane for the "
                       "approved launch check's 시도 (checks.acceptance)")
-    if entry["scope"] in ("sido", "partition") and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
-        raise Refused("sido is one 시도's two digits: this lane's whole-country run is not launched here (owner 2026-12-17)")
-    if entry["scope"] == "whole" and "sido" in args:
+    if entry["scope"] == "whole" and "sido" in args and not entry.get("one_sido"):
         raise Refused(f"{lane} runs whole (contract checks.launch.lanes): it takes no sido")
+    if (entry["scope"] in ("sido", "partition") or entry.get("one_sido") and "sido" in args) \
+            and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
+        raise Refused("sido is one 시도's two digits: a lane that must name one is not launched here for the whole country "
+                      "(owner 2026-12-17)")
     last = args.get("last_sido")
     if last is not None:
         codes = context.contract["collect"]["sido_partitions"]["codes"]
@@ -1092,7 +1095,7 @@ def launch_now(args, context):
     tags |= {OPERATOR_REASON_TAG: reason.strip(), LAUNCHED_BY["key"]: LAUNCHED_BY["value"]}
     if version:
         tags[CODE_VERSION_TAG] = version
-    if entry["scope"] == "sido":
+    if entry["scope"] == "sido" or entry.get("one_sido") and "sido" in args:
         config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
     elif entry["scope"] == "partition" and last is not None:
         tags |= dict(zip(PARTITION_RANGE_TAGS, (args["sido"], last), strict=True))

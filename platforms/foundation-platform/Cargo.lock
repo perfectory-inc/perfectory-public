@@ -3112,6 +3112,7 @@ dependencies = [
  "foundation-publisher-core",
  "foundation-publisher-silver",
  "foundation-publisher-tiles",
+ "foundation-serving-files",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "futures-util",
