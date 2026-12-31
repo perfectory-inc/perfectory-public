@@ -696,7 +696,7 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
             }
         }
         assert_eq!(code(&upload(buyer, Vec::new()).await?), (422, "empty"));
-        for file in [&b"%PDF-1.7"[..], b"synthetic"] {
+        for file in [&b"%PDF-1.7"[..], b"GIF89a synthetic", b"synthetic"] {
             assert_eq!(
                 code(&upload(buyer, file.to_vec()).await?),
                 (422, "not_a_photo")

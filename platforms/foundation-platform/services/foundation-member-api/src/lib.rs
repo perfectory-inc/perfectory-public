@@ -134,6 +134,12 @@ pub struct Queries {
     business_documents_per_day: i64,
     /// The pages a document may have (`x-member.business_documents.pages`).
     pub document_pages: usize,
+    /// What a paper may be (`x-member.paper_upload`).
+    pub paper_upload: papers::Takes,
+    /// What a photo of a conversation may be (`x-member.photo_upload`).
+    photo_upload: papers::Takes,
+    /// The largest mail to the inquiry address opened here (`x-member.inquiry_mail.max_bytes`).
+    inquiry_max_bytes: u64,
     /// The pages read in a day (`x-member.papers`).
     pub days_reading: document::read::DaysReading,
     /// How often staff have one paper read again in a day (`x-member.papers.read_again_per_paper`).
@@ -222,6 +228,9 @@ impl Queries {
                 as f32,
             business_documents_per_day: positive(schema, "/x-member/business_documents/per_day")?,
             document_pages: positive(schema, "/x-member/business_documents/pages")?.try_into()?,
+            paper_upload: papers::Takes::of(schema, "paper_upload")?,
+            photo_upload: papers::Takes::of(schema, "photo_upload")?,
+            inquiry_max_bytes: positive(schema, "/x-member/inquiry_mail/max_bytes")?.try_into()?,
             days_reading: document::read::DaysReading {
                 all: positive(schema, "/x-member/papers/read_pages_per_day")?,
                 each: positive(schema, "/x-member/papers/read_pages_per_member")?,
