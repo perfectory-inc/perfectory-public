@@ -400,11 +400,12 @@ pub struct EraseSettings {
 ///
 /// Each ends once its days (`$1`) are past: the rejoin checks by when the member left, the consents of a member who is
 /// gone once their leaving is that old (one who came back keeps theirs), the sign-ins and sign-outs by their own time,
-/// whoever left, the reports of messages by their decision, or by their filing when none was made, and the papers
+/// whoever left, the reports of messages by their decision, or by their filing when none was made, what staff said of a
+/// mail by when the mail came, for its bucket deletes it then, and the papers
 /// ([`PAPERS`]: what this statement names, each with its file) of listings and business claims once every listing they
 /// are on has been closed that long and every claim naming them was decided that long ago (the claim and its decisions
 /// stay, naming the paper by id).
-pub const EXPIRIES: [(&str, &str); 5] = [
+pub const EXPIRIES: [(&str, &str); 6] = [
     (
         "rejoin_check",
         "DELETE FROM member.left_identity WHERE left_at < now() - make_interval(days => $1)",
@@ -438,6 +439,10 @@ pub const EXPIRIES: [(&str, &str); 5] = [
         "DELETE FROM member.conversation_report r WHERE coalesce((SELECT d.decided_at \
              FROM member.conversation_report_decision d WHERE d.report_id = r.report_id), r.reported_at) \
              < now() - make_interval(days => $1)",
+    ),
+    (
+        "dispute_record",
+        "DELETE FROM member.inquiry_done WHERE received_at < now() - make_interval(days => $1)",
     ),
 ];
 
@@ -985,6 +990,7 @@ mod tests {
                 ("consent_record", 1095),
                 ("ownership_document", 30),
                 ("access_record", 730),
+                ("dispute_record", 1095),
                 ("dispute_record", 1095)
             ])
         );

@@ -41,7 +41,7 @@ GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;
 GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_requests;
 -- And of the addresses members gave (collect.observed_sources business_claims): their head, no address.
 GRANT USAGE ON SCHEMA member TO foundation_operator_requests;
-GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests;
+GRANT EXECUTE ON FUNCTION member.address_head(), member.staff_waiting_counts(jsonb) TO foundation_operator_requests;
 
 -- The listing service connects as its own role: it appends a version and never rewrites one, and keeps the one row that
 -- says what the listing is now. Each write is one audit event of source listing in the write's own transaction (§7),
@@ -183,7 +183,10 @@ GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to the platform's one log through
 -- audit.append (below) as source member, in the read's own transaction. It reads no row there: it asks how many members
 -- a staff member saw, and when it set a member's password.
-GRANT EXECUTE ON FUNCTION member.seen_by_staff(text), member.passwords_set(timestamptz) TO foundation_member;
+GRANT EXECUTE ON FUNCTION member.seen_by_staff(text), member.passwords_set(timestamptz),
+    member.staff_waiting_counts(jsonb) TO foundation_member;
+-- Which mails to the inquiry address staff are done with.
+GRANT INSERT ON TABLE member.inquiry_done TO foundation_member;
 -- The door of the release before this one.
 GRANT EXECUTE ON FUNCTION
     member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
@@ -204,7 +207,8 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
     member.paper_statement, member.access_record, member.conversation_photo, member.conversation_report,
-    member.conversation_report_memo, member.saved_reply, member.wrong_password TO foundation_member_erase;
+    member.conversation_report_memo, member.saved_reply, member.wrong_password, member.inquiry_done
+    TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
 -- Which messages staff wrote a member.
 GRANT SELECT ON TABLE member.conversation TO foundation_member_erase;
