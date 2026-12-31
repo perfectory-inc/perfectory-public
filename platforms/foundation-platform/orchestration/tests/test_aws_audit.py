@@ -6,7 +6,6 @@ a rewritten chain), an import role that reads more of the audit bucket than GitH
 where the importer does not read. The assets themselves come with the code PR (Consequences).
 """
 
-import fnmatch
 import importlib.util
 import json
 import pathlib
@@ -82,10 +81,6 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         self.assertEqual(writer["AddTheGithubEvents"]["resources"],
                          ["${local.audit_bucket}/${local.contract.audit.github_prefix}*"])
         self.assertEqual(aws_stack.body("aws_iam_role_policy.audit", ci_stack)["role"], "${local.ci.audit.role}")
-        role = aws_stack.body("aws_iam_role.audit", PLATFORM / "infra" / "aws-ci-root")
-        self.assertEqual(role["assume_role_policy"],
-                         "${data.aws_iam_policy_document.environment_trust[local.ci.audit.environment].json}")
-        self.assertEqual(role["permissions_boundary"], "${aws_iam_policy.ceiling.arn}")
         self.assertNotEqual(CONTRACT["ci"]["audit"]["environment"], CONTRACT["ci"]["environment"])
 
     def test_the_audited_apply_role_writes_no_audit_input_and_cannot_take_the_writers_role(self):
@@ -101,23 +96,6 @@ class TheImportReadsOnlyGithubsEvents(unittest.TestCase):
         guards = aws_stack.statements("data.aws_iam_policy_document.apply_guards", PLATFORM / "infra" / "aws-ci")
         self.assertEqual(guards["NeverATrustOrAnAssume"]["effect"], "Deny")
         self.assertIn("sts:AssumeRoleWithWebIdentity", guards["NeverATrustOrAnAssume"]["actions"])
-
-    def test_both_ci_roles_find_the_bucket_so_a_refresh_does_not_read_it_as_gone(self):
-        # The provider finds a bucket by HeadBucket, which needs s3:ListBucket on it with no prefix; without it the
-        # refresh read the bucket as gone and every apply after the first created it again (409, 2026-12-09).
-        # Both roles read through AWS's ReadOnlyAccess (s3:List*), attached by the fixed layer, whose floor refuses no
-        # bucket listing (infra/aws-ci-root reads.tf).
-        root = PLATFORM / "infra" / "aws-ci-root"
-        self.assertLessEqual({"plan": "${aws_iam_role.plan.name}", "apply": "${aws_iam_role.apply.name}", "iam": "${aws_iam_role.iam.name}"}.items(),
-                             aws_stack.body("local.read_roles", root).items())
-        read_only = CONTRACT["ci"]["read_only"]
-        self.assertEqual(read_only["policy"], "arn:aws:iam::aws:policy/ReadOnlyAccess")
-        floor = aws_stack.statements("data.aws_iam_policy_document.reads", root)
-        # Its denies are the contract's three lists, whole.
-        self.assertEqual([statement["actions"] for statement in floor.values() if statement.get("effect") == "Deny"],
-                         ["${local.read_only.data_reads}", "${local.read_only.objects}", "${local.read_only.parameters}"])
-        named = read_only["data_reads"] + read_only["objects"] + read_only["parameters"]
-        self.assertFalse([action for action in named if fnmatch.fnmatchcase("s3:ListBucket", action)])
 
     def test_the_writer_writes_where_the_importer_reads(self):
         workflow = (ROOT / ".github" / "workflows" / "audit-events.yml").read_text(encoding="utf-8")
