@@ -105,6 +105,24 @@ it("asks for what came before its own message too, when the two crossed", async 
   expect(log().match(/언제 볼까요/g)).toHaveLength(1);
 });
 
+it("asks for nothing when a side only read, and shows that the member did", async () => {
+  const news = new TransformStream<string, string>();
+  const said = news.writable.getWriter();
+  const reads = (mine: boolean) =>
+    said.write(`event: conversation\ndata: ${JSON.stringify({ conversation_id: id(70), read: { mine, number: 2 } })}\n\n`);
+  const conversationMessages = vi.fn(async () => page([message(1, "안녕하세요"), message(2, "네", true)]));
+  const conversationNews = vi.fn(async (_since: string) => new Response(news.readable.pipeThrough(new TextEncoderStream())));
+  talk({ conversationMessages, conversationNews });
+  await waitFor(() => expect(log()).toContain("안녕하세요"));
+  expect(conversationNews.mock.calls[0]?.[0]).toMatch(/^\?read_ms_ago=\d+$/);
+  await said.write("event: still\ndata: {}\n\n");
+  await reads(true);
+  expect(log()).not.toContain("읽음");
+  await reads(false);
+  await waitFor(() => expect(log()).toContain("읽음"));
+  expect(conversationMessages).toHaveBeenCalledTimes(1);
+});
+
 it("reads the conversation again as soon as its news comes, and not for another's", async () => {
   const news = new TransformStream<string, string>();
   const said = news.writable.getWriter();
