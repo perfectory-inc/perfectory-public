@@ -64,7 +64,7 @@ GRANT SELECT ON TABLE audit.event, audit.digest, audit.digest_witness, audit.imp
     TO foundation_api, foundation_audit_importer;
 GRANT EXECUTE ON FUNCTION
     audit.append(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
-                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid),
+                 text, text, text, jsonb, jsonb, text, text, text, text, text, uuid, text),
     audit.advance_cursor(text, text, text)
     TO foundation_api, foundation_audit_importer;
 -- The hourly digest is made and witnessed by the importer role only.

@@ -766,7 +766,7 @@ async fn staff_decide_a_claim_once_and_end_an_earlier_representative_only_with_a
         assert!(rows::told_in_other_words(&rig.admin).await?.is_empty());
         // The audit names who decided, never the note.
         let noted: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.audit_event WHERE coalesce(after::text, '') LIKE '%합성%'",
+            "SELECT count(*) FROM audit.event WHERE coalesce(after::text, '') LIKE '%합성%'",
         )
         .fetch_one(&rig.admin)
         .await?;
