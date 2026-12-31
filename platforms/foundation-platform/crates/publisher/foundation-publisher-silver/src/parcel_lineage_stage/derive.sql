@@ -10,15 +10,18 @@
 -- order (`parcel-lineage.contract.json`; a method not in it makes no link).
 -- Parameters: {from_date}, {to_date} (YYYY-MM-DD), {from_day}, {to_day} (YYYYMMDD), {from_start}
 -- (TRUE for the earliest edition pair, whose window opens at the start of the history so that a
--- link dated before the first edition is read too; FALSE otherwise).
+-- link dated before the first edition is read too; FALSE otherwise), {min_share} (the contract's
+-- `min_lots_share`: how much of a new 동 its old 동 must have held).
 --
 -- The methods (§3), each a link's `evidence_kind`; its `grade` is the method's kind, official or inferred:
 --   code_change_official     a lot under its 동 as an official record pairs it (30527 동 rows)
---   code_change_by_name      a lot under its 동 as the code table's date + name rule pairs it (inference A, §4)
+--   code_change_by_lots      a lot under a 동 new to the later edition, whose lots one old 동 held (inferred)
 --   registration_conversion  the new parcel's line (10) names X, and X's line (11) names the new parcel
 --   jibun_change             the new parcel's line (43) names the number it had
 --   parcel_number_change     a 30527 parcel record, old -> new
--- A pair by 지번 sets or by a steward is counted, not read (§8). A line read across an inferred 동 pair is
+-- Of the code table's pairs only the official ones are read. One by names, by its own 지번 sets or by a
+-- steward is counted when the lots do not say the same: a rule about names fails at the next reform that
+-- names its 동 another way, and the lots are what is linked. A line read across an inferred 동 pair is
 -- inferred. Splits, merges and every other reason make no row: the history keeps them as the parcel's
 -- events (§5).
 -- A record dated before the window is read in it too when the editions changed the number only now
@@ -27,45 +30,32 @@
 CREATE OR REPLACE TEMP TABLE before_pnus AS SELECT pnu FROM before_raw WHERE is_pnu(pnu);
 CREATE OR REPLACE TEMP TABLE after_pnus AS SELECT pnu FROM after_raw WHERE is_pnu(pnu);
 
-CREATE OR REPLACE TEMP MACRO pair_method(source) AS
-  CASE WHEN starts_with(source, 'official:') THEN 'code_change_official'
-       WHEN starts_with(source, 'derived:code-go-kr:date+name:') THEN 'code_change_by_name' END;
 CREATE OR REPLACE TEMP MACRO kind_rank(kind) AS CASE kind WHEN 'official' THEN 0 ELSE 1 END;
 CREATE OR REPLACE TEMP MACRO in_window(day) AS
   ({from_start} OR day >= '{from_date}') AND day < '{to_date}';
 
 -- The 동·리 pairs effective in the window (both days included).
 CREATE OR REPLACE TEMP TABLE window_pair_rows AS
-SELECT p.old_code, p.new_code, p.source, p.effective_date, m.method, m.kind, m.ord
-FROM pair_rows p LEFT JOIN link_methods m ON m.method = pair_method(p.source)
-WHERE p.level IN ('eupmyeondong', 'ri') AND p.old_code <> p.new_code
-  AND replace(p.effective_date, '-', '') <> ''
-  AND replace(p.effective_date, '-', '') >= '{from_day}' AND replace(p.effective_date, '-', '') <= '{to_day}';
+SELECT old_code, new_code, source, effective_date FROM pair_rows
+WHERE level IN ('eupmyeondong', 'ri') AND old_code <> new_code
+  AND replace(effective_date, '-', '') <> ''
+  AND replace(effective_date, '-', '') >= '{from_day}' AND replace(effective_date, '-', '') <= '{to_day}';
 
--- The pairs no method in force reads: by 지번 sets or a steward, or by a method turned off.
-CREATE OR REPLACE TEMP TABLE unread_pairs AS
-SELECT DISTINCT old_code, new_code, source FROM window_pair_rows WHERE method IS NULL;
-
--- One row per pair, under its best method.
+-- The official ones, one row per pair.
 CREATE OR REPLACE TEMP TABLE leaf_pairs AS
-SELECT old_code, new_code, source, method, kind,
-       min(effective_date) OVER (PARTITION BY old_code, new_code) AS effective_date
-FROM window_pair_rows WHERE method IS NOT NULL
-QUALIFY row_number() OVER (PARTITION BY old_code, new_code ORDER BY kind_rank(kind), ord, source) = 1;
-
--- Official first (§4(c)): where an official record pairs a code, an inferred pair of it is not read.
-CREATE OR REPLACE TEMP TABLE leaf_best AS
-SELECT * FROM leaf_pairs QUALIFY kind_rank(kind) = min(kind_rank(kind)) OVER (PARTITION BY old_code);
+SELECT old_code, new_code, min(source) AS source, m.method, m.kind, min(effective_date) AS effective_date
+FROM window_pair_rows JOIN link_methods m ON m.method = 'code_change_official'
+WHERE starts_with(source, 'official:') GROUP BY old_code, new_code, m.method, m.kind;
 
 CREATE OR REPLACE TEMP TABLE window_pairs AS
 SELECT old_code, any_value(new_code) AS new_code, any_value(source) AS how, any_value(method) AS method,
        any_value(kind) AS kind, any_value(effective_date) AS effective_date
-FROM leaf_best GROUP BY old_code HAVING count(*) = 1;
+FROM leaf_pairs GROUP BY old_code HAVING count(*) = 1;
 
 CREATE OR REPLACE TEMP TABLE dong_split AS
-SELECT old_code FROM leaf_best GROUP BY old_code HAVING count(*) <> 1;
+SELECT old_code FROM leaf_pairs GROUP BY old_code HAVING count(*) <> 1;
 
--- Codes that held parcels before and none after, which no pair of the window names.
+-- Codes that held parcels before and none after, which no official pair of the window names.
 CREATE OR REPLACE TEMP TABLE dong_lingering AS
 SELECT DISTINCT substr(b.pnu, 1, 10) AS code FROM before_pnus b
 WHERE substr(b.pnu, 1, 10) NOT IN (SELECT substr(pnu, 1, 10) FROM after_pnus)
@@ -79,17 +69,81 @@ SELECT old_code, any_value(new_code) AS new_code, any_value(source) AS how, any_
        any_value(kind) AS kind, min(effective_date) AS effective_date
 FROM (
   SELECT DISTINCT p.old_code, p.new_code, p.source, p.effective_date, m.method, m.kind FROM pair_rows p
-  JOIN link_methods m ON m.method = pair_method(p.source)
+  JOIN link_methods m ON m.method = 'code_change_official'
   WHERE p.level IN ('eupmyeondong', 'ri') AND p.old_code <> p.new_code AND p.source = 'official:parcel-history'
     AND replace(p.effective_date, '-', '') <> '' AND replace(p.effective_date, '-', '') < '{from_day}'
     AND p.old_code IN (SELECT code FROM dong_lingering)
 )
 GROUP BY old_code HAVING count(DISTINCT new_code) = 1;
 
-CREATE OR REPLACE TEMP TABLE dong_pairs AS
+CREATE OR REPLACE TEMP TABLE official_pairs AS
 SELECT old_code, new_code, how, method, kind, effective_date FROM window_pairs
 UNION ALL
 SELECT old_code, new_code, how, method, kind, effective_date FROM late_pairs;
+
+-- Where no official pair answers, the lots do: a 동 the earlier edition held no lot of, and the lots
+-- only the earlier edition holds.
+CREATE OR REPLACE TEMP TABLE new_dong_lots AS
+SELECT substr(pnu, 1, 10) AS code, substr(pnu, 11) AS lot FROM after_pnus
+WHERE substr(pnu, 1, 10) NOT IN (SELECT DISTINCT substr(pnu, 1, 10) FROM before_pnus)
+  AND substr(pnu, 1, 10) NOT IN (SELECT new_code FROM official_pairs);
+CREATE OR REPLACE TEMP TABLE gone_lots AS
+SELECT pnu, substr(pnu, 1, 10) AS code, substr(pnu, 11) AS lot FROM before_pnus
+WHERE pnu NOT IN (SELECT pnu FROM after_pnus)
+  AND substr(pnu, 1, 10) NOT IN (SELECT old_code FROM official_pairs);
+
+-- The old 동 most like each new one, by the lots they share over all the lots of the two. Held to every
+-- lot are only the old 동 its forty rarest numbers name: 1번지 is in every 동. Two alike name none.
+-- The old lots are met by their whole number: by the lot's alone every 동 would meet every other.
+CREATE OR REPLACE TEMP TABLE likest AS
+WITH rarest AS (
+  SELECT n.code, n.lot, least(count(*) OVER (PARTITION BY n.code), 40) AS asked FROM new_dong_lots n
+  JOIN (SELECT lot, count(*) AS dongs FROM gone_lots GROUP BY lot) USING (lot)
+  QUALIFY row_number() OVER (PARTITION BY n.code ORDER BY dongs, n.lot) <= 40
+), named AS (
+  SELECT r.code AS new_code, g.code AS old_code FROM rarest r JOIN gone_lots g USING (lot)
+  GROUP BY r.code, g.code, r.asked
+  QUALIFY row_number() OVER (PARTITION BY r.code ORDER BY count(*) DESC, g.code) <= 6
+       OR count(*) >= {min_share} * r.asked
+), alike AS (
+  SELECT s.new_code, s.old_code, n.lots AS lots, s.shared / (n.lots + g.lots - s.shared) AS likeness
+  FROM (SELECT c.new_code, c.old_code, count(*) AS shared FROM named c
+        JOIN new_dong_lots n ON n.code = c.new_code JOIN gone_lots g ON g.pnu = c.old_code || n.lot
+        GROUP BY c.new_code, c.old_code) s
+  JOIN (SELECT code, count(*) AS lots FROM new_dong_lots GROUP BY code) n ON n.code = s.new_code
+  JOIN (SELECT code, count(*) AS lots FROM gone_lots GROUP BY code) g ON g.code = s.old_code
+)
+SELECT * FROM alike
+QUALIFY rank() OVER (PARTITION BY new_code ORDER BY likeness DESC) = 1
+    AND count(*) OVER (PARTITION BY new_code, likeness) = 1;
+
+-- The lots a new 동 holds of its likest old one. One that another 동 more like the old one holds too is not
+-- counted for it, so of an old 동 split in two each part is told by its own lots.
+CREATE OR REPLACE TEMP TABLE shared_lots AS
+SELECT l.new_code, l.old_code, l.lots, g.lot,
+       rank() OVER (PARTITION BY g.pnu ORDER BY l.likeness DESC) = 1 AS counted
+FROM likest l JOIN new_dong_lots n ON n.code = l.new_code JOIN gone_lots g ON g.pnu = l.old_code || n.lot;
+
+-- A pair by lots: {min_share} of the new 동's lots say it, and no official record withdrew it. Its day is
+-- the code table's, when that pairs the two as well.
+CREATE OR REPLACE TEMP TABLE lots_pairs AS
+SELECT s.old_code, s.new_code, 'derived:parcel-lots:' || count(*) FILTER (WHERE s.counted) || '/' || s.lots AS how,
+       m.method, m.kind,
+       coalesce((SELECT min(w.effective_date) FROM window_pair_rows w
+                 WHERE w.old_code = s.old_code AND w.new_code = s.new_code), '') AS effective_date
+FROM shared_lots s JOIN link_methods m ON m.method = 'code_change_by_lots'
+WHERE NOT EXISTS (SELECT 1 FROM code_changes c WHERE c.kind = 'supersession'
+                    AND c.old_code = s.old_code AND c.new_code = s.new_code)
+GROUP BY s.old_code, s.new_code, s.lots, m.method, m.kind
+HAVING count(*) FILTER (WHERE s.counted) >= {min_share} * s.lots;
+
+CREATE OR REPLACE TEMP TABLE dong_pairs AS
+SELECT * FROM official_pairs UNION ALL SELECT * FROM lots_pairs;
+
+-- The pairs the code table records otherwise, which the lots do not say.
+CREATE OR REPLACE TEMP TABLE unread_pairs AS
+SELECT DISTINCT old_code, new_code, source FROM window_pair_rows ANTI JOIN dong_pairs USING (old_code, new_code)
+WHERE NOT starts_with(source, 'official:');
 
 -- The number the same lot had at the earlier snapshot: the last old code, in code order, a new code came from.
 CREATE OR REPLACE TEMP TABLE dong_reverse AS
@@ -98,21 +152,27 @@ SELECT new_code, max(old_code) AS old_code, arg_max(kind, old_code) AS kind FROM
 -- The lingering codes no pair carries. Their lots stay unlinked; the run names
 -- the codes and counts the lots.
 CREATE OR REPLACE TEMP TABLE dong_unpaired AS
-SELECT code FROM dong_lingering WHERE code NOT IN (SELECT old_code FROM late_pairs);
+SELECT code FROM dong_lingering WHERE code NOT IN (SELECT old_code FROM dong_pairs);
 
 -- A lot that survives under its own or its paired 동. A paired 동's lot never lands on a parcel the
 -- earlier edition already held (a 동 merged into one that lives on, both holding the number: that
 -- parcel is its own). Two lots that would land on one (two 동 paired into one, holding the same
--- number) are carried by neither: the code table does not say which.
+-- number), and one that would land on two (both parts of a split 동 hold its number), are carried by
+-- neither: nothing says which.
 CREATE OR REPLACE TEMP TABLE carried_all AS
 SELECT b.pnu AS before_pnu, coalesce(p.new_code, substr(b.pnu, 1, 10)) || substr(b.pnu, 11) AS after_pnu,
        coalesce(p.how, '') AS how, coalesce(p.effective_date, '') AS effective_date, p.method
-FROM before_pnus b LEFT JOIN dong_pairs p ON p.old_code = substr(b.pnu, 1, 10)
+FROM before_pnus b LEFT JOIN official_pairs p ON p.old_code = substr(b.pnu, 1, 10)
 WHERE coalesce(p.new_code, substr(b.pnu, 1, 10)) || substr(b.pnu, 11) IN (SELECT pnu FROM after_pnus)
-  AND (p.new_code IS NULL OR p.new_code || substr(b.pnu, 11) NOT IN (SELECT pnu FROM before_pnus));
+  AND (p.new_code IS NULL OR p.new_code || substr(b.pnu, 11) NOT IN (SELECT pnu FROM before_pnus))
+UNION ALL
+SELECT p.old_code || s.lot, p.new_code || s.lot, p.how, p.effective_date, p.method
+FROM lots_pairs p JOIN shared_lots s USING (old_code, new_code);
 
 CREATE OR REPLACE TEMP TABLE carried AS
-SELECT * FROM carried_all WHERE after_pnu IN (SELECT after_pnu FROM carried_all GROUP BY 1 HAVING count(*) = 1);
+SELECT * FROM carried_all
+WHERE after_pnu IN (SELECT after_pnu FROM carried_all GROUP BY 1 HAVING count(*) = 1)
+  AND before_pnu NOT IN (SELECT before_pnu FROM carried_all GROUP BY 1 HAVING count(*) > 1);
 
 CREATE OR REPLACE TEMP TABLE vanished AS SELECT pnu FROM before_pnus WHERE pnu NOT IN (SELECT before_pnu FROM carried);
 CREATE OR REPLACE TEMP TABLE appeared AS SELECT pnu FROM after_pnus WHERE pnu NOT IN (SELECT after_pnu FROM carried);
@@ -175,17 +235,22 @@ FROM records r;
 -- successor as the later one does. `gone`: only the earlier edition holds the old number; `came`: only
 -- the later one holds the new number.
 CREATE OR REPLACE TEMP TABLE placed AS
-WITH across AS (
+WITH forward AS (
+  -- Where a 동 pair takes a number: the one parcel of the later edition, when it is one.
+  SELECT h.new_pnu, any_value(p.new_code) AS forward_code, any_value(p.kind) AS forward_kind
+  FROM (SELECT DISTINCT new_pnu FROM history_links) h JOIN dong_pairs p ON p.old_code = substr(h.new_pnu, 1, 10)
+  WHERE p.new_code || substr(h.new_pnu, 11) IN (SELECT pnu FROM after_pnus)
+  GROUP BY h.new_pnu HAVING count(*) = 1
+), across AS (
   -- A line names the other parcel under its own 동's code. Across a 동 pair it is read under the code
   -- that edition held, and only when the parcel as written is not in that edition.
-  SELECT h.*, r.old_code AS reverse_code, r.kind AS reverse_kind, p.new_code AS forward_code, p.kind AS forward_kind,
+  SELECT h.*, r.old_code AS reverse_code, r.kind AS reverse_kind, f.forward_code, f.forward_kind,
          coalesce(h.old_pnu NOT IN (SELECT pnu FROM before_pnus)
                   AND r.old_code || substr(h.old_pnu, 11) IN (SELECT pnu FROM before_pnus), FALSE) AS old_across,
-         coalesce(h.new_pnu NOT IN (SELECT pnu FROM after_pnus)
-                  AND p.new_code || substr(h.new_pnu, 11) IN (SELECT pnu FROM after_pnus), FALSE) AS new_across
+         h.new_pnu NOT IN (SELECT pnu FROM after_pnus) AND f.forward_code IS NOT NULL AS new_across
   FROM history_links h
   LEFT JOIN dong_reverse r ON r.new_code = substr(h.old_pnu, 1, 10)
-  LEFT JOIN dong_pairs p ON p.old_code = substr(h.new_pnu, 1, 10)
+  LEFT JOIN forward f USING (new_pnu)
 ), made AS (
   SELECT before_pnu AS predecessor_pnu, after_pnu AS successor_pnu, 'code_change' AS relation, method,
          FALSE AS via_inferred, how AS evidence_ref, effective_date
@@ -275,11 +340,9 @@ SELECT what, count(*) AS n FROM (
   UNION ALL
   SELECT 'ambiguous_' || relation FROM ambiguous
   UNION ALL
-  SELECT 'ambiguous_code_change' FROM carried_all ANTI JOIN carried USING (before_pnu)
+  SELECT 'ambiguous_code_change' FROM (SELECT DISTINCT before_pnu FROM carried_all) ANTI JOIN carried USING (before_pnu)
   UNION ALL
   SELECT 'official_overruled_' || method FROM overruled
-  UNION ALL
-  SELECT 'official_overruled_dong_pair' FROM leaf_pairs ANTI JOIN leaf_best USING (old_code, new_code)
   UNION ALL
   SELECT 'dong_pair_without_method' FROM unread_pairs
 ) GROUP BY what;
