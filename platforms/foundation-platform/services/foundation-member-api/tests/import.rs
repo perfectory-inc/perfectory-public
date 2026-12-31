@@ -69,7 +69,7 @@ impl Vault for TestVault {
         Ok(sealed)
     }
 
-    async fn open(
+    async fn unseal(
         &self,
         member_id: Uuid,
         column: &str,

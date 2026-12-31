@@ -447,6 +447,7 @@ impl Papers {
     ) -> anyhow::Result<(Vec<String>, chrono::DateTime<chrono::Utc>)> {
         let mut pages = Vec::new();
         if let Some((count, waiting)) = masking {
+            service_shell::request::met(member_id);
             for at in 1..=usize::try_from(count)? {
                 let page = page_name(name, at);
                 pages.push(
