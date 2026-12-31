@@ -155,6 +155,15 @@ resource "cloudflare_zone_setting" "browser_cache_ttl" {
   value      = 0
 }
 
+# Cloudflare writes no script of its own into a page: on a free zone its analytics beacon is on until told otherwise. Every
+# zone of ours, one added later too.
+resource "cloudflare_zone_setting" "page_analytics" {
+  for_each   = local.platform.ci.cloudflare.zones
+  zone_id    = each.value
+  setting_id = "rum"
+  value      = "off"
+}
+
 provider "aws" {
   # CloudFront's certificates live in us-east-1; CloudFront and Budgets are global. The credentials are
   # the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE.
