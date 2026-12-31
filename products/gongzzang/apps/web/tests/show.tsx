@@ -11,28 +11,36 @@ import { MemberProvider } from "@/screens/frame/member";
 
 export { words };
 
+interface Around {
+  readonly inquiry?: string;
+  readonly member?: Partial<Membership> | null;
+}
+
+export const framed = (ui: React.ReactNode, { inquiry, member = null }: Around = {}) => (
+  <NextIntlClientProvider
+    locale="ko"
+    timeZone="Asia/Seoul"
+    messages={words}
+    onError={(error) => {
+      throw error;
+    }}
+  >
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <InquiryAddress value={inquiry}>
+        <MemberProvider membership={member as Membership | null}>{ui}</MemberProvider>
+      </InquiryAddress>
+    </QueryClientProvider>
+  </NextIntlClientProvider>
+);
+
+/** `container` 를 주면 거기 서버가 그려 둔 것을 이어받아요. */
 export function show(
   ui: React.ReactNode,
-  { inquiry, member = null }: { inquiry?: string; member?: Partial<Membership> | null } = {},
+  { container, ...around }: Around & { readonly container?: HTMLElement } = {},
 ) {
-  return render(
-    <NextIntlClientProvider
-      locale="ko"
-      timeZone="Asia/Seoul"
-      messages={words}
-      onError={(error) => {
-        throw error;
-      }}
-    >
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <InquiryAddress value={inquiry}>
-          <MemberProvider membership={member as Membership | null}>{ui}</MemberProvider>
-        </InquiryAddress>
-      </QueryClientProvider>
-    </NextIntlClientProvider>,
-  );
+  return render(framed(ui, around), container && { container, hydrate: true });
 }
 
 /** 회원 서비스를 대신해 답해요: `"POST /me/claims"` 처럼 부른 것과 보낸 것을 받아요. 답이 없으면 204. */

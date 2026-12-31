@@ -2,7 +2,7 @@
 "use client";
 
 import { useNarrow } from "@perfectory/ui";
-import { type ReactNode, useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { Slot } from "@/parts/board";
 import { Drawer } from "@/parts/drawer";
 import { OpenBoard } from "../find/open-board";
@@ -22,11 +22,7 @@ export function AskingBoard({
   readonly wide?: React.ReactElement;
   readonly children: ReactNode;
 }): React.ReactElement {
-  const narrow = useNarrow();
-  // 서버와 첫 그림에서는 휴대폰인지 몰라요.
-  const [known, setKnown] = useState(false);
-  useEffect(() => setKnown(true), []);
-  if (known && narrow && onMap) {
+  if (useNarrow() && onMap) {
     return (
       <OpenBoard behind={<MapArea />}>
         <Drawer stops={["56%"]} room={68} onTabBar={false} {...(reset && { reset })}>

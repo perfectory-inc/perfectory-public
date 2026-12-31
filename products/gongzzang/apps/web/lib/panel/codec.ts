@@ -133,6 +133,9 @@ export const g1Codec: PanelStackCodec = {
   },
 };
 
+export const samePanel = (one: PanelStackEntry | undefined, other: PanelStackEntry): boolean =>
+  one?.kind === other.kind && one.id === other.id && one.view === other.view;
+
 /** The listing whose own address `pathname` is, if any. */
 function listingAt(pathname: string): string | undefined {
   const id = pathname.split("/").at(-1) ?? "";

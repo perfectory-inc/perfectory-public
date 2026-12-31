@@ -4,7 +4,7 @@
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { OF_PARCEL_PATTERN } from "@/lib/identity/patterns";
-import { addressOf, stackAt } from "./codec";
+import { addressOf, samePanel, stackAt } from "./codec";
 import type { PanelStack, PanelStackEntry } from "./types";
 import { PANEL_DEPTH_MAX } from "./types";
 
@@ -15,9 +15,6 @@ import { PANEL_DEPTH_MAX } from "./types";
 function go(next: PanelStack, how: "pushState" | "replaceState"): void {
   window.history[how](null, "", addressOf(window.location, next));
 }
-
-const same = (one: PanelStackEntry | undefined, other: PanelStackEntry) =>
-  one?.kind === other.kind && one.id === other.id && one.view === other.view;
 
 export interface UsePanelStackResult {
   stack: PanelStack;
@@ -39,7 +36,7 @@ export function usePanelStack(): UsePanelStackResult {
 
   const open = useCallback(
     (entry: PanelStackEntry) => {
-      if (stack.entries.length === 1 && same(stack.entries[0], entry)) return;
+      if (stack.entries.length === 1 && samePanel(stack.entries[0], entry)) return;
       go({ v: 1, entries: [entry] }, "pushState");
     },
     [stack],
@@ -56,7 +53,7 @@ export function usePanelStack(): UsePanelStackResult {
         return;
       }
       // One pressed again must not stack a twin.
-      if (same(stack.entries.at(-1), entry)) return;
+      if (samePanel(stack.entries.at(-1), entry)) return;
       const next: PanelStack = { v: 1, entries: [...stack.entries, entry] };
       go(next, "pushState");
     },

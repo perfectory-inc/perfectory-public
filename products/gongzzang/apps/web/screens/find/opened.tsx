@@ -3,11 +3,25 @@
 
 import { Button, Panel, PanelSection, Result, Skeleton } from "@perfectory/ui";
 import { ErrorBoundary } from "@suspensive/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { HydrationBoundary, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { type ComponentType, lazy, Suspense, useEffect } from "react";
+import {
+  type ComponentType,
+  createContext,
+  lazy,
+  memo,
+  type ReactNode,
+  Suspense,
+  use,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+} from "react";
 import { reportFault } from "@/lib/faults";
 import { OF_PARCEL_PATTERN } from "@/lib/identity/patterns";
+import { samePanel } from "@/lib/panel/codec";
+import type { FirstRead } from "@/lib/panel/first-read";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelWay } from "@/lib/panel/use-panel-way";
 import { type OfParcel, useParcel } from "@/lib/parcels/place";
@@ -57,21 +71,27 @@ function ofParcel(
     useEffect(() => {
       if (land && pnu) void documentAhead(client, pnu);
     }, [client, pnu]);
-    if (!pnu) {
-      return (
+    const later = useDeferredValue(place);
+    // 판의 코드는 문 안에서 기다려요. 밖에서 기다리면 코드가 다 온 뒤에야 땅을 물어요. 장소의 답이 코드보다 먼저 와도
+    // 판을 다시 그리지 않아요(`Opened` 의 `memo` 와 같은 까닭이에요): 답은 코드와 함께 넣어요.
+    const panel = useMemo(
+      () =>
+        pnu && (
+          <Suspense fallback={<Reading />}>
+            <Told id={of ? `${pnu}-${of}` : pnu} place={later} />
+          </Suspense>
+        ),
+      [pnu, of, later],
+    );
+    return (
+      panel || (
         <WaitingPanel
           title={t("opened.title")}
           way={way}
           read={waitOn(read, place === undefined)}
           none={{ title: t("parcel.none"), what: t("parcel.noneWhat") }}
         />
-      );
-    }
-    // 판의 코드는 문 안에서 기다려요. 밖에서 기다리면 코드가 다 온 뒤에야 땅을 물어요.
-    return (
-      <Suspense fallback={<Reading />}>
-        <Told id={of ? `${pnu}-${of}` : pnu} place={place} />
-      </Suspense>
+      )
     );
   };
 }
@@ -89,8 +109,30 @@ export const PANELS: Record<View, One> = {
   "entrust.summary": lazy(() => import("../deals/entrust-panel")),
 };
 
-/** 주소가 연 판 하나. 겹쳐 열린 것 가운데 맨 위의 것이고, 뒤로 가면 그 아래 것이에요. */
-export function Opened({ entry }: { readonly entry: PanelStackEntry }): React.ReactElement {
+const First = createContext<FirstRead | null>(null);
+/** 서버가 화면과 함께 읽어 보내는 것. 틀이 줘요. */
+export const FirstReadProvider = First.Provider;
+
+/** 서버가 이 판의 것을 읽고 있으면 그것을 기다렸다가, 판이 읽기 전에 넣어요. */
+function Given({ to, children }: { readonly to: PanelStackEntry; readonly children: ReactNode }) {
+  const first = useContext(First);
+  return (
+    <HydrationBoundary state={first && samePanel(first.of, to) ? use(first.state) : null}>
+      {children}
+    </HydrationBoundary>
+  );
+}
+
+/**
+ * 주소가 연 판 하나. 겹쳐 열린 것 가운데 맨 위의 것이고, 뒤로 가면 그 아래 것이에요.
+ *
+ * `memo`: 서버가 그린 판은 그 코드가 올 때까지 그대로 보여요. 그 사이에 다시 그리면 그린 것을 버리고 회색 자리로 돌아가요.
+ */
+export const Opened = memo(function Opened({
+  entry,
+}: {
+  readonly entry: PanelStackEntry;
+}): React.ReactElement {
   const view = `${entry.kind}.${entry.view}` as View;
   const One = PANELS[view];
   return (
@@ -100,11 +142,13 @@ export function Opened({ entry }: { readonly entry: PanelStackEntry }): React.Re
       onError={(error) => reportFault("page_broken", error)}
     >
       <Suspense fallback={<Reading />}>
-        <One id={entry.id} />
+        <Given to={entry}>
+          <One id={entry.id} />
+        </Given>
       </Suspense>
     </ErrorBoundary>
   );
-}
+});
 
 function Reading() {
   const t = useTranslations("find.opened");

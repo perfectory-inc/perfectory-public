@@ -1,12 +1,9 @@
-import { dehydrate, HydrationBoundary, QueryClient } from "@tanstack/react-query";
 import type { Metadata, ResolvingMetadata } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { cache } from "react";
 import { LISTING_ID_PATTERN } from "@/lib/identity/patterns";
-import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 import { lineOf, sizesOf } from "@/lib/listings/said";
-import { listingClient } from "@/lib/platform/server";
+import { listingOf } from "@/lib/panel/first-read";
 import { ROUTES } from "@/lib/routes";
 
 interface PageProps {
@@ -18,11 +15,6 @@ async function idOf(params: PageProps["params"]): Promise<string> {
   const { id } = await params;
   return LISTING_ID_PATTERN.test(id) ? id : redirect(ROUTES.listings.index);
 }
-
-/** 이 화면을 연 사람이 보는 매물. 제목과 판이 한 번 읽은 것을 같이 써요. */
-const listingOf = cache(async (id: string) =>
-  fetchListing(id, undefined, { client: await listingClient() }),
-);
 
 /** 매물은 검색에 올리지 않아요. 정식 주소에는 사이트에 거는 noindex(`next.config.ts`)가 없어요. */
 const UNLISTED: Metadata = { robots: { index: false } };
@@ -51,11 +43,8 @@ export async function generateMetadata(
   };
 }
 
-/** 매물의 제 주소. 지도 위에 그 매물의 판이 열려 있어요: 판이 읽을 매물을 화면과 함께 보내요. */
+/** 매물의 제 주소. 지도 위에 그 매물의 판이 열려 있어요: 둘 다 레이아웃이 그려요. */
 export default async function ListingPage({ params }: PageProps) {
-  const id = await idOf(params);
-  const client = new QueryClient();
-  // 기다리지 않아요: 화면이 먼저 나가고, 매물은 읽는 대로 그 뒤에 이어져요.
-  void client.prefetchQuery({ queryKey: listingPanelKey(id), queryFn: () => listingOf(id) });
-  return <HydrationBoundary state={dehydrate(client, { shouldDehydrateQuery: () => true })} />;
+  await idOf(params);
+  return null;
 }

@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Button, SideNav, type SideNavItem, TabBar } from "@perfectory/ui";
+import { Button, NarrowGuess, SideNav, type SideNavItem, TabBar } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
@@ -43,10 +43,13 @@ const RECENT = 2;
 /** 머리, 메뉴, 휴대폰의 아래 메뉴. 지금 있는 자리는 주소가 정해요. */
 export function AppShell({
   name,
+  phone,
   children,
 }: {
   /** 본인인증한 이름. */
   readonly name: string | null;
+  /** 요청이 말한 기기가 휴대폰이에요: 서버가 그리는 첫 모습이 이것을 따라요. */
+  readonly phone: boolean;
   readonly children: ReactNode;
 }): React.ReactElement {
   const t = useTranslations("frame");
@@ -180,7 +183,9 @@ export function AppShell({
         />
       }
     >
-      <HeldInstead>{children}</HeldInstead>
+      <NarrowGuess value={phone}>
+        <HeldInstead>{children}</HeldInstead>
+      </NarrowGuess>
     </Shell>
   );
 }

@@ -6,11 +6,13 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { firstToAnswer, readMembership } from "@/lib/data/membership";
 import { env } from "@/lib/env";
+import { firstRead } from "@/lib/panel/first-read";
 import { memberClient } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
 import type { Member } from "@/lib/session/members";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import { HERE_HEADER, toAnswer } from "@/lib/url";
+import { FirstReadProvider } from "../find/opened";
 import { AppShell } from "./app-shell";
 import { JoinFirst } from "./join-first";
 import { MapKeyProvider } from "./map-board";
@@ -27,6 +29,9 @@ export async function Frame({
   readonly session: Member | null;
   readonly children: ReactNode;
 }): Promise<React.ReactElement> {
+  const asked = await headers();
+  const here = asked.get(HERE_HEADER) ?? ROUTES.listings.index;
+  const opened = firstRead(here);
   const client = session ? await memberClient() : null;
   const [membership, name] = client
     ? await Promise.all([
@@ -38,17 +43,19 @@ export async function Frame({
       ])
     : [null, null];
   const first = membership && firstToAnswer(membership);
-  if (first) {
-    const here = (await headers()).get(HERE_HEADER) ?? ROUTES.listings.index;
-    redirect(toAnswer(first, here) as Route);
-  }
+  if (first) redirect(toAnswer(first, here) as Route);
+  const phone = /Mobi/.test(asked.get("user-agent") ?? "");
   return (
     <SignedInProvider signedIn={session !== null}>
       <MemberProvider membership={membership}>
         <MapKeyProvider value={env.NAVER_MAPS_CLIENT_ID}>
-          <JoinFirst>
-            <AppShell name={name}>{children}</AppShell>
-          </JoinFirst>
+          <FirstReadProvider value={opened}>
+            <JoinFirst>
+              <AppShell name={name} phone={phone}>
+                {children}
+              </AppShell>
+            </JoinFirst>
+          </FirstReadProvider>
         </MapKeyProvider>
       </MemberProvider>
     </SignedInProvider>

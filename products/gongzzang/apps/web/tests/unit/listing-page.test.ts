@@ -1,6 +1,5 @@
 // @vitest-environment node
 
-import type { DehydratedState } from "@tanstack/react-query";
 import type { ResolvedMetadata } from "next";
 import { createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +28,7 @@ vi.mock("next-intl/server", async () => {
 const { default: ListingPage, generateMetadata } = await import(
   "@/app/(browse)/listings/[id]/page"
 );
+const { firstRead } = await import("@/lib/panel/first-read");
 
 const ID = "00000000-0000-7000-8000-000000000001";
 const VIEW = {
@@ -82,16 +82,36 @@ describe("a listing's own page", () => {
     },
   );
 
-  it("carries the answer its panel reads, 'not found' too", async () => {
+  it("carries the answer its panel reads, 'not found' too, and none that is long in coming", async () => {
     const carried = async () => {
-      const { state } = (await ListingPage(at(ID))).props as { state: DehydratedState };
-      const [query, ...more] = state.queries;
-      expect([query?.queryKey, more]).toEqual([listingPanelKey(ID), []]);
-      return query?.promise;
+      const { queries } = (await firstRead(`/listings/${ID}`)?.state) ?? { queries: [] };
+      return queries.map(({ queryKey, state }) => [queryKey, state.data]);
     };
-    expect(await carried()).toEqual(VIEW);
+    expect(await carried()).toEqual([[listingPanelKey(ID), VIEW]]);
     service.mockImplementation(async () => Response.json({ status: 404 }, { status: 404 }));
-    expect(await carried()).toBeNull();
+    expect(await carried()).toEqual([[listingPanelKey(ID), null]]);
+    vi.useFakeTimers();
+    service.mockImplementation(() => new Promise(() => {}));
+    const late = carried();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(await late).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("is read for the panel on top, wherever it is open, and for no other kind", () => {
+    const listing = `listing:${ID}.summary`;
+    const parcel = "parcel:9999900000100120003.summary";
+    const of = (here: string) => firstRead(here)?.of;
+    expect(of(`/me/bookmarks?p=${encodeURIComponent(`${parcel}>${listing}`)}`)).toEqual({
+      kind: "listing",
+      id: ID,
+      view: "summary",
+    });
+    expect([`/listings?p=${listing}>${parcel}`, "/listings", "/listings?p=?"].map(of)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("is read as the person who asked for it, and as nobody when none is signed in", async () => {
