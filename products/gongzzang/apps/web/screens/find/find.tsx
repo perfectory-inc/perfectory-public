@@ -5,16 +5,17 @@ import { Panel, PanelSection, PressCard, SegmentedControl, useNarrow } from "@pe
 import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 import { changeFind, useFind } from "@/lib/listings/use-find";
 import { countText, useListings } from "@/lib/listings/use-listings";
+import { boxOf, textOf } from "@/lib/map/in-sight";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useLeavesMap } from "@/lib/panel/use-panel-way";
 import { Board, Slot } from "@/parts/board";
 import { Drawer } from "@/parts/drawer";
 import { CountPill } from "@/parts/ground";
-import { useMapStore } from "@/stores/map";
+import { startOf, useMapStore } from "@/stores/map";
 import { MapArea } from "../frame/map-board";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useComplexCards, useComplexesInSight } from "./complex-list";
@@ -32,7 +33,7 @@ const LIST_ROOM = 112;
 
 /** 찾기: 지도, 지도에 보이는 것의 목록, 그리고 주소가 연 판. */
 export function Find(): React.ReactElement {
-  const { layer } = useFind();
+  const { layer, spot } = useFind();
   const top = usePanelStack().stack.entries.at(-1);
   const half = useLeavesMap(top);
   const [listed, setListed] = useState(true);
@@ -46,6 +47,14 @@ export function Find(): React.ReactElement {
     return () => useMapStore.setState({ picked: null });
   }, []);
   const phone = known && narrow;
+  const ground = useRef<HTMLDivElement>(null);
+  // 목록은 지도를 기다리지 않아요: 지도가 보일 네모는 지도가 설 자리와 화면의 크기로 정해져요. 열린 판이 있으면 지도가 그것이
+  // 보이게 옮겨 가니, 어디를 보일지는 지도가 말해요.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 처음에 한 번이에요. 그 뒤로는 지도가 말해요.
+  useEffect(() => {
+    if (!known || top || !ground.current || useMapStore.getState().box === null) return;
+    useMapStore.setState({ box: textOf(boxOf(startOf(spot), ground.current)) });
+  }, [known]);
   const behind = known && (
     <MapArea first>
       {layer === "listing" && <Filters />}
@@ -57,13 +66,13 @@ export function Find(): React.ReactElement {
     // 휴대폰에서는 곧 다른 자리에 다시 서요: 알기 전에 열면 그 판이 읽는 것을 모두 두 번 물어요.
     const opened = known && top && <Opened entry={top} />;
     return (
-      <Board behind={behind} opened={opened}>
+      <Board ground={ground} behind={behind} opened={opened}>
         {(listed || top) && <Slot>{list}</Slot>}
       </Board>
     );
   }
   return (
-    <Board behind={behind} opened={top && !half && <Opened entry={top} />}>
+    <Board ground={ground} behind={behind} opened={top && !half && <Opened entry={top} />}>
       <Drawer
         stops={LIST_STOPS}
         room={LIST_ROOM}

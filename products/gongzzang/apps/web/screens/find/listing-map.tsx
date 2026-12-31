@@ -8,7 +8,7 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { reportFault } from "@/lib/faults";
 import { useFind } from "@/lib/listings/use-find";
-import { inSight } from "@/lib/map/bring-to-sight";
+import { inSight } from "@/lib/map/in-sight";
 import { useListingMap } from "@/lib/map/use-listing-map";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Ground, OnGround, UnderChips } from "@/parts/ground";

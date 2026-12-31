@@ -77,6 +77,11 @@ export const useMapStore = create<MapState>(() => ({
   dealsSeen: null,
 }));
 
+/** 처음 온 사람의 지도: 수도권 전체. */
+const START: Spot = { lat: 37.5665, lon: 126.978, zoom: 8 }; // public-repository-safety: reviewed-runtime-coordinate
+/** 지도가 처음 설 자리: 주소가 말한 곳, 없으면 마지막에 본 곳. */
+export const startOf = (asked: Spot | null): Spot => asked ?? useMapStore.getState().spot ?? START;
+
 /** 찾은 곳을 보일 때 지도가 다가가는 만큼. */
 export const FOCUS_ZOOM = 15;
 

@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { changeFind } from "@/lib/listings/use-find";
+import { boxOf, textOf } from "@/lib/map/in-sight";
 import { followMap } from "@/lib/map/use-listing-map";
 import { useMapStore } from "@/stores/map";
 
@@ -10,22 +11,24 @@ let stop = () => {};
 /** Whether we moved the map, not the visitor. */
 const quiet = { current: false };
 const at = { x: 127.123, y: 36.123 };
-/** Where the corner of the map stands in its own offsets: a map of pictures leaves it behind in a drag. */
-const corner = { x: 0, y: 0 };
-class Point {
-  constructor(
-    readonly x: number,
-    readonly y: number,
-  ) {}
-}
+const START = { lat: 36.123, lon: 127.123, zoom: 15 };
+const container = document.createElement("div");
+const follow = () => {
+  const map = { getCenter: () => ({ ...at }), getZoom: () => 15 } as unknown as naver.maps.Map;
+  stop = followMap(map, container, quiet, START, { current: true });
+};
+/** The map is as large as a screen: 1,000 by 800. */
+const drawn = () =>
+  vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(0, 0, 1000, 800));
 beforeEach(() => {
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   quiet.current = false;
   useMapStore.setState({ me: null, spot: null, box: undefined });
   vi.stubGlobal("naver", {
     maps: {
-      Point,
-      LatLng: class {},
       Event: {
         addListener: (_map: unknown, _event: string, told: () => void) => {
           settle = told;
@@ -35,26 +38,7 @@ beforeEach(() => {
     },
   });
   Object.assign(at, { x: 127.123, y: 36.123 });
-  Object.assign(corner, { x: 0, y: 0 });
-  const map = {
-    getCenter: () => ({ ...at }),
-    getZoom: () => 15,
-    getBounds: () => ({ north: () => at.y, west: () => at.x }),
-    getProjection: () => ({
-      fromCoordToOffset: () => ({ ...corner }),
-      fromOffsetToCoord: ({ x, y }: Point) => ({
-        x: at.x + (x - corner.x) / 1000,
-        y: at.y - (y - corner.y) / 1000,
-      }),
-    }),
-  } as unknown as naver.maps.Map;
-  stop = followMap(
-    map,
-    document.createElement("div"),
-    quiet,
-    { lat: 36.123, lon: 127.123, zoom: 15 },
-    { current: true },
-  );
+  follow();
 });
 
 it("writes where the visitor moved the map into the address", () => {
@@ -77,29 +61,42 @@ it("asks for the listings in sight once the map rests, not before", () => {
   expect(useMapStore.getState().box).toBe("127.1230,36.1230,127.1230,36.1230");
 });
 
+it("keeps what the list asked for before the map came, whatever panel has opened since", () => {
+  drawn();
+  const [, ...edges] = textOf(boxOf(START, container)).split(",");
+  const asked = ["127.1230", ...edges].join();
+  useMapStore.setState({ box: asked });
+  follow();
+  settle();
+  expect(useMapStore.getState().box).toBe(asked);
+  expect(changeFind).not.toHaveBeenCalled();
+  Object.assign(at, { x: 127.123 + 0.01 });
+  settle();
+  expect(useMapStore.getState().box).not.toBe(asked);
+});
+
+it("asks anew where the list still shows another place, the one a visitor left", () => {
+  drawn();
+  useMapStore.setState({ box: textOf(boxOf({ ...START, lat: 36.2 }, container)) });
+  follow();
+  settle();
+  expect(useMapStore.getState().box).toBe(textOf(boxOf(START, container)));
+});
+
 it("keeps the list through a move of ours, however often the map says it rests", () => {
-  const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
-  box.mockReturnValue(new DOMRect(0, 0, 1000, 800));
+  drawn();
   settle();
   const asked = useMapStore.getState().box;
   quiet.current = true;
   // Said again before the move begins.
   settle();
-  Object.assign(at, { x: 127.123 + 0.2 });
+  Object.assign(at, { x: 127.123 + 0.01 });
   settle();
   settle();
   expect(useMapStore.getState().box).toBe(asked);
-  Object.assign(at, { x: 127.123 + 0.3 });
+  Object.assign(at, { x: 127.123 + 0.02 });
   settle();
   expect(useMapStore.getState().box).not.toBe(asked);
-  box.mockRestore();
-});
-
-it("counts from the corner the map shows, wherever a drag left its offsets", () => {
-  Object.assign(at, { x: 127.1235 });
-  Object.assign(corner, { x: 160, y: 40 });
-  settle();
-  expect(useMapStore.getState().box).toBe("127.1235,36.1230,127.1235,36.1230");
 });
 
 it("stops without a word when Naver has refused the site and taken its program away", () => {
