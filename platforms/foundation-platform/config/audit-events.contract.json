@@ -60,7 +60,6 @@
     { "action": "member.read", "source": "member" },
     { "action": "member.create", "source": "member" },
     { "action": "member.consent", "source": "member" },
-    { "action": "customer.read", "source": "member" },
     { "action": "staff.sign_in", "source": "member" },
     { "action": "staff.sign_out", "source": "member" },
     { "action": "staff.sign_out_idle", "source": "member" },
