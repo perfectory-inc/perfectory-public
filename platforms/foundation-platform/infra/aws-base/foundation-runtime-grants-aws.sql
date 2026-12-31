@@ -313,3 +313,29 @@ FROM (SELECT 'table' AS on_what, c.oid::regclass::text AS name, a.* FROM pg_clas
           WHERE n.nspname IN ('catalog', 'listing', 'member')) held
 WHERE grantee <> 0 AND grantee <> 'foundation_migrator'::regrole
 GROUP BY on_what, name, grantee ORDER BY grantee::regrole::text, on_what, name;
+
+-- Counts only, for the deploy's log (prod-check logs-query, contains "unfilled rows"): what the tables no code fills
+-- hold, up to 1,000 each. Goes with those tables.
+SELECT 'unfilled rows: ' || string_agg(format('%s=%s', c.oid::regclass, (xpath('/row/n/text()',
+           query_to_xml(format('SELECT count(*) AS n FROM (SELECT 1 FROM %s LIMIT 1000) AS s', c.oid::regclass), false, true, '')))[1]),
+           ' ' ORDER BY c.oid::regclass::text) AS counted
+FROM pg_class c
+WHERE c.relkind = 'r' AND (c.relnamespace::regnamespace::text = 'serving_postgis'
+    OR c.relnamespace::regnamespace::text = 'catalog' AND c.relname IN (
+        'administrative_boundary_revision', 'administrative_unit', 'administrative_unit_identifier',
+        'administrative_unit_parent', 'administrative_unit_transition', 'allowed_industry', 'blueprint', 'catalog_edit',
+        'collection_job', 'complex_attachment', 'complex_notice', 'digital_twin_asset', 'industrial_complex_retired_id',
+        'industry_group', 'industry_group_member', 'lakehouse_access_policy', 'lakehouse_batch_run',
+        'lakehouse_data_asset', 'lakehouse_dataset_version', 'lakehouse_lineage_edge', 'lakehouse_object_artifact',
+        'lakehouse_quality_check', 'lakehouse_storage_namespace', 'manufacturer', 'notice_attachment',
+        'parcel_administrative_unit', 'parcel_identifier', 'parcel_industry_assignment',
+        'parcel_publication_source_evidence', 'schema_profile', 'spatial_layer', 'vector_tile_artifact',
+        'vector_tile_artifact_source_file_asset', 'vector_tile_manifest', 'vector_tile_patch',
+        'vector_tile_refresh_observation'));
+SELECT format('unfilled rows: releases=%s of_postgis=%s naming_a_load=%s revisions=%s naming_a_boundary=%s units_naming_a_patch=%s',
+    (SELECT count(*) FROM catalog.vector_tile_release),
+    (SELECT count(*) FROM catalog.vector_tile_release WHERE source_kind = 'dynamic_postgis'),
+    (SELECT count(*) FROM catalog.vector_tile_release WHERE postgis_projection_revision IS NOT NULL),
+    (SELECT count(*) FROM catalog.publication_revision),
+    (SELECT count(*) FROM catalog.publication_revision WHERE derived_from_administrative_revision IS NOT NULL),
+    (SELECT count(*) FROM catalog.vector_tile_runtime_manifest_unit WHERE patch_publication_generation IS NOT NULL)) AS counted;
