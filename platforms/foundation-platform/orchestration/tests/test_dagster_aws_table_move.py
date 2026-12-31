@@ -3,6 +3,8 @@
 What failing this prevents: a run that ends well though a table did not come, or whose Spark task writes at the catalog in
 use. Nothing here reaches AWS."""
 
+import base64
+import gzip
 import json
 import types
 import unittest
@@ -43,16 +45,32 @@ class TheJobsSayWhatDidNotCome(unittest.TestCase):
             def spark(context, tables, platform, held, plan, failed=failed, asked=asked):
                 asked.append((tables, plan))
                 done = dagster.MaterializeResult(asset_key=maintenance.maintenance_key(TRIAL), metadata={
-                    "reshape": dagster.MetadataValue.json({"rows": [{"dropped": ["raw_columns"]}]})})
+                    "reshape": dagster.MetadataValue.json({"rows": [{"order": 2}]})})
                 return types.SimpleNamespace(get_results=lambda implicit_materializations: [] if failed else [done],
                                              get_custom_messages=lambda: [{"failed": failed}])
 
             result = self.ran("table_move_reshape", [f"{TABLE}={TRIAL}"], target=maintenance, run_spark=spark)
             self.assertEqual(result.success, not failed)
             [(tables, plan)] = asked
-            self.assertEqual((tables, plan["tables"], plan["steps"], plan["glue"], plan["drops"]),
-                             ([TRIAL], [TRIAL], ["reshape"], CONTRACT["region"], CONTRACT["table_move"]["drops"]))
+            self.assertEqual((tables, plan["tables"], plan["steps"], plan["glue"]),
+                             ([TRIAL], [TRIAL], ["reshape"], CONTRACT["region"]))
             json.dumps(plan)
+
+    def test_the_reconcile_is_tried_at_glue_on_the_tables_of_their_own_name_and_one_that_refused_fails_it(self):
+        for code in (0, 1):
+            asked = []
+
+            def publisher(command, *arguments, env, code=code, asked=asked):
+                asked.append((command, arguments, env))
+                return types.SimpleNamespace(returncode=code)
+
+            result = self.ran("table_move_reconcile", [TABLE, f"{TABLE}={TRIAL}"], target=table_move, publisher=publisher)
+            self.assertEqual(result.success, not code)
+            [(command, arguments, env)] = asked
+            self.assertEqual((command, arguments), ("reconcile-lakehouse-tables", ()))
+            declaration = json.loads(gzip.decompress(base64.b64decode(env.pop("LAKEHOUSE_RECONCILE_DECLARATION"))))
+            self.assertEqual(env, collect_lane.glue_client(CONTRACT))
+            self.assertEqual((declaration["tables"], declaration["drift"], declaration["lanes"]), ([TABLE], "report", {}))
 
 
 if __name__ == "__main__":

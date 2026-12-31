@@ -118,8 +118,8 @@ class ARunNamesTheTablesThatMove(unittest.TestCase):
     def test_a_launch_names_them_for_the_job_it_starts(self):
         words = [TABLE, f"{TABLE}={TRIAL}"]
         self.assertEqual(table_move.run_config({"tables": words}), {"ops": {"table_move_copy": {"config": {"tables": words}}}})
-        self.assertEqual(table_move.run_config({"tables": words, "job": "reshape"}),
-                         {"ops": {"table_move_change": {"config": {"tables": words}}}})
+        for job, op in (("reshape", "table_move_change"), ("reconcile", "table_move_rehearsal")):
+            self.assertEqual(table_move.run_config({"tables": words, "job": job}), {"ops": {op: {"config": {"tables": words}}}})
         for args in ({}, {"tables": []}, {"tables": TABLE}, {"tables": [1]}, {"tables": ["gold.no_such_table"]}):
             with self.assertRaises(ValueError, msg=args):
                 table_move.run_config(args)
