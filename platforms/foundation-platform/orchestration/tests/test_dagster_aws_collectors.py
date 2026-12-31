@@ -57,8 +57,8 @@ def unheld(collect_lane):
     asks = {job: lane for job, lane in collect_lane.contract()["collect"]["lanes"].items()
             if "beat" in lane and not collect_lane.started_by_inputs(lane)}
     return {"audit_import_automation", "audit_digest_automation", "customer_photo_copy_automation",
-            "event_log_cleanup_automation", "member_standing_automation", "privacy_erasure_automation",
-            "source_delivery_automation", *(f"{job}_automation" for job in asks),
+            "event_log_cleanup_automation", "listing_wind_up_automation", "member_standing_automation",
+            "privacy_erasure_automation", "source_delivery_automation", *(f"{job}_automation" for job in asks),
             *(f"{job}_files_automation" for job, lane in asks.items() if "files" in lane)}
 
 
