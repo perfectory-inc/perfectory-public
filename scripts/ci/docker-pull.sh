@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The one place a CI job fetches a container image (guard: container-runtime-policy).
 #
-#   docker-pull.sh IMAGE...            each IMAGE is name[:tag]@sha256:<64 hex>; one already in the
-#                                      engine is skipped, the rest are pulled
+#   docker-pull.sh IMAGE...            each IMAGE is name[:tag]@sha256:<64 hex>, or one the release made
+#                                      (scripts/deploy/images.py): its tag is the hash of what it is made of, and
+#                                      our registry never moves a tag. One already in the engine is skipped,
+#                                      the rest are pulled
 #   docker-pull.sh --compose ARGS... [-- SERVICE...]
 #                                      the digest-pinned images of `docker compose ARGS config
 #                                      --images [SERVICE...]` (no SERVICE: every service of the
@@ -23,6 +25,7 @@
 set -euo pipefail
 
 delays=(5 15 30)
+ours='^[0-9]{12}\.dkr-ecr\.[a-z0-9-]+\.on\.aws/[a-z0-9/-]+:[0-9a-f]{20}$'
 
 with_retry() {
   local attempt=0
@@ -60,8 +63,8 @@ if [ "$1" = "--compose" ]; then
 fi
 
 for image in "$@"; do
-  if ! [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]]; then
-    echo "FAIL docker-pull: '$image' is not pinned by digest (name:tag@sha256:<64 hex>)" >&2
+  if ! [[ "$image" =~ @sha256:[0-9a-f]{64}$ || "$image" =~ $ours ]]; then
+    echo "FAIL docker-pull: '$image' is not pinned (name:tag@sha256:<64 hex>, or our registry's name:<content hash>)" >&2
     exit 2
   fi
   docker image inspect "$image" >/dev/null 2>&1 && continue

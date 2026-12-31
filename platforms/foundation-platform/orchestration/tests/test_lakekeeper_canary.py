@@ -187,6 +187,26 @@ echo '{"check": "another", "ok": true}'
         self.assertEqual(set(starts), {"NO_PULL"})
         self.assertIn("docker-pull.sh", text)
 
+    def test_the_helper_fetches_every_image_the_canary_names_and_no_moving_tag(self) -> None:
+        """2026-12-31: the release began to name an image by its content's hash, which the helper refused."""
+        helper = (ROOT / "scripts/ci/docker-pull.sh").as_posix()
+        named = [*(image for role, image in self.contract["images"].items() if role != "reason"),
+                 self.module.release_images.reference("code-location")]
+        with tempfile.TemporaryDirectory() as directory:
+            engine = pathlib.Path(directory) / "docker"
+            engine.write_text("#!/bin/sh\n[ \"$1\" = pull ] && echo \"$3\" >&2 && exit 0\nexit 1\n", encoding="utf-8", newline="\n")
+            engine.chmod(0o755)
+
+            def fetch(*images: str) -> subprocess.CompletedProcess:
+                return subprocess.run([shutil.which("bash"), helper, *images], capture_output=True, text=True, check=False,
+                                      env={**os.environ, "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"})
+
+            fetched = fetch(*named)
+            self.assertEqual((fetched.returncode, fetched.stderr.split()), (0, named), fetched.stderr)
+            registry = named[-1].rpartition(":")[0]
+            for moving in (f"{registry}:latest", registry, "postgres:17", f"postgres:{named[-1].rpartition(':')[2]}"):
+                self.assertEqual(fetch(moving).returncode, 2, moving)
+
     def test_the_canary_inputs_name_the_reconciler_and_files_that_exist(self) -> None:
         """W126h: the canary runs only when terraform_data.canary_inputs changes, so a pattern that names nothing
         would silently drop what it should watch (the stack's precondition refuses that at plan time too)."""

@@ -11,7 +11,7 @@ import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Below these a tool keeps what it made, never what anyone wrote.
-NOT_INPUTS = {".terraform", ".build", "__pycache__"}
+NOT_INPUTS = {".terraform", ".build", "__pycache__", "node_modules", "dist"}
 
 
 def glob_pattern(glob: str) -> re.Pattern:

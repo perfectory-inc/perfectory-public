@@ -60,8 +60,11 @@ class ATagIsWhatTheImageIsMadeOf(unittest.TestCase):
 
     def test_a_file_no_dockerfile_copies_and_what_a_tool_left_do_not(self) -> None:
         (self.root / "base/README.md").write_text("changed", encoding="utf-8")
-        (self.root / "base/src/__pycache__").mkdir()
-        (self.root / "base/src/__pycache__/a.pyc").write_text("left", encoding="utf-8")
+        # One job builds the images and another names them: 2026-12-31 the second had bundled a function first, and asked
+        # the registry for names nothing had pushed.
+        for made in ("__pycache__/a.pyc", "node_modules/x/index.js", "dist/index.mjs"):
+            (self.root / "base/src" / made).parent.mkdir(parents=True)
+            (self.root / "base/src" / made).write_text("left", encoding="utf-8")
         self.assertEqual(self.after(), self.before)
 
 

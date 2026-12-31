@@ -106,6 +106,7 @@
     "foundation": [
       "platforms/identity-platform/infra/compose/*.sql",
       "platforms/identity-platform/config/**",
+      "scripts/ci/docker-pull.sh",
       "scripts/ci/lakekeeper-canary.py",
       "platforms/identity-platform/migrations/**",
       "consoles/dawneer/Dockerfile",
