@@ -20,6 +20,8 @@ struct Provider {
     results: Vec<&'static str>,
     /// The files that answer 503.
     broken: Vec<&'static str>,
+    /// The kinds of the files each announcement names.
+    attachments: Vec<&'static str>,
     /// The last bytes of every file.
     tail: &'static str,
 }
@@ -52,13 +54,17 @@ impl Provider {
                 return ResponseTemplate::new(503)
             }
             "dnldFile.do" => {
-                let (side, format) = match get("downloadImageKind") {
-                    "THNL_NM" => (100, ImageFormat::Png),
-                    "PAPER" => (200, ImageFormat::Png),
-                    "MAP" => (300, ImageFormat::Bmp),
-                    _ => (300, ImageFormat::Png),
+                const OLE: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
+                let file = match get("downloadImageKind") {
+                    "THNL_NM" => picture(100, ImageFormat::Png),
+                    "PAPER" => picture(200, ImageFormat::Png),
+                    "MAP" => picture(300, ImageFormat::Bmp),
+                    "HWP" => [OLE, b"HWP Document File"].concat(),
+                    "XLS" => OLE.to_vec(),
+                    "PAGE" => b"\n<html>synthetic</html>".to_vec(),
+                    _ => picture(300, ImageFormat::Png),
                 };
-                let file = [&picture(side, format), self.tail.as_bytes()].concat();
+                let file = [&file, self.tail.as_bytes()].concat();
                 return ResponseTemplate::new(200).set_body_bytes(file);
             }
             _ if get("serviceKey") != "the-key" || get("resultType") != "json" => {
@@ -83,7 +89,13 @@ impl Provider {
                 },
             })],
             "getCltrBidInf2" => vec![json!({"cltrMngNo": get("cltrMngNo")})],
-            "getPbancDtlInf2" => vec![json!({"pbancMngNo": get("pbancMngNo"), "atchFileList": []})],
+            "getPbancDtlInf2" => {
+                let files = self.attachments.iter();
+                let files: Vec<_> = files
+                    .map(|kind| json!({"urlAdr": file("attachment", kind)}))
+                    .collect();
+                vec![json!({"pbancMngNo": get("pbancMngNo"), "atchFileList": files})]
+            }
             _ => Vec::new(),
         };
         let header = |code: &str| json!({"resultCode": code, "resultMsg": "synthetic"});
@@ -331,6 +343,55 @@ async fn a_file_whose_address_announces_the_held_size_is_not_received_again() ->
         pairs.filter(|(new, old)| new != old).count()
     };
     assert_eq!([files[0].len(), received(1), received(2)], [4, 1, 4]);
+    Ok(())
+}
+
+/// A page in a file's place is no file, so the notice is asked again; a file of whole sectors is received again though
+/// it is as long as before.
+#[tokio::test]
+async fn an_attachment_is_kept_as_received_whatever_its_kind() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    let storage = FileObjectStorage::new(rig.root.path())?;
+    let mut days = Vec::new();
+    for (day, tail, attachments) in [
+        (1, "a", vec!["HWP", "PAGE", "XLS"]),
+        (2, "b", vec!["HWP", "PAPER", "XLS"]),
+        (3, "c", vec![]),
+    ] {
+        let provider = Provider {
+            announcements: vec![json!({"pbancMngNo": "N-1"})],
+            attachments,
+            tail,
+            ..Provider::default()
+        };
+        let asked = rig
+            .run(&provider, &format!("2099-01-0{day}T10:00:00Z"))
+            .await?;
+        // The page left the first day's answer not whole.
+        assert_eq!(
+            asked.contains(&"getPbancDtlInf2 N-1".to_owned()),
+            day < 3,
+            "{day}"
+        );
+        let mut files = Vec::new();
+        for (name, facts, _) in rig.seen["onbid_announcement_detail"].items() {
+            if !name.starts_with("file ") {
+                continue;
+            }
+            let file: Value = serde_json::from_str(facts)?;
+            let text = |key: &str| file[key].as_str().map(str::to_owned).context("a fact");
+            let (sha256, kind) = (text("sha256")?, text("media_format")?);
+            let at = |store: &str| format!("media/{store}/sha256/{sha256}.{kind}");
+            assert!(storage.read_object_bytes(&at("received")).await.is_ok());
+            assert!(storage.read_object_bytes(&at("display")).await.is_err());
+            files.push((kind, sha256));
+        }
+        days.push(files);
+    }
+    let kinds = |day: usize| -> Vec<&str> { days[day].iter().map(|(kind, _)| &**kind).collect() };
+    assert_eq!(kinds(0), ["hwp", "bin"]);
+    assert_eq!(kinds(1), ["hwp", "png", "bin"]);
+    assert!(days[1].iter().all(|file| !days[0].contains(file)));
     Ok(())
 }
 

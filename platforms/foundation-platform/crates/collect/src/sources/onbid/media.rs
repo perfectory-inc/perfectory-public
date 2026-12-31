@@ -2,7 +2,8 @@
 //! line that named it by address names it by hash, which the Silver media index reads.
 //!
 //! The photo a detail names is a thumbnail. Its original is asked for by the contract's rule and written beside it.
-//! A paper (an appraisal, a notice's attachment, any PDF) is kept as received, which the edge does not serve.
+//! A paper (an appraisal, a notice's attachment, any PDF) is kept as received whatever its kind, and the edge does not
+//! serve it.
 //!
 //! The line also keeps the address of each file it names ([`FILES`]), so a detail asked again does not bring again a file
 //! whose address still announces the size of the one held.
@@ -12,11 +13,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use anyhow::{ensure, Context as _};
 use foundation_shared_kernel::{MediaFormat, ObjectKeyPrefix};
 use futures_util::StreamExt as _;
-use reqwest::Url;
+use reqwest::{header::CONTENT_TYPE, Url};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
 use crate::{
+    bulk_streaming_bronze::is_html_payload,
     http::files_client,
     media_store::{
         spool_response, store_spooled_received, store_spooled_shown, MediaStore, Stored,
@@ -43,11 +45,13 @@ pub fn told_files(line: &JsonValue) -> impl Iterator<Item = (String, String)> + 
     files.map(|(url, facts)| (file_of(url), facts.to_string()))
 }
 
-/// The file `seen` holds of `url`, when its size tells its content: a raster no screen reads (kept beside its display
-/// master) has the size of every picture as wide and high.
+/// The file `seen` holds of `url`, when its size tells its content. A raster no screen reads (kept beside its display
+/// master) has the size of every picture as wide and high, and an old 한글 or Office file grows by whole sectors.
 fn held(seen: &Seen, url: &str) -> Option<StoredMedia> {
     let facts: JsonValue = serde_json::from_str(seen.get(&file_of(url))?).ok()?;
-    if facts["source_sha256"].is_string() {
+    if facts["source_sha256"].is_string()
+        || matches!(facts["media_format"].as_str()?, "hwp" | "bin")
+    {
         return None;
     }
     let text = |name: &str| facts[name].as_str().map(str::to_owned);
@@ -283,9 +287,16 @@ impl Media {
         if let Some(held) = held {
             return Ok(Stored::Deduplicated(held));
         }
+        let said = response.headers().get(CONTENT_TYPE);
+        let said = said.and_then(|said| said.to_str().ok());
+        let said = said.unwrap_or_default().to_owned();
         let spooled = spool_response(response, cap).await?;
-        // What no signature names is an error page of the provider's, not a file.
-        if spooled.shown && (is_paper || spooled.format == MediaFormat::Pdf) {
+        // Nothing, or a page of the provider's, in place of the file.
+        let is_no_file = spooled.size_bytes == 0 || is_html_payload(&said, &spooled.start);
+        if spooled.format == MediaFormat::Binary && is_no_file {
+            return Ok(Stored::UnknownFormat);
+        }
+        if is_paper || spooled.format == MediaFormat::Pdf {
             return store_spooled_received(&spooled, &self.prefix, store).await;
         }
         store_spooled_shown(&spooled, &self.prefix, store).await
