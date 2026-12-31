@@ -1,0 +1,8 @@
+system_code,owner_code,group_code,code,name
+PGJ,PGJ,AUCTN_GDS_USG_CD,specs.item_usage_code,name of item_usage_code
+PGJ,PGJ,BID_DVS_CD,specs.bid_kind_code,name of bid_kind_code
+PGJ,PGJ,AUCTN_DXDY_KND_CD,schedules.schedule_kind_code,name of schedule_kind_code
+PGJ,PGJ,AEE_WEVL_MNPNT_ITM_CD,appraisal_points.item_code,name of item_code
+LJH,LJH,AUCTN_DXDY_RSLT_CD,schedules.result_code,name of result_code
+LJH,LJH,AUCTN_LST_DVS_CD,objects.list_kind_code,name of list_kind_code
+PGJ,PGJ,ULTMT_DVS_CD,no such code,name of another

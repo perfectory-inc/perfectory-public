@@ -1,0 +1,8 @@
+court_office_code,case_no,sha256,photo_kind_code,sequence,title,media_format
+B000001,20990130000001,photo-second,1,2,photos.title,jpg
+B000001,20990130000001,photo-first,1,1,,jpg
+B000001,20990130000001,paper-photo,2,139,photos.title,pdf
+B000001,20990130000001,paper-withheld,photos.photo_kind_code,142,photos.title,pdf
+B000001,20990130000001,paper-unread,photos.photo_kind_code,145,photos.title,pdf
+B000001,20990130000001,photo-closed,photos.photo_kind_code,148,photos.title,jpg
+B000001,20990130000001,9999999999999999999999999999999999999999999999999999999999999999,photos.photo_kind_code,151,photos.title,jpg
