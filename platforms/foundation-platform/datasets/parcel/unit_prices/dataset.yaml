@@ -23,6 +23,7 @@ steps:
           - normalization_application_id
       register_prices:
         table: silver.building_register_apartment_price
+        source: 공동주택가격
         columns: [mgmt_key, base_date, notice_date, price_won]
     sql: prices.sql
     columns: [unit_pk, register_pk, base_date, notice_date, price_won]

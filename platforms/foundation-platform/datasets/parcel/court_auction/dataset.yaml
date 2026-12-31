@@ -16,6 +16,7 @@ steps:
     reads:
       items:
         table: silver.court_auction_item
+        source: 법원경매정보
         columns:
           - court_office_code
           - case_no

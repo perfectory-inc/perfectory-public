@@ -4,6 +4,7 @@ file: slow
 reads:
   characteristics:
     table: silver.land_characteristic
+    source: 토지특성
     columns: [land_use_situation, terrain_height, terrain_shape, road_contact]
 functions:
   if_disagrees: datasets/functions/if_disagrees.sql

@@ -4,6 +4,7 @@ file: slow
 reads:
   reports:
     table: silver.building_permit_demolition_loss
+    source: 철거·멸실 신고
     columns:
       - demolition_kind_name
       - demolition_start_date
@@ -15,6 +16,7 @@ reads:
       - structure_name
   closed:
     table: silver.building_register_closed_main
+    source: 말소대장
     columns:
       - mgmt_key
       - closure_kind_name

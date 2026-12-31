@@ -22,6 +22,7 @@ file: daily
 reads:
   owners:
     table: silver.land_ownership
+    source: 토지소유
     columns: [ownership_kind_name]
 value: {type: array, items: {type: string}}
 ";
@@ -88,6 +89,7 @@ steps:
     reads:
       sub_parcels:
         table: silver.building_register_sub_parcel
+        source: 부속지번 대장
         columns: [pnu, sub_pnu]
     sql: links.sql
     columns: [sub_pnu]
@@ -152,6 +154,7 @@ file: slow
 reads:
   zonings:
     table: silver.land_use_plan
+    source: 토지이용계획
     columns: [zone_code]
   zone_anchors:
     table: silver.land_use_zone_code
@@ -195,9 +198,9 @@ fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow:
         }
     }
     let title = "silver.building_register_title";
-    let read = |rule: &str, of: &str, lookup: &str| {
+    let read = |rule: &str, of: &str, more: &str| {
         let definition = format!(
-            "{of}{rule}reads:\n  registers:\n    table: {title}\n    columns: [mgm_bldrgst_pk, dong_name_raw]\n{lookup}"
+            "{of}{rule}reads:\n  registers:\n    table: {title}\n    columns: [mgm_bldrgst_pk, dong_name_raw]\n{more}"
         );
         let document = ("document.sql", "SELECT * FROM registers");
         Dataset::of(&definition, &[document, NAME_RULE[0], NAME_RULE[1]])
@@ -205,7 +208,8 @@ fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow:
     let rule = "contracts:\n  person_name_words: config/person-name-words.contract.json\n\
                 functions:\n  names_a_person: datasets/functions/names_a_person.sql\n";
     let section = "title: 동\nfile: slow\nvalue: {type: array}\n";
-    let Dataset::Section(stage) = read(rule, section, "")? else {
+    let source = "    source: 건축물대장\n";
+    let Dataset::Section(stage) = read(rule, section, source)? else {
         bail!("not a section");
     };
     let given = stage.reads[0].columns.iter().map(|(read, _)| read.as_str());
@@ -224,18 +228,18 @@ fn a_column_that_may_name_a_person_is_read_only_where_it_is_emptied() -> anyhow:
         json!({"silver.building_register_title.dong_name_raw": 2})
     );
     let table = "table: gold.search_name\nkey: [name_id]\nsplit: whole\n";
-    let lookup = "    lookup: {key: mgm_bldrgst_pk, sql: document.sql}\n";
-    for (rule, of, lookup) in [
-        ("", section, ""),
+    let lookup = format!("{source}    lookup: {{key: mgm_bldrgst_pk, sql: document.sql}}\n");
+    for (rule, of, more) in [
+        ("", section, source),
         (rule, table, ""),
-        (rule, section, lookup),
+        (rule, section, &*lookup),
     ] {
-        let refused = read(rule, of, lookup).err().map(|error| error.to_string());
+        let refused = read(rule, of, more).err().map(|error| error.to_string());
         assert!(
             refused
                 .as_ref()
                 .is_some_and(|said| said.contains("may name a person")),
-            "{rule}{of}{lookup}: {refused:?}"
+            "{rule}{of}{more}: {refused:?}"
         );
     }
     Ok(())

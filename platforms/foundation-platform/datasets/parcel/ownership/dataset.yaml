@@ -5,6 +5,7 @@ every_parcel: true
 reads:
   owners:
     table: silver.land_ownership
+    source: 토지소유
     columns:
       - collective_building_serial_no
       - ownership_kind_code
@@ -14,6 +15,7 @@ reads:
       - source_row_count
   ledgers:
     table: silver.land_forest_ledger
+    source: 토지(임야)대장
     columns: [ownership_kind_code, ownership_kind_name, co_owner_count]
 other_sources: [ledgers]
 functions:
