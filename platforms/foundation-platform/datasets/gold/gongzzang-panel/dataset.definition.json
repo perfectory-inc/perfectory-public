@@ -98,16 +98,6 @@
         "products/gongzzang/apps/web/lib/api/parcels.ts"
       ],
       "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다."
-    },
-    {
-      "from": "gold-place-id-changelog",
-      "to": "gongzzang-panel",
-      "relation": "feeds",
-      "status": "planned",
-      "via": [
-        "products/gongzzang/apps/web/lib/api/parcels.ts"
-      ],
-      "description": "저장해 둔 필지·링크가 옛 코드를 들고 와도 연결표와 넘겨줌을 따라 오늘의 땅을 연다."
     }
   ]
 }

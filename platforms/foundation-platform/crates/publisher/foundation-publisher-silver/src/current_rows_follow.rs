@@ -347,7 +347,6 @@ mod tests {
     use super::*;
     use crate::duckdb_parquet_stage::duckdb_type;
 
-    /// Whatever a table's columns are named: `intelligence.document_fact` holds `check`, a word SQL keeps.
     #[test]
     fn every_current_table_takes_the_rows_chosen() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;

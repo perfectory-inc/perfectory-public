@@ -103,10 +103,6 @@ def plant_faults() -> None:
             ("(d) dangling source", "edge endpoints", lambda g: g["edges"][0].update({"from": "does-not-exist"})),
             ("unknown node type", "unknown node type", lambda g: g["nodes"][0].update(type="invented_type")),
             ("invented contract-only lane", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(status="contract_only")),
-            # A table its lane took over has no producer and no reader left.
-            ("a lane into a replaced table", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(unscheduled="replaced")),
-            ("a lane from a replaced table", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == next(
-                e for e in g["edges"] if e.get("status") == "implemented")["from"]).update(unscheduled="replaced")),
             ("duplicate node ID", "node IDs", lambda g: g["nodes"].append(deepcopy(g["nodes"][0]))),
             ("old schema", "schema_version", lambda g: g.update(schema_version="foundation-platform.pipeline_graph.v1")),
         ]

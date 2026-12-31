@@ -7,7 +7,7 @@
       "id": "building-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "건물 by-PNU 묶음 파일",
-      "description": "gold.building_panel 의 PNU 문서를 법정동 묶음 파일(머리+색인+본문, 문서 통째의 gzip 덩어리)로 굽는다. 2026-10-07 부터 운영 주소가 이 묶음으로 서빙하고, 매일 바뀐 문서는 패치 묶음으로 반영한다.",
+      "description": "gold.building_profile 의 PNU 문서를 법정동 묶음 파일(머리+색인+본문, 문서 통째의 gzip 덩어리)로 굽는다. 2026-10-07 부터 운영 주소가 이 묶음으로 서빙하고, 매일 바뀐 문서는 패치 묶음으로 반영한다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -20,7 +20,7 @@
       "id": "parcel-by-pnu-section-packs",
       "type": "serving_surface",
       "title": "필지 by-PNU 묶음 파일",
-      "description": "gold.parcel_panel 의 PNU 문서(용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권을 합친 한 문서)를 법정동 묶음 파일로 굽는다. 건물 묶음과 같은 형식·관문·Worker 소스를 쓴다. 전환 전에는 객체가 서빙한다.",
+      "description": "gold.parcel_profile 의 PNU 문서(용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권을 합친 한 문서)를 법정동 묶음 파일로 굽는다. 건물 묶음과 같은 형식·관문·Worker 소스를 쓴다. 전환 전에는 객체가 서빙한다.",
       "status": "partial",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -228,7 +228,7 @@
       "dagster_group": "gold",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Reflect each new Gold snapshot of gold.parcel_profile, the parcel panel's table of appended row versions built on AWS, in R2 by-PNU serving as the parcel lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its first run is the takeover from the host's gold.parcel_panel packs, an attended full bake: one 시도's shard first (the run tag perfectory-platform/bake-prefixes), then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
+      "description": "Reflect each new Gold snapshot of gold.parcel_profile, the parcels' table of appended row versions, in R2 by-PNU serving as the parcel lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation.",
       "pipeline_graph_edges": [
         "gold-parcel-profile-to-parcel-by-pnu-section-packs",
         "gold-place-id-registry-to-parcel-by-pnu-section-packs",
@@ -260,7 +260,7 @@
       "dagster_group": "gold",
       "started_by": "inputs",
       "commits": "as_it_goes",
-      "description": "Reflect each new Gold snapshot of gold.building_profile, the building panel's table of appended row versions built on AWS, in R2 by-PNU serving as the building lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. A unit link that cites an operator's approval is refused: the AWS run reaches no ledger database, so every link must carry its source evidence (building_link_evidence). Its first run is the takeover from the host's gold.building_panel packs, an attended full bake, one 시도's shard first. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
+      "description": "Reflect each new Gold snapshot of gold.building_profile, the buildings' table of appended row versions, in R2 by-PNU serving as the building lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. A unit link that cites an operator's approval is refused: the AWS run reaches no ledger database, so every link must carry its source evidence (building_link_evidence).",
       "pipeline_graph_edges": [
         "gold-building-profile-to-building-by-pnu-section-packs",
         "gold-place-id-registry-to-building-by-pnu-section-packs"

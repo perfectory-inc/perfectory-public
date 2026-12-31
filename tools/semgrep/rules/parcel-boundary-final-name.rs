@@ -16,7 +16,7 @@ pub const FINAL: &str = "silver.parcel_boundary";
 const BASIN_COMPARE: &str = "SELECT count(*) FROM r2.silver.parcel_boundaries";
 
 // ok: parcel-boundary-final-name
-const SERVED: &str = "gold.parcel_boundary_served";
+const SERVED: &str = "gold.parcel_boundary";
 
 // names-are-declared-once: the old name this rule refuses, planted.
 // ruleid: parcel-boundary-final-name

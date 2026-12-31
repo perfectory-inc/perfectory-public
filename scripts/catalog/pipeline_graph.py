@@ -45,10 +45,9 @@ REFUSED_LANES = {"disabled_api_duplicate"}
 SWEPT_LANES = {"bulk_file", "provider_dataset_file"}
 # The four classes, in the order the map shows them.
 COLLECTION_CLASSES = ("served", "collected", "not_collected", "deliberate")
-# intelligence_table: a table only the intelligence platform writes and foundation only reads.
 # No reference_table: the namespace is the layer, and the code lists are Silver tables.
-NODE_TYPES = {"source_group", "silver_table", "gold_table", "intelligence_table", "serving_group", "serving_surface"}
-TABLE_TYPES = {"silver_table", "gold_table", "intelligence_table"}
+NODE_TYPES = {"source_group", "silver_table", "gold_table", "serving_group", "serving_surface"}
+TABLE_TYPES = {"silver_table", "gold_table"}
 
 
 def load_json(path: Path) -> dict:
@@ -298,19 +297,16 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         elif selected is not None:
             problems.append(f"endpoint selector outside source data edge: {edge['id']}")
         if edge.get("status") == "implemented" and any(
-                by_id[edge[key]]["status"] in {"contract_only", "collected_only"}
-                or by_id[edge[key]].get("unscheduled") == "replaced" for key in ("from", "to")):
+                by_id[edge[key]]["status"] in {"contract_only", "collected_only"} for key in ("from", "to")):
             problems.append(f"invented lane for unconnected dataset: {edge['id']}")
     # Connectivity, after dbt_project_evaluator's Root Models / Unused Sources: a lakehouse
     # dataset must be produced and consumed, an active source must be consumed. contract_only
-    # is one sanctioned island; its required description states why no lane exists. A table its
-    # lane's `_versions` table took over (a Gold that says `unscheduled: replaced`) is the other:
-    # its producer was deleted, nothing reads it, and it stays until the runbook drops it.
+    # is the one sanctioned island; its required description states why no lane exists.
     # A `load_record` is what its own load reads to know which Bronze it has taken: no other reader is owed.
     produced = {e["to"] for e in edges}
     consumed = {e["from"] for e in edges}
     for node in nodes:
-        if node.get("status") == "contract_only" or (node.get("unscheduled") == "replaced" and node["type"] == "gold_table"):
+        if node.get("status") == "contract_only":
             continue
         if node["type"] in TABLE_TYPES:
             if node["id"] not in produced:

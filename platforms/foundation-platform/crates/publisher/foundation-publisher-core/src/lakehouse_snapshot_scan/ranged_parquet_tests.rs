@@ -37,7 +37,6 @@ const FIXTURE: LakehouseTableContract = LakehouseTableContract {
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["pnu"]),
-        twin: None,
     },
     columns: &[
         LakehouseColumn {

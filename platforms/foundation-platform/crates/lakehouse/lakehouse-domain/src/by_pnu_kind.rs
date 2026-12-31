@@ -1,16 +1,12 @@
 //! The Gold table of each by-PNU data kind, derived from its lane line.
 //!
 //! A kind is one line of `config/r2-connections.contract.json` `by_pnu_lanes` that names a `host`:
-//! its section of the host's panel and the content columns that section yields. Its Gold table is
-//! `gold.<lane with - as _>`: `pnu`, those columns, `attached_via` for a parcel kind (the lineage
-//! path a carried section came through), then the content fingerprint and
-//! lineage every by-PNU panel has. A parcel kind whose line names `place_identity` also carries its
-//! join column after `attached_via`: the parcel's stable `place_id`, a
-//! Gold join key, not served content. Nothing of a kind's table is written by hand.
-//!
-//! A line that says `versions_table` also has its table of appended row versions beside that table
-//! (`gold_versions_table`): the same columns as appended row versions, named by the
-//! line's `versions_twin` once the kind's component switched.
+//! its section of the host's panel and the content columns that section yields. Its Gold is the
+//! line's `gold_table`, a table of appended row versions (`gold_versions_table`) made from this
+//! shape: `pnu`, those columns, `attached_via` for a parcel kind (the lineage
+//! path a carried section came through), the parcel's stable `place_id` its `place_identity` names
+//! (a Gold join key, not served content), then the content fingerprint and
+//! lineage every by-PNU panel has. Nothing of a kind's table is written by hand.
 
 use std::sync::OnceLock;
 
@@ -48,11 +44,7 @@ struct Lane {
     columns: Vec<String>,
     #[serde(default)]
     place_identity: Vec<String>,
-    /// The kind has a table of appended row versions beside the replaced one.
-    #[serde(default)]
-    versions_table: bool,
-    /// Its name once the kind's component switched to the Lakekeeper catalog.
-    versions_twin: Option<String>,
+    gold_table: Option<String>,
 }
 
 /// The Gold tables of the contract's kinds, in lane name order; empty when the contract's lane
@@ -76,26 +68,24 @@ fn derived() -> &'static Result<Vec<LakehouseTableContract>, String> {
 /// The kind tables of a contract text.
 ///
 /// # Errors
-/// Names a lane line without content columns, or a column that is neither a `*_json` field nor
-/// `<name>:long`.
+/// Names a lane line without its Gold table or content columns, a column that is neither a `*_json`
+/// field nor `<name>:long`, or a kind whose rows are not its places'.
 pub fn derive(contract: &str) -> Result<Vec<LakehouseTableContract>, String> {
     let contract: Contract = serde_json::from_str(contract)
         .map_err(|error| format!("invalid R2 connection contract: {error}"))?;
     let mut tables = Vec::new();
     for (name, lane) in contract.by_pnu_lanes {
         let Some(host) = lane.host else { continue };
-        let mut replaced = table(&name, &host, &lane.columns, &lane.place_identity)?;
-        if let LakehouseRowVersions::Replaced { twin, .. } = &mut replaced.row_versions {
-            *twin = lane.versions_twin.map(leak);
-        }
-        // The versions table is born beside the replaced one, whose contract,
-        // data and producer stay as they are until the lane is taken over.
-        let versions = lane
-            .versions_table
-            .then(|| gold_versions_table(&replaced))
-            .transpose()?;
-        tables.push(replaced);
-        tables.extend(versions);
+        let Some(gold_table) = lane.gold_table else {
+            return Err(format!("by_pnu_lanes.{name} names no gold_table"));
+        };
+        tables.push(gold_versions_table(&shape(
+            &name,
+            &host,
+            crate::TableName::new(leak(gold_table)),
+            &lane.columns,
+            &lane.place_identity,
+        )?)?);
     }
     Ok(tables)
 }
@@ -112,9 +102,10 @@ const fn column(name: &'static str, logical_type: &'static str, required: bool) 
     }
 }
 
-fn table(
+fn shape(
     lane: &str,
     host: &str,
+    table_name: crate::TableName,
     content: &[String],
     joins: &[String],
 ) -> Result<LakehouseTableContract, String> {
@@ -170,14 +161,13 @@ fn table(
         column("published_at_utc", "string", true),
     ]);
     Ok(LakehouseTableContract {
-        table_name: crate::TableName::new(leak(format!("gold.{}", lane.replace('-', "_")))),
+        table_name,
         layer: LakehouseLayer::Gold,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Projection,
         current_row_predicate: None,
         row_versions: LakehouseRowVersions::Replaced {
             key: LakehouseRowKey::Columns(&["pnu"]),
-            twin: None,
         },
         columns: Box::leak(columns.into_boxed_slice()),
         partition_spec: &["source_snapshot_id"],
@@ -202,108 +192,56 @@ mod tests {
     fn a_kind_line_is_its_gold_table() -> Result<(), String> {
         let tables = derive(
             r#"{"by_pnu_lanes": {
-                "parcel-example": {"host": "parcel_by_pnu_gateway", "kind": "example",
-                                   "columns": ["things_json", "thing_total:long"]},
-                "parcel-placed": {"host": "parcel_by_pnu_gateway", "kind": "placed",
-                                  "columns": ["deals_json"],
-                                  "place_identity": ["place_id"]},
-                "building-example": {"host": "building_by_pnu_gateway", "kind": "example",
-                                     "columns": ["units_json"]},
+                "parcel-examples": {"host": "parcel_by_pnu_gateway", "kind": "examples",
+                                    "columns": ["things_json", "thing_total:long"],
+                                    "place_identity": ["place_id"],
+                                    "gold_table": "gold.parcel_example"},
                 "whole": {"pack_only": true}}}"#,
         )?;
-        let shape = tables
-            .iter()
-            .map(|table| {
-                (
-                    table.table_name.as_str(),
-                    table
-                        .columns
-                        .iter()
-                        .map(|column| (column.name, column.logical_type, column.required))
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect::<Vec<_>>();
-        let lineage = [
-            ("row_digest", "string", true),
-            ("source_snapshot_id", "string", true),
-            ("published_at_utc", "string", true),
-        ];
+        let [table] = tables.as_slice() else {
+            return Err(format!("{} tables of one kind", tables.len()));
+        };
+        assert_eq!(table.table_name, "gold.parcel_example");
         assert_eq!(
-            shape,
-            vec![
-                (
-                    "gold.building_example",
-                    [
-                        vec![("pnu", "string", true), ("units_json", "string", true)],
-                        lineage.to_vec()
-                    ]
-                    .concat()
-                ),
-                (
-                    "gold.parcel_example",
-                    [
-                        vec![
-                            ("pnu", "string", true),
-                            ("things_json", "string", true),
-                            ("thing_total", "long", false),
-                            ("attached_via", "string", false)
-                        ],
-                        lineage.to_vec()
-                    ]
-                    .concat()
-                ),
-                (
-                    "gold.parcel_placed",
-                    [
-                        vec![
-                            ("pnu", "string", true),
-                            ("deals_json", "string", true),
-                            ("attached_via", "string", false),
-                            ("place_id", "string", false),
-                            ("place_unit", "string", false),
-                            ("place_code_until", "string", false)
-                        ],
-                        lineage.to_vec()
-                    ]
-                    .concat()
-                ),
+            table
+                .columns
+                .iter()
+                .map(|column| (column.name, column.logical_type, column.required))
+                .collect::<Vec<_>>(),
+            [
+                ("pnu", "string", true),
+                ("things_json", "string", true),
+                ("thing_total", "long", false),
+                ("attached_via", "string", false),
+                ("place_id", "string", false),
+                ("place_unit", "string", false),
+                ("place_code_until", "string", false),
+                ("row_digest", "string", true),
+                ("source_snapshot_id", "string", true),
+                ("published_at_utc", "string", true),
+                ("version_seq", "long", true),
+                ("row_state", "string", false),
             ]
         );
+        assert_eq!(
+            table.current_row_latest().map(|latest| latest.key),
+            Some(["place_id"].as_slice())
+        );
+        assert_eq!(table.partition_spec, ["truncate(2, pnu)"]);
         Ok(())
     }
 
     #[test]
-    fn a_line_with_a_versions_table_has_both_tables() -> Result<(), String> {
-        let tables = derive(
-            r#"{"by_pnu_lanes": {
-                "parcel-example": {"host": "parcel_by_pnu_gateway", "columns": ["things_json"],
-                                   "place_identity": ["place_id"], "versions_table": true},
-                "parcel-other": {"host": "parcel_by_pnu_gateway", "columns": ["others_json"]}}}"#,
-        )?;
-        assert_eq!(
-            tables
-                .iter()
-                .map(|table| table.table_name)
-                .collect::<Vec<_>>(),
-            [
-                "gold.parcel_example",
-                "gold.parcel_example_versions",
-                "gold.parcel_other"
-            ]
-        );
-        // The replaced table is as it was: the take-over does not touch it.
-        assert!(matches!(
-            tables[0].row_versions,
-            LakehouseRowVersions::Replaced { .. }
-        ));
-        assert_eq!(tables[0].partition_spec, ["source_snapshot_id"]);
-        assert_eq!(tables[1].partition_spec, ["truncate(2, pnu)"]);
-        assert_eq!(
-            tables[1].columns[..tables[0].columns.len()],
-            *tables[0].columns
-        );
-        Ok(())
+    fn a_kind_line_names_its_gold_table_and_its_place() {
+        for fields in [
+            r#""place_identity": ["place_id"]"#,
+            r#""gold_table": "gold.parcel_example""#,
+        ] {
+            let contract = format!(
+                r#"{{"by_pnu_lanes": {{"parcel-x": {{"host": "parcel_by_pnu_gateway", "columns": ["a_json"], {fields}}}}}}}"#
+            );
+            assert!(derive(&contract).is_err(), "{fields}");
+        }
     }
 
     #[test]
@@ -315,7 +253,7 @@ mod tests {
             ("parcel_by_pnu_gateway", r#"["place_id", "pnu_group"]"#),
         ] {
             let contract = format!(
-                r#"{{"by_pnu_lanes": {{"x-y": {{"host": "{host}", "columns": ["a_json"], "place_identity": {joins}}}}}}}"#
+                r#"{{"by_pnu_lanes": {{"x-y": {{"host": "{host}", "columns": ["a_json"], "place_identity": {joins}, "gold_table": "gold.x_y"}}}}}}"#
             );
             assert!(derive(&contract).is_err(), "{host} {joins}");
         }
@@ -325,7 +263,7 @@ mod tests {
     fn a_kind_line_without_a_json_section_or_with_an_unknown_type_is_refused() {
         for columns in ["[]", r#"["total:long"]"#, r#"["things_json", "x:double"]"#] {
             let contract = format!(
-                r#"{{"by_pnu_lanes": {{"parcel-x": {{"host": "parcel_by_pnu_gateway", "columns": {columns}}}}}}}"#
+                r#"{{"by_pnu_lanes": {{"parcel-x": {{"host": "parcel_by_pnu_gateway", "columns": {columns}, "place_identity": ["place_id"], "gold_table": "gold.parcel_x"}}}}}}"#
             );
             assert!(derive(&contract).is_err(), "{columns}");
         }

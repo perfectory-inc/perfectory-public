@@ -36,19 +36,6 @@
         "key": "zoning",
         "snapshot_table": "silver.land_use_zone_area"
       }
-    },
-    {
-      "id": "gold-land-use-zone-area-by-tile",
-      "type": "gold_table",
-      "title": "규제 구역 타일 색인",
-      "description": "규제 구역마다 그 상자가 닿는 z10 타일 아래에 한 줄씩 둔다. 타일 키로 파티션해 규제 구역 타일 넘김이 바뀐 구역이 닿는 타일만 읽는다. Silver 에 덧붙은 행만 읽어 유지하고, 구역이 타일을 떠나거나 사라지면 그 타일에 삭제 표시를 덧붙인다.",
-      "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/config/tile-bake-containers.contract.json"
-      ],
-      "unscheduled": "replaced"
     }
   ],
   "dependencies": [

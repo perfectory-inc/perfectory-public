@@ -107,7 +107,7 @@ async fn a_current_table_is_built_once_and_a_commit_of_no_row_only_marks_it() ->
             )]),
         )
         .await?;
-    for namespace in ["silver", "gold", "intelligence"] {
+    for namespace in ["silver", "gold"] {
         catalog
             .create_namespace(
                 &iceberg::NamespaceIdent::new(namespace.to_owned()),

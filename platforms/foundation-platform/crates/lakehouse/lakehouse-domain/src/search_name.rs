@@ -3,8 +3,7 @@
 //! `gold.search_name` holds every name the search index serves: the industrial complexes, the
 //! 법정동 of every level, the registered factories, the roads of the register's road addresses. A build reads each source's current rows by its
 //! contract's one rendering and the shared whole-table build appends the names whose digest moved
-//! and a removal marker for a name that left, so the index follows the changed names only. Born as a
-//! table of appended row versions under its own name: nothing is replaced.
+//! and a removal marker for a name that left, so the index follows the changed names only.
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -51,7 +50,6 @@ pub const GOLD_SEARCH_NAME: LakehouseTableContract = LakehouseTableContract {
     current_row_predicate: None,
     row_versions: LakehouseRowVersions::Replaced {
         key: LakehouseRowKey::Columns(&["name_id"]),
-        twin: Some("gold.search_name"),
     },
     columns: SEARCH_NAME_COLUMNS,
     partition_spec: &[],

@@ -261,13 +261,13 @@ pub(super) fn document(
     let pnu = row
         .get("pnu")
         .and_then(JsonValue::as_str)
-        .context("gold.building_panel row is missing pnu")?;
+        .context("gold.building_profile row is missing pnu")?;
     Pnu::parse(pnu.to_owned()).context("invalid Gold building PNU")?;
     let place = row
         .get("place_id")
         .and_then(JsonValue::as_str)
         .and_then(PlaceId::parse)
-        .context("gold.building_panel row stands on no place")?
+        .context("gold.building_profile row stands on no place")?
         .as_uuid();
     let raw_buildings = section(row, "buildings_json")?;
     let raw_unlinked = section(row, "unlinked_units_json")?;
@@ -362,9 +362,9 @@ fn section(row: &JsonMap<String, JsonValue>, key: &str) -> anyhow::Result<Vec<Js
     let raw = row
         .get(key)
         .and_then(JsonValue::as_str)
-        .with_context(|| format!("gold.building_panel is missing {key}"))?;
+        .with_context(|| format!("gold.building_profile is missing {key}"))?;
     serde_json::from_str(raw)
-        .with_context(|| format!("gold.building_panel {key} must be a JSON array"))
+        .with_context(|| format!("gold.building_profile {key} must be a JSON array"))
 }
 
 fn validate_unit(
