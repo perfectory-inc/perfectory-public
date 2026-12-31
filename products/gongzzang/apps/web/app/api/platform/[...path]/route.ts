@@ -166,4 +166,21 @@ async function relay(req: NextRequest): Promise<Response> {
   }
 }
 
-export { relay as DELETE, relay as GET, relay as PATCH, relay as POST, relay as PUT };
+const TYPING = new URLPattern({ pathname: `${RELAY_BASE}/v1/me/conversations/:id/typing` });
+/** How many of them one server passes on at once: with 500 people typing, the reads beside them stay quick at this many. */
+const TYPING_AT_ONCE = 5;
+let typing = 0;
+
+/** That someone is typing goes first when the server is busy, before their session is read: messages and reads need the room. */
+async function write(req: NextRequest): Promise<Response> {
+  if (!TYPING.test({ pathname: new URL(req.url).pathname })) return relay(req);
+  if (typing >= TYPING_AT_ONCE) return new Response(null, { status: 204, headers: GUARD });
+  typing += 1;
+  try {
+    return await relay(req);
+  } finally {
+    typing -= 1;
+  }
+}
+
+export { relay as DELETE, relay as GET, relay as PATCH, relay as PUT, write as POST };
