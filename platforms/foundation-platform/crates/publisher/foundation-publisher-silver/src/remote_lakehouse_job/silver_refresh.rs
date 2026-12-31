@@ -1224,8 +1224,7 @@ const DUCKDB_SUMMARY: &str = "silver-release-append.json";
 
 /// Appends `release` on DuckDB: no load branch and no Spark, the handoffs read
 /// where they are, the release compared from a local copy, its changes one commit. Prints and
-/// keeps the summary with `evidence`, and drops the branches a Spark run of the release left
-/// (`main` moved past them). Returns the release's row count.
+/// keeps the summary with `evidence`. Returns the release's row count.
 async fn append_on_duckdb(
     contract: &LaneContract,
     runtime: &Runtime,
@@ -1245,14 +1244,6 @@ async fn append_on_duckdb(
         .with_context(|| format!("cannot write {DUCKDB_SUMMARY}"))?;
     evidence.push(DUCKDB_SUMMARY.to_owned());
     execute::keep_files(runtime, evidence_name, &evidence)?;
-    for branch in [
-        execute::load_branch(release.identity),
-        execute::changes_branch(release.identity),
-    ] {
-        if catalog.remove_stale_branch(contract.table, &branch).await? {
-            println!("silver-refresh {}: dropped branch {branch}", contract.table);
-        }
-    }
     confirm_recorded(catalog, contract.table, release.objects).await?;
     Ok(appended.release_rows)
 }
