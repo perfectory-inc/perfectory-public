@@ -13,8 +13,8 @@ INSERT INTO member.member_suspension (member_id, version, suspended, staff_subje
 INSERT INTO member.paper_statement (document_id, member_id, words)
 SELECT document_id, member_id, '2026-12-31' FROM member.document WHERE member_id = :seller LIMIT 1;
 INSERT INTO member.deal_request
-  (request_id, member_id, version, purpose, conditions, status, end_reason, ended_at, notice_version, terms_id, idempotency_key)
-SELECT :seller, :seller, 1, 'own_use', '{}', 'ended', 'withdrawn', now(), 1, terms_id, :seller FROM member.consent_terms LIMIT 1;
+  (request_id, member_id, version, purpose, conditions, status, end_reason, ended_at, notice_version, terms_id)
+SELECT :seller, :seller, 1, 'own_use', '{}', 'ended', 'withdrawn', now(), 1, terms_id FROM member.consent_terms LIMIT 1;
 INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor) VALUES (:seller, 1, :seller, 'asked', 'member');
 INSERT INTO member.deal_lead (lead_id, request_id, organization_id) VALUES (:seller, :seller, :business);
 INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) SELECT :seller, listing_id, true, now() FROM listing.listing;
