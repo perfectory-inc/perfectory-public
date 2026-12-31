@@ -21,53 +21,82 @@ fn keep() -> Vec<(String, u16)> {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_listing_closed_past_its_period_leaves_whole() -> TestResult {
+async fn a_listing_closed_or_left_half_written_past_its_period_leaves_whole() -> TestResult {
     run_in_production_database("listing_past_retention", |admin| async move {
         let stage = Stage::new(admin).await?;
         let pool = login(&stage.admin, ERASER).await?;
         let contract = Contract::load()?;
-        let broker = stage.member().await?;
+        let (owner, broker) = (stage.member().await?, stage.member().await?);
+        let firm = stage.business(&[owner]).await?;
         let office = stage.office(&[(broker, "broker")]).await?;
-        let photo = |hex: char| format!("media/listing-photo/sha256/{}.jpg", hex.to_string().repeat(64));
-        // Only the first is past its period: closed long ago. The second, closed today, keeps the photo they share; the
-        // third is out, and the fourth, closed long ago, is being changed to be put out again.
-        let mut ids = Vec::new();
-        for (closed, long_ago, changing, photos) in [
-            (true, true, false, vec![photo('a'), photo('b')]),
-            (true, false, false, vec![photo('b')]),
-            (false, true, false, vec![]),
-            (true, true, true, vec![]),
-        ] {
-            let fields = land_but(&json!({ "photos": photos }));
-            let listing = stage.shown(broker, office, &fields).await?;
-            if closed {
-                stage.step(broker, listing, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
-            }
-            if changing {
-                stage.edit(broker, listing, &fields).await?.ok()?;
-            }
-            if long_ago {
-                sqlx::query("UPDATE listing.listing_version SET recorded_at = now() - interval '200 days' WHERE listing_id = $1")
-                    .bind(listing)
-                    .execute(&stage.admin)
-                    .await?;
-            }
-            ids.push(listing);
+        let photo = |hex: char| {
+            format!(
+                "media/listing-photo/sha256/{}.jpg",
+                hex.to_string().repeat(64)
+            )
+        };
+        let sold = json!({ "reason": "sold" });
+
+        // Long ago one was closed, one closed and begun to be put out again, and one never put out: they leave. One that
+        // is out stays, and so does one that waits for staff.
+        let closed = stage
+            .shown(
+                broker,
+                office,
+                &land_but(&json!({ "photos": [photo('a'), photo('b')] })),
+            )
+            .await?;
+        let again = stage.shown(broker, office, &land()).await?;
+        for listing in [closed, again] {
+            stage
+                .step(broker, listing, "close", Some(&sold))
+                .await?
+                .ok()?;
         }
-        sqlx::query("UPDATE listing.photo_upload SET asked_at = now() - interval '31 days'").execute(&stage.admin).await?;
-        let ended = Erased { listings_expired: 1, ..Erased::default() };
+        stage.edit(broker, again, &land()).await?.ok()?;
+        stage.draft(broker, office, &land()).await?;
+        let out = stage.shown(broker, office, &land()).await?;
+        let waits = stage.draft(owner, firm, &land()).await?;
+        stage.step(owner, waits, "submit", None).await?.ok()?;
+        sqlx::query("UPDATE listing.listing_version SET recorded_at = now() - interval '200 days'")
+            .execute(&stage.admin)
+            .await?;
+        // Today one more was closed, which keeps the photo it shares with the first, and one more begun.
+        let shares = stage
+            .shown(
+                broker,
+                office,
+                &land_but(&json!({ "photos": [photo('b')] })),
+            )
+            .await?;
+        stage
+            .step(broker, shares, "close", Some(&sold))
+            .await?
+            .ok()?;
+        let begun = stage.draft(broker, office, &land()).await?;
+        sqlx::query("UPDATE listing.photo_upload SET asked_at = now() - interval '31 days'")
+            .execute(&stage.admin)
+            .await?;
+        let ended = Erased {
+            listings_expired: 3,
+            ..Erased::default()
+        };
         assert_eq!(erase_owners(&pool, &contract, &[], &keep()).await?, ended);
-        assert_eq!(erase_owners(&pool, &contract, &[], &keep()).await?, Erased::default());
+        assert_eq!(
+            erase_owners(&pool, &contract, &[], &keep()).await?,
+            Erased::default()
+        );
         let leaving = photos_leaving(&pool).await?;
         assert_eq!(leaving, [photo('a')], "the shared photo stays");
         assert_eq!(photos_left(&pool, &leaving).await?, 1);
         assert_eq!(photos_leaving(&pool).await?, Vec::<String>::new());
         for table in ["listing", "listing_version"] {
-            let left: Vec<Uuid> =
-                sqlx::query_scalar(&format!("SELECT DISTINCT listing_id FROM listing.{table} ORDER BY listing_id"))
-                    .fetch_all(&stage.admin)
-                    .await?;
-            assert_eq!(left, ids[1..], "{table}");
+            let left: Vec<Uuid> = sqlx::query_scalar(&format!(
+                "SELECT DISTINCT listing_id FROM listing.{table} ORDER BY listing_id"
+            ))
+            .fetch_all(&stage.admin)
+            .await?;
+            assert_eq!(left, [out, waits, shares, begun], "{table}");
         }
         Ok(())
     })

@@ -252,12 +252,13 @@ GRANT EXECUTE ON FUNCTION
 
 -- The listing side of erasure (config/privacy-retention.contract.json listing_advertisement): the listing API's
 -- erase-owner ends a leaving owner's listings, or lets their office have its own, with a version and one audit event of
--- source erasure (listing.erase, listing.hand_over); the version's trigger holds it to those. Deleting a closed listing
--- once its period ends comes with its own narrow function, not a DELETE: listing.listings_past_retention, with its
--- versions. A report leaves once its own period (dispute_record) ends through listing.listing_reports_past_retention. A
--- leaving member's photo uploads, anyone's that came to no photo in its day and anyone's older than a listing is written
--- for leave through listing.photo_uploads_let_go. The photos that left with either are in listing.photo_leaving, for the
--- erasure run to delete those that no upload or version names any more (listing.photo_to_delete), and then their rows.
+-- source erasure (listing.erase, listing.hand_over); the version's trigger holds it to those. Deleting a listing that
+-- closed, or was left half-written, once its period ends comes with its own narrow function, not a DELETE:
+-- listing.listings_past_retention, with its versions. A report leaves once its own period (dispute_record) ends through
+-- listing.listing_reports_past_retention. A leaving member's photo uploads, anyone's that came to no photo in its day and
+-- anyone's older than a listing is written for leave through listing.photo_uploads_let_go. The photos that left with
+-- either are in listing.photo_leaving, for the erasure run to delete those that no upload or version names any more
+-- (listing.photo_to_delete), and then their rows.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
 GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_eraser;

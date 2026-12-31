@@ -7,8 +7,8 @@
 //! transaction. A handed-over listing names the member no more and an ended one is left as it is, so a second run changes
 //! nothing. One who left and may still come back is not asked for: until then what is theirs is only not seen.
 //!
-//! Then, whoever left, every listing whose newest version was closed longer ago than the store's kept kind's days
-//! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`, its versions with it, and so do the
+//! Then, whoever left, every listing closed, or left half-written by its lister, longer ago than the store's kept kind's
+//! days (`listing_advertisement`) leaves whole through `listing.listings_past_retention`, its versions with it, and so do the
 //! erased members' photo uploads and anyone's older than a listing is written for ([`unnamed_days`]), through
 //! `listing.photo_uploads_let_go`. Each writes the photos it named to `listing.photo_leaving` as it goes. The erasure run
 //! then asks `erase-owner --photos` for those of them that no row names any more, deletes their files from the photo
@@ -65,7 +65,7 @@ pub struct EraseSettings {
     pub members: Vec<Uuid>,
 }
 
-/// The kind this store keeps after a listing closes, by its retention contract name.
+/// The kind this store keeps a listing as once it closed or was left half-written, by its retention contract name.
 pub const EXPIRES: &str = "listing_advertisement";
 /// The kind this store keeps a report as, from its decision or, undecided, from its filing.
 pub const REPORTS_EXPIRE: &str = "dispute_record";
@@ -113,7 +113,7 @@ pub struct Erased {
     pub listings_handed_over: usize,
     /// Their listings that were closed already.
     pub already_closed: usize,
-    /// The listings, anyone's, that left whole: closed longer ago than their period.
+    /// The listings, anyone's, that left whole: closed, or left half-written, longer ago than their period.
     pub listings_expired: usize,
     /// The reports that left: decided, or filed and never decided, longer ago than their period.
     pub reports_expired: usize,
@@ -149,9 +149,9 @@ async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> an
 
 /// Hands the members' listings over to their organizations and ends those of none, then ends what is past its period.
 ///
-/// Past it is every listing closed
-/// longer ago than [`EXPIRES`]' days in `keep`, every report decided, or filed and never decided, longer ago than
-/// [`REPORTS_EXPIRE`]' days, the members' photo uploads, and anyone's asked for [`unnamed_days`] ago.
+/// Past it is every listing closed, or left half-written, longer ago than [`EXPIRES`]' days in `keep`, every report
+/// decided, or filed and never decided, longer ago than [`REPORTS_EXPIRE`]' days, the members' photo uploads, and
+/// anyone's asked for [`unnamed_days`] ago.
 ///
 /// # Errors
 /// `keep` does not name both kinds once and nothing else, or the store refuses a read or a write (a second run finishes
