@@ -88,7 +88,8 @@ module "gongzzang" {
     url      = "${local.gongzzang_db_url}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=gongzzang-web"
     password = "${local.gongzzang_secret}:web::"
   }
-  roots = module.database_trust
+  # The database's certificate roots, which the image has not.
+  beside = { volume = module.database_trust.volume, containers = [module.database_trust.container], mount = module.database_trust.mount, after = module.database_trust.after }
   # Each by its private name (internal-apis.tf), for the sign-in steps and what the pages read and write
   # (lib/platform/server.ts); one with a dot is a host outside.
   calls = { for called in local.gongzzang_service.calls : called => local.internal_urls[replace(called, "-", "_")] if !strcontains(called, ".") }

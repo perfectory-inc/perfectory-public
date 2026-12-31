@@ -8,7 +8,7 @@
 
 locals {
   data_api        = local.platform.data_api
-  data_api_origin = "http://127.0.0.1:${local.data_api.service.api_port}"
+  data_api_origin = "http://127.0.0.1:${jsondecode(file("${path.module}/../../services/foundation-data-api/service.json")).port}"
   # The routes are the OpenAPI document's (one definition, generated from the service): each
   # path's first segment after /v1/ (places covers /v1/places/{place_id} and /v1/places:lookup). Every other path is 404.
   data_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../generated/openapi/data.v1.json")).paths) : regex("^/v1/([a-z-]+)", path)[0]])

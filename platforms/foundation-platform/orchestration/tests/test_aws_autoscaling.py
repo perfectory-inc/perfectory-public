@@ -22,10 +22,10 @@ from aws_stack import body, references
 
 CONTRACT = aws_stack.contract()
 # What a service says of itself in its own folder.
-FOLDERS = {"listing-api": aws_stack.PLATFORM / "services" / "foundation-listing-api", "gongzzang": aws_stack.ROOT / "products/gongzzang/apps/web"}
+FOLDERS = {"listing-api": aws_stack.PLATFORM / "services" / "foundation-listing-api", "data-api": aws_stack.PLATFORM / "services" / "foundation-data-api",
+           "gongzzang": aws_stack.ROOT / "products/gongzzang/apps/web"}
 SCALED = {process["name"]: process["scaling"] for process in CONTRACT["dagster"]["services"].values() if "scaling" in process}
-for block in ("identity", "data_api"):
-    SCALED[CONTRACT[block]["service"]["name"]] = CONTRACT[block]["service"]["scaling"]
+SCALED[CONTRACT["identity"]["service"]["name"]] = CONTRACT["identity"]["service"]["scaling"]
 SCALED |= {f"{CONTRACT['tags']['project']}-{name}": json.loads((folder / "service.json").read_text(encoding="utf-8"))["scaling"]
            for name, folder in FOLDERS.items()}
 
@@ -48,8 +48,6 @@ class CountFollowsTheLoad(unittest.TestCase):
         scaled = body("local.scaled_services")
         self.assertIn("local.dagster.services", references(scaled))
         self.assertIn("local.identity_service.scaling", references(scaled))
-        # The data API (coordinator 2026-12-22) only while it runs: no service, no target.
-        self.assertIn("local.data_api_running", references(scaled))
         for service in ("data_api", "gongzzang", "listing_api"):
             self.assertIn(f"local.{service}_service.scaling", references(scaled), service)
         target = body("aws_appautoscaling_target.service")
@@ -92,8 +90,6 @@ class CountFollowsTheLoad(unittest.TestCase):
                                ("aws_ecs_service.data_api", "${local.data_api_service.scaling.min_tasks}"),
                                ("aws_ecs_service.listing_api", "${local.listing_api_service.scaling.min_tasks}")):
             self.assertEqual(body(address)["desired_count"], start, address)
-        self.assertEqual(body("aws_ecs_service.data_api")["lifecycle"][0]["enabled"], "${local.data_api_running}")
-        self.assertEqual(body("local.data_api_running"), "${local.data_api_service.scaling.min_tasks > 0}")
         for address in ("aws_ecs_service.identity", "aws_ecs_service.dagster", "aws_ecs_service.gongzzang", "aws_ecs_service.data_api",
                         "aws_ecs_service.listing_api"):
             [lifecycle] = body(address)["lifecycle"]

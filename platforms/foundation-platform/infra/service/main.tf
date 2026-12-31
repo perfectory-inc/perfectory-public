@@ -16,7 +16,7 @@ variable "service" {
     port     = number
     size     = object({ cpu = number, memory = number })
     scaling  = object({ min_tasks = number })
-    database = object({ connections = number })
+    database = optional(object({ connections = number })) # none: it asks none
   })
 }
 
@@ -43,11 +43,12 @@ variable "health" {
 variable "database" {
   description = "Its login's URL, without a password, and where the password is."
   type        = object({ url = string, password = string })
+  default     = null
 }
 
-variable "roots" {
-  description = "The database's certificate roots (../database-trust), of a program whose image has none."
-  type        = object({ volume = string, container = any, mount = any, after = any })
+variable "beside" {
+  description = "The containers its program waits for, the volume they share with it, where the program mounts that and which of them it waits for."
+  type        = object({ volume = string, containers = any, mount = any, after = any })
   default     = null
 }
 
@@ -128,21 +129,15 @@ locals {
   environment = merge(
     var.environment,
     { for called, url in var.calls : "${local.prefix}${upper(replace(called, "-", "_"))}_URL" => url },
-    var.next ? tomap({
-      HOSTNAME     = "127.0.0.1"
-      PORT         = tostring(var.service.port)
-      DATABASE_URL = var.database.url
-      DB_POOL_MAX  = tostring(var.service.database.connections)
-      }) : tomap({
-      "${local.prefix}LISTEN"             = "0.0.0.0:${var.service.port}"
-      "${local.prefix}DATABASE_URL"       = var.database.url
-      "${local.prefix}DB_MAX_CONNECTIONS" = tostring(var.service.database.connections)
-    }),
+    var.next ? tomap({ HOSTNAME = "127.0.0.1", PORT = tostring(var.service.port) }) : tomap({ "${local.prefix}LISTEN" = "0.0.0.0:${var.service.port}" }),
+    { for database in var.database[*] : (var.next ? "DATABASE_URL" : "${local.prefix}DATABASE_URL") => database.url },
+    { for database in var.service.database[*] : (var.next ? "DB_POOL_MAX" : "${local.prefix}DB_MAX_CONNECTIONS") => tostring(database.connections) },
   )
   # The password reaches sqlx and pg as PGPASSWORD: the URL names none.
-  secrets = merge(var.secrets, { PGPASSWORD = var.database.password })
+  secrets = merge(var.secrets, { for database in var.database[*] : "PGPASSWORD" => database.password })
+  beside  = [for container in try(var.beside.containers, []) : merge(container, { logConfiguration = local.logs })]
   # A secret's ARN is seven parts, and what follows them names a key inside it.
-  injected = distinct([for from in concat(values(local.secrets), [var.tunnel.token]) : join(":", slice(split(":", from), 0, 7)) if startswith(from, "arn:aws:secretsmanager:")])
+  injected = distinct([for from in concat(flatten([for container in local.beside : [for secret in try(container.secrets, []) : secret.valueFrom]]), values(local.secrets), [var.tunnel.token]) : join(":", slice(split(":", from), 0, 7)) if startswith(from, "arn:aws:secretsmanager:")])
   logs = {
     logDriver = "awslogs"
     options = {
@@ -236,12 +231,12 @@ resource "aws_ecs_task_definition" "this" {
     operating_system_family = "LINUX"
   }
   dynamic "volume" {
-    for_each = var.roots[*]
+    for_each = var.beside[*]
     content {
       name = volume.value.volume
     }
   }
-  container_definitions = jsonencode(concat([for roots in var.roots[*] : merge(roots.container, { logConfiguration = local.logs })], [
+  container_definitions = jsonencode(concat(local.beside, [
     merge({
       name             = local.container
       image            = var.image
@@ -251,7 +246,7 @@ resource "aws_ecs_task_definition" "this" {
       secrets          = [for name, from in local.secrets : { name = name, valueFrom = from }]
       healthCheck      = merge(var.platform.health_check, { command = var.health, startPeriod = var.next ? 30 : 15 })
       logConfiguration = local.logs
-    }, [for roots in var.roots[*] : { dependsOn = [roots.after], mountPoints = [roots.mount] }]...),
+    }, [for beside in var.beside[*] : { dependsOn = [beside.after], mountPoints = [beside.mount] }]...),
     {
       name        = "cloudflared"
       image       = var.tunnel.image

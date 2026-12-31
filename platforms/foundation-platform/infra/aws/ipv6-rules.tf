@@ -9,7 +9,7 @@ locals {
     restore_validation = aws_security_group.restore_validation.id
   }
   ipv6_tunnels = merge({
-    data_api    = aws_security_group.data_api.id
+    data_api    = module.data_api.security_group
     gongzzang   = module.gongzzang.security_group
     identity    = aws_security_group.identity.id
     listing_api = module.listing_api.security_group

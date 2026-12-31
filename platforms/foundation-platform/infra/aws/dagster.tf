@@ -543,7 +543,7 @@ locals {
     staff       = { group = aws_cloudwatch_log_group.staff.name, pattern = "\"ERROR\"" }
     listing-api = { group = module.listing_api.log_group, pattern = "\"ERROR\"" }
     member-api  = { group = aws_cloudwatch_log_group.member_api.name, pattern = "\"ERROR\"" }
-    data-api    = { group = aws_cloudwatch_log_group.data_api.name, pattern = "\"ERROR\"" }
+    data-api    = { group = module.data_api.log_group, pattern = "\"ERROR\"" }
     identity    = { group = aws_cloudwatch_log_group.identity.name, pattern = "\"ERROR\"" }
     # Its web server names no level: Next 16.4.6 writes a fault as "⨯ Error: ..." and one of proxy.ts, which every
     # request passes, as "Error: ..." (run and read 2026-12-23). An expression, so it finds a TypeError's too.

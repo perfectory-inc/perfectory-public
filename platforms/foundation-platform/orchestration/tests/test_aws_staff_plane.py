@@ -29,7 +29,11 @@ class StaffPlaneOnAws(unittest.TestCase):
         # The provider drops a change of `triggers` alone unless force_new_deployment is set (triggersCustomizeDiff).
         services = {address: value for address, value in blocks() if address.startswith("aws_ecs_service.") and "triggers" in value}
         self.assertIn("aws_ecs_service.staff", services)
-        self.assertEqual([address for address, value in services.items() if value.get("force_new_deployment") is not True], [])
+        # Our module sets it when its call passes `restart_on`, which is its `triggers`.
+        for address, value in services.items():
+            forced = value.get("force_new_deployment")
+            if forced is not True:
+                self.assertEqual(forced, "${" + value["triggers"].removeprefix("${").removesuffix("}") + " != null ? true : null}", address)
 
     def test_nothing_comes_in_and_it_goes_out_to_the_tunnel_s_edge_alone_besides_the_tasks_group(self) -> None:
         ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")

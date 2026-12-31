@@ -1342,7 +1342,7 @@ class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):
     def test_changed_names_start_the_data_apis_new_deployment(self):
         report = collect_lane.Report(outcome="changed", summary={"copy": "serving/data-api/28/parcels-ab.duckdb", "upserted": 1})
         service = service_redeploy.after(self.platform, self.lane, report, self.ecs)
-        self.assertEqual(service, self.platform["data_api"]["service"]["name"])
+        self.assertEqual(service, self.platform["tags"]["project"] + "-data-api")
         self.assertEqual(self.calls, [{"cluster": self.platform["ecs"]["cluster"], "service": service,
                                        "forceNewDeployment": True}])
 
@@ -1353,7 +1353,7 @@ class ARunThatChangedNamesRedeploysItsService(unittest.TestCase):
             self.calls.clear()
             report = collect_lane.Report(outcome="changed", summary=summary)
             self.assertEqual(service_redeploy.after(self.platform, self.lane, report, self.ecs),
-                             self.platform["data_api"]["service"]["name"], summary)
+                             self.platform["tags"]["project"] + "-data-api", summary)
             self.assertEqual(len(self.calls), 1, summary)
 
     def test_a_new_copy_alone_or_no_redeploy_asks_nothing(self):

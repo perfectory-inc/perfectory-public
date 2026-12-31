@@ -83,6 +83,8 @@ def with_module(own: dict, name: str, call: dict, module: dict) -> dict:
         for index, key in enumerate(path):
             if index == 0:
                 value = call.get(key, module["variable"][key].get("default"))
+            elif value is None:  # the call passes none, and the module's own condition stops there
+                return "null"
             elif isinstance(value, dict):
                 value = value[key]
             else:

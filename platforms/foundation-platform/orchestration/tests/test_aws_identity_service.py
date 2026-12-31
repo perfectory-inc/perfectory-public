@@ -300,7 +300,7 @@ class IdentityOnAws(unittest.TestCase):
             service = body(f"aws_ecs_service.{api}")
             named = service.get("service_registries") or service["dynamic"]["service_registries"]  # the module's
             self.assertIn(f'aws_service_discovery_service.internal["{api}"].arn', json.dumps(named).replace('\\"', '"'))
-            port = "port" if api == "listing_api" else "api_port"  # a service's own folder says it without the prefix
+            port = "api_port" if api == "member_api" else "port"  # a service's own folder says it without the prefix
             self.assertIn(f"0.0.0.0:${{local.{api}_service.{port}}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
         # Each caller asks by the private name, never through the public edge, which counts a task as one visitor.
         for caller, task in (("gongzzang_app", "gongzzang"), ("listing_api", "listing_api")):

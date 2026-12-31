@@ -74,6 +74,8 @@ class TheDatabaseProvesItself(unittest.TestCase):
 
     def test_every_task_that_connects_is_given_the_roots(self) -> None:
         # A container of our own Dagster image has the file in it; every other mounts what the first one wrote.
+        # A service our module makes is one program: what its call passes stands in the text once for each use.
+        services = {f"aws_ecs_task_definition.{name}" for name, call in aws_stack.stack()["module"].items() if call["source"] == "../service"}
         for directory, count in ((None, 13), (INFRA / "aws-lakekeeper", 5)):
             connecting = 0
             for name, block in aws_stack.blocks(directory):
@@ -87,7 +89,10 @@ class TheDatabaseProvesItself(unittest.TestCase):
                     continue
                 connecting += 1
                 with self.subTest(task=name):
-                    self.assertEqual(text.count(TRUST + "mount"), readers)
+                    mounts = text.count(TRUST + "mount")
+                    if name in services:
+                        mounts, readers, held = min(mounts, 1), min(readers, 1), min(held, 1)
+                    self.assertEqual(mounts, readers)
                     for part in ("volume", "container", "after"):
                         self.assertEqual(TRUST + part in text, readers > 0, part)
                     self.assertGreaterEqual(text.count("var.dagster_image"), held)

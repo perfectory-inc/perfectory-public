@@ -1,0 +1,8 @@
+{
+  "command": ["foundation-data-api"],
+  "port": 8080,
+  "size": { "cpu": 512, "memory": 4096 },
+  "scaling": { "min_tasks": 1, "max_tasks": 3, "cpu_target_percent": 60 },
+  "scaling_reason": "Several tasks are safe: each holds its own engine and copy, and the lane that changes the names starts them all again.",
+  "calls": ["api.perfectory.io"]
+}
