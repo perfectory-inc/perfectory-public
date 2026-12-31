@@ -1406,9 +1406,12 @@ mod tests {
         fn codes(at: &Value, field: &str, found: &mut BTreeSet<String>) {
             for (name, inner) in at.as_object().into_iter().flatten() {
                 if name == field {
-                    let said = [&inner["enum"], &inner["items"]["enum"]];
-                    let said = said.into_iter().filter_map(Value::as_array).flatten();
-                    found.extend(said.filter_map(Value::as_str).map(str::to_owned));
+                    for list in [inner, &inner["items"]] {
+                        let codes = list["enum"].as_array().into_iter().flatten();
+                        let named = list["oneOf"].as_array().into_iter().flatten();
+                        let said = codes.chain(named.map(|code| &code["const"]));
+                        found.extend(said.filter_map(Value::as_str).map(str::to_owned));
+                    }
                 }
                 codes(inner, field, found);
             }

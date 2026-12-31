@@ -1,9 +1,15 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import messages from "@/lib/i18n/messages/listings.ko.json";
+import { listings } from "./words";
 
-type Schema = { $ref?: string; enum?: (string | null)[]; items?: Schema; oneOf?: Schema[] };
+type Schema = {
+  $ref?: string;
+  const?: string;
+  enum?: string[];
+  items?: Schema;
+  oneOf?: Schema[];
+};
 const CONTRACT = resolve(
   __dirname,
   "../../../../../../platforms/foundation-platform/generated/openapi/listing.v1.json",
@@ -11,9 +17,9 @@ const CONTRACT = resolve(
 const schemas: Record<string, Schema & { properties?: Record<string, Schema> }> = JSON.parse(
   readFileSync(CONTRACT, "utf8"),
 ).components.schemas;
-const words: Record<string, Record<string, string>> = messages.listings.values;
+const words: Record<string, Record<string, string>> = listings.values;
 
-/** Lists no screen names a value of from `listings.values`; a new list is worded there or joins these. */
+/** Lists no screen names a value of from `listings.values`; a new list is titled in the contract or joins these. */
 const UNSAID = new Set([
   "building_register_type",
   "installation_type",
@@ -29,7 +35,8 @@ const UNSAID = new Set([
 function valuesOf(schema: Schema): string[] {
   const named = schema.$ref ? (schemas[schema.$ref.split("/").at(-1) ?? ""] ?? {}) : schema;
   return [
-    ...(named.enum ?? []).filter((value) => value !== null),
+    ...(named.const ? [named.const] : []),
+    ...(named.enum ?? []),
     ...(named.items ? valuesOf(named.items) : []),
     ...(named.oneOf ?? []).flatMap(valuesOf),
   ];

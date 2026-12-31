@@ -1,3 +1,4 @@
+import { listings } from "@/lib/listings/words";
 import common from "./ko.json";
 import business from "./messages/business.ko.json";
 import deals from "./messages/deals.ko.json";
@@ -6,7 +7,6 @@ import frame from "./messages/frame.ko.json";
 import gate from "./messages/gate.ko.json";
 import kept from "./messages/kept.ko.json";
 import leads from "./messages/leads.ko.json";
-import listings from "./messages/listings.ko.json";
 import me from "./messages/me.ko.json";
 import notifications from "./messages/notifications.ko.json";
 import sell from "./messages/sell.ko.json";
@@ -22,7 +22,7 @@ export const words = {
   ...gate,
   ...kept,
   ...leads,
-  ...listings,
+  listings,
   ...me,
   ...notifications,
   ...sell,
