@@ -170,6 +170,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "staff.document_mask": "서류의 번호 가림",
   "inquiry.list": "문의 목록 봄",
   "inquiry.read": "문의 열어 봄",
+  "inquiry.done": "문의 끝냄 표시",
   "listing.create": "매물 만듦",
   "listing.edit": "매물 고침",
   "listing.submit": "매물 검토 맡김",
