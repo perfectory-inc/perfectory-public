@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { recordSignOut } from "@/lib/auth/sign-out";
 import { ROUTES } from "@/lib/routes";
+import { FORGETS } from "@/lib/session/everywhere";
 import { members } from "@/lib/session/members";
 import { sanitizeReturnTo } from "@/lib/url";
 
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     req.cookies.get(members.cookieName)?.value,
   );
   if (session) await recordSignOut(session.person);
-  const headers = new Headers({ Location: again ?? location ?? "/" });
+  const headers = new Headers({ ...FORGETS, Location: again ?? location ?? "/" });
   for (const cookie of cookies) headers.append("Set-Cookie", cookie);
   return new Response(null, { status: 302, headers });
 }

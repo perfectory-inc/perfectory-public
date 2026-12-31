@@ -37,6 +37,7 @@ describe("logout route", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toContain("https://auth.example.test/end");
     expect(response.headers.get("set-cookie")).toBe(web.signedOutCookie);
+    expect(response.headers.get("clear-site-data")).toBe('"cache"');
   });
 
   it("sends one who logs in again as another account back to where they were, on this site only", async () => {

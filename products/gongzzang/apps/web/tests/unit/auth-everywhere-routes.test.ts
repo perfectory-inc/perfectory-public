@@ -60,6 +60,7 @@ describe("withdraw route", () => {
     expect(response.status).toBe(200);
     expect((await response.json()).url).toContain("https://auth.example.test/end");
     expect(response.headers.get("set-cookie")).toBe(web.signedOutCookie);
+    expect(response.headers.get("clear-site-data")).toBe('"cache"');
   });
 
   it.each([
