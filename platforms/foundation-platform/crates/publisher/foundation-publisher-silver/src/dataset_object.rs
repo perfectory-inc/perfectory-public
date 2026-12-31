@@ -204,6 +204,7 @@ impl ObjectDataset {
             parcel,
             renumbering_reissues,
             documents_of,
+            ..
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         ensure!(

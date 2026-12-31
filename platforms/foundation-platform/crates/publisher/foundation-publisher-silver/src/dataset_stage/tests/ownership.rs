@@ -269,6 +269,7 @@ fn a_sido_with_no_row_of_an_input_is_built() -> anyhow::Result<()> {
         &connection,
         &Source::Local,
         EDITION,
+        None,
         "",
         dir.path(),
     )?;
