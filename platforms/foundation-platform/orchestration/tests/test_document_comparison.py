@@ -121,8 +121,7 @@ def held_by_sources(table):
     """The sources the question of `table` looks its places up in and the lots' registry, without a row."""
     for name in set(re.findall(r"lakehouse\.(silver\.\w+|gold\.place_id_registry)", document_comparison.question(table))):
         _, held, _ = contract_judge.contract_of(collect_lane.CONTRACTS / f"{name}.odcs.yaml")
-        columns = ", ".join(f"{column['name']} {column['physicalType'].replace('array<string>', 'VARCHAR[]')}"
-                            for column in held["properties"])
+        columns = ", ".join(f"{column['name']} {column['physicalType']}" for column in held["properties"])
         yield f"CREATE TABLE IF NOT EXISTS lakehouse.{name} ({columns})"
 
 

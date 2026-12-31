@@ -15,7 +15,7 @@ except ImportError:  # pragma: no cover - CI installs it
 from foundation_dagster import collect_lane, contract_judge, deals_comparison
 
 TYPES = {"string": "VARCHAR", "timestamp": "TIMESTAMP", "long": "BIGINT", "double": "DOUBLE", "int": "INTEGER",
-         "date": "DATE", "boolean": "BOOLEAN", "array<string>": "VARCHAR[]"}
+         "date": "DATE", "boolean": "BOOLEAN"}
 WAS, NOW = "9999910101", "9999920101"
 # {lot: (the number it is shown under, the others the door knows)}: a dong whose code changed, and in it B, F and G, whose
 # lot number changed too, and E, whose former number only the lineage knows.
