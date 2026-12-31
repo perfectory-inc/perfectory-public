@@ -4,6 +4,48 @@
  */
 
 export interface paths {
+    "/v1/complexes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every industrial complex of the country, a line each.
+         * @description # Errors
+         *     No edition was read yet (503).
+         */
+        get: operations["complexes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/complexes/{complex_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One industrial complex, with all that is known of it.
+         * @description # Errors
+         *     None has the id (404), or the files cannot be read now (503).
+         */
+        get: operations["complex"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/deals": {
         parameters: {
             query?: never;
@@ -165,6 +207,27 @@ export interface paths {
          *     Neither a number nor an id (400), none has it (404), or the files cannot be read now (503).
          */
         get: operations["parcel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parcels/{asked}/unit-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The official prices of the units on a parcel, building by building.
+         * @description # Errors
+         *     Neither a number nor an id (400), no standing parcel has it (404), or the files cannot be read now (503).
+         */
+        get: operations["unit_prices"];
         put?: never;
         post?: never;
         delete?: never;
@@ -439,6 +502,11 @@ export interface components {
             price_basis: (null | components["schemas"]["PriceBasis"])[];
             /** @description What of the parcel was sold. */
             sold: components["schemas"]["SoldPart"][];
+        };
+        /** @description Every industrial complex. */
+        ComplexList: {
+            /** @description A line each, by its id. */
+            complexes: Record<string, never>[];
         };
         /** @description A deal as its source gives it. */
         Deal: {
@@ -1195,6 +1263,70 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    complexes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every industrial complex */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplexList"];
+                };
+            };
+            /** @description The files cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    complex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The complex's id, as the list and a parcel's answer have it */
+                complex_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The industrial complex */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description No industrial complex has the id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The files cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     deals: {
         parameters: {
             query: {
@@ -1468,6 +1600,56 @@ export interface operations {
                 content?: never;
             };
             /** @description No parcel has it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The files cannot be read now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unit_prices: {
+        parameters: {
+            query?: {
+                /**
+                 * @description One building's alone, by its number in the building register; empty, those of the units no building is known for.
+                 *     Without it, all.
+                 */
+                register_pk?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The parcel's number (PNU, 19 digits), today's or an earlier one, or its id */
+                asked: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The section `unit_prices` of the parcel: a list of buildings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Section"];
+                };
+            };
+            /** @description Neither a number nor an id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No standing parcel has it */
             404: {
                 headers: {
                     [name: string]: unknown;

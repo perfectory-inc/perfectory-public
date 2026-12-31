@@ -10,7 +10,8 @@ use tower::ServiceExt as _;
 use super::router;
 use crate::serving::shelf::{dataset, edges, Dataset, Shelf, CLOSED_KEY};
 use crate::serving::{
-    Keeper, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, UNIT,
+    Keeper, COMPLEX, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, UNIT,
+    UNIT_PRICE,
 };
 
 /// A standing parcel, the 동 it was born in, its number today and one it had.
@@ -97,6 +98,40 @@ fn edition(category: &str, day: &str) -> Result<Vec<Dataset>> {
             &[&[&key(LAND), r#"{"units":[]}"#]],
         )?
         .with_facts(json!({ "units": source("집합건축물대장") })),
+        dataset(
+            UNIT_PRICE,
+            &["key", "document"],
+            &[
+                &[&key(LAND), r#"{"register_pk":null,"units":[1]}"#],
+                &[&(key(LAND) + "7-1"), r#"{"register_pk":"7-1","units":[2]}"#],
+                &[
+                    &(key(LAND) + "7-12"),
+                    r#"{"register_pk":"7-12","units":[3]}"#,
+                ],
+                &[
+                    &(key(ENDED) + "7-1"),
+                    r#"{"register_pk":"7-1","units":[4]}"#,
+                ],
+            ],
+        )?
+        .with_facts(json!({ "unit_prices": source("공동주택가격") })),
+        dataset(
+            COMPLEX,
+            &["key", "summary", "document"],
+            &[
+                &[
+                    "c1",
+                    r#"{"name":"가상단지"}"#,
+                    r#"{"name":"가상단지","stage":"완료"}"#,
+                ],
+                &[
+                    "c2",
+                    r#"{"name":"다른단지"}"#,
+                    r#"{"name":"다른단지","stage":null}"#,
+                ],
+            ],
+        )?
+        .with_facts(json!({ "complex": source("산업단지현황") })),
         dataset(
             REGION,
             &["key", "name"],
@@ -344,6 +379,60 @@ async fn the_units_of_a_parcel_are_an_answer_of_their_own() -> Result<()> {
 }
 
 #[tokio::test]
+async fn the_unit_prices_on_a_parcel_are_told_building_by_building() -> Result<()> {
+    let (_shelf, _keeper, app) = service().await?;
+    let prices = format!("/v1/parcels/{PNU}/unit-prices");
+    let unlinked = json!({ "register_pk": null, "units": [1] });
+    let first = json!({ "register_pk": "7-1", "units": [2] });
+    let twelfth = json!({ "register_pk": "7-12", "units": [3] });
+
+    let (status, headers, answer) = get(&app, &prices, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["Foundation-Parcel-Edition"], "first");
+    assert_eq!(
+        answer,
+        json!({ "state": "given", "value": [unlinked, first, twelfth] })
+    );
+    let (_, _, answer) = get(&app, &format!("{prices}?register_pk=7-1"), None).await?;
+    assert_eq!(answer, json!({ "state": "given", "value": [first] }));
+    let (_, _, answer) = get(&app, &format!("{prices}?register_pk="), None).await?;
+    assert_eq!(answer, json!({ "state": "given", "value": [unlinked] }));
+    let (_, _, answer) = get(&app, &format!("{prices}?register_pk=7-2"), None).await?;
+    assert_eq!(answer, json!({ "state": "none" }));
+
+    for name in [GONE, ENDED, "9999910100100990003"] {
+        let (status, _, _) = get(&app, &format!("/v1/parcels/{name}/unit-prices"), None).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{name}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_complexes_are_listed_in_one_answer_and_told_one_by_one() -> Result<()> {
+    let (shelf, _keeper, app) = service().await?;
+    shelf.asked().await;
+    let (status, headers, answer) = get(&app, "/v1/complexes", None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["Foundation-Parcel-Edition"], "first");
+    assert_eq!(
+        answer,
+        json!({ "complexes": [{ "name": "가상단지" }, { "name": "다른단지" }] })
+    );
+    assert!(
+        shelf.asked().await.is_empty(),
+        "the list was read with the edition"
+    );
+
+    let (status, headers, answer) = get(&app, "/v1/complexes/c2", None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::LINK], r#"</v1/edition>; rel="describedby""#);
+    assert_eq!(answer, json!({ "name": "다른단지", "stage": null }));
+    let (status, _, _) = get(&app, "/v1/complexes/c3", None).await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_edition_tells_every_sections_sources_and_their_dates_once() -> Result<()> {
     let (_shelf, _keeper, app) = service().await?;
     let (status, headers, answer) = get(&app, "/v1/edition", None).await?;
@@ -361,7 +450,14 @@ async fn the_edition_tells_every_sections_sources_and_their_dates_once() -> Resu
             .context("sections")?
             .keys()
             .collect::<Vec<_>>(),
-        ["court_auction", "deals", "land_register", "units"]
+        [
+            "complex",
+            "court_auction",
+            "deals",
+            "land_register",
+            "unit_prices",
+            "units"
+        ]
     );
     let again = get(&app, "/v1/edition", Some(tag(&headers)?)).await?;
     assert_eq!(again.0, StatusCode::NOT_MODIFIED);

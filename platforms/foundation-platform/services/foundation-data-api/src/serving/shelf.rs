@@ -17,7 +17,8 @@ use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
 
 use super::{
-    Bucket, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION, UNIT,
+    Bucket, COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER,
+    REGION, UNIT, UNIT_PRICE,
 };
 
 const RUN: &str = "0a1b2c3d";
@@ -124,6 +125,12 @@ impl Shelf {
                 &[&["-", "", ""]],
             )?,
             dataset(UNIT, &["key", "document"], &[&["-", "{}"]])?,
+            dataset(UNIT_PRICE, &["key", "document"], &[&["-", "{}"]])?,
+            dataset(
+                COMPLEX,
+                &["key", "summary", "document"],
+                &[&["-", "{}", "{}"]],
+            )?,
             dataset(REGION, &["key", "name"], &[&["-", ""]])?,
             dataset(OTHER_CODE, &["key", "code"], &[&["-", ""]])?,
             edges(&[("-", "", [0.0; 4])])?,
