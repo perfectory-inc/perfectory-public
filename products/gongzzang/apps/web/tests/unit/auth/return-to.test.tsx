@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import type { AskFirst } from "@perfectory/platform/member";
 import { NextRequest } from "next/server";
 import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -8,7 +9,7 @@ import { heldBy, web } from "../../web-session";
 const HERE = "/listings?p=listing.l1";
 const jar = vi.hoisted(() => new Map<string, string>());
 const sent = vi.hoisted(() => new Headers());
-const standing = vi.hoisted(() => ({ state: "none", identity_verified: true }));
+const standing = vi.hoisted(() => ({ ask_first: "sign_up" as AskFirst | null }));
 vi.mock("next/headers", () => ({
   headers: async () => sent,
   cookies: async () => ({ get: (name: string) => jar.has(name) && { value: jar.get(name) } }),
@@ -44,7 +45,7 @@ const { Frame } = await import("@/screens/frame/frame");
 const { HERE_HEADER } = await import("@/lib/url");
 
 beforeEach(() => {
-  standing.state = "none";
+  standing.ask_first = "sign_up";
   jar.clear();
   sent.set(HERE_HEADER, HERE);
 });
@@ -55,11 +56,21 @@ it("sends one who signed in with a social account to join, and says where to go 
 });
 
 it.each([
-  ["with an email account just made", "member"],
-  ["with a social account, before joining", "none"],
-  ["as a member already", "member"],
-])("brings one who signs in %s back to the listing", async (_who, state) => {
-  standing.state = state;
+  ["come_back", "/come-back"],
+  ["identity", "/identity"],
+  ["consents", "/consents"],
+] as const)("sends whom the server asks %s first there", async (asked, screen) => {
+  standing.ask_first = asked;
+  const page = Frame({ session: { sub: "s" } as never, children: null });
+  await expect(page).rejects.toThrow(`to ${screen}?`);
+});
+
+it.each([
+  ["with an email account just made", null],
+  ["with a social account, before joining", "sign_up"],
+  ["as a member already", null],
+] as const)("brings one who signs in %s back to the listing", async (_who, asked) => {
+  standing.ask_first = asked;
   web.finishSignIn.mockResolvedValue({
     outcome: "signed-in",
     session: heldBy("s"),
@@ -72,7 +83,7 @@ it.each([
   expect(back.headers.get("location")).toBe(HERE);
 
   const page = Frame({ session: { sub: "s" } as never, children: null });
-  if (state === "member") return void (await expect(page).resolves.toBeTruthy());
+  if (!asked) return void (await expect(page).resolves.toBeTruthy());
   const to = await page.catch((error: Error) => error.message);
   const returnTo = new URL(String(to).replace("to ", ""), "http://x").searchParams.get("returnTo");
   expect((await answerFirst("/sign-up", returnTo ?? undefined)).next).toBe(HERE);

@@ -115,7 +115,7 @@ impl RosterWatch {
         let mut listed = 0;
         for (organization_id, member_id, number, sigungu_code) in &unproven {
             let name = identity::verified_name(&self.pool, self.vault.as_ref(), *member_id).await?;
-            let Some(name) = name.flatten() else {
+            let Some(name) = name else {
                 continue;
             };
             let found = at_office(&self.roster, &name, number, sigungu_code.as_deref()).await?;
