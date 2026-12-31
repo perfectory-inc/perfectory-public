@@ -113,6 +113,22 @@ INSERT INTO catalog.bronze_object_member (measurement_id, bronze_object_id, memb
 COMMIT;""")
 
 
+def writes(c: dict, secrets: dict, image: str, trust: tuple) -> bool:
+    """Whether the catalog takes every write a lane or the reconciler makes, as the canary asks it before a deployment. The
+    stand-in for R2 takes any key, so what a wrong one leads to is the canary's alone to say."""
+    values = canary.writer_environment(c, secrets)
+    said = subprocess.run(
+        ["docker", "run", "--rm", "--network", NETWORK, *trust, "--entrypoint", canary.PUBLISHER, *canary.env_args(values),
+         image, "check-lakehouse-catalog-writes"],
+        env=canary.with_env(values), stdout=subprocess.PIPE, text=True, check=False).stdout
+    print(said, flush=True)
+    checks = [json.loads(line) for line in said.splitlines() if line.startswith("{")]
+    refused = [check["check"] for check in checks if check.get("ok") is False
+               and not check["check"].startswith(("with a wrong static key", "and commits nothing"))]
+    print(f"lanes: the catalog's writes: {len(checks)} said, refused: {refused}", flush=True)
+    return not refused and any(check.get("note") == "done" for check in checks)
+
+
 def main(argv: list[str]) -> int:
     images, directory, lanes = load(pathlib.Path(argv[1])), pathlib.Path(argv[2]), argv[3:]
     platform = load(PLATFORM / CONTRACT)
@@ -201,7 +217,7 @@ for path in root.rglob("*"):
     environment = {"AWS_REGION": region, "AWS_DEFAULT_REGION": region, "AWS_SHARED_CREDENTIALS_FILE": "/credentials",
                    "AWS_CA_BUNDLE": "/etc/ssl/certs/ca-certificates.crt",
                    "PGSSLROOTCERT": "/etc/ssl/certs/ca-certificates.crt"}
-    failed = []
+    failed = [] if writes(c, secrets, images["code-location"], trust) else ["the catalog's writes"]
     for lane in lanes:
         # Not before the runs of another, which may write the same tables.
         fill(said[lane].rows())
