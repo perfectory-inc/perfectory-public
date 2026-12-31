@@ -5,7 +5,7 @@ use super::*;
 use chrono::{TimeZone, Utc};
 use stewardship_application::{
     DecideCommand, DecideOutcome, DecisionRecord, LineageStewardshipStore, ReviewItemFilter,
-    ReviewItemView,
+    ReviewItemView, Waiting,
 };
 use stewardship_domain::{
     Claim, ItemKind, LegalDongEvidence, Outcome, ReviewItem, ReviewStatus, StewardshipError,
@@ -66,6 +66,15 @@ impl RecordingStewardStore {
 
 #[async_trait]
 impl LineageStewardshipStore for RecordingStewardStore {
+    async fn waiting(&self) -> Result<Vec<Waiting>, StewardshipError> {
+        self.configured().await?;
+        Ok(vec![Waiting {
+            queue: "lineage".to_owned(),
+            waiting: 2,
+            since: None,
+        }])
+    }
+
     async fn list_items(
         &self,
         filter: ReviewItemFilter,
@@ -196,6 +205,27 @@ fn request(
 
 fn decide_uri(query: &str) -> String {
     format!("/catalog/v1/lineage-review/items/{ITEM}/decisions{query}")
+}
+
+#[tokio::test]
+async fn the_menu_reads_how_many_wait() -> Result<(), Box<dyn Error>> {
+    let response = app(Arc::default())?
+        .oneshot(request(
+            Method::GET,
+            "/catalog/v1/lineage-review/waiting",
+            Some(REVIEWER_TOKEN),
+            None,
+            String::new(),
+        )?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await?)?;
+    assert_eq!(
+        body,
+        serde_json::json!({ "queues": [{ "queue": "lineage", "waiting": 2, "since": null }] })
+    );
+    Ok(())
 }
 
 #[tokio::test]

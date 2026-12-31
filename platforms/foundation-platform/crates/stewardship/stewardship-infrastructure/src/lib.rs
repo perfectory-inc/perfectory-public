@@ -5,14 +5,14 @@
 //! future caller skips this crate: decisions, approvals and folds are append-only, and the approver
 //! of a decision cannot be its decider (`20260930120000_lineage_stewardship.sql`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use stewardship_application::{
     DecideCommand, DecideOutcome, DecisionRecord, LineageStewardshipStore, ReviewItemFilter,
-    ReviewItemView,
+    ReviewItemView, Waiting,
 };
 use stewardship_domain::fold::{
     FoldableDecision, LegalDongDecision, LegalDongDecisionExport,
@@ -188,6 +188,7 @@ impl PgLineageStewardshipStore {
     /// One transaction: the unit's items are deleted and the handoff's inserted, so a reader sees
     /// the old queue or the new one, never half of each. Claims on items that left the queue go
     /// with them; decisions stay (they are history, keyed by item id, not by queue membership).
+    /// An item that waits for a person already goes on waiting since when it did.
     /// A handoff older than the one loaded is refused — the projection never moves back in time.
     ///
     /// # Errors
@@ -234,6 +235,16 @@ impl PgLineageStewardshipStore {
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
+        let waiting = sqlx::query_as::<_, (Uuid, DateTime<Utc>)>(
+            "SELECT item_id, waiting_since FROM staff.lineage_review_state
+             WHERE item_id = ANY($1) AND NOT data_decides AND NOT decided",
+        )
+        .bind(&previous)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx)?
+        .into_iter()
+        .collect::<HashMap<_, _>>();
         sqlx::query("DELETE FROM staff.lineage_review_item WHERE unit = $1")
             .bind(&handoff.unit)
             .execute(&mut *tx)
@@ -243,11 +254,11 @@ impl PgLineageStewardshipStore {
         sqlx::query(
             "INSERT INTO staff.lineage_review_item
              (item_id, unit, subject_code, status, candidates_json, evidence_etag,
-              from_snapshot_id, to_snapshot_id, evidence_json, queue_published_at)
-             SELECT id, $1, code, status, candidates, etag, from_id, to_id, evidence, $2
+              from_snapshot_id, to_snapshot_id, evidence_json, queue_published_at, waiting_since)
+             SELECT id, $1, code, status, candidates, etag, from_id, to_id, evidence, $2, since
              FROM UNNEST($3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[],
-                         $10::text[])
-                  AS t(id, code, status, candidates, etag, from_id, to_id, evidence)",
+                         $10::text[], $11::timestamptz[])
+                  AS t(id, code, status, candidates, etag, from_id, to_id, evidence, since)",
         )
         .bind(&handoff.unit)
         .bind(handoff.published_at_utc)
@@ -259,6 +270,12 @@ impl PgLineageStewardshipStore {
         .bind(items.iter().map(|i| i.from_snapshot_id.clone()).collect::<Vec<_>>())
         .bind(items.iter().map(|i| i.to_snapshot_id.clone()).collect::<Vec<_>>())
         .bind(items.iter().map(|i| i.evidence_json.clone()).collect::<Vec<_>>())
+        .bind(
+            items
+                .iter()
+                .map(|i| *waiting.get(&i.item_id).unwrap_or(&handoff.published_at_utc))
+                .collect::<Vec<_>>(),
+        )
         .execute(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -332,15 +349,6 @@ const fn outcome_wire(outcome: Outcome) -> &'static str {
         Outcome::Unsure => "unsure",
         Outcome::Escalate => "escalate",
     }
-}
-
-/// The statuses a list leaves out: those the data decides, when only actionable items are asked for.
-fn hidden_statuses(actionable_only: bool) -> Vec<String> {
-    stewardship_domain::STATUSES
-        .into_iter()
-        .filter(|status| actionable_only && status.data_decides())
-        .map(|status| status.to_string())
-        .collect()
 }
 
 fn row_to_item(row: &PgRow) -> Result<ReviewItem, StewardshipError> {
@@ -466,31 +474,38 @@ async fn replay(
 
 #[async_trait]
 impl LineageStewardshipStore for PgLineageStewardshipStore {
+    async fn waiting(&self) -> Result<Vec<Waiting>, StewardshipError> {
+        let rows = sqlx::query_as::<_, (String, i64, Option<DateTime<Utc>>)>(
+            "SELECT queue, waiting, since FROM staff.lineage_waiting_counts()",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(rows
+            .into_iter()
+            .map(|(queue, waiting, since)| Waiting {
+                queue,
+                waiting,
+                since,
+            })
+            .collect())
+    }
+
     async fn list_items(
         &self,
         filter: ReviewItemFilter,
         now: DateTime<Utc>,
     ) -> Result<Vec<ReviewItemView>, StewardshipError> {
-        // An item is decided when a lineage-writing decision on its current evidence stands:
-        // not superseded, and not refused by a second person.
         let rows = sqlx::query(&format!(
             "SELECT {ITEM_COLUMNS}
              FROM staff.lineage_review_item i
+             JOIN staff.lineage_review_state state USING (item_id)
              WHERE ($1::text IS NULL OR i.status = $1)
                AND ($6::text IS NULL OR i.unit = $6)
                AND ($2::text IS NULL OR starts_with(i.subject_code, $2))
                AND ($3::text IS NULL OR i.subject_code > $3)
-               AND i.status <> ALL($7::text[])
-               AND (NOT $4 OR NOT EXISTS (
-                    SELECT 1 FROM staff.lineage_steward_decision d
-                    LEFT JOIN staff.lineage_steward_approval a USING (decision_id)
-                    WHERE d.item_id = i.item_id
-                      AND d.evidence_etag = i.evidence_etag
-                      AND d.outcome IN ('link', 'not_a_link')
-                      AND a.verdict IS DISTINCT FROM 'rejected'
-                      AND NOT EXISTS (
-                          SELECT 1 FROM staff.lineage_steward_decision s
-                          WHERE s.supersedes_decision_id = d.decision_id)))
+               AND (NOT $7 OR NOT state.data_decides)
+               AND (NOT $4 OR NOT state.decided)
              ORDER BY i.subject_code
              LIMIT $5"
         ))
@@ -500,7 +515,7 @@ impl LineageStewardshipStore for PgLineageStewardshipStore {
         .bind(filter.undecided_only)
         .bind(i64::from(filter.limit))
         .bind(filter.kind.map(ItemKind::wire))
-        .bind(hidden_statuses(filter.actionable_only))
+        .bind(filter.actionable_only)
         .fetch_all(&self.pool)
         .await
         .map_err(map_sqlx)?;

@@ -60,15 +60,25 @@ pub struct ReviewItemFilter {
     pub status: Option<ReviewStatus>,
     /// Only subjects whose code starts with this prefix (a sido or sigungu code).
     pub code_prefix: Option<String>,
-    /// Only items nobody has decided yet.
+    /// Only items no decision in effect settles.
     pub undecided_only: bool,
-    /// Leave out items the data decides ([`ReviewStatus::data_decides`]): splits and changes
-    /// awaiting data need no person.
+    /// Leave out items the data decides: splits and changes awaiting data need no person.
     pub actionable_only: bool,
     /// Keyset cursor: items with a larger subject code.
     pub after_subject_code: Option<String>,
     /// Page size.
     pub limit: u32,
+}
+
+/// A list of what waits for staff.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Waiting {
+    /// The list, by the name the console knows it by.
+    pub queue: String,
+    /// How many wait.
+    pub waiting: i64,
+    /// Since when the oldest does, if any does.
+    pub since: Option<DateTime<Utc>>,
 }
 
 /// A decision request with its identity.
@@ -105,6 +115,12 @@ pub enum DecideOutcome {
 /// Durable storage for review items, claims, decisions and approvals.
 #[async_trait]
 pub trait LineageStewardshipStore: Send + Sync {
+    /// Counts the items that wait for a person: those a list of the undecided and actionable shows.
+    ///
+    /// # Errors
+    /// Returns [`StewardshipError`] when persistence fails.
+    async fn waiting(&self) -> Result<Vec<Waiting>, StewardshipError>;
+
     /// Lists items in subject-code order.
     ///
     /// # Errors

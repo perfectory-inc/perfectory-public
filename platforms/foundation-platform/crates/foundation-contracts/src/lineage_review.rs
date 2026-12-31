@@ -299,3 +299,21 @@ pub struct LineageApprovalRequest {
     #[serde(default)]
     pub note: String,
 }
+
+/// A list of what waits for staff.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct StaffWaitingQueue {
+    /// The list.
+    pub queue: String,
+    /// How many wait.
+    pub waiting: i64,
+    /// Since when the oldest does; absent when none does.
+    pub since: Option<DateTime<Utc>>,
+}
+
+/// What waits for staff in the lists the asker may open.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+pub struct StaffWaiting {
+    /// The lists, each with its count, none left out for being empty.
+    pub queues: Vec<StaffWaitingQueue>,
+}

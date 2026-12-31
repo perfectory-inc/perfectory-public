@@ -100,6 +100,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/v1/lineage-review/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["waiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -337,6 +353,26 @@ export interface components {
             /** @description The fields that are not right. */
             violations?: components["schemas"]["Violation"][];
         };
+        /** @description What waits for staff in the lists the asker may open. */
+        StaffWaiting: {
+            /** @description The lists, each with its count, none left out for being empty. */
+            queues: components["schemas"]["StaffWaitingQueue"][];
+        };
+        /** @description A list of what waits for staff. */
+        StaffWaitingQueue: {
+            /** @description The list. */
+            queue: string;
+            /**
+             * Format: date-time
+             * @description Since when the oldest does; absent when none does.
+             */
+            since?: string | null;
+            /**
+             * Format: int64
+             * @description How many wait.
+             */
+            waiting: number;
+        };
         /** @description One field that is not right. */
         Violation: {
             /** @description What is wrong with it, for a person. Never the value sent. */
@@ -398,7 +434,7 @@ export interface operations {
                 status?: components["schemas"]["LineageReviewStatus"];
                 /** @description Only subjects whose code starts with these digits (a sido or sigungu code). */
                 prefix?: string;
-                /** @description Only items without a standing decision on their current evidence. */
+                /** @description Only items no decision in effect settles. */
                 undecided_only?: boolean;
                 /** @description Leave out items the data decides (`split`, `awaiting_data`): they need no person. */
                 actionable_only?: boolean;
@@ -557,6 +593,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    waiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many items wait for a person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffWaiting"];
+                };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {

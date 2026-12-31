@@ -56,15 +56,6 @@ pub const STATUSES: [ReviewStatus; 6] = [
     ReviewStatus::AwaitingData,
 ];
 
-impl ReviewStatus {
-    /// Whether the data, not a person, settles an item in this status: it needs no
-    /// human action, so the default review list leaves it out.
-    #[must_use]
-    pub const fn data_decides(self) -> bool {
-        matches!(self, Self::Split | Self::AwaitingData)
-    }
-}
-
 /// What kind of thing a review item decides; the `unit` column.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

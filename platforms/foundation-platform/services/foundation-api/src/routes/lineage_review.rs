@@ -16,7 +16,7 @@ use foundation_contracts::lineage_review::{
     LineageLegalDongCandidate, LineageLegalDongEvidence, LineagePlaceReferenceEvidence,
     LineageReasonCode, LineageReviewCandidate, LineageReviewClaim, LineageReviewItem,
     LineageReviewItemPage, LineageReviewKind, LineageReviewRow, LineageReviewStatus,
-    LineageStewardDecision,
+    LineageStewardDecision, StaffWaiting, StaffWaitingQueue,
 };
 use serde::Deserialize;
 use service_shell::{routes, Api, At, Caller, Json, Path, Problem, Query, Staff};
@@ -38,6 +38,7 @@ const PAGE_LIMIT_DEFAULT: u32 = 50;
 
 pub(super) fn api() -> Api<AppState> {
     Api::new()
+        .route(door::lineage(), routes!(waiting))
         .route(door::lineage(), routes!(list_items))
         .route(door::lineage(), routes!(get_item))
         .route(door::lineage(), routes!(claim_item))
@@ -67,7 +68,7 @@ struct ListQuery {
     status: Option<LineageReviewStatus>,
     /// Only subjects whose code starts with these digits (a sido or sigungu code).
     prefix: Option<String>,
-    /// Only items without a standing decision on their current evidence.
+    /// Only items no decision in effect settles.
     #[serde(default)]
     undecided_only: bool,
     /// Leave out items the data decides (`split`, `awaiting_data`): they need no person.
@@ -86,6 +87,29 @@ struct DecideQuery {
     /// Run every check and store nothing.
     #[serde(default)]
     dry_run: bool,
+}
+
+#[utoipa::path(
+    get,
+    path = "/catalog/v1/lineage-review/waiting",
+    responses(
+        (status = 200, description = "How many items wait for a person", body = StaffWaiting),
+    )
+)]
+async fn waiting(State(state): State<AppState>) -> Answer<Json<StaffWaiting>> {
+    let queues = state
+        .lineage_stewardship
+        .waiting()
+        .await
+        .map_err(refusal)?
+        .into_iter()
+        .map(|list| StaffWaitingQueue {
+            queue: list.queue,
+            waiting: list.waiting,
+            since: list.since,
+        })
+        .collect();
+    Ok(Json(StaffWaiting { queues }))
 }
 
 #[utoipa::path(

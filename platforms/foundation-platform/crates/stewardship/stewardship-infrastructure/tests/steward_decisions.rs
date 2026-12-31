@@ -544,6 +544,107 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
     .await
 }
 
+/// A list of what waits for a person, as the console opens it, and what the menu says of it.
+async fn waits(
+    store: &PgLineageStewardshipStore,
+) -> TestResult<(Vec<String>, i64, Option<DateTime<Utc>>)> {
+    let open = ReviewItemFilter {
+        undecided_only: true,
+        actionable_only: true,
+        limit: 200,
+        ..ReviewItemFilter::default()
+    };
+    let listed = store.list_items(open, now()).await?;
+    let [counted] = &store.waiting().await?[..] else {
+        return Err("the lineage list is one count".into());
+    };
+    Ok((
+        listed
+            .into_iter()
+            .map(|view| view.item.subject_code)
+            .collect(),
+        counted.waiting,
+        counted.since,
+    ))
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_menu_counts_what_the_list_shows_and_a_load_starts_no_wait_again() -> TestResult {
+    use stewardship_domain::handoff::parse_handoff;
+
+    run_in_production_database("steward_waiting", |admin| async move {
+        let store = PgLineageStewardshipStore::new(login(&admin, "foundation_staff").await?);
+        let loads = PgLineageStewardshipStore::new(login(&admin, "foundation_api").await?);
+        assert_eq!(waits(&store).await?, (vec![], 0, None));
+
+        let (first, second) = ("2099-09-01T00:00:00Z", "2099-09-02T00:00:00Z");
+        loads
+            .replace_review_items(&parse_handoff(&handoff_text(first, &[(101, NEW_A)]))?)
+            .await?;
+        loads
+            .replace_review_items(&parse_handoff(&handoff_text(
+                second,
+                &[(101, NEW_A), (102, NEW_B)],
+            ))?)
+            .await?;
+        let (listed, counted, since) = waits(&store).await?;
+        assert_eq!(
+            (listed, counted),
+            (vec![NEW_A.to_owned(), NEW_B.to_owned()], 2)
+        );
+        assert_eq!(
+            since,
+            Some(first.parse::<DateTime<Utc>>()?),
+            "it waits since it was first loaded"
+        );
+
+        // What the data decides waits for no one, and a note is all a steward can say of rows no resolver placed.
+        loads
+            .replace_review_items(&parse_handoff(&place_reference_handoff())?)
+            .await?;
+        assert_eq!(waits(&store).await?.1, 3);
+        let unplaced = store.get_item(Uuid::from_u128(402), now()).await?.item;
+        let mut note = decide(
+            unplaced.item_id,
+            &unplaced.evidence_etag(),
+            "1",
+            "waiting-note-0001",
+            Outcome::Escalate,
+        );
+        note.draft.note = "해석기 규칙 필요".to_owned();
+        store.decide(note).await?;
+        assert_eq!(waits(&store).await?.1, 2);
+
+        // A decision that needs a second person waits for them.
+        let (sample, etag) = item(&admin, OLD, ReviewStatus::Sample, true).await?;
+        let DecideOutcome::Recorded(overturned) = store
+            .decide(decide(
+                sample,
+                &etag,
+                "1",
+                "waiting-overturn-1",
+                Outcome::NotALink,
+            ))
+            .await?
+        else {
+            return Err("expected a recorded decision".into());
+        };
+        let (listed, counted, _) = waits(&store).await?;
+        assert_eq!((listed.len(), counted), (3, 3));
+        store
+            .approve(overturned.decision_id, "2", true, String::new())
+            .await?;
+        let (listed, counted, _) = waits(&store).await?;
+        assert_eq!(
+            (listed, counted),
+            (vec![NEW_A.to_owned(), NEW_B.to_owned()], 2)
+        );
+        Ok(())
+    })
+    .await
+}
+
 /// A parcel source's unplaced rows, as the place-reference queue hands them off.
 fn place_reference_handoff() -> String {
     use stewardship_domain::handoff::HANDOFF_SCHEMA_VERSION;

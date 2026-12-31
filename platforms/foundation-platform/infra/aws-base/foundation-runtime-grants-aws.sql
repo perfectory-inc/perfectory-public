@@ -6,6 +6,8 @@
 GRANT USAGE ON SCHEMA staff TO foundation_operator_requests;
 GRANT SELECT ON TABLE staff.operator_action TO foundation_operator_requests;
 GRANT SELECT, INSERT, UPDATE ON TABLE staff.data_status TO foundation_operator_requests;
+-- How many wait for staff and since when, for the weekday message (staff_waiting.py): counts, never what waits.
+GRANT EXECUTE ON FUNCTION staff.lineage_waiting_counts() TO foundation_operator_requests;
 -- The same role is the code server's observer of the listing store (contract collect.observed_sources listing_store): it
 -- executes the function that gives the store's head, and reads no listing.
 GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;

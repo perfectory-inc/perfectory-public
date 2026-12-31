@@ -371,12 +371,7 @@ fn a_legal_dong_pair_names_an_offered_code() -> Result<(), StewardshipError> {
 
 #[test]
 fn a_split_or_a_change_awaiting_data_can_never_be_approved() {
-    assert!(
-        !ReviewStatus::Steward.data_decides(),
-        "the default list keeps what a person decides"
-    );
     for status in [ReviewStatus::Split, ReviewStatus::AwaitingData] {
-        assert!(status.data_decides(), "{status} leaves the default list");
         let item = dong_item(status, &[NEW_DONG, OTHER_DONG]);
         for (outcome, code) in [(Outcome::Link, Some(NEW_DONG)), (Outcome::NotALink, None)] {
             assert_eq!(
