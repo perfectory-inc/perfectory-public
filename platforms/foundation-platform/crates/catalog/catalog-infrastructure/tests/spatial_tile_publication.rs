@@ -1088,12 +1088,6 @@ async fn seed_data_revision(
     source_record_id: Uuid,
 ) -> TestResult<Uuid> {
     let revision_id = Uuid::new_v4();
-    // The revision goes in the publication unit's own ledger. It used to be written to
-    // `catalog.administrative_boundary_revision` — a `parcels` revision recorded as an
-    // administrative boundary fact — because that was the only ledger `vector_tile_release` could
-    // reference. `derived_from_administrative_revision` is left NULL here: these units publish
-    // parcels and complex geometry and derive from no administrative fact.
-    //
     // Both writes take the publisher capability. `catalog.publication_revision` guards INSERT, not
     // only UPDATE and DELETE, because the runtime grant hands every `catalog` table an INSERT.
     let mut tx = pool.begin().await?;

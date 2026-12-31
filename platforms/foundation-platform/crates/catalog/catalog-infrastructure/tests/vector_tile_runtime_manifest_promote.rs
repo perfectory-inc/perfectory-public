@@ -291,9 +291,8 @@ async fn seed_publication_revision(
         .expect("publisher capability");
     sqlx::query(
         "INSERT INTO catalog.publication_revision
-            (id, publication_unit_id, canonical_iceberg_snapshot_id, source_record_id,
-             derived_from_administrative_revision)
-         VALUES ($1, $2, $3, $4, $1)",
+            (id, publication_unit_id, canonical_iceberg_snapshot_id, source_record_id)
+         VALUES ($1, $2, $3, $4)",
     )
     .bind(revision_id)
     .bind(unit_id)
@@ -357,19 +356,6 @@ impl Fixture {
         .execute(pool)
         .await
         .expect("source record");
-        sqlx::query(
-            "INSERT INTO catalog.administrative_boundary_revision
-             (id, canonical_iceberg_snapshot_id, source_snapshot_id, source_record_id,
-              status, validated_at)
-             VALUES ($1, $2, $3, $4, 'validated', now())",
-        )
-        .bind(self.data_revision)
-        .bind(&self.snapshot_id)
-        .bind(format!("iceberg:runtime-manifest-{}", self.data_revision))
-        .bind(self.source_record_id)
-        .execute(pool)
-        .await
-        .expect("administrative boundary revision");
         let unit_key = format!("cas-{}", &self.unit_id.simple().to_string()[..12]);
         sqlx::query(
             "INSERT INTO catalog.vector_tile_publication_unit (id, unit_key)
@@ -380,10 +366,6 @@ impl Fixture {
         .execute(pool)
         .await
         .expect("publication unit");
-        // The revision belongs to this unit, in the unit's own ledger. It used to be registered in
-        // `catalog.administrative_boundary_revision` — for a fixture unit named `cas-…` that had
-        // nothing to do with administrative boundaries — because that was the only ledger a release
-        // could reference. The administrative row above remains as the lineage this derives from.
         seed_publication_revision(
             pool,
             self.data_revision,
@@ -530,19 +512,6 @@ async fn a_static_release_at_a_foreign_object_prefix_cannot_be_promoted() {
     .expect("unit key");
     let static_revision = Uuid::new_v4();
     let static_snapshot = format!("9{}", Uuid::new_v4().as_u128());
-    sqlx::query(
-        "INSERT INTO catalog.administrative_boundary_revision
-         (id, canonical_iceberg_snapshot_id, source_snapshot_id, source_record_id,
-          status, validated_at)
-         VALUES ($1, $2, $3, $4, 'validated', now())",
-    )
-    .bind(static_revision)
-    .bind(&static_snapshot)
-    .bind(format!("iceberg:static-prefix-{static_revision}"))
-    .bind(fixture.source_record_id)
-    .execute(&pool)
-    .await
-    .expect("static release revision");
     seed_publication_revision(
         &pool,
         static_revision,

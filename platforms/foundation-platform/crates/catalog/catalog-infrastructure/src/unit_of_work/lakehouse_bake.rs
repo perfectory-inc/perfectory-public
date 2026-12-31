@@ -216,11 +216,6 @@ async fn mint_output_revision(
 ) -> Result<Uuid, CatalogError> {
     let source_record_id = anchor.source_record_id;
     let bronze_object_id = anchor.bronze_object_id;
-    // Not the input's administrative revision: that link is keyed by the administrative revision's
-    // own snapshot, which a Gold snapshot never equals, so carrying it would be refused by
-    // `publication_revision_administrative_lineage_fkey` — and it would claim a derivation this
-    // revision does not have. A lakehouse bake derives from the Gold snapshot it names.
-    let derived_from: Option<Uuid> = None;
     // The revision ledger admits writes only from a publisher transaction.
     sqlx::query("SELECT set_config('foundation.temporal_publisher', 'on', true)")
         .execute(&mut **tx)
@@ -229,8 +224,8 @@ async fn mint_output_revision(
     sqlx::query(
         "INSERT INTO catalog.publication_revision
          (id, publication_unit_id, canonical_iceberg_snapshot_id, source_record_id,
-          bronze_object_id, derived_from_administrative_revision)
-         VALUES ($1, $2, $3, $4, $5, $6)
+          bronze_object_id)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (publication_unit_id, canonical_iceberg_snapshot_id) DO NOTHING",
     )
     .bind(Uuid::new_v4())
@@ -238,7 +233,6 @@ async fn mint_output_revision(
     .bind(snapshot)
     .bind(source_record_id)
     .bind(bronze_object_id)
-    .bind(derived_from)
     .execute(&mut **tx)
     .await
     .map_err(map_sqlx)?;
