@@ -10,8 +10,7 @@
 //!
 //! It replaces `silver_scalar_handoff_to_lakehouse.py` (the load onto a load branch) and
 //! `silver_release_compare.py` (the compare onto a changes branch) for a lane whose contract says
-//! `engine: duckdb`. A job that composes its release from other tables rather than from Bronze
-//! objects appends it the same way ([`CompareTarget`] beside a lane's).
+//! `engine: duckdb`.
 
 use foundation_shared_kernel::settings;
 use std::{
@@ -62,7 +61,7 @@ const FOLDED_FILE: &str = "release-folded.parquet";
 
 /// What a release's append did, for the lane's log and evidence.
 #[derive(Clone, Debug, serde::Serialize)]
-pub struct ReleaseAppend {
+pub(super) struct ReleaseAppend {
     /// The table appended to.
     pub table: String,
     /// The release's `source_snapshot_id`.
@@ -104,14 +103,12 @@ pub struct ReleaseAppend {
 }
 
 /// The release handed over: its identity, the objects it is, and where its rows are.
-pub struct Release<'a> {
+pub(super) struct Release<'a> {
     /// The rows' `source_snapshot_id`.
     pub identity: &'a str,
-    /// What `main` records as loaded: a lane's Bronze objects, or the identity of what a job
-    /// composed (one per release, so a retry finds it appended).
+    /// What `main` records as loaded: the release's Bronze objects.
     pub objects: &'a [String],
-    /// The rows: gzip JSON Lines handoffs the stage's keys read (`s3://bucket/key`), or local
-    /// Parquet parts.
+    /// The rows: the gzip JSON Lines or Parquet handoffs the stage's keys read (`s3://bucket/key`).
     pub handoffs: &'a [String],
     /// The rows the exports said they wrote, when every export of this run said so.
     pub expected_rows: Option<u64>,
@@ -134,46 +131,6 @@ pub struct Release<'a> {
     /// The release is older than ones the table holds and was named to be set between them
     /// (`release_compare_stage::past`): no current row changes. Any other older release is refused.
     pub past: bool,
-}
-
-/// What a compare append needs of the table it appends to: a lane's contract says it
-/// ([`Self::of_lane`]), and a job that composes its release says it the same way.
-pub struct CompareTarget<'a> {
-    /// The table.
-    pub table: lakehouse_domain::TableName,
-    /// The content columns the compare reads beside the key.
-    pub content: &'a [String],
-    /// The key prefix a compare bucket is cut by.
-    pub bucket_prefix_length: u32,
-    /// The buckets are listed from the release alone.
-    pub release_buckets_only: bool,
-    /// The column a release holds one value of and speaks for alone (a price's year): only the
-    /// rows of `main` under that value are compared, and its editions follow one another there.
-    pub release_scope: Option<&'a str>,
-    /// The geometry tolerance a changed key is judged by, if the lane declares one.
-    pub geometry_tolerance: Option<&'a str>,
-    /// Where the release copy, the spill and the staged files live: the SSD, not a slow disk.
-    pub root: PathBuf,
-}
-
-impl<'a> CompareTarget<'a> {
-    /// A lane's target, under [`DUCKDB_ROOT_ENV`].
-    ///
-    /// # Errors
-    /// The environment names no root.
-    pub(in crate::remote_lakehouse_job) fn of_lane(
-        contract: &'a LaneContract,
-    ) -> anyhow::Result<Self> {
-        Ok(Self {
-            table: contract.table,
-            content: &contract.compare_content,
-            bucket_prefix_length: contract.compare_bucket_prefix_length,
-            release_buckets_only: contract.compare_release_buckets_only,
-            release_scope: contract.compare_release_scope.as_deref(),
-            geometry_tolerance: contract.compare_geometry_tolerance.as_deref(),
-            root: duckdb_root(contract)?,
-        })
-    }
 }
 
 fn seconds(started: Instant) -> f64 {
@@ -550,19 +507,20 @@ pub(in crate::remote_lakehouse_job) fn fits(
     Ok((table_contract, rule))
 }
 
-/// Appends `release` to the target's table as its changes, in one commit; returns what it did.
+/// Appends `release` to the lane's table as its changes, in one commit; returns what it did.
 ///
 /// # Errors
 /// The table cannot be compared this way (a partition the path does not split by), a check of the
 /// release fails, `main` moved under the compare (`HeadMoved`: the next run compares again from the
 /// kept copy), or `DuckDB` or the catalog fails.
-pub async fn append_release(
-    target: &CompareTarget<'_>,
+pub(super) async fn append_release(
+    contract: &LaneContract,
     catalog: &IcebergRestCatalog,
     release: &Release<'_>,
 ) -> anyhow::Result<ReleaseAppend> {
-    let table = target.table;
-    let (table_contract, rule) = fits(table.as_str(), target.content)?;
+    let table = contract.table;
+    let (table_contract, rule) = fits(table.as_str(), &contract.compare_content)?;
+    let root = duckdb_root(contract)?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // A table is born on its first commit.
     committer.create_table_if_absent(table_contract).await?;
@@ -628,7 +586,6 @@ pub async fn append_release(
         }
         None => None,
     };
-    let root = &target.root;
     let (stages, copies) = (root.join("stage"), root.join("release-copy"));
     remove_dead_stages(&stages)?;
     // The staged files live as long as the stage: it is kept until the append is done.
@@ -780,8 +737,9 @@ pub async fn append_release(
     // speak for all of it is given them in order.
     // shortcut: a newer edition that changed no row at all is not seen here, for its rows name the
     // edition before it; when one appears, record each commit's scope beside its edition.
-    let scope = target
-        .release_scope
+    let scope = contract
+        .compare_release_scope
+        .as_deref()
         .map(|column| {
             Ok::<_, anyhow::Error>((column, one_value(&stage, table_contract, &copied, column)?))
         })
@@ -849,12 +807,12 @@ pub async fn append_release(
         println!("silver-refresh {table}: silver-release-pnu-null-share {outcome}");
     }
     let started = Instant::now();
-    let sides: Vec<&str> = if target.release_buckets_only {
+    let sides: Vec<&str> = if contract.compare_release_buckets_only {
         vec![copied.as_str()]
     } else {
         vec![copied.as_str(), main.as_str()]
     };
-    let length = target.bucket_prefix_length;
+    let length = contract.compare_bucket_prefix_length;
     let every = if outranked.is_empty() {
         buckets(&stage, &rule, &sides, length)?
     } else {
@@ -876,8 +834,9 @@ pub async fn append_release(
         report.folded_rows
     );
     let mut files: Vec<StagedFile> = Vec::new();
-    let tolerance = target
-        .geometry_tolerance
+    let tolerance = contract
+        .compare_geometry_tolerance
+        .as_deref()
         .map(|raw| GeometryTolerance::parse(raw, table_contract, &rule))
         .transpose()?;
     let hash_buckets = key_buckets(table_contract, &rule);
@@ -1073,7 +1032,7 @@ pub async fn append_release(
                 covered: "TRUE",
             },
         )?
-    } else if target.release_buckets_only {
+    } else if contract.compare_release_buckets_only {
         let covered = every
             .iter()
             .map(|bucket| format!("({})", bucket.predicate(rule.key[0], length)))

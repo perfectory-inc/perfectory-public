@@ -49,7 +49,6 @@ mod read_only;
 mod reshape;
 mod scan_shaped;
 mod table_at;
-mod unit_price_first_load;
 
 /// Reads the objects of a table whose location is a local directory.
 struct LocalFiles;
@@ -512,7 +511,7 @@ async fn a_file_that_is_not_the_tables_is_refused_before_anything_is_written() -
 #[tokio::test(flavor = "multi_thread")]
 async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
-    let contract = contract("silver.unit_official_price")?;
+    let contract = contract("silver.building_register_apartment_price")?;
     assert_eq!(contract.partition_spec, ["vintage"]);
     let catalog = catalog_with(&root.path().join("warehouse"), contract).await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));

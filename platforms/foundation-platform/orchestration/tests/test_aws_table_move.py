@@ -117,10 +117,12 @@ class ARunNamesTheTablesThatMove(unittest.TestCase):
 
     def test_a_trial_is_a_table_under_one_more_name_and_no_other_word_is_taken(self):
         self.assertEqual(table_move.placed([TABLE, f"{TABLE}={TRIAL}"], CONTRACT), {TABLE: TABLE, TRIAL: TABLE})
-        for words in (["silver.no_such_table"], [CONTRACT["table_move"]["stays"][0]], [TABLE, TABLE], [f"{TABLE}=silver.other"],
+        for words in (["silver.no_such_table"], [TABLE, TABLE], [f"{TABLE}=silver.other"],
                       [f"{TABLE}=media.a_smoke"], ["all", TABLE], [""]):
             with self.assertRaises(ValueError, msg=words):
                 table_move.placed(words, CONTRACT)
+        with self.assertRaises(ValueError):
+            table_move.placed([TABLE], {**CONTRACT, "table_move": {**CONTRACT["table_move"], "stays": [TABLE]}})
 
     def test_a_launch_names_them_for_the_job_it_starts(self):
         words = [TABLE, f"{TABLE}={TRIAL}"]

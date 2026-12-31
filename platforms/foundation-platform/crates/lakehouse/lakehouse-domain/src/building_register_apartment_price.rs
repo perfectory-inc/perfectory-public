@@ -21,8 +21,7 @@ const COLUMNS: [LakehouseColumn; 17] = hub_release_columns([
 ///
 /// The Silver refresh lane compares into it. The first vintage is stored whole, then per vintage
 /// only the rows of the `(mgmt_key, base_date)` keys whose rows changed and a removal marker per
-/// vanished key. Any vintage is the newest version of every key at or before it
-/// (`unit_official_price_stage` reads it so).
+/// vanished key. Any vintage is the newest version of every key at or before it.
 ///
 /// A correction notice repeats a key within a vintage, so a key's version is all of its
 /// rows of one commit: ordered by the vintage, then the commit's instant (a vintage loaded
