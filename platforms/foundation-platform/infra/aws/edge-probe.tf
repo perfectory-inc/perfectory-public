@@ -16,9 +16,12 @@ locals {
 data "archive_file" "edge_probe" {
   type        = "zip"
   output_path = "${path.module}/.build/edge-probe.zip"
-  source {
-    filename = "handler.py"
-    content  = file("${path.module}/edge-probe/handler.py")
+  dynamic "source" {
+    for_each = toset(["handler.py", "walk.py"])
+    content {
+      filename = source.key
+      content  = file("${path.module}/edge-probe/${source.key}")
+    }
   }
   # The probe and what it reads, at the paths it reads them from (its PLATFORM is the package's root).
   dynamic "source" {
@@ -217,7 +220,7 @@ resource "aws_scheduler_schedule" "edge_probe_sign_in" {
 # A sign-in that failed or was slow, or a check that stopped putting anything, in failing_periods periods in a row.
 resource "aws_cloudwatch_metric_alarm" "edge_probe_sign_in" {
   alarm_name          = "${local.edge_probe_name}-identity-sign-in"
-  alarm_description   = "A web app's sign-in did not reach the login page within ${local.edge_probe.sign_in.within_seconds} s (or was not checked) for ${local.edge_probe.sign_in.failing_periods} runs in a row: members or staff cannot sign in. Log group ${aws_cloudwatch_log_group.edge_probe.name} names the app."
+  alarm_description   = "A web app's sign-in did not reach the login page within ${local.edge_probe.sign_in.within_seconds} s, or a screen of the member site did not open (or neither was checked), for ${local.edge_probe.sign_in.failing_periods} runs in a row: someone cannot sign in or sees a broken page. Log group ${aws_cloudwatch_log_group.edge_probe.name} names the address and what it answered."
   namespace           = local.edge_probe.namespace
   metric_name         = "ServiceFailed"
   dimensions          = { Service = "identity.sign_in" }

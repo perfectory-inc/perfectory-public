@@ -287,6 +287,9 @@ wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
 sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
 (cd "$here" && pnpm test)
+echo "== the walk production is watched by"
+SSL_CERT_FILE="$RUN/ca.pem" python3 "$aws/edge-probe/walk.py" "$ISSUER_HOST" \
+  "{\"gongzzang\": {\"login\": \"https://$WEB_HOST\"}}" "$API_HOST"
 echo "== a deploy's last look"
 # The two terms every member consents to, published as an approval in the console publishes them.
 sql "$DB_ADMIN" foundation <<'SQL'
