@@ -301,15 +301,11 @@ type Grant = (String, String);
 /// of `select` or `write` (the canary's `lake-describe-only`).
 const WAREHOUSE_GRANT: &str = "describe";
 
-/// The Lakekeeper grant a declared privilege is: `select` and `write` are Lakekeeper's own; `pin`, a
-/// table a lane tags but does not load (a by-PNU bake pins the Gold snapshot it serves), is `write`,
-/// because a tag is a table commit and Lakekeeper has no narrower grant that commits (select < write
-/// < modify); `mark`, a table a lane reads for the release mark of one it loads, is `select`. The
-/// declaration keeps `pin` and `mark` apart so that what reads its `write` as "the lane that loads the
-/// table" and its `select` as "the inputs of the lane" (the AWS Dagster code) takes neither for one.
+/// The Lakekeeper grant a declared privilege is: `select` and `write` are Lakekeeper's own; `mark`, a table a lane
+/// reads for the release mark of one it loads, is `select`. The declaration keeps `mark` apart so that what reads its
+/// `select` as "the inputs of the lane" (the AWS Dagster code) does not take it for one.
 fn lakekeeper_grant(privilege: &str) -> &str {
     match privilege {
-        "pin" => "write",
         "mark" => "select",
         own => own,
     }
@@ -492,8 +488,8 @@ fn validate(declaration: &Declaration) -> anyhow::Result<Vec<&'static LakehouseT
     for (lane, grants) in &declaration.lanes {
         for (privilege, tables) in grants {
             ensure!(
-                matches!(privilege.as_str(), "select" | "write" | "pin" | "mark"),
-                "{lane}: a lane holds select, write, pin or mark, not {privilege}"
+                matches!(privilege.as_str(), "select" | "write" | "mark"),
+                "{lane}: a lane holds select, write or mark, not {privilege}"
             );
             for table in tables {
                 ensure!(

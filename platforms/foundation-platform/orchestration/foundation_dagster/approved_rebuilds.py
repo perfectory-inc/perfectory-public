@@ -18,9 +18,6 @@ now (january_preview.plan, the plan the preview prices):
 - a lane of several jobs is asked for as its stages, each after the one before (stages): a tile lane's inputs
   observed, every prefix baked, then the merge and the release; a lane by edition's editions listed, each exported,
   then the commit;
-- the lane whose run ends in the switch of the edition every door answers from (contract collect.serving_edition_lane) is
-  asked for once more when every lane of the plan that builds a part of the edition has ended (SWITCH): its own run ends
-  before the last of them, and the waiting tick that would ask again is stopped with the lanes' sensors;
 - the run is the lane job's, with its run tags (role, size, the approval's time ceiling: collect_lane.run_tags), as the
   console's requests run (operator_requests.py);
 - once the plan's runs have cost contract checks.code_changed.approved_stop_usd, no lane is asked for and the alarm
@@ -49,7 +46,6 @@ SENSOR = "approved_rebuilds"
 PLAN_TAG = collect_lane.PLAN_TAG
 PARTITION_TAG = "dagster/partition"
 COLLECTED = "collected"  # a collector's check that its run read its source to the end (lanes.py)
-SWITCH = "serving_edition_switch"  # the stage of the plan that puts the edition it built in service
 
 
 def approved(platform, versions):
@@ -81,27 +77,6 @@ def stages(steps, above):
     return {lane: [(listing.name, listing, set(above(lane))), (parted.name, parted, {listing.name}),
                    (lane, last, {listing.name, parted.name})]
             for lane, (listing, parted, last) in steps.items()}
-
-
-def edition_lanes(platform):
-    """The lanes whose runs build the edition every door answers from (config/r2-connections.contract.json serving_edition
-    `files`): the documents', the data API's and the one of the map's parcels."""
-    data_api = platform["data_api"]
-    unit = json.loads(collect_lane.R2_CONNECTIONS.read_text(encoding="utf-8"))["serving_edition"]["tiles_unit"]
-    return {data_api["index_lane"], *data_api["file_lanes"].values()} | {
-        job_id for job_id, lane in platform["collect"]["lanes"].items()
-        if lane["command"] == collect_lane.BAKE_COMMAND or lane.get("tiles", {}).get("unit") == unit}
-
-
-def followed(platform, job_id):
-    """The bakes whose served documents the documents of bake `job_id` follow, and so waits for (the unit prices the
-    buildings': r2-connections.contract.json documents_follow_lane): those that write a prefix it reads. The lane that
-    switches the edition reads every bake's lists, for which it is asked once more (SWITCH)."""
-    lanes = platform["collect"]["lanes"]
-    if job_id == platform["collect"]["serving_edition_lane"] or lanes.get(job_id, {}).get("command") != collect_lane.BAKE_COMMAND:
-        return set()
-    return {other for other, lane in lanes.items() if other != job_id and lane["command"] == collect_lane.BAKE_COMMAND
-            and set(lane["write_prefixes"]) & set(lanes[job_id]["read_prefixes"])}
 
 
 def started(instance, plan):
@@ -198,7 +173,7 @@ def sensors(loads, assets, platform, job_list, declaration, steps, parted):
     {job_id: its job}, `assets` the code location's (a lane's multi-asset is named for it), `steps` stages' and `parted`
     {lane of steps: how to read its partitioned stage's partitions of the instance}."""
     def above(job_id):
-        return set(collect_lane.producers(job_id, platform, job_list, declaration)) | followed(platform, job_id)
+        return set(collect_lane.producers(job_id, platform, job_list, declaration))
 
     versions = {each.node_def.name: set(each.code_versions_by_key.values()) for each in assets
                 if getattr(each, "node_def", None) and each.node_def.name in loads}
@@ -214,10 +189,7 @@ def sensors(loads, assets, platform, job_list, declaration, steps, parted):
         first[job_id], partitions[asked[1][0]] = asked[0][0], parted[job_id]
         if job_id in approvals:  # changed code: every stage, from the first
             approvals[first[job_id]] = approvals.pop(job_id)
-    plan, switches = keys(approvals, upstream, set(jobs)), platform["collect"]["serving_edition_lane"]
-    if switches in plan:
-        jobs[SWITCH], lane_of[SWITCH], upstream[SWITCH] = jobs[switches], switches, edition_lanes(platform)
-        plan = keys(approvals, upstream, set(jobs))
+    plan = keys(approvals, upstream, set(jobs))
     lanes = collect_lane.lanes_here(platform)
     whole = collect_lane.in_one_run(platform, lanes, job_list)
     partitions |= {job_id: sido_partitions.codes(platform) for job_id in plan if job_id in loads

@@ -584,11 +584,11 @@ pub fn create_number_lines(connection: &Connection) -> anyhow::Result<()> {
 /// Adds the region the built tables hold ([`build_parcel_scope`]) to `number_lines`.
 ///
 /// # Errors
-/// Returns an error when the pack policy cannot be read or `DuckDB` refuses the statement.
+/// Returns an error when `DuckDB` refuses the statement.
 pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
     Ok(connection.execute_batch(&fill(
         ADD_NUMBER_LINES_SQL,
-        &[("born_in", &born_in_sql()?), ("current", CURRENT)],
+        &[("born_in", &born_in_sql()), ("current", CURRENT)],
     ))?)
 }
 

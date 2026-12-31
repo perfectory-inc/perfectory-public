@@ -5,8 +5,8 @@ command that starts with a fresh token asks Cognito for none, and neither does a
 
 Cognito bills each client-credentials token (about 0.00225 USD). 2026-12-16: 1,789 tokens for 822 runs, 2 to 13 a run
 (CloudTrail Token_POST by client: lineage_derive 67 for 5 runs, court_auction_silver 60 for 5), because each publisher
-process a run started (its command, each contract check's lakehouse-query, a rebuild's publish) exchanged its own;
-#2315 handed one down only inside run-by-pnu-bake. Every command a run starts takes its catalog client from
+process a run started (its command, each contract check's lakehouse-query, a rebuild's publish) exchanged its own.
+Every command a run starts takes its catalog client from
 collect_lane.run_catalog_client, so the store here, one per process (a run's step, or a lane's task), is where the
 run's token is exchanged: once, and again only when it has less than HANDED_TOKEN_MIN_SECONDS left. When the exchange
 fails nothing is handed and each command exchanges its own, as before. Plain Python, no Dagster: a lane's task

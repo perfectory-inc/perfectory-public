@@ -353,7 +353,6 @@ async fn a_table_built_in_part_is_said_so() -> anyhow::Result<()> {
             pins: BTreeMap::new(),
             code_version: "code".to_owned(),
             served_edition: "edition".to_owned(),
-            editions: BTreeMap::new(),
         };
         states.record(sido, "code", &from, 1, None);
         let states = states.property()?;

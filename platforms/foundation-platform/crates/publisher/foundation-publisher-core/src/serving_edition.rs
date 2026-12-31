@@ -11,9 +11,6 @@ use anyhow::{ensure, Context as _};
 use foundation_outbox::object_storage::ServingFileKind;
 use serde::{Deserialize, Serialize};
 
-use crate::by_pnu_gateway_contract::ByPnuLane;
-use crate::r2_layout::by_pnu;
-
 const R2_CONNECTION_CONTRACT: &str =
     include_str!("../../../../config/r2-connections.contract.json");
 
@@ -25,7 +22,6 @@ const READS: u32 = 3;
 struct R2ConnectionContract {
     serving_edition: EditionPolicy,
     parcel_by_pnu_gateway: ParcelGateway,
-    vector_tile_gateway: TileGateway,
 }
 
 #[derive(Debug, Deserialize)]
@@ -33,19 +29,10 @@ struct ParcelGateway {
     public_hostname: String,
 }
 
-#[derive(Debug, Deserialize)]
-struct TileGateway {
-    proof_tile: String,
-}
-
 /// The contract's block.
 #[derive(Debug, Deserialize)]
 pub struct EditionPolicy {
     schema_version: u32,
-    /// Where the file is in the lakehouse bucket.
-    pub object_key: String,
-    /// How long a door may answer from the file it last read.
-    pub hold_seconds: u64,
     /// Where the parcel gateway gives the file.
     request_path: String,
     /// The header every answer names its edition in.
@@ -53,35 +40,19 @@ pub struct EditionPolicy {
     /// The header the data API names the edition it has open beside the one in service in.
     pub next_header: String,
     files: EditionFiles,
-    /// The map's unit whose tiles an edition decides.
-    pub tiles_unit: String,
 }
 
 /// The names of the lists in an edition's `files`.
 #[derive(Debug, Deserialize)]
 struct EditionFiles {
-    documents: String,
     data_api: String,
-    tiles: String,
 }
 
 impl EditionPolicy {
-    /// What an edition's `files` calls the manifest of `lane`'s documents.
-    #[must_use]
-    pub fn documents(&self, lane: ByPnuLane) -> String {
-        format!("{}{}", self.files.documents, lane.name())
-    }
-
-    /// What it calls the record of the data API's files of `kind`.
+    /// What an edition's `files` calls the record of the data API's files of `kind`.
     #[must_use]
     pub fn copy(&self, kind: &ServingFileKind) -> String {
         format!("{}{}", self.files.data_api, kind.name)
-    }
-
-    /// What it calls the map's list.
-    #[must_use]
-    pub fn tiles(&self) -> &str {
-        &self.files.tiles
     }
 }
 
@@ -124,48 +95,9 @@ impl Edition {
         let name = policy()?.copy(kind);
         Ok(kind.at(self.files.get(&name).map(String::as_str))?)
     }
-
-    /// The manifest `lane`'s documents are read from: the one it always had when it names none.
-    ///
-    /// # Errors
-    /// The contract does not read, or what it names is no manifest of the lane.
-    pub fn documents(&self, lane: ByPnuLane) -> anyhow::Result<String> {
-        let Some(key) = self.files.get(&policy()?.documents(lane)) else {
-            return Ok(by_pnu::manifest_key(lane)?.to_owned());
-        };
-        ensure!(
-            by_pnu::is_manifest_key(lane, key),
-            "the edition {} names {key:?}, no manifest of the {} lane",
-            self.name,
-            lane.name()
-        );
-        Ok(key.clone())
-    }
-
-    /// The map's list its parcels' tiles are of; `None` when it names none, and they are the last released.
-    ///
-    /// # Errors
-    /// The contract does not read.
-    pub fn tiles(&self) -> anyhow::Result<Option<&str>> {
-        Ok(self.files.get(policy()?.tiles()).map(String::as_str))
-    }
 }
 
 impl ServingEdition {
-    /// The first file: `in_service`, and no edition before it.
-    ///
-    /// # Errors
-    /// The contract does not read.
-    pub fn first(in_service: Edition, switched_at_utc: String) -> anyhow::Result<Self> {
-        Ok(Self {
-            schema_version: policy()?.schema_version,
-            in_service,
-            switched_at_utc,
-            next: None,
-            previous: None,
-        })
-    }
-
     /// Where a run that read the place registry at `registry` leaves what `at` finds in an edition: in the place of the
     /// edition of that registry, else at `new`, which no door reads until an edition names it.
     ///
@@ -191,18 +123,6 @@ impl ServingEdition {
             }
         }
         Ok(new)
-    }
-
-    /// The manifest of `lane`'s documents for a run that read the place registry at `registry` ([`Self::place_of`]).
-    ///
-    /// # Errors
-    /// As [`Self::place_of`].
-    pub fn documents_of(&self, registry: i64, lane: ByPnuLane) -> anyhow::Result<String> {
-        self.place_of(
-            registry,
-            by_pnu::edition_manifest_key(lane, registry)?,
-            |edition| edition.documents(lane),
-        )
     }
 
     /// Every edition it names: the one in service first.
@@ -251,14 +171,6 @@ fn contract() -> anyhow::Result<&'static R2ConnectionContract> {
 /// The contract does not read.
 pub fn policy() -> anyhow::Result<&'static EditionPolicy> {
     Ok(&contract()?.serving_edition)
-}
-
-/// The tile everyone who judges the map's tiles reads of each unit (`z/x/y`).
-///
-/// # Errors
-/// The contract does not read.
-pub fn proof_tile() -> anyhow::Result<&'static str> {
-    Ok(&contract()?.vector_tile_gateway.proof_tile)
 }
 
 /// The edition file as the parcel gateway gives it to anyone; `None` while there is none, and every list is at the place
@@ -326,27 +238,27 @@ mod tests {
         Ok(())
     }
 
-    /// The parcel documents' manifest a run that read the registry at each snapshot writes.
+    /// Where a run that read the registry at each snapshot leaves the parcels' copy.
     #[test]
     fn an_edition_not_in_service_is_never_written_over_the_one_that_is() -> anyhow::Result<()> {
         let file =
             |next: &str| ServingEdition::parse(FILE.replace(r#""next": null"#, next).as_bytes());
-        let of = |file: &ServingEdition, registry| file.documents_of(registry, ByPnuLane::Parcel);
-        let (always, new) = (by_pnu::manifest_key(ByPnuLane::Parcel)?, |registry| {
-            by_pnu::edition_manifest_key(ByPnuLane::Parcel, registry)
-        });
-        // The edition in service names no manifest of the lane, and the one before it neither.
+        let of = |file: &ServingEdition, registry: i64| {
+            file.place_of(registry, format!("parcels-{registry}"), |edition| {
+                Ok(edition.place(&PARCEL_COPY)?.name.to_string())
+            })
+        };
         let first = file(r#""next": null"#)?;
-        assert_eq!(of(&first, 31)?, always);
-        assert_eq!(of(&first, 32)?, new(32)?);
-        assert_eq!(of(&first, 30)?, new(30)?);
-        // The next one names its own.
-        let named = r#""next": {"edition": "209912-32", "files": {
-            "documents/parcel": "serving/parcels/by-pnu/editions/7/manifest.json"}}"#;
-        assert_eq!(of(&file(named)?, 32)?, new(7)?);
-        // What is not a manifest of the lane is refused, not written over.
-        let foreign = named.replace("/editions/7/manifest", "/v1/9999900000100000000");
-        assert!(of(&file(&foreign)?, 32).is_err());
+        assert_eq!(of(&first, 31)?, "parcels-31");
+        assert_eq!(of(&first, 32)?, "parcels-32");
+        // The next one names its own; one that shares the place in service gets a new one.
+        let named = |at: &str| {
+            format!(
+                r#""next": {{"edition": "209912-32", "files": {{"data-api/parcels": "serving/data-api/all/{at}.json"}}}}"#
+            )
+        };
+        assert_eq!(of(&file(&named("parcels-7"))?, 32)?, "parcels-7");
+        assert_eq!(of(&file(&named("parcels-31"))?, 32)?, "parcels-32");
         Ok(())
     }
 

@@ -28,7 +28,7 @@ CONTRACT = {"dagster": {"automation": {"paused": False}}, "checks": {"code_chang
             "collect": {"step_retry": {"max_retries": 2},
                         "lanes": {"x_collect": {"command": "collect-x", "beat": "x.json#/beat"},
                                   "x_load": {"command": "load-x", "started_by": "inputs"},
-                                  "x_bake": {"command": "run-by-pnu-bake", "started_by": "inputs"}}}}
+                                  "x_build": {"command": "run-gold-versions", "started_by": "inputs"}}}}
 
 
 class Topic:
@@ -142,21 +142,6 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         self.assertIn("OSError", failed)
         self.assertNotIn("no database", failed)
         self.assertIn("정상: 자료 상태 적기", written)
-
-    def test_a_lane_a_rollback_holds_is_paused_on_the_screen_with_its_reason_and_no_alarm_quotes_it(self):
-        from dagster import Definitions, MaterializeResult, asset, materialize
-
-        @asset(key=["collect", "x_bake"])
-        def bake():
-            return MaterializeResult(metadata={self.alerts.by_pnu_rollback.ROLLED_BACK: "a typed reason"})
-
-        materialize([bake], instance=self.instance, tags={self.alerts.collect_lane.LANE_TAG: "x_bake"})
-        repository = Definitions(assets=[bake]).get_repository_def()
-        with mock.patch.object(self.alerts.data_status, "write") as write:
-            self.tick(repository, self.tick(repository))
-        [step] = write.call_args.args[0]["steps"]
-        self.assertEqual((step["lane"], step["state"], step["why"]), ("x_bake", "paused", "a typed reason"))
-        self.assertEqual(self.texts(), [])
 
     def test_the_screen_s_dates_are_the_last_delivery_read_s_and_none_before_it(self):
         from dagster import Definitions, MaterializeResult, asset, materialize
@@ -737,21 +722,6 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
             self.tick(repository, cursor)
         self.assertIn("정상: ", self.texts()[-1])
 
-    def test_a_lane_a_rollback_holds_is_behind_and_its_alarm_says_so_but_not_what_a_person_typed(self):
-        from types import SimpleNamespace
-
-        def entry(**metadata):
-            return SimpleNamespace(asset_materialization=SimpleNamespace(
-                metadata={name: SimpleNamespace(value=value) for name, value in metadata.items()}))
-
-        held = self.alerts.collect_lane.HELD
-        self.assertTrue(self.alerts.waited(entry(outcome=held, rolled_back="held since a day (typed reason)")))
-        with mock.patch.object(self.alerts, "behind_loads", return_value={"x": ("x_load", 0.0, self.alerts.ROLLBACK_HOLDS)}):
-            self.alerts.judge_behind(self.instance, None, {"open": {}, "behind": {"x": 0.0}}, 1_800_000_000.0)
-        [text] = self.texts()
-        self.assertIn("a rollback holds it", text)
-        self.assertNotIn("typed reason", text)
-
     def test_a_sensor_stopped_by_hand_is_its_own_incident_until_its_stored_state_agrees_with_its_code(self):
         from dagster import DefaultSensorStatus, Definitions, SkipReason, sensor
         from dagster._core.definitions.run_request import InstigatorType
@@ -831,37 +801,34 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
         cursor, sent = run_and_tick(cursor)
         self.assertIn("정상: ", sent[-1])
 
-    def test_a_service_left_behind_its_gold_is_its_lanes_incident_until_a_run_serves_the_gold_head(self):
+    def test_what_a_build_found_of_itself_is_its_lanes_incident_until_a_run_finds_it_right(self):
         from dagster import AssetKey, AssetSpec, Definitions, MaterializeResult, multi_asset
 
-        findings, key = self.alerts.findings, AssetKey(["collect", "x_bake"])
-        # A held first 시도 and a held verified 시도: a bare asset that reports a check of none fails its run (a lane's
-        # in_selection reports such a check unjudged).
-        found = {"gold_snapshot": "900", "served_snapshot": "900", "heads_warmed": 0, "heads_unwarmed": 0,
-                 "first_sido": {"held": True}, "served_vs_gold": {"held": True}}
+        findings, key = self.alerts.findings, AssetKey(["iceberg", "gold", "x"])
+        found = {"lost_base_pins": {}}
 
-        @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key, findings.COMMAND))
+        @multi_asset(specs=[AssetSpec(key)], check_specs=findings.specs(key, findings.VERSIONS_COMMAND))
         def lane():
             yield MaterializeResult(asset_key=key)
             yield from findings.results(key, {findings.SUMMARY_KEY: dict(found)})
 
         repository = Definitions(assets=[lane]).get_repository_def()
-        self.launch(lane, "x_bake")
+        self.launch(lane, "x_build")
         cursor = self.tick(repository)
-        found["gold_snapshot"] = "901"
-        self.launch(lane, "x_bake")
+        found["lost_base_pins"] = {"silver.x": 796}
+        self.launch(lane, "x_build")
         cursor = self.tick(repository, cursor)
         [text] = self.texts()
         self.assertIn("실패: ", text)
-        self.assertIn("lane `x_bake` · check `served_current`", text)
-        self.launch(lane, "x_bake")
+        self.assertIn("lane `x_build` · check `base_pins_held`", text)
+        self.launch(lane, "x_build")
         cursor = self.tick(repository, cursor)
         self.assertEqual(len(self.topic.messages), 1, "one incident per lane; its run's success does not end it")
-        found["served_snapshot"] = "901"
-        self.launch(lane, "x_bake")
+        found["lost_base_pins"] = {}
+        self.launch(lane, "x_build")
         self.tick(repository, cursor)
         self.assertIn("정상: ", self.texts()[-1])
-        self.assertIn("check `served_current` passed", self.texts()[-1])
+        self.assertIn("check `base_pins_held` passed", self.texts()[-1])
 
     def test_a_failing_check_is_sent_once_until_it_passes_and_a_blocking_or_unjudged_one_is_not(self):
         # Coordinator 2026-12-09 (W135): the one route of every lane's checks. A blocking check fails its run, which

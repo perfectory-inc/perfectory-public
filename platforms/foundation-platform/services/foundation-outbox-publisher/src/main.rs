@@ -36,7 +36,6 @@ mod bronze_ledger_objects;
 mod building_register_title_silver_export;
 mod building_register_unit_area_silver_export;
 mod building_register_unit_silver_export;
-mod closings_left_out;
 mod command_line;
 mod complex_catalog_current;
 mod computed_current_lane;
@@ -75,15 +74,8 @@ mod lakehouse_table_copy;
 mod test_crosswalk;
 use foundation_publisher_silver::land_use_silver_export;
 mod customer_photo_copy;
-#[cfg(test)]
-mod main_tests;
-use foundation_publisher_by_pnu::building_by_pnu_serving_export;
-use foundation_publisher_by_pnu::by_pnu_serving_state;
-mod by_pnu_bake_lane;
 mod edge_copy;
 mod factory_points_sync;
-mod gold_documents_check;
-mod gold_versions_change_set;
 mod gold_versions_commit;
 mod gold_versions_lane;
 mod gold_versions_support;
@@ -94,12 +86,13 @@ mod land_documents;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
 mod lineage_steward_fold;
+#[cfg(test)]
+mod main_tests;
 mod map_edit_fold_lane;
 mod map_edit_handoff_export;
 mod nearby_facilities_sync;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
-mod parcel_number_gate;
 mod parcel_places_sync;
 mod place_id_versions_build;
 mod polygon_handoff_export;
@@ -142,8 +135,7 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// What a run does: one command, its name the word on the command line (clap derive).
 ///
 /// Each name is written here once; `scripts/catalog/pipeline_graph.py` reads them for the pipeline
-/// graph's steps. A section pack command and a HUB family lane's export are named by their contracts
-/// (`command_line::Table`).
+/// graph's steps. A HUB family lane's export is named by its contract (`command_line::Table`).
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
     #[command(name = "build-industrial-complex-address-resolution")]
@@ -225,8 +217,6 @@ enum Command {
     ExportIndustrialComplexBronzeRawJsonl,
     #[command(name = "export-industrial-complex-gold-profiles")]
     ExportIndustrialComplexGoldProfiles,
-    #[command(flatten)]
-    SectionPacks(Table<building_by_pnu_serving_export::section_packs::PackCommand>),
     /// `export-<lane>-silver-handoff` of a HUB family lane, by its lane id.
     #[command(flatten)]
     ExportHubFamilySilverHandoff(Table<HubFamilyExport>),
@@ -308,20 +298,10 @@ enum Command {
     SwitchServingEdition,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
-    #[command(name = "export-gold-versions-change-set")]
-    ExportGoldVersionsChangeSet,
-    #[command(name = "check-parcel-numbers")]
-    CheckParcelNumbers,
-    #[command(name = "switch-parcel-edition")]
-    SwitchParcelEdition,
     #[command(name = "export-legal-dong-steward-decisions")]
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
     RecordLineageStewardFolds,
-    #[command(name = "show-parcel-by-pnu-serving-state")]
-    ShowParcelByPnuServingState,
-    #[command(name = "show-building-by-pnu-serving-state")]
-    ShowBuildingByPnuServingState,
     #[command(name = "read-source-delivery")]
     ReadSourceDelivery,
     #[command(name = "lakehouse-query")]
@@ -374,9 +354,6 @@ enum Command {
     /// names (B5).
     #[command(name = "run-gold-versions")]
     RunGoldVersions,
-    /// A section-pack lane's bake as an AWS lane (B5).
-    #[command(name = "run-by-pnu-bake")]
-    RunByPnuBake,
     #[command(name = "run-court-auction-silver")]
     RunCourtAuctionSilver,
     #[command(name = "run-onbid-public-auction-silver")]
@@ -491,8 +468,8 @@ fn run_usage_line(elapsed: std::time::Duration, proc_status: &str, r2_bytes: u64
     )
 }
 
-/// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so neither the bakes nor a lane retries it; any other
-/// error returns to exit 1, which they retry (`foundation_publisher_core::refusal`).
+/// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so its lane does not retry it; any other error returns to exit 1,
+/// which it retries (`foundation_publisher_core::refusal`).
 fn exit_if_refused(error: anyhow::Error) -> anyhow::Error {
     use foundation_publisher_core::refusal::{is_refused, REFUSED_EXIT_CODE};
     if is_refused(&error) || foundation_publisher_silver::engine_refusal::is_one(&error) {
@@ -552,9 +529,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportIndustrialComplexGoldProfiles => {
             Box::pin(industrial_complex_gold_profile_export::run())
         }
-        Command::SectionPacks(Table(command)) => Box::pin(command.run()),
-        Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
-        Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),
         Command::ExportBuildingRegisterExclusiveUnitSilverHandoff => {
             Box::pin(foundation_publisher_silver::hub_register_lanes::EXCLUSIVE_UNIT.run())
         }
@@ -675,9 +649,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }
-        Command::ExportGoldVersionsChangeSet => Box::pin(gold_versions_change_set::run()),
-        Command::CheckParcelNumbers => Box::pin(parcel_number_gate::run()),
-        Command::SwitchParcelEdition => Box::pin(async { by_pnu_bake_lane::switch_edition() }),
         Command::ExportLegalDongStewardDecisions => {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }
@@ -712,7 +683,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunLineageReviewQueue => Box::pin(lineage_review_queue_lane::run_lane()),
         Command::RunComputedCurrentTable => Box::pin(computed_current_lane::run_lane()),
         Command::RunGoldVersions => Box::pin(async { gold_versions_lane::run_lane() }),
-        Command::RunByPnuBake => Box::pin(async { by_pnu_bake_lane::run_lane() }),
         Command::RunCourtAuctionSilver => Box::pin(dataset_object_load::run_court()),
         Command::RunOnbidPublicAuctionSilver => Box::pin(dataset_object_load::run_onbid()),
         Command::RunRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run_lane()),

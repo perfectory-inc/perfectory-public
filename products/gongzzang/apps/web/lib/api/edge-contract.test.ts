@@ -20,8 +20,7 @@ import { EdgeBuildingPageSchema, EdgeBuildingProfileSchema } from "./building-ed
 import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
 import { ParcelDocumentSchema } from "./parcels";
 
-// The web's copies of what the foundation publishes are checked against their sources: the
-// schema registry for the pack lanes, the Rust constant for the building document.
+// The web's copies of what the foundation publishes are checked against their sources.
 const FOUNDATION = resolve(__dirname, "../../../../../../platforms/foundation-platform");
 const connections = JSON.parse(
   readFileSync(resolve(FOUNDATION, "config/r2-connections.contract.json"), "utf8"),
@@ -63,16 +62,6 @@ const registry = JSON.parse(
     revision: { major: number; schema_version: string; aliases?: string[] };
   }[];
 };
-const buildingPanel = readFileSync(
-  resolve(FOUNDATION, "crates/foundation-contracts/src/building_panel.rs"),
-  "utf8",
-);
-const buildingVersion = buildingPanel.match(
-  /pub const BUILDING_DOCUMENT_SCHEMA_VERSION: &str = "([^"]+)";/,
-)?.[1];
-const buildingPageVersion = buildingPanel.match(
-  /pub const BUILDING_PAGE_SCHEMA_VERSION: &str = "([^"]+)";/,
-)?.[1];
 
 /** The records of what each published by-PNU document holds, and the schema the web reads it by. */
 const RECORDS = resolve(FOUNDATION, "contracts/by-pnu-documents");
@@ -147,12 +136,6 @@ describe("the web reads what the foundation publishes", () => {
     // The by-PNU readers write these prefixes, a kind inserted before by-pnu (by_pnu_lane_rule).
     expect(connections.parcel_by_pnu_gateway.request_path.prefix).toBe("/v1/parcels/by-pnu/");
     expect(connections.building_by_pnu_gateway.request_path.prefix).toBe("/v1/buildings/by-pnu/");
-  });
-
-  it("accepts the building document version the publisher writes", () => {
-    expect(buildingVersion).toBeDefined();
-    expect(EdgeBuildingProfileSchema.shape.schema_version.options).toContain(buildingVersion);
-    expect(EdgeBuildingPageSchema.shape.schema_version.options).toContain(buildingPageVersion);
   });
 
   it("reads the unit price lane's host from the contract", () => {

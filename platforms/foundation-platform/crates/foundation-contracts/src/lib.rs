@@ -12,9 +12,6 @@ pub mod catalog;
 /// Shared Foundation Platform HTTP error envelopes.
 pub mod error;
 
-/// Independently baked public buildings, floors and units.
-pub mod building_panel;
-
 /// The industrial complexes.
 pub mod complexes;
 

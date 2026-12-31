@@ -1117,18 +1117,9 @@ def save(store, bucket, prefix, run_id, directory, now=None):
     return key
 
 
-# The by-PNU bake's command: its findings checks (findings.py) and the launch that only verifies (prod_check).
-BAKE_COMMAND = "run-by-pnu-bake"
-# An attended run's reason for a full bake of a by-PNU lane (run-by-pnu-bake): what the host's console
-# request file was, a tag of the run a person starts (the Dagster job with the lane's run tags).
-FULL_BAKE_REASON_TAG = "perfectory-platform/full-bake-reason"
-# The PNU prefixes an attended full bake bakes first and alone (a 시도's two digits, comma-separated): the first publish
-# of a lane taken over, one 시도 before every other (W129, coordinator 2026-12-16). The run bakes those shards of the new
-# generation and publishes nothing; a run without the tag bakes the rest into the same generation and publishes it.
-BAKE_PREFIXES_TAG = "perfectory-platform/bake-prefixes"
 # The 시도 an attended run verifies (two digits), and the commands whose runs do it (served_matches_gold, findings.py).
 VERIFY_SIDO_TAG = "perfectory-platform/verify-sido"
-VERIFYING_COMMANDS = (BAKE_COMMAND, "export-industrial-complex-gold-profiles")
+VERIFYING_COMMANDS = ("export-industrial-complex-gold-profiles",)
 COUNT_ONLY_TAG = "perfectory-platform/count-only"  # a board's owed posts counted and none read (prod-check launch-run)
 # The editions older than those a Silver table holds that a person named for a run (comma-separated), which it sets under
 # them (silver_refresh.rs PAST_EDITIONS_ENV). No automation puts it on a run, so no daily run spends on an older edition.
@@ -1137,12 +1128,10 @@ APPROVED_TAG = "perfectory-platform/approved-national"  # the owner's approval o
 
 
 def attended_environment(lane, tags):
-    """What an attended run's tags give the lane's command: the reason for a full bake, the prefixes it bakes first,
-    the 시도 it verifies, that it only counts and the older editions it sets under the held ones, or nothing. The one
-    시도 a run narrows to is its config's (sido_partitions.RunScope)."""
-    given = {"FORCE_FULL_REASON": (tags.get(FULL_BAKE_REASON_TAG) or "").strip(),
-             "PREFIXES": (tags.get(BAKE_PREFIXES_TAG) or "").strip(),
-             "VERIFY_SIDO": (tags.get(VERIFY_SIDO_TAG) or "").strip(),
+    """What an attended run's tags give the lane's command: the 시도 it verifies, that it only counts and the older
+    editions it sets under the held ones, or nothing. The one 시도 a run narrows to is its config's
+    (sido_partitions.RunScope)."""
+    given = {"VERIFY_SIDO": (tags.get(VERIFY_SIDO_TAG) or "").strip(),
              "COUNT_ONLY": (tags.get(COUNT_ONLY_TAG) or "").strip(),
              "PAST_EDITIONS": (tags.get(PAST_EDITIONS_TAG) or "").strip()}
     return {f"{lane['env_prefix']}_{name}": value for name, value in given.items() if value}
@@ -1180,10 +1169,9 @@ def reader_environment(reader, refresh):
 
 
 def tile_environment(lane, credentials, refresh):
-    """What a lane reaches the tile derivatives bucket with: the pairs the vendor gives it there (a tile lane's both, the
-    reader alone of the lane that switches the edition, none of any other's) with the commands that renew them
-    (`refresh`: {tile role: command}), and the actor a tile lane records (contract collect.tile_lane_actor_id); the tile
-    address is the step's (tile_lane.step_environment)."""
+    """What a tile lane reaches the tile derivatives bucket with: the pairs the vendor gives it there (nothing of any other
+    lane) with the commands that renew them (`refresh`: {tile role: command}), and the actor it records (contract
+    collect.tile_lane_actor_id); the tile address is the step's (tile_lane.step_environment)."""
     held = credentials.get("tile_derivatives")
     if not held:
         if "tiles" in lane:
@@ -1193,13 +1181,10 @@ def tile_environment(lane, credentials, refresh):
            env_name("R2_TILE_DERIVATIVES_ENDPOINT"): endpoint(credentials),
            env_name("R2_TILE_DERIVATIVES_BUCKET"): held["bucket"],
            env_name("R2_TILE_DERIVATIVES_REGION"): "auto",
-           env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT}
-    if "tiles" in lane:
-        env[f"{lane['env_prefix']}_OPERATOR_STAFF_ID"] = contract()["collect"]["tile_lane_actor_id"]
+           env_name("R2_TILE_DERIVATIVES_PREFIX"): TILE_RELEASE_ROOT,
+           f"{lane['env_prefix']}_OPERATOR_STAFF_ID": contract()["collect"]["tile_lane_actor_id"]}
     for role, pair_name in TILE_ROLES.items():
-        if (pair := held[pair_name]) is None:
-            continue
-        name = f"FOUNDATION_PLATFORM_TILE_DERIVATIVES_{pair_name.upper()}"
+        pair, name = held[pair_name], f"FOUNDATION_PLATFORM_TILE_DERIVATIVES_{pair_name.upper()}"
         env.update({f"{name}_ACCESS_KEY_ID": pair["access_key_id"], f"{name}_SECRET_ACCESS_KEY": pair["secret_access_key"],
                     f"{name}_SESSION_TOKEN": pair["session_token"], f"{name}_CREDENTIAL_PROCESS": refresh[role]})
     return env

@@ -359,32 +359,6 @@
       }
     },
     {
-      "id": "served_parcel_current_name",
-      "name": "A served parcel shows the name of its 동",
-      "type": "custom",
-      "engine": "foundation",
-      "dimension": "completeness",
-      "severity": "warning",
-      "description": "Per 시도 a parcel profile build loads, the served parcels whose PNU (the one code their place stands under now in the place registry) has a 법정동 code the newest silver.legal_dong_code does not hold: their documents carry no legal_dong, and the screen shows a raw code. Counted over every served parcel of the 시도, not only the keys a partial run rebuilds; reported with how many show another 동 than the one their place was born under (relabelled).",
-      "businessImpact": "The Dagster asset check fails (WARN, not blocking: the documents serve as built) and is the lane's incident, so a number of no known 동 is said where the profile is built, not found by a person whose screen showed a raw code.",
-      "implementation": {
-        "evaluatedBy": [
-          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/dataset_stage.rs"
-        ],
-        "tables": [
-          "gold.parcel_profile"
-        ],
-        "thresholds": {
-          "unnamed_parcels": {
-            "measure": "served parcels of one 시도 whose latest official PNU names no existing 법정동 code",
-            "mustBeLessOrEqualTo": 0,
-            "unit": "parcels",
-            "reason": "A served parcel has a current name once its place's latest official form is read through the bridge: measured 2026-12-11 (read-only, lake-table-history) on the served edition 202606, 6,483,504 served parcels had none (46: 5,925,255, 29: 387,255, 28: 148,273, 27: 22,719, 41 and 44: 1 each), each of 29, 46, 28 and 27 under a superseded code whose place holds an open line in the bridge. Any one left is a code change the bridge does not carry or a place a split retired under an abolished code, and both are worth a look."
-          }
-        }
-      }
-    },
-    {
       "id": "search_parcel_point",
       "name": "A searched parcel has its point",
       "type": "custom",

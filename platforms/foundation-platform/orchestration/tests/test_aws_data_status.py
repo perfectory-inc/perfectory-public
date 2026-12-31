@@ -23,7 +23,7 @@ CATALOG = [{"bronze": {"source_slug": slug}, "display_name_ko": slug, "expected_
 
 
 def facts(**changed):
-    return {"failed": {}, "check_failed": {}, "named": {}, "stale": {}, "behind": {}, "unread": set(), "silent": set(), "held": {},
+    return {"failed": {}, "check_failed": {}, "named": {}, "stale": {}, "behind": {}, "unread": set(), "silent": set(),
             "unowned": set(), "delivered": {}, **changed}
 
 
@@ -101,10 +101,10 @@ class WhatEachSourceSays(unittest.TestCase):
         self.assertEqual({title: names for title, names in named.items() if len(names) > 1}, {})
         self.assertEqual([title for title in named if re.search("[A-Za-z_]{2}|원장|스냅숏|서빙|판을 쌓는|묶음", title)], [])
 
-    def test_a_lane_a_rollback_holds_is_paused_with_its_reason_and_not_late(self):
-        states, answer = self.judged(held={"z_bake": "까닭"}, behind={"z_bake": BEFORE})
-        self.assertEqual([(step["lane"], step["state"], step["why"]) for step in answer["steps"]], [("z_bake", "paused", "까닭")])
-        self.assertEqual(states["x__port"], "ok")
+    def test_a_source_names_the_sections_of_the_land_document_it_reaches(self):
+        screens = data_status.screens()
+        self.assertIn("필지 법원경매", screens["courtauctiongokr__case_detail"])
+        self.assertIn("필지 공매", screens["datagokr__onbid_announcement"])
 
     def test_the_contract_s_every_source_and_lane_judges(self):
         platform = collect_lane.contract()

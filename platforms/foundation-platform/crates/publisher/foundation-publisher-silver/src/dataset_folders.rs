@@ -20,11 +20,9 @@ use crate::{
 /// The words a person's name is told by, and the columns a source may write one in.
 const PERSON_NAME_WORDS: &str = include_str!("../../../../config/person-name-words.contract.json");
 
-/// A folder's stage, by how its `dataset.yaml` cuts the table.
+/// A folder's stage, by what its `dataset.yaml` makes of its rows.
 #[derive(Debug)]
 pub enum Dataset {
-    /// `split: sido`.
-    Sido(DatasetStage),
     /// `split: whole`.
     Whole(WholeDataset),
     /// `split: object`.
@@ -37,21 +35,20 @@ impl Dataset {
     /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
     ///
     /// # Errors
-    /// The stage of its cut refuses it, or it reads a column that may name a person and nothing empties it there.
+    /// Its stage refuses it, or it reads a column that may name a person and nothing empties it there.
     pub(crate) fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
         let read = Definition::read(definition)?;
         let named = read.name_columns(PERSON_NAME_WORDS)?;
         ensure!(
             named.is_empty()
-                || (read.split == Split::Sido && read.functions.contains_key(NAMES_A_PERSON)),
-            "{named:?} may name a person: a folder split by 시도, with the function {NAMES_A_PERSON}, is given them \
-             empty there, and no other reads them"
+                || (read.split.is_none() && read.functions.contains_key(NAMES_A_PERSON)),
+            "{named:?} may name a person: a section with the function {NAMES_A_PERSON} is given them empty there, and \
+             no other folder reads them"
         );
         Ok(match read.split {
-            _ if read.value.is_some() => Self::Section(DatasetStage::of(definition, files)?),
-            Split::Sido => Self::Sido(DatasetStage::of(definition, files)?),
-            Split::Whole => Self::Whole(WholeDataset::of(definition, files)?),
-            Split::Object => Self::Object(ObjectDataset::of(definition, files)?),
+            None => Self::Section(DatasetStage::of(definition, files)?),
+            Some(Split::Whole) => Self::Whole(WholeDataset::of(definition, files)?),
+            Some(Split::Object) => Self::Object(ObjectDataset::of(definition, files)?),
         })
     }
 
@@ -59,7 +56,7 @@ impl Dataset {
     #[must_use]
     pub fn inputs(&self) -> Vec<&'static str> {
         match self {
-            Self::Sido(stage) | Self::Section(stage) => stage.inputs(),
+            Self::Section(stage) => stage.inputs(),
             Self::Whole(stage) => stage.inputs(),
             Self::Object(_) => Vec::new(),
         }
@@ -69,7 +66,7 @@ impl Dataset {
     #[must_use]
     pub fn result_checks(&self) -> Vec<ResultCheck> {
         match self {
-            Self::Sido(stage) | Self::Section(stage) => stage.result_checks(),
+            Self::Section(stage) => stage.result_checks(),
             Self::Whole(stage) => stage.result_checks(),
             Self::Object(_) => Vec::new(),
         }
@@ -121,17 +118,6 @@ pub fn dataset(path: &str) -> anyhow::Result<&'static Dataset> {
     Ok(folder.read.get_or_init(|| read))
 }
 
-/// The stage of the dataset folder `path`, which cuts its table by 시도.
-///
-/// # Errors
-/// As [`dataset`], or the folder builds its table whole.
-pub fn stage(path: &str) -> anyhow::Result<&'static DatasetStage> {
-    match dataset(path)? {
-        Dataset::Sido(stage) => Ok(stage),
-        _ => bail!("datasets/{path} is not cut by 시도"),
-    }
-}
-
 /// The sections of the document `document`, each by its name: the last part of its folder's path.
 ///
 /// # Errors
@@ -148,22 +134,6 @@ pub fn sections(document: &str) -> anyhow::Result<Vec<(&'static str, &'static Da
             _ => bail!("datasets/{path} is not a section"),
         })
         .collect()
-}
-
-/// The tables that follow a list their source shows whole ([`ObjectDataset::follows_a_list`]).
-///
-/// # Errors
-/// As [`dataset`].
-pub fn listed_tables() -> anyhow::Result<Vec<&'static str>> {
-    let mut tables = Vec::new();
-    for folder in &FOLDERS {
-        if let Dataset::Object(object) = dataset(folder.path)? {
-            if object.follows_a_list() {
-                tables.push(object.contract().table_name.as_str());
-            }
-        }
-    }
-    Ok(tables)
 }
 
 /// The dataset folder `path`, whose rows are read from Bronze objects.

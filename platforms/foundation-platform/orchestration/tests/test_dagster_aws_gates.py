@@ -262,7 +262,6 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         step = {module.READY, module.LOADED, module.COLLECTED, module.UNFETCHED, module.WITHIN_TIME_LIMIT,
                 module.NOT_STOPPED, module.WITHIN_BUDGET}
         findings = module.findings
-        bake = command_source(findings.COMMAND).read_text(encoding="utf-8")
         versions = command_source(findings.VERSIONS_COMMAND).read_text(encoding="utf-8")
         profiles = (PUBLISHER / "industrial_complex_gold_profile_export.rs").read_text(encoding="utf-8")
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
@@ -290,12 +289,6 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     sources = acceptance_gates.gate(spec.name)["implementation"]["evaluatedBy"]
                     if any(reports(REPOSITORY / source, spec.name) for source in sources):
                         continue
-                elif spec.name == findings.SERVED_CURRENT and lane["command"] == findings.COMMAND \
-                        and "pipes::Findings" in bake:
-                    continue
-                elif spec.name == findings.HEADS_WARM and lane["command"] == findings.COMMAND \
-                        and "heads_unwarmed" in bake:
-                    continue
                 elif spec.name == findings.LOAD_CLEAN and lane["command"] in findings.LOAD_COMMANDS \
                         and '"to_see": found' in passes:
                     continue
@@ -314,13 +307,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                 elif spec.name == findings.LOAD_CLEAN and collect_lane.cut_into_sido(job_id, lane) \
                         and '"held": held' in builds:
                     continue
-                elif spec.name == findings.FIRST_SIDO_HELD and lane["command"] == findings.COMMAND \
-                        and "findings.first_sido = Some(" in bake:
-                    continue
-                elif spec.name == findings.SERVED_MATCHES_GOLD and lane["command"] == findings.COMMAND \
-                        and "findings.served_vs_gold = Some(" in bake:
-                    continue
-                elif spec.name == findings.SERVED_MATCHES_GOLD and lane["command"] == findings.PROFILE_COMMAND \
+                elif spec.name == findings.SERVED_MATCHES_GOLD and lane["command"] in findings.VERIFYING_COMMANDS \
                         and '"served_vs_gold": verified' in profiles:
                     continue
                 elif spec.name == findings.BASE_PINS_HELD and lane["command"] == findings.VERSIONS_COMMAND \
@@ -334,7 +321,7 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                     continue
                 unreported.add((job_id, spec.name))
         self.assertIn("legal_dong_pairing_land_polygons", declared)
-        self.assertIn(findings.SERVED_CURRENT, declared)
+        self.assertIn(findings.SERVED_MATCHES_GOLD, declared)
         self.assertIn(findings.BASE_PINS_HELD, declared)
         self.assertIn("newest_edition_served", declared)
         self.assertEqual(unreported, set())

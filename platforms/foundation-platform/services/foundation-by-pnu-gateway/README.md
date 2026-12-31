@@ -140,76 +140,10 @@ corepack pnpm@12.21.0 run build:check
    Custom Domain 으로 붙인다. Worker가 origin이 되는 Custom Domain이며 R2 bucket custom domain과 다르다.
    Cache API가 `workers.dev`에서 보장되지 않으므로 생성 구성은 `workers_dev: false`로 그
    경로를 닫는다.
-7. 배포 전에 `show-building-by-pnu-serving-state`로 묶음 세대가 실제로 구워져 있고 manifest 가 그
-   세대를 가리키는지 확인한다 — manifest 가 없으면 Worker는 설계대로 503만 낸다.
+7. manifest 가 가리키는 묶음 세대가 bucket 에 있어야 한다. manifest 가 없으면 Worker는 설계대로 503만 낸다.
 
 배포와 Dashboard 변경은 이 코드 작업의 범위 밖이다. 연결이 끝난 뒤의 코드 배포는 main 의 릴리스 빌드가
 끝나면 `cloudflare-apply` 워크플로가 레인마다 미리보기 → 운영 순서로 한다.
-
-## 되돌리기
-
-`rollback-<레인>-by-pnu-section-packs`(발행자 `foundation-outbox-publisher` 의 명령)는 잘못 발행된 묶음을
-되돌릴 때 **사람이** 쓰는 사고 대응 명령이다. 일정과 레인은 이것을 부르지 않는다. manifest 만 바꾸고 묶음은
-건드리지 않으며, 바꾸기 전 manifest 는 이력에 남는다. 모든 레인에 있다(`rollback-parcel-by-pnu-section-packs` 등).
-
-환경 변수의 앞자리 `P` 는 레인마다 다르다: 필지는 `FOUNDATION_PLATFORM_PARCEL_BY_PNU_SERVING`, 건물은
-`FOUNDATION_PLATFORM_BUILDING_BY_PNU_SERVING`.
-
-| 변수 | 값 |
-| --- | --- |
-| `P_CONFIRM_PUBLISH` | `true`. 없으면 거절한다 |
-| `P_OUTPUT_STORAGE_DRIVER` | `s3`. 비우면 `local` 이고, 그때는 `P_OUTPUT_ROOT` 폴더가 저장소다 |
-| `P_ROLLBACK_TO_PREVIOUS_PACK_STATE` | `true`: 이력에서 바로 앞 묶음 상태를 찾는다 |
-| `P_ROLLBACK_TO_MANIFEST_KEY` | 위 대신, 돌아갈 이력 키를 직접 적는다 |
-| `P_ROLLBACK_RELEASE` | 위 둘 대신 `true`: 되돌린 레인의 고정을 푼다. 셋 중 하나만 준다 |
-| `P_ROLLBACK_REASON` | 까닭. 고정 표시에 그대로 남는다. 없으면 거절한다 |
-| `P_ROLLBACK_DRY_RUN` | `true`: 검사하고 무엇이 바뀔지만 출력한다 |
-
-AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 레인마다 `<레인 id>_rollback` 작업이 있고
-(`orchestration/foundation_dagster/by_pnu_rollback.py`), 센서와 일정은 이 작업을 부를 수 없다. 그 레인의 역할과 자리(pool)로
-돌아서, 같은 레인의 굽기가 도는 동안에는 기다린다.
-
-1. 무엇이 바뀔지만 본다: `{"lane": "by_pnu_parcel_bake", "job": "rollback", "to": "previous", "reason": "…"}`.
-   실행 로그의 `"rollback":` 줄에 지금 서빙하는 상태(`served`), 돌아갈 상태(`back`)와 그 이력 키(`rollback_to`)가 있다.
-2. 되돌린다: 같은 인자에 `"to"` 를 그 이력 키로, `"dry_run": false` 를 더한다. `previous` 로는 쓰지 않는다. 그 사이
-   다른 발행이 manifest 를 바꿨으면 쓰지 않고 거절한다.
-3. 1 을 다시 돌려 `served` 가 바뀌었는지 본다.
-4. 잘못을 고친 뒤 푼다: `{"lane": "by_pnu_parcel_bake", "job": "rollback", "to": "release", "dry_run": false, "reason": "…"}`.
-   15분 안에 다음 굽기가 스스로 돈다. 그 사이 Gold 가 되돌아간 스냅숏을 지웠으면 바뀐 것을 셀 수 없어 굽기가
-   `no_comparison_snapshot` 으로 멈추고, 그때는 까닭을 단 전체 굽기를 사람이 띄운다.
-
-**되돌린 레인은 고정된다.** 되돌린 manifest 에 `hold`(까닭 `reason`, 시각 `since`)가 함께 쓰이고, 푸는 명령만 그것을 뗀다.
-굽기는 까닭을 말하며 멈춤(`held`)으로 끝나고, 풀 때까지 스스로 다시 돌지 않는다(되돌린 직후 한 번, 그 뒤 입력이 바뀐 때마다
-한 번 돌아 멈춤만 적는다). 푼 뒤의 굽기는 Gold 를 manifest 와 견주므로 그 사이 바뀐 것이 빠지지 않는다. 굽는 도중에
-되돌렸으면 늦게 쓰는 쪽이 진다(manifest 는 읽은 판 위에만 쓰인다). 하루가 지나면 "입력보다 늦음" 경보가 되돌리기로
-고정됐다고 한 번 알린다. 센서를 손으로 멈추지 않는다.
-
-되돌린 뒤 엣지는 manifest 사본이 사는 60초 안에 새 상태로 넘어간다. 답의 엣지 사본은 세대와 패치 번호 모두로 이름이 달라 옛 답과
-섞이지 않고, 새 굽기는 묶음이 있는 가장 높은 번호 다음을 쓰므로 물린 번호를 다시 쓰지 않는다. 이미 받은 브라우저는
-`max-age`(1시간)까지 옛 답을 쓸 수 있다.
-
-되돌리는 것은 지금 나가 있는 판의 목록 하나다. 판을 바꾼 것이 잘못이면 레인을 하나씩 되돌리지 않고 판을 앞 판으로 되돌린다:
-문서만 앞 판으로 가면 검색과 지도의 번호와 어긋난다. 판 파일도 필지 레인의 같은 작업이 쓴다.
-
-1. 앞 판의 이름을 본다: `{"lane": "by_pnu_parcel_bake", "job": "rollback", "to": "previous_edition", "reason": "…"}`.
-   실행 로그의 `it would be:` 줄에 바뀔 판 파일이 그대로 있고, 그 `edition` 이 앞 판의 이름이다.
-2. 되돌린다: 같은 인자에 `"to"` 를 그 이름으로, `"dry_run": false` 를 더한다. 자료 API 가 앞 판을 여는 동안(길면 25분)
-   기다렸다가 문서·검색·지도가 함께 돌아간다. 하나라도 준비되지 않으면 아무것도 바뀌지 않는다. 레인은 그 뒤 멈춤(`held`)으로
-   끝나고, 하루가 지나면 같은 경보가 한 번 알린다. 그동안의 굽기는 물린 판에만 쌓이므로 보이는 문서는 멈춰 있다.
-3. 잘못을 고친 뒤 푼다: `"to": "release_edition", "dry_run": false`. 레인이 15분 안에 물린 판을 처음부터 다시 견주고, 맞으면
-   스스로 그 판으로 바꾼다. 풀지 않아도 장소 등록부의 다음 판은 스스로 나간다.
-
-판 파일이 아직 없으면 모든 목록은 늘 있던 자리에 있다. 첫 파일은 `"to": "first_edition"` 으로 같은 두 걸음에 한 번 쓴다. 두 걸음
-모두 판을 바꿀 때 물을 곳(문서 목록, 자료 API 의 파일과 작업, 지도의 타일)에 이 레인이 닿는지 먼저 보고 로그에 적는다. 하나라도
-닿지 않으면 쓰지 않는다.
-
-팩 형식이나 문서 판이 바뀌는 자리를 넘어 되돌릴 때는 운영 Worker 에게 그것을 읽는지 먼저 묻는다(능력 답의
-`pack_format_versions`·`document_schema_versions`). `previous` 는 Worker 가 읽는 상태를 고르고, 하나도 없으면 까닭을 말하며
-거절한다: 그때는 그것을 읽는 Worker 를 먼저 올린다. 되돌리기는 물린 상태를 `before-change.json` 에 남기지 않는다: 고정된
-동안 새 형식의 Worker 를 올리면 물린 문서가 다시 나가는 대신 배포 확인이 실패하고 앞 버전으로 돌아간다. `served` 와 `back` 의 `pack_format` 이 두 형식을 보여 준다.
-
-갈아 끼운 세대가 정리 기간을 넘겨 지워졌으면 거절한다: 그때는 Gold 에서 다시 굽는다. R2 에 쓸 자격과 카탈로그
-접속(스냅숏 고정)이 있는 곳에서 돌려야 한다. AWS 에서는 그 자격을 굽기 레인의 역할만 발급받는다.
 
 ## 어느 파일을 내주는가
 
@@ -222,26 +156,9 @@ AWS 에서는 운영 확인의 `launch-run` 이 이 명령의 문이다. 굽기 
 1. 신고를 받은 사람은 그 파일의 주소(`https://api.perfectory.io/media/display/sha256/<해시>.pdf`)를 main 에 올릴 수 있는 개발자에게 준다. 커밋 글과 이슈에는 주소를 적지 않는다.
 2. 개발자는 `printf %s <해시> | sha256sum | cut -c1-12` 의 값을 `src/originals.json` 의 `files` 에 정렬한 자리에 한 줄 더해 main 에 올린다.
 3. `cloudflare-apply` 가 초록이 되면(앞문의 사본도 이때 비운다) `curl -s -o /dev/null -w "%{http_code}" <주소>` 가 `404` 인지 본다. `200` 이면 아직 내려가지 않은 것이다.
-4. 문서에는 그 파일의 이름이 다음에 지을 때 빠진다. 목록이 바뀌면 `gold_court_auction_versions_build`·`gold_public_auction_versions_build`·`industrial_complex_edge_export` 의 코드 판이 바뀌므로, 셋을 승인된 실행으로 다시 돌리고 경매·공매는 이어서 굽는다. 그 전까지는 문서의 링크가 `404` 로 열린다.
+4. 산업단지 문서에는 그 파일의 이름이 다음에 지을 때 빠진다. 목록이 바뀌면 `industrial_complex_edge_export` 의 코드 판이 바뀌므로 승인된 실행으로 다시 돌린다. 그 전까지는, 그리고 여기서 내주는 경매·공매 문서에서는 늘, 링크가 `404` 로 열린다.
 
-## Gold와 웹 계약 검증
-
-Gold 는 AWS 판 표 `gold.building_profile`(`gold_building_profile_versions_build`)이다.
-다섯 Silver 원천의 판을 고정하고 자연키를 검증해 장소마다 건물·층·호를 묶는다.
-
-Foundation 디렉터리에서 기존 Python CI 스위트로 순수 계약을 검증한다. `cargo xtask verify
-foundation`의 `scripts/lakehouse/tests` 디렉터리 커버리지는 필지와 건물 검사를 함께
-발견한다. 별도의 Java·PySpark CI 환경은 추가하지 않는다.
-
-```bash
-python3 -m unittest discover -s scripts/lakehouse/tests -p 'test_building_panel*.py'
-```
-
-실제 Spark 컨테이너 검증은 개발 산출물로 실행하고 측정 결과를 PR에 기록한다. 합성
-Silver 입력으로 셔플 순서·내용 지문·중복 거부·미연결 호를 검사한 결과가
-`scripts/lakehouse/tests/fixtures/building_panel_gold_row.json`이다. Rust 문서 조립 검사도 같은 Gold 행을
-읽어 Catalog UUID 함수와 공개 DTO 일치를 검증한다. 운영 데이터의 읽기·굽기와 이
-합성 식별자 검증은 구분해 보고한다.
+## 웹이 읽는 법
 
 웹의 `NEXT_PUBLIC_BUILDING_EDGE_BASE_URL` 기본값은 계약의 공개 호스트이며,
 `building-edge.ts`가 문서 버전과 요청 PNU를 검사한다. 건물 패널은 같은 문서의 호를

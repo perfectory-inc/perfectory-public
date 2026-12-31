@@ -1,4 +1,7 @@
+use serde_json::json;
+
 use super::*;
+use crate::duckdb_parquet_stage::contract_table;
 
 fn found_and_allowed(rule: &CurrentRule, rows: &str) -> anyhow::Result<(i64, i64)> {
     let connection = Connection::open_in_memory()?;
@@ -47,6 +50,78 @@ fn each_group_holds_one_newest_edition() -> anyhow::Result<()> {
     assert_eq!(found_and_allowed(&rule, one_each)?, (2, 2));
     let tied = "('c', '1', '1', '2099-01-02'), ('c', '1', '1', '2099-01-03')";
     assert_eq!(found_and_allowed(&rule, tied)?, (2, 1));
+    Ok(())
+}
+
+/// The contract's SQL of the newest edition picks the rows its row twin does, and a filter restricts them only after the
+/// choice: a table without such a row in its newest edition gives none, never an older one's.
+#[test]
+fn the_newest_edition_sql_picks_the_rows_the_row_rule_picks() -> anyhow::Result<()> {
+    let factories = contract("silver.registered_factory")?;
+    // An older day loaded later is no newer edition.
+    let rows = [
+        ("가", "20991231", "2099-12-31T00:00:00Z"),
+        ("나", "20991231", "2099-12-31T00:00:00Z"),
+        ("다", "20990630", "2100-01-01T00:00:00Z"),
+    ];
+    let listed = rows
+        .map(|(name, edition, at)| format!("('{name}', '{edition}', TIMESTAMPTZ '{at}')"))
+        .join(", ");
+    let connection = Connection::open_in_memory()?;
+    contract_table(
+        &connection,
+        factories,
+        "factories",
+        &format!(
+            "SELECT * FROM (VALUES {listed}) v(company_name, source_snapshot_id, ingested_at_utc)"
+        ),
+    )?;
+    let held = rows
+        .iter()
+        .map(|(name, edition, at)| {
+            json!({"company_name": name, "source_snapshot_id": edition, "ingested_at_utc": at})
+        })
+        .filter_map(|row| row.as_object().cloned())
+        .collect::<Vec<_>>();
+    let picked = factories.newest_edition_rows(&held)?;
+    let picked = picked.iter().map(|row| row["company_name"].clone());
+    for (filter, names) in [("TRUE", picked.collect()), ("company_name = '다'", vec![])] {
+        let sql = factories
+            .newest_edition_sql("factories", &["company_name"], filter)
+            .context("read by its newest edition")?;
+        let read = connection
+            .prepare(&format!("SELECT company_name FROM ({sql}) ORDER BY 1"))?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        assert_eq!(json!(read), json!(names), "{filter}");
+    }
+    Ok(())
+}
+
+/// A table that keeps its editions by group reads each group's own newest, one loaded twice once.
+#[test]
+fn each_group_reads_its_own_newest_edition() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    let schedule = contract("silver.court_auction_item_schedule")?;
+    contract_table(
+        &connection,
+        schedule,
+        "schedule",
+        "SELECT 'c' AS court_office_code, '1' AS property_seq, * FROM (VALUES \
+           ('1', '2099-01-01', TIMESTAMPTZ '2099-01-01T00:00:00Z'), ('1', '2099-01-02', TIMESTAMPTZ '2099-01-02T00:00:00Z'), \
+           ('2', '2099-01-01', TIMESTAMPTZ '2099-01-01T00:00:00Z'), ('2', '2099-01-01', TIMESTAMPTZ '2099-01-03T00:00:00Z')) \
+           v(case_no, source_snapshot_id, ingested_at_utc)",
+    )?;
+    let sql = schedule
+        .newest_edition_sql("schedule", &["case_no", "source_snapshot_id"], "TRUE")
+        .context("read by its newest edition")?;
+    let read = connection
+        .prepare(&format!(
+            "SELECT case_no || ' ' || source_snapshot_id FROM ({sql}) ORDER BY 1"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    assert_eq!(read, ["1 2099-01-02", "2 2099-01-01"]);
     Ok(())
 }
 

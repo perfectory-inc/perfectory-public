@@ -115,7 +115,7 @@ pub fn write(
         source,
         dir,
         dir_text: sql_dir(dir)?,
-        born_in: born_in_sql()?,
+        born_in: born_in_sql(),
     };
     run.read(regions, said)?;
     run.follow_merged()?;

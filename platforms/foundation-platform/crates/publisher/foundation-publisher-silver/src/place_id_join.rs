@@ -7,7 +7,9 @@
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
-use lakehouse_domain::{industrial_complex_lakehouse_contracts, PLACE_ID_BRIDGE_UNKNOWN_START};
+use lakehouse_domain::{
+    industrial_complex_lakehouse_contracts, PLACE_ID_BRIDGE_UNKNOWN_START, PLACE_UNIT_DIGITS,
+};
 
 use crate::input_source::{is_plain, Source};
 
@@ -75,16 +77,11 @@ pub fn regions_held(connection: &Connection, table: &str) -> anyhow::Result<Vec<
 
 /// The 동 a place was born in, over its lines of the bridge: the first digits of its earliest dated code, the lower of two
 /// of the same day.
-///
-/// # Errors
-/// Returns an error when the pack policy cannot be read.
-pub(crate) fn born_in_sql() -> anyhow::Result<String> {
-    let digits = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-        .unit_prefix_length;
-    Ok(format!(
+pub(crate) fn born_in_sql() -> String {
+    format!(
         "substr(arg_min(code, {{'from': coalesce(valid_from, ''), 'code': code}}) \
-         FILTER (WHERE valid_from <> '{PLACE_ID_BRIDGE_UNKNOWN_START}'), 1, {digits})"
-    ))
+         FILTER (WHERE valid_from <> '{PLACE_ID_BRIDGE_UNKNOWN_START}'), 1, {PLACE_UNIT_DIGITS})"
+    )
 }
 
 /// `pnu, place_id, place_unit` of each parcel code of the bridge at `source` among the codes `within`.
@@ -123,7 +120,7 @@ pub fn place_ids_sql(
             "place_id IN (SELECT place_id FROM own)"
         )?,
         newest = newest_line_sql("code"),
-        born_in = born_in_sql()?,
+        born_in = born_in_sql(),
     ))
 }
 
@@ -183,10 +180,7 @@ mod place_unit_tests {
                 Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let unit_length =
-            foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-                .unit_prefix_length;
-        let born = |code: &str| Some(code[..unit_length].to_owned());
+        let born = |code: &str| Some(code[..PLACE_UNIT_DIGITS].to_owned());
         assert_eq!(
             units,
             [

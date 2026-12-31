@@ -3112,7 +3112,6 @@ dependencies = [
  "foundation-listing-api",
  "foundation-normalization-domain",
  "foundation-outbox",
- "foundation-publisher-by-pnu",
  "foundation-publisher-core",
  "foundation-publisher-silver",
  "foundation-publisher-tiles",
@@ -3156,33 +3155,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "foundation-publisher-by-pnu"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "catalog-domain",
- "chrono",
- "flate2",
- "foundation-contracts",
- "foundation-outbox",
- "foundation-publisher-core",
- "foundation-shared-kernel",
- "foundation-workspace-hack",
- "futures-util",
- "lakehouse-domain",
- "lakehouse-infrastructure",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tracing",
- "utoipa",
- "uuid",
- "wiremock",
-]
-
-[[package]]
 name = "foundation-publisher-core"
 version = "0.1.0"
 dependencies = [
@@ -3207,7 +3179,6 @@ dependencies = [
  "iceberg",
  "iceberg-catalog-rest",
  "iceberg-storage-opendal",
- "jsonschema",
  "lakehouse-domain",
  "lakehouse-infrastructure",
  "parquet 60.2.0",

@@ -62,16 +62,10 @@ def refresh_units():
 
 
 def sido_commits():
-    """Each kind build's job and whether it commits a 시도 at a time (a dataset folder split by 시도, or `per_sido_commits: true`:
-    the head records each 시도's state and the next run builds the rest); a whole-table kind or a
-    `false` or `FolderAtOnce` is the one commit of the whole table."""
-    kinds = {}
-    for block in KIND.findall(KINDS.read_text(encoding="utf-8")):
-        folder = re.search(r'\bPartitioning::Folder\(\s*"([^"]+)"', block)
-        by_sido = (re.search(r"^split: sido$", (PLATFORM / "datasets" / folder.group(1) / "dataset.yaml").read_text(
-            encoding="utf-8"), re.M) if folder else re.search(r"\bper_sido_commits: true\b", block))
-        kinds[re.search(r'\bjob: "([^"]+)"', block).group(1)] = by_sido is not None
-    return kinds
+    """Each kind build's job and whether it commits a 시도 at a time (the head records each 시도's state and the next run
+    builds the rest); a whole-table kind is the one commit of the whole table."""
+    return {re.search(r'\bjob: "([^"]+)"', block).group(1): "Partitioning::Sido(" in block
+            for block in KIND.findall(KINDS.read_text(encoding="utf-8"))}
 
 
 def resumes(lane, job, graph, units, kinds):
@@ -82,10 +76,6 @@ def resumes(lane, job, graph, units, kinds):
         if tables and all(units.get(table) for table in tables):
             return ", ".join(f"{table} by {units[table]}" for table in sorted(tables))
         return None
-    if command == "run-by-pnu-bake":
-        # Its progress, shard plan and shard summaries are its state folder (by_pnu_bake_lane.rs), which collect_lane
-        # saves after an interrupted step too: a lane whose state is elsewhere (`state`) keeps none of it.
-        return None if "state" in lane else "its state folder"
     if command == "run-gold-versions":
         # A build no kind of the shared driver makes (its own command) is shown to resume by nothing.
         return "its 시도 commits" if kinds.get(lane["environment"].get("BUILD")) else None
@@ -224,7 +214,6 @@ class RunCapacityTest(unittest.TestCase):
         lane, job = {"command": "run-silver-refresh"}, {"pipeline_graph_edges": ["e"]}
         self.assertIsNone(resumes(lane, job, graph, {"silver.t": None}, {}))
         self.assertIsNotNone(resumes(lane, job, graph, {"silver.t": "buckets"}, {}))
-        self.assertIsNone(resumes({"command": "run-by-pnu-bake", "state": "table"}, job, graph, {}, {}))
         self.assertIsNone(resumes({"command": "run-court-auction-silver"}, job, graph, {}, {}))
         built = {"command": "run-gold-versions", "environment": {"BUILD": "build-x"}}
         self.assertIsNone(resumes(built, job, graph, {}, {"build-x": False}))

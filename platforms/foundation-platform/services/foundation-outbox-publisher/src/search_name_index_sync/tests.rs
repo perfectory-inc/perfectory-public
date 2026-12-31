@@ -93,8 +93,6 @@ fn the_copys_place_of_a_code_is_the_one_rule_and_carries_no_split() -> anyhow::R
     let codes: i64 =
         connection.query_row("SELECT count(*) FROM place_of_code", [], |row| row.get(0))?;
     assert_eq!(codes, 7, "one row per code");
-    let unit_length = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-        .unit_prefix_length;
     let unit: String = connection.query_row(
         "SELECT place_unit FROM place_of_code WHERE pnu = '9999910101100020000'",
         [],
@@ -102,7 +100,7 @@ fn the_copys_place_of_a_code_is_the_one_rule_and_carries_no_split() -> anyhow::R
     )?;
     assert_eq!(
         unit,
-        "9999920101100020000"[..unit_length],
+        "9999920101100020000"[..lakehouse_domain::PLACE_UNIT_DIGITS],
         "a place's unit is its birth code's, read from another part"
     );
     Ok(())

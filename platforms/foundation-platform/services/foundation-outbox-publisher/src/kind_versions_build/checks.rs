@@ -16,9 +16,6 @@ const CHECK_SAMPLES: usize = 5;
 /// The check every 시도 reports with its numbers: the rows the build holds (one per key: the diff
 /// refuses a key held twice) and what they add, change and remove of the head's. Never blocking.
 pub(crate) const ROWS_AND_KEYS_CHECK: &str = "rows_and_keys";
-/// The check every lane's changed documents get: rendered by the lane's renderer and held to its
-/// schema-registry revision.
-pub(crate) const DOCUMENTS_CHECK: &str = "changed_documents_hold_their_schema";
 /// The check of a table whose rows are another's
 /// ([`KindVersionsStage::same_rows_as`](foundation_publisher_silver::kind_versions_stage::KindVersionsStage::same_rows_as)).
 pub(crate) const SAME_ROWS_CHECK: &str = "rows_are_the_other_table_s";
@@ -32,24 +29,18 @@ pub(crate) struct DeclaredCheck {
     pub blocking: bool,
 }
 
-/// Every check a run of `kind` can report: the counts, the documents check where a lane that bakes
-/// the table has its documents checked, and the build's result checks.
+/// Every check a run of `kind` can report: the counts, the comparison with the table its rows are the same as, and the
+/// build's result checks.
 ///
 /// # Errors
-/// Returns an error when the by-PNU lane contract cannot be read.
+/// The lane's dataset folder is refused.
 pub(crate) fn declared(kind: &KindBuild) -> anyhow::Result<Vec<DeclaredCheck>> {
     let mut found = vec![DeclaredCheck {
         name: ROWS_AND_KEYS_CHECK,
         blocking: false,
     }];
-    if DocumentRules::checked_lane(kind.table)?.is_ok() {
-        found.push(DeclaredCheck {
-            name: DOCUMENTS_CHECK,
-            blocking: true,
-        });
-    }
     if kind
-        .sido_stage()?
+        .sido_stage()
         .is_some_and(|stage| stage.same_rows_as().is_some())
     {
         found.push(DeclaredCheck {

@@ -18,7 +18,7 @@ use foundation_shared_kernel::pnu::sido_range;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{parsed, DatasetStage, Definition, Output, Split};
+use super::{parsed, DatasetStage, Definition};
 use crate::{
     duckdb_parquet_stage::{each_json_row, open_engine},
     kind_versions_parts::build_in_parts,
@@ -166,10 +166,8 @@ impl Section {
         let value = definition.value.as_ref().context("a section has a value")?;
         ensure!(
             definition.key.is_empty()
-                && definition.split == Split::Sido
                 && definition.removed_when.is_none()
-                && definition.parcel.is_none()
-                && definition.renumbering_reissues.is_empty(),
+                && definition.parcel.is_none(),
             "{title} is a section of a document: its key is the place, and no table holds it"
         );
         for name in &definition.other_sources {
@@ -263,13 +261,10 @@ impl Section {
 }
 
 impl DatasetStage {
-    /// What the folder says of its section; `None` of one that writes a table.
+    /// What the folder says of its section.
     #[must_use]
-    pub const fn section(&self) -> Option<&Section> {
-        match &self.output {
-            Output::Section(section) => Some(section),
-            Output::Table { .. } => None,
-        }
+    pub const fn section(&self) -> &Section {
+        &self.section
     }
 
     /// Builds the section of the places born in `sido`, as `load_region` left them, and writes its rows to the Parquet
@@ -281,8 +276,8 @@ impl DatasetStage {
     /// place of all the place had, its members' too.
     ///
     /// # Errors
-    /// Refuses, writing nothing, a folder that writes a table, a place or a member of it with two values, one the schema
-    /// refuses and what the folder's own checks do.
+    /// Refuses, writing nothing, a place or a member of it with two values, one the schema refuses and what the folder's
+    /// own checks do.
     pub fn section_rows(
         &self,
         connection: &Connection,
@@ -290,11 +285,8 @@ impl DatasetStage {
         whole: bool,
         file: &Path,
     ) -> anyhow::Result<SectionRows> {
-        let Output::Section(section) = &self.output else {
-            bail!("{} is a table, not a section", self.output.name());
-        };
+        let section = &self.section;
         let title = &section.title;
-        // The stamps are a table's: a document's files say what they were built from once, for every row.
         build_in_parts(self, connection, whole, "0", "0")?;
         let twice: i64 = connection.query_row(
             "SELECT count(*) - count(DISTINCT (place_id, member)) FROM built",

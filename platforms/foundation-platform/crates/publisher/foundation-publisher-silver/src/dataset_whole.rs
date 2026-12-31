@@ -55,7 +55,7 @@ impl WholeDataset {
     ///
     /// # Errors
     /// Refuses what [`crate::dataset_stage::DatasetStage::of`] does of a definition's names, a key other than the
-    /// table's own, and a field only a table cut by 시도 has: the SQL shapes its own tables in its `WITH`.
+    /// table's own, and a field only a section has: the SQL shapes its own tables in its `WITH`.
     pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
         let Definition {
             table,
@@ -68,20 +68,18 @@ impl WholeDataset {
             sql,
             removed_when,
             parcel,
-            renumbering_reissues,
             documents_of,
             ..
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
         ensure!(
-            split == Split::Whole
+            split == Some(Split::Whole)
                 && contracts.is_empty()
                 && functions.is_empty()
                 && steps.is_empty()
                 && removed_when.is_none()
                 && parcel.is_none()
-                && renumbering_reissues.is_empty()
                 && documents_of.is_empty(),
             "{table} is built whole: it names its reads and its sql"
         );

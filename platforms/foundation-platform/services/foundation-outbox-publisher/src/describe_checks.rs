@@ -70,11 +70,9 @@ mod tests {
             .collect()
     }
 
-    /// 2026-11-22: the 공매 shadow's documents were refused by the schema only in the takeover
-    /// verdict; the build's own checks reached no one. Every lane says its checks, on its table.
+    /// A check no one is told of refuses nothing: every lane says its checks, on its table.
     #[test]
-    fn every_lane_says_the_counts_its_documents_and_its_own_checks_on_its_versions_table(
-    ) -> anyhow::Result<()> {
+    fn every_lane_says_the_counts_and_its_own_checks_on_its_versions_table() -> anyhow::Result<()> {
         let jobs: Vec<&str> = KIND_BUILDS.iter().map(|kind| kind.job).collect();
         let found = asked(&jobs)?;
         for kind in KIND_BUILDS {
@@ -102,12 +100,6 @@ mod tests {
                 kind.job
             );
         }
-        let auction = names(&found["build-parcel-public-auction-versions"]);
-        assert!(auction.contains(&"changed_documents_hold_their_schema"));
-        assert!(auction.contains(&"every_input_place_is_built_and_no_other"));
-        // The served boundaries: no by-PNU lane bakes them, so their documents are not checked.
-        let boundaries = names(&found["build-parcel-boundary-served-versions"]);
-        assert!(!boundaries.contains(&"changed_documents_hold_their_schema"));
         Ok(())
     }
 
@@ -124,13 +116,13 @@ mod tests {
     /// the run.
     #[test]
     fn a_check_the_answer_does_not_hold_is_not_reported() -> anyhow::Result<()> {
-        let declared = kind_versions_build::declared(&kind_versions_build::FACTORIES_BUILD)?;
-        let record = json!({"table": "gold.parcel_factory", "check": "not_declared",
+        let declared = kind_versions_build::declared(&kind_versions_build::FACTORY_INDUSTRY_BUILD)?;
+        let record = json!({"table": "gold.factory_industry", "check": "not_declared",
                             "passed": true});
-        let refused = kind_versions_build::report("gold.parcel_factory", &declared, &record);
+        let refused = kind_versions_build::report("gold.factory_industry", &declared, &record);
         assert!(refused.is_err());
-        let counts = json!({"table": "gold.parcel_factory", "check": "rows_and_keys",
+        let counts = json!({"table": "gold.factory_industry", "check": "rows_and_keys",
                             "passed": true, "sido": "99", "rows": 1});
-        kind_versions_build::report("gold.parcel_factory", &declared, &counts)
+        kind_versions_build::report("gold.factory_industry", &declared, &counts)
     }
 }

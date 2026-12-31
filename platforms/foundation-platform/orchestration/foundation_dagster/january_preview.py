@@ -14,8 +14,7 @@ The plan is approved_rebuilds.py's: each approved load and each load below one r
 cut into 시도, taking turns in its pool), after every lane of the plan it reads has ended, so the hours are the plan's longest chain. A
 collector's code change starts nothing (its beat runs it with the new code the next day). A lane with no recent
 successful run is priced from the lanes like it (estimate) and marked 추정. The queue's limit on runs at
-once is not modelled: the hours are the least the plan takes. The switch of the serving edition, one more run of its
-lane at the end (approved_rebuilds.SWITCH), is not in the table.
+once is not modelled: the hours are the least the plan takes.
 
 After the plan comes the launch check (contract checks.acceptance, prod_check.acceptance_plan): each lane whose command
 verifies, run once for one 시도 when every build and bake has ended, side by side, each priced from its runs that
