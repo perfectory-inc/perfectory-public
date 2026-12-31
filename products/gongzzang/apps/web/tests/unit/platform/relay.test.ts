@@ -218,7 +218,14 @@ describe("a call that is refused", () => {
     signedInAs(null);
     const answer = await ask("GET", "/v1/me");
     expect(answer.headers.get("set-cookie")).toBe(web.signedOutCookie);
+    expect(answer.headers.get("clear-site-data")).toBe('"cache"');
     expect(await codeOf(answer)).toEqual([401, "session-required"]);
+  });
+
+  it("leaves what a browser that never signed in keeps", async () => {
+    const answer = await ask("GET", "/v1/me", { signedIn: false });
+    expect(answer.status).toBe(401);
+    expect(answer.headers.get("clear-site-data")).toBeNull();
   });
 
   it("counts reads, writes and the map's tiles a member at a time", async () => {
