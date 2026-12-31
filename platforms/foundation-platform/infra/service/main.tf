@@ -10,7 +10,7 @@ variable "name" {
 }
 
 variable "service" {
-  description = "Its service.json, whole: {port, door (the front it answers at): none is no door, size, scaling (the platform's autoscaling reads the rest of it), command: none is the image's own, database: none is a service that asks none, and *_reason}."
+  description = "Its service.json, whole: {port, door: the front it answers at, none is a service with no door, size, scaling (the platform's autoscaling reads the rest of it), command: none is the image's own, database: none is a service that asks none, and *_reason}."
   type        = any # an object type would drop a key it does not know without a word, and the plan would go on without it
 
   validation {
@@ -131,6 +131,7 @@ variable "platform" {
       security_group = string
       hostnames      = map(string)
       drain_seconds  = number
+      variables      = map(string)
       health_check   = object({ path = string, interval = number, timeout = number, healthy_threshold = number, unhealthy_threshold = number })
     })
   })
@@ -147,6 +148,7 @@ locals {
   starts_within = var.next ? 30 : 15
   environment = merge(
     var.environment,
+    var.door == null ? {} : var.platform.door.variables,
     { for called, url in var.calls : "${local.prefix}${upper(replace(called, "-", "_"))}_URL" => url },
     var.next ? tomap({ HOSTNAME = "127.0.0.1", PORT = tostring(var.service.port) }) : tomap({ "${local.prefix}LISTEN" = "0.0.0.0:${var.service.port}" }),
     { for database in var.database[*] : (var.next ? "DATABASE_URL" : "${local.prefix}DATABASE_URL") => database.url },

@@ -294,9 +294,11 @@ class IdentityOnAws(unittest.TestCase):
         self.assertEqual(body("local.internal_groups"), {name: f"${{aws_security_group.{name.removesuffix('_app')}.id}}" for name in ("data_api", "gongzzang_app", "listing_api", "member_api")}
                          | {"runs": "${aws_security_group.tasks.id}"})
         for api in ("data_api", "listing_api", "member_api"):
-            # Nothing else comes in.
-            self.assertFalse([address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
-                              and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"])
+            # Nothing else comes in but the public by the load balancer, where the service has a door: the module's one rule,
+            # which it counts none of without.
+            self.assertEqual([value["referenced_security_group_id"] for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
+                              and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"],
+                             ["${local.service_door.security_group}"] if api != "member_api" else [])
             service = body(f"aws_ecs_service.{api}")
             named = service.get("service_registries") or service["dynamic"]["service_registries"]  # the module's
             self.assertIn(f'aws_service_discovery_service.internal["{api}"].arn', json.dumps(named).replace('\\"', '"'))

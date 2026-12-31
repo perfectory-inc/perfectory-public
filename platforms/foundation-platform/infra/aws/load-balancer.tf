@@ -30,6 +30,19 @@ locals {
     # A server that hangs is found in 30 s and one that is only busy is not lost to a burst: one that dies is ECS's to take
     # out, at once. A new one is asked within 5 s of its start and gets requests after its first answer.
     health_check = { path = "/healthz", interval = 5, timeout = 4, healthy_threshold = 2, unhealthy_threshold = 6 }
+    # What service-shell asks of a request the front brings (front.rs), which the API edge's Worker asks today: whose
+    # browsers may read, where our own servers ask from (they ask for many visitors, and the load test runs there), and
+    # the partners' active keys by their SHA-256 (api-keys.tf).
+    variables = { FOUNDATION_PLATFORM_FRONT = jsonencode({
+      browser_origins = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).browser_origins.origins
+      our_addresses   = concat([local.contract.network.egress.address], [for subnet in data.aws_subnet.private : cidrhost(subnet.ipv6_cidr_block, 0)])
+      partners = {
+        header    = local.api_keys.header
+        id_header = local.api_keys.id_header
+        keys = { for id, key in local.api_keys.keys : nonsensitive(sha256(aws_api_gateway_api_key.keys[id].value)) =>
+        { id = id, gateway_key = aws_api_gateway_api_key.keys[id].id } if key.status == "active" }
+      }
+    }) }
   }
 }
 
