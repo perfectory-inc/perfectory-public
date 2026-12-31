@@ -22,6 +22,8 @@ apache-avro = { workspace = true }
 arrow-array = { workspace = true }
 arrow-schema = { workspace = true }
 async-trait = { workspace = true }
+aws-credential-types = { workspace = true }
+aws-sigv4 = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
 catalog-domain = { workspace = true }
@@ -39,6 +41,7 @@ lakehouse-domain = { workspace = true }
 lakehouse-infrastructure = { workspace = true }
 parquet = { workspace = true }
 regex = { workspace = true }
+reqsign-core = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

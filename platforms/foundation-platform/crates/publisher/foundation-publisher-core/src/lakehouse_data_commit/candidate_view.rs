@@ -12,7 +12,7 @@ use lakehouse_infrastructure::iceberg_rest_catalog::{
 
 use super::{
     over_inner::catalog_over_inner,
-    rebuild_view::{as_json, declared, landed_on_branch, table_name, with_branch_as_main},
+    rebuild_view::{as_json, declared, landed, table_name, with_branch_as_main},
 };
 
 /// A catalog that shows each table the run writes a candidate of (`IcebergRestCatalog::candidate_of`)
@@ -62,7 +62,7 @@ catalog_over_inner!(CandidateView {
             requirements: as_json(&commit.take_requirements())?,
             updates: as_json(&commit.take_updates())?,
         };
-        landed_on_branch(self.rest.commit_to_candidate(change).await)?;
+        landed(self.rest.commit_to_candidate(change).await)?;
         self.load_table(&ident).await
     }
 });

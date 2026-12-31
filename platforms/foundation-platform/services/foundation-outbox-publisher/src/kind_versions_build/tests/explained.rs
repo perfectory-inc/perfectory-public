@@ -81,8 +81,12 @@ impl TableMetadataSource for OneInput {
         })))
     }
 
-    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
-        Ok(reqwest::header::HeaderValue::from_static("Bearer fixture"))
+    async fn authorize(&self, request: &mut reqwest::Request) -> Result<(), LakehouseError> {
+        request.headers_mut().insert(
+            reqwest::header::AUTHORIZATION,
+            reqwest::header::HeaderValue::from_static("Bearer fixture"),
+        );
+        Ok(())
     }
 }
 

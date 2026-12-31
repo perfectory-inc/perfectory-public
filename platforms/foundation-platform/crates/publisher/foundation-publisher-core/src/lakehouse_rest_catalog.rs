@@ -13,13 +13,16 @@ use iceberg::{Catalog, CatalogBuilder};
 use iceberg_catalog_rest::{
     AuthManager, AuthSession, HttpClient, HttpRequest, OAuth2Manager, RestCatalogBuilder,
 };
-use iceberg_storage_opendal::OpenDalStorageFactory;
+
+use crate::lakehouse_role::{storage, RoleSession};
 
 /// The REST catalog `properties` name, in iceberg-rust's own keys (`uri`, `warehouse`, `token`, or
-/// `credential` with `oauth2-server-uri` and `scope`, and `s3.*` settings). With no `s3.*` key a
+/// `credential` with `oauth2-server-uri` and `scope`, or `rest.sigv4-enabled` with its signing name and
+/// Region, and `s3.*` settings). With no `s3.*` key a
 /// table's files are reached with the credential the catalog vends for that table on load; a key
 /// given here wins over the vended one (iceberg-catalog-rest 0.11 `load_table` lays these
-/// properties over the table's config), so a vending catalog is opened with none.
+/// properties over the table's config), so a vending catalog is opened with none. A signed catalog's
+/// files are opened by the role that signs.
 ///
 /// # Errors
 /// Returns the catalog's refusal of the configuration.
@@ -31,10 +34,11 @@ pub async fn open(properties: HashMap<String, String>) -> anyhow::Result<Arc<dyn
 ///
 /// The catalog authenticates with iceberg-catalog-rest's `OAuth2` manager, which takes the `token`,
 /// or the `credential` with its `oauth2-server-uri` and `scope`, from `properties` as the
-/// property-built one does.
+/// property-built one does; or, where `properties` ask for signed requests, with the task's role.
 ///
 /// # Errors
-/// As [`open`], and refuses a `credential` without its `oauth2-server-uri`.
+/// As [`open`], and refuses a `credential` without its `oauth2-server-uri` and a signature without its
+/// name or Region.
 pub async fn open_with_session(
     properties: HashMap<String, String>,
 ) -> anyhow::Result<(Arc<dyn Catalog>, CatalogSession)> {
@@ -42,16 +46,27 @@ pub async fn open_with_session(
         !properties.contains_key("credential") || properties.contains_key("oauth2-server-uri"),
         "a catalog credential needs its oauth2-server-uri"
     );
+    let signing = RoleSession::asked_by(&properties).await?;
+    opened(properties, signing).await
+}
+
+/// The catalog of `properties`, its requests signed by `signing` when there is one.
+pub(crate) async fn opened(
+    properties: HashMap<String, String>,
+    signing: Option<RoleSession>,
+) -> anyhow::Result<(Arc<dyn Catalog>, CatalogSession)> {
     let uri = properties.get("uri").cloned().unwrap_or_default();
     let client = asking_again(&uri)?;
-    let kept = Arc::new(OnceLock::new());
+    let signs = signing
+        .clone()
+        .map(|signing| Arc::new(signing) as Arc<dyn AuthSession>);
+    let kept = Arc::new(signs.map_or_else(OnceLock::new, OnceLock::from));
     let catalog = RestCatalogBuilder::default()
         .with_client(client)
-        .with_storage_factory(Arc::new(OpenDalStorageFactory::S3 {
-            customized_credential_load: None,
-        }))
+        .with_storage_factory(storage(signing.as_ref().map(|signing| &signing.role)))
         .with_auth_manager(KeptSession {
             kept: Arc::clone(&kept),
+            signing,
         })
         .load("lakehouse", properties)
         .await
@@ -113,8 +128,8 @@ fn may_pass(status: reqwest::StatusCode) -> bool {
 
 /// The catalog's own authentication session.
 ///
-/// It attaches the process's token of the catalog's client ([`TOKENS`]), for the catalog's calls and
-/// for the ones this repository makes itself (refs, the catalog's prefix).
+/// It attaches the process's token of the catalog's client ([`TOKENS`]), or signs with the task's role, for the
+/// catalog's calls and for the ones this repository makes itself (refs, the catalog's prefix).
 #[derive(Clone, Debug)]
 pub struct CatalogSession {
     kept: Arc<OnceLock<Arc<dyn AuthSession>>>,
@@ -123,13 +138,13 @@ pub struct CatalogSession {
 }
 
 impl CatalogSession {
-    /// The `Authorization` header the session attaches.
-    ///
-    /// `None` when it attaches none: a catalog opened with neither a token nor a credential.
+    /// Authenticates `request`, whole, as the session does the catalog's own: nothing of it may change afterwards,
+    /// since a signature is of all of it.
     ///
     /// # Errors
-    /// Returns the session's failure to authenticate (its token endpoint's refusal).
-    pub async fn authorization(&self) -> anyhow::Result<Option<reqwest::header::HeaderValue>> {
+    /// Returns the session's failure to authenticate (its token endpoint's refusal), and refuses a session that
+    /// attaches nothing: a catalog opened with neither a token, a credential nor a role.
+    pub async fn authorize(&self, request: &mut reqwest::Request) -> anyhow::Result<()> {
         if self.kept.get().is_none() {
             // iceberg-catalog-rest builds its session on the catalog's first call (RestClient::init),
             // before that call's request: any call makes it, whatever the call's own answer.
@@ -139,14 +154,15 @@ impl CatalogSession {
             .kept
             .get()
             .context("the catalog did not build its session")?;
-        // shortcut: the session sees a GET of the catalog, not the call it authorizes; right for the
-        // bearer session opened here, not for a signing one, which would need the call itself.
-        let mut probe = HttpRequest::new(reqwest::Request::new(
-            reqwest::Method::GET,
-            self.uri.parse().context("the catalog's uri")?,
-        ));
-        session.authenticate(&mut probe).await?;
-        Ok(probe.headers().get(reqwest::header::AUTHORIZATION).cloned())
+        let whole = request.try_clone();
+        let mut asked = HttpRequest::new(whole.context("a streamed call is not authenticated")?);
+        session.authenticate(&mut asked).await?;
+        ensure!(
+            asked.headers().contains_key(reqwest::header::AUTHORIZATION),
+            "the catalog session attaches no authorization"
+        );
+        request.headers_mut().clone_from(asked.headers());
+        Ok(())
     }
 
     /// The process's fresh tokens, this session's among them, as a process it starts takes them
@@ -155,7 +171,10 @@ impl CatalogSession {
     /// # Errors
     /// Returns the session's failure to authenticate (its token endpoint's refusal).
     pub async fn handed_down(&self) -> anyhow::Result<HandedTokens> {
-        self.authorization().await?;
+        // Any call makes the session exchange the token it lacks.
+        let catalog = self.uri.parse().context("the catalog's uri")?;
+        self.authorize(&mut reqwest::Request::new(reqwest::Method::GET, catalog))
+            .await?;
         let tokens = TOKENS.lock().await;
         let now = chrono::Utc::now().timestamp();
         let mut value = serde_json::Map::new();
@@ -177,10 +196,12 @@ impl CatalogSession {
     }
 }
 
-/// iceberg-catalog-rest's sessions of a catalog, both [`SharedSession`]s, keeping the catalog one.
+/// iceberg-catalog-rest's sessions of a catalog, both the `signing` one or else [`SharedSession`]s, keeping the
+/// catalog one.
 #[derive(Debug)]
 struct KeptSession {
     kept: Arc<OnceLock<Arc<dyn AuthSession>>>,
+    signing: Option<RoleSession>,
 }
 
 #[async_trait]
@@ -190,7 +211,10 @@ impl AuthManager for KeptSession {
         client: &HttpClient,
         props: &HashMap<String, String>,
     ) -> iceberg::Result<Box<dyn AuthSession>> {
-        Ok(Box::new(SharedSession::new(client, props)))
+        Ok(match &self.signing {
+            Some(signing) => Box::new(signing.clone()),
+            None => Box::new(SharedSession::new(client, props)),
+        })
     }
 
     async fn catalog_session(
@@ -198,7 +222,10 @@ impl AuthManager for KeptSession {
         client: &HttpClient,
         props: &HashMap<String, String>,
     ) -> iceberg::Result<Arc<dyn AuthSession>> {
-        let session: Arc<dyn AuthSession> = Arc::new(SharedSession::new(client, props));
+        let session: Arc<dyn AuthSession> = match &self.signing {
+            Some(signing) => Arc::new(signing.clone()),
+            None => Arc::new(SharedSession::new(client, props)),
+        };
         let _ = self.kept.set(Arc::clone(&session));
         Ok(session)
     }

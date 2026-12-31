@@ -709,6 +709,50 @@ async fn several_tables_move_in_one_commit() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// AWS Glue has no commit of several tables: one goes to its table's own address, under a prefix of two parts.
+#[tokio::test]
+async fn aws_glue_commits_a_table_at_a_time() -> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"defaults": {}, "overrides": {"prefix": "catalogs/000000000000"}}),
+        ))
+        .mount(&server)
+        .await;
+    let change = |table: lakehouse_domain::TableName| TableChange {
+        table,
+        requirements: vec![],
+        updates: vec![serde_json::json!({"action": "set-properties", "updates": {"fixture": "1"}})],
+    };
+    let [registry, bridge] = [
+        lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
+        lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name,
+    ]
+    .map(change);
+    Mock::given(method("POST"))
+        .and(path(
+            "/v1/catalogs/000000000000/namespaces/gold/tables/place_id_registry",
+        ))
+        .and(wiremock::matchers::body_json(serde_json::json!({
+            "requirements": [], "updates": registry.updates.clone()
+        })))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"metadata-location": "s3://lake/00002.json"})),
+        )
+        .expect(2)
+        .mount(&server)
+        .await;
+    let glue = IcebergRestCatalog::new(LakehouseCatalogConfig {
+        provider: LakehouseCatalogProvider::AwsGlue,
+        ..config(&server)
+    })?;
+    assert_eq!(glue.commit_change(&registry).await?, "s3://lake/00002.json");
+    glue.commit_tables(vec![registry.clone()]).await?;
+    assert!(glue.commit_tables(vec![registry, bridge]).await.is_err());
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_branch_main_moved_away_from_is_never_published_and_is_removed_as_stale(
 ) -> Result<(), Box<dyn Error>> {
