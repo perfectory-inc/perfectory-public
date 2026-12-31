@@ -22,11 +22,14 @@ A rebuild is built on a branch of the same table and published by its writer's c
 so it keeps the table's schema and needs that writer: any other change of a declared table's columns (a required one, a
 list or other nested one, a changed type, an optional one made required, a required or partition or sort column
 removed, a reordered one) is refused, rebuild or not, and a new rebuild id is refused for a table whose one writer is not an AWS load lane that runs
-whole (no files, slices or task) with a data contract for the table. A removed column is refused while anything still
-reads it: its name, a whole word, in a tracked code file (Rust, Python, SQL, TypeScript, JavaScript) or definition. A
-rebuild names a declared table and never migrated
+whole (no files, slices or task) with a data contract for the table. A rebuild names a declared table and never migrated
 state, whose ids are served (config/lakekeeper-prod.contract.json migrated_state). With no base (a dispatched or
 scheduled run) it says so and passes.
+
+A removed column is refused while anything still reads it: its name, a whole word, in a tracked code file (Rust, Python,
+SQL, TypeScript, JavaScript), dataset folder or definition. A name another table still declares says nothing of whose
+column it is (`kind`), so for it only the places that name the table with the column count (together()). Code that names
+the table elsewhere is not seen: mostly the table's own writer, which the contract holds to its columns.
 """
 
 from __future__ import annotations
@@ -36,7 +39,10 @@ import json
 import re
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
+
+import yaml
 
 AREA = "platforms/foundation-platform"
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
@@ -57,10 +63,14 @@ DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
 PLATFORM = f"{AREA}/config/aws-platform.contract.json"
 JOBS = f"{AREA}/orchestration/jobs.v1.json"
 DATA_CONTRACTS = f"{AREA}/generated/data-contracts"
+# Where the table contracts are declared, and with one the constant that code may name the table by.
+TABLE_CONTRACTS = f"{AREA}/crates/lakehouse/lakehouse-domain/src"
 # Where a reader of a column lives: code and the definitions consumers declare their reads in. A generated contract
 # artifact, a data contract and a document name a column without reading it.
 READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{JOB_DEFINITIONS}/*.definition.json",
-                f"{DATASETS}/*/dataset.definition.json"]
+                f"{DATASETS}/*/dataset.definition.json", f"{DATASETS}/*/dataset.yaml"]
+# A quoted text of a code file: a column's name, or SQL.
+QUOTED = r'\bb?r(?P<hashes>#*)".*?"(?P=hashes)|"{3}.*?"{3}|"(?:\\.|[^"\\])*"'
 
 
 def columns(contract: dict) -> list[tuple[str, str, bool]]:
@@ -132,21 +142,54 @@ def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[st
     return found
 
 
-def readers(root: Path, column: str) -> list[str]:
-    """The tracked code files and definitions that name `column`, a whole word: what still reads it."""
+def together(path: str, text: str, names: set[str], column: str) -> bool:
+    """Whether the file `path` says a table (one of `names`) and `column` together: in one read of a dataset.yaml, in a
+    SQL file, in a definition (the column a whole value) or in one top-level item of code that quotes the column."""
+    table = re.compile(rf"\b(?:{'|'.join(map(re.escape, names))})\b")
+    if not table.search(text):
+        return False
+    if path.endswith(".yaml"):
+        folder = yaml.safe_load(text)
+        return any(read.get("table") in names and column in read.get("columns", ())
+                   for part in (folder, *folder.get("steps", {}).values()) for read in part.get("reads", {}).values())
+    # Not part of a hyphened word, nor a key of a JSON text.
+    word = re.compile(rf'(?<![\w-]){re.escape(column)}(?![\w-]|\\?"\s*:)')
+    if path.endswith(".sql"):
+        said = re.sub(r"--[^\n]*", "", text)
+        return bool(table.search(said) and word.search(said))
+    if path.endswith(".json"):
+        return bool(re.search(rf'"{re.escape(column)}"(?!\s*:)', text))
+    # Comments go and each quoted text is put on one line, so a formatted file's next item is at the next margin.
+    comment = "#" if path.endswith(".py") else "//"
+    said = re.sub(rf'''(?P<quoted>{QUOTED})|'\\?"'|{comment}[^\n]*''',
+                  lambda found: (found["quoted"] or "").replace("\n", " "), text, flags=re.DOTALL)
+    return any(table.search(item) and any(word.search(quoted[0]) for quoted in re.finditer(QUOTED, item))
+               for item in re.split(r"\n(?=[^\s)\]}])", said))
+
+
+def readers(root: Path, column: str, table: str | None = None) -> list[str]:
+    """The tracked code files and definitions that name `column`, a whole word: what still reads it. Of a column
+    another table has too, `table` says whose is meant: the files that say the two together."""
     listed = subprocess.run(["git", "grep", "-l", "-w", "-F", "-e", column, "--", *READER_FILES], cwd=root,
                             capture_output=True, text=True, encoding="utf-8", check=False)
     if listed.returncode not in (0, 1):
         raise SystemExit(f"lakekeeper-migration-check: git grep failed: {redact(listed.stderr).strip()}")
-    return listed.stdout.split()
+    files = listed.stdout.split()
+    if table is None:
+        return files
+    declared = "".join(path.read_text(encoding="utf-8") for path in sorted((root / TABLE_CONTRACTS).rglob("*.rs")))
+    constants = re.findall(rf'(?:const|static) (\w+): LakehouseTableContract\b[^"]*"{re.escape(table)}"', declared)
+    names = {table, f"{table}__current", *constants}
+    return [path for path in files if together(path, (root / path).read_text(encoding="utf-8"), names, column)]
 
 
 def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, declared: set[str],
              migrated: set[str], held: set[str] | None = None, published: set[str] | None = None,
              read=None, renamed: dict | None = None) -> list[str]:
     """What the next apply could not do: each declared table's change of columns that is not appended optional
-    columns, rebuild or not, and each column it removes that something still reads (`read`, readers(): the files
-    that name a column; None: every removed column is read); each change of its rows' rule without a changed rebuild id; and each rebuild of an
+    columns, rebuild or not, and each column it removes that something still reads (`read`, readers(): the files that
+    read a column, of the table given when another table has the name too; None: every removed column is read); each
+    change of its rows' rule without a changed rebuild id; and each rebuild of an
     undeclared table or of migrated state, and each new one no writer publishes (`published`, publishers(); None:
     every table). `held` is what the catalog held at the base (None: every declared table): a declared table it did
     not hold is made new from its contract, whatever an older contract under its name said (a by-PNU lane's takeover
@@ -176,7 +219,8 @@ def refusals(base: dict, head: dict, base_rebuild: dict, head_rebuild: dict, dec
                          "is built on a branch of the same table: make the change such an evolution, or give the "
                          "reconciler the evolution Iceberg allows (a rename, a type promotion)")
         for column in dropped(before, after):
-            still = [column[0]] if read is None else read(column[0])
+            shared = any(column[0] in {named[0] for named in columns(head[other])} for other in head if other != table)
+            still = [column[0]] if read is None else read(column[0], table if shared else None)
             if still:
                 found.append(f"{table}: removes column {column[0]}, which {', '.join(still)} still reads: a column "
                              "is removed when nothing reads it")
@@ -265,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
     found = refusals(base_contracts, head, base_catalog.get("reconciler", {}).get("rebuild", {}),
                      head_catalog["reconciler"].get("rebuild", {}), declared,
                      set(head_catalog.get("migrated_state", {}).get("tables", {})), held_at(args.root, base), published,
-                     lambda column: readers(args.root, column), head_catalog["reconciler"].get("renamed"))
+                     partial(readers, args.root), head_catalog["reconciler"].get("renamed"))
     for line in found:
         print(f"lakekeeper-migration-check: {line}")
     print(f"lakekeeper-migration-check: {len(declared)} declared tables judged against {base[:9]}: "

@@ -79,7 +79,7 @@ class TheReconcilersStep(unittest.TestCase):
 
     def test_an_optional_column_is_removed_when_nothing_reads_it_and_no_layout_holds_it(self):
         # 2026-12-18 addendum 6: Iceberg's deleteColumn (the real transaction Gold's 본번 group column).
-        nothing, still = (lambda column: []), (lambda column: ["reader.rs"])
+        nothing, still = (lambda column, table: []), (lambda column, table: ["reader.rs"])
         removed = contract(("key", True))
         self.assertEqual(check.refusals(BASE, removed, {}, {}, {TABLE}, set(), read=nothing), [])
         self.assertEqual(len(check.refusals(BASE, removed, {}, {}, {TABLE}, set(), read=still)), 1)
@@ -97,6 +97,45 @@ class TheReconcilersStep(unittest.TestCase):
         # The name is joined here, so this file does not name it.
         self.assertIn("scripts/ci/lakekeeper-migration-check.py", check.readers(ROOT, "READER_FILES"))
         self.assertEqual(check.readers(ROOT, "synthetic_" + "column_nothing_names"), [])
+
+    def test_a_name_another_table_has_is_asked_with_the_table(self):
+        asked = []
+
+        def read(column, table):
+            asked.append((column, table))
+            return []
+
+        removed, other = contract(("key", True)), {"silver.synthetic_others": BASE[TABLE]}
+        check.refusals(BASE, removed, {}, {}, {TABLE}, set(), read=read)
+        check.refusals({**BASE, **other}, {**removed, **other}, {}, {}, {TABLE}, set(), read=read)
+        self.assertEqual(asked, [("price", None), ("price", TABLE)])
+
+    def test_the_table_and_the_column_are_read_together(self):
+        said = {
+            "folder.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key, mark]}\n",
+            "step.yaml": "steps:\n  one: {reads: {prices: {table: silver.synthetic_prices, columns: [mark]}}}\n",
+            "query.sql": "SELECT mark\nFROM silver.synthetic_prices\n",
+            "lane.json": '{"gold_table": "silver.synthetic_prices", "columns": ["mark"]}',
+            "row.rs": 'fn of(row: &Row) -> Text {\n    text(row, "mark").context("a silver.synthetic_prices row")\n}\n',
+            "stage.rs": 'const READ: Read = Read {\n    table: &SYNTHETIC,\n    sql: r#"\nSELECT mark, "a"\n"#,\n};\n',
+            "ask.py": 'def ask():\n    return """\nSELECT mark\nFROM silver.synthetic_prices__current"""\n',
+        }
+        apart = {
+            "folder.yaml": "reads:\n  prices: {table: silver.synthetic_prices, columns: [key]}\n"
+                           "  others: {table: silver.others, columns: [mark]}\n"
+                           "  files: {bronze: synthetic__answers, columns: [mark]}\n",
+            "query.sql": "-- the mark of silver.synthetic_prices\nSELECT mark FROM silver.others\n",
+            "lane.json": '{"mark": 1, "gold_table": "silver.synthetic_prices", "purpose": "a mark of it"}',
+            "comment.rs": 'fn of(row: &Row) -> Text {\n    // its "mark"\n    row.mark(\'"\', "silver.synthetic_prices")\n}\n',
+            "text.rs": 'fn row() -> Row {\n    Row::of("silver.synthetic_prices", "{\\"mark\\":1}", "a-mark")\n}\n',
+            "items.rs": 'const TABLE: &Table = &SYNTHETIC;\n\nfn of(row: &Row) -> Text {\n    text(row, "mark")\n}\n',
+            "note.py": 'TABLE = "silver.synthetic_prices"  # its "mark"\nMARK = "mark"\n',
+        }
+        names = {TABLE, f"{TABLE}__current", "SYNTHETIC"}
+        for files, expected in ((said, True), (apart, False)):
+            for path, text in files.items():
+                with self.subTest(path=path, together=expected):
+                    self.assertEqual(check.together(path, text, names, "mark"), expected)
 
     def test_a_change_of_the_rule_its_rows_pile_up_under_takes_a_rebuild(self):
         # #2204's step: an editions table became a latest-per-key one with a removal column; the rows it held were one
