@@ -45,7 +45,7 @@ const KEYS_A_PAGE: usize = 256;
 const BLOCK_BYTES: usize = 128 * 1024;
 
 /// The most keys in one file: its keys and its index then come in its first read.
-const KEYS_A_FILE: usize = 4_096;
+pub(crate) const KEYS_A_FILE: usize = 4_096;
 
 /// The most a file's first read takes. One read of this size costs the CPU of two of 4 KB, and a second one would wait
 /// S3's 26 ms again.

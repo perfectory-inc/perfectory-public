@@ -24,9 +24,12 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 
+use crate::check::{self, Checked};
+use crate::datasets::PARCEL_NUMBER;
+use crate::read::{self, Files};
 use crate::shape::{
-    file_key, file_of, files_of, is_run, list_key, texts, Built, Document, FileLine, List, Name,
-    Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
+    file_key, file_of, files_of, is_run, list_key, texts, Built, Document, Edition, FileLine, List,
+    Name, Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
 };
 
 #[cfg(test)]
@@ -46,6 +49,9 @@ const DOCUMENTS: Cut = Cut {
     group: 10,
     rows_a_block: 16,
 };
+
+/// How much of the files a comparison keeps, of which the next ones ask again.
+const KEPT_BYTES: u64 = 64 << 20;
 
 /// What stands for the 시도 of rows that none parts.
 const NATION: &str = "00";
@@ -152,6 +158,34 @@ pub struct Written {
     pub bytes: u64,
     /// How many places have each section now.
     pub places: BTreeMap<String, u64>,
+}
+
+/// What an edition is to be when it comes into service.
+#[derive(Clone, Copy, Debug)]
+pub struct Release<'a> {
+    /// Its name.
+    pub edition: &'a str,
+    /// The table whose versions the editions are of: the registry of the parcels.
+    pub table: &'a str,
+    /// The version this one is of.
+    pub snapshot: i64,
+    /// How many parcels stand in it, by the first two digits of their numbers.
+    pub standing: &'a BTreeMap<String, u64>,
+    /// The datasets that no edition is without.
+    pub datasets: &'a [&'a str],
+}
+
+/// What came of asking for an edition to be put in service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Switched {
+    /// It is now, and what it was found to hold.
+    Now(Checked),
+    /// It was before.
+    Already,
+    /// Not all of it is there yet, and why.
+    Waits(String),
+    /// A person took something back and has not let it go.
+    Held(String),
 }
 
 impl Held {
@@ -282,49 +316,6 @@ impl<S: Store> Writer<S> {
             parts: vec![part],
         };
         self.write(held, work).await
-    }
-
-    /// Puts `edition` in service: from then on every answer is from it. Whether it was not yet.
-    ///
-    /// # Errors
-    ///
-    /// No such edition is being built, a part of it was built from another version of `table` than `snapshot`, a person
-    /// took something back and has not let it go, or the store fails.
-    pub async fn switch(&self, edition: &str, table: &str, snapshot: i64) -> anyhow::Result<bool> {
-        for _ in 0..TRIES {
-            let (pointer, version) = self.pointer().await?;
-            if pointer.edition.edition == edition {
-                return Ok(false);
-            }
-            ensure!(
-                pointer.names(edition),
-                "no edition {edition} is being built"
-            );
-            ensure!(
-                pointer.taken_back.is_empty(),
-                "a person took {:?} back: no edition comes into service until they are let go",
-                pointer.taken_back
-            );
-            let pointer = pointer.switched(Utc::now());
-            let mut others = Vec::new();
-            for (dataset, named) in &pointer.edition.datasets {
-                for (section, fact) in self.list(dataset, &named.list).await?.facts() {
-                    let other =
-                        |built: &Built| built.tables.get(table).is_some_and(|at| *at != snapshot);
-                    let of_others = fact.built.iter().filter(|(_, built)| other(built));
-                    others.extend(of_others.map(|(sido, _)| format!("{dataset}/{section}/{sido}")));
-                }
-            }
-            ensure!(
-                others.is_empty(),
-                "built from another {table} than {snapshot}: {}",
-                others.join(", ")
-            );
-            if self.move_to(&pointer, version.as_deref()).await? {
-                return Ok(true);
-            }
-        }
-        bail!("others moved the pointer {TRIES} times")
     }
 
     /// Makes of the pointer what `change` says, for a step a person takes: [back to an edition](Pointer::back_to_edition)
@@ -654,6 +645,76 @@ impl<S: Store> Writer<S> {
             tail_bytes: 0,
         };
         Ok((key, Some(line)))
+    }
+}
+
+impl<S: Store + read::Store + Clone> Writer<S> {
+    /// Puts the edition of a `release` in service, once all of it is there: from then on every answer is from it.
+    ///
+    /// # Errors
+    ///
+    /// Its files are not of the parcels the registry has, or the store fails.
+    pub async fn switch(&self, release: &Release<'_>) -> anyhow::Result<Switched> {
+        let files = Files::new(self.store.clone(), &check::DATASETS, KEPT_BYTES).patient();
+        let mut checked = None;
+        for _ in 0..TRIES {
+            let (now, version) = self.pointer().await?;
+            if now.edition.edition == release.edition {
+                return Ok(Switched::Already);
+            }
+            if !now.taken_back.is_empty() {
+                let why = format!("a person took back {:?}", now.taken_back);
+                return Ok(Switched::Held(why));
+            }
+            if !now.names(release.edition) {
+                let why = format!("nothing of edition {} is there", release.edition);
+                return Ok(Switched::Waits(why));
+            }
+            let then = now.clone().switched(Utc::now());
+            let behind = self.behind(&then.edition, release).await?;
+            if !behind.is_empty() {
+                let why = format!("not there of this release: {}", behind.join(", "));
+                return Ok(Switched::Waits(why));
+            }
+            // Lanes go on while the files are read. What of the parcels moved since is read again.
+            let list = |of: &Edition, dataset: &str| Some(of.datasets.get(dataset)?.list.clone());
+            let read = (
+                check::DATASETS.map(|dataset| list(&then.edition, dataset)),
+                list(&now.edition, PARCEL_NUMBER),
+            );
+            if checked.as_ref().is_none_or(|(of, _)| *of != read) {
+                let found = check::check(&files, &then.edition, &now.edition, release.standing);
+                checked = Some((read, found.await?));
+                continue;
+            }
+            if self.move_to(&then, version.as_deref()).await? {
+                let (_, found) = checked.context("nothing was compared")?;
+                return Ok(Switched::Now(found));
+            }
+        }
+        bail!("others moved the pointer {TRIES} times")
+    }
+
+    /// What of a `release` is not in the lists of its `edition`: datasets, and sections of a 시도 of another version.
+    async fn behind(
+        &self,
+        edition: &Edition,
+        release: &Release<'_>,
+    ) -> anyhow::Result<Vec<String>> {
+        let there = |dataset: &str| edition.datasets.contains_key(dataset);
+        let missing = release.datasets.iter().filter(|dataset| !there(dataset));
+        let mut behind: Vec<String> = missing.map(|dataset| (*dataset).to_owned()).collect();
+        for (dataset, named) in &edition.datasets {
+            for (section, fact) in self.list(dataset, &named.list).await?.facts() {
+                let other = |built: &Built| {
+                    let at = built.tables.get(release.table);
+                    at.is_some_and(|at| *at != release.snapshot)
+                };
+                let of_others = fact.built.iter().filter(|(_, built)| other(built));
+                behind.extend(of_others.map(|(sido, _)| format!("{dataset}/{section}/{sido}")));
+            }
+        }
+        Ok(behind)
     }
 }
 

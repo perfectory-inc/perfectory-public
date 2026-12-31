@@ -351,10 +351,6 @@ async fn an_edition_that_cannot_be_opened_whole_changes_nothing() -> anyhow::Res
         .publish("its list is missing", &[(LAND, &Name::of(b"", RUN))])
         .await;
     assert!(files.edition_after(Some(&held)).await.is_err());
-    shelf
-        .publish("it names no list of a dataset we answer", &[(UNIT, &list)])
-        .await;
-    assert!(files.edition_after(Some(&held)).await.is_err());
     let newer =
         json!({ "schema_version": 2, "edition": "newer", "datasets": { LAND: { "list": list } } });
     shelf.put(EDITION_KEY.to_owned(), newer.to_string()).await;
@@ -366,6 +362,33 @@ async fn an_edition_that_cannot_be_opened_whole_changes_nothing() -> anyhow::Res
         .rows(&held, LAND, one(&lands[5]), &["document"])
         .await?;
     assert_eq!(documents(&found)?, [document(&lands[5])]);
+    Ok(())
+}
+
+/// A dataset is served from the edition its lane first wrote it for, whichever of the two was deployed first.
+#[tokio::test]
+async fn an_edition_without_a_dataset_answers_of_the_others() -> anyhow::Result<()> {
+    let lands = lands(1, 100);
+    let shelf = Arc::new(Shelf::default());
+    let land = shelf.dataset(LAND, &[rows(&lands)?]).await?;
+    shelf.publish("first", &[(LAND, &land)]).await;
+    let files = Files::new(Arc::clone(&shelf), &[LAND, UNIT], 1 << 20);
+    let first = files.edition_after(None).await?.context("the first look")?;
+
+    let wanted = || one(&lands[5]);
+    let found = files.rows(&first, LAND, wanted(), &["document"]).await?;
+    assert_eq!(documents(&found)?, [document(&lands[5])]);
+    let refused = files.rows(&first, UNIT, wanted(), &["document"]).await;
+    let refused = refused.err().context("none is not an empty one")?;
+    assert_eq!(refused.to_string(), "edition first has no unit");
+    assert!(first.file(UNIT, &lands[5]).is_err());
+
+    let unit = shelf.dataset(UNIT, &[rows(&lands)?]).await?;
+    shelf
+        .publish("first", &[(LAND, &land), (UNIT, &unit)])
+        .await;
+    let then = files.edition_after(Some(&first)).await?;
+    assert!(then.context("a dataset more")?.list(UNIT).is_ok());
     Ok(())
 }
 
@@ -506,6 +529,21 @@ async fn a_read_nobody_answers_ends_in_an_error_before_the_caller_gives_up() -> 
         "{:?}",
         asked.elapsed()
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_patient_reader_waits_for_what_a_customer_would_not() -> anyhow::Result<()> {
+    let lands = lands(1, 3);
+    let (shelf, files, edition) = served(&[rows(&lands)?]).await?;
+    let late = (0..3).map(|_| Trouble::Late(Duration::from_millis(1_050)));
+    shelf.trouble.lock().await.extend(late);
+
+    let files = files.patient();
+    let found = files
+        .rows(&edition, LAND, one(&lands[1]), &["document"])
+        .await?;
+    assert_eq!(documents(&found)?, [document(&lands[1])]);
     Ok(())
 }
 

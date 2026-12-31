@@ -4,13 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use anyhow::Context as _;
+use anyhow::{bail, Context as _};
 use arrow_array::{ArrayRef, BooleanArray, Int64Array, RecordBatch, StringArray};
 use chrono::Utc;
 use parquet::arrow::ArrowWriter;
 use tempfile::{NamedTempFile, TempDir};
 
-use super::{Cut, Held, Part, Writer, Written};
+use super::{Cut, Held, Part, Release, Switched, Writer, Written};
 use crate::read::{Files, Keys};
 use crate::shape::{
     file_key, list_key, texts, Built, FileLine, Pointer, Section, DOCUMENT, EDITION_KEY, KEY, PLACE,
@@ -73,6 +73,23 @@ fn built(snapshot: i64) -> Built {
         closed_revision: snapshot % 3,
         places: 0,
     }
+}
+
+/// The edition `edition` of a registry at `snapshot`, which keeps no parcels.
+const fn release(edition: &str, snapshot: i64) -> Release<'_> {
+    const NONE: &BTreeMap<String, u64> = &BTreeMap::new();
+    Release {
+        edition,
+        table: REGISTRY,
+        snapshot,
+        standing: NONE,
+        datasets: &[LAND],
+    }
+}
+
+/// Whether an edition came into service.
+const fn came(switched: &Switched) -> bool {
+    matches!(switched, Switched::Now(_))
 }
 
 /// What the code says of the sections `names`.
@@ -168,7 +185,8 @@ impl Lane {
                 .collect::<anyhow::Result<_>>()?;
             self.run("first", sido, parts).await?;
         }
-        self.writer("first").switch(EDITION, REGISTRY, 7).await?;
+        let first = release(EDITION, 7);
+        assert!(came(&self.writer("first").switch(&first).await?));
         self.shelf.read_since().await;
         self.shelf.put_since().await;
         Ok(())
@@ -353,7 +371,7 @@ async fn a_dataset_changed_many_times_is_the_one_built_at_once() -> anyhow::Resu
         }
         lane.run("r", sido, world.all(&lane, sido)?).await?;
     }
-    lane.writer("r").switch(EDITION, REGISTRY, 7).await?;
+    lane.writer("r").switch(&release(EDITION, 7)).await?;
 
     // 4,096 lands of a town are one file and one more are two: these make the town pass that, back and forth.
     let come_and_go: Vec<String> = large.iter().step_by(21).cloned().collect();
@@ -705,7 +723,7 @@ async fn a_pointer_of_another_shape_is_left_alone() -> anyhow::Result<()> {
     assert!(lane.held().await.is_err());
     assert!(lane
         .writer("second")
-        .switch("202701-8", REGISTRY, 8)
+        .switch(&release("202701-8", 8))
         .await
         .is_err());
     assert_eq!(lane.shelf.pointer().await?, pointer);
@@ -762,7 +780,7 @@ async fn a_row_speaks_for_every_document_under_its_key() -> anyhow::Result<()> {
         at_once.part(OWNERSHIP, true, &rest, 1)?,
     ];
     at_once.run("first", HERE, parts).await?;
-    at_once.writer("first").switch(EDITION, REGISTRY, 7).await?;
+    at_once.writer("first").switch(&release(EDITION, 7)).await?;
     assert_eq!(lane.documents().await?, at_once.documents().await?);
     Ok(())
 }
@@ -824,11 +842,17 @@ async fn another_edition_is_read_only_once_it_is_there_whole() -> anyhow::Result
     // The next registry: what it changed is given on top of what is in service.
     let writer = lane.writer("second");
     let next = "202701-8";
+    let of_next = release(next, 8);
+    let early = writer.switch(&of_next).await?;
+    let none = format!("nothing of edition {next} is there");
+    assert_eq!(early, Switched::Waits(none));
     let named = sections(&[PLACE, ENERGY, OWNERSHIP]);
     for (sido, lands) in [(HERE, &here), (THERE, &there)] {
         if sido == THERE {
-            let early = writer.switch(next, REGISTRY, 8).await;
-            let why = early.err().context("half of it is there")?.to_string();
+            let early = writer.switch(&of_next).await?;
+            let Switched::Waits(why) = early else {
+                bail!("half of it is there: {early:?}");
+            };
             assert!(why.contains("land/place/98"), "{why}");
             assert!(!why.contains("/99"), "{why}");
         }
@@ -845,7 +869,14 @@ async fn another_edition_is_read_only_once_it_is_there_whole() -> anyhow::Result
     let overdue = lane.writer("overdue");
     let running = overdue.held(EDITION, "daily").await?;
 
-    assert!(writer.switch(next, REGISTRY, 8).await?);
+    let more = Release {
+        datasets: &[LAND, "region"],
+        ..of_next
+    };
+    let without = writer.switch(&more).await?;
+    let none = "not there of this release: region";
+    assert_eq!(without, Switched::Waits(none.to_owned()));
+    assert!(came(&writer.switch(&of_next).await?));
     let after = lane.documents().await?;
     let changed: Vec<&String> = after
         .iter()
@@ -853,7 +884,7 @@ async fn another_edition_is_read_only_once_it_is_there_whole() -> anyhow::Result
         .map(|(land, _)| land)
         .collect();
     assert_eq!(changed, [&there[0], &here[0]]);
-    assert!(!writer.switch(next, REGISTRY, 8).await?, "it is in service");
+    assert_eq!(writer.switch(&of_next).await?, Switched::Already);
 
     // A person goes back from it, and later lets it come again.
     assert_eq!(writer.in_service().await?, next);
@@ -861,9 +892,10 @@ async fn another_edition_is_read_only_once_it_is_there_whole() -> anyhow::Result
     assert!(writer.turn(back).await?);
     assert_eq!(lane.documents().await?, before);
     assert!(!writer.turn(back).await?, "it is there");
-    assert!(writer.switch(next, REGISTRY, 8).await.is_err());
+    let held = writer.switch(&of_next).await?;
+    assert!(matches!(held, Switched::Held(_)), "{held:?}");
     assert!(writer.turn(|pointer| Ok(pointer.let_go())).await?);
-    assert!(writer.switch(next, REGISTRY, 8).await?);
+    assert!(came(&writer.switch(&of_next).await?));
     assert_eq!(lane.documents().await?, after);
 
     // A run of the edition before that is still at work, on what the next one took over as it was.
@@ -918,11 +950,12 @@ async fn what_a_person_took_back_stays_until_it_is_let_go() -> anyhow::Result<()
     let named = sections(&[PLACE, ENERGY, OWNERSHIP]);
     let parts = vec![energy("next")?];
     person.documents(&held, HERE, &named, parts).await?;
-    assert!(person.switch(next, REGISTRY, 7).await.is_err());
+    let held = person.switch(&release(next, 7)).await?;
+    assert!(matches!(held, Switched::Held(_)), "{held:?}");
     assert_eq!(lane.documents().await?, before);
 
     assert!(person.turn(|pointer| Ok(pointer.let_go())).await?);
-    assert!(person.switch(next, REGISTRY, 7).await?);
+    assert!(came(&person.switch(&release(next, 7)).await?));
     assert_ne!(lane.documents().await?, before);
     Ok(())
 }
