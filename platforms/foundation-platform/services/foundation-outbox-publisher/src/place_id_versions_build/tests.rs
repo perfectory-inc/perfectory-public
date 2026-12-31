@@ -18,7 +18,6 @@ fn base(pins: &[(&str, i64)], code: &str, served: Option<&str>) -> Base {
         code_version: code.to_owned(),
         served_edition: served.map(str::to_owned),
         current_records: 0,
-        fingerprint: (0, 0),
     }
 }
 

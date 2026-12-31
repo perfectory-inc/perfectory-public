@@ -5,14 +5,14 @@
 //! is `{ENV}*`.
 //!
 //! A polygon unit (`admin`, `complex`) is one prefix, `all`: its input version is
-//! its served versions table's content fingerprint, its handoff the v1 file of that table's current rows.
+//! the snapshot its served versions table's rows last changed at, its handoff the v1 file of that table's current rows.
 //! The regulation zones (`zoning`) are one prefix per layer of
 //! `silver.regulation_zone`, which the tiles show as is: a layer's input version is
 //! its current rows' count and digest sum, its handoff the v1 file of its current zones.
 //!
-//! - `inputs`: each 시도's input version at the served table's head:
-//!   its current rows and digest sum as the head's partition states record them, or its build
-//!   version where they record no sum; reported with the head's snapshot.
+//! - `inputs`: each 시도's input version at the served table's head: the version of the build that
+//!   last changed a row of it, as the head's partition states record it; reported with the head's
+//!   snapshot.
 //! - `partition`: exports the prefix's served rows (`STEP_PREFIX`, a 시도) at the served table's head
 //!   and bakes them, unless R2 holds their archive under the run's code version (a rebuild's, else
 //!   the lane's); reports the partition with its input version.
@@ -37,7 +37,7 @@ use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Head, Partit
 use foundation_publisher_tiles::static_release_readdress;
 use uuid::Uuid;
 
-use crate::gold_versions_commit::{base, fingerprint_text, PartitionStates};
+use crate::gold_versions_commit::PartitionStates;
 use crate::kind_versions_build::BOUNDARY_SERVED_BUILD;
 use crate::parcel_boundary_handoff_export::{self, Request};
 use crate::polygon_handoff_export::{self, polygon_unit};
@@ -84,15 +84,7 @@ fn input_versions(states: &PartitionStates) -> BTreeMap<String, String> {
     states
         .sidos
         .iter()
-        .map(|(sido, state)| {
-            let version = match &state.digest_sum {
-                Some(sum) => format!("rows:{};digest_sum:{sum}", state.current_records),
-                // A 시도 appended before the table kept its sum: its build version, which moves
-                // with every build of it.
-                None => format!("version:{}", state.version),
-            };
-            (sido.clone(), version)
-        })
+        .map(|(sido, state)| (sido.clone(), format!("version:{}", state.rows_version())))
         .collect()
 }
 
@@ -123,8 +115,8 @@ fn remove(work: &PathBuf) {
 }
 
 /// The served table's head: its snapshot and each prefix's input version there: each 시도's for the
-/// parcels, the whole table's content fingerprint for a polygon unit (its one prefix), each layer's
-/// current rows' count and digest sum for the zones.
+/// parcels, that snapshot for a polygon unit (its one prefix), each layer's current rows' count and
+/// digest sum for the zones.
 async fn head() -> anyhow::Result<Head> {
     let table = foundation_publisher_core::lakehouse_catalog::contract_table(served_table()?)?;
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
@@ -146,8 +138,7 @@ async fn head() -> anyhow::Result<Head> {
         remove(&work);
         versions?
     } else if polygon_unit(&unit).is_some() {
-        let built = base(&history)?.with_context(|| format!("{table} records no build"))?;
-        BTreeMap::from([(WHOLE_PREFIX.to_owned(), fingerprint_text(built.fingerprint))])
+        BTreeMap::from([(WHOLE_PREFIX.to_owned(), format!("snapshot:{snapshot}"))])
     } else {
         input_versions(&PartitionStates::of(&history)?)
     };
@@ -282,15 +273,15 @@ mod tests {
     use foundation_publisher_core::partition_states::SidoState;
 
     #[test]
-    fn a_sido_s_input_version_is_its_rows_and_sum_or_its_build_version() {
-        let state = |sum: Option<&str>| SidoState {
+    fn a_sido_s_input_version_is_the_build_that_last_changed_a_row_of_it() {
+        let state = |rows_version: Option<&str>| SidoState {
             version: "v7".to_owned(),
             current_records: 3,
-            digest_sum: sum.map(str::to_owned),
+            rows_version: rows_version.map(str::to_owned),
         };
         let states = PartitionStates {
             sidos: BTreeMap::from([
-                ("98".to_owned(), state(Some("12"))),
+                ("98".to_owned(), state(Some("v5"))),
                 ("99".to_owned(), state(None)),
             ]),
             ..PartitionStates::default()
@@ -298,7 +289,7 @@ mod tests {
         assert_eq!(
             input_versions(&states),
             BTreeMap::from([
-                ("98".to_owned(), "rows:3;digest_sum:12".to_owned()),
+                ("98".to_owned(), "version:v5".to_owned()),
                 ("99".to_owned(), "version:v7".to_owned()),
             ])
         );

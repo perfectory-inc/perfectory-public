@@ -1,6 +1,6 @@
 use duckdb::Connection;
 
-use super::{changed_keys_sql, content_columns};
+use super::changed_keys_sql;
 
 fn sides() -> anyhow::Result<Connection> {
     let connection = Connection::open_in_memory()?;
@@ -70,27 +70,5 @@ fn without_keys_compares_the_sides_whole() -> anyhow::Result<()> {
     assert_eq!(rows("a", "a")?, 0);
     assert_eq!(rows("none_a", "none_b")?, 0);
     assert_eq!(rows("none_a", "(SELECT 'x' AS k)")?, 1);
-    Ok(())
-}
-
-#[test]
-fn the_content_is_what_no_load_and_no_build_stamps() -> anyhow::Result<()> {
-    let named = |table: &str| {
-        lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
-            .map(content_columns)
-            .ok_or_else(|| anyhow::anyhow!("no contract of {table}"))
-    };
-    assert_eq!(
-        named("gold.parcel_real_transaction")?,
-        [
-            "pnu",
-            "real_transaction_json",
-            "transaction_total",
-            "place_id",
-            "place_unit"
-        ]
-    );
-    let silver = named("silver.building_register_recap_title")?;
-    assert!(silver.contains(&"mgmt_key") && !silver.contains(&"ingested_at_utc"));
     Ok(())
 }

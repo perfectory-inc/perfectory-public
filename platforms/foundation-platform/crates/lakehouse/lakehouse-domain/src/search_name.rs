@@ -2,7 +2,7 @@
 //!
 //! `gold.search_name` holds every name the search index serves: the industrial complexes, the
 //! 법정동 of every level, the registered factories, the roads of the register's road addresses. A build reads each source's current rows by its
-//! contract's one rendering and the shared whole-table build appends the names whose digest moved
+//! contract's one rendering and the shared whole-table build appends the names that changed
 //! and a removal marker for a name that left, so the index follows the changed names only.
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
@@ -35,7 +35,6 @@ const SEARCH_NAME_COLUMNS: &[LakehouseColumn] = &[
     column("register_json", "string", false),
     column("source_snapshot_id", "string", true),
     column("published_at_utc", "timestamp", true),
-    column("row_digest", "string", true),
 ];
 
 /// The names the search index serves.

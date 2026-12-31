@@ -71,6 +71,40 @@ fn every_declaration_names_only_its_own_columns_and_says_why_when_it_has_no_key(
     }
 }
 
+/// A row is what its source says of it: not its key, the order of its versions, a stamp, or what the contract names.
+#[test]
+fn the_content_of_a_row_is_every_column_that_is_not_said_to_be_none() -> Result<(), String> {
+    let content = |table: &str| {
+        industrial_complex_lakehouse_contract_by_table_name(table)
+            .map(LakehouseTableContract::content_columns)
+            .ok_or_else(|| format!("no contract of {table}"))
+    };
+    // A place's number is its label: a row whose number alone changed is another row.
+    assert_eq!(
+        content("gold.parcel_marker")?,
+        ["place_unit", "pnu", "marker_lon", "marker_lat"]
+    );
+    let permit = content("silver.building_permit_annex_parking")?;
+    for (column, is_content) in [
+        ("permit_mgmt_key", false),
+        ("vintage", false),
+        ("source_part_id", false),
+        ("source_record_id", false),
+        ("ingested_at_utc", false),
+        ("row_state", false),
+        ("pnu", true),
+    ] {
+        assert_eq!(permit.contains(&column), is_content, "{column}");
+    }
+    // The round a photo was asked through is the contract's own say; its place in the list is content.
+    let photo = content("silver.onbid_real_estate_item_photo")?;
+    assert!(!photo.contains(&"pbct_cdtn_no") && photo.contains(&"sequence"));
+    // A list given again under another day is the same list.
+    let dongs = content("silver.legal_dong_code")?;
+    assert!(!dongs.contains(&"snapshot_date") && dongs.contains(&"region_cd"));
+    Ok(())
+}
+
 #[test]
 fn the_newest_per_key_rule_is_the_latest_per_key_declaration() {
     for contract in industrial_complex_lakehouse_contracts() {

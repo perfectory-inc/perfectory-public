@@ -23,9 +23,5 @@ SELECT complex_id, official_complex_code, geometry_wkb, CAST(@srid@ AS INTEGER) 
        '@silver@' AS silver_iceberg_snapshot_id,
        CAST(@through@ AS BIGINT) AS edits_through_change_seq,
        CAST('@published@' AS TIMESTAMP) AS published_at_utc,
-       CAST(l.hierarchy_level AS INTEGER) AS hierarchy_level,
-       -- The row's content, not its stamps: a new edit or edition appends only the complexes it moved.
-       sha256(complex_id || chr(31) || coalesce(official_complex_code, '') || chr(31) ||
-              geometry_checksum_sha256 || chr(31) || CAST(@srid@ AS VARCHAR) || chr(31) || origin ||
-              chr(31) || coalesce(CAST(l.hierarchy_level AS VARCHAR), '')) AS row_digest
+       CAST(l.hierarchy_level AS INTEGER) AS hierarchy_level
 FROM served LEFT JOIN (SELECT complex_id, hierarchy_level FROM complex_source) l USING (complex_id);

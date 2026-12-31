@@ -31,7 +31,7 @@ def rows():
         complexes.append({
             "complex_id": f"e2e-{code}", "official_complex_code": code, "name": f"합성 {number}", "kind": "general",
             "status": "active", "official_area_sqm": "1000000.00", "parcel_count": 0, "source_snapshot_id": "e2e",
-            "iceberg_snapshot_id": "1", "published_at_utc": AT, "row_digest": f"{number:064}", "version_seq": 1})
+            "iceberg_snapshot_id": "1", "published_at_utc": AT, "version_seq": 1})
         for older, notice in enumerate(notices):
             sequence = 990000 + number - 1000 * older
             attachments.append({

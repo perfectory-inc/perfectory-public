@@ -27,7 +27,6 @@ const FACTORY_INDUSTRY_COLUMNS: &[LakehouseColumn] = &[
     column("worker_count", "int", false),
     column("source_snapshot_id", "string", true),
     column("published_at_utc", "timestamp", true),
-    column("row_digest", "string", true),
 ];
 
 /// The registered factories and the industries they report, built whole in one pass.

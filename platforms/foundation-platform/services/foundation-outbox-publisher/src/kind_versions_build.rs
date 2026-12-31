@@ -41,12 +41,12 @@ use lakehouse_domain::{PLACE_ID_COLUMN, PLACE_UNIT_COLUMN};
 use serde_json::{json, Value};
 
 use self::explained::Explanations;
-use self::plan::{content_columns, plan, Opened, Plan};
+use self::plan::{plan, Opened, Plan};
 use crate::{
     gold_versions_commit::{
         self as versions, Commit, Diff, CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY,
-        FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY, SERVED_EDITION_PROPERTY,
-        SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
+        KEYS_CHANGED_PROPERTY, SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY,
+        VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
         base_pins, contract, held, judge, max_row_loss_fraction_of, write_summary, Verdict,
@@ -58,14 +58,12 @@ mod explained;
 mod kinds;
 mod plan;
 pub(crate) use plan::{part_ranges, requested_partitions, sido_range};
-mod same_rows;
 mod whole;
 
 pub(crate) use kinds::*;
 
+pub(crate) use checks::declared;
 use checks::run_result_checks;
-pub(crate) use checks::{declared, report};
-use same_rows::same_rows;
 
 pub(crate) const SUMMARY_ENV: &str =
     foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
@@ -172,6 +170,18 @@ pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
     }
 }
 
+/// The inputs `stage` reads by their ranges whose changes a partial run cannot see: neither whole-table nor a row set's.
+fn unseen_ranged_inputs(stage: &(dyn KindVersionsStage + Sync)) -> Vec<&'static str> {
+    let whole = stage.whole_table_inputs();
+    let row_sets = stage.row_sets();
+    let seen = |input: &str| {
+        whole.contains(&input) || row_sets.iter().any(|set| set.inputs().contains(&input))
+    };
+    let mut unseen: Vec<_> = stage.ranged_reads().iter().map(|read| read.input).collect();
+    unseen.retain(|input| !seen(input));
+    unseen
+}
+
 /// [`run`] of a lane partitioned by 시도.
 #[allow(clippy::too_many_lines)] // the run in its order: plan, spool, each 시도, commit, report
 async fn run_by_sido(
@@ -183,7 +193,6 @@ async fn run_by_sido(
     let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let versions_contract = contract(table.as_str())?;
-    let content_columns = content_columns(versions_contract);
     let Plan {
         rehearsal,
         catalog,
@@ -201,10 +210,11 @@ async fn run_by_sido(
     } = plan(kind).await?;
     let ranged = stage.ranged_reads();
     let whole = stage.whole_table_inputs();
+    let unseen = unseen_ranged_inputs(stage);
     ensure!(
-        ranged.iter().all(|read| whole.contains(&read.input)),
-        "{table} reads an input by its ranges that is not whole-table: a partial run has no spool \
-         of it to compare"
+        unseen.is_empty(),
+        "{table} reads {unseen:?} by their ranges, neither whole-table nor a row set's: a partial run has nothing of \
+         them to compare"
     );
     let currents = match currents {
         Ok(currents) => currents,
@@ -268,12 +278,11 @@ async fn run_by_sido(
     if let (true, Some(committer)) = (unchanged, &committer) {
         // A run whose commit stood but whose current table did not follow it: this one brings it.
         committer.follow_current_of(versions_contract).await?;
-        let same_rows = same_rows(&catalog, table.as_str(), stage, &states, &declared).await?;
         write_summary(
             &summary_path,
             &json!({
                 "job": kind.job, "engine": "duckdb", "table": table, "outcome": "unchanged",
-                "checks": same_rows, "pins": pins, "served_edition": edition,
+                "pins": pins, "served_edition": edition,
                 "seconds": started.elapsed().as_secs_f64(),
             }),
         )?;
@@ -333,7 +342,7 @@ async fn run_by_sido(
         None => None,
     };
     let read = LakehouseRead::from_env()?;
-    // The spool a run of this identity kept in the work store (W129, `kind_versions_spool_store`):
+    // The spool a run of this identity kept in the work store (`kind_versions_spool_store`):
     // a restart takes it back instead of reading every input again. A rehearsal keeps nothing.
     let kept = if rehearsal {
         None
@@ -423,13 +432,11 @@ async fn run_by_sido(
     let mut commit = Commit {
         table,
         versions: versions_contract,
-        content_columns,
         head,
         base: base.clone(),
         version_seq,
         source_snapshot_id: source_snapshot.clone(),
         published_at_utc: published_at_utc.clone(),
-        appended_columns: stage.appended_columns(),
     };
     let run = versions::run_id(table, &pins, &code, &edition);
     let mut diff = Diff::default();
@@ -497,19 +504,13 @@ async fn run_by_sido(
             // No key of this 시도 changed: nothing is built, read from the head or staged. The table
             // still records that the 시도 stands at this version.
             if let Some(state) = &recorded {
-                states.record(
-                    sido,
-                    &wanted,
-                    &built_from,
-                    state.current_records,
-                    state.digest_sum()?,
-                );
+                states.record(sido, &wanted, &built_from, state.current_records, false);
                 built_sidos.push(sido.clone());
                 state_owed = true;
             }
             continue;
         }
-        let (sido_diff, sido_digests, sido_files) = {
+        let (sido_diff, sido_files) = {
             let connection = duck.connection();
             let at = Instant::now();
             // A part at a time (`kind_versions_parts`): no statement holds a 시도.
@@ -540,7 +541,6 @@ async fn run_by_sido(
             let range = built_range(connection, sido, named.is_some())?;
             let mut sido_diff = versions::diff(connection, &commit, &range)?;
             sido_diff.ended = versions::ended(connection, place_door::SERVED)?;
-            let sido_digests = versions::digests(connection, &commit)?;
             phases.add("diff", at);
             let at = Instant::now();
             let refused = run_result_checks(
@@ -576,7 +576,7 @@ async fn run_by_sido(
                 )?
             };
             phases.add("stage", at);
-            (sido_diff, sido_digests, sido_files)
+            (sido_diff, sido_files)
         };
         if let (Some(total), Some(count)) = (targets.as_mut(), named) {
             *total += count;
@@ -623,20 +623,7 @@ async fn run_by_sido(
         }
         let rows_after = rows_after
             .context("a 시도 built from its changed PNUs has its rows recorded at the head")?;
-        // The 시도's own fingerprint goes on from the one the head records; a 시도 that held no row
-        // starts at nothing. One appended before the table kept it stays unknown.
-        let digest_before = match &recorded {
-            Some(state) => state.digest_sum()?,
-            None => (rows_before == Some(0)).then_some(0),
-        };
-        let digest_after = digest_before
-            .map(|before| {
-                (before + sido_digests.added)
-                    .checked_sub(sido_digests.hidden)
-                    .with_context(|| format!("시도 {sido} hides digests it does not hold"))
-            })
-            .transpose()?;
-        states.record(sido, &wanted, &built_from, rows_after, digest_after);
+        states.record(sido, &wanted, &built_from, rows_after, sido_diff.keys() > 0);
         built_sidos.push(sido.clone());
         diff += sido_diff.clone();
         if sido_files.is_empty() {
@@ -645,14 +632,9 @@ async fn run_by_sido(
             owed_diff += sido_diff;
             continue;
         }
-        let (fingerprint, current_records) =
-            versions::after_digests(&commit, &sido_diff, sido_digests)?;
-        let mut properties = commit_properties(
-            &commit,
-            (fingerprint, current_records),
-            built_with,
-            sido_diff.keys(),
-        )?;
+        let current_records = versions::rows_after(commit.base.as_ref(), &sido_diff)?;
+        let mut properties =
+            commit_properties(&commit, current_records, built_with, sido_diff.keys())?;
         properties.insert(
             versions::BUILD_SCOPE_PROPERTY.to_owned(),
             versions::build_scope(whole_sido).to_owned(),
@@ -698,7 +680,6 @@ async fn run_by_sido(
             served_edition: Some(edition.clone()),
             currents: currents.clone(),
             current_records,
-            fingerprint,
         });
         commit.version_seq += 1;
         newest = Some(snapshot);
@@ -736,11 +717,8 @@ async fn run_by_sido(
     }
     if state_owed {
         // The 시도 that had nothing to append: one commit of no file records their state.
-        let totals = commit
-            .base
-            .as_ref()
-            .map_or(((0, 0), 0), |base| (base.fingerprint, base.current_records));
-        let mut properties = commit_properties(&commit, totals, built_with, 0)?;
+        let current_records = versions::rows_after(commit.base.as_ref(), &Diff::default())?;
+        let mut properties = commit_properties(&commit, current_records, built_with, 0)?;
         properties.insert(
             versions::BUILD_SCOPE_PROPERTY.to_owned(),
             versions::build_scope(false).to_owned(),
@@ -767,7 +745,6 @@ async fn run_by_sido(
         );
     }
     drop(duck);
-    checks.extend(same_rows(&catalog, table.as_str(), stage, &states, &declared).await?);
     let tags = match newest {
         Some(snapshot) => Some(versions::pin(&catalog, table, snapshot, &pins).await?),
         None => None,
@@ -784,10 +761,9 @@ async fn run_by_sido(
             "data_version": wanted,
             "version_seq": commit.base.as_ref().map(|base| base.version_seq),
             // What the table was built under before this run: a probe of one 시도 that changed
-            // nothing keeps it as the lane's effective code version (definitions.py, owner 2026-12-17).
+            // nothing keeps it as the lane's effective code version (definitions.py).
             "base_code_version": commit.base.as_ref().map(|base| base.code_version.clone()),
             "current_records": commit.base.as_ref().map(|base| base.current_records),
-            "content_fingerprint": commit.base.as_ref().map(|base| versions::fingerprint_text(base.fingerprint)),
             "partitions": {"built": built_sidos, "found_current": current_sidos, "requested": requested},
             "held": held, "lost_base_pins": lost,
             "every_pnu": every_pnu, "targets": targets,
@@ -823,8 +799,7 @@ impl Phases {
 }
 
 /// A 시도 a refusal holds: its rows stay as the head records them, at the version it stood at, and
-/// the run goes on with the next 시도 (coordinator 2026-12-10, "always partial"). The refusal is the
-/// table's failed check of its gate or of the 시도's result checks, and the run's summary names the
+/// the run goes on with the next 시도. The refusal is the table's failed check of its gate or of the 시도's result checks, and the run's summary names the
 /// 시도 and why; the next run that builds a new version judges it again.
 fn hold(table: &str, sido: &str, why: String) -> Value {
     println!("held 시도 {sido} of {table}: {why}");
@@ -858,12 +833,12 @@ fn built_range(
     ))
 }
 
-/// The properties every commit of a kind's table records: its number, the table's current rows and
-/// fingerprint after it, what it was built from (and the current tables it read beside its inputs)
-/// and the keys it changed.
+/// The properties every commit of a kind's table records: its number, the table's current rows
+/// after it, what it was built from (and the current tables it read beside its inputs) and the keys
+/// it changed.
 fn commit_properties(
     commit: &Commit<'_>,
-    (fingerprint, current_records): ((u64, u128), u64),
+    current_records: u64,
     (from, currents): (&versions::BuiltFrom, &BTreeMap<String, i64>),
     keys_changed: u64,
 ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
@@ -875,10 +850,6 @@ fn commit_properties(
         (
             CURRENT_RECORDS_PROPERTY.to_owned(),
             current_records.to_string(),
-        ),
-        (
-            FINGERPRINT_PROPERTY.to_owned(),
-            versions::fingerprint_text(fingerprint),
         ),
         (
             SOURCE_SNAPSHOTS_PROPERTY.to_owned(),

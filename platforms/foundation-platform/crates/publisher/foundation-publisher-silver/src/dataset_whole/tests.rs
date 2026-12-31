@@ -44,14 +44,6 @@ fn empty_inputs(connection: &Connection, stage: &WholeDataset) -> anyhow::Result
     Ok(())
 }
 
-/// The digests of `built`, in the order of `key`.
-fn digests(connection: &Connection, key: &str) -> anyhow::Result<Vec<String>> {
-    Ok(connection
-        .prepare(&format!("SELECT row_digest FROM built ORDER BY {key}"))?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()?)
-}
-
 #[test]
 fn a_whole_table_names_its_key_its_reads_and_its_sql() {
     let definition =
@@ -208,8 +200,8 @@ fn a_column_the_table_does_not_take_or_a_required_one_left_empty_is_refused() ->
         Some("gold.search_name: rows hold nothing in the required name, aliases_json")
     );
     assert!(
-        refused("SELECT code AS name_id, 1 AS row_digest FROM codes")
-            .is_some_and(|why| why.contains("returns row_digest"))
+        refused("SELECT code AS name_id, 1 AS version_seq FROM codes")
+            .is_some_and(|why| why.contains("returns version_seq"))
     );
     assert!(refused("SELECT code AS name_id FROM codes")
         .is_some_and(|why| why.contains("the columns of gold.search_name")));

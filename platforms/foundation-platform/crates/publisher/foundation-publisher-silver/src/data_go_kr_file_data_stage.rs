@@ -418,27 +418,6 @@ impl FileEntry {
             .with_context(|| format!("{}: no column names a row", self.slug))
     }
 
-    /// What a change is: the row (kept whole, or the columns its SQL made) and its link (a re-link
-    /// that moves a PNU is a change).
-    ///
-    /// # Errors
-    /// The contract names a link this load does not know, or `silver_columns` is not a map of SQL.
-    pub fn content_columns(
-        &self,
-        contract: &LakehouseTableContract,
-    ) -> anyhow::Result<Vec<String>> {
-        let mut columns = self.silver_columns()?.map_or_else(
-            || vec!["provider_fields_json".to_owned()],
-            |made| made.into_iter().map(|(name, _)| name).collect(),
-        );
-        columns.extend(
-            self.link_columns(contract)?
-                .iter()
-                .map(|&column| column.to_owned()),
-        );
-        Ok(columns)
-    }
-
     /// The table's columns the link writes: the link's own, and how many parcels an address matched
     /// when the table keeps that (`pnu_candidate_count`).
     ///
@@ -1211,7 +1190,7 @@ pub fn changes(
             removed: 0,
         });
     }
-    let content = file.content_columns(contract)?;
+    let content = contract.content_columns();
     let removal = silver_changes::removal_column(contract);
     let markers = columns
         .iter()

@@ -23,13 +23,14 @@ fn pair(a: &str, b: &str) -> (String, String) {
     (a.to_owned(), b.to_owned())
 }
 
-/// The documents of `table`: the number of its place → `(transaction_total, row_digest)`.
+/// The documents of `table`: the first number of its place → `(transaction_total, the number it shows and its
+/// real_transaction_json)`.
 type Documents = BTreeMap<String, (i64, String)>;
 
 fn documents(connection: &Connection, table: &str) -> anyhow::Result<Documents> {
     let rows = connection
         .prepare(&format!(
-            "SELECT substr(place_id, 3), transaction_total, row_digest FROM {table}"
+            "SELECT substr(place_id, 3), transaction_total, pnu || ' ' || real_transaction_json FROM {table}"
         ))?
         .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
         .collect::<Result<_, _>>()?;

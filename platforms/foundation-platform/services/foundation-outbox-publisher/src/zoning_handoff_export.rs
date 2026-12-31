@@ -21,7 +21,6 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
 use serde_json::{json, Map, Value};
 
 use crate::{
-    gold_versions_commit::fingerprint_text,
     gold_versions_support::contract,
     polygon_handoff_export::handoff_line,
     served_handoff::{Parts, SUMMARY_SCHEMA},
@@ -120,7 +119,7 @@ pub(crate) fn layer_versions(
         let sum: String = row.get(2)?;
         versions.insert(
             layer_code(&layer)?.to_owned(),
-            fingerprint_text((u64::try_from(count)?, sum.parse()?)),
+            format!("rows:{count};digest_sum:{sum}"),
         );
     }
     Ok(versions)

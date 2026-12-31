@@ -1,25 +1,23 @@
 //! Where each parcel's marker stands on the map, `gold.parcel_marker`, in `DuckDB`.
 //!
-//! One row per place: the point and the digest of the boundary it was worked out from, so a
-//! reader takes sixteen bytes and not a shape. It runs on the shared Gold versions driver and reads
-//! the same shapes by the same ranges as the served boundaries
-//! ([`SERVED_BOUNDARIES`]); its `row_digest` is theirs. A point is worked out only for the rows a
-//! commit appends: a parcel whose boundary stays keeps the point it has, and one the table does not
-//! hold is worked out whether or not its boundary moved.
-
-use std::collections::BTreeMap;
+//! One row per place: a point, so a reader takes sixteen bytes and not a shape. It is worked out of the place's row of
+//! `gold.parcel_boundary`, on the shared Gold versions driver: a run works out the points of the places whose boundary
+//! another commit wrote or whose number changed, and of no other. A new version of this code works out every point again,
+//! and the commit appends the ones that moved.
 
 use anyhow::ensure;
 use duckdb::Connection;
-use lakehouse_domain::GOLD_PARCEL_MARKER;
+use lakehouse_domain::{GOLD_PARCEL_BOUNDARY, GOLD_PARCEL_MARKER};
 
-use crate::input_source::Source;
 use crate::kind_versions_stage::{fill, is_plain, KindVersionsStage, RangedRead, RowSet};
-use crate::parcel_boundary_served_stage::{GEOMETRY_SRID, ROW_DIGEST_SQL, SERVED_BOUNDARIES};
-use crate::silver_changes::AppendedColumns;
+use crate::place_door::{CODES_SOURCE, NUMBERS_SOURCE};
+use crate::place_id_join::PLACES_SOURCE;
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = GOLD_PARCEL_MARKER.table_name;
+
+/// The shapes the points are worked out of.
+const BOUNDARIES: &str = GOLD_PARCEL_BOUNDARY.table_name.as_str();
 
 /// Defines `marker_point(shape)`: the centre of the largest circle inside the shape (the pole of
 /// inaccessibility, polylabel's rule), NULL for an empty one.
@@ -33,39 +31,23 @@ pub(crate) const MARKER_POINT_MACRO: &str = "CREATE OR REPLACE TEMP MACRO marker
     CASE WHEN ST_IsEmpty(shape) THEN NULL ELSE ST_MaximumInscribedCircle(shape, \
     0.01 * greatest(ST_XMax(shape) - ST_XMin(shape), ST_YMax(shape) - ST_YMin(shape))).center END;";
 
-/// The name of [`MARKER_POINT_MACRO`]'s rule, kept beside each point: a point under another name is
-/// worked out again, so a definition that moves points takes a new name.
-const MARKER_RULE: &str = "largest-inscribed-circle-1";
-
-/// `built`: the table's content columns, and the shape the point is worked out from.
+/// `built`: the table's columns, as the driver's diff compares them.
 const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, place_id VARCHAR, \
-    place_unit VARCHAR, marker_lon DOUBLE, marker_lat DOUBLE, marker_rule VARCHAR, \
-    row_digest VARCHAR, source_snapshot_id VARCHAR, \
-    published_at_utc VARCHAR, geometry_wkb BLOB);";
+    place_unit VARCHAR, marker_lon DOUBLE, marker_lat DOUBLE, source_snapshot_id VARCHAR, \
+    published_at_utc VARCHAR);";
 
-/// The shapes of the loaded part into `built`, their points not worked out yet.
+/// The points of the shapes a 시도's load reads. They are worked out in that read, over every row group at once, so no
+/// shape is kept: a part of the build is a row group or two, too few for the cores.
+const POINTS_SQL: &str =
+    "SELECT place_id, place_unit, ST_X(point) AS marker_lon, ST_Y(point) AS marker_lat \
+    FROM (SELECT place_id, place_unit, marker_point(ST_GeomFromWKB(geometry_wkb)) AS point \
+          FROM @table@ WHERE @range@)";
+
+/// The points of the loaded part into `built`, each under the number its place shows.
 const BUILD_SQL: &str = "INSERT INTO built \
-    SELECT pnu, place_id, place_unit, NULL, NULL, '@rule@', @digest@, '@source_snapshot_id@', \
-      '@published_at_utc@', geometry_wkb \
-    FROM (SELECT pnu, place_id, place_unit, geometry_wkb, geometry_checksum_sha256, 'source' AS origin, \
-            CAST(@srid@ AS INTEGER) AS geometry_srid \
-          FROM edition_rows) \
+    SELECT s.pnu, s.place_id, s.place_unit, p.marker_lon, p.marker_lat, '@source_snapshot_id@', '@published_at_utc@' \
+    FROM points p JOIN served s ON s.place_id = p.place_id \
     WHERE @targeted@";
-
-/// The point of a row the commit appends.
-const POINT: AppendedColumns = AppendedColumns {
-    rule: "marker_rule",
-    values: &[
-        (
-            "marker_lon",
-            "ST_X(marker_point(ST_GeomFromWKB(b.geometry_wkb)))",
-        ),
-        (
-            "marker_lat",
-            "ST_Y(marker_point(ST_GeomFromWKB(b.geometry_wkb)))",
-        ),
-    ],
-};
 
 /// The parcels' marker points.
 #[derive(Clone, Copy, Debug)]
@@ -75,52 +57,42 @@ pub struct ParcelMarkers;
 pub const PARCEL_MARKERS: ParcelMarkers = ParcelMarkers;
 
 impl KindVersionsStage for ParcelMarkers {
+    // A place with an empty shape has a row and no point.
     fn section_column(&self) -> &'static str {
-        "row_digest"
+        "pnu"
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        SERVED_BOUNDARIES.inputs()
+        vec![
+            PLACES_SOURCE.as_str(),
+            NUMBERS_SOURCE.as_str(),
+            CODES_SOURCE.as_str(),
+            BOUNDARIES,
+        ]
     }
 
-    fn whole_table_inputs(&self) -> Vec<&'static str> {
-        SERVED_BOUNDARIES.whole_table_inputs()
-    }
-
+    /// Which commit wrote each place's boundary: what a partial run finds the changed ones by, no shape read. The
+    /// number starts again when the table is built anew, so the hour the row was built stands beside it.
     fn row_sets(&self) -> Vec<RowSet> {
-        Vec::new()
+        let columns = ["version_seq", "published_at_utc"];
+        vec![RowSet {
+            name: "boundary_versions",
+            source: BOUNDARIES,
+            reads: columns.to_vec(),
+            columns: columns
+                .map(|column| (format!("m.{column}"), column))
+                .to_vec(),
+            prepared: None,
+            distinct: false,
+        }]
     }
 
     fn ranged_reads(&self) -> Vec<RangedRead> {
-        SERVED_BOUNDARIES.ranged_reads()
-    }
-
-    fn spool_more(
-        &self,
-        connection: &Connection,
-        source: &Source<'_>,
-        edition: &str,
-        suffix: &str,
-        dir_text: &str,
-    ) -> anyhow::Result<BTreeMap<String, u64>> {
-        SERVED_BOUNDARIES.spool_more(connection, source, edition, suffix, dir_text)
-    }
-
-    fn load_more(
-        &self,
-        connection: &Connection,
-        read: &dyn Fn(&str) -> Option<String>,
-        suffix: &str,
-    ) -> anyhow::Result<u64> {
-        SERVED_BOUNDARIES.load_more(connection, read, suffix)
-    }
-
-    fn appended_columns(&self) -> Option<AppendedColumns> {
-        Some(POINT)
-    }
-
-    fn same_rows_as(&self) -> Option<&'static str> {
-        Some("gold.parcel_boundary")
+        vec![RangedRead {
+            name: "points",
+            input: BOUNDARIES,
+            query: || Ok(POINTS_SQL.to_owned()),
+        }]
     }
 
     fn create_built(&self, connection: &Connection) -> anyhow::Result<()> {
@@ -143,16 +115,13 @@ impl KindVersionsStage for ParcelMarkers {
         let targeted = if all {
             "TRUE"
         } else {
-            "place_id IN (SELECT place_id FROM targets)"
+            "s.place_id IN (SELECT place_id FROM targets)"
         };
         connection.execute_batch(&fill(
             BUILD_SQL,
             &[
-                ("rule", MARKER_RULE),
-                ("digest", ROW_DIGEST_SQL),
                 ("source_snapshot_id", source_snapshot_id),
                 ("published_at_utc", published_at_utc),
-                ("srid", &GEOMETRY_SRID.to_string()),
                 ("targeted", targeted),
             ],
         ))?;

@@ -67,10 +67,6 @@ schema:
         physicalType: "timestamp"
         logicalType: "timestamp"
         required: true
-      - name: "row_digest"
-        physicalType: "string"
-        logicalType: "string"
-        required: true
       - name: "version_seq"
         physicalType: "long"
         logicalType: "integer"

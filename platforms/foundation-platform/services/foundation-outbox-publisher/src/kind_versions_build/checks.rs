@@ -16,9 +16,6 @@ const CHECK_SAMPLES: usize = 5;
 /// The check every 시도 reports with its numbers: the rows the build holds (one per key: the diff
 /// refuses a key held twice) and what they add, change and remove of the head's. Never blocking.
 pub(crate) const ROWS_AND_KEYS_CHECK: &str = "rows_and_keys";
-/// The check of a table whose rows are another's
-/// ([`KindVersionsStage::same_rows_as`](foundation_publisher_silver::kind_versions_stage::KindVersionsStage::same_rows_as)).
-pub(crate) const SAME_ROWS_CHECK: &str = "rows_are_the_other_table_s";
 /// What a check's line starts with until the message goes out bare (the module's note).
 pub(crate) const CHECK_LINE_PREFIX: &str = "gold-versions-check ";
 
@@ -29,8 +26,7 @@ pub(crate) struct DeclaredCheck {
     pub blocking: bool,
 }
 
-/// Every check a run of `kind` can report: the counts, the comparison with the table its rows are the same as, and the
-/// build's result checks.
+/// Every check a run of `kind` can report: the counts and the build's result checks.
 ///
 /// # Errors
 /// The lane's dataset folder is refused.
@@ -39,15 +35,6 @@ pub(crate) fn declared(kind: &KindBuild) -> anyhow::Result<Vec<DeclaredCheck>> {
         name: ROWS_AND_KEYS_CHECK,
         blocking: false,
     }];
-    if kind
-        .sido_stage()
-        .is_some_and(|stage| stage.same_rows_as().is_some())
-    {
-        found.push(DeclaredCheck {
-            name: SAME_ROWS_CHECK,
-            blocking: true,
-        });
-    }
     found.extend(kind.result_checks()?.iter().map(|check| DeclaredCheck {
         name: check.name,
         blocking: check.blocking,
@@ -61,7 +48,7 @@ pub(crate) fn declared(kind: &KindBuild) -> anyhow::Result<Vec<DeclaredCheck>> {
 /// # Errors
 /// Returns an error when the record names a check `declared` does not hold: the code location would
 /// refuse the run that reports it.
-pub(crate) fn report(
+pub(super) fn report(
     table: &str,
     declared: &[DeclaredCheck],
     result: &Value,

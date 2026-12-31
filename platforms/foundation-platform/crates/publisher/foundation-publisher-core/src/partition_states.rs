@@ -30,27 +30,17 @@ pub struct BuiltFrom {
 pub struct SidoState {
     pub version: String,
     pub current_records: u64,
-    /// The 시도's own fingerprint: the digest sum of its current rows (the table fingerprint's
-    /// sum, of this 시도 alone), as text. It moves only when a row of the 시도 changes, whatever its
-    /// `version` does: what a reader that follows one 시도's content takes as its input version.
-    /// Absent for a 시도 whose rows were appended before the table kept it (a whole-table commit).
+    /// The version of the build that last changed a row of the 시도; absent when that is `version`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub digest_sum: Option<String>,
+    pub rows_version: Option<String>,
 }
 
 impl SidoState {
-    /// [`Self::digest_sum`] as a number.
-    ///
-    /// # Errors
-    /// Returns an error when the recorded sum is not a number.
-    pub fn digest_sum(&self) -> anyhow::Result<Option<u128>> {
-        self.digest_sum
-            .as_deref()
-            .map(|text| {
-                text.parse()
-                    .with_context(|| format!("the 시도 digest sum {text:?} is not a number"))
-            })
-            .transpose()
+    /// What moves only when a row of the 시도 does, whatever its `version` does: the input version of a reader that
+    /// follows one 시도's content.
+    #[must_use]
+    pub fn rows_version(&self) -> &str {
+        self.rows_version.as_deref().unwrap_or(&self.version)
     }
 }
 
@@ -97,22 +87,28 @@ impl PartitionStates {
     }
 
     /// Records that `sido` now stands at `version`, built from `from`, with `current_records`
-    /// current rows whose digests sum to `digest_sum` (when known); a version no 시도 names any
-    /// more is dropped.
+    /// current rows, any of which the build `changed` or none; a version no 시도 names any more is
+    /// dropped.
     pub fn record(
         &mut self,
         sido: &str,
         version: &str,
         from: &BuiltFrom,
         current_records: u64,
-        digest_sum: Option<u128>,
+        changed: bool,
     ) {
+        let rows_version = self
+            .sidos
+            .get(sido)
+            .filter(|_| !changed)
+            .map(|state| state.rows_version().to_owned())
+            .filter(|kept| kept != version);
         self.sidos.insert(
             sido.to_owned(),
             SidoState {
                 version: version.to_owned(),
                 current_records,
-                digest_sum: digest_sum.map(|sum| sum.to_string()),
+                rows_version,
             },
         );
         self.versions.insert(version.to_owned(), from.clone());
@@ -172,7 +168,7 @@ mod tests {
                 code_version: (*code).to_owned(),
                 served_edition: (*edition).to_owned(),
             };
-            states.record(sido, &format!("{code}-{edition}-{sido}"), &from, 1, None);
+            states.record(sido, &format!("{code}-{edition}-{sido}"), &from, 1, true);
         }
         states
     }
@@ -190,5 +186,39 @@ mod tests {
         assert!(!first.settled());
         first.owed.remove("11");
         assert!(first.settled());
+    }
+
+    /// Builds that find a 시도's rows the same leave its rows' version where it was, however many they are, and the one
+    /// that changes a row moves it.
+    #[test]
+    fn a_sido_s_rows_version_moves_with_its_rows_alone() -> anyhow::Result<()> {
+        let from = BuiltFrom {
+            pins: BTreeMap::new(),
+            code_version: "c".to_owned(),
+            served_edition: "e".to_owned(),
+        };
+        let mut states = PartitionStates::default();
+        let mut found = Vec::new();
+        for (version, changed) in [
+            ("v1", true),
+            ("v2", false),
+            ("v3", false),
+            ("v4", true),
+            ("v5", false),
+            ("v4", false),
+        ] {
+            states.record("99", version, &from, 1, changed);
+            states = serde_json::from_str(&states.property()?)?;
+            found.push(states.sidos["99"].rows_version().to_owned());
+        }
+        assert_eq!(found, ["v1", "v1", "v1", "v4", "v4", "v4"]);
+        // A 시도 the states did not know is at the version that recorded it.
+        states.record("98", "v9", &from, 1, false);
+        assert_eq!(states.sidos["98"].rows_version(), "v9");
+        // What an earlier commit kept beside them is passed over.
+        let earlier: SidoState =
+            serde_json::from_str(r#"{"version":"v1","current_records":3,"digest_sum":"12"}"#)?;
+        assert_eq!(earlier.rows_version(), "v1");
+        Ok(())
     }
 }

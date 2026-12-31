@@ -21,7 +21,6 @@ use crate::duckdb_parquet_stage::{in_any_order, with_contract_columns};
 pub(crate) use crate::input_source::is_plain;
 use crate::input_source::Source;
 use crate::place_door;
-use crate::silver_changes::AppendedColumns;
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
 pub use crate::place_door::{load_region, targets_from_spools};
@@ -68,7 +67,8 @@ pub struct RowSet {
 
 impl RowSet {
     /// The inputs its rows come from.
-    pub(crate) fn inputs(&self) -> &[&'static str] {
+    #[must_use]
+    pub fn inputs(&self) -> &[&'static str] {
         self.prepared
             .as_deref()
             .unwrap_or_else(|| std::slice::from_ref(&self.source))
@@ -132,8 +132,9 @@ pub struct ResultCheck {
 ///
 /// Rows too wide to copy to the stage's disk, as the served parcel boundaries'
 /// geometries (39,861,511 parcels). The read of a table ordered by PNU skips the files
-/// outside the ranges, so each row is read once a run. Its input is one of the stage's whole-table
-/// inputs: a partial run finds the changed keys by comparing two spools, and a ranged read has none.
+/// outside the ranges, so each row is read once a run. A partial run finds the changed keys by comparing two
+/// spools and a ranged read has none, so its input is one of the stage's whole-table inputs or one a row set
+/// reads too.
 #[derive(Clone, Debug)]
 pub struct RangedRead {
     /// The table the load leaves, with a `place_unit` column: the build is shown a part of it at a time, as
@@ -141,9 +142,9 @@ pub struct RangedRead {
     pub name: &'static str,
     /// The input it reads.
     pub input: &'static str,
-    /// The `SELECT` of its rows: `@table@` is the input at its pin, `@edition@` the served edition and
-    /// `@range@` the predicate on `place_unit` the load gives. It may read the 시도's `served` and what the
-    /// stage's `spool_more` left on the connection.
+    /// The `SELECT` of its rows: `@table@` is the input at its pin (its current rows, where it keeps
+    /// versions), `@edition@` the served edition and `@range@` the predicate on `place_unit` the load gives. It
+    /// may read the 시도's `served` and what the stage's `spool_more` and `create_built` left on the connection.
     pub query: fn() -> anyhow::Result<String>,
 }
 
@@ -174,7 +175,7 @@ pub fn load_ranged(
         let query = fill(
             &(read.query)()?,
             &[
-                ("table", &source.of(read.input)?),
+                ("table", &source.current(read.input)?),
                 ("edition", edition),
                 ("range", range),
             ],
@@ -196,17 +197,6 @@ pub fn load_ranged(
 
 /// One parcel kind's Gold in `DuckDB`.
 pub trait KindVersionsStage: Sync {
-    /// The columns worked out only for the rows a commit appends ([`AppendedColumns`]). None by
-    /// default.
-    fn appended_columns(&self) -> Option<AppendedColumns> {
-        None
-    }
-    /// The table that commits a 시도 at a time whose rows this one's are of, digest for digest: a
-    /// 시도 the two built from the same parcels holds the same digests. The run reports whether it
-    /// does. None by default.
-    fn same_rows_as(&self) -> Option<&'static str> {
-        None
-    }
     /// The column that holds the document.
     fn section_column(&self) -> &'static str;
     /// Every input, in the order the summary names them.

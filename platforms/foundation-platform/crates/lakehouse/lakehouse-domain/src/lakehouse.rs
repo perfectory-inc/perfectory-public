@@ -50,8 +50,9 @@ pub struct LakehouseCurrentRowLatest {
     /// The column whose value `removed` marks the key as gone from its source: a key whose current
     /// row is such a marker has no current row. `None` when the table never removes.
     pub removal_column: Option<&'static str>,
-    /// Columns a row keeps that are no part of its content, such as which of an item's rounds a read asked through: a row
-    /// that differs from its key's current one in these alone is no change. None is of the key.
+    /// Columns of this table that say nothing of the row beside [`LOAD_STAMPS`] and [`BUILD_STAMPS`], such as which of an
+    /// item's rounds a read asked through: a row that differs from its key's current one in these alone is no change. None
+    /// is of the key.
     pub not_content: &'static [&'static str],
     /// Whether a key's newest version may be several rows: every row tying on `newest_first` is
     /// current, none is picked. For a source that repeats a key within one release.
@@ -163,7 +164,71 @@ pub struct LakehouseTableContract {
     pub load: LakehouseLoadUnit,
 }
 
+/// What a load writes on a row: the object it was read in, its part and line there, the load and its instant.
+pub const LOAD_STAMPS: [&str; 6] = [
+    "source_record_id",
+    "bronze_object_key",
+    "source_part_id",
+    "source_line_number",
+    "source_snapshot_id",
+    LOAD_STAMP,
+];
+
+/// The day the source writes on every row of a file alike: the file's, not the row's.
+const FILE_DAY: &str = "data_reference_date";
+
+/// What a build writes on a row: its instant, the release or the snapshots of what it read, the edits it had folded in and
+/// the number of its commit.
+const BUILD_STAMPS: [&str; 6] = [
+    "published_at_utc",
+    "release_id",
+    "iceberg_snapshot_id",
+    "silver_iceberg_snapshot_id",
+    "edits_through_change_seq",
+    crate::GOLD_VERSION_SEQ_COLUMN,
+];
+
 impl LakehouseTableContract {
+    /// The columns that say what a row is. Two rows of a key are the same when these are: every compare of a new row with
+    /// the one held reads these, and no digest of them is kept.
+    ///
+    /// Every column but the row's key (an edition's group), what names and orders its versions, what a load, the file or a
+    /// build writes on it, the mark of a key that left, and those the contract names itself (`not_content`): a column added
+    /// to the table is content until one of these says otherwise.
+    #[must_use]
+    pub fn content_columns(&self) -> Vec<&'static str> {
+        let own: Vec<&str> = match self.row_versions {
+            LakehouseRowVersions::LatestPerKey(latest) => latest
+                .key
+                .iter()
+                .chain(latest.newest_first)
+                .chain(latest.not_content)
+                .chain(&latest.removal_column)
+                .copied()
+                .collect(),
+            LakehouseRowVersions::Editions {
+                edition_column,
+                newest_first,
+                per,
+                ..
+            } => [&[edition_column], newest_first, per].concat(),
+            LakehouseRowVersions::Replaced {
+                key: LakehouseRowKey::Columns(key),
+            } => key.to_vec(),
+            LakehouseRowVersions::Replaced { .. } | LakehouseRowVersions::Events { .. } => vec![],
+        };
+        self.columns
+            .iter()
+            .map(|column| column.name)
+            .filter(|name| {
+                !own.contains(name)
+                    && !LOAD_STAMPS.contains(name)
+                    && !BUILD_STAMPS.contains(name)
+                    && *name != FILE_DAY
+            })
+            .collect()
+    }
+
     /// The newest-per-key rule of a [`LakehouseRowVersions::LatestPerKey`] table.
     #[must_use]
     pub const fn current_row_latest(&self) -> Option<LakehouseCurrentRowLatest> {

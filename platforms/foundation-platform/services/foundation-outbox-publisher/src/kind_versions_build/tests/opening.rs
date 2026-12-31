@@ -36,7 +36,7 @@ impl TableMetadataSource for AnyTable {
         let mut summary = json!({
             "operation": "append",
             VERSION_SEQ_PROPERTY: "1", CODE_VERSION_PROPERTY: "code", CURRENT_RECORDS_PROPERTY: "1",
-            FINGERPRINT_PROPERTY: "rows:1;digest_sum:1", SERVED_EDITION_PROPERTY: "edition",
+            SERVED_EDITION_PROPERTY: "edition",
         });
         summary[SOURCE_SNAPSHOTS_PROPERTY] = json!(json!(pins).to_string());
         Ok(Some(json!({
@@ -147,12 +147,10 @@ async fn every_lane_opens_only_the_tables_its_job_names() -> anyhow::Result<()> 
         if let Err(why) = open(&catalog(AnyTable, &tables.join(","))?, kind, false).await {
             refused.push(format!("{lane}: {why:#}"));
         }
-        // What the run reads later: its inputs in DuckDB, and the table it holds its rows against.
-        let held_against = kind.sido_stage().and_then(KindVersionsStage::same_rows_as);
+        // What the run reads later, in DuckDB.
         refused.extend(
             kind.inputs()?
                 .into_iter()
-                .chain(held_against)
                 .filter(|table| !tables.iter().any(|named| named == table))
                 .map(|table| format!("{lane} reads {table}")),
         );

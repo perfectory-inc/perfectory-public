@@ -1,4 +1,4 @@
-//! What a whole-table lane gives the shared versions build (revision 2026-11-26).
+//! What a whole-table lane gives the shared versions build.
 //!
 //! A Gold that no PNU keys (the industrial-complex catalog, keyed by its complex) is one partition:
 //! the shared build plans it as it plans every lane (the inputs' pins, the base commit), lets the
@@ -66,4 +66,25 @@ pub trait WholeTableStage {
     fn result_checks(&self) -> Vec<ResultCheck> {
         Vec::new()
     }
+}
+
+/// The key and the content of each row of `built`, built for the table of `contract`: what a commit compares, and none of
+/// the stamps.
+#[cfg(test)]
+pub(crate) fn content_for_test(
+    connection: &Connection,
+    contract: &lakehouse_domain::LakehouseTableContract,
+) -> anyhow::Result<Vec<String>> {
+    let columns = [
+        crate::silver_changes::table_key(contract)?,
+        contract.content_columns(),
+    ]
+    .concat();
+    Ok(connection
+        .prepare(&format!(
+            "SELECT to_json(b)::VARCHAR FROM (SELECT {} FROM built) b ORDER BY ALL",
+            columns.join(", ")
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
 }
