@@ -18,6 +18,7 @@ use bytes::Bytes;
 use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
 use foundation_serving_files::read::{Files, Keys, Served, Store};
 use foundation_serving_files::shape::{Fact, KEY};
+use serde_json::value::RawValue;
 use tokio::sync::watch;
 
 use crate::{closed::Closed, complexes::Complexes};
@@ -37,6 +38,11 @@ pub const PARCEL_ID: &str = "parcel-id";
 pub const PARCEL_NUMBER: &str = "parcel-number";
 /// The units of the buildings on each parcel, by the parcels' key.
 pub const UNIT: &str = "unit";
+/// The official prices of the units in each building on a parcel, by the parcel's key and then the building's number in
+/// the register; under the parcel's key alone, of the units no building is known for.
+pub const UNIT_PRICE: &str = "unit-price";
+/// Each industrial complex, by its id: its line in the list, and the whole.
+pub const COMPLEX: &str = "complex";
 /// The names of the regions in force, by code.
 pub const REGION: &str = "region";
 /// The other codes the same 동 is under, by code.
@@ -51,6 +57,8 @@ pub const DATASETS: &[&str] = &[
     PARCEL_ID,
     PARCEL_NUMBER,
     UNIT,
+    UNIT_PRICE,
+    COMPLEX,
     REGION,
     OTHER_CODE,
     COMPLEX_EDGE,
@@ -96,6 +104,8 @@ pub struct Open {
     pub named: HeaderValue,
     /// The industrial complexes' boundaries.
     pub complexes: Complexes,
+    /// The lines of the list of industrial complexes, as its answer has them.
+    pub listed_complexes: Box<RawValue>,
     regions: HashMap<String, String>,
     other_codes: HashMap<String, Vec<String>>,
 }
@@ -103,10 +113,11 @@ pub struct Open {
 impl Open {
     async fn of(files: &Files<Bucket>, served: Served) -> anyhow::Result<Self> {
         let whole = |dataset, columns| files.rows(&served, dataset, vec![Keys::All], columns);
-        let (region_rows, code_rows, edge_rows) = tokio::try_join!(
+        let (region_rows, code_rows, edge_rows, complex_rows) = tokio::try_join!(
             whole(REGION, &[KEY, "name"]),
             whole(OTHER_CODE, &[KEY, "code"]),
             whole(COMPLEX_EDGE, &[KEY, "name", "x1", "y1", "x2", "y2"]),
+            whole(COMPLEX, &["summary"]),
         )?;
         let mut regions = HashMap::new();
         for rows in &region_rows {
@@ -150,6 +161,7 @@ impl Open {
             named: HeaderValue::from_str(&served.edition.edition)?,
             served,
             complexes,
+            listed_complexes: listed(&complex_rows, "summary")?.context("no complex")?,
             regions,
             other_codes,
         })
@@ -177,6 +189,26 @@ pub fn texts<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a Stri
     rows.column_by_name(column)
         .and_then(|column| column.as_string_opt())
         .with_context(|| format!("no texts {column}"))
+}
+
+/// The JSON texts of a column as one array; none when there is no row.
+///
+/// # Errors
+///
+/// The rows have no such column of texts, or one is no JSON.
+pub fn listed(batches: &[RecordBatch], column: &str) -> anyhow::Result<Option<Box<RawValue>>> {
+    let mut array = String::new();
+    for rows in batches {
+        for text in texts(rows, column)?.iter().flatten() {
+            array.push(if array.is_empty() { '[' } else { ',' });
+            array.push_str(text);
+        }
+    }
+    if array.is_empty() {
+        return Ok(None);
+    }
+    array.push(']');
+    Ok(Some(RawValue::from_string(array)?))
 }
 
 fn numbers<'a>(rows: &'a RecordBatch, column: &str) -> anyhow::Result<&'a Float64Array> {
@@ -289,6 +321,21 @@ impl Reading {
             return Ok(None);
         };
         Ok(Some(texts(rows, column)?.value(0).to_owned()))
+    }
+
+    /// [`text`](Self::text) that is JSON.
+    ///
+    /// # Errors
+    ///
+    /// A file cannot be read, or the text is no JSON.
+    pub async fn json(
+        &self,
+        dataset: &str,
+        key: &str,
+        column: &str,
+    ) -> anyhow::Result<Option<Box<RawValue>>> {
+        let text = self.text(dataset, key, column).await?;
+        Ok(text.map(RawValue::from_string).transpose()?)
     }
 }
 

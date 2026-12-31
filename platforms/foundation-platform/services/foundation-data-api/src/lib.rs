@@ -24,6 +24,7 @@ pub mod places;
 mod queryables;
 mod refusal;
 pub mod regions;
+mod routes;
 mod search;
 mod serving;
 
@@ -609,6 +610,9 @@ pub fn router(state: AppState) -> Router {
         search::search,
         parcel::route::parcel,
         parcel::route::units,
+        parcel::route::unit_prices,
+        complexes::route::complexes,
+        complexes::route::complex,
         edition::edition,
         places::place,
         places::lookup,
@@ -678,13 +682,13 @@ pub fn openapi_document() -> utoipa::openapi::OpenApi {
     DataApiDocument::openapi()
 }
 
-/// The parcel's routes, answered from the serving files in the work store and kept on the edition in service.
-async fn parcel_routes(work_store: &WorkStoreSettings) -> anyhow::Result<Router> {
+/// The routes answered from the serving files in the work store, kept on the edition in service.
+async fn serving_routes(work_store: &WorkStoreSettings) -> anyhow::Result<Router> {
     let bucket = serving::Bucket::open(work_store).await?;
     let (keeper, serving) = serving::Keeper::new(bucket, closed::object_key()?);
     in_background(keeper.keep());
     let named = HeaderName::from_bytes(serving_edition::policy()?.header.as_bytes())?;
-    Ok(parcel::route::router(serving, named))
+    Ok(routes::router(serving, named))
 }
 
 /// Serves until a stop signal.
@@ -702,7 +706,7 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
     let store = settings.store();
     let mut app = editions::follow(state, store.clone())?;
     if let Some(store) = store {
-        app = parcel_routes(&store.settings).await?.fallback_service(app);
+        app = serving_routes(&store.settings).await?.fallback_service(app);
     }
     axum::serve(listener, app)
         .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
