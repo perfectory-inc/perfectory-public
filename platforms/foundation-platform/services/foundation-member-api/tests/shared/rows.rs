@@ -22,7 +22,7 @@ pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, 
     let known = me::known(pool, subject).await?;
     Ok(known
         .filter(|known| matches!(known.standing, Standing::Acting | Standing::Unverified))
-        .map(|known| (known.member_id, known.verified)))
+        .map(|known| (known.member_id, matches!(known.standing, Standing::Acting))))
 }
 
 /// How many contacts and members are now something else than the newest version of their history says.

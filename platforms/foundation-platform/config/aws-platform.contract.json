@@ -63,7 +63,7 @@
       "perfectory-platform/gongzzang-placed": {"writers": ["person:owner"], "readers": ["aws:gongzzang_execution"], "never_ends": "aws_cloudwatch_metric_alarm.screen_faults"},
       "perfectory-platform/gongzzang-tunnel": {"writers": ["aws-ci:cloudflare", "terraform:identity-edge"], "readers": ["aws:gongzzang_execution"]},
       "perfectory-platform/identity-config": {"writers": ["terraform:aws-base"], "readers": ["aws:identity_execution[config]", "aws-base:one_off_execution[bootstrap]"]},
-      "perfectory-platform/identity-database": {"writers": ["terraform:aws-base"], "readers": ["aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[member_import]", "aws:identity_execution[service]", "aws:identity_execution[setup]", "aws-base:one_off_execution[bootstrap]", "aws:restore_sign_in_execution", "aws:staff_execution"]},
+      "perfectory-platform/identity-database": {"writers": ["terraform:aws-base"], "readers": ["aws:identity_execution[config]", "aws:identity_execution[erase]", "aws:identity_execution[member_import]", "aws:identity_execution[service]", "aws:identity_execution[setup]", "aws-base:one_off_execution[bootstrap]", "aws:restore_sign_in_execution"]},
       "perfectory-platform/identity-load-clients": {"writers": ["aws:identity_config"], "readers": ["aws:load", "aws:restore_sign_in_execution"]},
       "perfectory-platform/identity-load-members": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[config]", "aws:load"]},
       "perfectory-platform/identity-login-cookie": {"writers": ["terraform:aws"], "readers": ["aws:identity_execution[service]"]},

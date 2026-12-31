@@ -84,30 +84,16 @@ resource "aws_iam_role_policy_attachment" "staff_execution" {
   }
 }
 
-# The release before reads it, as it does the identity database's password below. Nothing of this one does.
-ephemeral "aws_secretsmanager_random_password" "identity_audit_reader" {
-  password_length     = 48
-  exclude_punctuation = true
-}
-
-resource "aws_ssm_parameter" "identity_audit_reader" {
-  name             = "/${local.project}/identity-audit-reader"
-  description      = "The secret foundation-api sends identity-api for its record of staff rights; minted by the stack."
-  type             = "SecureString"
-  value_wo         = ephemeral.aws_secretsmanager_random_password.identity_audit_reader.random_password
-  value_wo_version = 1
-}
-
 data "aws_iam_policy_document" "staff_execution" {
   statement {
     sid       = "InjectItsSecrets"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = concat([data.aws_secretsmanager_secret.foundation_staff.arn, aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.identity_database.arn], local.staff_cutover_secrets)
+    resources = concat([data.aws_secretsmanager_secret.foundation_staff.arn, aws_secretsmanager_secret.identity_results.arn], local.staff_cutover_secrets)
   }
   statement {
     sid       = "InjectTheStaffRights"
     actions   = ["ssm:GetParameters"]
-    resources = [aws_ssm_parameter.identity_staff_rights.arn, aws_ssm_parameter.identity_audit_reader.arn]
+    resources = [aws_ssm_parameter.identity_staff_rights.arn]
   }
 }
 
