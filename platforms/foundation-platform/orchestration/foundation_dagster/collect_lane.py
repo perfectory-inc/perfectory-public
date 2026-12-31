@@ -451,6 +451,23 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     return sorted(collectors | loads)
 
 
+def bronze_read(job_id, other, platform=None):
+    """The Bronze sources lane `other` lands that lane `job_id` reads, by the prefixes each is granted (the contract's
+    `write_prefixes` and `read_prefixes`): a run reads no other. None when `job_id` is granted no prefix, so what it reads
+    of them is not known."""
+    lanes = (platform or contract())["collect"]["lanes"]
+    reads = lanes[job_id].get("read_prefixes", [])
+    if not reads:
+        return None
+    return [source for source in bronze_written(lanes[other])
+            if any(f"{source}/".startswith(read) or read.startswith(f"{source}/") for read in reads)]
+
+
+def bronze_written(lane):
+    """The Bronze sources a lane lands, as the first two parts of their objects' keys (`bronze/source=<slug>`)."""
+    return sorted(prefix.rstrip("/") for prefix in lane.get("write_prefixes", []) if prefix.startswith("bronze/source="))
+
+
 # An edge the graph has switched off (its `status`, as scripts/catalog/declared_definitions.py DISABLED): its code
 # does not run, so it feeds nothing (coordinator 2026-12-10, W134).
 DISABLED_EDGE = "disabled"
