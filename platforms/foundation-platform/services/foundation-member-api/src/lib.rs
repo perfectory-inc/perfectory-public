@@ -599,11 +599,9 @@ async fn audit(
     object_id: &str,
     after: &Value,
 ) -> Result<(), sqlx::Error> {
-    let by = if actor.starts_with("staff:") {
-        By::Staff(actor)
-    } else {
-        By::Caller(actor)
-    };
+    let by = actor
+        .strip_prefix("staff:")
+        .map_or(By::Caller(actor), By::Staff);
     let event = Event {
         source: "member",
         action,

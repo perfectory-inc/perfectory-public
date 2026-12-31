@@ -53,12 +53,7 @@ async fn each_look_at_a_mail_is_one_audit_event_of_ids_and_the_staff_address_alo
         .fetch_all(&admin)
         .await?;
         let event = |action: &str, object: &str, after: Value| {
-            (
-                action.to_owned(),
-                "staff:s1".to_owned(),
-                object.to_owned(),
-                after,
-            )
+            (action.to_owned(), "s1".to_owned(), object.to_owned(), after)
         };
         assert_eq!(
             events,
