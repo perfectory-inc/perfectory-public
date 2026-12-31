@@ -4,7 +4,7 @@
 //! it (`collect::decided`), and what is closed is made of those files: the one private file every door reads (contract
 //! `public_closing`), so a thing is closed before anything is built again, and then the rows of `silver.public_closing`,
 //! whose current ones the builds of the documents leave out. A sale closes with each place its documents are under and each
-//! file it names. Its places open by themselves once a bake counted none of it in what it baked (closings_left_out.rs).
+//! file it names. Its places open by themselves with the first documents that were made without it.
 //!
 //! A run its inputs started asks for nothing: it closes what a closed sale has come to name since, and what an earlier run
 //! decided and did not get to say. No line of a log says what was closed, and no file or row says why: the run's reason
@@ -24,9 +24,7 @@ use foundation_outbox::object_storage::{
     ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
     R2ObjectStorage, WorkStoreSettings,
 };
-use foundation_publisher_core::{
-    by_pnu_gateway_contract::ByPnuLane, code_change, ledger_pool, pipes,
-};
+use foundation_publisher_core::{code_change, ledger_pool, pipes};
 use foundation_publisher_silver::closed_sales::{self, Closes, Sale};
 use foundation_shared_kernel::{
     content_addressed_key, settings, MediaFormat, ObjectKeyPrefix, Sha256Hex,
@@ -36,11 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::{sync::OnceCell, time::Instant};
 
-use crate::{
-    closings_left_out::{last_sql, Last},
-    edge_copy,
-    intelligence_documents_load::Lakehouse,
-};
+use crate::{edge_copy, intelligence_documents_load::Lakehouse};
 
 const R2_CONNECTION_CONTRACT: &str = include_str!("../../../config/r2-connections.contract.json");
 /// The lane's environment prefix (contract `collect.command_env_prefixes`).
@@ -169,7 +163,7 @@ impl Thing {
             Sha256Hex::parse(hash).map_err(|_| anyhow::anyhow!("file_hash is no SHA-256"))?;
         }
         if let Some(lane) = &self.lane {
-            ByPnuLane::named(lane)?.context("the contract names no such lane")?;
+            sections_of(lane)?;
         }
         if let Some(place) = &self.place_id {
             // The doors compare it as written: another spelling of a place would close nothing.
@@ -324,7 +318,7 @@ fn decision(
 }
 
 /// The number of a run that changes anything: the time, so that it is past every run's before it though the table were
-/// lost. A place a sale closed opens with the first bake that says it left out that number or a later one.
+/// lost. A place a sale closed opens with the first documents that say they left out that number or a later one.
 fn revision_after(before: i64, decided: &Decided) -> i64 {
     let last = decided
         .values()
@@ -586,6 +580,17 @@ fn report(mut summary: serde_json::Value, closed: &Closed, moves: &Moves) -> any
         Some(&summary),
     );
     Ok(())
+}
+
+/// A row of [`last_sql`].
+#[derive(Deserialize)]
+struct Last {
+    revision: i64,
+}
+
+/// The last revision of the closings' `rows`, 0 of none.
+fn last_sql(rows: &str) -> String {
+    format!("SELECT coalesce(max(revision), 0) AS revision FROM {rows}")
 }
 
 /// One run of the lane.
@@ -1035,8 +1040,12 @@ mod tests {
             ["buildings", "units"]
         );
         assert!(file.sections.values().all(|section| section.whole));
-        for lane in ByPnuLane::all()? {
-            assert!(!sections_of(lane.name())?.is_empty(), "{}", lane.name());
+        let contract: serde_json::Value = serde_json::from_str(R2_CONNECTION_CONTRACT)?;
+        let lanes = contract["by_pnu_lanes"]
+            .as_object()
+            .context("the gateways' lanes")?;
+        for lane in lanes.keys().map(String::as_str).chain(["parcel"]) {
+            assert!(!sections_of(lane)?.is_empty(), "{lane}");
         }
         // The file there was written before the sections were.
         let before = json!({"schema_version": 1, "revision": 2, "files": [], "lanes": ["building"], "documents": {},

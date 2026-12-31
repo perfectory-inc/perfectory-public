@@ -30,9 +30,6 @@ pub mod parcel;
 /// Checking one person against the 부동산중개업 roster.
 pub mod real_estate_broker;
 
-/// Reference-date official prices for registered units.
-pub mod unit_official_price;
-
 /// Static vector tile manifest model.
 pub mod vector_tile;
 

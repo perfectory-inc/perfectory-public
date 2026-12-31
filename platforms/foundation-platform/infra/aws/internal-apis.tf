@@ -12,8 +12,6 @@ locals {
     gongzzang_app = aws_security_group.gongzzang.id
     listing_api   = aws_security_group.listing_api.id
     member_api    = aws_security_group.member_api.id
-    # A Dagster run's.
-    runs = data.aws_security_group.tasks.id
   }
   internal_calls = merge([for api, internal in local.internal_apis : {
     for caller in internal.callers : "${api}-${caller}" => { api = api, caller = caller }

@@ -643,7 +643,6 @@ fn built_from(snapshot: i64, code: &str) -> BuiltFrom {
         pins: BTreeMap::from([("silver.a".to_owned(), snapshot)]),
         code_version: code.to_owned(),
         served_edition: "synthetic__parcel-209906".to_owned(),
-        editions: BTreeMap::new(),
     }
 }
 
@@ -727,25 +726,15 @@ fn a_sido_is_built_from_what_moved_only_when_it_stands_where_the_base_commit_doe
     assert!(!base.speaks_for(&states, "48"));
 }
 
+/// A 시도 a run that died left unbuilt is known from the states alone: they keep what the run set out to build.
 #[test]
-fn a_table_is_finished_only_when_every_sido_owed_stands_at_the_version() -> anyhow::Result<()> {
+fn the_sido_owed_are_kept_with_the_states() -> anyhow::Result<()> {
     let from = built_from(11, "c");
-    let version = data_version(&from);
     let mut states = PartitionStates {
-        owed: ["11", "41", "50"].map(str::to_owned).into(),
+        owed: ["11", "41"].map(str::to_owned).into(),
         ..PartitionStates::default()
     };
-    // A run that died after its first 시도: the others are owed still.
-    states.record("11", &version, &from, 5, None);
-    assert!(
-        !states.finished_at(&version),
-        "a run that stopped part way was taken for done"
-    );
-    states.record("41", &version, &from, 7, None);
-    states.record("50", &version, &from, 3, None);
-    assert!(states.finished_at(&version));
-    assert!(!states.finished_at(&data_version(&built_from(12, "c"))));
-    // The owed 시도 are kept with the states.
+    states.record("11", &data_version(&from), &from, 5, None);
     let text = states.property()?;
     let history = [snapshot(
         2,
@@ -754,13 +743,9 @@ fn a_table_is_finished_only_when_every_sido_owed_stands_at_the_version() -> anyh
             (PARTITION_STATE_PROPERTY, text.as_str()),
         ],
     )];
-    assert_eq!(PartitionStates::of(&history)?, states);
-
-    // States written before the owed 시도 were kept name none: only reading the inputs tells.
-    let mut older = states.clone();
-    older.owed.clear();
-    assert!(!older.property()?.contains("owed"));
-    assert!(!older.finished_at(&version));
+    let read = PartitionStates::of(&history)?;
+    assert_eq!(read, states);
+    assert_eq!(read.missing(), ["41"]);
     Ok(())
 }
 
@@ -775,129 +760,6 @@ fn a_version_moves_with_a_pin_the_code_or_the_edition() {
     let mut edition = built_from(11, "c");
     edition.served_edition = "synthetic__parcel-209907".to_owned();
     assert_ne!(version, data_version(&edition));
-}
-
-#[test]
-fn a_renumbered_place_whose_document_differs_only_in_its_reissued_fields_is_counted_apart(
-) -> anyhow::Result<()> {
-    // 광주·전남's provider re-issued every row of a renumbered 동·리 with its new release's dates.
-    let versions = industrial_complex_lakehouse_contracts()
-        .iter()
-        .find(|contract| contract.table_name == "gold.parcel_ownership")
-        .context("the ownership versions table")?;
-    let content: Vec<&'static str> = versions
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| !["version_seq", "row_state"].contains(name))
-        .collect();
-    // The tables take the contract's columns, so a column it gains needs no change here.
-    let columns = table_columns(versions, &content);
-    let commit = Commit {
-        table: lakehouse_domain::TableName::fixture("gold.parcel_ownership"),
-        versions,
-        content_columns: content,
-        head: None,
-        base: None,
-        version_seq: 2,
-        source_snapshot_id: "s2".to_owned(),
-        published_at_utc: "t2".to_owned(),
-        appended_columns: None,
-    };
-    let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
-    let document = |owners: &str, month: &str| {
-        format!(
-            r#"{{"owners":[{{"co_owner_serial_no":"{owners}"}}],"unit_owner_total":0,"unit_owner_kinds":[],"latest_changed_on":"20200101","base_year_month":"{month}","data_reference_date":"{month}01"}}"#
-        )
-    };
-    connection.execute_batch(&format!(
-        "CREATE TABLE current_rows ({columns}); \
-         CREATE TABLE appended ({columns}, version_seq BIGINT, row_state VARCHAR, change VARCHAR);"
-    ))?;
-    let old = document("1", "202609");
-    for (place, pnu) in [
-        ("P-DATES", "9999930100100010000"),
-        ("P-OWNER", "9999930100100020000"),
-        ("P-TOTAL", "9999930100100030000"),
-        ("P-STAYS", "9999920100100010000"),
-    ] {
-        connection.execute(
-            "INSERT INTO current_rows (place_id, pnu, ownership_json, owner_total, row_digest, source_snapshot_id, \
-             published_at_utc) VALUES (?, ?, ?, 1, 'd', 's1', 't1')",
-            foundation_publisher_silver::duckdb::params![place, pnu, old],
-        )?;
-    }
-    for (place, pnu, json, total, change) in [
-        // The dates alone: re-issued.
-        (
-            "P-DATES",
-            "9999910100100010000",
-            document("1", "202610"),
-            1,
-            "changed",
-        ),
-        // An owner too: counted.
-        (
-            "P-OWNER",
-            "9999910100100020000",
-            document("2", "202610"),
-            1,
-            "changed",
-        ),
-        // The dates and another column: counted.
-        (
-            "P-TOTAL",
-            "9999910100100030000",
-            document("1", "202610"),
-            2,
-            "changed",
-        ),
-        // Its number stays: not this measure's.
-        (
-            "P-STAYS",
-            "9999920100100010000",
-            document("1", "202610"),
-            1,
-            "changed",
-        ),
-        // New to the table: not changed.
-        (
-            "P-NEW",
-            "9999910100100040000",
-            document("1", "202610"),
-            1,
-            "added",
-        ),
-    ] {
-        connection.execute(
-            "INSERT INTO appended (place_id, pnu, ownership_json, owner_total, row_digest, source_snapshot_id, \
-             published_at_utc, version_seq, change) VALUES (?, ?, ?, ?, 'e', 's2', 't2', 2, ?)",
-            foundation_publisher_silver::duckdb::params![place, pnu, json, total, change],
-        )?;
-    }
-    let found = renumbered(
-        &connection,
-        &commit,
-        "ownership_json",
-        &["base_year_month", "data_reference_date"],
-    )?
-    .context("the kind declares re-issued fields")?;
-    assert_eq!((found.changed, found.reissued), (3, 1));
-    assert_eq!(
-        found.columns,
-        BTreeMap::from([
-            ("owner_total".to_owned(), 1),
-            ("ownership_json.base_year_month".to_owned(), 3),
-            ("ownership_json.data_reference_date".to_owned(), 3),
-            ("ownership_json.owners".to_owned(), 1),
-        ])
-    );
-    // A kind that declares none is not measured.
-    assert_eq!(
-        renumbered(&connection, &commit, "ownership_json", &[])?,
-        None
-    );
-    Ok(())
 }
 
 /// `names` of the contract `versions` as table columns, typed as the contract types them.
@@ -1187,136 +1049,5 @@ fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Resul
             row("d", "added", 40.0, "04"),
         ]
     );
-    Ok(())
-}
-
-/// A 시도's commit is held to the share of keys it changes, but a document that moved on to a later reference period is
-/// not counted: a yearly price changes every document at once, in one commit or over several. One that lost a period is.
-#[test]
-fn a_later_reference_period_is_no_unexplained_change() -> anyhow::Result<()> {
-    use crate::gold_versions_support::{judge, Verdict};
-
-    let versions = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
-        "gold.building_profile",
-    )
-    .context("the building versions table")?;
-    let content = vec!["place_id", "buildings_json", "unlinked_units_json"];
-    let commit = Commit {
-        table: versions.table_name,
-        versions,
-        content_columns: content.clone(),
-        head: None,
-        base: None,
-        version_seq: 2,
-        source_snapshot_id: "s2".to_owned(),
-        published_at_utc: "t2".to_owned(),
-        appended_columns: None,
-    };
-    let columns = table_columns(versions, &content);
-    let dated = |date: &str, price: u32| {
-        format!(
-            r#"[{{"units":[{{"official_price_history":[{{"base_date":"{date}","price_won":{price}}},{{"base_date":"20970101","price_won":1}}]}}]}}]"#
-        )
-    };
-    let monthly = |year: u32, month: u32| {
-        format!(r#"{{"base_year":{year},"base_month":{month},"price_per_m2":1}}"#)
-    };
-    let newest_alone =
-        r#"[{"units":[{"official_price_history":[{"base_date":"20990101","price_won":2}]}]}]"#;
-    let undated = |price: u32| format!(r#"[{{"price_won":{price}}}]"#);
-    let (old, new) = (dated("20980101", 1), dated("20990101", 2));
-    let same = |before: String, after: String| vec![(before, after); 4];
-    let fourth = |others: (&String, &String), last: (&String, &String)| {
-        let mut rows = vec![(others.0.clone(), others.1.clone()); 3];
-        rows.push((last.0.clone(), last.1.clone()));
-        rows
-    };
-    // Four parcels: each one's document before and after, and whether the commit is let through.
-    let cases = [
-        (
-            "every one got the new date",
-            same(old.clone(), new.clone()),
-            true,
-        ),
-        (
-            "the price moved alone",
-            same(old.clone(), dated("20980101", 2)),
-            false,
-        ),
-        (
-            "the fourth is not out yet",
-            fourth((&old, &new), (&old, &old)),
-            true,
-        ),
-        (
-            "the fourth's turn",
-            fourth((&new, &new), (&old, &new)),
-            true,
-        ),
-        (
-            "the new date came and the history shrank",
-            same(old.clone(), newest_alone.to_owned()),
-            false,
-        ),
-        (
-            "no document has a period",
-            same(undated(1), undated(2)),
-            false,
-        ),
-        (
-            "a year and a month",
-            same(monthly(2098, 7), monthly(2099, 1)),
-            true,
-        ),
-        (
-            "a month went back",
-            same(monthly(2099, 10), monthly(2099, 9)),
-            false,
-        ),
-    ];
-    for (name, rows, admitted) in &cases {
-        // The second document counts as the first does: the units no building holds are there.
-        for second in [false, true] {
-            let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
-            connection.execute_batch(&format!(
-                "CREATE TABLE current_rows ({columns}); CREATE TABLE appended ({columns}, change VARCHAR);"
-            ))?;
-            let mut changed = 0;
-            for (lot, (before, after)) in rows.iter().enumerate() {
-                let place = format!("place-{lot}");
-                let put = |table: &str, document: &str| {
-                    let (first, other) = if second {
-                        ("[]", document)
-                    } else {
-                        (document, "[]")
-                    };
-                    connection.execute(
-                        &format!("INSERT INTO {table} BY NAME SELECT ? AS place_id, ? AS buildings_json, ? AS unlinked_units_json"),
-                        foundation_publisher_silver::duckdb::params![place, first, other],
-                    )
-                };
-                put("current_rows", before)?;
-                if before != after {
-                    changed += 1;
-                    put("appended", after)?;
-                }
-            }
-            connection.execute_batch("UPDATE appended SET change = 'changed';")?;
-            let verdict = judge(
-                "gold.building_profile",
-                Some("99"),
-                (4, 4, changed),
-                0.01,
-                None,
-                || Ok(None),
-                || advanced(&connection, &commit),
-            )?;
-            assert_eq!(
-                verdict == Verdict::Admitted(None),
-                *admitted,
-                "{name}: {verdict:?}"
-            );
-        }
-    }
     Ok(())
 }

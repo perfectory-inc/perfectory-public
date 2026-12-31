@@ -14,7 +14,6 @@ from foundation_dagster import task_lane
 # The jobs of a load that run under new code with no approval, by what their name ends in: why.
 UNHELD = {
     "_rehearsal": "a person alone starts it, and it commits nothing",
-    "_rollback": "a person alone starts it, and it names what an earlier bake published",
     "_inputs": "a tile lane's read of catalog metadata",
     "_manifest": "it names the releases already served",
     "_address": "the same tiles under another address: held, the map would be empty the day the address changes",
@@ -107,8 +106,7 @@ class ACodeChange(unittest.TestCase):
                 with self.subTest(job=job.name):
                     self.assertEqual(run(job, collect_lane.PLAN_TAG), (False, 0, 0), "the plan must not take it for done")
             before[0] = None
-            for name in ("by_pnu_parcel_bake_job", "zoning_tile_bake_prefixes", "silver_refresh_land_use_plan_editions",
-                         "search_name_index_sync_job"):
+            for name in ("zoning_tile_bake_prefixes", "silver_refresh_land_use_plan_editions", "search_name_index_sync_job"):
                 with self.subTest(never_built=name):
                     self.assertEqual(run(repository.get_job(name), "given-by-nobody")[1:], (0, 0))
                     self.assertEqual(run(repository.get_job(name), collect_lane.APPROVED_TAG), (False, 1, 0))
@@ -153,16 +151,13 @@ class ACodeChange(unittest.TestCase):
         def waits(*args, **kwargs):
             raise collect_lane.NotReady("silver.example, which holds no rows", base.ran_current(self.JOB, "waiting")["report"])
 
-        def held(*args, **kwargs):  # an input's current table is not built, or a rollback holds the lane
+        def held(*args, **kwargs):  # an input's current table is not built
             return base.ran_current(self.JOB, "held")
 
         def says_it_waits(*args, **kwargs):  # for a table that has no snapshot yet, with no check of it (parcel_registry_load.rs)
             return base.ran_current(self.JOB, "waiting")
 
-        # The plan asks once more for the lane that switches the edition: its own run may wait for the edition's parts.
-        switches = collect_lane.contract()["collect"]["serving_edition_lane"]
         for command, planned, succeeds in ((waits, None, True), (held, None, True), (waits, self.JOB, False), (held, self.JOB, False),
-                                           (waits, switches, True), (held, switches, False),
                                            (says_it_waits, None, True), (says_it_waits, self.JOB, False)):
             with self.subTest(command=command.__name__, planned=planned):
                 result, _ = self.run_lane(command, instance, tags={collect_lane.PLAN_TAG: f"{planned}@0"} if planned else None)
@@ -319,7 +314,7 @@ class ACodeChange(unittest.TestCase):
         # The day's one start of a lane cut into 시도 asks for all of them; what is held is not made, so it is asked again.
         module, collect_lane = base.load()
         platform = collect_lane.contract()
-        job, table = "gold_parcel_factories_versions_build", "gold.parcel_factory"
+        job, table = "gold_parcel_marker_versions_build", "gold.parcel_marker"
         key, sido = module.table_key(table), platform["collect"]["probe"]["sido"]
         codes = platform["collect"]["sido_partitions"]["codes"]
         every, instance, envs = collect_lane.every_sido(platform), base.dagster.DagsterInstance.ephemeral(), []

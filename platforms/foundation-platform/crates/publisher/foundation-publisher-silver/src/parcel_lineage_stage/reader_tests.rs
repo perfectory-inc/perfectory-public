@@ -69,7 +69,7 @@ fn read(connection: &Connection, runs: Option<&str>) -> anyhow::Result<Vec<Strin
         .collect::<Result<_, _>>()?)
 }
 
-/// The reading sites of this crate, the by-PNU crate and the publisher service: `(file, line)`
+/// The reading sites of this crate and the publisher service: `(file, line)`
 /// of each that names a lineage relation (`Source::of`, `table_at` or the catalog name in SQL)
 /// not handed to [`current_lineage`] on that line or the one before, and of each spelling of the
 /// table's name outside this stage. Comments and test files are not read.
@@ -130,7 +130,6 @@ fn every_lineage_reader_goes_through_current_lineage() -> anyhow::Result<()> {
     let mut found = Vec::new();
     for root in [
         manifest.join("src"),
-        manifest.join("../foundation-publisher-by-pnu/src"),
         manifest.join("../../../services/foundation-outbox-publisher/src"),
     ] {
         raw_reads(&root, &mut found)?;

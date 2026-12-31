@@ -36,15 +36,7 @@ LANES = {"writes": {"write_prefixes": ["bronze/source=a__list/", "onbid/media/",
          "no_scope": {"write_prefixes": [], "read_prefixes": []},
          "tables": {"write_prefixes": ["bronze/source=d__x/"], "read_tables": ["silver.t"]},
          "tiles": {"write_prefixes": ["collector-state/tiles/"], "read_prefixes": [],
-                   "tile_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"]},
-         "tile_lists": {"write_prefixes": ["serving/parcels/example/"], "read_prefixes": [],
-                        "tile_read_prefixes": ["gold/vector-tiles/manifests/"]},
-         "bake": {"write_prefixes": ["serving/parcels/example/"], "read_prefixes": [], "basin_reads": True},
-         "other_bake": {"write_prefixes": ["serving/parcels/other/"], "read_prefixes": [], "basin_reads": True}}
-# What the Lakekeeper stack's resolver writes (infra/aws-lakekeeper/probes/basin.py): synthetic ids.
-SERVED = {"bake": {"table": "gold.example_versions", "snapshot": "101",
-                   "prefix": "__r2_data_catalog/w-1/n-1/t-1/",
-                   "metadata_location": "s3://foundation-platform-lakehouse-prod/__r2_data_catalog/w-1/n-1/t-1/metadata/00003.metadata.json"}}
+                   "tile_prefixes": ["gold/vector-tiles/releases/parcels-", "tiles/parcels/"]}}
 TILE_BUCKET = "foundation-platform-tile-derivatives-prod"
 MINT = f"{ACCOUNT}:mint-token"
 NOW = datetime.datetime(2026, 11, 27, 8, 0, tzinfo=datetime.timezone.utc)
@@ -126,47 +118,6 @@ class CredentialsOnTheLanesObjects(unittest.TestCase):
         self.assertEqual(answer["reader"]["expiration"], answer["expiration"])
 
 
-class ABakeLaneReadsItsOwnServedBasinTable(unittest.TestCase):
-    """A bake lane whose packs still answer from a table
-    on Basin is minted read-only on that one table's prefix, as the Lakekeeper stack's resolver wrote it, and told its
-    table, snapshot and metadata file. A lane the resolver did not name, or one the package does not mark, gets no
-    Basin read, and a prefix outside Basin's is refused."""
-
-    def test_the_served_table_s_prefix_alone_and_its_metadata(self):
-        answer = vend.vend("bake", "credentials", LANES, BUCKET, 3600, MINT, NOW, Cloudflare(), basin_tables=SERVED)
-        writer, reader = scope(answer["writer"]), scope(answer["reader"])
-        self.assertEqual((reader["scope"], reader["prefixes"]), ("object-read-only", ["__r2_data_catalog/w-1/n-1/t-1/"]))
-        self.assertEqual(writer["prefixes"], ["serving/parcels/example/"])
-        self.assertEqual(answer["basin"], {key: SERVED["bake"][key] for key in ("table", "snapshot", "metadata_location")})
-
-    def test_no_read_for_a_lane_the_resolver_did_not_name_or_the_package_does_not_mark(self):
-        for lane in ("other_bake", "writes"):
-            cloudflare = Cloudflare()
-            served = {**SERVED, lane: SERVED["bake"]} if lane == "writes" else SERVED
-            answer = vend.vend(lane, "credentials", LANES, BUCKET, 3600, MINT, NOW, cloudflare, basin_tables=served)
-            self.assertIsNone(answer["reader"], lane)
-            self.assertNotIn("basin", answer)
-
-    def test_a_prefix_outside_basin_is_refused(self):
-        served = {"bake": {**SERVED["bake"], "prefix": "bronze/"}}
-        with self.assertRaises(vend.Refused):
-            vend.vend("bake", "credentials", LANES, BUCKET, 3600, MINT, NOW, Cloudflare(), basin_tables=served)
-
-    def test_no_parameter_reads_as_none_served(self):
-        class NotFound(Exception):
-            pass
-
-        def missing(Name):  # noqa: N803
-            raise NotFound(Name)
-
-        client = types.SimpleNamespace(get_parameter=missing, exceptions=types.SimpleNamespace(ParameterNotFound=NotFound))
-        self.assertEqual(vend.served_basin_tables(client, "/x/basin/served_tables"), {})
-        self.assertEqual(vend.served_basin_tables(client, ""), {})
-        found = types.SimpleNamespace(get_parameter=lambda Name: {"Parameter": {"Value": json.dumps(SERVED)}},  # noqa: N803
-                                      exceptions=types.SimpleNamespace(ParameterNotFound=NotFound))
-        self.assertEqual(vend.served_basin_tables(found, "/x/basin/served_tables"), SERVED)
-
-
 class ATileLaneGetsItsUnitOnTheTileBucket(unittest.TestCase):
     """W135: a tile lane's releases and prefix cache live on the tile derivatives
     bucket. It gets a read-write and a read-only pair there, each on its tile prefixes alone, beside its own pair on
@@ -183,13 +134,6 @@ class ATileLaneGetsItsUnitOnTheTileBucket(unittest.TestCase):
         # One parent, so one access key id: the publisher tells the pairs apart by their session tokens.
         self.assertNotEqual(tiles["writer"]["session_token"], tiles["reader"]["session_token"])
         self.assertEqual({tiles["writer"]["expiration"], tiles["reader"]["expiration"]}, {answer["expiration"]})
-
-    def test_a_lane_that_reads_the_map_s_lists_gets_no_pair_that_writes_there(self):
-        tiles = vend.vend("tile_lists", "credentials", LANES, BUCKET, 3600, MINT, NOW, Cloudflare(),
-                          tile_bucket=TILE_BUCKET)["tile_derivatives"]
-        self.assertIsNone(tiles["writer"])
-        self.assertEqual(scope(tiles["reader"]), {"bucket": TILE_BUCKET, "scope": "object-read-only", "seconds": 3600,
-                                                  "prefixes": LANES["tile_lists"]["tile_read_prefixes"]})
 
     def test_no_other_lane_gets_a_tile_pair_and_a_tile_lane_needs_the_bucket(self):
         self.assertNotIn("tile_derivatives", vend.vend("writes", "credentials", LANES, BUCKET, 3600, MINT, NOW,
@@ -272,9 +216,7 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         # the apply was refused. The environment holds fixed-size values only; the lanes are the package's lanes.json.
         variables = aws_stack.body("aws_lambda_function.r2_vend")["environment"][0]["variables"]
         # TILE_DERIVATIVES_BUCKET: the tile lanes' second bucket, one fixed name.
-        # BASIN_PARAMETER: the one Lakekeeper-stack parameter it reads, Basin's served tables, until A9.
-        self.assertEqual(sorted(variables), ["BASIN_PARAMETER", "BUCKET", "CREDENTIAL_TTL_SECONDS", "MINT_SECRET",
-                                             "TILE_DERIVATIVES_BUCKET"])
+        self.assertEqual(sorted(variables), ["BUCKET", "CREDENTIAL_TTL_SECONDS", "MINT_SECRET", "TILE_DERIVATIVES_BUCKET"])
         self.assertEqual(variables["TILE_DERIVATIVES_BUCKET"], "${local.tile_bucket}")
         package = aws_stack.body("data.archive_file.r2_vend")
         self.assertIn("local.vendor_lanes", aws_stack.references(package))
@@ -283,10 +225,8 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         lanes = aws_stack.body("local.vendor_lanes")
         self.assertIn("local.collect.state_prefix", aws_stack.references(aws_stack.body("local.lane_writes")))
         self.assertNotIn("read_tables", json.dumps(lanes))
-        # The map's lists of tiles: every tile lane writes them, the one lane that switches the edition reads them.
-        lanes = " ".join(lanes.split())
-        self.assertIn("tile_prefixes = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])", lanes)
-        self.assertIn("tile_read_prefixes = id == local.collect.serving_edition_lane ? local.tile_lists : []", lanes)
+        # The map's lists of tiles: every tile lane writes them.
+        self.assertIn("tile_prefixes = try(concat(lane.tiles.r2_prefixes, local.tile_lists), [])", " ".join(lanes.split()))
 
     def test_the_worker_smoke_alias_reads_the_gate_samples_only(self):
         import aws_stack
@@ -297,11 +237,6 @@ class TheStackFeedsTheVendorTheContractsLanes(unittest.TestCase):
         lanes = " ".join(aws_stack.body("local.vendor_lanes").split())
         self.assertIn('(local.by_pnu_smoke) = { write_prefixes = [] read_prefixes = [local.gate_samples] }', lanes)
         self.assertEqual(aws_stack.body("local.gate_samples"), "control/by-pnu-gate-sample/")
-        # Each bake writes its own lane's sample and no other's; the publisher names the key.
-        self.assertIn('lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []',
-                      " ".join(aws_stack.body("local.lane_writes").split()))
-        layout = (PLATFORM / "crates/publisher/foundation-publisher-core/src/r2_layout/by_pnu.rs").read_text(encoding="utf-8")
-        self.assertIn('"control/by-pnu-gate-sample/{}/{published_compact}-{}.json"', layout)
 
 
 if __name__ == "__main__":

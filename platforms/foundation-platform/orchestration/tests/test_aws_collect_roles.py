@@ -185,39 +185,6 @@ def complex_index_prefix() -> str:
     return contract["industrial_complex_documents"]["index_history_dir"] + "/"
 
 
-def bake_prefixes(lane: str) -> set[str]:
-    """What a by-PNU bake lane writes. A kind lane: its host's object root's folder, then its kind,
-    which holds its by-pnu and packs folders. A lane with a gateway block of its own (the parcel and building lanes,
-    the unit price line): its object root and its packs root, not their shared folder, which holds the
-    kind lanes too (W129)."""
-    contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
-    line = contract.get("by_pnu_lanes", {}).get(lane) or contract[f"{lane}_by_pnu_gateway"]
-    if "host" in line:
-        root = contract[line["host"]]["object_key"]["root"]
-        return {f"{root.rsplit('/', 1)[0]}/{line['kind']}/"}
-    return {line["object_key"]["root"] + "/", line["section_packs"]["root"] + "/"}
-
-
-def followed_reads(lane: str) -> set[str]:
-    """What a by-PNU bake lane reads of another: the by-pnu folder of the lane its documents follow, whose served state
-    its gate reads (documents_follow_lane; W129)."""
-    contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
-    followed = contract.get("by_pnu_lanes", {}).get(lane, {}).get("documents_follow_lane")
-    if not followed:
-        return set()
-    line = contract.get("by_pnu_lanes", {}).get(followed) or contract[f"{followed}_by_pnu_gateway"]
-    return {line["object_key"]["root"] + "/"}
-
-
-def serving_edition_scope() -> tuple[str, set[str]]:
-    """The edition file the lane that switches the edition writes, and what it reads to: every by-PNU lane's lists."""
-    contract = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
-    bakes = [lane["environment"]["LANE"] for lane in lanes().values() if lane["command"] == "run-by-pnu-bake"]
-    lists = {prefix for lane in bakes for prefix in bake_prefixes(lane) if not prefix.endswith("/packs/")}
-    parcels = contract["parcel_by_pnu_gateway"]["object_key"]["root"].rsplit("/", 1)[0] + "/"
-    return contract["serving_edition"]["object_key"], {parcels} | {each for each in lists if not each.startswith(parcels)}
-
-
 class EachLaneHasItsOwnScope(unittest.TestCase):
     def test_every_lane_is_a_collector_or_a_load_of_the_job_list(self) -> None:
         jobs = {job["id"]: job for job in json.loads((PLATFORM / "orchestration" / "jobs.v1.json").read_text(encoding="utf-8"))["aws_jobs"]}
@@ -247,17 +214,6 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             accepts = {parcel["prefix"]} if name == parcel["writer_lane"] else set()
             owned = ({handoffs[table] for table in declaration["lanes"].get(name, {}).get("write", []) if table in handoffs}
                      if lane["command"] == "run-silver-refresh" else set())
-            # A by-PNU bake writes its kind's serving objects only (W129): the host's roots with the kind
-            # inserted, `serving/parcels/<kind>/` beside `.../by-pnu` and `.../packs`.
-            reads = set()
-            if lane["command"] == "run-by-pnu-bake":
-                owned |= bake_prefixes(lane["environment"]["LANE"])
-                reads = followed_reads(lane["environment"]["LANE"])
-                if name == aws_stack.contract()["collect"]["serving_edition_lane"]:
-                    edition, reads = serving_edition_scope()
-                    owned |= {edition}
-                    self.assertIn(edition, lane["write_prefixes"])
-                    self.assertEqual(set(lane["read_prefixes"]), reads)
             # A versions build keeps its spool for a restart in its own work store folder, named by its build
             # (W129, kind_versions_spool_store).
             if lane["command"] == "run-gold-versions":
@@ -282,7 +238,7 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # Every reader of the parcel source contract lays the accepted editions over it (W121).
             for prefix in lane.get("read_prefixes", []):
                 # The customer photo copy reads the confirmed listing photos.
-                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned or prefix in reads
+                self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned
                                 # The notices' reader and the check of the sales' papers open the stored files.
                                 or (prefix == MEDIA_FORMS["received"].split("{sha256}")[0]
                                     and name in ("complex_document_facts", "media_paper_check"))
