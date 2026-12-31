@@ -1,12 +1,14 @@
 //! How many photos a member uploads in a day, which a listing names, and how one not everyone sees is seen.
 
+use std::time::{Duration, Instant};
+
 use aws_credential_types::Credentials;
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use chrono::Utc;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_listing_api::{
     erase::photos_of_no_listing,
-    photo::{counted, Photos},
+    photo::{counted, mark, Photos},
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -127,36 +129,49 @@ async fn a_listing_names_its_writers_photos_and_those_it_had() -> TestResult {
     .await
 }
 
+/// Where the store is asked for `key`.
+fn at(key: &str) -> String {
+    format!("/photos/media/listing-photo/{key}")
+}
+
+/// The marker of a photo everyone sees.
+fn marker(photo: u32) -> String {
+    at(&format!("public/{photo:064}.webp"))
+}
+
+/// A photo store in which another task made the pass key first.
+async fn keyed_store() -> MockServer {
+    let store = MockServer::start().await;
+    let key = ResponseTemplate::new(200).set_body_string("a1".repeat(32));
+    for (verb, answer) in [("PUT", ResponseTemplate::new(412)), ("GET", key)] {
+        Mock::given(method(verb))
+            .and(path(at("pass-key")))
+            .respond_with(answer)
+            .expect(1)
+            .mount(&store)
+            .await;
+    }
+    store
+}
+
+fn photos_in(store: &MockServer) -> TestResult<Photos> {
+    let keys = Credentials::new("synthetic", "synthetic", None, None, "test");
+    Ok(Photos::new("photos", &store.uri(), keys)?)
+}
+
 /// Who sees a listing not everyone sees opens its photos' display sizes with passes, and staff who check it their files too.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_photo_not_everyone_sees_opens_to_a_pass() -> TestResult {
     run_in_production_database("listing_photo_passes", |admin| async move {
-        let store = MockServer::start().await;
-        // Another task made the key first. The marker is the one of the photo everyone sees.
-        for (verb, key, answer) in [
-            ("PUT", "pass-key".to_owned(), ResponseTemplate::new(412)),
-            (
-                "GET",
-                "pass-key".to_owned(),
-                ResponseTemplate::new(200).set_body_string("a1".repeat(32)),
-            ),
-            (
-                "PUT",
-                format!("public/{:064}.webp", 3),
-                ResponseTemplate::new(200),
-            ),
-        ] {
-            Mock::given(method(verb))
-                .and(path(format!("/photos/media/listing-photo/{key}")))
-                .respond_with(answer)
-                .expect(1)
-                .mount(&store)
-                .await;
-        }
-        let keys = Credentials::new("synthetic", "synthetic", None, None, "test");
-        let photos = Photos::new("photos", &store.uri(), keys)?;
-        let stage = Stage::storing(admin, Some(photos)).await?;
+        let store = keyed_store().await;
+        Mock::given(method("PUT"))
+            .and(path(marker(3)))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&store)
+            .await;
+        let stage = Stage::storing(admin, Some(photos_in(&store)?)).await?;
         let (owner, buyer) = (stage.member().await?, stage.member().await?);
         let firm = stage.business(&[owner]).await?;
         stage.business(&[buyer]).await?;
@@ -214,6 +229,100 @@ async fn a_photo_not_everyone_sees_opens_to_a_pass() -> TestResult {
             .await?
             .ok()?;
         assert_eq!(everyones.get("photos"), None, "the edge serves it");
+        Ok(())
+    })
+    .await
+}
+
+/// A listing is not held while the photo store is asked for its markers: it closes meanwhile, and its photo ends hidden.
+/// What a failure left may still land, so its photos are marked anew when that turn is over. Who asked may go away.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_closes_while_its_photos_are_marked() -> TestResult {
+    run_in_production_database("listing_photo_markers", |admin| async move {
+        let store = keyed_store().await;
+        let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(1));
+        for (verb, at, answer, times) in [
+            ("PUT", 1, ResponseTemplate::new(403), 1),
+            ("PUT", 1, slow.clone(), u64::MAX),
+            ("DELETE", 1, ResponseTemplate::new(204), u64::MAX),
+            ("PUT", 2, slow, u64::MAX),
+        ] {
+            Mock::given(method(verb))
+                .and(path(marker(at)))
+                .respond_with(answer)
+                .up_to_n_times(times)
+                .mount(&store)
+                .await;
+        }
+        let stage = Stage::storing(admin, Some(photos_in(&store)?)).await?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let listing = stage.draft(broker, office, &with(&[1])).await?;
+        let marked = |listing: Uuid| {
+            sqlx::query_scalar::<_, Option<i32>>(
+                "SELECT photos_marked_version FROM listing.listing WHERE listing_id = $1",
+            )
+            .bind(listing)
+            .fetch_one(&stage.admin)
+        };
+        let asked = |at: u32| {
+            let store = &store;
+            async move {
+                let mut asked = store.received_requests().await.unwrap_or_default();
+                asked.retain(|one| one.url.path() == marker(at));
+                asked
+            }
+        };
+        stage.step(broker, listing, "publish", None).await?.ok()?;
+        assert_eq!(
+            marked(listing).await?,
+            Some(0),
+            "the store refused the marker"
+        );
+        let (photos, close) = (photos_in(&store)?, json!({ "reason": "sold" }));
+        mark(&photos, &stage.pool, listing).await?;
+        assert_eq!(asked(1).await.len(), 1, "that turn is not over");
+        sqlx::query("UPDATE listing.listing SET photos_marking_until = now()")
+            .execute(&stage.admin)
+            .await?;
+
+        // One connection is left for both.
+        let others = stage.all_but_one().await?;
+        let (marks, closes) = tokio::join!(
+            async { (mark(&photos, &stage.pool, listing).await, Instant::now()) },
+            async {
+                while asked(1).await.len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let closed = stage.step(broker, listing, "close", Some(&close)).await;
+                (closed, Instant::now())
+            }
+        );
+        marks.0?;
+        closes.0?.ok()?;
+        assert!(closes.1 < marks.1, "it waited for the photo store");
+        assert_eq!(marked(listing).await?, None);
+        let last = asked(1).await.pop().ok_or("the store was not asked")?;
+        assert_eq!(last.method, Method::DELETE);
+        drop(others);
+
+        let left = stage.draft(broker, office, &with(&[2])).await?;
+        tokio::select! {
+            answer = stage.step(broker, left, "publish", None) => {
+                return Err(format!("it answered before the photo store: {answer:?}").into());
+            }
+            () = async {
+                while asked(2).await.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            } => {}
+        }
+        let ends = Instant::now() + Duration::from_secs(10);
+        while marked(left).await? == Some(0) {
+            assert!(Instant::now() < ends, "it stopped with who asked");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         Ok(())
     })
     .await

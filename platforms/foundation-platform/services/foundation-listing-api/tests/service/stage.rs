@@ -25,9 +25,10 @@ use foundation_listing_api::{
     router, AppState,
 };
 use foundation_shared_kernel::industry_codes::industry_codes;
+use futures_util::future::try_join_all;
 use serde_json::{json, Value};
 use service_shell::Identities;
-use sqlx::PgPool;
+use sqlx::{pool::PoolConnection, PgPool, Postgres};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
@@ -121,6 +122,12 @@ pub struct Stage {
 impl Stage {
     pub async fn new(admin: PgPool) -> TestResult<Self> {
         Self::storing(admin, None).await
+    }
+
+    /// The service's connections but one, for the test to hold.
+    pub async fn all_but_one(&self) -> TestResult<Vec<PoolConnection<Postgres>>> {
+        let others = 1..self.pool.options().get_max_connections();
+        Ok(try_join_all(others.map(|_| self.pool.acquire())).await?)
     }
 
     /// With `photos` for its photo store.
