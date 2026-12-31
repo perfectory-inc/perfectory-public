@@ -47,7 +47,7 @@ pub(crate) fn current_lines_sql(
     source.current_rows_sql(connection, listed(table)?, columns, within)
 }
 
-/// `pnu, place_id, place_unit, place_code_until` of each parcel code of the bridge at `source` among the codes `within`.
+/// `pnu, place_id, place_unit` of each parcel code of the bridge at `source` among the codes `within`.
 ///
 /// `within` is a predicate on `code` (`TRUE` for every code). A code's id is its open period's, else
 /// its latest closed one's (`place_id_join.place_ids`: `valid_to` null first, then the latest
@@ -73,15 +73,15 @@ pub fn place_ids_sql(
     let unit_length = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
         .unit_prefix_length;
     Ok(format!(
-        "WITH own AS (SELECT code AS pnu, place_id, valid_to AS place_code_until FROM ( \
-           SELECT code, place_id, valid_to, row_number() OVER (PARTITION BY code \
+        "WITH own AS (SELECT code AS pnu, place_id FROM ( \
+           SELECT code, place_id, row_number() OVER (PARTITION BY code \
              ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest \
            FROM ({asked})) \
          WHERE newest = 1), \
          births AS (SELECT place_id, substr(arg_min(code, {{'from': coalesce(valid_from, ''), 'code': code}}) \
              FILTER (WHERE valid_from <> '{unknown}'), 1, {unit_length}) AS place_unit \
            FROM ({of_places}) GROUP BY place_id) \
-         SELECT own.pnu, own.place_id, births.place_unit, own.place_code_until \
+         SELECT own.pnu, own.place_id, births.place_unit \
          FROM own LEFT JOIN births USING (place_id)",
         asked = lines(&["code", "place_id", "valid_to"], within)?,
         of_places = lines(
@@ -115,7 +115,7 @@ mod place_unit_tests {
         let sql = place_ids_sql(&connection, &Source::Local, "TRUE")?;
         let found = connection
             .prepare(&format!(
-                "SELECT concat_ws(' ', pnu, place_id, place_unit, place_code_until) FROM ({sql}) ORDER BY 1"
+                "SELECT concat_ws(' ', pnu, place_id, place_unit) FROM ({sql}) ORDER BY 1"
             ))?
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -123,14 +123,13 @@ mod place_unit_tests {
             found,
             [
                 "9999922222100010001 p1 9999922222",
-                "9999933333100020000 p2 9999933333 2096-01-01"
+                "9999933333100020000 p2 9999933333"
             ]
         );
         Ok(())
     }
 
-    /// A place keeps the unit of the code it was born under after its code moves to another dong, and each code knows when
-    /// it closed.
+    /// A place keeps the unit of the code it was born under after its code moves to another dong.
     #[test]
     fn a_place_is_packed_where_it_was_born() -> anyhow::Result<()> {
         let connection = Connection::open_in_memory()?;
@@ -144,39 +143,29 @@ mod place_unit_tests {
         )?;
         let sql = place_ids_sql(&connection, &Source::Local, "TRUE")?;
         let units = connection
-            .prepare(&format!(
-                "SELECT pnu, place_unit, place_code_until FROM ({sql}) ORDER BY pnu"
-            ))?
+            .prepare(&format!("SELECT pnu, place_unit FROM ({sql}) ORDER BY pnu"))?
             .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         let unit_length =
             foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
                 .unit_prefix_length;
         let born = |code: &str| Some(code[..unit_length].to_owned());
-        // The old code keeps its closed period's end; the place's open code has none.
         assert_eq!(
             units,
             [
                 (
                     "9999911111100010001".to_owned(),
-                    born("9999911111100010001"),
-                    Some("2095-01-01".to_owned())
+                    born("9999911111100010001")
                 ),
                 (
                     "9999922222100010001".to_owned(),
-                    born("9999911111100010001"),
-                    None
+                    born("9999911111100010001")
                 ),
                 (
                     "9999933333100020000".to_owned(),
-                    born("9999933333100020000"),
-                    None
+                    born("9999933333100020000")
                 ),
             ]
         );

@@ -73,26 +73,23 @@ fn the_copys_place_of_a_code_is_the_one_rule_and_carries_no_split() -> anyhow::R
     )?;
     // Parts of 7 digits, so p2's two codes fall in two parts.
     write_place_of_code(&connection, "place_of_code", 7)?;
-    let place = |pnu: &str| -> anyhow::Result<Option<(String, Option<String>)>> {
-        let mut statement = connection
-            .prepare("SELECT place_id, place_code_until FROM place_of_code WHERE pnu = ?")?;
-        let mut rows = statement.query_map([pnu], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let place = |pnu: &str| -> anyhow::Result<Option<String>> {
+        let mut statement =
+            connection.prepare("SELECT place_id FROM place_of_code WHERE pnu = ?")?;
+        let mut rows = statement.query_map([pnu], |row| row.get(0))?;
         Ok(rows.next().transpose()?)
     };
-    let named = |id: &str, until: Option<&str>| Some((id.to_owned(), until.map(str::to_owned)));
-    assert_eq!(place("9999910101100010000")?, named("p1", None));
-    assert_eq!(
-        place("9999920101100020000")?,
-        named("p2", Some("2024-01-01"))
-    );
-    assert_eq!(place("9999910101100020000")?, named("p2", None));
-    assert_eq!(place("9999910101100030000")?, named("p3", None));
-    assert_eq!(
-        place("9999910101100040000")?,
-        named("p4", Some("2025-06-01"))
-    );
-    assert_eq!(place("9999910101100041000")?, named("p5", None));
-    assert_eq!(place("9999910101100099000")?, None);
+    for (pnu, id) in [
+        ("9999910101100010000", Some("p1")),
+        ("9999920101100020000", Some("p2")),
+        ("9999910101100020000", Some("p2")),
+        ("9999910101100030000", Some("p3")),
+        ("9999910101100040000", Some("p4")),
+        ("9999910101100041000", Some("p5")),
+        ("9999910101100099000", None),
+    ] {
+        assert_eq!(place(pnu)?.as_deref(), id, "{pnu}");
+    }
     let codes: i64 =
         connection.query_row("SELECT count(*) FROM place_of_code", [], |row| row.get(0))?;
     assert_eq!(codes, 7, "one row per code");
@@ -653,7 +650,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
              parcel_codes: pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE\n\
              place_current: unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, current_code VARCHAR, \
              redirect_to VARCHAR, now_at VARCHAR, version_seq BIGINT\n\
-             place_of_code: pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, place_code_until VARCHAR\n\
+             place_of_code: pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR\n\
              place_versions: unit VARCHAR, scope VARCHAR, place_id VARCHAR, version_seq BIGINT, status VARCHAR, \
              current_code VARCHAR, redirect_to VARCHAR, release_id VARCHAR, published_at VARCHAR, removed BOOLEAN\n\
              region_moves: code VARCHAR, current_code VARCHAR, status VARCHAR\n\

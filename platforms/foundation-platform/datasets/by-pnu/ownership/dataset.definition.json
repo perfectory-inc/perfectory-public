@@ -158,9 +158,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 2,
+        "revision": 3,
         "schema_version": "foundation-platform.parcel_ownership_by_pnu.v1",
-        "reason": "거주지구분 left the document with the source that named it (the monthly AL_D401 has no such column): a parcel's own co-owners (소유구분, 국가기관구분, 소유권변동원인·일자, 공유인수) and, for a collective building on it, its unit owners counted by 소유구분, from silver.land_ownership; the Gold JSON column as written, nulls included"
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 2: 거주지구분 left the document with the source that named it (the monthly AL_D401 has no such column): a parcel's own co-owners (소유구분, 국가기관구분, 소유권변동원인·일자, 공유인수) and, for a collective building on it, its unit owners counted by 소유구분, from silver.land_ownership; the Gold JSON column as written, nulls included"
       },
       "consumers": [
         {
@@ -249,10 +249,6 @@
             },
             {
               "path": "owner_total",
-              "required": false
-            },
-            {
-              "path": "attached_via",
               "required": false
             }
           ]

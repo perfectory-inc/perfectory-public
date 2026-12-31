@@ -33,7 +33,6 @@ const document = () => ({
     data_reference_date: "2025-08-26",
   },
   owner_total: 2,
-  attached_via: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

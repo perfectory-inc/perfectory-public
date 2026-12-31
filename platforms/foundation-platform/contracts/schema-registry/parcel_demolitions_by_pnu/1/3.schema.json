@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.parcel_register_masters_by_pnu",
-  "description": "A parcel's 건축물대장 총괄표제부 as 건축HUB lists them: the current site rows (one per 관리건축물대장PK) on the parcel, newest first by the latest of 사용승인일, 착공일 and 허가일, each in the provider's words, at most 50; register_master_total counts them all.",
+  "title": "foundation-platform.parcel_demolitions_by_pnu",
+  "description": "A parcel's buildings that are gone, as two registers tell it, each in the provider's words: the 건축인허가 철거멸실관리대장's reports (철거멸실구분명, 철거시작일·철거종료일·철거멸실일; data.go.kr 15044683) and the 건축물대장 말소 of the 폐쇄말소대장 표제부 (폐쇄말소구분명, 폐쇄말소일). A 말소 is no 철거 report: a record says which register told it by the fields it fills, and fills both when the two are one building (the same 연면적, their dates within three years, one report to one 말소). Newest first, at most 50; demolition_total counts them all.",
   "type": "object",
   "properties": {
     "schema_version": {
       "type": "string",
       "enum": [
-        "foundation-platform.parcel_register_masters_by_pnu.v1"
+        "foundation-platform.parcel_demolitions_by_pnu.v1"
       ]
     },
     "schema_revision": {
@@ -32,22 +32,35 @@
         "iceberg_snapshot_id"
       ]
     },
-    "register_masters": {
+    "demolitions": {
       "type": "object",
       "properties": {
         "records": {
-          "description": "The parcel's 총괄표제부 sites newest first, at most 50.",
+          "description": "The parcel's buildings that are gone, newest first by the latest of their dates, at most 50.",
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
-              "plot_area_m2": {
+              "demolition_kind_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "철거멸실구분명; null when no report tells of the building."
+              },
+              "demolition_start_date": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "building_area_m2": {
+              "demolition_end_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "demolition_loss_date": {
                 "type": [
                   "string",
                   "null"
@@ -59,47 +72,44 @@
                   "null"
                 ]
               },
+              "building_count": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "main_purpose_name": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "main_building_count": {
+              "structure_name": {
                 "type": [
                   "string",
                   "null"
                 ]
               },
-              "annex_building_count": {
+              "register_closure_kind_name": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "description": "폐쇄말소구분명, always 말소; null when the building's register is not among the closed ones."
               },
-              "parking_count": {
+              "register_closure_date": {
                 "type": [
                   "string",
                   "null"
-                ]
-              },
-              "permit_date": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "start_date": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                ],
+                "description": "폐쇄말소일: the day the register was struck out, not the day of the demolition."
               },
               "use_approval_date": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "description": "사용승인일 of the struck-out register."
               }
             }
           }
@@ -109,15 +119,9 @@
         "records"
       ]
     },
-    "register_master_total": {
+    "demolition_total": {
       "type": [
         "integer",
-        "null"
-      ]
-    },
-    "attached_via": {
-      "type": [
-        "string",
         "null"
       ]
     }
@@ -126,6 +130,6 @@
     "schema_version",
     "pnu",
     "source",
-    "register_masters"
+    "demolitions"
   ]
 }

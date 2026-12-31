@@ -56,8 +56,7 @@
       },
       "required": ["owners", "unit_owner_total", "unit_owner_kinds"]
     },
-    "owner_total": {"type": ["integer", "null"]},
-    "attached_via": {"type": ["string", "null"]}
+    "owner_total": {"type": ["integer", "null"]}
   },
   "required": ["schema_version", "pnu", "source", "ownership"]
 }

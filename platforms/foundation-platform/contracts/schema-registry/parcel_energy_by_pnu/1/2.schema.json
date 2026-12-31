@@ -92,12 +92,6 @@
         "months",
         "electricity_unit"
       ]
-    },
-    "attached_via": {
-      "type": [
-        "string",
-        "null"
-      ]
     }
   },
   "required": [

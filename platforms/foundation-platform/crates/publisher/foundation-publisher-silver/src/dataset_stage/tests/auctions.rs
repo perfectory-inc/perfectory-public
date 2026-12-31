@@ -7,11 +7,10 @@ use std::collections::BTreeSet;
 
 use anyhow::Context;
 use duckdb::Connection;
-use foundation_publisher_core::schema_registry::lane_document_schema;
 use foundation_shared_kernel::{decode_provider_html_text, entity_references};
 use serde_json::{json, Value};
 
-use super::{json_paths, schema_paths};
+use super::{json_paths, registered_paths};
 use crate::{
     dataset_stage::DatasetStage,
     duckdb_parquet_stage::open_engine,
@@ -869,20 +868,13 @@ fn a_document_holds_the_words_of_a_text_written_in_html() -> anyhow::Result<()> 
 fn a_document_holds_the_registry_s_fields_and_no_other() -> anyhow::Result<()> {
     for auction in [&PUBLIC, &COURT] {
         let documents = documents(auction, "")?;
-        let schema = lane_document_schema(auction.lane).context("the lane's schema")?;
-        let schema: Value = serde_json::from_str(schema)?;
-        let (mut recorded, mut written) = (BTreeSet::new(), BTreeSet::new());
-        schema_paths(
-            &schema["properties"][auction.section],
-            auction.section,
-            &mut recorded,
-        );
+        let mut written = BTreeSet::new();
         json_paths(
             &serde_json::from_str(&documents[0].1)?,
             auction.section,
             &mut written,
         );
-        assert_eq!(written, recorded);
+        assert_eq!(written, registered_paths(auction.lane, auction.section)?);
     }
     Ok(())
 }

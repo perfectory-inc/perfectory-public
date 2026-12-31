@@ -19,7 +19,6 @@ const document = () => ({
     ],
   },
   factory_total: 3,
-  attached_via: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

@@ -4,7 +4,7 @@
 //! when the contract is read). The document is the lane's document schema, the PNU, the Gold
 //! snapshot it was read from, then each content column in the Gold contract's column order: a
 //! `*_json` column's JSON under its name without `_json`, any other column's value as it is under
-//! its own name (a kind's `attached_via` path or a count):
+//! its own name (a count, a key):
 //!
 //! `{"schema_version":…,"pnu":…,"source":{"table":…,"iceberg_snapshot_id":…},"units":[…]}`
 //!
@@ -369,41 +369,37 @@ mod tests {
     }
 
     #[test]
-    fn a_parcel_kind_carries_its_lineage_path_as_text_or_null() -> anyhow::Result<()> {
-        // A column that is not `*_json` (the lineage path) goes out as its value.
-        let lane = ByPnuLane::named("parcel-energy")?
+    fn a_column_that_is_not_json_goes_out_as_its_value_or_null() -> anyhow::Result<()> {
+        let lane = ByPnuLane::named("parcel-ownership")?
             .and_then(ByPnuLane::pack_lane)
-            .context("the contract names the energy lane")?;
+            .context("the contract names the ownership lane")?;
         assert_eq!(
             fields(lane),
-            vec![("energy", "energy_json"), ("attached_via", "attached_via")]
+            vec![
+                ("ownership", "ownership_json"),
+                ("owner_total", "owner_total")
+            ]
         );
         let mut row = row("[]");
         row.remove("units_json");
-        row.insert("energy_json".to_owned(), r#"[{"code":"x"}]"#.into());
-        for (via, expected) in [
-            (JsonValue::Null, "null"),
-            (
-                "9999900000100000001>split".into(),
-                r#""9999900000100000001>split""#,
-            ),
-        ] {
-            row.insert("attached_via".to_owned(), via);
-            let bytes = render(lane, "gold.parcel_energy_use", "1", &row)?;
+        row.insert("ownership_json".to_owned(), r#"{"owners":[]}"#.into());
+        for (total, expected) in [(JsonValue::Null, "null"), (3.into(), "3")] {
+            row.insert("owner_total".to_owned(), total);
+            let bytes = render(lane, "gold.parcel_ownership", "1", &row)?;
             let text = String::from_utf8(bytes.clone())?;
             assert!(
                 text.ends_with(&format!(
-                    r#""energy":[{{"code":"x"}}],"attached_via":{expected}}}"#
+                    r#""ownership":{{"owners":[]}},"owner_total":{expected}}}"#
                 )),
                 "{text}"
             );
             check(lane, &lane.document_schema_version, &bytes)?;
         }
         row.insert(
-            "attached_via".to_owned(),
+            "owner_total".to_owned(),
             serde_json::json!(["not", "a", "scalar"]),
         );
-        assert!(render(lane, "gold.parcel_energy_use", "1", &row).is_err());
+        assert!(render(lane, "gold.parcel_ownership", "1", &row).is_err());
         Ok(())
     }
 
@@ -429,7 +425,6 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let mut row = row("[]");
-        row.insert("attached_via".to_owned(), JsonValue::Null);
         row.insert(
             "public_auction_json".to_owned(),
             serde_json::json!({

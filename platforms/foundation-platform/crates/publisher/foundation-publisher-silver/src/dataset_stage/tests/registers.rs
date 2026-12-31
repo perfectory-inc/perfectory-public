@@ -5,7 +5,7 @@
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
-use super::{json_paths, schema_paths};
+use super::{json_paths, registered_paths};
 use crate::{
     dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage, place_door::test_places,
 };
@@ -124,7 +124,7 @@ fn a_document_is_spark_s_bytes_newest_first_with_blanks_null() -> anyhow::Result
     );
     assert_eq!(document, &expected);
     assert_eq!(*total, 2);
-    // The digest is of the content columns, the null attached_via left out.
+    // The digest is of the content columns.
     let content = format!(
         "{{\"register_masters_json\":{},\"register_master_total\":2,\"place_id\":\"P-SITE\",\"pnu\":\"{SITE_PNU}\",\
          \"place_unit\":\"9999910100\"}}",
@@ -138,15 +138,6 @@ fn a_document_is_spark_s_bytes_newest_first_with_blanks_null() -> anyhow::Result
 /// exactly the fields of the subject's registered schema, as the deleted Spark job's test held it.
 #[test]
 fn a_register_master_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
-    let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../contracts/schema-registry/parcel_register_masters_by_pnu/1/1.schema.json"
-    ))?;
-    let mut recorded = std::collections::BTreeSet::new();
-    schema_paths(
-        &schema["properties"]["register_masters"],
-        "register_masters",
-        &mut recorded,
-    );
     let connection = Connection::open_in_memory()?;
     load(&connection, &sites())?;
     crate::kind_versions_stage::read_for_test(register_masters()?, &connection, EDITION, "")?;
@@ -163,7 +154,10 @@ fn a_register_master_document_carries_exactly_the_registry_s_fields() -> anyhow:
         "register_masters",
         &mut written,
     );
-    assert_eq!(written, recorded);
+    assert_eq!(
+        written,
+        registered_paths("parcel-register-masters", "register_masters")?
+    );
     Ok(())
 }
 

@@ -26,7 +26,6 @@ const document = () => ({
     from_other_parcels: [],
     from_other_total: 0,
   },
-  attached_via: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

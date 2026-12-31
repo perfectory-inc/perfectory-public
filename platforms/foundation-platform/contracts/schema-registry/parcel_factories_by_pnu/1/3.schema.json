@@ -79,12 +79,6 @@
         "integer",
         "null"
       ]
-    },
-    "attached_via": {
-      "type": [
-        "string",
-        "null"
-      ]
     }
   },
   "required": [

@@ -158,9 +158,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 2,
+        "revision": 3,
         "schema_version": "foundation-platform.parcel_factories_by_pnu.v1",
-        "reason": "representative_lot: a factory whose road address spans several lots stands on the address's representative one, and the reader is told so"
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 2: representative_lot: a factory whose road address spans several lots stands on the address's representative one, and the reader is told so"
       },
       "consumers": [
         {
@@ -186,10 +186,6 @@
             },
             {
               "path": "factory_total",
-              "required": false
-            },
-            {
-              "path": "attached_via",
               "required": false
             }
           ]

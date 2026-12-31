@@ -410,10 +410,6 @@
     "land_right_total": {
       "type": "integer"
     },
-    "attached_via": {
-      "description": "The sections that came from an older PNU through the parcel lineage, by section name; absent when every section is the PNU's own.",
-      "type": "object"
-    },
     "lineage": {
       "description": "The parcel's lineage edges, both directions; absent when it has none.",
       "type": "array",

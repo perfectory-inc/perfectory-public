@@ -3,16 +3,15 @@
 //! A kind is one line of `config/r2-connections.contract.json` `by_pnu_lanes` that names a `host`:
 //! its section of the host's panel and the content columns that section yields. Its Gold is the
 //! line's `gold_table`, a table of appended row versions (`gold_versions_table`) made from this
-//! shape: `pnu`, those columns, `attached_via` for a parcel kind (the lineage
-//! path a carried section came through), the parcel's stable `place_id` its `place_identity` names
-//! (a Gold join key, not served content), then the content fingerprint and
+//! shape: `pnu`, those columns, the parcel's stable `place_id` its `place_identity` names
+//! (a Gold join key, not served content) with the pack unit beside it, then the content fingerprint and
 //! lineage every by-PNU panel has. Nothing of a kind's table is written by hand.
 
 use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-use crate::gold_versions_table::gold_versions_table;
+use crate::gold_versions_table::{gold_versions_table, PLACE_UNIT_COLUMN};
 use crate::lakehouse::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat, LakehouseRowKey,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -20,16 +19,11 @@ use crate::lakehouse::{
 
 const R2_CONNECTION_CONTRACT: &str =
     include_str!("../../../../config/r2-connections.contract.json");
-/// The host whose kinds carry their sections through the parcel lineage.
+/// The host whose kinds are kept by a parcel's place.
 const PARCEL_HOST: &str = "parcel_by_pnu_gateway";
 /// The join columns a parcel kind line may name in `place_identity`, in the order they are
 /// added: the place id, a string. The 본번 group's went with the group.
 pub const PLACE_IDENTITY_COLUMNS: [&str; 1] = ["place_id"];
-/// What rides beside `place_id` in every table that carries one, named by no lane line.
-///
-/// The pack unit of the code the place was born under, where the by-PNU bake packs it, and a column no row fills: the
-/// period of a row's own code, from when a row was a number's and not its place's.
-pub const PLACE_RESOLVER_COLUMNS: [&str; 2] = ["place_unit", "place_code_until"];
 
 #[derive(Deserialize)]
 struct Contract {
@@ -128,9 +122,6 @@ fn shape(
         // The first column is the section itself: a row exists only where it does.
         columns.push(column(leak(name.to_owned()), logical_type, index == 0));
     }
-    if host == PARCEL_HOST {
-        columns.push(column("attached_via", "string", false));
-    }
     if !joins.is_empty() {
         let ordered = PLACE_IDENTITY_COLUMNS
             .iter()
@@ -149,9 +140,7 @@ fn shape(
                 columns.push(column(name, "string", false));
             }
             if name == "place_id" {
-                for resolved in PLACE_RESOLVER_COLUMNS {
-                    columns.push(column(resolved, "string", false));
-                }
+                columns.push(column(PLACE_UNIT_COLUMN, "string", false));
             }
         }
     }
@@ -212,10 +201,8 @@ mod tests {
                 ("pnu", "string", true),
                 ("things_json", "string", true),
                 ("thing_total", "long", false),
-                ("attached_via", "string", false),
                 ("place_id", "string", false),
                 ("place_unit", "string", false),
-                ("place_code_until", "string", false),
                 ("row_digest", "string", true),
                 ("source_snapshot_id", "string", true),
                 ("published_at_utc", "string", true),

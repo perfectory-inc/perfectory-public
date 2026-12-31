@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.parcel_court_auction_by_pnu major 1 revision 16",
+  "title": "foundation-platform.parcel_court_auction_by_pnu major 1 revision 17",
   "description": "A parcel's court auction (법원경매) items in progress, served by PNU on the parcel edge (lane parcel-court-auction), soonest sale date first. rounds holds one entry for each 목록 of a 물건 that lies on the parcel. What the site says of a 물건 or of a 사건 is said once, however many entries it has: items holds each 물건 (found by court_office_code, case_no and property_seq) and cases each 사건 (found by court_office_code and case_no). An item whose sale date passed stays until the court takes it off its list, so a reader leaves out those whose sale_date has passed. sale_results holds the parcel's 매각결과, newest sale date first, at most 50; sale_result_total counts them all. Codes stay codes; beside each stands the name the site's screens give it (`*_name`, from the site's 공통코드, silver.court_auction_code), null while the code has no name. People are named as the site writes them: it masks the names of its 문건·송달, which are not kept, and of some 당사자. A field that is not required may be absent or null. The court's data is a public work its consumers attribute (source_attribution, 저작권법 제24조의2).",
   "type": "object",
   "properties": {
@@ -1222,12 +1222,6 @@
         "rounds",
         "source_datasets",
         "source_attribution"
-      ]
-    },
-    "attached_via": {
-      "type": [
-        "string",
-        "null"
       ]
     }
   },

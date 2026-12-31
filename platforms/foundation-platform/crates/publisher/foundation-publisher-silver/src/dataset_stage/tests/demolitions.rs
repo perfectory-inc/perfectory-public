@@ -4,7 +4,7 @@
 
 use duckdb::Connection;
 
-use super::{json_paths, schema_paths};
+use super::{json_paths, registered_paths};
 use crate::{
     dataset_stage::DatasetStage,
     kind_versions_stage::{read_for_test, KindVersionsStage},
@@ -230,23 +230,15 @@ fn reports_are_distinct_on_the_provider_s_text_and_written_trimmed() -> anyhow::
     );
     assert_eq!(total, 3);
     // Exactly the registered schema's fields.
-    let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../contracts/schema-registry/parcel_demolitions_by_pnu/1/2.schema.json"
-    ))?;
-    let (mut recorded, mut written) = (
-        std::collections::BTreeSet::new(),
-        std::collections::BTreeSet::new(),
-    );
-    schema_paths(
-        &schema["properties"]["demolitions"],
-        "demolitions",
-        &mut recorded,
-    );
+    let mut written = std::collections::BTreeSet::new();
     json_paths(
         &serde_json::from_str(&document)?,
         "demolitions",
         &mut written,
     );
-    assert_eq!(written, recorded);
+    assert_eq!(
+        written,
+        registered_paths("parcel-demolitions", "demolitions")?
+    );
     Ok(())
 }

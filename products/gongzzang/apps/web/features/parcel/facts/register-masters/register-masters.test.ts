@@ -26,7 +26,6 @@ const document = () => ({
   source: { table: "gold.parcel_register_masters", iceberg_snapshot_id: "999990000000000001" },
   register_masters: { records: [site] },
   register_master_total: 2,
-  attached_via: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

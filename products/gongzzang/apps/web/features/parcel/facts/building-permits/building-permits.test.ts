@@ -26,7 +26,6 @@ const document = () => ({
   source: { table: "gold.parcel_building_permits", iceberg_snapshot_id: "999990000000000001" },
   building_permits: { records: [permit] },
   building_permit_total: 2,
-  attached_via: null,
 });
 
 afterEach(() => vi.unstubAllGlobals());

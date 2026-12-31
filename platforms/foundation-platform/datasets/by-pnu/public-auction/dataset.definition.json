@@ -267,9 +267,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 11,
+        "revision": 12,
         "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-        "reason": "an item's 임차인, 등기 권리자, 배분요구 권리자 and 점유관계인 are named, as its source does",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 11: an item's 임차인, 등기 권리자, 배분요구 권리자 and 점유관계인 are named, as its source does",
         "aliases": [
           "foundation-platform.parcel_public_auction_by_pnu.v2"
         ]
@@ -1306,10 +1306,6 @@
             {
               "path": "public_auction",
               "required": true
-            },
-            {
-              "path": "attached_via",
-              "required": false
             }
           ]
         },

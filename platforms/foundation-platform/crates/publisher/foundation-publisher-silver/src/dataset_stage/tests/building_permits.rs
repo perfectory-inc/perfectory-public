@@ -436,7 +436,7 @@ fn a_parcel_s_permits_are_spark_s_bytes_newest_first_with_their_parking() -> any
     );
     assert_eq!(rows[0].1, factory);
     assert_eq!(rows[0].2, 2);
-    // The digest is of the content columns, the null attached_via left out.
+    // The digest is of the content columns.
     let content = format!(
         "{{\"building_permits_json\":{},\"building_permit_total\":2,\"place_id\":\"P-FACTORY\",\
          \"pnu\":\"{FACTORY}\",\"place_unit\":\"9999910100\"}}",
@@ -617,15 +617,10 @@ fn a_partial_run_follows_a_changed_parking_row_and_a_moved_title() -> anyhow::Re
 /// The lane's `spark_held_test`: the document carries exactly the fields of the subject's registered schema.
 #[test]
 fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
-    let schema: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../contracts/schema-registry/parcel_building_permits_by_pnu/1/4.schema.json"
-    ))?;
-    let mut recorded = std::collections::BTreeSet::new();
-    crate::dataset_stage::tests::schema_paths(
-        &schema["properties"]["building_permits"],
+    let recorded = crate::dataset_stage::tests::registered_paths(
+        "parcel-building-permits",
         "building_permits",
-        &mut recorded,
-    );
+    )?;
     // A permit with its parking, a row of every other file of the family and a linked inspection,
     // all on the factory: every list holds a record.
     let mut inputs = inspections()
