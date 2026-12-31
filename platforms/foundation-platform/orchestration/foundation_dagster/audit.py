@@ -253,19 +253,8 @@ def staff_events(url, since):
 # ---------------------------------------------------------------- the runs
 
 
-def role_arn(platform, which):
-    return (f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
-            f"{platform['tags']['project']}-{platform['audit'][which]['role']}")
-
-
 def run_tags(platform, which):
-    size = platform["collect"]["size_classes"][platform["audit"][which]["size"]]
-    return {
-        "ecs/task_overrides": json.dumps({"taskRoleArn": role_arn(platform, which)}),
-        "ecs/cpu": str(size["cpu"]),
-        "ecs/memory": str(size["memory"]),
-        collect_lane.KIND_TAG: KIND,
-    }
+    return collect_lane.task_tags(platform, platform["audit"][which]["size"], KIND, platform["audit"][which]["role"])
 
 
 def environment(url, **extra):

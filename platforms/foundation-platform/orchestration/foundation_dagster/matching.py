@@ -58,22 +58,11 @@ def place_inference():
     return json.loads(RT_CONTRACT.read_text(encoding="utf-8"))["place_inference"]
 
 
-def role_arn(platform):
-    """The training runs' role, under the run path Dagster may pass (infra/aws matching.tf), as a lane's is."""
-    return (f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}"
-            f"{platform['tags']['project']}-{platform['matching']['role']}")
-
-
 def run_tags(platform):
     """Every training run's: the matching role, the small size and its kind. A backfill carries them (prod_check
     launch-training), so every run it starts has them."""
-    size = platform["matching"]["size"]
-    return {
-        "ecs/task_overrides": json.dumps({"taskRoleArn": role_arn(platform)}),
-        "ecs/cpu": str(size["cpu"]),
-        "ecs/memory": str(size["memory"]),
-        collect_lane.KIND_TAG: KIND,
-    }
+    matching = platform["matching"]
+    return collect_lane.task_tags(platform, matching["size"], KIND, matching["role"])
 
 
 def training_task(platform, network, sido):

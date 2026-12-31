@@ -616,9 +616,28 @@ def lane_role_name(platform, lane):
     return name if len(name) <= 64 else f"{name[:55]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
 
 
+def run_role_arn(platform, name):
+    """The run role `name`, under the contract's run path, the only one Dagster may pass (infra/aws)."""
+    return f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}{name}"
+
+
 def lane_role_arn(platform, lane):
-    """The lane's run role, under the contract's run path, the only one Dagster may pass (infra/aws/collect.tf)."""
-    return f"arn:aws:iam::{platform['account']['id']}:role{platform['ecs']['run_role_path']}{lane_role_name(platform, lane)}"
+    """The lane's run role."""
+    return run_role_arn(platform, lane_role_name(platform, lane))
+
+
+def task_tags(platform, size, kind, role=None):
+    """The ECS task of a run (dagster-aws's EcsRunLauncher reads these tags): its size class, by name, or a size of its
+    own, its kind, and its role `<project>-<role>`, the default run role when it names none."""
+    size = platform["collect"]["size_classes"][size] if isinstance(size, str) else size
+    tags = {"ecs/cpu": str(size["cpu"]), "ecs/memory": str(size["memory"]), KIND_TAG: kind}
+    if "ephemeral_storage_gib" in size:
+        # The task's own disk beyond Fargate's 20 GiB default.
+        tags["ecs/ephemeral_storage"] = str(size["ephemeral_storage_gib"])
+    if role:
+        arn = run_role_arn(platform, f"{platform['tags']['project']}-{role}")
+        tags["ecs/task_overrides"] = json.dumps({"taskRoleArn": arn})
+    return tags
 
 
 def on_run_capacity(platform, kwargs, provider=None):
@@ -709,17 +728,11 @@ def run_tags(platform, job_id, lane, job_list=None):
     """The run's ECS task: the lane's role and size class, and its kind and lane labels. The lane's sensor and its job
     carry them (lanes.py). Its time is the platform's one ceiling, the instance's run monitoring, unless a cost holds it
     (below)."""
-    size = platform["collect"]["size_classes"][lane["size"]]
     tags = {
+        **task_tags(platform, lane["size"], kind(job_id, lane, job_list)),
         "ecs/task_overrides": json.dumps({"taskRoleArn": lane_role_arn(platform, lane)}),
-        "ecs/cpu": str(size["cpu"]),
-        "ecs/memory": str(size["memory"]),
-        KIND_TAG: kind(job_id, lane, job_list),
         LANE_TAG: job_id,
     }
-    if "ephemeral_storage_gib" in size:
-        # The task's own disk beyond Fargate's 20 GiB default (dagster-aws EcsRunLauncher reads this tag).
-        tags["ecs/ephemeral_storage"] = str(size["ephemeral_storage_gib"])
     if started_by_inputs(lane) and job(job_id, job_list).get("commits") != AS_IT_GOES:
         # A load whose job commits once at its end cannot resume mid-way, so it runs on demand (contract
         # ecs.long_run_capacity_reason): a Spot reclaim spends a retry and repeats the whole load (2026-12-04: two

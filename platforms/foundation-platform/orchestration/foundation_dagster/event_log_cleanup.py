@@ -107,8 +107,7 @@ def executor(conn):
 
 def run_tags(platform):
     """Its run reads and writes Dagster's own database alone, which every run reaches, so it takes the default run role."""
-    size = platform["collect"]["size_classes"][platform["dagster"][KIND]["size"]]
-    return {"ecs/cpu": str(size["cpu"]), "ecs/memory": str(size["memory"]), collect_lane.KIND_TAG: KIND}
+    return collect_lane.task_tags(platform, platform["dagster"][KIND]["size"], KIND)
 
 
 def definitions(platform=None):
