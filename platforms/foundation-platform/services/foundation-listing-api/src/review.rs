@@ -520,7 +520,7 @@ async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Respo
     let listing = match &case.listing {
         Some(_) => {
             let row = view::own(&state.pool, listing_id, None).await?;
-            Some(row.view(state, usize::MAX).await?)
+            Some(row.view_for_staff(state).await?)
         }
         None => None,
     };

@@ -64,7 +64,7 @@ pub struct ListingView {
     /// 중개 매물을 올린 사무소. 직거래 매물이면 null: 올린 사업자는 올린 쪽과 직원만 안다(`state`).
     #[schema(required = true)]
     pub organization_id: Option<Uuid>,
-    /// 누구나 보는 매물이 아니면, 부른 사람만 쓰는 사진 주소.
+    /// 누구나 보는 매물이 아니면, 부른 사람이 그 사진을 보는 표.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
     pub photos: Option<photo::SignedPhotos>,
@@ -359,10 +359,10 @@ impl PublicRow {
         self.placed.unit_price_krw
     }
 
-    /// Its answer; at most `most` of its photos signed for the one who asked, when the edge serves them to no one.
+    /// Its answer; passes to at most `most` of its photos for the one who asked, when the edge serves them to no one.
     ///
     /// # Errors
-    /// The photo store's keys cannot be had.
+    /// What they are signed with cannot be had.
     pub async fn view(self, state: &AppState, most: usize) -> Answer<ListingView> {
         let photos = if self.visibility.as_deref() == Some("public") {
             None
@@ -446,10 +446,22 @@ pub struct OwnRow {
 }
 
 impl OwnRow {
-    /// Its answer, at most `most` of its photos signed: a draft's are nowhere else to be seen.
+    /// Its answer for staff who check it, who have its photos' files too.
     ///
     /// # Errors
-    /// The photo store's keys cannot be had.
+    /// The photo store's keys, or what passes are signed with, cannot be had.
+    pub async fn view_for_staff(self, state: &AppState) -> Answer<ListingView> {
+        let mut view = self.view(state, usize::MAX).await?;
+        if let Some(photos) = &mut view.photos {
+            photo::with_files(state, photos).await?;
+        }
+        Ok(view)
+    }
+
+    /// Its answer, with passes to at most `most` of its photos: a draft's are nowhere else to be seen.
+    ///
+    /// # Errors
+    /// What they are signed with cannot be had.
     pub async fn view(self, state: &AppState, most: usize) -> Answer<ListingView> {
         let photos = photo::signed(state, &self.body.0, most).await?;
         let missing = state.contract.missing(&self.body.0);
