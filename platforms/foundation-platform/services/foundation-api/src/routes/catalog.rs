@@ -182,9 +182,9 @@ impl From<LakehouseError> for ApiError {
             }
             LakehouseError::IndustrialComplexNotFound(id) => Self::NotFound(id),
             LakehouseError::ObjectKeyConflict(object_key) => Self::Conflict(object_key),
-            LakehouseError::Persistence(message) | LakehouseError::Upstream(message) => {
-                Self::Internal(message)
-            }
+            LakehouseError::Persistence(message)
+            | LakehouseError::Upstream(message)
+            | LakehouseError::RebuildRefused(message) => Self::Internal(message),
             rebuilding @ LakehouseError::InputRebuilding { .. } => {
                 Self::Internal(rebuilding.to_string())
             }

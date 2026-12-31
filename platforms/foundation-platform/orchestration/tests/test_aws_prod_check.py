@@ -1066,6 +1066,28 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
         self.assertEqual(back.launch_entry(lane, {"job": "job"}, CONTRACT), None)
 
+    def test_a_lane_s_readers_are_taken_back_by_a_run_with_that_lane_s_role(self):
+        lane, job = "gold_place_id_versions_build", prod_check.table_release.JOB
+        args = {"lane": lane, "job": "release", "to": "before", "reason": "a wrong edition"}
+        jobs = {"jobs": (f"{lane}_job", job)}
+        for to in ("before", "newest"):
+            code, lines, sent = self.launch({**args, "to": to}, **jobs)
+            self.assertEqual((code, lines[-1]["ok"]), (0, True))
+            params = sent[-1]["variables"]["params"]
+            self.assertEqual((params["selector"]["jobName"], params["runConfigData"]),
+                             (job, {"ops": {"table_release_move": {"config": {"lane": lane, "to": to}}}}))
+            tags = {tag["key"]: tag["value"] for tag in params["executionMetadata"]["tags"]}
+            self.assertEqual((tags["ecs/task_overrides"], tags["dagster/max_retries"], tags["perfectory-platform/operator-reason"]),
+                             (f"role of {lane}_job", "0", "a wrong edition"))
+            self.assertGreater(int(tags["dagster/max_runtime"]), 600, "it reads every table of the set")
+        self.assertEqual([each["variables"]["filter"]["pipelineName"] for each in sent[:2]], [f"{lane}_job", job])
+        going = [{"runId": "r8", "jobName": f"{lane}_job", "status": "STARTED"}]
+        self.assertEqual(self.launch(args, going=going, **jobs)[0], prod_check.REFUSED, "its end moves the same mark")
+        for refused in ({"to": "previous"}, {"to": None}, {"lane": "onbid_public_auction_collect"}, {"lane": "no_such_lane"},
+                        {"approved": True}, {"reason": ""}):
+            code, _, sent = self.launch({**args, **refused}, **jobs)
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), refused)
+
     def test_the_edition_file_is_written_by_hand_only_by_its_lane_and_only_to_what_a_dry_run_named(self):
         lane = CONTRACT["collect"]["serving_edition_lane"]
         args = {"lane": lane, "job": "rollback", "reason": "the switch was wrong"}
@@ -1794,7 +1816,9 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
 
     def catalog(self, seen, **changed):
         namespace, name = self.TABLE.split(".", 1)
+        mark = {"run": "r2", "tables": {self.TABLE: {"log": 2}}, "before": {"run": "r1", "tables": {self.TABLE: {"log": 1}}}}
         metadata = changed or {"table-uuid": "u", "format-version": 2, "current-snapshot-id": 2, "current-schema-id": 0, "last-updated-ms": 2000,
+                    "properties": {"foundation.release": json.dumps(mark)},
                     "schemas": [{"schema-id": 0, "fields": [{"id": 1}, {"id": 2}]}],
                     "snapshots": [{"snapshot-id": 1, "timestamp-ms": 1000, "summary": {"operation": "append", "foundation.build-source-sha256": "{}"}},
                                   {"snapshot-id": 2, "parent-snapshot-id": 1, "timestamp-ms": 2000, "summary": {"operation": "overwrite"}}]}
@@ -1816,7 +1840,8 @@ class LakeSnapshotReadsMetadataAsTheReader(unittest.TestCase):
         code, lines = run(["lake-snapshot", json.dumps({"table": self.TABLE})], clients={"ssm": ssm}, urlopen=self.catalog(seen))
         self.assertEqual(code, 0, lines)
         self.assertEqual(lines[0], {"table": self.TABLE, "uuid": "u", "format_version": 2, "current_snapshot": 2, "snapshots": 2,
-                                    "schema_fields": 2, "updated": "1970-01-01T00:00:02+00:00"})
+                                    "schema_fields": 2, "updated": "1970-01-01T00:00:02+00:00",
+                                    "read": {"run": "r2", "snapshot": 2, "before": {"run": "r1", "snapshot": 1, "before": None}}})
         self.assertEqual([(line["snapshot"], line["current"]) for line in lines[1:3]], [(2, True), (1, False)])
         self.assertEqual(lines[-1], {"check": "lake-snapshot", "ok": True, "rows": 3})
         # As the contract's reader principal, by the names the catalog's stack writes.

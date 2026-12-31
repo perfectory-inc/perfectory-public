@@ -149,7 +149,9 @@ class ARunStartsTheSparkTaskThroughPipes(unittest.TestCase):
 
 class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
     def held(self):
-        return [{"key": key, "value": value} for key, value in CONTRACT["aws"]["table_properties"].items()]
+        """A table's properties, the release mark of its set (which names none of it) among them."""
+        return [{"key": key, "value": value} for key, value in {**CONTRACT["aws"]["table_properties"],
+                                                                "foundation.release": '{"run": "r", "tables": {}}'}.items()]
 
     def test_spark_reaches_storage_only_through_the_catalogs_vended_credentials(self):
         settings = spark_program().catalog_settings(ENVIRONMENT)
@@ -208,11 +210,11 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
                  for text in session.statements]
         # A run in January also tags the year's end: one more CREATE TAG after the month's.
         once = [kind for index, kind in enumerate(kinds) if index == 0 or kind != kinds[index - 1]]
-        # The input pins' refs read (no consumer pins here, so no tag moves) comes before the expiry.
-        self.assertEqual(once[:8], ["CALL lk.system.rewrite_data_files", "CALL lk.system.rewrite_manifests", "SELECT",
-                                    f"ALTER TABLE lk.{TABLES[0]} CREATE TAG", "SELECT", "SHOW TBLPROPERTIES",
-                                    "CALL lk.system.expire_snapshots", "CALL lk.system.remove_orphan_files"])
-        self.assertEqual(len(once), 16)
+        # The input pins' refs read (no consumer pins here, so no tag moves) and the mark's come before the expiry.
+        self.assertEqual(once[:10], ["CALL lk.system.rewrite_data_files", "CALL lk.system.rewrite_manifests", "SELECT",
+                                     f"ALTER TABLE lk.{TABLES[0]} CREATE TAG", "SELECT", "SHOW TBLPROPERTIES", "SELECT",
+                                     "SHOW TBLPROPERTIES", "CALL lk.system.expire_snapshots", "CALL lk.system.remove_orphan_files"])
+        self.assertEqual(len(once), 20)
         expiry = next(text for text in session.statements if "expire_snapshots" in text)
         self.assertNotIn("older_than", expiry, "expiry reads the table's own retention")
         self.assertIn("prefix_listing => true", next(text for text in session.statements if "remove_orphan_files" in text))
@@ -255,37 +257,46 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
                                    f"ALTER TABLE lk.{TABLES[0]} DROP TAG IF EXISTS `{stale}`"],
                          "a month-end tag is not an input tag")
 
-    def test_the_rows_tag_stands_where_a_readers_pin_does(self):
-        job = spark_program()
-        key = "SELECT h.snapshot_id, s.operation"
+    def test_what_the_mark_names_is_tagged_before_anything_expires(self):
+        job, first = spark_program(), "silver.synthetic_first"
+        now = {TABLES[0]: {"log": 9, "current": 21}}
+        before = {"run": "r1", "tables": {TABLES[0]: {"log": 7, "current": 20}}}
+        rows_now, rows_before = job.ROWS_TAG, job.ROWS_BEFORE_TAG
 
-        totals = {"total-records": "10", "total-data-files": "1", "total-delete-files": "0"}
+        def session(mark, held):
+            held = [{"name": name, "snapshot_id": snapshot} for name, snapshot in held.items()]
+            text = [{"key": job.RELEASE_PROPERTY, "value": json.dumps(mark)}] if mark else []
+            return Session({f"SHOW TBLPROPERTIES lk.{first}": text, "SELECT name, snapshot_id FROM": held})
 
-        def commit(snapshot, operation, **summary):
-            return {"snapshot_id": snapshot, "operation": operation,
-                    "summary": {**totals, **{name.replace("_", "-"): value for name, value in summary.items()}}}
-        loads = [commit(5, "append"), commit(4, "replace", added_records="10"), commit(3, "append", added_records="0"),
-                 commit(2, "append", added_records="4"), commit(1, "append", added_records="6")]
-        tag = f"ALTER TABLE lk.{TABLES[0]} CREATE OR REPLACE TAG `foundation-rows` AS OF VERSION "
-        for history, held, moved in (
-                (loads, [], [tag + "2"]), (loads, [{"snapshot_id": 2}], []), (loads, [{"snapshot_id": 1}], [tag + "2"]),
-                # Only commits that change nothing are left in the window: the tag stays where it is.
-                (loads[:3], [{"snapshot_id": 2}], []),
-                # A new edition of the same rows is another day to a reader.
-                ([{"snapshot_id": 6, "operation": "append",
-                   "summary": {**totals, "foundation.edition": "synthetic:20261201"}}, *loads],
-                 [{"snapshot_id": 2}], [tag + "6"]),
-                # Rows removed only, as many replaced, and a summary that counts nothing each changed the rows.
-                ([commit(6, "delete", deleted_records="3"), *loads], [], [tag + "6"]),
-                ([commit(6, "overwrite", added_records="3", deleted_records="3"), *loads], [], [tag + "6"]),
-                ([{"snapshot_id": 6, "operation": "append", "summary": {}}, *loads], [], [tag + "6"]),
-                # An edition set under the ones held adds rows and changes none a reader reads.
-                ([{"snapshot_id": 6, "operation": "append",
-                   "summary": {**totals, "added-records": "3", "foundation.past-edition": "synthetic:20991101"}}, *loads],
-                 [], [tag + "2"])):
-            session = Session({key: history, "SELECT snapshot_id FROM": held})
-            job.rows_tag(session, TABLES[0], {}, None)
-            self.assertEqual([text for text in session.statements if text.startswith("ALTER TABLE")], moved)
+        def said(table, mark, held):
+            asked = session(mark, held)
+            job.rows_tag(asked, table, {"marks": {table: first}}, None)
+            return [text.removeprefix(f"ALTER TABLE lk.{table} ") for text in asked.statements if text.startswith("ALTER TABLE")]
+
+        def put(name, snapshot):
+            return f"CREATE OR REPLACE TAG `{name}` AS OF VERSION {snapshot}"
+
+        mark = {"run": "r2", "tables": now, "before": before}
+        for table, log, was in ((TABLES[0], 9, 7), (f"{TABLES[0]}__current", 21, 20)):
+            self.assertEqual(said(table, mark, {}), [put(rows_now, log), put(rows_before, was)])
+            self.assertEqual(said(table, mark, {rows_now: log, rows_before: was}), [])
+            self.assertEqual(said(table, mark, {rows_now: was, rows_before: 1}), [put(rows_now, log), put(rows_before, was)])
+            # Taken back, readers have no edition before; a set with no mark yet, or whose mark names none of it, moves none.
+            self.assertEqual(said(table, {**before, "held": True}, {rows_now: log, rows_before: was}),
+                             [put(rows_now, was), f"DROP TAG IF EXISTS `{rows_before}`"])
+            self.assertEqual(said(table, None, {rows_now: 3, rows_before: 2}), [])
+            self.assertEqual(said(table, {"run": "r1", "tables": {}}, {rows_now: 3}), [])
+        plan = {"marks": {TABLES[0]: first}, "retention": {}}
+        for marked, expires in ((None, False), ({**before, "held": True}, False), (mark, True)):
+            asked = session(marked, {})
+            job.snapshot_expiry(asked, TABLES[0], plan, None)
+            self.assertEqual(any("expire_snapshots" in text for text in asked.statements), expires, marked)
+
+    def test_each_table_is_read_at_the_mark_of_the_first_of_its_lanes_tables(self):
+        places = ["gold.place_number", "gold.place_id_bridge", "gold.place_number__current"]
+        alone = ["gold.search_name", "gold.search_name__current"]
+        self.assertEqual(maintenance.plan([*places, *alone], CONTRACT)["marks"],
+                         dict.fromkeys(places, "gold.place_id_bridge") | dict.fromkeys(alone, "gold.search_name"))
 
     def test_the_plan_names_each_tables_consumers_from_the_declarations_grants(self):
         declaration = {"lanes": {"a_build": {"select": [TABLES[0], "silver.elsewhere"], "write": ["gold.synthetic_versions"]},

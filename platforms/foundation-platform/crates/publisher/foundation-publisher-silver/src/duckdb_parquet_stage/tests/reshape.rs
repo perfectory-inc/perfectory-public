@@ -111,7 +111,6 @@ async fn a_column_added_after_the_head_is_read_through_its_pin_once_the_head_is_
         evolved.metadata().current_schema_id()
     );
     assert_eq!(reshape.totals["total-records"], "500");
-    assert!(!reshape.moves_current_mark);
     let reshaped = after(evolved.metadata(), &reshape.body()["updates"])?;
     let reshaped = table_of(&evolved, reshaped, "reshaped")?;
     let reshaped_at = reshaped.metadata_location().context("a metadata file")?;
