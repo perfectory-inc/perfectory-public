@@ -161,6 +161,22 @@ test("an answer its reader alone may keep is not kept here and passes as the ser
   assert.equal(again.headers.get("x-edition"), "second");
 });
 
+test("a map's tile passes as the service packed it, for the front door to keep, and an empty one has no body", async () => {
+  const forEver = "public, max-age=31536000, immutable";
+  const headers = { "cache-control": forEver, "content-type": "application/x-protobuf", "content-encoding": "gzip" };
+  const store = { match: async () => undefined, put: async () => assert.fail("a tile has no tag to ask by") };
+  const ask = (tile) => answer(new Request("https://api.example.test/v1/listings/1", { headers: { origin: "https://web.example.test" } }),
+    { ...env(), ALLOWED_ORIGINS: "https://web.example.test" }, async () => tile, store);
+  const tile = await ask(new Response(new Uint8Array([31, 139]), { headers }));
+  assert.equal(tile.status, 200);
+  for (const [name, value] of Object.entries(headers)) assert.equal(tile.headers.get(name), value);
+  assert.equal(tile.headers.get("access-control-allow-origin"), "https://web.example.test");
+  assert.deepEqual([...new Uint8Array(await tile.arrayBuffer())], [31, 139]);
+  const empty = await ask(new Response(null, { status: 204, headers: { "cache-control": forEver } }));
+  assert.equal(empty.status, 204);
+  assert.equal(empty.headers.get("cache-control"), forEver);
+});
+
 test("an error is never kept", async () => {
   const kept = new Map();
   const store = { match: async (url) => kept.get(url), put: async (url, response) => void kept.set(url, response) };
