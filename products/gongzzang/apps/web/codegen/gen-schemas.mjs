@@ -32,9 +32,11 @@ function zodOf(node, path, reads, indent) {
   }
   switch (kind) {
     case "string":
-      return node.pattern === undefined ? "z.string()" : `z.string().regex(/${node.pattern}/)`;
+      return node.pattern === undefined
+        ? "z.string()"
+        : `z.string().check(z.regex(/${node.pattern}/))`;
     case "integer":
-      return "z.number().int()";
+      return "z.int()";
     case "number":
       return "z.number()";
     case "boolean":
@@ -59,8 +61,9 @@ function objectOf(node, path, reads, indent) {
     if (!reads.some(reached)) continue;
     const required = (node.required ?? []).includes(name);
     const nullable = types(member).includes("null");
-    const suffix = !required ? ".nullish()" : nullable ? ".nullable()" : "";
-    members.push(`${inner}${name}: ${zodOf(member, at, reads, inner)}${suffix},`);
+    const written = zodOf(member, at, reads, inner);
+    const wrap = !required ? "z.nullish" : nullable ? "z.nullable" : "";
+    members.push(`${inner}${name}: ${wrap ? `${wrap}(${written})` : written},`);
   }
   return `z.object({\n${members.join("\n")}\n${indent}})`;
 }
@@ -84,7 +87,7 @@ export function generate(repository = REPOSITORY) {
           `// ${entry.subject} major ${entry.major}, its current revision narrowed to the paths the web's`,
           "// pact reads (any revision of the major reads the same). Do not edit; change the registry and",
           "// run `pnpm gen:schemas`.",
-          'import { z } from "zod";',
+          'import * as z from "zod/mini";',
           "",
           `export const ${name}Subject = ${JSON.stringify(entry.subject)};`,
           `export const ${name}Major = ${entry.major};`,

@@ -6,13 +6,13 @@
 // shows is the source's own: names and words as the source gives them, never
 // a code translated here.
 import { queryOptions } from "@tanstack/react-query";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { env } from "@/lib/public-env";
 import { type DataThrough, documentUrl, edgeAnswer, edgeDocument } from "./edge-document";
 import type { components } from "./foundation-data.generated";
 
-const text = z.string().nullish();
-const number = z.number().nullish();
+const text = z.nullish(z.string());
+const number = z.nullish(z.number());
 
 /**
  * The baked edge document, as the bake shapes it (`foundation-contracts` `ParcelByPnuDocument`).
@@ -23,8 +23,8 @@ export const ParcelDocumentSchema = z.object({
   pnu: z.string(),
   // The other lines the 토지이용계획 holds of the parcel. Null when that data has no such parcel; left
   // out by a document baked before it carried them.
-  regulations: z
-    .array(
+  regulations: z.nullish(
+    z.array(
       z.object({
         zone_code: z.string(),
         zone_name: text,
@@ -32,43 +32,43 @@ export const ParcelDocumentSchema = z.object({
         inclusion_code: text,
         remark: text,
       }),
-    )
-    .nullish(),
-  zonings: z
-    .array(
+    ),
+  ),
+  zonings: z.nullish(
+    z.array(
       z.object({
         zone_code: z.string(),
         zone_name: text,
         // 1 포함, 2 저촉 (토지이용계획); the source's own code, shown by the panel's words for it.
         inclusion_code: text,
       }),
-    )
-    .nullish(),
-  price: z
-    .object({
-      price_per_m2: z.number().int(),
-      base_year: z.number().int(),
-      base_month: z.number().int(),
+    ),
+  ),
+  price: z.nullish(
+    z.object({
+      price_per_m2: z.int(),
+      base_year: z.int(),
+      base_month: z.int(),
       announced_date: text,
       // Every year the source announced, this one among them; left out by a document baked before it carried them.
-      history: z
-        .array(z.object({ base_year: z.number().int(), price_per_m2: z.number().int() }))
-        .nullish(),
-    })
-    .nullish(),
-  characteristics: z
-    .object({
+      history: z.nullish(z.array(z.object({ base_year: z.int(), price_per_m2: z.int() }))),
+    }),
+  ),
+  characteristics: z.nullish(
+    z.object({
       land_category: text,
       area_m2: number,
       land_use_situation: text,
       terrain_height: text,
       terrain_shape: text,
       road_contact: text,
-    })
-    .nullish(),
-  forest_ledger: z.object({ ownership_kind_name: text, co_owner_count: number }).nullish(),
-  transfer_history: z.array(z.object({ reason: text, moved_at: text })).nullish(),
-  land_rights: z.array(z.object({ building_name: text, dong_name: text, ho_name: text })).nullish(),
+    }),
+  ),
+  forest_ledger: z.nullish(z.object({ ownership_kind_name: text, co_owner_count: number })),
+  transfer_history: z.nullish(z.array(z.object({ reason: text, moved_at: text }))),
+  land_rights: z.nullish(
+    z.array(z.object({ building_name: text, dong_name: text, ho_name: text })),
+  ),
   land_right_total: number,
 });
 

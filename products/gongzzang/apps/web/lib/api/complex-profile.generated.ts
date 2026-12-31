@@ -2,7 +2,7 @@
 // foundation-platform.industrial_complex_gold_profile major 1, its current revision narrowed to the paths the web's
 // pact reads (any revision of the major reads the same). Do not edit; change the registry and
 // run `pnpm gen:schemas`.
-import { z } from "zod";
+import * as z from "zod/mini";
 
 export const IndustrialComplexGoldProfileSubject = "foundation-platform.industrial_complex_gold_profile";
 export const IndustrialComplexGoldProfileMajor = 1;
@@ -15,111 +15,111 @@ export const IndustrialComplexGoldProfileSchema = z.object({
     official_complex_code: z.string(),
     name: z.string(),
     kind: z.string(),
-    development_stage: z.string().nullish(),
-    address_text: z.string().nullish(),
-    management_agency_name: z.string().nullish(),
-    developer_name: z.string().nullish(),
-    designated_date: z.string().nullish(),
-    construction_start_date: z.string().nullish(),
-    completion_date: z.string().nullish(),
-    official_area_sqm: z.string().nullish(),
-    development_progress_percent: z.string().nullish(),
-    lot_sales_status: z.string().nullish(),
-    business_period_raw: z.string().nullish(),
-    designation_basis_law_raw: z.string().nullish(),
-    development_method_raw: z.string().nullish(),
-    development_purpose_raw: z.string().nullish(),
-    invited_industries_raw: z.string().nullish(),
+    development_stage: z.nullish(z.string()),
+    address_text: z.nullish(z.string()),
+    management_agency_name: z.nullish(z.string()),
+    developer_name: z.nullish(z.string()),
+    designated_date: z.nullish(z.string()),
+    construction_start_date: z.nullish(z.string()),
+    completion_date: z.nullish(z.string()),
+    official_area_sqm: z.nullish(z.string()),
+    development_progress_percent: z.nullish(z.string()),
+    lot_sales_status: z.nullish(z.string()),
+    business_period_raw: z.nullish(z.string()),
+    designation_basis_law_raw: z.nullish(z.string()),
+    development_method_raw: z.nullish(z.string()),
+    development_purpose_raw: z.nullish(z.string()),
+    invited_industries_raw: z.nullish(z.string()),
   }),
-  document_facts: z.object({
+  document_facts: z.nullish(z.object({
     kinds: z.object({
-      land_use: z.object({
+      land_use: z.nullish(z.object({
         notice: z.object({
-          notice_number: z.string().nullish(),
-          notice_title: z.string().nullish(),
-          notice_date: z.string().nullish(),
-          url: z.string().nullish(),
+          notice_number: z.nullish(z.string()),
+          notice_title: z.nullish(z.string()),
+          notice_date: z.nullish(z.string()),
+          url: z.nullish(z.string()),
         }),
-        newer_unread_notice: z.object({
-          notice_number: z.string().nullish(),
-          notice_title: z.string().nullish(),
-          notice_date: z.string().nullish(),
-          url: z.string().nullish(),
+        newer_unread_notice: z.nullish(z.object({
+          notice_number: z.nullish(z.string()),
+          notice_title: z.nullish(z.string()),
+          notice_date: z.nullish(z.string()),
+          url: z.nullish(z.string()),
           because: z.string(),
-        }).nullish(),
+        })),
         standing: z.string(),
-        plan: z.string().nullish(),
-        total_m2: z.number().nullish(),
-        register: z.object({
+        plan: z.nullish(z.string()),
+        total_m2: z.nullish(z.number()),
+        register: z.nullish(z.object({
           area_m2: z.number(),
           as_of: z.string(),
-        }).nullish(),
+        })),
         rows: z.array(z.object({
           label: z.string(),
-          parent: z.string().nullish(),
+          parent: z.nullish(z.string()),
           area_m2: z.number(),
-          ratio_pct: z.number().nullish(),
+          ratio_pct: z.nullish(z.number()),
         })),
-        excerpt: z.object({
-          sha256: z.string().regex(/^[0-9a-f]{64}$/),
-          first_page: z.number().int(),
-          last_page: z.number().int(),
-        }).nullish(),
-      }).nullish(),
-      management_zones: z.object({
+        excerpt: z.nullish(z.object({
+          sha256: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
+          first_page: z.int(),
+          last_page: z.int(),
+        })),
+      })),
+      management_zones: z.nullish(z.object({
         notice: z.object({
-          notice_number: z.string().nullish(),
-          notice_title: z.string().nullish(),
-          notice_date: z.string().nullish(),
-          url: z.string().nullish(),
+          notice_number: z.nullish(z.string()),
+          notice_title: z.nullish(z.string()),
+          notice_date: z.nullish(z.string()),
+          url: z.nullish(z.string()),
         }),
-        newer_unread_notice: z.object({
-          notice_number: z.string().nullish(),
-          notice_title: z.string().nullish(),
-          notice_date: z.string().nullish(),
-          url: z.string().nullish(),
+        newer_unread_notice: z.nullish(z.object({
+          notice_number: z.nullish(z.string()),
+          notice_title: z.nullish(z.string()),
+          notice_date: z.nullish(z.string()),
+          url: z.nullish(z.string()),
           because: z.string(),
-        }).nullish(),
+        })),
         standing: z.string(),
-        plan: z.string().nullish(),
-        total_m2: z.number().nullish(),
-        register: z.object({
+        plan: z.nullish(z.string()),
+        total_m2: z.nullish(z.number()),
+        register: z.nullish(z.object({
           area_m2: z.number(),
           as_of: z.string(),
-        }).nullish(),
+        })),
         rows: z.array(z.object({
           label: z.string(),
-          parent: z.string().nullish(),
+          parent: z.nullish(z.string()),
           area_m2: z.number(),
-          ratio_pct: z.number().nullish(),
+          ratio_pct: z.nullish(z.number()),
         })),
-        excerpt: z.object({
-          sha256: z.string().regex(/^[0-9a-f]{64}$/),
-          first_page: z.number().int(),
-          last_page: z.number().int(),
-        }).nullish(),
-      }).nullish(),
-      industries: z.object({
+        excerpt: z.nullish(z.object({
+          sha256: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
+          first_page: z.int(),
+          last_page: z.int(),
+        })),
+      })),
+      industries: z.nullish(z.object({
         notice: z.object({
-          notice_number: z.string().nullish(),
-          notice_title: z.string().nullish(),
-          notice_date: z.string().nullish(),
-          url: z.string().nullish(),
+          notice_number: z.nullish(z.string()),
+          notice_title: z.nullish(z.string()),
+          notice_date: z.nullish(z.string()),
+          url: z.nullish(z.string()),
         }),
-        newer_unread_notice: z.object({
-          notice_number: z.string().nullish(),
-          notice_title: z.string().nullish(),
-          notice_date: z.string().nullish(),
-          url: z.string().nullish(),
+        newer_unread_notice: z.nullish(z.object({
+          notice_number: z.nullish(z.string()),
+          notice_title: z.nullish(z.string()),
+          notice_date: z.nullish(z.string()),
+          url: z.nullish(z.string()),
           because: z.string(),
-        }).nullish(),
-        excerpt: z.object({
-          sha256: z.string().regex(/^[0-9a-f]{64}$/),
-          first_page: z.number().int(),
-          last_page: z.number().int(),
-          pages: z.array(z.number().int()).nullish(),
-        }).nullish(),
-      }).nullish(),
+        })),
+        excerpt: z.nullish(z.object({
+          sha256: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
+          first_page: z.int(),
+          last_page: z.int(),
+          pages: z.nullish(z.array(z.int())),
+        })),
+      })),
     }),
-  }).nullish(),
+  })),
 });

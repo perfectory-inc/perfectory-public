@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { dayLabel } from "../../provider-values";
@@ -7,7 +7,7 @@ import { ParcelDemolitionsByPnuSchema as Generated } from "./demolitions.generat
 // A parcel's buildings that are gone are their own by-PNU document on the parcel edge
 // (`parcel-demolitions` lane), from the 건축인허가 철거멸실관리대장 (data.go.kr 15044683) and the
 // 폐쇄말소대장, each in the provider's words. The document's shape is the schema registry's.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type Demolitions = z.infer<typeof DocumentSchema>["demolitions"] & {
   total: number;

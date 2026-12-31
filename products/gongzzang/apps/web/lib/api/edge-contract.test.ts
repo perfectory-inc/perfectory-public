@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/facts/buildings/unit-price";
 import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
 import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
@@ -84,7 +84,7 @@ const READ_BY = {
   unit_price_by_pnu: UnitPriceDocumentSchema,
 };
 /** Any other is a section of the parcel's own document, under the same names, or one the web does not read. */
-const readerOf = (file: string): z.ZodType =>
+const readerOf = (file: string): z.ZodMiniType =>
   READ_BY[file.split(".")[1] as keyof typeof READ_BY] ?? ParcelDocumentSchema;
 
 type Shape = {

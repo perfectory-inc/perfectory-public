@@ -1,7 +1,7 @@
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
-import { z } from "zod";
+import * as z from "zod/mini";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import { jsonOf, keep, leftIn, useKept } from "@/lib/kept";
 import { BLANK, firstLacking, STEPS, type Step, stepsOf } from "@/lib/listings/answers";
@@ -31,47 +31,45 @@ export interface Draft {
 }
 
 const spaces = z.array(z.looseObject({ pnu: z.string() }));
-const amount = z.number().int().nonnegative().nullable().catch(null);
+const amount = z.catch(z.nullable(z.int().check(z.nonnegative())), null);
 const place = z.object({
-  pnu: z.string().regex(PNU_PATTERN),
-  utilities: z.record(z.string(), z.unknown()).catch({}),
-  spaces: spaces.nullable().catch(null),
-  before: spaces.optional().catch(undefined),
-  label: z.string().optional().catch(undefined),
+  pnu: z.string().check(z.regex(PNU_PATTERN)),
+  utilities: z.catch(z.record(z.string(), z.unknown()), {}),
+  spaces: z.catch(z.nullable(spaces), null),
+  before: z.catch(z.optional(spaces), undefined),
+  label: z.catch(z.optional(z.string()), undefined),
 });
-const strings = z.array(z.string()).catch([]);
+const strings = z.catch(z.array(z.string()), []);
 
 /** 남은 답을 칸마다 읽어요. 화면이 바뀌어 모양이 다른 칸은 버리고 맞는 칸은 살려요. */
-export const keptAnswers = z
-  .object({
-    category: z.enum(CATEGORIES).nullable().catch(null),
-    deal_type: z.enum(DEAL_TYPES).nullable().catch(null),
-    places: z.array(place).catch([]),
-    scope: z
-      .enum([...SCOPES.sale, "unsaid"])
-      .nullable()
-      .catch(null),
+export const keptAnswers = z.pipe(
+  z.object({
+    category: z.catch(z.nullable(z.enum(CATEGORIES)), null),
+    deal_type: z.catch(z.nullable(z.enum(DEAL_TYPES)), null),
+    places: z.catch(z.array(place), []),
+    scope: z.catch(z.nullable(z.enum([...SCOPES.sale, "unsaid"])), null),
     kept: strings,
     sale_price_krw: amount,
     deposit_krw: amount,
     monthly_rent_krw: amount,
-    price_negotiable: z.boolean().catch(false),
-    terms: z.record(z.string(), z.unknown()).catch({}),
-    photos: z.array(z.object({ key: z.string(), src: z.string().catch("") })).catch([]),
-    description: z.string().catch(""),
-    visibility: z.enum(VISIBILITIES).catch(BLANK.visibility),
-    advertises: z.enum(["office", "owner"]).nullable().catch(null),
-  })
-  .transform((answers): Answers => ({ ...answers, places: answers.places as readonly Place[] }));
+    price_negotiable: z.catch(z.boolean(), false),
+    terms: z.catch(z.record(z.string(), z.unknown()), {}),
+    photos: z.catch(z.array(z.object({ key: z.string(), src: z.catch(z.string(), "") })), []),
+    description: z.catch(z.string(), ""),
+    visibility: z.catch(z.enum(VISIBILITIES), BLANK.visibility),
+    advertises: z.catch(z.nullable(z.enum(["office", "owner"])), null),
+  }),
+  z.transform((answers): Answers => ({ ...answers, places: answers.places as readonly Place[] })),
+);
 
 const kept = z.object({
   answers: keptAnswers,
-  step: z.enum(STEPS).catch("kind"),
-  fixing: z.boolean().catch(false),
-  sent: z.object({ what: z.string(), key: z.string() }).optional().catch(undefined),
-  renewed: z.boolean().catch(false),
-  uploading: z.number().catch(0),
-  at: z.number().catch(0),
+  step: z.catch(z.enum(STEPS), "kind"),
+  fixing: z.catch(z.boolean(), false),
+  sent: z.catch(z.optional(z.object({ what: z.string(), key: z.string() })), undefined),
+  renewed: z.catch(z.boolean(), false),
+  uploading: z.catch(z.number(), 0),
+  at: z.catch(z.number(), 0),
 });
 
 /** 남은 글을 답으로. 물음은 아직 답하지 않은 첫 물음을 넘지 않아요. */

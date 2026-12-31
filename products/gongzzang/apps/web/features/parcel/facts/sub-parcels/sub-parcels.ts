@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelSubParcelsByPnuSchema as Generated } from "./sub-parcels.generated";
@@ -7,7 +7,7 @@ import { ParcelSubParcelsByPnuSchema as Generated } from "./sub-parcels.generate
 // (`parcel-sub-parcels` lane), from the 건축물대장 부속지번 read from both ends: the
 // other parcels a register on this 대지 also stands on, and the registers on another 대지 that also
 // stand here. The document's shape is the schema registry's.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type SubParcels = z.infer<typeof DocumentSchema>["sub_parcels"];
 export type SubParcelLink = SubParcels["on_other_parcels"][number];

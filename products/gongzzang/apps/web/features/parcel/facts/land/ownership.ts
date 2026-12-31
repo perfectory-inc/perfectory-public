@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelOwnershipByPnuSchema as Generated } from "./ownership.generated";
@@ -8,7 +8,7 @@ import { ParcelOwnershipByPnuSchema as Generated } from "./ownership.generated";
 // building on it, only how many unit owners of each 소유구분. The file names no person; the panel
 // shows the provider's words as they are. The document's shape is the schema registry's, narrowed
 // to what the panel reads; this file only extends it.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type Ownership = z.infer<typeof DocumentSchema>["ownership"] & {
   ownerTotal: number;
