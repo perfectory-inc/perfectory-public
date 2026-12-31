@@ -2,6 +2,7 @@
 
 import { beforeEach, expect, it, vi } from "vitest";
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 const aws = vi.fn();
 vi.mock("@aws-sdk/client-sts", () => ({
   STSClient: class {

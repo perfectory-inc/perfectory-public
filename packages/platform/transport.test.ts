@@ -20,13 +20,20 @@ it("sends a call to the server it is for and reads its answer", async () => {
   );
 });
 
-it("throws a refusal with the service's code", async () => {
+it("throws a refusal with the service's code and the request's number", async () => {
   const { client } = answering(() =>
-    Response.json({ status: 404, code: "no-such-invite" }, { status: 404 }),
+    Response.json(
+      { status: 404, code: "no-such-invite" },
+      { status: 404, headers: { "x-request-id": "9f1c0d-ICN" } },
+    ),
   );
   const refused = await invitedTo({ client, path: { code: "x" } }).catch((e: unknown) => e);
   expect(refused).toBeInstanceOf(PlatformError);
-  expect(refused).toMatchObject({ status: 404, code: "no-such-invite" });
+  expect(refused).toMatchObject({
+    status: 404,
+    code: "no-such-invite",
+    requestId: "9f1c0d-ICN",
+  });
 });
 
 it("throws a refusal that is not JSON by its status alone", async () => {

@@ -8,7 +8,10 @@ vi.mock("@perfectory/web-session", async (original) =>
   (await import("../web-session")).mocked(original),
 );
 
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
+  headers: async () => new Headers(),
+}));
 
 const { POST } = await import("@/app/api/auth/withdraw/route");
 const { POST: signOut } = await import("@/app/api/auth/logout/everywhere/route");

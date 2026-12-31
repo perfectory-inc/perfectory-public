@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server";
 import { clientAddress } from "@/lib/http/client-address";
 import { tStatic } from "@/lib/i18n/static";
 import { BodyRefused, inPlace, readWhole } from "@/lib/platform/body";
-import { SERVICE_ORIGIN, sendAs, sendAsNobody } from "@/lib/platform/server";
+import { numberOf, SERVICE_ORIGIN, sendAs, sendAsNobody } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
 import { memberOf, members, SessionUnavailable } from "@/lib/session/members";
 import { fromOurSite } from "@/lib/site-origin";
@@ -144,7 +144,7 @@ function copied(from: Headers, names: readonly string[], to: Record<string, stri
 }
 
 async function relay(req: NextRequest): Promise<Response> {
-  const requestId = req.headers.get("x-request-id") ?? `req_${crypto.randomUUID()}`;
+  const requestId = numberOf(req.headers);
   const { pathname, search } = new URL(req.url);
   try {
     const { operation, who, subject } = await admit(req, pathname);
@@ -163,6 +163,8 @@ async function relay(req: NextRequest): Promise<Response> {
     const code = refusalOf(error);
     if (code === "service-unavailable" && !(error instanceof SessionUnavailable))
       console.error("[relay]", requestId, error);
+    // No service has a line of this one, and a person may ask about it by its number.
+    else if (REFUSALS[code][0] >= 500) console.warn("[relay]", requestId, code);
     return refuse(code, requestId);
   }
 }

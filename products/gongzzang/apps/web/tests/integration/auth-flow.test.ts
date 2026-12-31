@@ -4,6 +4,8 @@ import { CLIENT, fakeIssuer, ORG, PERSON, PROJECT } from "@perfectory/web-sessio
 import { NextRequest } from "next/server";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
 const issuer = await fakeIssuer();
 issuer.publicClient = true;
 // Before the imports: lib/env.ts reads the environment once, when it is first imported.

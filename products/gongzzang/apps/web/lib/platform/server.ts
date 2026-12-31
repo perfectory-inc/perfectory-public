@@ -3,6 +3,8 @@ import type { ReadableStream as NodeStream } from "node:stream/web";
 import { clientFor } from "@perfectory/platform";
 import type { Service } from "@perfectory/platform/relay";
 import { asked } from "@perfectory/web-session/again";
+import { REQUEST_ID, requestIdOf } from "@perfectory/web-session/request-id";
+import { headers as askedWith } from "next/headers";
 import { env } from "@/lib/env";
 import { optionalSession } from "@/lib/session/current-session";
 import { currentMember, type Member, members, renewed } from "@/lib/session/members";
@@ -15,6 +17,12 @@ export const SERVICE_ORIGIN: Record<Service, string> = {
   member: env.FOUNDATION_PLATFORM_MEMBER_API_URL,
 };
 
+/** What the edges in front of this web number a request in, the nearest first. */
+const EDGES = ["cf-ray", "x-amz-cf-id"];
+
+/** The number of a request made of this web, by which its own log, the services' and the person who asks know it. */
+export const numberOf = (headers: Headers) => requestIdOf(headers, EDGES);
+
 /** The longest one call takes: a claim asks the tax office more than once. */
 const TIMEOUT_MS = 30_000;
 
@@ -23,6 +31,8 @@ type Call = Omit<RequestInit, "body"> & { body?: Uint8Array<ArrayBuffer> | BodyI
 async function send(address: string, { body, ...init }: Call, token?: string): Promise<Response> {
   const headers = new Headers(init.headers);
   if (token) headers.set("authorization", `Bearer ${token}`);
+  // The relay has set its own; a page and a step of signing in go by the request they answer.
+  if (!headers.has(REQUEST_ID)) headers.set(REQUEST_ID, numberOf(await askedWith()));
   // Both tries together.
   const cut = new AbortController();
   const late = setTimeout(

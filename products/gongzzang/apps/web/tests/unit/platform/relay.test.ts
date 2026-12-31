@@ -115,11 +115,10 @@ describe("a call that is let by", () => {
   });
 
   it("carries the member's token and what the service needs, never the cookie", async () => {
-    const answer = await ask("PUT", "/v1/me/interests/listing/a%2Fb?x=1", {
+    await ask("PUT", "/v1/me/interests/listing/a%2Fb?x=1", {
       headers: {
         "if-match": '"3"',
         "idempotency-key": "key_1",
-        "x-request-id": "req_1",
         authorization: "Bearer theirs",
       },
     });
@@ -132,7 +131,28 @@ describe("a call that is let by", () => {
     expect(sent.get("if-match")).toBe('"3"');
     expect(sent.get("idempotency-key")).toBe("key_1");
     expect(sent.get("cookie")).toBeNull();
-    expect(answer.headers.get("x-request-id")).toBe("req_1");
+  });
+
+  it("goes by the number the edge gave it, in the log too, whatever number the browser sends", async () => {
+    const lines = [vi.spyOn(console, "error"), vi.spyOn(console, "warn")];
+    for (const line of lines) line.mockImplementation(() => {});
+    const own = { "x-request-id": "mine" };
+    const headers = { ...own, "cf-ray": "9f1c0d-ICN", "x-amz-cf-id": "Ab_c-1==" };
+    upstream
+      .mockResolvedValueOnce(Response.json({}))
+      .mockRejectedValueOnce(new TypeError("fetch failed"))
+      .mockRejectedValueOnce(new DOMException("late", "TimeoutError"));
+    for (const status of [200, 502, 504]) {
+      const answer = await ask("GET", "/v1/me", { headers });
+      expect([answer.status, answer.headers.get("x-request-id")]).toEqual([status, "9f1c0d-ICN"]);
+      const sent = new Headers(upstream.mock.lastCall?.[1]?.headers);
+      expect(sent.get("x-request-id")).toBe("9f1c0d-ICN");
+    }
+    for (const line of lines)
+      expect(line.mock.calls.map(([, number]) => number)).toEqual(["9f1c0d-ICN"]);
+
+    const unnumbered = await ask("GET", "/v1/me", { headers: own });
+    expect(unnumbered.headers.get("x-request-id")).toMatch(/^[\da-f-]{36}$/);
   });
 
   it("gives a file back as it came, and lets nothing in it run", async () => {

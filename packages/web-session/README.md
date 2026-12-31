@@ -19,6 +19,9 @@ const opened = await members.open(cookie); // before every call to a service: op
 `@perfectory/web-session/again` is apart from that and runs in a browser too: it asks once more, by the same
 `Idempotency-Key`, what got no whole answer because the network changed or the server it went to had started anew.
 
+`@perfectory/web-session/request-id` picks the number a request goes by in the web's log and in the services': the one the
+edge in front of the web gave it, never the visitor's own.
+
 `pnpm test` needs a PostgreSQL in `DATABASE_URL`, whose two tables it empties:
 
 ```bash
