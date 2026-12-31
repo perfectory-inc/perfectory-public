@@ -71,14 +71,23 @@ def deadlocks():
 
 
 # ---- who asks: the web keeps each member's sign-in token in its own database.
-def subject_of(token):
+def claims(token):
     payload = token.split(".")[1]
-    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["sub"]
+    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
 
 
-tokens = {}
-for token in sql("SELECT held->>'accessToken' FROM open_session WHERE expires_at > now() ORDER BY signed_in_at", os.environ["GONGZZANG_DB"]).splitlines():
-    tokens[subject_of(token)] = token
+JARS = [[each for each in held if os.environ["WEB_HOST"].endswith(each["domain"].lstrip("."))]
+        for who, held in json.loads(pathlib.Path(os.environ["COOKIES"]).read_text()).items() if who != "staff"]
+
+
+def tokens_now():
+    """The two members' tokens, each from the session its own cookie opens."""
+    ids = ",".join(f"'{hashlib.sha256(each['value'].encode()).hexdigest()}'" for jar in JARS for each in jar)
+    return {claims(token)["sub"]: token for token in sql(f"SELECT held->>'accessToken' FROM open_session WHERE id IN ({ids})", os.environ["GONGZZANG_DB"]).splitlines()}
+
+
+tokens = tokens_now()
+assert len(tokens) == 2, len(tokens)
 SELLER = "00000000-0000-7000-8000-000000000001"
 people = dict(line.split("|") for line in sql("SELECT member_id, zitadel_sub FROM member.member WHERE zitadel_sub IN (" + ",".join(f"'{each}'" for each in tokens) + ")").splitlines())
 placed = set(sql("SELECT member_id FROM member.membership WHERE active").splitlines())
@@ -87,6 +96,25 @@ TOKENS = {member: tokens[subject] for member, subject in people.items()}
 BUSINESS, OFFICE = "00000000-0000-7000-8000-000000000003", "00000000-0000-7000-8000-0000000000f1"
 sql(f"""INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number) VALUES ('{OFFICE}', 'brokerage', '99999', '99999-2026-00001');
 INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through) VALUES ('{OFFICE}', '{BROKER}', 1, 'representative', true, 'staff');""")
+
+ENDS = {member: claims(token)["exp"] for member, token in TOKENS.items()}
+WEB = run("docker", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", named("gongzzang-web-1")).split()[0]
+renewing = threading.Lock()
+
+
+def fresh(left=60):
+    """A token lives five minutes. The web renews one with under a minute left when its member asks for anything, so we ask as they do."""
+    with renewing:
+        if min(ENDS.values()) - time.time() > left:
+            return
+        for cookie in ("; ".join(f"{each['name']}={each['value']}" for each in jar) for jar in JARS):
+            with urllib.request.urlopen(urllib.request.Request(f"http://{WEB}:3000/api/platform/v1/me/memberships", headers={
+                    "Host": os.environ["WEB_HOST"], "X-Forwarded-Proto": "https", "X-Forwarded-For": "198.18.0.9", "Accept": "application/json", "Cookie": cookie}), timeout=30) as answer:
+                answer.read()
+        now = tokens_now()
+        TOKENS.update({member: now[subject] for member, subject in people.items()})
+        ENDS.update({member: claims(token)["exp"] for member, token in TOKENS.items()})
+
 
 kept = threading.local()
 
@@ -97,6 +125,8 @@ def ask(copy, path, who=None, method="GET", body=None, more=None):
     at = lines.get(copy) or lines.setdefault(copy, http.client.HTTPConnection(ADDRESS[copy], 8080, timeout=60))
     headers = {"Host": os.environ["API_HOST"], "Accept": "application/json", "Accept-Encoding": "gzip, br"} | (more or {})
     if who:
+        if ENDS[who] - time.time() < 15:
+            fresh(15)
         headers["Authorization"] = "Bearer " + TOKENS[who]
     if body is not None:
         headers["Content-Type"] = "application/json"
@@ -240,6 +270,7 @@ def rest(seconds):
 
 def each_costs(label, asks):
     """What one of `asks` costs, asked one after another at the first copy."""
+    fresh()
     counts("SELECT pg_stat_statements_reset()")
     started, at, waits, answers = {name: cpu(name) for name in ALL}, time.monotonic(), [], collections.Counter()
     for one in asks:
@@ -317,10 +348,10 @@ def connections():
 
 
 def holds(pid):
-    """What the connection's process alone holds, in MB."""
+    """What the connection's process holds of its own, in MB: not the buffers all of them share, which count as its own while only it has touched them."""
     try:
-        return sum(int(kb) for kb in re.findall(r"Private_(?:Clean|Dirty):\s+(\d+)", pathlib.Path(f"/proc/{pid}/smaps_rollup").read_text())) / 1000
-    except OSError:
+        return int(re.search(r"Pss_Anon:\s+(\d+)", pathlib.Path(f"/proc/{pid}/smaps_rollup").read_text())[1]) / 1000
+    except (OSError, TypeError):
         return 0
 
 
@@ -347,6 +378,7 @@ def held(label, one, count=40):
 
 
 def once_held(one, count):
+    fresh()
     anew()
     first = one()
     time.sleep(0.05)
@@ -403,9 +435,7 @@ def memory():
 
 
 def memory_of_one():
-    waiting = subprocess.Popen(["docker", "exec", named(DB), "psql", "--no-psqlrc", "-U", LOGIN, "-d", "foundation", "-c", "SELECT 1", "-c", "SELECT pg_sleep(3)"], stdout=subprocess.DEVNULL)
     anew()
-    waiting.wait()
     waiting = subprocess.Popen(["docker", "exec", named(DB), "psql", "--no-psqlrc", "-U", LOGIN, "-d", "foundation", "-c", "SELECT 1", "-c", "SELECT pg_sleep(3)"], stdout=subprocess.DEVNULL)
     time.sleep(1.5)
     print(f"\na connection just opened holds {max(map(holds, connections()), default=0):.1f} MB", flush=True)
@@ -424,7 +454,8 @@ def memory_of_one():
     print("\nevery question mixed, on the same connections: how much each holds as it goes on")
     anew()
     at = 0
-    for until in (1, 20, 50, 100, 200, 400, 800):
+    fresh()
+    for until in (1, 20, 50, 100, 200, 400, 800, 1600, 2400):
         while at < until:
             at += 1
             if at % 12 == 0:
@@ -438,10 +469,16 @@ def memory_of_one():
 
 
 # ---- a crowd.
-def looks(copy, among, tell, until):
+def rests(among, about, until):
+    """Someone's pause of about this many seconds."""
+    time.sleep(max(0, min(among.expovariate(1 / about) if about else 0, until - time.monotonic())))
+
+
+def looks(copy, among, tell, until, about):
     """One who moves over the map: each move asks the list, how many there are and four tiles, and one in three opens a listing."""
     wanted = f"filter={filtered(among)}&" if among.random() < 0.4 else ""
     while time.monotonic() < until:
+        rests(among, about, until)
         size = among.choice([0.05, 0.15, 0.5])
         at = box(size, among)
         tell("목록", ask(copy, f"/v1/listings?{wanted}bbox={at}"))
@@ -453,11 +490,12 @@ def looks(copy, among, tell, until):
             tell("매물 하나", ask(copy, f"/v1/listings/{pick(numbered, among)}"))
 
 
-def changes(copy, among, tell, until, mine):
+def changes(copy, among, tell, until, about, mine):
     """One who opens their listing to change it and saves, over and over; every fourth time a new one goes out and comes down."""
     turn = 0
     while time.monotonic() < until:
         turn += 1
+        rests(among, about, until)
         listing = mine[turn % len(mine)]
         tell("고치려고 열기", newest(copy, BROKER, listing))
         tell("고치기", edit(copy, BROKER, listing, among=among))
@@ -470,7 +508,8 @@ def changes(copy, among, tell, until, mine):
                 tell("내리기", step(copy, BROKER, new, "close", {"reason": "withdrawn"}))
 
 
-def crowd(copies, lookers, changers, theirs, seconds=15):
+def crowd(copies, lookers, changers, theirs, about=0, seconds=15):
+    fresh()
     told, waits, lock = collections.defaultdict(collections.Counter), collections.defaultdict(list), threading.Lock()
     until, from_then = time.monotonic() + 3 + seconds, time.monotonic() + 3
 
@@ -481,8 +520,8 @@ def crowd(copies, lookers, changers, theirs, seconds=15):
                 told[kind][answer.status] += 1
                 waits[kind].append(answer.wait)
 
-    people = [threading.Thread(target=looks, args=(copies[n % len(copies)], random.Random(n), tell, until)) for n in range(lookers)]
-    people += [threading.Thread(target=changes, args=(copies[n % len(copies)], random.Random(1000 + n), tell, until, theirs[2 * n:2 * n + 2])) for n in range(changers)]
+    people = [threading.Thread(target=looks, args=(copies[n % len(copies)], random.Random(n), tell, until, about)) for n in range(lookers)]
+    people += [threading.Thread(target=changes, args=(copies[n % len(copies)], random.Random(1000 + n), tell, until, about, theirs[2 * n:2 * n + 2])) for n in range(changers)]
     health, most = [], {"db": 0.0, "one": 0.0, "all": 0.0, "count": 0, "service": 0.0}
 
     def well_asked():
@@ -508,7 +547,7 @@ def crowd(copies, lookers, changers, theirs, seconds=15):
     for one in people + beside:
         one.join()
     total = sum(sum(counted.values()) for counted in told.values())
-    print(f"\n== {len(copies)} cop{'y' if len(copies) == 1 else 'ies'}, {lookers} who look and {changers} who change, none of them resting: {total / seconds:.0f} answers a second", flush=True)
+    print(f"\n== {len(copies)} cop{'y' if len(copies) == 1 else 'ies'}, {lookers} who look and {changers} who change, {f'about {about} s between what each does' if about else 'none of them resting'}: {total / seconds:.0f} answers a second", flush=True)
     print("   service " + ", ".join(f"{used[copy][0] / SIZES[copy][0]:.0f}% of its size ({used[copy][1]:.0f} ms a second held back)" for copy in copies)
           + f"; member service {used[MEMBER][0]:.0f}% of a core; database {used[DB][0] / SIZES[DB][0]:.0f}% of its size; the service holds {most['service']:.0f} MB")
     print(f"   the database's processes hold {most['db']:.0f} MB; the {most['count']} connections of the service {most['all']:.1f} MB together, one at most {most['one']:.1f} MB")
@@ -537,11 +576,11 @@ def crowds():
     at_production_size()
     theirs = published(64)
     before = deadlocks()
-    for copies, lookers, changers in ((1, 4, 0), (1, 16, 0), (1, 14, 2), (1, 56, 8), (2, 14, 2), (2, 56, 8), (2, 200, 24)):
-        crowd(COPIES[:copies], lookers, changers, theirs)
+    for copies, lookers, changers, about in ((1, 4, 0, 0), (1, 14, 2, 0), (2, 14, 2, 0), (2, 56, 8, 0), (2, 200, 24, 0), (1, 50, 5, 5), (1, 100, 10, 5), (2, 100, 10, 5), (2, 200, 20, 5)):
+        crowd(COPIES[:copies], lookers, changers, theirs, about)
     if store_is_away(100):
-        for copies, lookers, changers in ((1, 14, 2), (2, 56, 8)):
-            crowd(COPIES[:copies], lookers, changers, theirs)
+        for copies, lookers, changers, about in ((1, 14, 2, 0), (1, 50, 5, 5), (2, 100, 10, 5)):
+            crowd(COPIES[:copies], lookers, changers, theirs, about)
         store_is_away(0)
     print(f"\ndeadlocks: {deadlocks() - before}")
 
