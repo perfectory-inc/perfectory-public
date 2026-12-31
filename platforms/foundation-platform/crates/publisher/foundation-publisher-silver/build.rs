@@ -1,5 +1,6 @@
 //! Lists the dataset folders the publisher is built with: each folder of `datasets/` that holds a `dataset.yaml`, its
-//! SQL, and the function and contract files its `dataset.yaml` names by their path under the platform.
+//! SQL, and the function and contract files its `dataset.yaml` names by their path under the platform. A folder that is a
+//! section of a document has its own test, `holds` of its cases.
 
 // Build scripts must emit Cargo directives on stdout; this is not application logging.
 #![allow(clippy::print_stdout, clippy::expect_used)]
@@ -24,6 +25,7 @@ fn main() {
         .filter(|folder| folder.join("dataset.yaml").is_file())
         .collect();
     let mut list = format!("static FOLDERS: [Folder; {}] = [\n", folders.len());
+    let mut tests = String::new();
     for folder in &folders {
         let path = under_platform(folder);
         let definition = format!("{path}/dataset.yaml");
@@ -36,6 +38,14 @@ fn main() {
         }
         let definition =
             fs::read_to_string(folder.join("dataset.yaml")).expect("a dataset.yaml in UTF-8");
+        if definition.lines().any(|line| line.starts_with("value:")) {
+            let test = name.replace(['/', '-'], "_");
+            writeln!(
+                tests,
+                "#[test]\nfn {test}() -> anyhow::Result<()> {{\nholds({name:?})\n}}"
+            )
+            .expect(WRITES);
+        }
         let words = definition
             .lines()
             .filter(|line| !line.trim_start().starts_with('#'))
@@ -48,8 +58,9 @@ fn main() {
         list.push_str("]),\n");
     }
     list.push_str("];\n");
-    let out_dir = env::var("OUT_DIR").expect("cargo sets OUT_DIR");
-    fs::write(Path::new(&out_dir).join("dataset_folders.rs"), list).expect("the list is written");
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
+    fs::write(out_dir.join("dataset_folders.rs"), list).expect("the list is written");
+    fs::write(out_dir.join("section_tests.rs"), tests).expect("the tests are written");
 }
 
 /// What `directory` holds, by name: the same order on every disk.
