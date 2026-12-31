@@ -272,6 +272,28 @@ describe("a call that is refused", () => {
   });
 });
 
+it("passes on five who type at once and drops the rest, never a message or a read", async () => {
+  const answers: (() => void)[] = [];
+  upstream.mockImplementation(
+    () => new Promise((answer) => answers.push(() => answer(new Response(null, { status: 204 })))),
+  );
+  const talk = `/v1/me/conversations/${crypto.randomUUID()}`;
+  const typed = Array.from({ length: 5 }, () => ask("POST", `${talk}/typing`));
+  await vi.waitFor(() => expect(upstream).toHaveBeenCalledTimes(5));
+  expect((await ask("POST", `${talk}/typing`)).status).toBe(204);
+  expect(upstream).toHaveBeenCalledTimes(5);
+  const others = [ask("POST", `${talk}/messages`, { body: "{}" }), ask("GET", talk)];
+  await vi.waitFor(() => expect(upstream).toHaveBeenCalledTimes(7));
+  for (const answer of answers) answer();
+  await Promise.all([...typed, ...others]);
+  // Their places are free again, one whose service did not answer too.
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  upstream.mockReset();
+  upstream.mockRejectedValue(new TypeError("fetch failed"));
+  for (let n = 0; n < 6; n += 1) await ask("POST", `${talk}/typing`);
+  expect(upstream).toHaveBeenCalledTimes(6);
+});
+
 describe("large files", () => {
   const FILE = { headers: { "content-type": "image/png" } };
 
