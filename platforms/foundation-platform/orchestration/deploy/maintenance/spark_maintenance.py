@@ -7,8 +7,8 @@ values. The catalog's client comes from the task's environment, which the task's
 maintenance principal's slot; Spark reaches storage only with the credentials the catalog vends per table. A plan that
 names a Region under `glue` is for the tables at AWS Glue's catalog, where the task's own role is all it has. Every step
 is an upstream procedure or DDL of Iceberg 1.12 for Spark 4.1: rewrite_data_files, rewrite_manifests,
-CREATE TAG ... RETAIN, the input pins' CREATE OR REPLACE TAG and DROP TAG, expire_snapshots (with no age argument: the table's history.expire.* properties, which the
-catalog's reconciler writes) and remove_orphan_files with prefix listing.
+the pins' CREATE OR REPLACE TAG and DROP TAG, expire_snapshots (with no age argument: the table's history.expire.*
+properties, which the catalog's reconciler writes) and remove_orphan_files with prefix listing.
 
 A table whose steps all passed is reported as its asset's materialization, its steps as metadata; a failed step skips
 that table's later steps, never another table's, and the tables that failed go back as one custom message, so the run
@@ -82,28 +82,6 @@ def compaction(spark, table, plan, now):
 
 def manifests(spark, table, plan, now):
     return rows(spark, f"CALL {CATALOG}.system.rewrite_manifests(table => '{table}')")
-
-
-def month_end_tag(spark, table, plan, now):
-    """The month that ended last: the snapshot `main` was at when it ended (UTC), tagged under the contract's name
-    with Iceberg's reference retention; December's also as the year's end, with none. A tag already there is kept."""
-    values = plan["month_end_tag"]
-    this_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    ended = (this_month - timedelta(days=1)).replace(day=1)
-    found = rows(spark, f"SELECT snapshot_id FROM {quoted(table)}.history WHERE is_current_ancestor "
-                        f"AND made_current_at < TIMESTAMP '{this_month:%Y-%m-%d %H:%M:%S}' "
-                        "ORDER BY made_current_at DESC LIMIT 1")
-    if not found:
-        return [{"tag": None, "reason": f"main held no snapshot before {this_month:%Y-%m-%d}"}]
-    snapshot = int(found[0]["snapshot_id"])
-    tags = [(ended.strftime(values["month_format"]), f" RETAIN {int(values['retain_days'])} DAYS")]
-    if ended.month == 12:
-        tags.append((ended.strftime(values["year_format"]), ""))
-    made = []
-    for name, retain in tags:
-        spark.sql(f"ALTER TABLE {quoted(table)} CREATE TAG IF NOT EXISTS `{name}` AS OF VERSION {snapshot}{retain}")
-        made.append({"tag": name, "snapshot_id": snapshot})
-    return made
 
 
 # What a versions build records of its inputs (services/foundation-outbox-publisher gold_versions_commit): the commit
@@ -242,7 +220,6 @@ def reshape(spark, table, plan, now):
 STEPS = {
     "compaction": compaction,
     "manifests": manifests,
-    "month_end_tag": month_end_tag,
     "input_pins": input_pins,
     "rows_tag": rows_tag,
     "snapshot_expiry": snapshot_expiry,

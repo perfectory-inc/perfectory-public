@@ -72,7 +72,7 @@ class TheContractIsTheOneSource(unittest.TestCase):
     def test_the_steps_keep_the_contracts_order_and_the_program_knows_each(self):
         steps = CONTRACT["aws"]["steps"]
         self.assertEqual([step for step in steps if step in CONTRACT["order"]], CONTRACT["order"])
-        self.assertLess(steps.index("month_end_tag"), steps.index("snapshot_expiry"), "the tag is made before expiry")
+        self.assertLess(steps.index("rows_tag"), steps.index("snapshot_expiry"), "what readers read is tagged before expiry")
         # The tables' move asks for the one more (table_move.py), and takes it away.
         self.assertEqual({*steps, "reshape"}, set(spark_program().STEPS))
 
@@ -206,15 +206,14 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
                                           lambda table, steps: reported.append((table, sorted(steps))))
         self.assertEqual(failed, [])
         self.assertEqual(reported, [(table, sorted(CONTRACT["aws"]["steps"])) for table in TABLES])
-        kinds = [re.match(r"(CALL lk\.system\.\w+|ALTER TABLE \S+ CREATE TAG|SELECT|SHOW TBLPROPERTIES)", text).group(1)
+        kinds = [re.match(r"(CALL lk\.system\.\w+|SELECT|SHOW TBLPROPERTIES)", text).group(1)
                  for text in session.statements]
-        # A run in January also tags the year's end: one more CREATE TAG after the month's.
         once = [kind for index, kind in enumerate(kinds) if index == 0 or kind != kinds[index - 1]]
         # The input pins' refs read (no consumer pins here, so no tag moves) and the mark's come before the expiry.
-        self.assertEqual(once[:10], ["CALL lk.system.rewrite_data_files", "CALL lk.system.rewrite_manifests", "SELECT",
-                                     f"ALTER TABLE lk.{TABLES[0]} CREATE TAG", "SELECT", "SHOW TBLPROPERTIES", "SELECT",
-                                     "SHOW TBLPROPERTIES", "CALL lk.system.expire_snapshots", "CALL lk.system.remove_orphan_files"])
-        self.assertEqual(len(once), 20)
+        self.assertEqual(once[:8], ["CALL lk.system.rewrite_data_files", "CALL lk.system.rewrite_manifests", "SELECT",
+                                    "SHOW TBLPROPERTIES", "SELECT", "SHOW TBLPROPERTIES", "CALL lk.system.expire_snapshots",
+                                    "CALL lk.system.remove_orphan_files"])
+        self.assertEqual(len(once), 16)
         expiry = next(text for text in session.statements if "expire_snapshots" in text)
         self.assertNotIn("older_than", expiry, "expiry reads the table's own retention")
         self.assertIn("prefix_listing => true", next(text for text in session.statements if "remove_orphan_files" in text))
@@ -255,7 +254,7 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
         changes = [text for text in session.statements if text.startswith("ALTER TABLE")]
         self.assertEqual(changes, [f"ALTER TABLE lk.{TABLES[0]} CREATE OR REPLACE TAG `{kept}` AS OF VERSION 41",
                                    f"ALTER TABLE lk.{TABLES[0]} DROP TAG IF EXISTS `{stale}`"],
-                         "a month-end tag is not an input tag")
+                         "another's tag is not an input tag")
 
     def test_what_the_mark_names_is_tagged_before_anything_expires(self):
         job, first = spark_program(), "silver.synthetic_first"
