@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{
     access::{ActingMember, PassHolder},
-    routes, Api, Behind, Caller, GuestOrMember, Identities, Json, Limits, Member,
+    routes, Api, At, Behind, Caller, GuestOrMember, Identities, Json, Limits, Member,
     MemberEvenSuspended, Members, Passes, Problem, Public, Query, RequestId, Service, Services,
     SignedIn, Staff, Standing, Tokens, WithPass,
 };
@@ -456,7 +456,8 @@ async fn the_edges_number_is_believed_before_a_callers() -> anyhow::Result<()> {
 
 #[test]
 fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> {
-    let document = serde_json::to_value(api().openapi())?;
+    let document = serde_json::to_value(api().openapi(At::Edge))?;
+    assert_eq!(document["servers"][0]["url"], "https://api.perfectory.io");
     let operation = |path: &str| &document["paths"][path]["get"];
     assert_eq!(operation("/v1/word")["security"], json!([{}]));
     assert_eq!(operation("/v1/word")["x-public-because"], "a test's route");
@@ -491,7 +492,7 @@ async fn routes_beside_others_are_served_and_stay_out_of_their_document() -> any
     let both = Api::<App>::new()
         .route(ANYONE, routes!(slow))
         .beside(Api::new().route(ANYONE, routes!(panics)));
-    let document = serde_json::to_value(both.openapi())?;
+    let document = serde_json::to_value(both.openapi(At::Console))?;
     assert!(document["paths"]["/v1/slow"].is_object());
     assert!(document["paths"]["/v1/panics"].is_null());
     let both = api().beside(Api::new().route(Member, routes!(beside)));

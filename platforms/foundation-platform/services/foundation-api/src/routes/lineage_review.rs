@@ -18,7 +18,7 @@ use foundation_contracts::lineage_review::{
     LineageReviewItemPage, LineageReviewKind, LineageReviewStatus, LineageStewardDecision,
 };
 use serde::Deserialize;
-use service_shell::{routes, Api, Caller, Json, Path, Problem, Query, Staff};
+use service_shell::{routes, Api, At, Caller, Json, Path, Problem, Query, Staff};
 use stewardship_application::{
     DecideCommand, DecideOutcome, DecisionRecord, ReviewItemFilter, ReviewItemView,
 };
@@ -53,7 +53,7 @@ struct Document;
 /// types from the committed copy (`generated/openapi/lineage-review.v1.json`).
 #[must_use]
 pub fn lineage_review_openapi_document() -> utoipa::openapi::OpenApi {
-    Document::openapi().merge_from(api().openapi())
+    Document::openapi().merge_from(api().openapi(At::Console))
 }
 
 /// Which review items to list.
