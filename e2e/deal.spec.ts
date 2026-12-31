@@ -41,7 +41,8 @@ test("공장 찾기 의뢰 → 담당자가 맡아 매물을 보냄 → 중개�
     await expect(buyer.getByText(/매매가의 0\.5%/).first()).toBeVisible();
     await next("의뢰하기");
     expect((await call(buyer, "GET", "/me/deal-requests")).json.items).toEqual([]);
-    await buyer.getByRole("checkbox", { name: /합성 제3자 제공/ }).click();
+    // The drawn box lies over the input, so the words are what a member presses.
+    await buyer.getByText("[필수] 합성 제3자 제공", { exact: true }).click();
     const kept = buyer.waitForResponse((answer) => answer.request().method() === "POST" && answer.url().endsWith("/me/deal-requests"));
     await next("의뢰하기");
     const made = await kept;
