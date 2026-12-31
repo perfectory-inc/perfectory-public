@@ -1,5 +1,5 @@
 """The audit chain on AWS, in this code location: two assets, defined only while the contract's
-`audit.enabled` is true (the switch PR turns it on with the host's audit_import and audit_digest off).
+`audit.enabled` is true.
 
 - `audit/import`, daily (`audit.import.beat`): reads CloudTrail's event history (LookupEvents) in each of
   `audit.cloudtrail.regions` for write events by people and CI (§2), and the GitHub events the audit-events workflow
@@ -330,7 +330,7 @@ def declared_keys(platform):
 
 def witness(directory, platform, log, cosign=COSIGN, run=subprocess.run):
     """Signs each pending digest, oldest first, into Rekor; stops at the first that fails (it stays pending for the next
-    run, as the host's audit-witness.sh). On the weekly check every kept bundle must verify against a declared key."""
+    run). On the weekly check every kept bundle must verify against a declared key."""
     key = f"awskms:///{platform['audit']['witness_key_alias']}"
     verify = directory / "verify"
     checked = 0
