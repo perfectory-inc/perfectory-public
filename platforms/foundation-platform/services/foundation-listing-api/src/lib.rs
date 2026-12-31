@@ -92,8 +92,8 @@ pub struct ListingApiSettings {
     /// The `foundation` database, whose `listing` schema is the store.
     #[arg(long = "database-url", env = names::LISTING_API_DATABASE_URL, value_parser = non_blank)]
     pub database_url: String,
-    /// The store pool's most connections; the task sets it from the platform's one connection budget
-    /// (aws-platform.contract.json `database.connection_budget.clients.listing_api`), counted at the service's `max_tasks`.
+    /// The store pool's most connections; the task sets it from this service's `service.json`, which the platform's one
+    /// connection budget counts at its `max_tasks` (aws-platform.contract.json `database.connection_budget`).
     #[arg(long = "db-max-connections", env = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value_parser = clap::value_parser!(u32).range(1..))]
     pub db_max_connections: u32,
     /// The issuer of the callers' sign-in tokens.

@@ -166,7 +166,10 @@ class TheFlowsNameWhatIsServed(unittest.TestCase):
         self.assertEqual(LOAD["scenarios"]["login_page_steps"]["egress"], "nat")
         self.assertIn(member["service"], PLATFORM_CONTRACT["api_edge"]["apis"])
         for name in LOAD["watch"]["services"]:
-            self.assertTrue(PLATFORM_CONTRACT[name]["service"]["name"].startswith(PLATFORM_CONTRACT["tags"]["project"]), name)
+            # One whose folder says what it is has the folder's name (prod_check.py watch).
+            folder = PLATFORM / "services" / f"foundation-{name.replace('_', '-')}" / "service.json"
+            if "service" in PLATFORM_CONTRACT[name] or not folder.is_file():
+                self.assertTrue(PLATFORM_CONTRACT[name]["service"]["name"].startswith(PLATFORM_CONTRACT["tags"]["project"]), name)
         self.assertTrue(PLATFORM_CONTRACT["database"]["identifier"])
 
     def test_the_signed_in_gongzzang_flow_signs_in_each_load_member_and_answers_the_required_terms(self):

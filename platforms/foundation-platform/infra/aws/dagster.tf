@@ -541,7 +541,7 @@ resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
 locals {
   logged_errors = {
     staff       = { group = aws_cloudwatch_log_group.staff.name, pattern = "\"ERROR\"" }
-    listing-api = { group = aws_cloudwatch_log_group.listing_api.name, pattern = "\"ERROR\"" }
+    listing-api = { group = module.listing_api.log_group, pattern = "\"ERROR\"" }
     member-api  = { group = aws_cloudwatch_log_group.member_api.name, pattern = "\"ERROR\"" }
     data-api    = { group = aws_cloudwatch_log_group.data_api.name, pattern = "\"ERROR\"" }
     identity    = { group = aws_cloudwatch_log_group.identity.name, pattern = "\"ERROR\"" }

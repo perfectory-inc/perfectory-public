@@ -7,7 +7,7 @@
 
 locals {
   listing_api         = local.contract.listing_api
-  listing_api_service = local.listing_api.service
+  listing_api_service = jsondecode(file("${path.module}/../../services/foundation-listing-api/service.json"))
   # The prefixes of the naming contract's upload, photo and marker key forms (the part before their first {…}).
   listing_photo_heads         = { for name, form in jsondecode(file("${path.module}/../../config/naming.contract.json")).areas.media.forms : name => regex("^[^{]*", form) }
   listing_photo_prefixes      = [for form in ["listing_photo_upload", "listing_photo", "listing_photo_public"] : local.listing_photo_heads[form]]
@@ -29,14 +29,6 @@ locals {
       if width <= try(format.max_width, width)
     ]
   ]]])
-  listing_api_logs = {
-    logDriver = "awslogs"
-    options = {
-      awslogs-group         = aws_cloudwatch_log_group.listing_api.name
-      awslogs-region        = local.contract.region
-      awslogs-stream-prefix = local.listing_api_service.log_prefix
-    }
-  }
 }
 
 # The tunnel's token, in the secret
@@ -74,7 +66,7 @@ resource "aws_sqs_queue" "listing_photo_purge" {
 
 resource "aws_cloudwatch_metric_alarm" "listing_photo_purge_dead" {
   alarm_name          = "${local.project}-listing-photo-purge-dead"
-  alarm_description   = "A listing photo's purge failed ${local.listing_photo_purge.max_receives} times: Cloudflare may still serve a photo no published listing names. Log group ${local.listing_api.task.log_group}."
+  alarm_description   = "A listing photo's purge failed ${local.listing_photo_purge.max_receives} times: Cloudflare may still serve a photo no published listing names. Log group ${module.listing_api.log_group}."
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
   dimensions          = { QueueName = aws_sqs_queue.listing_photo_purge_dead.name }
@@ -86,50 +78,12 @@ resource "aws_cloudwatch_metric_alarm" "listing_photo_purge_dead" {
   treat_missing_data  = "notBreaching"
 }
 
-resource "aws_cloudwatch_log_group" "listing_api" {
-  name              = local.listing_api.task.log_group
-  retention_in_days = local.contract.logs.retention_days
-}
-
-# Execution: pull, write its log, inject its database password, the tunnel token, the two projects'
-# ids (the audiences of a member's token and of a staff member's) and the photo purge token.
-resource "aws_iam_role" "listing_api_execution" {
-  name                 = local.contract.listing_api.task.execution_role
-  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
-  permissions_boundary = local.workload_boundary
-}
-
-resource "aws_iam_role_policy_attachment" "listing_api_execution" {
-  role       = aws_iam_role.listing_api_execution.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-}
-
-data "aws_iam_policy_document" "listing_api_execution" {
-  statement {
-    sid     = "InjectItsSecrets"
-    actions = ["secretsmanager:GetSecretValue"]
-    resources = [data.aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_edge.arn,
-    aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_photo_purge.arn]
-  }
-  statement {
-    sid       = "InjectItsSecretForTheMemberApi"
-    actions   = ["ssm:GetParameters"]
-    resources = [aws_ssm_parameter.member_listing_caller.arn]
-  }
-}
-
 # The task's own role: the API asks the R2 credential vendor for its photo keys through its own alias, and sends and
 # takes the keys of photos to purge.
 resource "aws_lambda_alias" "listing_photos" {
   name             = local.listing_api.photos.vend_alias
   function_name    = aws_lambda_function.r2_vend.function_name
   function_version = aws_lambda_function.r2_vend.version
-}
-
-resource "aws_iam_role" "listing_api" {
-  name                 = local.contract.listing_api.task.role
-  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
-  permissions_boundary = local.workload_boundary
 }
 
 data "aws_iam_policy_document" "listing_api" {
@@ -143,12 +97,6 @@ data "aws_iam_policy_document" "listing_api" {
     actions   = ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
     resources = [aws_sqs_queue.listing_photo_purge.arn]
   }
-}
-
-resource "aws_iam_role_policy" "listing_api" {
-  name   = "listing-api"
-  role   = aws_iam_role.listing_api.id
-  policy = data.aws_iam_policy_document.listing_api.json
 }
 
 # A lane told the queue sends it the keys of the files whose copies are to go.
@@ -167,124 +115,98 @@ data "aws_iam_policy_document" "lane_purge" {
   }
 }
 
-resource "aws_iam_role_policy" "listing_api_execution" {
-  name   = "listing-api-execution"
-  role   = aws_iam_role.listing_api_execution.id
-  policy = data.aws_iam_policy_document.listing_api_execution.json
-}
-
-# In, the internal callers' alone (internal-apis.tf); out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The tasks' group gives it HTTPS out, the
-# catalog's port and the database's.
-resource "aws_security_group" "listing_api" {
-  name        = local.listing_api.task.security_group
-  description = "Listing API task: the tunnel out, nothing in"
-  vpc_id      = data.aws_vpc.platform.id
-}
-
-resource "aws_vpc_security_group_egress_rule" "listing_api_tunnel" {
-  for_each          = toset(["tcp", "udp"])
-  security_group_id = aws_security_group.listing_api.id
-  ip_protocol       = each.key
-  from_port         = local.tunnel_edge_port
-  to_port           = local.tunnel_edge_port
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
-resource "aws_ecs_task_definition" "listing_api" {
-  family                   = local.listing_api.task.family
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = local.listing_api_service.size.cpu
-  memory                   = local.listing_api_service.size.memory
-  execution_role_arn       = aws_iam_role.listing_api_execution.arn
-  task_role_arn            = aws_iam_role.listing_api.arn
-  runtime_platform {
-    cpu_architecture        = "ARM64"
-    operating_system_family = "LINUX"
+# The service: everything one of ours has is its module's (../service), and its folder's service.json says the rest.
+module "listing_api" {
+  source            = "../service"
+  name              = "listing-api"
+  service           = local.listing_api_service
+  platform          = local.service_platform
+  group_description = "Listing API task: the tunnel out, nothing in"
+  image             = var.dagster_image
+  health            = local.health_commands["listing-api"]
+  database = {
+    url      = "postgres://${local.foundation.listing_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=verify-full&application_name=foundation-listing-api"
+    password = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::"
   }
-  container_definitions = jsonencode([
-    {
-      name      = "api"
-      image     = var.dagster_image
-      essential = true
-      command   = ["/opt/foundation-platform/release/foundation-listing-api"]
-      # The password reaches sqlx as PGPASSWORD (the URL names none), as the staff task's (staff.tf).
-      environment = [
-        { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "0.0.0.0:${local.listing_api_service.api_port}" },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=verify-full&application_name=foundation-listing-api" },
-        # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
-        # which offices they hold, as the member task verifies (member-api.tf).
-        { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = local.internal_urls["member_api"] },
-        # Places: each listing's PNUs asked of the data API's place lookup, by its private name.
-        { name = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value = local.internal_urls["data_api"] },
-        # Photo uploads: the vendor's keys through the task's own alias.
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value = aws_lambda_function.r2_vend.function_name },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value = aws_lambda_alias.listing_photos.name },
-        # Photo purges: the queue, the zone and the URL prefixes of a key.
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE", value = aws_sqs_queue.listing_photo_purge.url },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value = local.contract.ci.cloudflare.zones["perfectory.io"] },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value = jsonencode(local.listing_photo_purge_prefixes) },
-      ]
-      secrets = [
-        { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::" },
-        # Its bearer on the member API's routes only it asks when its role's token is not taken (member-api.tf member_listing_caller).
-        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
-        # The staff project, for the console's staff routes alone (contract identity.audiences).
-        { name = "FOUNDATION_PLATFORM_LISTING_API_STAFF_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
-        { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
-      ]
-      # The health route, which reads nothing.
-      healthCheck      = merge(local.health_check, { command = local.health_commands["listing-api"], startPeriod = 15 })
-      logConfiguration = local.listing_api_logs
-    },
-    {
-      name        = "cloudflared"
-      image       = local.identity_images.cloudflared
-      essential   = true
-      command     = ["tunnel", "--no-autoupdate", "run"]
-      environment = local.tunnel_environment
-      secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:tunnel_token::" }]
-      dependsOn   = [{ containerName = "api", condition = "HEALTHY" }]
-      # Healthy only while the tunnel holds a connection to the edge, as the identity task's (identity.tf).
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
-      logConfiguration = local.listing_api_logs
-    },
-  ])
-}
-
-resource "aws_ecs_service" "listing_api" {
-  name             = local.listing_api_service.name
-  cluster          = aws_ecs_cluster.platform.id
-  task_definition  = aws_ecs_task_definition.listing_api.arn
-  desired_count    = local.listing_api_service.scaling.min_tasks
-  launch_type      = "FARGATE"
-  platform_version = "LATEST"
-  propagate_tags   = "SERVICE"
-  # A new task may start beside the old, since the store and the lakehouse are its only state.
-  deployment_minimum_healthy_percent = 100
-  deployment_maximum_percent         = 200
-  deployment_circuit_breaker {
-    enable   = local.deployment_circuit_breaker.enable
-    rollback = local.deployment_circuit_breaker.rollback
+  # Each by its private name (internal-apis.tf); one with a dot is a host outside.
+  calls = { for called in local.listing_api_service.calls : called => local.internal_urls[replace(called, "-", "_")] if !strcontains(called, ".") }
+  environment = {
+    # Writes: a member's token is verified against the public issuer, and the member API answers who they are and which
+    # offices they hold, as the member task verifies (member-api.tf).
+    FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER = "${local.identity_issuer.scheme}://${local.identity_issuer.host}"
+    # Photo uploads: the vendor's keys through the task's own alias.
+    FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR       = aws_lambda_function.r2_vend.function_name
+    FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS = aws_lambda_alias.listing_photos.name
+    # Photo purges: the queue, the zone and the URL prefixes of a key.
+    FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_QUEUE    = aws_sqs_queue.listing_photo_purge.url
+    FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE     = local.contract.ci.cloudflare.zones["perfectory.io"]
+    FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES = jsonencode(local.listing_photo_purge_prefixes)
   }
-  # The NAT's zone, as the one-off tasks (network.egress): no traffic crosses zones.
-  network_configuration {
-    subnets          = local.egress_subnets
-    security_groups  = [data.aws_security_group.tasks.id, aws_security_group.listing_api.id]
-    assign_public_ip = false
+  secrets = {
+    # Its bearer on the member API's routes only it asks when its role's token is not taken (member-api.tf member_listing_caller).
+    FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER = aws_ssm_parameter.member_listing_caller.arn
+    FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::"
+    # The staff project, for the console's staff routes alone (contract identity.audiences).
+    FOUNDATION_PLATFORM_LISTING_API_STAFF_AUDIENCE = "${aws_secretsmanager_secret.identity_results.arn}:project_id::"
+    FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN    = data.aws_secretsmanager_secret.listing_photo_purge.arn
   }
-  # The internal callers' private name for it (internal-apis.tf).
-  service_registries {
-    registry_arn = aws_service_discovery_service.internal["listing_api"].arn
-  }
-  wait_for_steady_state = true
+  execution_statements = [{
+    sid = "InjectItsSecretForTheMemberApi", actions = ["ssm:GetParameters"], resources = [aws_ssm_parameter.member_listing_caller.arn]
+  }]
+  policy   = data.aws_iam_policy_document.listing_api.json
+  tunnel   = { image = local.identity_images.cloudflared, token = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:tunnel_token::" }
+  registry = aws_service_discovery_service.internal["listing_api"].arn
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
-  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, aws_iam_role_policy.member_caller, terraform_data.identity_config]
-  # Application Auto Scaling owns the count (autoscaling.tf).
-  lifecycle {
-    ignore_changes = [desired_count]
-  }
+  after = [terraform_data.identity_config.id, aws_iam_role_policy.member_caller]
+}
+
+# Where each stood before the module; they go in a later deployment.
+moved {
+  from = aws_cloudwatch_log_group.listing_api
+  to   = module.listing_api.aws_cloudwatch_log_group.this
+}
+
+moved {
+  from = aws_iam_role.listing_api_execution
+  to   = module.listing_api.aws_iam_role.execution
+}
+
+moved {
+  from = aws_iam_role_policy_attachment.listing_api_execution
+  to   = module.listing_api.aws_iam_role_policy_attachment.execution
+}
+
+moved {
+  from = aws_iam_role_policy.listing_api_execution
+  to   = module.listing_api.aws_iam_role_policy.execution
+}
+
+moved {
+  from = aws_iam_role.listing_api
+  to   = module.listing_api.aws_iam_role.task
+}
+
+moved {
+  from = aws_iam_role_policy.listing_api
+  to   = module.listing_api.aws_iam_role_policy.task
+}
+
+moved {
+  from = aws_security_group.listing_api
+  to   = module.listing_api.aws_security_group.this
+}
+
+moved {
+  from = aws_vpc_security_group_egress_rule.listing_api_tunnel
+  to   = module.listing_api.aws_vpc_security_group_egress_rule.tunnel
+}
+
+moved {
+  from = aws_ecs_task_definition.listing_api
+  to   = module.listing_api.aws_ecs_task_definition.this
+}
+
+moved {
+  from = aws_ecs_service.listing_api
+  to   = module.listing_api.aws_ecs_service.this
 }

@@ -128,7 +128,7 @@ data "aws_iam_policy_document" "photo_purge_read" {
     condition {
       test     = "ArnNotLike"
       variable = "aws:PrincipalArn"
-      values   = concat(local.people, ["arn:aws:iam::${local.account}:role/${local.contract.listing_api.task.execution_role}"])
+      values   = concat(local.people, ["arn:aws:iam::${local.account}:role/${local.contract.tags.project}-listing-api-execution"])
     }
   }
 }

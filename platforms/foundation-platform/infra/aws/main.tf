@@ -28,6 +28,24 @@ locals {
     { name = "TUNNEL_METRICS", value = local.tunnel_metrics },
     { name = "TUNNEL_GRACE_PERIOD", value = "25s" },
   ]
+  # What every service of ours made by the module (service/) shares. The subnet is the NAT's zone's, as the one-off tasks'
+  # (network.egress): no traffic crosses zones.
+  service_platform = {
+    project          = local.project
+    region           = local.contract.region
+    cluster          = aws_ecs_cluster.platform.id
+    vpc              = data.aws_vpc.platform.id
+    subnets          = local.egress_subnets
+    tasks_group      = data.aws_security_group.tasks.id
+    boundary         = local.workload_boundary
+    trust            = data.aws_iam_policy_document.ecs_tasks_assume.json
+    retention_days   = local.contract.logs.retention_days
+    health_check     = local.health_check
+    circuit_breaker  = local.deployment_circuit_breaker
+    tunnel_port      = local.tunnel_edge_port
+    tunnel_metrics   = local.tunnel_metrics
+    tunnel_variables = local.tunnel_environment
+  }
 }
 
 terraform {
