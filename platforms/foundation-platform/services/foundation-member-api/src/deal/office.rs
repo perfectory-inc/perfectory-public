@@ -14,7 +14,8 @@ use uuid::Uuid;
 
 use super::{http::named, Card, Conditions, Purpose};
 use crate::{
-    membership::{store::role, Role},
+    membership::{rules::duties, store::role, Duty, Role},
+    organization::Kind,
     refusal::Reason,
     Answer, AppState,
 };
@@ -300,7 +301,8 @@ pub(crate) async fn set_areas(
     let seen = named(&headers)?;
     let areas = sound(areas).ok_or(Reason::ValuesInvalid)?;
     let mut tx = state.pool.begin().await?;
-    if of_office(&mut tx, organization_id, caller.member_id).await? == Role::Assistant {
+    let role = of_office(&mut tx, organization_id, caller.member_id).await?;
+    if !duties(Kind::Brokerage, role).contains(&Duty::Offer) {
         return Err(Reason::BrokersOnly.into());
     }
     let now = works(&mut tx, organization_id)
