@@ -4,12 +4,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { vi } from "vitest";
+import type { Membership } from "@/lib/data/membership";
 import { words } from "@/lib/i18n/words";
 import { InquiryAddress } from "@/lib/inquiry";
+import { MemberProvider } from "@/screens/frame/member";
 
 export { words };
 
-export function show(ui: React.ReactNode, { inquiry }: { inquiry?: string } = {}) {
+export function show(
+  ui: React.ReactNode,
+  { inquiry, member = null }: { inquiry?: string; member?: Partial<Membership> | null } = {},
+) {
   return render(
     <NextIntlClientProvider
       locale="ko"
@@ -22,7 +27,9 @@ export function show(ui: React.ReactNode, { inquiry }: { inquiry?: string } = {}
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <InquiryAddress value={inquiry}>{ui}</InquiryAddress>
+        <InquiryAddress value={inquiry}>
+          <MemberProvider membership={member as Membership | null}>{ui}</MemberProvider>
+        </InquiryAddress>
       </QueryClientProvider>
     </NextIntlClientProvider>,
   );

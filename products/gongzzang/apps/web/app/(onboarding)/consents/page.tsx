@@ -1,3 +1,4 @@
+import { returnDaysOf } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
 import { answerFirst } from "@/lib/session/answer-first";
 import { Renew } from "@/screens/gate/renew";
@@ -10,5 +11,11 @@ export default async function ConsentsPage({
 }): Promise<React.ReactElement> {
   const { returnTo } = await searchParams;
   const { membership, next } = await answerFirst(ROUTES.consents, returnTo ?? ROUTES.me.terms);
-  return <Renew terms={membership.terms} next={returnTo ? next : ROUTES.listings.index} />;
+  return (
+    <Renew
+      terms={membership.terms}
+      days={returnDaysOf(membership)}
+      next={returnTo ? next : ROUTES.listings.index}
+    />
+  );
 }

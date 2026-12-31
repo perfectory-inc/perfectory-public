@@ -8,7 +8,9 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { leave } from "@/lib/auth/account";
+import { returnDaysOf } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
+import { useMembership } from "../frame/member";
 import { useWayOut } from "./way-out";
 
 /** 탈퇴: 무엇이 없어지는지 먼저 보이고, 한 번 더 물어요. 접수되면 어디서나 로그아웃돼요. */
@@ -16,6 +18,8 @@ export function LeavePanel(): React.ReactElement {
   const t = useTranslations("me.leave");
   const router = useRouter();
   const wayOut = useWayOut();
+  const member = useMembership();
+  const days = member && returnDaysOf(member);
   const [asking, setAsking] = useState(false);
   const leaving = useMutation({
     mutationFn: leave,
@@ -75,11 +79,15 @@ export function LeavePanel(): React.ReactElement {
     >
       <PanelSection look="question" title={t("what")}>
         <List look="plain">
-          <ListRow icon="sell" title={t("listings")} note={t("listingsNote")} />
+          <ListRow
+            icon="sell"
+            title={t("listings")}
+            note={days && days !== "none" ? t("listingsNote", { days }) : undefined}
+          />
           <ListRow icon="factory" title={t("office")} note={t("officeNote")} />
           <ListRow icon="heart" title={t("saved")} />
         </List>
-        <Alert>{t("return")}</Alert>
+        {days && <Alert>{t("return", { days })}</Alert>}
       </PanelSection>
     </Panel>
   );

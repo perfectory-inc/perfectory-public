@@ -10,6 +10,7 @@ import { Login } from "@/screens/gate/login";
 import { Renew } from "@/screens/gate/renew";
 import { SignUp } from "@/screens/gate/sign-up";
 import { ComeBack, VerifyOnce } from "@/screens/gate/verify-once";
+import { LeavePanel } from "@/screens/me/leave-panel";
 import { answerPlatform, press, refusal, show, words } from "../../show";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
@@ -174,9 +175,17 @@ describe("가입", () => {
 });
 
 it.each([
-  ["바뀐 약관에 동의하지 않아도", <Renew key="terms" terms={TERMS} next="/me" />],
-  ["본인인증하지 않아도", <VerifyOnce key="identity" next="/me" />],
-])("%s 그 자리에서 탈퇴할 수 있어요", async (_who, gate) => {
+  [
+    "바뀐 약관에 동의하지 않아도",
+    <Renew key="terms" terms={TERMS} days={20} next="/me" />,
+    /20일 안에 다시 로그인해 본인인증하면 이 계정으로 돌아올 수 있어요/,
+  ],
+  [
+    "본인인증하지 않아도",
+    <VerifyOnce key="identity" days="none" next="/me" />,
+    /탈퇴하면 이 계정으로 돌아올 수 없어요/,
+  ],
+])("%s 그 자리에서 탈퇴할 수 있고, 돌아올 수 있는지를 먼저 말해요", async (_who, gate, back) => {
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });
   account.leave.mockRejectedValueOnce(failed(502, "auth/withdraw-failed"));
@@ -185,12 +194,24 @@ it.each([
   const { title, failed: notTaken } = words.me.leave;
   press(title);
   const ask = within(await screen.findByRole("alertdialog"));
+  expect(ask.getByText(back)).toBeTruthy();
   const leave = () => fireEvent.click(ask.getByRole("button", { name: title }));
   leave();
   expect(await ask.findByText(notTaken)).toBeTruthy();
   expect(assign).not.toHaveBeenCalled();
   leave();
   await waitFor(() => expect(assign).toHaveBeenCalledWith("/signed-out"));
+});
+
+it("「내 정보」의 탈퇴도 돌아올 수 있는 날수를 서버가 준 대로 말하고, 본인인증이 없으면 그렇다고 말해요", () => {
+  const member = { identity_verified: true, return_within_days: 20 };
+  show(<LeavePanel />, { member });
+  expect(screen.getByText("20일 안에 돌아오면 다시 보이고, 그 뒤에는 내려가요")).toBeTruthy();
+  expect(screen.getByText(/^20일 안에 다시 로그인해 .* 20일이 지나면/)).toBeTruthy();
+  cleanup();
+  show(<LeavePanel />, { member: { ...member, identity_verified: false } });
+  expect(screen.getByText(/탈퇴하면 이 계정으로 돌아올 수 없어요/)).toBeTruthy();
+  expect(screen.queryByText(/20일/)).toBeNull();
 });
 
 it.each([

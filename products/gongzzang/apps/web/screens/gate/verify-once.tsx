@@ -7,7 +7,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { refusalOf } from "@/lib/api/refusal";
-import { comeBack, recordIdentity, verifyMe } from "@/lib/data/membership";
+import { comeBack, type ReturnDays, recordIdentity, verifyMe } from "@/lib/data/membership";
 import { identityToken } from "@/lib/members/identity";
 import { Leave } from "./leave";
 import { Failure, Head, Linked, LogOut, LookAround } from "./pieces";
@@ -35,7 +35,13 @@ function useVerified(record: (token: string) => ReturnType<typeof recordIdentity
 }
 
 /** 옛 공짱에서 본인인증 없이 온 회원의 한 번뿐인 본인인증. */
-export function VerifyOnce({ next }: { readonly next: string }): React.ReactElement {
+export function VerifyOnce({
+  days,
+  next,
+}: {
+  readonly days: ReturnDays;
+  readonly next: string;
+}): React.ReactElement {
   const t = useTranslations("gate.once");
   const { linked, error, loading, verify } = useVerified(recordIdentity, next);
   if (linked) return <Linked next={next} />;
@@ -47,7 +53,7 @@ export function VerifyOnce({ next }: { readonly next: string }): React.ReactElem
         {t("submit")}
       </Button>
       <LogOut />
-      <Leave />
+      <Leave days={days} />
     </>
   );
 }
