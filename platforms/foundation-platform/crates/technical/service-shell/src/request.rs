@@ -15,13 +15,9 @@ use crate::problem::{Problem, Told};
 /// The header our own services pass the number on in, and every answer carries it in.
 pub const HEADER: HeaderName = HeaderName::from_static("x-request-id");
 
-/// Where the number is read, first to last: the edges in front of us write the first two over whatever a client sent,
-/// so only a call from inside, which passed no edge, is believed the third.
-const READ_FROM: [HeaderName; 3] = [
-    HeaderName::from_static("cf-ray"),
-    HeaderName::from_static("x-amz-cf-id"),
-    HEADER,
-];
+/// Where the number is read, first to last: the front writes its own over whatever a client sent, so only a call from
+/// inside, which did not pass it, is believed ours.
+const READ_FROM: [HeaderName; 2] = [HeaderName::from_static("x-amz-cf-id"), HEADER];
 
 /// The request's number: a handler passes it on, in [`HEADER`], to the services it asks.
 #[derive(Clone, Debug, Eq, PartialEq)]

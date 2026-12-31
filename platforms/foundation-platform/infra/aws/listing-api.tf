@@ -1,9 +1,7 @@
-# The domain-2 listing API (contract listing_api): one always-on task of two containers, after
-# the data API's shape (data-api.tf):
-#   api          foundation-listing-api on api_port, from the release's code-location image. Listings it reads from the
-#                store as its own database role; the places they stand on from the data API and the served documents.
-#   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
-# The tunnel is the public's one way in; the contract's internal callers reach the port (internal-apis.tf).
+# The domain-2 listing API (contract listing_api): one always-on task of the release's code-location image. Listings it
+# reads from the store as its own database role; the places they stand on from the data API and the served documents. The
+# public reaches it through the load balancer (load-balancer.tf), the contract's internal callers by its private name
+# (internal-apis.tf).
 
 locals {
   listing_api         = local.contract.listing_api
@@ -29,14 +27,6 @@ locals {
       if width <= try(format.max_width, width)
     ]
   ]]])
-}
-
-# The tunnel's token, in the secret
-# infra/identity-edge makes (listing-api-edge.tf, contract listing_api.edge_secret), by its full ARN, as the identity and
-# staff tasks name theirs (identity.tf, staff.tf): the task named it by its ARN without the random suffix and Secrets
-# Manager refused the execution role (prod-check aws-describe 2026-12-17: AccessDenied however the policy named it).
-data "aws_secretsmanager_secret" "listing_api_edge" {
-  name = local.listing_api.edge_secret
 }
 
 # The photo purge token, which infra/cloudflare-tokens makes and lets this task's execution role read, by its full ARN.
@@ -117,10 +107,11 @@ data "aws_iam_policy_document" "lane_purge" {
 
 # The service: everything one of ours has is its module's (../service), and its folder's service.json says the rest.
 module "listing_api" {
-  source            = "../service"
-  name              = "listing-api"
-  service           = local.listing_api_service
-  platform          = local.service_platform
+  source   = "../service"
+  name     = "listing-api"
+  service  = local.listing_api_service
+  platform = local.service_platform
+  # As it was first made: AWS makes a group again for a new description.
   group_description = "Listing API task: the tunnel out, nothing in"
   image             = var.dagster_image
   health            = local.health_commands["listing-api"]
@@ -154,12 +145,13 @@ module "listing_api" {
     sid = "InjectItsSecretForTheMemberApi", actions = ["ssm:GetParameters"], resources = [aws_ssm_parameter.member_listing_caller.arn]
   }]
   policy   = data.aws_iam_policy_document.listing_api.json
-  tunnel   = { image = local.identity_images.cloudflared, token = "${data.aws_secretsmanager_secret.listing_api_edge.arn}:tunnel_token::" }
   door     = module.doors.services["listing-api"]
   registry = aws_service_discovery_service.internal["listing_api"].arn
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
   after = terraform_data.identity_config.id
 }
+
+# Where each stood before the module; they go in a later deployment.
 
 # Where each stood before the module; they go in a later deployment.
 moved {

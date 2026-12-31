@@ -1,6 +1,6 @@
-# The domain-2 listing API's edge (contract listing_api): its tunnel, the tunnel's routes to
-# foundation-listing-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
-# data API's (data-api-edge.tf). The listing task (infra/aws listing-api.tf) runs the connector.
+# The domain-2 listing API's old way in (contract listing_api): its tunnel, the tunnel's routes to foundation-listing-api
+# and its hostname behind Access. The load balancer took its place and no task runs the connector: Cloudflare deletes a
+# tunnel only once its last connector is gone, so all this goes in the next deployment.
 #
 # Access admits staff (the console's policy) and the API edge Worker (api-edge.tf, its service token): the public reach
 # the hostname only through the Worker, on the routes the OpenAPI document declares.
@@ -64,25 +64,4 @@ resource "cloudflare_dns_record" "listing_api" {
   ttl        = 1
   comment    = "Listing API tunnel"
   depends_on = [cloudflare_zero_trust_access_application.listing_api]
-}
-
-# The state keeps its token: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
-data "cloudflare_zero_trust_tunnel_cloudflared_token" "listing_api" {
-  account_id = var.account_id
-  tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.listing_api.id
-}
-
-# The listing task's tunnel token (contract listing_api.edge_secret): this stack writes it and the listing task's
-# execution role alone reads it (contract secrets.rule). The value is the Cloudflare resource's own: nothing new is made.
-resource "aws_secretsmanager_secret" "listing_api_edge" {
-  name        = local.listing_api.edge_secret
-  description = "The listing API task's Cloudflare tunnel token (${local.listing_api.hostname}); written by infra/identity-edge only."
-}
-
-resource "aws_secretsmanager_secret_version" "listing_api_edge" {
-  secret_id = aws_secretsmanager_secret.listing_api_edge.id
-  secret_string_wo = jsonencode({
-    tunnel_token = data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api.token
-  })
-  secret_string_wo_version = 2
 }

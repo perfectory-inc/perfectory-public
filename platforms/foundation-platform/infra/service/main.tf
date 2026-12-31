@@ -65,8 +65,9 @@ variable "policy" {
 }
 
 variable "tunnel" {
-  description = "The connector's image and where its token is."
+  description = "The connector's image and where its token is, for a service Cloudflare still reaches by a tunnel."
   type        = object({ image = string, token = string })
+  default     = null
 }
 
 variable "door" {
@@ -133,7 +134,7 @@ locals {
   # The password reaches sqlx as PGPASSWORD: the URL names none.
   secrets = merge(var.secrets, { PGPASSWORD = var.database.password })
   # A secret's ARN is seven parts, and what follows them names a key inside it.
-  injected = distinct([for from in concat(values(local.secrets), [var.tunnel.token]) : join(":", slice(split(":", from), 0, 7)) if startswith(from, "arn:aws:secretsmanager:")])
+  injected = distinct([for from in concat(values(local.secrets), var.tunnel == null ? [] : [var.tunnel.token]) : join(":", slice(split(":", from), 0, 7)) if startswith(from, "arn:aws:secretsmanager:")])
   logs = {
     logDriver = "awslogs"
     options = {
@@ -205,7 +206,7 @@ resource "aws_security_group" "this" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "tunnel" {
-  for_each          = toset(["tcp", "udp"])
+  for_each          = toset(var.tunnel == null ? [] : ["tcp", "udp"])
   security_group_id = aws_security_group.this.id
   ip_protocol       = each.key
   from_port         = var.platform.tunnel_port
@@ -282,7 +283,7 @@ resource "aws_ecs_task_definition" "this" {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
   }
-  container_definitions = jsonencode([
+  container_definitions = jsonencode(concat([
     {
       name             = "api"
       image            = var.image
@@ -294,6 +295,7 @@ resource "aws_ecs_task_definition" "this" {
       stopTimeout      = var.platform.door.drain_seconds
       logConfiguration = local.logs
     },
+    ], var.tunnel == null ? [] : [
     {
       name        = "cloudflared"
       image       = var.tunnel.image
@@ -306,7 +308,7 @@ resource "aws_ecs_task_definition" "this" {
       healthCheck      = merge(var.platform.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", var.platform.tunnel_metrics, "ready"], startPeriod = 30 })
       logConfiguration = local.logs
     },
-  ])
+  ]))
 }
 
 resource "aws_ecs_service" "this" {

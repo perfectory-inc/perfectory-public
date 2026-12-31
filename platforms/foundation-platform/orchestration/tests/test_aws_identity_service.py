@@ -368,11 +368,11 @@ class IdentityOnAws(unittest.TestCase):
         tunnel = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_egress_rule.")
                   and "local.tunnel_edge_port" in json.dumps(value)]
         # W130c: the staff task's, too, once it joins the console tunnel at the cutover (test_aws_staff_plane).
-        # The data API task's and the listing API task's, each of which runs its own tunnel (data-api.tf;
-        # listing-api.tf). Gongzzang's task, likewise (gongzzang.tf, owner decision 8).
+        # The data API task's and the member API task's, each of which runs its own tunnel, until the load balancer
+        # reaches them as it does the listing API. Gongzzang's task, likewise (gongzzang.tf).
         self.assertEqual(sorted(tunnel), ["aws_vpc_security_group_egress_rule.data_api_tunnel", "aws_vpc_security_group_egress_rule.gongzzang_tunnel",
                                   "aws_vpc_security_group_egress_rule.identity_tunnel",
-                                  "aws_vpc_security_group_egress_rule.listing_api_tunnel", "aws_vpc_security_group_egress_rule.member_api_tunnel",
+                                  "aws_vpc_security_group_egress_rule.member_api_tunnel",
                                   "aws_vpc_security_group_egress_rule.staff_tunnel",
                                   # The same groups over IPv6 (test_aws_egress.py).
                                   "aws_vpc_security_group_egress_rule.tunnel_ipv6"])

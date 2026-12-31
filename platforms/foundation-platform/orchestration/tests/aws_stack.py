@@ -85,6 +85,8 @@ def with_module(own: dict, name: str, call: dict, module: dict) -> dict:
                 value = call.get(key, module["variable"][key].get("default"))
             elif isinstance(value, dict):
                 value = value[key]
+            elif value is None:
+                return "null"
             else:
                 return ".".join([value[2:-1], *path[index:]])
             held = re.fullmatch(r"\$\{local\.(\w+)\}", value) if index == 0 and len(path) > 1 and isinstance(value, str) else None
@@ -117,7 +119,10 @@ def with_module(own: dict, name: str, call: dict, module: dict) -> dict:
     own = json.loads(text)
     for kind in ("resource", "data"):
         for type_, named in module[kind].items():
-            own[kind].setdefault(type_, {}).update({place(it): said(block) for it, block in named.items()})
+            made_here = {place(it): said(block) for it, block in named.items()}
+            # One that is made only for what this call passes null for is not made.
+            own[kind].setdefault(type_, {}).update({it: block for it, block in made_here.items()
+                                                    if not str(block.get("for_each")).startswith("${toset(null == null ? [] :")})
     own["locals"].update({place(it): said(value) for it, value in module["locals"].items()})
     return own
 

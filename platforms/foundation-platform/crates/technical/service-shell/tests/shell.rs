@@ -388,10 +388,6 @@ async fn the_edges_number_is_believed_before_a_callers() -> anyhow::Result<()> {
     };
     for (headers, number) in [
         (
-            &[("x-request-id", "mine"), ("cf-ray", "ray-ICN")][..],
-            "ray-ICN",
-        ),
-        (
             &[("x-request-id", "mine"), ("x-amz-cf-id", "cf_1==")][..],
             "cf_1==",
         ),
