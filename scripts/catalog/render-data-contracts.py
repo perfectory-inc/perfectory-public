@@ -61,8 +61,6 @@ def logical_type(physical):
         return LOGICAL[physical]
     if re.fullmatch(r"decimal\(\d+,\d+\)", physical):
         return "number"
-    if physical.startswith("array<"):
-        return "array"
     if physical == "binary":
         return None
     raise RenderError(f"no ODCS logical type for {physical!r}; add it to LOGICAL deliberately")

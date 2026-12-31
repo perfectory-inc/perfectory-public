@@ -860,8 +860,7 @@ pub fn check_pnu_null_share(
 /// `cast_handoff_frame` did (an instant is `yyyy-MM-ddTHH:mm:ssZ`, a binary column lowercase hex).
 fn typed(name: &str, logical_type: &str) -> anyhow::Result<String> {
     Ok(match logical_type {
-        // A list of text is read as one (`read_type`): a JSON array, its nulls kept.
-        "string" | "array<string>" => name.to_owned(),
+        "string" => name.to_owned(),
         // No time zone database is loaded in the stage (no ICU): the instant is UTC text, read
         // as a plain timestamp and counted to the second. Any other form is refused.
         // A handoff already on R2 is read again by a retry, and the HUB exports wrote a fraction
@@ -894,7 +893,7 @@ fn named(url: &str, extension: &str) -> bool {
 fn typed_parquet(name: &str, logical_type: &str) -> anyhow::Result<String> {
     Ok(match logical_type {
         // A binary column is the WKB of a shapefile export, written as the table holds it.
-        "string" | "array<string>" | "binary" => name.to_owned(),
+        "string" | "binary" => name.to_owned(),
         "timestamp" => format!("to_timestamp(epoch_us({name}) // 1000000) AS {name}"),
         "date" => format!("CAST({name} AS DATE) AS {name}"),
         "int" => format!("CAST({name} AS INTEGER) AS {name}"),
@@ -909,7 +908,6 @@ fn typed_parquet(name: &str, logical_type: &str) -> anyhow::Result<String> {
 fn absent_type(logical_type: &str) -> anyhow::Result<&'static str> {
     Ok(match logical_type {
         "string" => "VARCHAR",
-        "array<string>" => "VARCHAR[]",
         "timestamp" => "TIMESTAMPTZ",
         "date" => "DATE",
         "int" => "INTEGER",
@@ -1026,14 +1024,7 @@ pub fn json_lines_relation(
     let read = contract
         .columns
         .iter()
-        .map(|column| {
-            let read_type = if column.logical_type == "array<string>" {
-                "VARCHAR[]"
-            } else {
-                "VARCHAR"
-            };
-            format!("{}: '{read_type}'", column.name)
-        })
+        .map(|column| format!("{}: 'VARCHAR'", column.name))
         .collect::<Vec<_>>()
         .join(", ");
     let columns = contract

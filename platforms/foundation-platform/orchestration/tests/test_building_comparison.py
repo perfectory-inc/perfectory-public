@@ -14,8 +14,7 @@ except ImportError:  # pragma: no cover - CI installs it
 from foundation_dagster import building_comparison, collect_lane, contract_check, contract_judge
 
 BUILDINGS, PRICES = building_comparison.FOLDERS
-TYPES = {"string": "VARCHAR", "timestamp": "TIMESTAMP", "long": "BIGINT", "double": "DOUBLE", "int": "INTEGER",
-         "array<string>": "VARCHAR[]"}
+TYPES = {"string": "VARCHAR", "timestamp": "TIMESTAMP", "long": "BIGINT", "double": "DOUBLE", "int": "INTEGER"}
 WAS, NOW = "9999910900", "9999910100"
 A, B, C, ENDED, NOWHERE = (f"{NOW}1000{lot}0000" for lot in (1, 2, 3, 4, 9))
 # B's title is written under the code its dong had, which the numbers do not hold: the codes in force say it.
