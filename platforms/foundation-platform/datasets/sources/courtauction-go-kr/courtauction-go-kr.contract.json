@@ -47,14 +47,14 @@
         "system": "PGJ",
         "group": "AUCTN_GDS_USG_CD",
         "names": [
-          "silver.court_auction_item_spec.item_usage_code"
+          "silver.court_auction_item.item_usage_code"
         ]
       },
       {
         "system": "PGJ",
         "group": "BID_DVS_CD",
         "names": [
-          "silver.court_auction_item_spec.bid_kind_code"
+          "silver.court_auction_item.bid_kind_code"
         ]
       },
       {
