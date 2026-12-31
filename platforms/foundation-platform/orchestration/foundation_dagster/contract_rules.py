@@ -60,6 +60,12 @@ def health_rules(table):
     return found
 
 
+def current_rows(contract):
+    """The contract's rule of the table's current rows (render-data-contracts.py), over `{columns}`, `{source}` and
+    `{filter}`; None for a table that keeps no versions per key."""
+    return next((item["value"] for item in contract.get("customProperties") or [] if item["property"] == "currentRowsSql"), None)
+
+
 def rules_of(contract):
     """(physical table, the checks its contract's machine rules make), in the file's column order; a
     column with two allowed-values rules is one check."""

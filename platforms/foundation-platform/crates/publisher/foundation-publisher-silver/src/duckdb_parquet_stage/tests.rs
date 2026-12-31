@@ -41,6 +41,7 @@ mod first_load;
 mod kept_records;
 mod legal_dong_first_load;
 mod lineage_run_first_load;
+mod locked;
 mod object_secret;
 mod pinned_head;
 mod r2_read;

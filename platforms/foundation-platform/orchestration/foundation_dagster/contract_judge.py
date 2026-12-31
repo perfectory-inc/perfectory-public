@@ -39,7 +39,7 @@ import yaml
 
 from foundation_dagster import acceptance_gates, table_health
 from foundation_dagster.contract_rules import (COLUMNS_PRESENT, KEY_UNIQUE, PNU, REGION_CODES_PAIRED, RESOLUTION,
-                                               ROWS_BY_SIDO, allowed_values_check, has_region_rule, health_rules,
+                                               ROWS_BY_SIDO, allowed_values_check, current_rows, has_region_rule, health_rules,
                                                is_allowed_values)
 
 # The tables the region rule reads the codes from: the full table of every code, current and
@@ -263,15 +263,12 @@ def check_contracts(paths, read, latest, publish):
 
 # The gate each table check is held to (table_health.py).
 HEALTH_GATES = {KEY_UNIQUE: table_health.KEY, ROWS_BY_SIDO: table_health.ROWS, RESOLUTION: table_health.RESOLUTION}
-# The contract's custom property that holds the table's current rows (render-data-contracts.py).
-CURRENT_ROWS = "currentRowsSql"
 
 
 def current_rows_of(contract):
     """The FROM item of the table's current rows: the publisher's `{current}` (its current table: never
     its history ranked in its place), or the table itself when it keeps no versions per key."""
-    ruled = any(item["property"] == CURRENT_ROWS for item in contract.get("customProperties") or [])
-    return "{current}" if ruled else "{source}"
+    return "{current}" if current_rows(contract) else "{source}"
 
 
 # The metadata label of the current-row rule a table check counted under (the contract's `currentRowsSql`, hashed).
@@ -282,8 +279,7 @@ def current_rule(contract):
     """The digest of the table's current-row rule, "none" for a table that keeps no versions per key: counts made under
     another rule are of other rows (2026-12-20: silver.industrial_complex_notice_detail, counted 12-16 under a version
     order without the commit time, held 760 re-derived copies as current that the current table rightly does not)."""
-    rule = next((item["value"] for item in contract.get("customProperties") or [] if item["property"] == CURRENT_ROWS),
-                None)
+    rule = current_rows(contract)
     return "none" if rule is None else hashlib.sha256(rule.encode()).hexdigest()[:16]
 
 

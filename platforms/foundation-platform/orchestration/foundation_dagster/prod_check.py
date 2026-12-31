@@ -68,8 +68,9 @@ artifact, where a worker reads them with gh.
   says them: their rows check passes at exactly these counts and refuses any other (collect_lane.ACCEPTED_ROWS_TAG), and
   no other check takes such a word. `past_editions` names the editions older than those the table holds that the run of a
   Silver lane by release sets under them, changing no current row (collect_lane.PAST_EDITIONS_TAG): months (YYYYMM), or
-  days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row
-  (contract_check.py), or what table_move takes to AWS Glue's catalog (table_move.py). `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
+  days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row;
+  with `questions`, the SELECTs it answers of them (`keep` names the files their answers stay in), and `compare` the two editions of a table it holds key against key, over
+  the rows of `where` (contract_check.py); or what table_move takes to AWS Glue's catalog (table_move.py). ECS takes 8,192 characters of a task's overrides, so a question of about 7,000. `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
   columns of silver.public_closing (public_closing.py), and waits for no approval. A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
@@ -1784,7 +1785,7 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "last_sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
-                                "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables",
+                                "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", *contract_check.ASKING,
                                 "retry", *public_closing.WORDS)),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),

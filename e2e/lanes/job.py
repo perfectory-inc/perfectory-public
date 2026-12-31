@@ -4,7 +4,9 @@ edition is asked for as the approved plan asks (approved_rebuilds.stages): its l
 lacks one, its commit. A lane cut into 시도 is asked for all of them in one run. A run's `code` names the lane's code
 version, `past` the older editions a person named for it, `asked` what a person closes or opens, `alone` starts the lane's
 last job alone, and `fails` says that it must. `before` are the rows a reader finds before it, and `unmet` the checks by
-which a run that ended well says what it waits for."""
+which a run that ended well says what it waits for. `asks` are what a person asks after it (contract_check.py): the tables
+named, and each question with the rows of its answer, none when it must be refused, or the name their answers are kept under
+(`keep`)."""
 
 import json
 import os
@@ -68,6 +70,16 @@ def found(job_id, tables):
             if answers[table]["rows"] else answers[table] for table, rows in tables.items()}
 
 
+def answered(job_id, asks):
+    """The rows of each answer to the questions of `asks`, asked in turn as the lane; none of a question refused."""
+    import boto3
+    from foundation_dagster import collect_lane, contract_check
+
+    return [None if "error" in answer else answer["rows"] for each in asks for answer in contract_check.ask(
+        each["tables"], [question for question, _ in each["questions"]], collect_lane.contract(), boto3.client("ssm"),
+        each.get("keep"), principal=job_id)]
+
+
 def jobs(job_id, lane, instance, alone):
     """(the job, its partition) of each run that builds the lane, asked for one after another: an edition is listed by the
     run before it."""
@@ -118,9 +130,12 @@ def main(job_id, number):
     fails = expected.get("fails", False)
     said = {name: summary.get(name) for name in expected.get("summary", {})}
     rows = found(job_id, expected["rows"]) if success != fails else {}
-    print(f"lanes: {job_id} run {number}: success {success}, checks {len(checks)}, said {said}, rows {rows}", flush=True)
+    asks = expected.get("asks", [])
+    answers = answered(job_id, asks) if success else []
+    print(f"lanes: {job_id} run {number}: success {success}, checks {len(checks)}, said {said}, rows {rows}, answers {answers}", flush=True)
     if (success == fails or ([name for name, *_ in failed] != expected.get("unmet", []) and not fails)
-            or said != expected.get("summary", {}) or rows != expected["rows"] or before != expected.get("before")):
+            or said != expected.get("summary", {}) or rows != expected["rows"] or before != expected.get("before")
+            or answers != [rows for each in asks for _, rows in each["questions"]]):
         print(f"lanes: {job_id} run {number}: expected {expected}; before it {before}; checks that failed: {failed}", flush=True)
         return 1
     return 0
