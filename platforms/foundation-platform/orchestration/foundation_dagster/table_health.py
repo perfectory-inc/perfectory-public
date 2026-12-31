@@ -29,7 +29,7 @@ from foundation_dagster import acceptance_gates
 KEY = "table_key_unique"
 ROWS = "table_rows_by_sido"
 RESOLUTION = "parcel_source_resolution"
-# The gate the publisher itself judges, commit by commit and before a rebuild is served (lakehouse-rebuild-publish).
+# The gate the publisher itself judges, commit by commit and before a rebuild is served (lakehouse-candidate-publish).
 GUARD = "gold_row_loss"
 # The group of a table with no code column, and of a row whose code is empty.
 WHOLE = "all"

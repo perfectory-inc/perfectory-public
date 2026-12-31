@@ -6,16 +6,14 @@
 //! catalog's `load-table` answer carries a credential for that one table, and `OpenDAL` writes with
 //! it. The committer and the REST client the lanes run ([`LakehouseDataCommitter`],
 //! [`IcebergRestCatalog`], built as a lane builds it, its own calls carrying the catalog session's
-//! authorization) then do to one `_smoke` table what a lane does: create it, append (once through
-//! the catalog's commit of several tables), make and remove a tag. The same append with a wrong static key must fail: a key set beside a
-//! vending catalog wins over the vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's
-//! static key would set. Then what a lane that checks before it publishes does to two tables, one of
-//! them new: append to a branch the append itself makes, and publish both in one commit. Last, several
-//! appends to one table at once: none is lost.
+//! authorization) then do to one `_smoke` table what a lane does: create it, append, make and remove a
+//! tag. The same append with a wrong static key must fail: a key set beside a vending catalog wins over
+//! the vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's static key would set. Then
+//! what a lane that checks before it publishes does to two tables, one of them new: append to a branch the
+//! append itself makes, and publish both. Last, several appends to one table at once: none is lost.
 //!
-//! With no client set the catalog is AWS Glue's and the writer is the task's role. Glue commits a table at a
-//! time, so there each table is published by itself; and it is no rig that goes with the run, so what the
-//! check made there it removes.
+//! With no client set the catalog is AWS Glue's and the writer is the task's role. It is no rig that goes with
+//! the run, so what the check made there it removes.
 //!
 //! Each printed line is one JSON check. No token, secret or credential is printed. A failed check
 //! fails the command.
@@ -269,7 +267,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         contract_table(&table)?,
         &format!("t8-{run_id}-1"),
         0,
-        None,
     )
     .await;
     let Some(first) = checks_snapshot(&mut checks, "append with no storage key", first) else {
@@ -299,14 +296,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         contract_table(&table)?,
         &format!("t8-{run_id}-2"),
         ROWS,
-        settings.client.is_some().then_some((&rest, first)),
     )
     .await;
-    let Some(second) = checks_snapshot(
-        &mut checks,
-        "append again, where it can in the commit of several tables",
-        second,
-    ) else {
+    let Some(second) = checks_snapshot(&mut checks, "append again", second) else {
         bail!("failed checks: {:?}", checks.failed);
     };
     let untagged = rest.remove_tag(contract_table(&table)?, TAG, first).await;
@@ -333,7 +325,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 contract_table(&table)?,
                 &format!("t8-{run_id}-3"),
                 2 * ROWS,
-                None,
             )
             .await
             .map(|_| ()),
@@ -353,18 +344,15 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 
     let new = contract_table(&format!("silver.t{run_id}_smoke"))?;
-    let in_one_commit = if settings.client.is_some() { 2 } else { 1 };
-    for tables in [table, new].chunks(in_one_commit) {
-        candidates(
-            &settings,
-            &mut checks,
-            &rest,
-            staging.path(),
-            tables,
-            run_id,
-        )
-        .await?;
-    }
+    candidates(
+        &settings,
+        &mut checks,
+        &rest,
+        staging.path(),
+        [table, new],
+        run_id,
+    )
+    .await?;
     at_once(
         &mut checks,
         &committer,
@@ -395,14 +383,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The candidates of `tables`, made if absent, published in one commit (`IcebergRestCatalog::publish_candidates`). A
-/// table made here has no `main` until it is published.
+/// The candidates of `tables`, made if absent, published (`IcebergRestCatalog::publish_candidates`). A table made here
+/// has no `main` until it is published.
 async fn candidates(
     settings: &Settings,
     checks: &mut Checks,
     rest: &IcebergRestCatalog,
     staging: &Path,
-    tables: &[TableName],
+    tables: [TableName; 2],
     run_id: u128,
 ) -> anyhow::Result<()> {
     let branch = format!("candidate-{run_id}");
@@ -419,27 +407,27 @@ async fn candidates(
     let mut heads = Vec::new();
     for table in tables {
         committer
-            .create_table_if_absent_named(&SMOKE, *table)
+            .create_table_if_absent_named(&SMOKE, table)
             .await?;
-        let main = refs_of(rest, *table).await?.remove("main");
-        let appended = append(&committer, staging, *table, &batch, 3 * ROWS, None).await;
+        let main = refs_of(rest, table).await?.remove("main");
+        let appended = append(&committer, staging, table, &batch, 3 * ROWS).await;
         let Some(head) =
             checks_snapshot(checks, "append to a candidate the append makes", appended)
         else {
             bail!("failed checks: {:?}", checks.failed);
         };
         let head = (head, "branch".to_owned());
-        let refs = refs_of(rest, *table).await?;
+        let refs = refs_of(rest, table).await?;
         checks.record(
             "the candidate is on its branch and main did not move",
             refs.get("main") == main.as_ref() && refs.get(&branch) == Some(&head),
             json!(refs),
         );
-        heads.push((*table, head));
+        heads.push((table, head));
     }
     let published = writer.publish_candidates().await;
     checks.record(
-        "publish_candidates: the tables in one commit",
+        "publish_candidates",
         matches!(&published, Ok(published) if published.len() == tables.len()),
         json!(published
             .as_ref()
@@ -472,7 +460,7 @@ async fn at_once(
         .collect();
     let appends: Vec<_> = batches
         .iter()
-        .map(|batch| append(committer, staging, table, batch, 4 * ROWS, None))
+        .map(|batch| append(committer, staging, table, batch, 4 * ROWS))
         .collect();
     let mut landed = Vec::new();
     for outcome in join_all(appends).await {
@@ -537,15 +525,13 @@ fn checks_snapshot(
     }
 }
 
-/// One staged file of `ROWS` synthetic rows, appended in a batch of its own; `together`: through the
-/// catalog's commit of several tables, on that head (`LakehouseDataCommitter::append_together`).
+/// One staged file of `ROWS` synthetic rows, appended in a batch of its own.
 pub(crate) async fn append(
     committer: &LakehouseDataCommitter,
     staging: &Path,
     table: TableName,
     batch: &str,
     start: i64,
-    together: Option<(&IcebergRestCatalog, i64)>,
 ) -> anyhow::Result<AppendOutcome> {
     let field = |id: i32, name: &str, kind: DataType| {
         Field::new(name, kind, true).with_metadata(HashMap::from([(
@@ -579,23 +565,17 @@ pub(crate) async fn append(
     account.read(WHOLE, u64::try_from(ROWS)?);
     let batch = [batch.to_owned()];
     let already_ingested = BTreeSet::new();
-    let request = DataAppend {
-        table_name: table,
-        contract: &SMOKE,
-        files: &files,
-        batch: &batch,
-        already_ingested: &already_ingested,
-        summary: BTreeMap::new(),
-        account: &account,
-    };
-    let Some((rest, head)) = together else {
-        return committer.append(request).await;
-    };
     committer
-        .append_together(rest, vec![(request, Some(head))])
-        .await?
-        .pop()
-        .context("one append has one outcome")
+        .append(DataAppend {
+            table_name: table,
+            contract: &SMOKE,
+            files: &files,
+            batch: &batch,
+            already_ingested: &already_ingested,
+            summary: BTreeMap::new(),
+            account: &account,
+        })
+        .await
 }
 
 /// The table's refs: name to (snapshot, kind).

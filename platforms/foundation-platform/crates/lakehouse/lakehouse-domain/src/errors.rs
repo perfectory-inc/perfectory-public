@@ -36,6 +36,10 @@ pub enum LakehouseError {
     #[error("lakehouse upstream error: {0}")]
     Upstream(String),
 
+    /// A declared rebuild's audit refused its branch, which it does again until the branch or `main` changes.
+    #[error("{0}")]
+    RebuildRefused(String),
+
     /// A declared rebuild of an input table is not published: `main` still holds the rows it replaces.
     #[error(
         "{table} is being rebuilt on branch {branch}: its own lane loads and publishes that first"

@@ -269,6 +269,15 @@ fn a_pin_is_a_lakekeeper_write() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_table_read_for_its_release_mark_is_a_lakekeeper_select() -> anyhow::Result<()> {
+    let declared = declaration(&[TABLE.as_str()], json!({LANE: {"mark": [TABLE]}}))?;
+    assert!(validate(&declared).is_ok());
+    let expected = BTreeSet::from([("select".to_owned(), LANE.to_owned())]);
+    assert_eq!(declared_grants(&declared, TABLE.as_str()), expected);
+    Ok(())
+}
+
+#[test]
 fn a_table_shaped_as_its_contract_has_no_schema_drift_and_another_shape_has() -> anyhow::Result<()>
 {
     let contract = industrial_complex_lakehouse_contracts()

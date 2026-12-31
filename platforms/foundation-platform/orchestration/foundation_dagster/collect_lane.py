@@ -314,7 +314,7 @@ def rebuilds():
 
 # The declared rebuilds a lane's run writes, as `<table>=<branch>` pairs (lakehouse-infrastructure rebuild.rs
 # REBUILD_BRANCHES_ENV): the run sees each branch as the table's `main` and writes it, and its contract step publishes
-# it when the contract passes (publish_rebuilds).
+# it when the contract passes (settle_candidates).
 REBUILD_BRANCHES_ENV = env_name("LAKEHOUSE_REBUILD_BRANCHES")
 
 
@@ -335,8 +335,8 @@ def rebuild_setting(job_id, declaration=None):
 
 
 # The candidates a load's run writes, as `<table>=<branch>` pairs (lakehouse-infrastructure candidate.rs
-# CANDIDATE_BRANCHES_ENV): its rows stand on each branch until its contract step has judged them, and become every
-# table's `main` in one commit, or none does (settle_candidates).
+# CANDIDATE_BRANCHES_ENV): its rows stand on each branch until its contract step has judged them, and become each
+# table's `main`, or none does (settle_candidates).
 CANDIDATE_BRANCHES_ENV = env_name("LAKEHOUSE_CANDIDATE_BRANCHES")
 
 
@@ -1357,7 +1357,7 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     argv = [*program, "lakehouse-query"] if isinstance(program, (list, tuple)) else [program, "lakehouse-query"]
     found = []
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-checks-") as work:
-        # A table the lane rebuilds is judged on its branch, before it is published (publish_rebuilds).
+        # A table the lane rebuilds is judged on its branch, before it is published (settle_candidates).
         env = unblank({**os.environ, **client, env_name("LAKEHOUSE_QUERY_WORK"): work,
                        # A lane reads its graph's tables; the reader, every declared one, which `beside` asks of.
                        **({} if principal else {ALLOWED_TABLES_ENV: tables_setting(job_id)}),
@@ -1385,48 +1385,36 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
     return found
 
 
-def publish_rebuilds(job_id, parameters_client, program=None, run=subprocess.run):
-    """The declared rebuilds lane `job_id` wrote, published (the publisher's `lakehouse-rebuild-publish`: each branch
-    audited and made the table's `main` in one commit): one JSON record a table,
-    [] for a lane that rebuilds nothing. Its contract step calls it once the contract passed on the branches. RunFailed
-    when the command refused (an audit: `main` and the branch stay as they are, for the lane's next run)."""
-    return branch_command(PUBLISH_REBUILDS, job_id, parameters_client, {}, program, run) if rebuild_branches(job_id) else []
-
-
 def settle_candidates(job_id, candidates, passed, parameters_client, settings=None, program=None, run=subprocess.run):
     """What becomes of the candidates a run of lane `job_id` wrote (`candidates`, candidate_setting), once its contract
-    step judged them: with `passed`, every one is its table's `main` in one commit and the current tables follow
-    (`lakehouse-candidate-publish`, which a retry may ask again), built under the load's `settings` and its disk (a first
-    build of one takes as long as the run may); otherwise their branches are removed and readers read what they read.
-    The command's JSON records; RunFailed when it refused, every `main` as it was unless a record says
-    otherwise."""
+    step judged them: with `passed`, the lane's rebuilds and then every candidate are their tables' `main`; otherwise the
+    candidates are removed. Either way the current tables follow and the one mark that says where readers read the lane's
+    tables moves to what is published (asked again, it goes on from where one was cut off), under the load's `settings`
+    and its disk, for as long as the run may take: a current table's first build. The command's JSON records, one of each
+    set of tables `released` or `behind` (foundation_publisher_core table_release::Settled); RunFailed when it refused."""
     if candidates == NO_TABLES:
         return []
-    named = {CANDIDATE_BRANCHES_ENV: candidates}
-    if not passed:
-        return branch_command(DISCARD_CANDIDATES, job_id, parameters_client, named, program, run)
-    return branch_command(PUBLISH_CANDIDATES, job_id, parameters_client,
-                          {**named, **disk_environment(job_id), **(settings or {})}, program, run, timeout=None)
+    return branch_command([PUBLISH_CANDIDATES if passed else DISCARD_CANDIDATES], job_id, parameters_client,
+                          {CANDIDATE_BRANCHES_ENV: candidates, **disk_environment(job_id), **(settings or {})}, program, run)
 
 
-def branch_command(name, job_id, parameters_client, settings, program, run, timeout=900):
-    """The JSON records of the publisher's command `name`, run as lane `job_id`'s catalog client on its tables; its log
-    is the step's."""
+def branch_command(command, job_id, parameters_client, settings, program=None, run=subprocess.run):
+    """The JSON records of the publisher's `command` (its words), run as lane `job_id`'s catalog client on its tables; its
+    log is the step's."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", PUBLISHER)
-    argv = [*program, name] if isinstance(program, (list, tuple)) else [program, name]
+    argv = [*(program if isinstance(program, (list, tuple)) else [program]), *command]
     env = unblank({**os.environ, **run_catalog_client(parameters_client, job_id), ALLOWED_TABLES_ENV: tables_setting(job_id),
                    REBUILD_BRANCHES_ENV: rebuild_setting(job_id), **settings})
-    done = run(argv, capture_output=True, text=True, check=False, timeout=timeout, env=env)
+    done = run(argv, capture_output=True, text=True, check=False, env=env)
     if done.returncode != 0:
-        raise RunFailed(f"{name} failed with code {done.returncode}: "
-                        f"{redact((done.stdout or '') + (done.stderr or ''))[-2000:]}")
+        said = redact((done.stdout or "") + (done.stderr or ""))[-2000:]
+        failed = f"{command[0]} failed with code {done.returncode}: {said}"
+        raise RunFailed(failed, Report(failed=failed, code=done.returncode))
     print(redact(done.stderr or ""), end="", file=sys.stderr)
     return [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
 
 
-# The publisher command that publishes a lane's declared rebuilds (lakehouse_rebuild_publish.rs), and those that settle
-# a run's candidates (lakehouse_candidate.rs).
-PUBLISH_REBUILDS = "lakehouse-rebuild-publish"
+# The publisher commands that settle what a run wrote (lakehouse_candidate.rs).
 PUBLISH_CANDIDATES, DISCARD_CANDIDATES = "lakehouse-candidate-publish", "lakehouse-candidate-discard"
 
 # The row counts a person accepted for this one run (launch-run's `rows`), a tag of the run: {table: [the published

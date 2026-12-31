@@ -1,9 +1,8 @@
 //! The catalog commits this repository makes itself through the Iceberg REST spec's
-//! `POST .../tables/{table}` and `POST .../transactions/commit`, for what iceberg-rust has no public
-//! action for: its newest release (0.11.0, and its main on 2026-12-10) keeps `TableCommit` and
-//! `TransactionAction` crate-private, has no action that sets a reference, commits one table at a
-//! time, and adds a column only at a schema's end. The one place such a commit is made (second
-//! 2026-12-10 addendum).
+//! `POST .../tables/{table}`, for what iceberg-rust has no public action for: its newest release
+//! (0.11.0, and its main on 2026-12-10) keeps `TableCommit` and `TransactionAction` crate-private, has
+//! no action that sets a reference, and adds a column only at a schema's end. The one place such a
+//! commit is made (second 2026-12-10 addendum).
 
 use std::collections::BTreeMap;
 
@@ -13,13 +12,9 @@ use serde_json::{json, Map, Value};
 use lakehouse_domain::{LakehouseError, CURRENT_SNAPSHOT_PROPERTY};
 use outbound_http_infrastructure::redact_transport_error;
 
-use super::{
-    onto_branch, parse_table_name, IcebergRestCatalog, IcebergSnapshotRefs, RebuildStart, TableAt,
-};
-use crate::lakehouse_config::LakehouseCatalogProvider;
+use super::{onto_branch, IcebergRestCatalog, IcebergSnapshotRefs, RebuildStart, TableAt};
 
-/// One table's part of a commit of several ([`IcebergRestCatalog::commit_tables`]), in the REST
-/// spec's JSON forms.
+/// One commit of a table, in the REST spec's JSON forms.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TableChange {
     /// The table it changes.
@@ -31,7 +26,8 @@ pub struct TableChange {
 }
 
 impl TableChange {
-    fn body(&self) -> Value {
+    /// The commit's request body.
+    pub(super) fn body(&self) -> Value {
         json!({"requirements": self.requirements, "updates": self.updates})
     }
 }
@@ -54,7 +50,8 @@ pub struct Reshape {
     /// Iceberg's operation: [`COMPACTION_OPERATION`](super::COMPACTION_OPERATION), or `overwrite` for a snapshot that keeps only some of the
     /// head's files (`lakehouse_data_commit::forget_start`).
     pub operation: &'static str,
-    /// Whether the table's [`CURRENT_SNAPSHOT_PROPERTY`] names the head: its readers' pin moves too.
+    /// Whether the table's [`CURRENT_SNAPSHOT_PROPERTY`] names the head whose rows it changes: its readers' pin moves
+    /// too. A compaction's is found by its rows (`IcebergRestCatalog::load_current_pin`).
     pub moves_current_mark: bool,
 }
 
@@ -289,70 +286,6 @@ impl IcebergRestCatalog {
         self.load_snapshot_refs(table_name).await?.ok_or_else(|| {
             LakehouseError::Upstream(format!("lakehouse table not found: {table_name}"))
         })
-    }
-
-    /// Commits `changes`, one of each table, as one: the catalog makes every table's new snapshot
-    /// current or none (the REST spec's `POST .../transactions/commit`). The change of a table this
-    /// run writes a candidate of goes to its branch (`candidate.rs`). Not retried, as
-    /// [`Self::commit_table`]: after a lost answer the tables say whether it landed.
-    ///
-    /// # Errors
-    ///
-    /// Returns `LakehouseError` when the run may not touch a table, one is a rebuild this run writes
-    /// (its commits go to the rebuild's branch), a requirement no longer holds or the catalog refuses.
-    pub async fn commit_tables(&self, changes: Vec<TableChange>) -> Result<(), LakehouseError> {
-        let mut placed = Vec::with_capacity(changes.len());
-        for change in changes {
-            if self.rebuilds.branch_of(change.table.as_str()).is_some() {
-                return Err(LakehouseError::InvalidContract(format!(
-                    "{} is a rebuild this run writes: its commits go to the rebuild's branch, one table at a time",
-                    change.table
-                )));
-            }
-            placed.push(self.for_candidate(change).await?);
-        }
-        self.send_changes(placed).await
-    }
-
-    /// The commit of [`Self::commit_tables`], each change on the branch it names. AWS Glue commits a table at a
-    /// time: there one change is its table's own commit, and several are refused before any is sent.
-    pub(super) async fn send_changes(
-        &self,
-        changes: Vec<TableChange>,
-    ) -> Result<(), LakehouseError> {
-        if self.config.provider == LakehouseCatalogProvider::AwsGlue {
-            let [change] = changes.as_slice() else {
-                return Err(LakehouseError::InvalidContract(format!(
-                    "AWS Glue commits a table at a time, not {} as one",
-                    changes.len()
-                )));
-            };
-            return self.commit_change(change).await.map(drop);
-        }
-        let mut names = Vec::with_capacity(changes.len());
-        let mut table_changes = Vec::with_capacity(changes.len());
-        for change in changes {
-            self.allowed.check(change.table.as_str())?;
-            let (namespace, name) = parse_table_name(change.table.as_str())?;
-            table_changes.push(json!({
-                "identifier": {"namespace": namespace, "name": name},
-                "requirements": change.requirements,
-                "updates": change.updates,
-            }));
-            names.push(change.table.as_str());
-        }
-        let mut url = self.base_v1_url()?;
-        let prefix = self.catalog_prefix().await?;
-        url.path_segments_mut()
-            .map_err(|()| LakehouseError::Upstream("catalog URI cannot be a base".into()))?
-            .extend([prefix.as_str(), "transactions", "commit"]);
-        self.post_commit(
-            url,
-            &names.join(", "),
-            json!({"table-changes": table_changes}),
-        )
-        .await
-        .map(drop)
     }
 
     /// Commits `change` to its table as it is, on whatever branch it names, and says where the catalog's answer has

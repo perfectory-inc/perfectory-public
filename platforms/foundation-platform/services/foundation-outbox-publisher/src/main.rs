@@ -70,6 +70,7 @@ mod lakehouse_catalog_writes_check;
 mod lakehouse_query;
 mod lakehouse_reader;
 mod lakehouse_rebuild_publish;
+mod lakehouse_release;
 mod lakehouse_table_copy;
 #[cfg(test)]
 mod test_crosswalk;
@@ -336,8 +337,8 @@ enum Command {
     LakehouseCandidatePublish,
     #[command(name = "lakehouse-candidate-discard")]
     LakehouseCandidateDiscard,
-    #[command(name = "lakehouse-rebuild-publish")]
-    LakehouseRebuildPublish,
+    #[command(name = "lakehouse-release")]
+    LakehouseRelease(lakehouse_release::Asked),
     #[command(name = "verify-lakehouse-engine-extensions")]
     VerifyLakehouseEngineExtensions,
     #[command(name = "verify-search-engine")]
@@ -711,7 +712,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CopyLakehouseTables(asked) => Box::pin(lakehouse_table_copy::run(asked)),
         Command::LakehouseCandidatePublish => Box::pin(lakehouse_candidate::publish()),
         Command::LakehouseCandidateDiscard => Box::pin(lakehouse_candidate::discard()),
-        Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
+        Command::LakehouseRelease(asked) => Box::pin(lakehouse_release::run(asked)),
         Command::VerifyLakehouseEngineExtensions => {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })
         }

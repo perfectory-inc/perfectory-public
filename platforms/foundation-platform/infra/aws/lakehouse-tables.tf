@@ -1,7 +1,7 @@
 # What a run may do with the tables at AWS Glue's catalog (infra/aws-ci-root/tables.tf), which knows it by its task's role
 # alone: the grants are the declaration's (config/lakekeeper-declaration.v1.json), as they are at the Lakekeeper catalog,
-# which lends each run what its client is granted. A lane reads what it selects and moves what it writes; no lane makes,
-# drops or deletes one.
+# which lends each run what its client is granted. A lane reads what it selects, and the tables whose release mark says
+# where to (their grant is `mark`), and moves what it writes; no lane makes, drops or deletes one.
 
 locals {
   warehouse    = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).warehouse
@@ -17,7 +17,7 @@ locals {
 # its command runs in, where it has one (collect.tf, task-lanes.tf).
 data "aws_iam_policy_document" "lane_tables" {
   for_each = { for id in local.contract.lakehouse.glue_lanes : id => {
-    reads  = setsubtract(try(local.lakekeeper_lanes[id].select, []), try(local.lakekeeper_lanes[id].write, []))
+    reads  = setsubtract(flatten([for right in ["select", "mark"] : try(local.lakekeeper_lanes[id][right], [])]), try(local.lakekeeper_lanes[id].write, []))
     writes = try(local.lakekeeper_lanes[id].write, [])
   } }
   statement {

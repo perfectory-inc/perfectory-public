@@ -175,7 +175,7 @@ async fn current_rows(
     };
     if at.current.is_none() {
         let committer = LakehouseDataCommitter::from_env().await?;
-        match committer.first_build_waits(contract, snapshot).await? {
+        match committer.first_build_waits(contract).await? {
             None => {}
             Some(FirstBuildWaits::PartWay) => return Ok(Current::Held(why())),
             Some(waits) => bail!("{} {waits}", why()),
