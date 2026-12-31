@@ -7,8 +7,8 @@ use std::path::Path;
 use anyhow::Context as _;
 use foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane;
 use foundation_publisher_silver::{
-    closed_sales,
     duckdb_parquet_stage::{table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead},
+    held_sales::left_out_sql,
     silver_load_pass::head,
 };
 use lakehouse_domain::{LakehouseTableContract, SILVER_PUBLIC_CLOSING};
@@ -40,7 +40,7 @@ pub(crate) async fn left_out(
     gold: i64,
     work: &Path,
 ) -> anyhow::Result<Option<LeftOut>> {
-    if closed_sales::left_out_sql(lane, "documents", "closings").is_none() {
+    if left_out_sql(lane.name(), "documents", "closings").is_none() {
         return Ok(None);
     }
     let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
@@ -65,7 +65,7 @@ pub(crate) async fn left_out(
             "TRUE",
         );
     let closings = rows(&SILVER_PUBLIC_CLOSING, SnapshotPin::head(newest))?;
-    let sql = closed_sales::left_out_sql(lane, &format!("({documents})"), &closings)
+    let sql = left_out_sql(lane.name(), &format!("({documents})"), &closings)
         .context("the lane holds no sale")?;
     let one = |sql: &str| -> anyhow::Result<i64> {
         let rows = stage.json_rows(sql)?;

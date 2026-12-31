@@ -5,11 +5,20 @@ use crate::{duckdb_parquet_stage::DuckDbParquetStage, intelligence_documents_sta
 
 type Tables = HashMap<&'static str, String>;
 
+/// Two 동 of no 시도, one of which had the other's code before.
+const DONG: i64 = 9_999_910_100;
+const FORMER: i64 = 9_999_810_100;
+
+/// A lot of `dong`, as SQL.
+fn lot(dong: i64, number: i64) -> String {
+    format!("'{dong}1{number:04}0000'")
+}
+
 /// Every table of the module by its contract, with no row.
 fn empty(stage: &DuckDbParquetStage) -> anyhow::Result<Tables> {
-    reads()?
+    stage.connection().execute_batch(LOT_RULE)?;
+    READS
         .into_iter()
-        .chain([&SILVER_PUBLIC_CLOSING])
         .map(|table| Ok((table.table_name.as_str(), relation(stage, table, None)?)))
         .collect()
 }
@@ -57,24 +66,71 @@ fn item(number: &str) -> Sale {
     }
 }
 
+/// `lots` as the lots of one place each, as the number table holds them.
+fn numbers(at: &mut Tables, lots: &[(String, &str)]) {
+    let rows = lots
+        .iter()
+        .map(|(lot, place)| format!("{lot} AS pnu, {place} AS place_id"))
+        .collect::<Vec<_>>();
+    let rows = rows.iter().map(String::as_str).collect::<Vec<_>>();
+    hold(at, &GOLD_PLACE_NUMBER, &rows);
+}
+
 /// Two cases of court `B` on show, one of court `C` with the first one's number, and one of `B` only its result is of.
-fn court_sales(at: &mut Tables) -> anyhow::Result<()> {
+fn court_sales(at: &mut Tables) {
+    let listed = |court: &str, named: &str, case: &str, number: &str, lot: &str| {
+        format!(
+            "'{court}' AS court_office_code, '{named}' AS court_name, '{case}' AS case_no, '{number}' AS user_case_no, \
+             'Y' AS item_in_progress_yn, DATE '2099-01-08' AS sale_date, {lot}"
+        )
+    };
+    let (here, there) = ("합성지방법원", "가상지방법원");
+    let items = [
+        listed(
+            "B",
+            here,
+            "c1",
+            "2099타경1",
+            &format!("{} AS pnu", lot(DONG, 1)),
+        ),
+        // An earlier row of it, whose lot the load did not find: the court wrote it under the code its 동 had.
+        listed(
+            "B",
+            here,
+            "c1",
+            "2099타경1",
+            &format!("{} AS source_code_pnu_raw", lot(FORMER, 4)),
+        ),
+        listed(
+            "B",
+            here,
+            "c2",
+            "2099타경2",
+            &format!("{} AS pnu", lot(DONG, 1)),
+        ),
+        listed(
+            "C",
+            there,
+            "c1",
+            "2099타경1",
+            &format!("{} AS pnu", lot(DONG, 3)),
+        ),
+    ];
     hold(
         at,
         &SILVER_COURT_AUCTION_ITEM,
-        &[
-            "'B' AS court_office_code, '합성지방법원' AS court_name, 'c1' AS case_no, '2099타경1' AS user_case_no, \
-             'Y' AS item_in_progress_yn, DATE '2099-01-08' AS sale_date",
-            "'B' AS court_office_code, '합성지방법원' AS court_name, 'c2' AS case_no, '2099타경2' AS user_case_no, \
-             'Y' AS item_in_progress_yn, DATE '2099-01-08' AS sale_date",
-            "'C' AS court_office_code, '가상지방법원' AS court_name, 'c1' AS case_no, '2099타경1' AS user_case_no, \
-             'Y' AS item_in_progress_yn, DATE '2099-01-08' AS sale_date",
-        ],
+        &items.each_ref().map(String::as_str),
     );
     hold(
         at,
         &SILVER_COURT_AUCTION_SALE_RESULT,
-        &["'B' AS court_office_code, 'sold' AS case_no, '2098타경9' AS user_case_no"],
+        &[
+            "'B' AS court_office_code, 'sold' AS case_no, '2098타경9' AS user_case_no",
+            &format!(
+                "'B' AS court_office_code, 'c1' AS case_no, '2099타경1' AS user_case_no, {} AS pnu",
+                lot(DONG, 2)
+            ),
+        ],
     );
     hold(
         at,
@@ -100,36 +156,42 @@ fn court_sales(at: &mut Tables) -> anyhow::Result<()> {
             "'paper' AS sha256, NULL AS shown_sha256",
         ],
     );
-    let document = |place: &str, list: &str, court: &str, case: &str| {
-        format!(
-            "{place} AS place_id, '{{\"{list}\": [{{\"court_office_code\": \"{court}\", \"case_no\": \"{case}\"}}]}}' AS court_auction_json"
-        )
-    };
-    let documents = [
-        document("'P-1'", "rounds", "B", "c1"),
-        document("'P-1'", "cases", "B", "c2"),
-        document("'P-2'", "sale_results", "B", "c1"),
-        document("'P-3'", "rounds", "C", "c1"),
-        document("NULL", "items", "B", "c1"),
-        // It was taken off since.
-        "'P-2' AS place_id, 'removed' AS row_state".to_owned(),
-    ];
-    hold(at, gold(COURT)?, &documents.each_ref().map(String::as_str));
-    Ok(())
+    numbers(
+        at,
+        &[
+            // Another place had the first lot's number before, and no place has it since.
+            (lot(DONG, 1), "'P-0'"),
+            (lot(DONG, 1), "'P-1'"),
+            (lot(DONG, 1), "NULL"),
+            (lot(DONG, 2), "'P-2'"),
+            (lot(DONG, 3), "'P-3'"),
+            (lot(DONG, 4), "'P-4'"),
+        ],
+    );
+    let codes = [(FORMER, 1), (DONG, 0)].map(|(code, hops)| {
+        format!("'{code}' AS code, '{DONG}' AS current_code, 'current' AS status, {hops} AS hops")
+    });
+    hold(
+        at,
+        &SILVER_LEGAL_DONG_CODE_CURRENT,
+        &codes.each_ref().map(String::as_str),
+    );
 }
 
-/// A case is found by either name of its court and either number, and closes every place that ever held it and every file
-/// but one another sale on show names.
+/// A case is found by either name of its court and either number, and closes every place that has had the number of a lot
+/// its rows say, and every file but one another sale on show names.
 #[test]
 fn a_case_closes_its_places_and_its_own_files() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
     let mut at = empty(&stage)?;
-    court_sales(&mut at)?;
+    court_sales(&mut at);
     let alone = [
         "B/c1: shares 1",
+        "B/c1: parcel-court-auction/P-0",
         "B/c1: parcel-court-auction/P-1",
         "B/c1: parcel-court-auction/P-2",
+        "B/c1: parcel-court-auction/P-4",
         "B/c1: an older copy",
         "B/c1: once",
         "B/c1: own",
@@ -144,14 +206,17 @@ fn a_case_closes_its_places_and_its_own_files() -> anyhow::Result<()> {
         both,
         [
             "B/c1: shares 0",
+            "B/c1: parcel-court-auction/P-0",
             "B/c1: parcel-court-auction/P-1",
             "B/c1: parcel-court-auction/P-2",
+            "B/c1: parcel-court-auction/P-4",
             "B/c1: an older copy",
             "B/c1: both",
             "B/c1: once",
             "B/c1: own",
             "B/c1: paper",
             "B/c2: shares 0",
+            "B/c2: parcel-court-auction/P-0",
             "B/c2: parcel-court-auction/P-1",
             "B/c2: both",
         ]
@@ -166,19 +231,77 @@ fn a_case_closes_its_places_and_its_own_files() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// An item closes a place whose document only lists it among the items sold with another, and of its notice's files those
-/// no other item is sold by.
+/// The row groups `plan` read of the file it reads, and how many the file has.
+fn row_groups(plan: &serde_json::Value) -> Option<(u64, u64)> {
+    if plan["extra_info"]["Function"] == "READ_PARQUET" {
+        let read = plan["row_groups_scanned"].as_u64();
+        return read.zip(plan["total_row_groups_to_scan"].as_u64());
+    }
+    plan["children"].as_array()?.iter().find_map(row_groups)
+}
+
+/// How long a closing takes hangs on what it closes: of the nation's numbers it reads the row group its lot is in.
+#[test]
+fn a_closing_reads_the_numbers_beside_its_lots_alone() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    let mut at = empty(&stage)?;
+    let file = stage.directory().join("numbers.parquet");
+    let file = crate::duckdb_parquet_stage::sql_path(&file)?;
+    stage.connection().execute_batch(&format!(
+        "SET threads = 1; \
+         COPY (SELECT ({DONG} + number // 9999)::VARCHAR || '1' || printf('%04d', 1 + number % 9999) || '0000' AS pnu, \
+           'P-' || number AS place_id FROM range(400000) t(number) ORDER BY pnu) \
+         TO '{file}' (FORMAT parquet, ROW_GROUP_SIZE 20000); RESET tracked_metrics;"
+    ))?;
+    at.insert(
+        GOLD_PLACE_NUMBER.table_name.as_str(),
+        format!("(SELECT * FROM read_parquet('{file}'))"),
+    );
+    hold(
+        &mut at,
+        &SILVER_COURT_AUCTION_ITEM,
+        &[&format!(
+            "'B' AS court_office_code, 'c1' AS case_no, {} AS pnu",
+            lot(DONG, 7)
+        )],
+    );
+    let asked = [case("B", "c1")];
+    assert_eq!(
+        closes(&stage, &at, &asked)?,
+        ["B/c1: shares 0", "B/c1: parcel-court-auction/P-6"]
+    );
+    let plan: String = stage.connection().query_row(
+        &format!(
+            "EXPLAIN (ANALYZE, FORMAT json) {}",
+            closes_sql(&asked, &at)?
+        ),
+        [],
+        |row| row.get(1),
+    )?;
+    let plan: serde_json::Value = serde_json::from_str(&plan)?;
+    assert_eq!(row_groups(&plan["operator"][0]), Some((1, 20)));
+    Ok(())
+}
+
+/// An item closes the places of the items sold with it too, whose documents list it, and of its notice's files those no
+/// other item is sold by.
 #[test]
 fn an_onbid_item_closes_its_places_and_its_own_files() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
     let mut at = empty(&stage)?;
-    let sold_by = |number: &str, notice: i64| {
+    let sold_by = |number: &str, notice: i64, lot: &str| {
         format!(
-            "'{number}' AS cltr_mng_no, {notice} AS onbid_pbanc_no, {notice} AS pbct_no, TIMESTAMP '2099-01-09 08:00:00' AS bid_ends_at"
+            "'{number}' AS cltr_mng_no, {notice} AS onbid_pbanc_no, {notice} AS pbct_no, {lot} AS pnu, \
+             TIMESTAMP '2099-01-09 08:00:00' AS bid_ends_at"
         )
     };
-    let items = [sold_by("i1", 1), sold_by("i2", 1), sold_by("i3", 3)];
+    let items = [
+        sold_by("i1", 1, &lot(DONG, 1)),
+        sold_by("i2", 1, &lot(DONG, 2)),
+        sold_by("i3", 3, "NULL"),
+    ];
     hold(
         &mut at,
         &SILVER_ONBID_REAL_ESTATE_ITEM,
@@ -196,6 +319,7 @@ fn an_onbid_item_closes_its_places_and_its_own_files() -> anyhow::Result<()> {
             "'i1' AS cltr_mng_no, '[{\"sha256\": \"appraisal\"}, {\"apslEvlOrgNm\": \"none\"}]' AS apsl_evl_clg_list_json",
             // One entry, as the provider writes it.
             "'i3' AS cltr_mng_no, '{\"sha256\": \"only\"}' AS apsl_evl_clg_list_json",
+            "'i2' AS cltr_mng_no, '[{\"cltrMngNo\": \"i1\"}, {\"cltrMngNo\": null}]' AS batc_bid_cltr_clg_list_json",
         ],
     );
     hold(
@@ -206,15 +330,7 @@ fn an_onbid_item_closes_its_places_and_its_own_files() -> anyhow::Result<()> {
             "3 AS onbid_pbanc_no, 3 AS pbct_no, '[{\"sha256\": \"of one\"}]' AS atch_file_list_json",
         ],
     );
-    hold(
-        &mut at,
-        gold(ONBID)?,
-        &[
-            "'P-1' AS place_id, '{\"rounds\": [{\"cltr_mng_no\": \"i1\"}], \"items\": [{\"cltr_mng_no\": \"i1\"}]}' AS public_auction_json",
-            "'P-2' AS place_id, '{\"rounds\": [{\"cltr_mng_no\": \"i2\"}], \"items\": [{\"cltr_mng_no\": \"i2\", \"detail\": \
-               {\"batc_bid_cltr_clg_list\": [{\"cltr_mng_no\": \"i1\"}, {\"cltr_mng_no\": null}]}}]}' AS public_auction_json",
-        ],
-    );
+    numbers(&mut at, &[(lot(DONG, 1), "'P-1'"), (lot(DONG, 2), "'P-2'")]);
     assert_eq!(
         closes(&stage, &at, &[item("i1")])?,
         [
@@ -237,9 +353,8 @@ fn an_onbid_item_closes_its_places_and_its_own_files() -> anyhow::Result<()> {
 fn a_sale_lies_on_every_lot_its_rows_say() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
-    stage.connection().execute_batch(LOT_RULE)?;
     let mut at = empty(&stage)?;
-    let lot = |number: i64| format!("'999991010010{number:03}0000'");
+    let lot = |number: i64| lot(DONG, number);
     let case = "'B' AS court_office_code, 'c1' AS case_no";
     let listed = [
         // The load found another lot than the court wrote, found none, and the court wrote none either.
@@ -285,53 +400,5 @@ fn a_sale_lies_on_every_lot_its_rows_say() -> anyhow::Result<()> {
     assert_eq!(lots(COURT)?, r#"{"lots":"B/c1 001, B/c1 002, B/c1 003"}"#);
     assert_eq!(lots(ONBID)?, r#"{"lots":"i1 001, i1 002, i2 002"}"#);
     assert!(lots("parcel").is_err());
-    Ok(())
-}
-
-/// A Gold still holding a closed sale leaves out what was closed before it, and one holding none, everything.
-#[test]
-fn a_gold_leaves_out_the_closings_before_a_sale_it_holds() -> anyhow::Result<()> {
-    let root = tempfile::tempdir()?;
-    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
-    let mut at = empty(&stage)?;
-    court_sales(&mut at)?;
-    let lane = ByPnuLane::named(COURT)?.context("the court lane")?;
-    let documents = gold(COURT)?.table_name;
-    let through = |at: &Tables| -> anyhow::Result<i64> {
-        let closings = &at[SILVER_PUBLIC_CLOSING.table_name.as_str()];
-        let sql = left_out_sql(lane, &at[documents.as_str()], closings).context("a sale lane")?;
-        let rows = stage.json_rows(&sql)?;
-        let row: serde_json::Value = serde_json::from_str(rows.first().context("one row")?)?;
-        row["revision"].as_i64().context("a revision")
-    };
-    assert_eq!(through(&at)?, 0);
-    let closing = |revision: i64, state: &str, case: &str| {
-        format!(
-            "{revision} AS revision, '{state}' AS row_state, 'case/B/{case}' AS subject, 'case' AS kind, \
-             'B' AS court_office_code, '{case}' AS case_no"
-        )
-    };
-    hold(
-        &mut at,
-        &SILVER_PUBLIC_CLOSING,
-        &[
-            "1 AS revision, 'closed' AS row_state, 'file/own' AS subject, 'file' AS kind, 'own' AS file_hash",
-            &closing(3, "closed", "elsewhere"),
-        ],
-    );
-    assert_eq!(through(&at)?, 3);
-    hold(
-        &mut at,
-        &SILVER_PUBLIC_CLOSING,
-        &[&closing(2, "closed", "c1")],
-    );
-    assert_eq!(through(&at)?, 1);
-    hold(
-        &mut at,
-        &SILVER_PUBLIC_CLOSING,
-        &[&closing(4, "removed", "c1")],
-    );
-    assert_eq!(through(&at)?, 4);
-    assert!(left_out_sql(ByPnuLane::Parcel, "documents", "closings").is_none());
     Ok(())
 }
