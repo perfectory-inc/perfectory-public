@@ -44,6 +44,10 @@ static COMMON_PASSWORDS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Our own names, in lower case: the last is the Korean one typed on a keyboard left in English. Whoever guesses at this
+/// service tries them first, and no list of the world's most used passwords has them.
+const OUR_NAMES: [&str; 3] = ["gongzzang", "perfectory", "rhdwkd"];
+
 /// How long a proof sets an e-mail and a password, in seconds.
 const SETS_WITHIN_S: i64 = 10 * 60;
 
@@ -318,7 +322,7 @@ async fn email_of(state: &AppState, member_id: Uuid) -> anyhow::Result<Option<St
     responses(
         (status = 200, description = "이 이메일과 비밀번호로 로그인할 수 있다. 앞의 세션은 부른 앱이 모두 끝낸다.", body = SignInSet),
         (status = 409, description = "code email_taken: 다른 회원의 이메일이다(같은 증거로 다시 낼 수 있다)."),
-        (status = 422, description = "code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이는 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다)."),
+        (status = 422, description = "code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이거나, 글자가 우리 서비스 이름뿐인 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다)."),
     )
 )]
 pub async fn set(
@@ -395,8 +399,10 @@ fn password_refused(password: &str) -> Option<Reason> {
     {
         return Some(Reason::PasswordWeak);
     }
-    COMMON_PASSWORDS
-        .contains(password.to_ascii_lowercase().as_str())
+    let password = password.to_ascii_lowercase();
+    // A name with numbers and marks around it is still only the name.
+    let letters: String = password.chars().filter(|c| c.is_alphabetic()).collect();
+    (COMMON_PASSWORDS.contains(password.as_str()) || OUR_NAMES.contains(&letters.as_str()))
         .then_some(Reason::PasswordCommon)
 }
 
@@ -437,7 +443,13 @@ mod tests {
 
     #[test]
     fn a_password_is_eight_with_a_letter_and_a_number_and_none_of_the_most_used() {
-        for taken in ["gongjang77", "GONGJANG77", "공장 a1공장공장", "gongjang77!"] {
+        for taken in [
+            "gongjang77",
+            "GONGJANG77",
+            "공장 a1공장공장",
+            "gongjang77!",
+            "my gongzzang 7",
+        ] {
             assert!(password_refused(taken).is_none(), "{taken}");
         }
         let long = "a1".repeat(101);
@@ -447,7 +459,14 @@ mod tests {
                 "{weak}"
             );
         }
-        for common in ["qwer1234", "a1234567", "Password1"] {
+        for common in [
+            "qwer1234",
+            "a1234567",
+            "Password1",
+            "Gongzzang1!",
+            "2027perfectory",
+            "rhdWkd1234",
+        ] {
             assert!(
                 matches!(password_refused(common), Some(Reason::PasswordCommon)),
                 "{common}"

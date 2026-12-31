@@ -9213,7 +9213,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이는 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다). */
+            /** @description code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이거나, 글자가 우리 서비스 이름뿐인 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다). */
             422: {
                 headers: {
                     [name: string]: unknown;

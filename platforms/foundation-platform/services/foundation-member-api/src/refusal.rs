@@ -98,7 +98,7 @@ pub enum Reason {
     EmailInvalid,
     /// The new password is not one the members' policy takes.
     PasswordWeak,
-    /// The new password is one of the most used.
+    /// The new password is one of the most used, or only our own name.
     PasswordCommon,
     /// Another member holds the e-mail.
     EmailTaken,
@@ -397,7 +397,7 @@ impl Reason {
             Self::PasswordCommon => (
                 INVALID,
                 "password_common",
-                "너무 흔한 비밀번호예요. 다른 비밀번호로 정해 주세요.",
+                "많이 쓰이거나 서비스 이름으로 된 비밀번호라 남이 쉽게 맞힐 수 있어요. 다른 비밀번호로 정해 주세요.",
             ),
             Self::EmailTaken => (
                 CONFLICT,
