@@ -94,9 +94,10 @@ class ATagIsWhatTheImageIsMadeOf(unittest.TestCase):
                 self.assertEqual(self.after() != before, moves)
                 (self.root / name).write_text(kept, encoding="utf-8")
 
-    def test_what_a_service_says_of_itself_moves_the_stack_that_reads_it_and_no_image(self) -> None:
-        for context in ("platforms/foundation-platform/.dockerignore", "products/gongzzang/apps/web/Dockerfile.dockerignore"):
-            self.assertIn("**/service.json", (aws_stack.ROOT / context).read_text(encoding="utf-8").splitlines())
+    def test_what_the_web_says_of_itself_moves_the_stack_that_reads_it_and_no_image(self) -> None:
+        # Our Rust services are built with theirs: they ask the hosts it names alone.
+        ignored = (aws_stack.ROOT / "products/gongzzang/apps/web/Dockerfile.dockerignore").read_text(encoding="utf-8")
+        self.assertIn("**/service.json", ignored.splitlines())
         (self.root / "base/.dockerignore").write_text("**/service.json\n", encoding="utf-8")
         said = self.root / "base/src/service.json"
         said.write_text('{"calls": []}', encoding="utf-8")
