@@ -197,8 +197,7 @@ fn versioned_columns(shape: &LakehouseTableContract) -> (Vec<LakehouseColumn>, b
 /// read by the parcel tile bake through its handoff (with the geometry handoff). The
 /// unit prices and the parcel profile are their lanes' Golds, which the lanes name as
 /// constants, not by a kind line (`by_pnu_lanes`), as is the building profile, whose building lane
-/// names it. The steward queue is read by the steward database through its handoff, which the
-/// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
+/// names it. The place-id release's registry and bridge are keyed by (unit, scope,
 /// id); its numbers are read by the parcel lane's index bake and, as the door of the place, by every
 /// table of the parcels. The industrial-complex profile is read whole by the edge export. The
 /// administrative and complex boundaries are read by their tile bakes and the map-edit fold lane.

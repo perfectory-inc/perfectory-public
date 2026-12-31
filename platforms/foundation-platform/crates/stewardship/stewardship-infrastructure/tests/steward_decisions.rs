@@ -543,8 +543,8 @@ async fn legal_dong_pairs_are_decided_on_the_same_tables_and_exported_for_the_pa
     .await
 }
 
-/// A parcel source's unplaced rows, as the place-reference queue hands them off.
-fn place_reference_handoff() -> String {
+/// The list of `source`'s unplaced rows, read at the snapshot `read_at`: an item a subject.
+fn place_reference_handoff(source: &str, read_at: &str, items: &[(&str, &str, u128)]) -> String {
     use stewardship_domain::handoff::HANDOFF_SCHEMA_VERSION;
 
     let item = |subject: &str, status: &str, n: u128| {
@@ -561,13 +561,12 @@ fn place_reference_handoff() -> String {
             .map(|s| stewardship_domain::evidence_etag(s, &evidence))
             .unwrap_or_default();
         serde_json::json!({"item_id": Uuid::from_u128(n), "subject_code": subject, "status": status,
-                           "candidates_json": evidence, "evidence_etag": etag, "from_snapshot_id": null, "to_snapshot_id": "1"})
+                           "candidates_json": evidence, "evidence_etag": etag, "from_snapshot_id": null, "to_snapshot_id": read_at})
     };
     serde_json::json!({
-        "schema_version": HANDOFF_SCHEMA_VERSION, "unit": "place_reference",
-        "published_at_utc": "2099-09-01T00:00:00Z", "item_count": 2,
-        "items": [item("silver.real_transaction|jibun_masked|9999910100", "awaiting_data", 401),
-                  item("silver.registered_factory|road_not_found|-", "steward", 402)]
+        "schema_version": HANDOFF_SCHEMA_VERSION, "unit": "place_reference", "source": source,
+        "published_at_utc": "2099-09-01T00:00:00Z", "item_count": items.len(),
+        "items": items.iter().map(|(subject, status, n)| item(subject, status, *n)).collect::<Vec<_>>()
     })
     .to_string()
 }
@@ -581,7 +580,13 @@ async fn place_references_load_beside_the_other_kinds_and_take_only_notes() -> T
     run_in_production_database("steward_place_reference", |admin| async move {
         let pool = login(&admin, "foundation_staff").await?;
         let store = PgLineageStewardshipStore::new(pool.clone());
-        store.replace_review_items(&parse_handoff(&place_reference_handoff())?).await?;
+        for (source, subject, status, n) in [
+            ("silver.real_transaction", "silver.real_transaction|jibun_masked|9999910100", "awaiting_data", 401),
+            ("silver.registered_factory", "silver.registered_factory|road_not_found|-", "steward", 402),
+        ] {
+            let list = parse_handoff(&place_reference_handoff(source, "1", &[(subject, status, n)]))?;
+            assert_eq!(store.replace_review_items(&list).await?.removed, 0, "the other source's item stays");
+        }
         let (_parcel, _) = item(&pool, NEW_A, ReviewStatus::Pending, false).await?;
         let listed = store
             .list_items(ReviewItemFilter { kind: Some(ItemKind::PlaceReference), limit: 10, ..ReviewItemFilter::default() }, now())
@@ -615,6 +620,61 @@ async fn place_references_load_beside_the_other_kinds_and_take_only_notes() -> T
         .execute(&pool)
         .await;
         assert!(wrong.is_err(), "the table refuses a place reference without its silver. table");
+        Ok(())
+    })
+    .await
+}
+
+/// A list is one source's: a load puts it in the place of that source's items alone, an empty list
+/// leaves none, and a source nothing was loaded for keeps its own, with the snapshot it was read at.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_source_s_list_replaces_that_source_s_items_alone() -> TestResult {
+    use stewardship_domain::handoff::parse_handoff;
+
+    run_in_production_database("steward_source_lists", |admin| async move {
+        let store = PgLineageStewardshipStore::new(login(&admin, "foundation_staff").await?);
+        let (deals, factories) = ("silver.real_transaction", "silver.registered_factory");
+        let masked = (
+            "silver.real_transaction|jibun_masked|9999910100",
+            "awaiting_data",
+            501,
+        );
+        let other = (
+            "silver.real_transaction|jibun_masked|9999910200",
+            "awaiting_data",
+            502,
+        );
+        let factory = ("silver.registered_factory|road_not_found|-", "steward", 503);
+        for (source, read_at, items) in [
+            (deals, "7", &[masked, other][..]),
+            (factories, "8", &[factory]),
+            (deals, "9", &[other]),
+        ] {
+            store
+                .replace_review_items(&parse_handoff(&place_reference_handoff(
+                    source, read_at, items,
+                ))?)
+                .await?;
+        }
+        assert_eq!(
+            store.sources_read().await?.into_iter().collect::<Vec<_>>(),
+            [
+                (deals.to_owned(), Some("9".to_owned())),
+                (factories.to_owned(), Some("8".to_owned()))
+            ]
+        );
+        let emptied = store
+            .replace_review_items(&parse_handoff(&place_reference_handoff(deals, "10", &[]))?)
+            .await?;
+        assert_eq!(
+            (emptied.previous, emptied.loaded, emptied.removed),
+            (1, 0, 1)
+        );
+        assert_eq!(
+            store.sources_read().await?.into_keys().collect::<Vec<_>>(),
+            [factories]
+        );
         Ok(())
     })
     .await

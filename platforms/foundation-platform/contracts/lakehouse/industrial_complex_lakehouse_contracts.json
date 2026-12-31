@@ -15793,14 +15793,6 @@
       ],
       "load": {
         "unit": "derived"
-      },
-      "computed": {
-        "inputs": [
-          "gold.place_id_bridge__current",
-          "silver.land_forest_ledger__current",
-          "silver.building_register_title__current",
-          "silver.building_register_unit__current"
-        ]
       }
     },
     "gold.parcel_public_auction": {
